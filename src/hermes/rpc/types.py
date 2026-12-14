@@ -16,6 +16,7 @@ from typing import Literal, NewType
 from hermes.core.edits import FileEdit
 from hermes.core.ids import SessionId as SessionId  # the kernel's brand is the wire's
 from hermes.core.ids import TurnId as TurnId
+from hermes.core.program import Program
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
 from hermes.store.queries import IdentifierMatch, Span, TitleMatch
@@ -197,7 +198,16 @@ class AttachmentPart:
     mime: str
 
 
-type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProgramPart:
+    """After an `execute_code` row's `tool_result` in code mode: the program's calls as its last `program.changed`
+    showed them, so a session opened later draws them under the call. The model never sees them."""
+
+    kind: Literal["program"] = "program"
+    program: Program
+
+
+type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart | ProgramPart
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -375,6 +385,8 @@ class QueuedInput:
     text: str
     mode: BusyMode
     attachments: tuple[Attachment, ...] = ()
+    held: bool = False
+    """A person's Stop holds it: it waits until `turn.resume` (or is removed); later input runs before it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -387,7 +399,7 @@ class LiveState:
     queue: tuple[QueuedInput, ...] = ()
     """Inputs waiting for the next turn, in the order they will run."""
     held: bool = False
-    """A person's Stop holds the queue: nothing in it starts until new input or `turn.resume`."""
+    """Some queued inputs are held by a person's Stop (each says so: `QueuedInput.held`)."""
     prompts: tuple[Prompt, ...] = ()
     """Questions waiting for an answer."""
     last_message: MessageId | None = None
@@ -472,7 +484,8 @@ class Profile:
     """The profile new commands use (the sticky default)."""
     model: str | None = None
     display_name: str | None = None
-    """What to call it (`profile.yaml` `display_name`); None: the client names it (`Hermes` for default)."""
+    """What to call it: its Bot Mode title (`profile.yaml` `ui_meta.hermes-bots.title`), else `display_name` (main's
+    friendly-name order, `bots/roster_probe._display_name`); None: the client names it (`Hermes` for default)."""
     description: str | None = None
     """Its role in a sentence or two (`profile.yaml` `description`)."""
     section: AgentSection | None = None

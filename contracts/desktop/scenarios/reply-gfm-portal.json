@@ -1,0 +1,61 @@
+{
+  "name": "reply-gfm-portal",
+  "description": "A stored reply in GitHub-flavoured Markdown: an aligned table, a task list, strikethrough, literal autolinks and a footnote, light theme, portal shell (the remark-gfm proof).",
+  "seed": "base",
+  "seedPatch": {
+    "sessions": [
+      {
+        "id": "s-gfm",
+        "title": "Release checklist",
+        "createdAt": "2026-12-01T10:00:00Z",
+        "updatedAt": "2026-12-01T11:30:00Z",
+        "messages": [
+          {
+            "role": "user",
+            "at": "2026-12-01T11:29:00Z",
+            "parts": [
+              {
+                "kind": "text",
+                "text": "Where is the release at?"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "at": "2026-12-01T11:30:00Z",
+            "parts": [
+              {
+                "kind": "text",
+                "text": "Here is the release checklist, with what changed since the last cut.\n\n| Area | Owner | Status | Notes |\n|:-----|:-----:|-------:|-------|\n| Gateway | Ana | done | retries once on a transient error |\n| Desktop | Ben | ~~blocked~~ in review | the thread now pages older turns |\n| CLI | Cy | 3 of 4 | `hermes doctor` still prints the old path |\n\nTasks left:\n\n- [x] Tag the release branch\n- [x] Regenerate the contract\n- [ ] Publish the notes to https://example.com/releases\n- [ ] Tell the channel\n\nThe old installer is ~~still supported~~ retired; see www.example.com/install for the new one.\n\nA footnote on timing.[^1]\n\n[^1]: Builds run nightly at 02:00 UTC."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Release checklist",
+        "exact": true
+      }
+    },
+    {
+      "do": "capture",
+      "name": "reply",
+      "description": "The reply: table with column alignment, task list, strikethrough, autolinks, footnote."
+    }
+  ]
+}

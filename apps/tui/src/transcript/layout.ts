@@ -12,18 +12,19 @@ import {
   type Delegation,
   type Message,
   type Process,
+  type RefusedBy,
   type ToolCallId,
   type ToolEnd,
   type ToolResultPart,
 } from '@hermes/wire'
 import { sanitize } from '../text/sanitize'
 import type { Line, Span, Style } from '../text/styled'
-import { padEnd, textWidth, truncate } from '../text/width'
+import { padEnd, textWidth, truncate, widthMethod } from '../text/width'
 import { wrap } from '../text/wrap'
 import { renderMarkdown } from '../view/markdown'
 import type { Theme } from '../view/theme'
 import { READING, treeHead, treeRows } from '../views/delegation'
-import { duration, processRows } from '../views/process'
+import { duration, processRows, took } from '../views/process'
 
 export type Density = 'comfortable' | 'compact'
 
@@ -37,9 +38,21 @@ export interface LayoutOptions {
   readonly expanded: ReadonlySet<string>
   /** Focus view (main's `/verbose focus`): your prompts and the answers only; no tool rows, no reasoning. */
   readonly focus?: boolean
+  /**
+   * The model's reasoning (main's `display.sections.thinking`, else `display.show_reasoning`): its text
+   * (`expanded`, main's default), one folded line, or nothing. `reasoningFull` (`display.reasoning_full`): a
+   * settled reply's reasoning in full rather than its first `REASONING_LINES`.
+   */
+  readonly reasoning?: Reasoning
+  readonly reasoningFull?: boolean
 }
 
-export type ToolState = 'running' | 'done' | 'error'
+export type Reasoning = 'hidden' | 'collapsed' | 'expanded'
+/** A settled reply's reasoning shows this many lines unless `display.reasoning_full` (main's recap clamp). */
+export const REASONING_LINES = 10
+
+/** `queued`: the model asked for it, an earlier call of the same step is still running. */
+export type ToolState = 'queued' | 'running' | 'done' | 'error'
 
 /** What the layout needs about a tool call that is not in the message itself (live state). */
 export interface ToolLive {
@@ -52,6 +65,8 @@ export interface ToolLive {
   readonly asking?: boolean
   /** Its approval closed with nobody answering. */
   readonly expired?: boolean
+  /** Why a refused call did not run (core R7). */
+  readonly refusedBy?: RefusedBy | null
   /** The clock the row is drawn at (Unix seconds): the spinner's frame. */
   readonly now?: number
 }
@@ -132,6 +147,22 @@ export function harnessNotice(
 }
 /** `toolLines` from here on is "details: all" (Ctrl+O): tool results in full. */
 export const FULL_DETAILS = 100_000
+
+/** Ctrl+O and `/verbose details`: the next tool-result detail (folded to 3 lines, in full, hidden), and its words. */
+export function nextDetails(
+  toolLines: number,
+  to?: 'some' | 'all' | 'none',
+): { readonly toolLines: number; readonly said: string } {
+  const now = toolLines === 3 ? 'some' : toolLines === 0 ? 'none' : 'all'
+  const next = to ?? (now === 'some' ? 'all' : now === 'all' ? 'none' : 'some')
+  const lines = { some: 3, all: FULL_DETAILS, none: 0 } as const
+  const words = {
+    some: 'tool results folded to 3 lines',
+    all: 'tool results in full',
+    none: 'tool results hidden',
+  }
+  return { toolLines: lines[next], said: `details: ${words[next]}` }
+}
 const MAX_LINE = 20 // a source line is cut at this many screen rows before wrapping
 
 function gutter(text: string, style: Style = {}): Span {
@@ -176,7 +207,7 @@ export class BlockCache {
     parts.forEach((block, i) => {
       if (i > 0) out.push([])
       const open = i === parts.length - 1
-      const key = `${width}\u0000${theme.name}\u0000${block}`
+      const key = `${width}\u0000${widthMethod()}\u0000${theme.name}\u0000${block}`
       let rows = open ? undefined : this.rows.get(key)
       if (rows === undefined) {
         rows = renderMarkdown(sanitize(clip(block, width)), theme, width)
@@ -200,7 +231,7 @@ function clip(block: string, width: number): string {
 }
 
 /** One line saying what a call does: its command, path or query, not its JSON. */
-export function toolPreview(name: string, args: string): string {
+export function toolPreview(args: string): string {
   const value = parseJson(args)
   if (!isJsonObject(value)) return args.replace(/\s+/g, ' ')
   const get = (k: string): string | undefined => {
@@ -213,8 +244,16 @@ export function toolPreview(name: string, args: string): string {
   const pattern = get('pattern') ?? get('query') ?? get('url')
   if (pattern !== undefined) return path === undefined ? pattern : `${pattern}  in ${path}`
   if (path !== undefined) return get('offset') === undefined ? path : `${path}:${get('offset')}`
-  const strings = Object.values(value).filter(v => typeof v === 'string')
-  return strings.length > 0 ? strings.join(' · ') : name
+  // clarify asks `questions: [{question, choices}]`: the first question, and how many follow.
+  const listed = value['questions']
+  const questions: readonly Json[] = Array.isArray(listed) ? listed : []
+  const first = questions[0]
+  const asked = isJsonObject(first) && typeof first['question'] === 'string' ? first['question'] : ''
+  if (asked !== '') return questions.length > 1 ? `${asked} (+${questions.length - 1} more)` : asked
+  // Nothing worth saying beside the name: say nothing, never the name twice (designer #19, #32).
+  return Object.values(value)
+    .filter(v => typeof v === 'string')
+    .join(' · ')
 }
 
 /**
@@ -244,17 +283,16 @@ export function resultText(content: string): string {
   if (typeof out === 'string' && out !== '') parts.push(out)
   if (typeof error === 'string' && error !== '') parts.push(`error: ${error}`)
   if (typeof code === 'number' && code !== 0) parts.push(`exit ${code}`)
-  if (parts.length > 0) return parts.join('\n')
-  return 'output' in value || 'exit_code' in value ? 'no output' : content
+  // A command the user let run says so in words, not as the note written for the model (SPEC §7.1).
+  const note = value['approval']
+  const approved =
+    typeof note === 'string' && note.includes('approved by the user') ? 'approved by you' : null
+  if (parts.length > 0) return [...parts, ...(approved === null ? [] : [approved])].join('\n')
+  if (!('output' in value || 'exit_code' in value)) return content
+  return approved === null ? 'no output' : `no output · ${approved}`
 }
 
 const SPIN = ['◐', '◓', '◑', '◒']
-
-/** A duration as a row's right column says it: `0.2s` under 10 s (never `0.0s`), then `14s`, `1m 05s`. */
-export function took(seconds: number): string {
-  if (seconds < 10) return `${Math.max(0.1, seconds).toFixed(1)}s`
-  return duration(seconds)
-}
 
 /**
  * Whether a result the tool returned as a success is an error in its own words (`{"error": "..."}`:
@@ -276,14 +314,33 @@ interface Ending {
   readonly failed: boolean
 }
 
+/** Who or what refused a call, in at most four words (designer SPEC §0.3; `tool.finished.refused_by`). */
+const REFUSED: { readonly [K in RefusedBy]: string } = {
+  person: 'denied by you',
+  expired: 'expired: nobody answered',
+  withdrawn: 'not asked: turn ended',
+  policy: 'blocked by policy',
+  hard_block: 'blocked: never allowed',
+  hook: 'blocked by a hook',
+  arguments: 'refused: bad arguments',
+  unknown_tool: 'refused: unknown tool',
+}
+
+/** Why the call was refused: as `tool.finished` said it live, else as its stored row recorded it. */
+function refusal(live: ToolLive | undefined, result: ToolResultPart | undefined): RefusedBy | null {
+  return live?.refusedBy ?? result?.ending?.refused_by ?? null
+}
+
 /** The one mark vocabulary (designer SPEC §0.2) for a call: how it stands or how it ended, and for how long. */
 function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, t: Theme): Ending {
-  const secs = live?.seconds ?? null
+  // A reopened conversation's call has no live clock: its stored row recorded how long it ran.
+  const secs = live?.seconds ?? result?.ending?.duration_s ?? null
   const time = secs === null ? '' : took(secs)
-  if (live?.expired === true && live.state !== 'running')
+  if ((live?.expired === true || refusal(live, result) === 'expired') && live?.state !== 'running')
     return { mark: '⊘', style: { fg: t.warn }, words: 'expired: nobody answered', failed: false }
   if (live?.asking === true)
     return { mark: '?', style: { fg: t.warn, bold: true }, words: 'waiting for your answer', failed: false }
+  if (live?.state === 'queued') return { mark: '◌', style: { fg: t.muted }, words: 'queued', failed: false }
   const end = live?.end ?? result?.end ?? null
   const running = live === undefined ? result === undefined && end === null : live.state === 'running'
   if (running && live !== undefined) {
@@ -292,8 +349,10 @@ function ending(live: ToolLive | undefined, result: ToolResultPart | undefined, 
   }
   const errorSaid = result !== undefined && !result.is_error && saysError(result.content)
   switch (end) {
-    case 'refused':
-      return { mark: '⊘', style: { fg: t.warn }, words: 'refused', failed: false }
+    case 'refused': {
+      const by = refusal(live, result)
+      return { mark: '⊘', style: { fg: t.warn }, words: by === null ? 'refused' : REFUSED[by], failed: false }
+    }
     case 'interrupted':
       return {
         mark: '■',
@@ -380,7 +439,7 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
     return [...out, ...resultRows(result === undefined ? '' : resultText(result.content), false, whole, o)]
   }
   const e = ending(live, result, t)
-  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
+  const args = sanitize(toolPreview(call.arguments)).replace(/\s+/g, ' ')
   const out: Line[] = [
     head(
       e,
@@ -396,7 +455,7 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
   if (bg !== undefined && !whole)
     return [...out, ...processRows(bg.process, bg.now, t, Math.min(o.width, READING), true)]
   // An expired approval's result is written for the model ("BLOCKED: … Do NOT retry"): the row says it.
-  if (live?.expired === true && !whole) return out
+  if ((live?.expired === true || refusal(live, result) === 'expired') && !whole) return out
   const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
   return [
     ...out,
@@ -443,6 +502,40 @@ function resultRows(body: string, failed: boolean, whole: boolean, o: LayoutOpti
 }
 
 /** The rows of one message (no trailing gap; the viewport puts gaps between messages). */
+/**
+ * The model's reasoning before its reply: folded to `▸ thought · 1.2k chars` (`▸ thinking…` while it streams),
+ * or its text under `∴ thinking` (main Ink's open thinking section, the REPL's reasoning box): in full while it
+ * streams, a settled one cut at `REASONING_LINES` unless `reasoningFull` or details are in full (Ctrl+O).
+ */
+function reasoningRows(reasoning: string, streaming: boolean, o: LayoutOptions): Line[] {
+  const t = o.theme
+  const mode = o.reasoning ?? 'expanded'
+  if (mode === 'hidden') return []
+  const muted: Style = { fg: t.muted, italic: true }
+  const size =
+    reasoning.length >= 1000 ? `${(reasoning.length / 1000).toFixed(1)}k` : String(reasoning.length)
+  if (mode === 'collapsed')
+    return [[gutter('  '), { text: streaming ? '▸ thinking…' : `▸ thought · ${size} chars`, style: muted }]]
+  const rows = wrapped(
+    reasoning.trim(),
+    muted,
+    o.width - 2,
+    gutter('  ┊ ', { fg: t.border }),
+    gutter('  ┊ ', { fg: t.border }),
+  )
+  const whole = streaming || o.reasoningFull === true || o.toolLines >= FULL_DETAILS
+  const title: Line = [gutter('  '), { text: streaming ? '∴ thinking' : '∴ thought', style: muted }]
+  if (whole || rows.length <= REASONING_LINES) return [title, ...rows]
+  return [
+    title,
+    ...rows.slice(0, REASONING_LINES),
+    [
+      gutter('  ┊ ', { fg: t.border }),
+      { text: `… ${rows.length - REASONING_LINES} more lines · ctrl+o`, style: muted },
+    ],
+  ]
+}
+
 export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCache): Line[] {
   const t = o.theme
   const m = input.message
@@ -484,10 +577,8 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const reasoning =
     input.live?.reasoning ?? m?.parts.map(p => (p.kind === 'reasoning' ? p.text : '')).join('') ?? ''
   const text = input.live?.text ?? m?.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') ?? ''
-  if (reasoning !== '' && !o.focus) {
-    const tokens = Math.ceil(reasoning.length / 4)
-    out.push([gutter('  '), { text: `∴ thought · ~${tokens} tokens`, style: { fg: t.muted, italic: true } }])
-  }
+  if (reasoning !== '' && !o.focus)
+    out.push(...reasoningRows(reasoning, input.live !== null && text === '', o))
   if (text !== '') {
     const md = cache.markdown(text, t, Math.max(8, o.width - 2))
     for (const line of md) out.push([gutter('  '), ...line])
@@ -530,16 +621,17 @@ function callRows(calls: readonly ToolCall[], input: LayoutInput, o: LayoutOptio
   const placed = new Set<string>()
   let running = 0
   let hidden = 0
+  let queued = 0
+  let waiting = 0
   for (const c of calls) {
     const group = folding.get(c.name)
     if (group?.includes(c)) {
       if (placed.has(c.name)) continue
       placed.add(c.name)
       const secs = group.reduce((n, g) => n + (input.tool(g.call)?.seconds ?? 0), 0)
-      const first = sanitize(toolPreview(c.name, c.arguments)).replace(/\s+/g, ' ')
+      const first = sanitize(toolPreview(c.arguments)).replace(/\s+/g, ' ')
       const last = group.at(-1)
-      const end =
-        last === undefined ? '' : sanitize(toolPreview(last.name, last.arguments)).replace(/\s+/g, ' ')
+      const end = last === undefined ? '' : sanitize(toolPreview(last.arguments)).replace(/\s+/g, ' ')
       out.push(
         head(
           { mark: '✓', style: { fg: t.ok } },
@@ -552,12 +644,18 @@ function callRows(calls: readonly ToolCall[], input: LayoutInput, o: LayoutOptio
       )
       continue
     }
-    if (input.tool(c.call)?.state === 'running' && ++running > RUNNING_SHOWN) {
+    const state = input.tool(c.call)?.state
+    if (state === 'running' && ++running > RUNNING_SHOWN) {
       hidden++
+      continue
+    }
+    if (state === 'queued' && ++queued > RUNNING_SHOWN) {
+      waiting++
       continue
     }
     out.push(...toolRows(c, input, o))
   }
   if (hidden > 0) out.push([gutter('  '), { text: `◐ +${hidden} more running`, style: { fg: t.accent } }])
+  if (waiting > 0) out.push([gutter('  '), { text: `◌ +${waiting} more queued`, style: { fg: t.muted } }])
   return out
 }

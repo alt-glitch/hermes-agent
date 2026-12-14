@@ -11,6 +11,8 @@ import { join } from 'node:path'
 import { createCliRenderer, type KeyEvent } from '@opentui/core'
 import { backendEnv, LaunchError, parseLaunch } from './launch'
 import { runLines } from './lines/run'
+import { measureWith, useWidthMethod } from './text/width'
+import { rendererMeasure } from './ui/measure'
 import { TerminalApp } from './run/app'
 import { DAY, NIGHT } from './views/palette'
 import type { Screen } from './views/screen'
@@ -66,6 +68,8 @@ function unstickInput(stdin: NodeJS.ReadStream): void {
 }
 
 async function main(): Promise<void> {
+  // Text is measured as OpenTUI draws it, the line fallback's too.
+  measureWith(rendererMeasure)
   let launch
   try {
     launch = parseLaunch(process.env, process.argv.slice(2), process.cwd(), VERSION)
@@ -104,6 +108,8 @@ async function main(): Promise<void> {
     synchronizedOutput: muxed ? 'never' : 'auto',
   })
   unstickInput(process.stdin)
+  // Lay text out as this renderer measures it; the terminal's answer to the capability queries can change it.
+  useWidthMethod(renderer.widthMethod)
   const ui = await mount(renderer, (process.env['NO_COLOR'] ?? '') !== '')
   const surface = ui.surface
   const exit = (code: number): void => {
@@ -162,6 +168,13 @@ async function main(): Promise<void> {
         if (on !== undefined) renderer.useMouse = on
         return renderer.useMouse
       },
+      hermes: async args => {
+        await renderer.suspend()
+        // The same install that started this UI (the launcher's HERMES_BIN), as main's externalCli.
+        const run = spawnSync(launch.hermesBin, [...args], { stdio: 'inherit' })
+        await renderer.resume()
+        return run.error === undefined ? { code: run.status } : { code: null, error: run.error.message }
+      },
       edit: async text => {
         const file = join(tmpdir(), `hermes-draft-${process.pid}.md`)
         writeFileSync(file, text, { mode: 0o600 })
@@ -189,6 +202,13 @@ async function main(): Promise<void> {
   )
   renderer.keyInput.on('paste', (e: { bytes: Uint8Array }) => app?.paste(new TextDecoder().decode(e.bytes)))
   renderer.on('resize', () => app?.render())
+  renderer.on('capabilities', () => {
+    if (useWidthMethod(renderer.widthMethod)) app?.render()
+  })
+  // A drag over the transcript selects its text; Ctrl+C or a right click copies it (run/select.ts).
+  surface.onMouseDown = e => app?.pointer('down', e.x, e.y, e.button)
+  surface.onMouseDrag = e => app?.pointer('drag', e.x, e.y)
+  surface.onMouseUp = e => app?.pointer('up', e.x, e.y)
   surface.onMouseScroll = e => {
     const d = e.scroll?.direction
     if (d === 'up' || d === 'down') app?.wheel(d)

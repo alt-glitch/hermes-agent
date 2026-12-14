@@ -10,6 +10,7 @@ import pytest
 from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import EndReason, Event, MessageStarted, Session, TextDelta, ToolStarted
+from hermes.model.cancel import Stop
 
 SLOW_TEXT = {"text": "Using SQLite for this database.", "chunk_delay": 1.5}
 
@@ -23,7 +24,7 @@ def test_no_turn_blank_text_or_a_stopping_turn_refuses(tmp_path: Path) -> None:
         def sink(event: Event) -> None:
             if isinstance(event, MessageStarted):
                 answers.append(session.redirect("   "))
-                session.interrupt("stop")
+                session.interrupt(Stop("stop"))
                 answers.append(session.redirect("too late"))
 
         result = session.run_turn("go", sink)

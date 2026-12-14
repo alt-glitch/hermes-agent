@@ -44,6 +44,7 @@ from hermes.agent.notices import Intent, Kind, Notice, notice_ref
 from hermes.core.edits import FileEdit
 from hermes.core.ids import InvalidId
 from hermes.core.json import JsonObject, JsonValue
+from hermes.core.program import Program, from_stored, stored_form
 from hermes.tools import DeniedBy, Status
 
 WITHHELD = "[Message withheld: a pre_llm_call policy hook blocked it.]"
@@ -173,9 +174,10 @@ def _stub(stub: Stub) -> JsonObject:
 
 
 def tool_parts(ended: Ending | None, stub: Stub | None, content: str,
-               changes: tuple[FileEdit, ...] = ()) -> JsonObject | None:
-    """The outcome belongs to the call, even when compaction shortens the result."""
-    if ended is None and stub is None and not changes:
+               changes: tuple[FileEdit, ...] = (), program: Program | None = None) -> JsonObject | None:
+    """The outcome belongs to the call, even when compaction shortens the result; so do the calls a code-mode
+    program made (`program`, display only)."""
+    if ended is None and stub is None and not changes and program is None:
         return None
     part: JsonObject = _stub(stub) if stub else {"t": "output"}
     if ended is not None:
@@ -187,6 +189,8 @@ def tool_parts(ended: Ending | None, stub: Stub | None, content: str,
     if changes:
         part["edits"] = [{"path": change.path, "added": change.added, "removed": change.removed,
                           "host_path": change.host_path} for change in changes]
+    if program is not None:
+        part["program"] = stored_form(program)
     return {KEY: {"v": VERSION, "parts": [part], "digest": digest(content, None)}}
 
 
@@ -253,6 +257,18 @@ _DENIED_BY: dict[object, DeniedBy] = {
 
 def _denied_by(value: object) -> DeniedBy | None:
     return _DENIED_BY.get(value) if isinstance(value, str) else None
+
+
+def program_of(name: str, content: str, metadata: Mapping[str, object] | None) -> Program | None:
+    """The calls a code-mode program made, kept with its `execute_code` row (None for any other row, an older one,
+    or one whose text changed since)."""
+    if name != "execute_code" or not metadata or KEY not in metadata:
+        return None
+    try:
+        part = _kept_part(metadata, content)
+    except Undecodable:
+        return None
+    return from_stored(part.get("program")) if part is not None else None
 
 
 def file_edits(name: str, content: str, metadata: Mapping[str, object] | None,

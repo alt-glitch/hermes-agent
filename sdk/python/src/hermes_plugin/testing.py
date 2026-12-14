@@ -15,6 +15,7 @@ import importlib
 import importlib.machinery
 import importlib.util
 import logging
+import os
 import shutil
 import sys
 import types
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes_plugin._internal.context import (
+    ChildPython,
     CommandCall,
     Completion,
     NoModel,
@@ -31,6 +33,8 @@ from hermes_plugin._internal.context import (
     RpcCall,
     SessionFacts,
     ToolCall,
+    UrlRefusal,
+    UrlVerdict,
 )
 from hermes_plugin._internal.manifest import Manifest, Ref
 from hermes_plugin._internal.manifest import load as load_manifest
@@ -42,6 +46,7 @@ class FakeSessions:
 
     facts: dict[str, SessionFacts] = field(default_factory=dict)
     lineages: list[tuple[str, ...]] = field(default_factory=list)
+    recorded: list[tuple[str, str, str, str]] = field(default_factory=list)   # (id, source, title, text)
 
     def get(self, session_id: str) -> SessionFacts | None:
         return self.facts.get(session_id)
@@ -65,6 +70,13 @@ class FakeSessions:
             rows = [f for f in rows if f.cwd and Path(f.cwd) == workspace]
         return max(rows, key=lambda f: f.started_at).id if rows else None
 
+    def record(self, source: str, title: str, text: str) -> str:
+        """Kept in `facts` (and `recorded`, with the text) under a new id."""
+        session_id = f"recorded-{len(self.recorded) + 1}"
+        self.facts[session_id] = SessionFacts(id=session_id, source=source, title=title)
+        self.recorded.append((session_id, source, title, text))
+        return session_id
+
 
 @dataclass
 class FakePlugin:
@@ -84,6 +96,8 @@ class FakePlugin:
     emitted: list[tuple[str, str, Mapping[str, Any]]] = field(default_factory=list)
     auth: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     closers: list[Callable[[], None]] = field(default_factory=list)
+    refused_urls: Mapping[str, UrlRefusal] = field(default_factory=dict)
+    images_sent: list[tuple[str, bytes]] = field(default_factory=list)
     log: logging.Logger = field(default_factory=lambda: logging.getLogger("hermes.plugins.test"))
 
     @classmethod
@@ -117,10 +131,15 @@ class FakePlugin:
         return True
 
     def complete(self, task: str, system: str, user: str, *, json: bool = False, max_tokens: int | None = None,
-                 timeout: float | None = None) -> Completion:
+                 timeout: float | None = None, temperature: float | None = None,
+                 images: Sequence[tuple[str, bytes]] = ()) -> Completion:
         if self.completer is None:
             raise NoModel("no model in this test")
+        self.images_sent.extend(images)
         return self.completer(task, system, user, json)
+
+    def check_url(self, url: str, *, private_ok: bool = True) -> UrlVerdict:
+        return UrlVerdict(url, self.refused_urls.get(url))
 
     def redact(self, text: str) -> str:
         return text
@@ -128,6 +147,11 @@ class FakePlugin:
     def program(self, name: str) -> Path | None:
         found = shutil.which(name)
         return Path(found) if found else None
+
+    def python_child(self) -> ChildPython:
+        """This test's interpreter with the test's import path (the plugin's packages are what the test has
+        installed)."""
+        return ChildPython((sys.executable, "-P"), {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
 
     def on_close(self, callback: Callable[[], None]) -> None:
         self.closers.append(callback)

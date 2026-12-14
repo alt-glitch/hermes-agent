@@ -94,6 +94,9 @@ NODES = (
             A("--desktop-pid", type=int, help=SUPPRESS),
             A("--relaunch", help=SUPPRESS),
             A("--relaunch-arg", action="append", default=[], help=SUPPRESS),
+            # The new build's part of an update, run by the updater with the new launcher: every profile's
+            # enabled plugins' packages (hermes.plugins.installation.prepared). Not in main's help.
+            A("--prepare-plugins", action="store_true", help=SUPPRESS),
         ),
     ),
 )

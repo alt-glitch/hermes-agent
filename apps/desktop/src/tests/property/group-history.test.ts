@@ -37,6 +37,7 @@ const page = (latest: number, rows: readonly number[], epoch = 1, id = room): Gr
   })),
   pending: [],
   pauses: [],
+  activity: null,
 })
 async function read(
   pages: GroupLog[],

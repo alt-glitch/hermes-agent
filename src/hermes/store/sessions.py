@@ -54,6 +54,7 @@ from hermes.store.records import (
 from hermes.store.retirement import RETIRED_PREFIX as RETIRED_PREFIX
 from hermes.store.retirement import DeleteRefused
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store.state_upgrade import add_indexes as add_state_indexes
 from hermes.store.state_upgrade import plan as upgrade_plan
 from hermes.store.state_upgrade_steps import history_columns_present
 
@@ -92,6 +93,7 @@ def _init_state(conn: sqlite3.Connection) -> None:
         ("db_file_generation", generation),
     ])
     conn.execute(f"PRAGMA application_id={(int(generation[:8], 16) & 0x7FFFFFFF) or 1}")
+    add_state_indexes(conn)  # what the upgrade's last step adds to an older file
 
 
 def text_hash(text: str) -> str:
@@ -747,9 +749,25 @@ def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int, by_start: 
 
 def _listed_rows(conn: sqlite3.Connection, ids: Sequence[str]) -> list[ListedSession]:
     """The rows *ids* names, in that order, as a listing shows them."""
-    found = {row[0]: row for row in conn.execute(f"{_ROW} WHERE s.id IN (SELECT value FROM json_each(?))",
-                                                 (json.dumps(list(ids)),))}
-    return [_listed(conn, found[ident]) for ident in ids if ident in found]
+    found = _rows(conn, ids)
+    roots = [found[ident] for ident in ids if ident in found]
+    chains = _compression_chains(conn, [row[0] for row in roots if row[4] == "compression"])
+    tips = _rows(conn, [chain[-1] for chain in chains.values() if len(chain) > 1])
+    titles = _titles(conn, [sid for chain in chains.values() for sid in chain[:-1]])
+    listed = [_listed(row, chains.get(row[0], [row[0]]), tips, titles) for row in roots]
+    shown = previews(conn, [row.id for row in listed])
+    return [replace(row, preview=shown[row.id]) for row in listed]
+
+
+def _rows(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, tuple]:
+    return {row[0]: row for row in conn.execute(f"{_ROW} WHERE s.id IN (SELECT value FROM json_each(?))",
+                                                (json.dumps(list(ids)),))}
+
+
+def _titles(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, str]:
+    return {sid: title for sid, title in conn.execute(
+        "SELECT id, title FROM sessions WHERE id IN (SELECT value FROM json_each(?)) AND title IS NOT NULL",
+        (json.dumps(list(ids)),)) if title}
 
 
 def _refuse_local_lineages(conn: sqlite3.Connection) -> None:
@@ -769,15 +787,16 @@ def _pinned(conn: sqlite3.Connection, admit: SessionFilter) -> list[ListedSessio
     return [row for row in _listed_rows(conn, list(dict.fromkeys([*first, *pinned]))) if row.pinned]
 
 
-def _listed(conn: sqlite3.Connection, row: tuple) -> ListedSession:
-    sid, source, created, title, end_reason, cwd, repo, active, count, pinned = row
-    chain = _compression_chain(conn, sid) if end_reason == "compression" else [sid]
+def _listed(row: tuple, chain: list[str], tips: dict[str, tuple], titles: dict[str, str]) -> ListedSession:
+    """*row* (`_ROW`) as a listing shows it: a compressed conversation (*chain*, root first) at its live tip, titled
+    by the tip, else by the nearest titled segment before it."""
+    _, source, created, title, _, cwd, repo, active, count, pinned = row
     if len(chain) > 1:
-        tip = conn.execute(f"{_ROW} WHERE s.id = ?", (chain[-1],)).fetchone()
-        _, _, _, tip_title, _, cwd, repo, active, count, _ = tip
-        title = tip_title if tip_title is not None else _nearest_title(conn, chain[:-1], title)
-    return ListedSession(chain[-1], source or "", created, title, preview(conn, chain[-1]), active, cwd, repo,
-                         int(count or 0), bool(pinned))
+        _, _, _, tip_title, _, cwd, repo, active, count, _ = tips[chain[-1]]
+        title = tip_title if tip_title is not None else next(
+            (titles[sid] for sid in reversed(chain[:-1]) if sid in titles), title)
+    return ListedSession(chain[-1], source or "", created, title, "", active, cwd, repo, int(count or 0),
+                         bool(pinned))
 
 
 class LastTurn(StrEnum):
@@ -813,41 +832,62 @@ def last_turns(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, LastTu
     return found
 
 
-def _compression_chain(conn: sqlite3.Connection, root: str) -> list[str]:
-    """Root first, through the live tip: at each step the continuation that itself rotated, else
-    the open one, else the freshest."""
-    chain, seen = [root], {root}
-    for _ in range(1000):
-        step = conn.execute(
-            "SELECT c.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
-            f" WHERE c.parent_session_id = ? AND {lineage.continues('c', 'p')}"
-            " ORDER BY CASE WHEN c.end_reason = 'compression' THEN 0 WHEN c.ended_at IS NULL THEN 1 ELSE 2 END,"
-            f" {lineage.freshest('c')} DESC, c.started_at DESC, c.id DESC LIMIT 1", (chain[-1],)).fetchone()
-        if step is None or step[0] in seen:
-            break
-        seen.add(step[0])
-        chain.append(step[0])
-    return chain
+_CHAIN_STEPS = 1000
 
 
-def _nearest_title(conn: sqlite3.Connection, ancestors: list[str], fallback: str | None) -> str | None:
-    for sid in reversed(ancestors):
-        found = conn.execute("SELECT title FROM sessions WHERE id = ? AND title IS NOT NULL", (sid,)).fetchone()
-        if found and found[0]:
-            return found[0]
-    return fallback
+def _compression_chains(conn: sqlite3.Connection, roots: Sequence[str]) -> dict[str, list[str]]:
+    """Each root's chain, root first, through the live tip: at each step the continuation that itself rotated, else
+    the open one, else the freshest. One statement for every root; a chain stops where it would come back to a
+    segment it holds (a damaged file's cycle)."""
+    sql = (f"WITH RECURSIVE chain(root, id, depth) AS (SELECT value, value, 0 FROM json_each(?)"
+           " UNION ALL SELECT chain.root, (SELECT c.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
+           f" WHERE c.parent_session_id = chain.id AND {lineage.continues('c', 'p')}"
+           " ORDER BY CASE WHEN c.end_reason = 'compression' THEN 0 WHEN c.ended_at IS NULL THEN 1 ELSE 2 END,"
+           f" {lineage.freshest('c')} DESC, c.started_at DESC, c.id DESC LIMIT 1), chain.depth + 1"
+           f" FROM chain WHERE chain.id IS NOT NULL AND chain.depth < {_CHAIN_STEPS})"
+           " SELECT root, id FROM chain WHERE id IS NOT NULL ORDER BY root, depth")
+    chains: dict[str, list[str]] = {}
+    closed: set[str] = set()
+    for root, sid in conn.execute(sql, (json.dumps(list(dict.fromkeys(roots))),)):
+        chain = chains.setdefault(root, [])
+        if root in closed:
+            continue
+        if sid in chain:
+            closed.add(root)
+            continue
+        chain.append(sid)
+    return chains
+
+
+_TYPED = ("FROM messages WHERE session_id = {session} AND role = 'user' AND content IS NOT NULL"
+          " AND COALESCE(display_kind, '') <> 'hidden' ORDER BY timestamp, id")
+_PREVIEW_HEADS = 2  # rows a listing reads per session at once: a compaction carrier with nothing kept, then the typing
 
 
 def preview(conn: sqlite3.Connection, session_id: str) -> str:
     """The first thing the user typed in *session_id*, on one line, clipped."""
-    rows = conn.execute(
-        "SELECT content FROM messages WHERE session_id = ? AND role = 'user' AND content IS NOT NULL"
-        " AND COALESCE(display_kind, '') <> 'hidden' ORDER BY timestamp, id", (session_id,))
-    for (content,) in rows:
+    for (content,) in conn.execute(f"SELECT content {_TYPED.format(session='?')}", (session_id,)):
         raw = _typed_text(str(content))
         if raw is not None:
             return _shape(raw)
     return ""
+
+
+def previews(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, str]:
+    """`preview` of each of *ids* in one statement (a listing of 2,000 ran 2,000 before): the first rows each
+    session's user typed, read down `idx_messages_session`; a session whose first rows are all compaction
+    carriers with nothing kept is read whole, as `preview` reads it."""
+    heads: dict[str, list[str]] = {ident: [] for ident in ids}
+    sql = (f"SELECT m.session_id, m.content FROM json_each(?) j JOIN messages m ON m.id IN"
+           f" (SELECT id {_TYPED.format(session='j.value')} LIMIT {_PREVIEW_HEADS})"
+           " ORDER BY m.session_id, m.timestamp, m.id")
+    for session, content in conn.execute(sql, (json.dumps(list(heads)),)):
+        heads[session].append(str(content))
+    shown = {}
+    for ident, rows in heads.items():
+        raw = next((raw for content in rows if (raw := _typed_text(content)) is not None), None)
+        shown[ident] = _shape(raw) if raw is not None else preview(conn, ident) if len(rows) == _PREVIEW_HEADS else ""
+    return shown
 
 
 def _typed_text(content: str) -> str | None:

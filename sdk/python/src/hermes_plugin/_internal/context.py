@@ -49,6 +49,38 @@ class NoModel(PluginError):
 
 
 @dataclass(frozen=True, slots=True)
+class UrlRefusal:
+    """(API 1.6) Why Hermes' browser would not open a URL. `message` is the sentence its browser tools give the model
+    (`Blocked: ...`); `host`, `rule` and `source` name the `security.website_blocklist` entry that matched, empty for
+    the other floors (a secret in the URL, a cloud-metadata address, a private address)."""
+
+    message: str
+    host: str = ""
+    rule: str = ""
+    source: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class UrlVerdict:
+    """(API 1.6) `Plugin.check_url`'s answer: `url` normalised as Hermes requests it, and the refusal (None: open
+    it)."""
+
+    url: str
+    refusal: UrlRefusal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChildPython:
+    """(API 1.6) How to start a Python program of the plugin's own (`Plugin.python_child()`): `argv` runs Hermes'
+    interpreter (append `-c ...`, `-m ...` or a script); `environ` is the environment Hermes gives its children
+    (no provider credentials, the profile's `HERMES_HOME`) with the plugin's `[plugin] python` packages importable.
+    Pass a credential the program needs in `environ` yourself, by name."""
+
+    argv: tuple[str, ...]
+    environ: Mapping[str, str]
+
+
+@dataclass(frozen=True, slots=True)
 class SessionFacts:
     """What Hermes knows about a stored session, read-only. `parent` is the session it was continued or
     delegated from; `delegated` says the parent delegated it (a subagent); `client` names the program
@@ -69,7 +101,10 @@ class SessionFacts:
 class PromptFacts:
     """What a prompt-section handler may look at: the new session, where it runs and who created it.
     `client` names the program that created the session (`cli`, `tui`, `desktop`, a plugin's frontend);
-    `source` is how it started (`cli`, `oneshot`, `gateway`, `subagent`, `cron`, ...)."""
+    `source` is how it started (`cli`, `oneshot`, `gateway`, `subagent`, `cron`, ...). (1.6) `terminal_backend` is
+    where its commands run (`terminal.backend`: `local`, `docker`, a plugin's backend) and `terminal_home_mode`
+    `terminal.home_mode` as set (`auto` when unset): a terminal backend's note to the model is written only while it is
+    the one selected."""
 
     session_id: str
     platform: str
@@ -77,6 +112,8 @@ class PromptFacts:
     client: str = ""
     cwd: str = ""
     model: str = ""
+    terminal_backend: str = "local"
+    terminal_home_mode: str = "auto"
 
 
 class Sessions(Protocol):
@@ -105,6 +142,13 @@ class Sessions(Protocol):
         """The most recently active session of *sources*. A workspace limits the search to that
         Git checkout, or the exact folder outside Git. With resumable=True only listable
         conversations with messages are eligible, excluding hidden and archived sessions."""
+        ...
+
+    def record(self, source: str, title: str, text: str) -> str:
+        """(API 1.6) The one write: file a delivery the plugin made (a notification's whole text) as a stored
+        conversation of one assistant row, titled *title*, so a client can open it by the returned id. *source*
+        is `cron` or one of the plugin's own `[[platform]]` names. Raises PluginError for another source or when
+        the store cannot be written."""
         ...
 
 
@@ -281,9 +325,22 @@ class Plugin(Protocol):
         ...
 
     def complete(self, task: str, system: str, user: str, *, json: bool = False, max_tokens: int | None = None,
-                 timeout: float | None = None) -> Completion:
+                 timeout: float | None = None, temperature: float | None = None,
+                 images: Sequence[tuple[str, bytes]] = ()) -> Completion:
         """One call to the model of side task *task* (declared in `[[task]]`: `auxiliary.<task>` in config,
-        else the main model). Raises NoModel when none is configured, PluginError when the call fails."""
+        else the main model). Raises NoModel when none is configured, PluginError when the call fails.
+
+        (1.6) *images* are `(mime type, bytes)` pictures sent after *user* (the model must read pictures). An empty
+        *system* sends no system message.
+        *timeout* and *temperature* are the plugin's defaults: `auxiliary.<task>.timeout` / `.temperature` win, and
+        for a task declared with `inherit`, so do the inherited task's (`auxiliary.vision.temperature`)."""
+        ...
+
+    def check_url(self, url: str, *, private_ok: bool = True) -> UrlVerdict:
+        """(API 1.6) Whether Hermes' browser would open *url*, by the floors its own browser tools apply: a URL that
+        carries a credential, a cloud-metadata address, then (unless *private_ok*, for a browser that runs on this
+        machine) a private address, then the user's `security.website_blocklist`. Only *url* itself is judged: a
+        redirect or an in-page navigation is the caller's to check."""
         ...
 
     def redact(self, text: str) -> str:
@@ -299,6 +356,11 @@ class Plugin(Protocol):
         """A program Hermes provisions (`node`, `uv`), installing it when allowed; else one on PATH; else None.
         `chromium` is the browser Hermes' own browser tool launches for this profile (`browser.executable_path`,
         Hermes' Chromium, the Docker image's); a pinned path that is not a browser raises `PluginError`."""
+        ...
+
+    def python_child(self) -> ChildPython:
+        """(API 1.6) How to start a Python child that imports the plugin's packages (a helper that outlives one
+        call: a bot, a server). The child is the plugin's to stop."""
         ...
 
     @property
@@ -343,6 +405,13 @@ class ToolCall:
     platform: str = "cli"
     progress: Callable[[str], None] = lambda text: None
     surface: str = ""
+    mask: Callable[[str], str] = lambda text: text
+
+    def redact(self, text: str) -> str:
+        """(API 1.6) *text* as a browser result may reach the model: secrets masked (`Plugin.redact`), and every
+        value `browser_vault` filled into a page in this conversation, wherever it appears (a page that echoes a
+        typed password, a URL that carries it)."""
+        return self.mask(text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,6 +471,10 @@ class CliUI(Protocol):
     def confirm(self, prompt: str, *, default: bool = False) -> bool: ...
 
 
+def _no_installer(name: str) -> Path:
+    raise PluginError(f"{name} cannot be installed from here: run `hermes` on the machine itself")
+
+
 @dataclass(frozen=True, slots=True)
 class CliContext:
     """`hermes <command>` running. `hermes` is how to run this same Hermes for this profile (argv), for a
@@ -414,3 +487,6 @@ class CliContext:
     new_worktree: Callable[[Path], Path] | None = None
     """Make an isolated checkout for a new chat, starting at the named folder's HEAD."""
     ui: CliUI | None = None
+    install_program: Callable[[str], Path] = _no_installer
+    """(API 1.6) Install a program Hermes provisions (`chromium`, `node`, `uv`, ...) now, as `hermes` itself would
+    on first use, and return its path; raises PluginError with the reason. For a setup command the person ran."""

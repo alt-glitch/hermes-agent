@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "The element reference from the snapshot (e.g., '@e5', '@e12')"
+    }
+  },
+  "required": [
+    "ref"
+  ]
+}

@@ -149,6 +149,8 @@
 "/history@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/history@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/busy@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
+"/stop@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_stop_ends_the_conversations_background_processes_as_mains_terminal_ui", "tests/e2e/test_rpc_stop.py::test_stop_during_a_turn_stops_the_turn_then_its_background_process"]
+"/stop@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_stop_ends_the_conversations_background_processes_as_mains_terminal_ui", "tests/e2e/test_rpc_stop.py::test_stop_during_a_turn_stops_the_turn_then_its_background_process"]
 "/reasoning@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/reasoning@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]
 "/autoprune@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui"]

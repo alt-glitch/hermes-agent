@@ -51,14 +51,8 @@ export class Overlays {
 
   /** Ctrl+B opens on the tab with live work: agents if a child runs, else processes if one runs, else the last tab. */
   work(tab?: WorkPanel['tab']): void {
-    const { processes, delegations } = this.host.session().activity
-    const chosen =
-      tab ??
-      (delegations.some(d => d.children.some(c => c.state.kind === 'running' || c.state.kind === 'queued'))
-        ? 'agents'
-        : processes.some(p => p.state.kind === 'running')
-          ? 'processes'
-          : this.lastTab)
+    const live = this.host.session().live()
+    const chosen = tab ?? (live.agents ? 'agents' : live.processes ? 'processes' : this.lastTab)
     const panel = new WorkPanel(chosen)
     this.current = { kind: 'work', panel }
     this.host.render()

@@ -21,10 +21,27 @@ export function duration(seconds: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
+/** A settled thing's time as a row's right column says it: `0.2s` under 10 s (never `0s` or `0.0s`), then
+ * `14s`, `1m 05s`. */
+export function took(seconds: number): string {
+  if (seconds < 10) return `${Math.max(0.1, seconds).toFixed(1)}s`
+  return duration(seconds)
+}
+
 const LOST: Record<LostCause, string> = {
   backend_gone: 'its sandbox went away',
   owner_died: 'Hermes stopped while it ran',
   exit_unseen: 'it ended after Hermes restarted; its exit status is unknown',
+}
+
+/** A process still running from before Hermes restarted (core #36): listed and stoppable again. */
+export const REATTACHED = 'still running after a restart'
+
+/** What it printed to the backend that died is not shown (core: a reattached process's output starts empty). */
+export const BEFORE_RESTART = 'what it printed before Hermes restarted is not shown'
+
+export function reattached(p: Process): boolean {
+  return p.reattached_at !== null && p.state.kind === 'running'
 }
 
 /** The state as a mark, its colour, and the words after the command. */
@@ -79,9 +96,10 @@ export function processStatus(
   }
 }
 
+/** The last *n* lines of *tail*; none when it printed nothing (never an empty rail row). */
 function lastLines(tail: string, n: number): string[] {
-  const lines = sanitize(tail).replace(/\n+$/, '').split('\n')
-  return n <= 0 ? [] : lines.slice(-n)
+  const text = sanitize(tail).replace(/\n+$/, '')
+  return n <= 0 || text.trim() === '' ? [] : text.split('\n').slice(-n)
 }
 
 /**
@@ -94,6 +112,7 @@ export function processRows(p: Process, now: number, t: Theme, width: number, un
   const words: Span[] = [
     sp(s.words, { fg: s.mark === '✗' ? t.error : s.settled ? t.muted : t.text }),
     ...(badge === '' ? [] : [sp(badge, { fg: t.accent })]),
+    ...(reattached(p) ? [sp(` · ${REATTACHED}`, { fg: t.muted })] : []),
   ]
   const head: Line = under
     ? [
@@ -154,7 +173,8 @@ export function processPanelRow(
   const wide = width >= 88
   const turn = wide ? padEnd(`turn ${p.started_by.turn}`, 8) : ''
   const where = wide && p.backend !== 'local' ? ` · ${sanitize(p.backend)}` : ''
-  const said = !s.settled && !stopping ? `running · ${s.words}` : s.words
+  const said =
+    !s.settled && !stopping ? `running · ${s.words}${reattached(p) ? ' · restarted' : ''}` : s.words
   const words = truncate(said + where, Math.max(8, Math.floor(width * 0.3)))
   const right =
     padEnd(words, Math.min(28, Math.max(textWidth(words), Math.floor(width * 0.3)))) +

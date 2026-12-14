@@ -34,8 +34,8 @@ from hermes.model.types import ToolCall
 from hermes.store.metrics import Metrics, MetricsStore, Sender, store_path
 from hermes.tools import Status, ToolSurface
 
-SCHEMA = Path("/home/dev/workspaces/_refs/hermes-baseline/hermes_cli/observability/schemas/"
-              "hermes.shared_metrics.v4.schema.json")
+# main's schema (hermes_cli/observability/schemas/ at 770108ef16), committed byte for byte with the contracts.
+SCHEMA = Path(__file__).resolve().parents[2] / "contracts/telemetry/hermes.shared_metrics.v4.schema.json"
 RESOURCE = m.resource("1.0.0", "linux", "x86_64", "git")
 START = datetime(2026, 3, 1, 9, tzinfo=UTC)
 

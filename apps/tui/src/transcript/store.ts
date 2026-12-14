@@ -187,6 +187,7 @@ export class TranscriptStore {
           shown += 80
           break
         case 'tool_result':
+        case 'program':
           break
         case 'attachment':
           shown += 40

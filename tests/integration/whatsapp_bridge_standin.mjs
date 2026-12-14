@@ -10,7 +10,7 @@
 // A file `standin-exit` in the session dir makes it exit at once with the number it holds.
 import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -78,7 +78,12 @@ const server = createServer(async (req, res) => {
   }
   const authorized = req.headers.authorization === `Bearer ${TOKEN}`;
   calls.push({ method: req.method, path: route, body: data, authorized });
-  if (SESSION) writeFileSync(path.join(SESSION, 'standin-calls.json'), JSON.stringify(calls));
+  if (SESSION) {
+    // Whole or not at all: the adapter may kill the bridge mid-write (main does right after a media send).
+    const file = path.join(SESSION, 'standin-calls.json');
+    writeFileSync(`${file}.part`, JSON.stringify(calls));
+    renameSync(`${file}.part`, file);
+  }
   if (!authorized) return reply(res, 401, { error: 'Unauthorized' });
   const failure = scripted(route);
   if (failure) return reply(res, failure.status, failure.body);

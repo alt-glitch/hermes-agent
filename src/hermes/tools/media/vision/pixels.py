@@ -1,14 +1,20 @@
 """Pixel work on an image before a model reads it: formats the vision APIs refuse re-encoded as PNG,
-a region cropped at full resolution, and a payload over the provider ceiling downscaled.
+a region cropped at full resolution, a payload over the provider ceiling downscaled, and a request's pictures
+brought within what a provider's `image_too_large` refusal said it takes (`fit`, the session's `Fitter`).
 
 Pillow ships with Hermes. Import it on the first pixel operation and keep
 the repair diagnostic for a damaged installation.
 """
 
 import base64
+import binascii
+import hashlib
 import io
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeGuard
+
+from hermes.model.pictures import IMAGE_PARTS, PictureLimit
 
 SUPPORTED = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 MAX_BASE64 = 20 * 1024 * 1024
@@ -188,3 +194,75 @@ def scale_note(scale: Scale | None, offset: Crop | None) -> str | None:
                      f"({offset.x}, {offset.y}); coordinates are relative to that crop origin — add the offset to "
                      "map back to the full image.")
     return " ".join(parts) if parts else None
+
+
+Shrunk = MutableMapping[tuple[bytes, PictureLimit], str | None]
+"""Pictures already fitted: (sha256 of the data URL, limit) -> the fitted URL (None: it cannot fit)."""
+
+
+def fit(messages: Sequence[Mapping[str, object]], limit: PictureLimit, shrunk: Shrunk | None = None
+        ) -> tuple[tuple[Mapping[str, object], ...], bool]:
+    """*messages* with every data-URL picture over *limit* shrunk to it (a part that cannot be brought within it
+    stays as it was), and whether every picture over it now fits. Links (`https:`) are the provider's to fetch and
+    stay. The same picture under the same limit always shrinks to the same bytes; *shrunk* keeps them, so a
+    conversation that sends a picture in every request shrinks it once."""
+    out: list[Mapping[str, object]] = []
+    whole = True
+    for message in messages:
+        content = message.get("content")
+        if not isinstance(content, list | tuple) or not any(_is_picture(part) for part in content):
+            out.append(message)
+            continue
+        parts = []
+        for part in content:
+            if _is_picture(part):
+                part, fits = _fitted(part, limit, shrunk)
+                whole = whole and fits
+            parts.append(part)
+        out.append({**message, "content": parts})
+    return tuple(out), whole
+
+
+def _is_picture(part: object) -> TypeGuard[Mapping[str, object]]:
+    return isinstance(part, Mapping) and part.get("type") in IMAGE_PARTS
+
+
+def _fitted(part: Mapping[str, object], limit: PictureLimit, memo: Shrunk | None
+            ) -> tuple[Mapping[str, object], bool]:
+    value = part.get("image_url")
+    url = value.get("url") if isinstance(value, Mapping) else value
+    if not isinstance(url, str):
+        return part, True
+    if memo is None:
+        shrunk = fitted_url(url, limit)
+    else:
+        key = (hashlib.sha256(url.encode()).digest(), limit)
+        shrunk = memo[key] if key in memo else memo.setdefault(key, fitted_url(url, limit))
+    if shrunk is None:
+        return part, False
+    if shrunk == url:
+        return part, True
+    return {**part, "image_url": {**value, "url": shrunk} if isinstance(value, Mapping) else shrunk}, True
+
+
+def fitted_url(url: str, limit: PictureLimit) -> str | None:
+    """*url* within *limit* (itself when it already fits or is not a `data:` URL); None when it is over the limit
+    and no smaller form fits. The axis that was over decides: a pixel downscale may re-encode to more bytes (PNG),
+    and that is fine when only the side was over."""
+    if not url.startswith("data:"):
+        return url
+    header, _, payload = url.partition(",")
+    try:
+        raw = base64.b64decode(payload, validate=False)
+    except (binascii.Error, ValueError):
+        return None if len(url) > limit.max_bytes else url
+    side = longest_side(raw)
+    if len(url) <= limit.max_bytes and (side is None or side <= limit.max_side):
+        return url
+    mime = header.removeprefix("data:").split(";", 1)[0].strip()
+    shrunk, _scale = shrink(raw, mime if mime.startswith("image/") else "image/jpeg", limit.max_bytes,
+                            max_side=limit.max_side)
+    new_side = longest_side(base64.b64decode(shrunk.partition(",")[2]))
+    if len(shrunk) > limit.max_bytes or (new_side is not None and new_side > limit.max_side):
+        return None
+    return shrunk

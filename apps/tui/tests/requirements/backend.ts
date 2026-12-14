@@ -60,7 +60,15 @@ function replay(session: string): void {
     { kind: 'reset', state: null },
     { kind: 'turn.started', turn: 't1', request: 'r1', message: messageOf('m1', 'user', 'show me') },
     { kind: 'message.committed', message: messageOf('m2', 'assistant', HOSTILE), turn: 't1' },
-    { kind: 'turn.finished', turn: 't1', request: 'r1', outcome: 'answered', error: null, usage: USAGE },
+    {
+      kind: 'turn.finished',
+      turn: 't1',
+      request: 'r1',
+      outcome: 'answered',
+      error: null,
+      failure: null,
+      usage: USAGE,
+    },
   ]
   events.forEach((event, seq) =>
     send({ jsonrpc: '2.0', method: 'event', params: { session, epoch: EPOCH, seq, event } }),

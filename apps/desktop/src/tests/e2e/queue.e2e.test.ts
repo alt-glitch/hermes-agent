@@ -92,3 +92,83 @@ test(`portal: queue a prompt, steer a running turn, redirect with Enter`, async 
     expect(userWords(w)).toContain('Redirect words')
   })
 })
+
+test(`portal: a Stop that reaches the server after its turn ended leaves the next turn running`, async () => {
+  const w = await World.create(
+    [
+      { delay: 6, text: 'First answer.' },
+      { delay: 2, text: 'Queued answer.' },
+    ],
+    { aux: 'Late stop' },
+  )
+  world = w
+  const window = await w.launch()
+  await guard(w, window, `late-stop`, async () => {
+    await sendPrompt(window, 'First prompt')
+    // The turn has started (the prompt is stored): until then the window has no turn to name, and
+    // a Stop names none (it stops whatever runs, as before).
+    await window.waitFor(
+      `[...document.querySelectorAll('.prompt-row')].some(r => r.innerText.includes('First prompt') && r.dataset.pending === 'false')`,
+      'the first turn to start',
+    )
+    await typeInto(window, 'Queued prompt')
+    await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
+    await window.click('[aria-label="Queue message"]')
+    await window.waitFor(has('1 Queued'), 'the queue stack')
+    // The network holds the Stop (main's race: completion wins the RPC, a218e81c0d) until the
+    // first turn has ended and the queued one runs; then it arrives.
+    await window.eval(`(() => {
+      const send = WebSocket.prototype.send
+      window.heldStops = []
+      window.releaseStops = () => { for (const [socket, raw] of window.heldStops) send.call(socket, raw); return window.heldStops.length }
+      WebSocket.prototype.send = function(raw){
+        if (JSON.parse(raw).method === 'turn.interrupt') { window.heldStops.push([this, raw]); return }
+        return send.call(this, raw)
+      }
+    })()`)
+    // Stop while the first turn is still the one on screen.
+    expect(await window.eval<boolean>(has('First answer.'))).toBe(false)
+    await window.click('[aria-label="Stop"]')
+    await window.waitFor('window.heldStops.length === 1', 'the Stop on the wire')
+    // It names the turn it stops.
+    expect(await window.eval<string | null>('JSON.parse(window.heldStops[0][1]).params.turn')).toBeString()
+    await window.waitFor(has('First answer.'), 'the first answer')
+    await window.waitFor(`!${has('1 Queued')} && ${busy}`, 'the queued prompt to run')
+    expect(await window.eval<number>('window.releaseStops()')).toBe(1)
+    await window.waitFor(has('Queued answer.'), 'the queued answer, not stopped by the late Stop')
+  })
+})
+
+test(`portal: Stop pauses the queue until Resume`, async () => {
+  const w = await World.create(
+    [
+      { text: 'Cut short: this reply streams slowly enough to be stopped.', chunk_delay: 0.4 },
+      { text: 'Queued answer.' },
+    ],
+    { aux: 'Stop holds' },
+  )
+  world = w
+  const window = await w.launch()
+  await guard(w, window, `stop-holds`, async () => {
+    await sendPrompt(window, 'First prompt')
+    await window.waitFor(has('Cut sho'), 'the reply to stream')
+    await typeInto(window, 'Queued prompt')
+    await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
+    await window.click('[aria-label="Queue message"]')
+    await window.waitFor(has('1 Queued'), 'the queue stack')
+    await window.click('[aria-label="Stop"]')
+    // The stopped turn ends and nothing starts by itself: the queue waits, paused (main's
+    // "Stop pauses the queue"), and the model never saw the queued words.
+    await window.waitFor(has('1 Queued — paused'), 'the paused queue')
+    await window.waitFor(idle, 'the stopped turn to end')
+    expect(userWords(w)).not.toContain('Queued prompt')
+    expect(await window.eval<boolean>(has('Queued answer.'))).toBe(false)
+    // Resume runs it.
+    await window.eval(
+      `[...document.querySelectorAll('.composer-status button')].find(b => b.innerText.trim() === 'Resume').click()`,
+    )
+    await window.waitFor(has('Queued answer.'), 'the queued prompt to run after Resume')
+    await window.waitFor(`!${has('1 Queued')}`, 'the stack to empty')
+    expect(userWords(w)).toContain('Queued prompt')
+  })
+})

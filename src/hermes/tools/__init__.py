@@ -5,7 +5,8 @@
   `Mutations` (told before a tool changes files: the agent's checkpoints).
 - `registry`: the built-in spec table and the toolset table, as data.
 - `registry.surface`: `ToolSurface`, the `tools[]` of one conversation, built once and pinned.
-- `registry.dispatch`: `normalize` (the name the transcript records) and `run_tool` (one call, one result).
+- `registry.dispatch`: `normalize` (the name the transcript records), `run_tool` (one call, one result) and
+  `fit_batch` (a batch's results within its room).
 - `registry.tool_search`: tool_search / tool_describe / tool_call over the deferred tools.
 - `specs/`: each family's spec rows, availability checks and per-surface renders; schemas as JSON.
 - `questions.types`: questions a tool puts to the user (`Approval`, `Clarify`, `Secret`) and their replies.
@@ -32,8 +33,9 @@ from hermes.tools.questions.types import (
     Secret,
     SecretReply,
 )
-from hermes.tools.registry.dispatch import normalize
+from hermes.tools.registry.dispatch import fit_batch, normalize, result_chars
 from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.spillover import Budget
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import (
@@ -45,6 +47,10 @@ from hermes.tools.registry.types import (
     Mutations,
     NoProvisioner,
     Part,
+    PluginPage,
+    PluginPages,
+    PluginTerminal,
+    PluginTerminals,
     Provisioner,
     Ran,
     Status,
@@ -60,12 +66,17 @@ __all__ = [
     "Approval",
     "ApprovalReply",
     "Asker",
+    "Budget",
     "Clarify",
     "ClarifyQuestion",
     "ClarifyReply",
     "ConversationState",
     "Decision",
     "DelegationSchema",
+    "PluginPage",
+    "PluginPages",
+    "PluginTerminal",
+    "PluginTerminals",
     "ImagePart",
     "Mutation",
     "Mutations",
@@ -89,8 +100,10 @@ __all__ = [
     "ToolSpec",
     "ToolSurface",
     "build_surface",
+    "fit_batch",
     "normalize",
     "restore_todos",
+    "result_chars",
     "run_tool",
     "sync_bundled_skills",
 ]
@@ -99,6 +112,7 @@ __all__ = [
 __all__ += [
     "a2a",
     "approval",
+    "bots",
     "browser",
     "connectors",
     "delegation",

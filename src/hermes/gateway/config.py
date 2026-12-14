@@ -8,7 +8,7 @@ user wrote that are not typed fields are the adapter's own (`extra`), as `main` 
 default the profile only inherits from the config table is not, so the user's variable wins over it.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -147,7 +147,9 @@ def _credentials(secrets: Mapping[str, str], env_names: tuple[str, ...], require
 
 def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets: Mapping[str, str], name: str,
                       env_names: tuple[str, ...], env_prefix: str, *, home_env: str | None = None,
-                      home_default: str | None = None, requires: tuple[str, ...] = ()) -> PlatformSettings | None:
+                      home_default: str | None = None, requires: tuple[str, ...] = (),
+                      switched_on: Callable[[], bool] | None = None,
+                      home: str | None = None) -> PlatformSettings | None:
     """The settings of platform *name*, or None when it is off. As on `main`, an `enabled` the user
     wrote decides (`false` wins over credentials in `.env`); without one, the platform runs when its
     credentials are set (`_credentials`). A block without `enabled` only carries settings: a
@@ -157,10 +159,12 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
 
     The home channel is `main`'s: the variable *home_env* (default `<PREFIX>_HOME_CHANNEL`) with
     its `_THREAD_ID` and `_NAME` siblings wins over `home_channel` in config.yaml, and with neither
-    the value of *home_default* (IRC's channel, ntfy's topic) is the home. A chat id is never split:
-    `group:<id>` and `!room:server` are ids."""
+    the value of *home_default* (IRC's channel, ntfy's topic), then the constant *home*, is the home. A chat id
+    is never split: `group:<id>` and `!room:server` are ids. *switched_on* is a plugin platform's own answer when
+    its credentials are not in the environment (its pairing)."""
     explicit = _explicit(user, name)
-    if explicit is False or (explicit is None and not _credentials(secrets, env_names, requires, _block(user, name))):
+    if explicit is False or (explicit is None and not _credentials(secrets, env_names, requires, _block(user, name))
+                             and not (switched_on is not None and switched_on())):
         return None
     block = _block(tree, name) or {}
     if not parse_bool(secrets.get(f"{env_prefix}_ENABLED"), default=True):   # `WHATSAPP_ENABLED=false`, as `main`
@@ -177,7 +181,8 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         token=_secret(_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None)),
         token_is_credential=bool(_text(block.get("token"))) or bool(env_names and is_credential(env_names[0])),
         api_key=_secret(_text(block.get("api_key"))),
-        home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default),
+        home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default,
+                           home),
         reply_to_mode=_reply_mode(secrets.get(f"{env_prefix}_REPLY_TO_MODE") or block.get("reply_to_mode")),
         restart_notice=parse_bool(block.get("gateway_restart_notification"), default=True),
         typing=parse_bool(block.get("typing_indicator"), default=True),
@@ -239,7 +244,8 @@ def _reply_mode(value: object) -> ReplyMode:
     return "off" if text == "off" else "all" if text == "all" else "first"
 
 
-def _home(value: object, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
+def _home(value: object, secrets: Mapping[str, str], variable: str, default: str | None,
+          constant: str | None = None) -> HomeChannel | None:
     if chat := _text(secrets.get(variable)):
         thread = _text(secrets.get(f"{variable}_THREAD_ID"))
         return HomeChannel(chat_id=ids.chat_id(chat), thread_id=ids.thread_id(thread) if thread else None,
@@ -249,7 +255,7 @@ def _home(value: object, secrets: Mapping[str, str], variable: str, default: str
         return HomeChannel(chat_id=ids.chat_id(str(value["chat_id"]).strip()),
                            thread_id=ids.thread_id(thread) if thread else None,
                            name=_text(value.get("name")))
-    if chat := _text(value) or (_text(secrets.get(default)) if default else None):
+    if chat := _text(value) or (_text(secrets.get(default)) if default else None) or _text(constant):
         return HomeChannel(chat_id=ids.chat_id(chat), name="Home")
     return None
 

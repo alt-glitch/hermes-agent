@@ -3,7 +3,7 @@
 
 import { IconArrowDown } from '@tabler/icons-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { StickToBottomInstance } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
@@ -11,13 +11,18 @@ import { useStore } from '../core/react'
 import { historyBefore, type LiveSession } from '../session/live'
 import type { PromptBlock } from './project'
 import { useSearchTarget } from './search-target'
+import type { ThreadWindow } from './thread-window'
 import './timeline.css'
 
 /** Scrolling back keeps the reader's place. Clicking "Show earlier" reveals the new page. */
-export const useHistoryNavigation = (live: LiveSession, scroll: StickToBottomInstance) => {
+export const useHistoryNavigation = (
+  live: LiveSession,
+  scroll: StickToBottomInstance,
+  thread: ThreadWindow,
+) => {
   const { t } = useServices()
   const before = useStore(live.transcript, historyBefore)
-  const search = useSearchTarget(live, scroll)
+  const search = useSearchTarget(live, scroll, thread)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const jump = useRef(false)
@@ -75,20 +80,6 @@ export const useHistoryNavigation = (live: LiveSession, scroll: StickToBottomIns
   }
 }
 
-/** Outer prompt rows are in document order. Read just the log(n) positions needed at this
- * instant, so resized images and expanding tool results cannot invalidate cached offsets. */
-const readingAt = (viewport: HTMLElement, prompts: HTMLCollectionOf<Element>): number => {
-  const top = viewport.getBoundingClientRect().top + 8
-  let low = 0
-  let high = prompts.length
-  while (low < high) {
-    const mid = (low + high) >>> 1
-    if ((prompts.item(mid)?.getBoundingClientRect().top ?? Infinity) <= top) low = mid + 1
-    else high = mid
-  }
-  return Math.max(0, low - 1)
-}
-
 const preview = (prompt: PromptBlock): string => {
   const text = prompt.text.trim().replace(/\s+/g, ' ') || prompt.attachments.map(file => file.name).join(', ')
   return text.length > 120 ? text.slice(0, 119) + '…' : text
@@ -103,11 +94,16 @@ export const Timeline = ({
   scroll,
   prompts,
   history,
+  thread,
 }: {
   readonly scroll: StickToBottomInstance
   readonly prompts: readonly PromptBlock[]
   readonly history: Navigation
+  /** The windowed thread: most prompt rows are not in the DOM, so the rail reads and jumps through it. */
+  readonly thread: ThreadWindow
 }) => {
+  // The rail's virtualizer is one mutable object: the React Compiler would keep its first items.
+  'use no memo'
   const { t } = useServices()
   const { scrollRef, contentRef, stopScroll } = scroll
   const [current, setCurrent] = useState(0)
@@ -141,8 +137,15 @@ export const Timeline = ({
     const body = contentRef.current
     const strip = ticks.current
     if (!viewport || !body || !strip) return
-    const rows = body.getElementsByClassName('prompt-row')
-    const read = () => setCurrent(readingAt(viewport, rows))
+    // Once a frame, after the windowed list has taken the scroll in (its listener runs after this one).
+    let pending = 0
+    const read = () => {
+      if (pending) return
+      pending = requestAnimationFrame(() => {
+        pending = 0
+        setCurrent(thread.reading())
+      })
+    }
     let timer = 0
     const reveal = () => {
       strip.dataset['scrolling'] = ''
@@ -158,28 +161,27 @@ export const Timeline = ({
     read()
     return () => {
       window.clearTimeout(timer)
+      cancelAnimationFrame(pending)
       delete strip.dataset['scrolling']
       size.disconnect()
       viewport.removeEventListener('scroll', read)
       viewport.removeEventListener('wheel', reveal)
       viewport.removeEventListener('touchmove', reveal)
     }
-  }, [scrollRef, contentRef, count])
+  }, [scrollRef, contentRef, count, thread])
 
-  // Keep a long rail following the transcript, except while choosing another prompt.
-  useLayoutEffect(() => {
+  // Keep a long rail following the transcript, except while choosing another prompt. After paint:
+  // scrolling the rail inside the commit would lay the whole thread out again mid-frame.
+  useEffect(() => {
     const element = ticks.current
     if (!element || element.matches(':hover, :focus-within') || count === 0) return
     rail.scrollToIndex(Math.min(current, count - 1) + offset, { align: 'auto' })
   }, [current, count, offset, rail])
 
   const jump = (index: number) => {
-    const viewport = scrollRef.current
-    const row = contentRef.current?.getElementsByClassName('prompt-row')[index]
-    if (!viewport || !row) return
     history.cancelJump()
     stopScroll()
-    viewport.scrollTop += row.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+    thread.toPrompt(index)
   }
   // Arrow keys move along every tick, mounted or not: scroll the target into the rail, then focus it.
   const navigate = (event: KeyboardEvent) => {

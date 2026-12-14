@@ -182,7 +182,12 @@ export async function start(
     globalShortcut,
     translucency: () => look.translucency,
   })
-  const browser = browserFeatures({ windows, log, guestPreload: join(appRoot, 'dist', 'guest.cjs') })
+  const browser = browserFeatures({
+    windows,
+    log,
+    guestPreload: join(appRoot, 'dist', 'guest.cjs'),
+    reach: (profile, url) => connections.reach(profile, url),
+  })
   const tray = new TrayMode({
     platform,
     iconPath: join(appRoot, 'assets', platform === 'darwin' ? 'icon-mac.png' : 'icon.png'),

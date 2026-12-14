@@ -235,6 +235,7 @@ class Compaction:
         cost = self.policy.image_cost
         saved = rough_rows(self.transcript.messages, cost) - rough_rows(rows, cost)
         self.transcript.replace(pinned.prompt, rows, uids, [entry.message for entry in result.rows])
+        self.setup.state.results_left()
         self.gauge.voided()
         emit(Compacted(tokens, tokens - saved, result.summarized))
         return pinned.surface

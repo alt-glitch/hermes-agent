@@ -213,13 +213,24 @@ def all_pages(conn: sqlite3.Connection, q: SessionQuery) -> list[QueryPage]:
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(histories(), filters_st, st.sampled_from(["activity", "started"]), st.integers(1, 4), st.booleans())
+# Three pinned conversations a page each: the pinned list (`queries._pinned`) must page from its cursor.
+@example([[Segment(f"s{i}", "cli", "m1", 100.0 + 50 * i, 0, f"Alpha plans s{i}", True, False, False, False,
+                   (("user", "alpha", 100.0 + 50 * i, True),))] for i in range(3)], (Pinned(True),), "activity", 1,
+         True)
+# s0 ties the cursor's activity (300) only by a message, its start far below: the message read must include the
+# cursor's own activity, or the page settles on s2 before the stamp read reaches s0.
+@example([[Segment(ident, "cli", "m1", started, 0, None, False, False, False, False, (("user", "alpha", at, True),))]
+          for ident, started, at in (("s1", 200.0, 300.0), ("s0", 100.0, 300.0), ("s2", 250.0, 260.0),
+                                     ("s3", 240.0, 250.0))], (), "activity", 1, True)
 def test_listing_is_the_model_paged_in_order(chains: list[list[Segment]], filters: tuple[Filter, ...],
                                              sort: str, limit: int, indexed: bool) -> None:
-    """Also with `hermes_messages_timestamp` and a freshest-first read of two rows a chunk (the first page of a
-    large file: `queries._freshest_first`), which must answer exactly what the whole-table query does."""
+    """Also with `hermes_messages_timestamp` (a fresh file has it; `main` can drop it) and a freshest-first read
+    of two rows a chunk (every page of a large file: `queries._freshest_first`; pinned conversations read by
+    their flag: `queries._pinned`), which must answer exactly what the whole-table query does."""
     conn = build(chains)
-    if indexed:
-        conn.execute(f"CREATE INDEX {queries.TIMESTAMP_INDEX} ON messages(timestamp)")
+    if not indexed:
+        conn.execute(f"DROP INDEX {queries.TIMESTAMP_INDEX}")
+    else:
         conn.execute("UPDATE sessions SET last_activity_at = started_at + 3 WHERE rowid % 3 = 0")
         conn.execute("UPDATE sessions SET last_activity_at = -5 WHERE rowid % 7 = 0")
     chunk, start = queries.TOP_CHUNK, queries.TOP_FROM

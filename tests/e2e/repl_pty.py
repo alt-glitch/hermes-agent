@@ -195,19 +195,21 @@ class Terminal:
             except OSError:
                 return
 
-    def type(self, text: str, *, per_key: float = 0.0) -> None:
-        """Send `text` as typed keys; `per_key` seconds apart, or in one write when 0."""
-        if not per_key:
+    def type(self, text: str, *, per_key: float = 0.0, lead: float = 0.0) -> None:
+        """Send `text` as typed keys: the first after `lead` seconds, the rest `per_key` seconds apart (a typist's
+        pace, so a program that tells a paste by its speed sees keys); in one write when both are 0."""
+        if not per_key and not lead:
             self._write(text)
             return
-        for char in text:
+        for n, char in enumerate(text):
+            time.sleep(per_key if n else lead)
             self._write(char)
-            time.sleep(per_key)
 
-    def press(self, *keys: str, gap: float = 0.05) -> None:
-        """Send named keys (see `KEYS`), `gap` seconds apart so each arrives in its own read."""
+    def press(self, *keys: str, gap: float = 0.05, lead: bool = False) -> None:
+        """Send named keys (see `KEYS`), `gap` seconds apart so each arrives in its own read; with `lead`, the
+        first one too, after whatever was sent before it."""
         for n, key in enumerate(keys):
-            if n:
+            if n or lead:
                 time.sleep(gap)
             self._write(KEYS[key])
 

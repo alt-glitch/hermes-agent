@@ -1,5 +1,12 @@
 import type { GroupRecord } from '@hermes/desktop-ipc'
-import type { Group, GroupLog, RoomId, WireClient } from '@hermes/wire'
+import {
+  newRequestId,
+  type Group,
+  type GroupAttachment,
+  type GroupLog,
+  type RoomId,
+  type WireClient,
+} from '@hermes/wire'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useServices } from '../app/services'
 import { ConfirmDialog } from '../menus/dialogs'
@@ -13,6 +20,9 @@ export function useGroupRecovery(room: RoomId, log: GroupLog | null, busy: boole
   const journal = useMemo(() => roomJournal(bridge, backends, room), [bridge, backends, room])
   const [entry, save] = useState<GroupRecord | null>()
   const [draft, change] = useState('')
+  /** Files uploaded for the next message, in the order the user added them. */
+  const [files, setFiles] = useState<readonly GroupAttachment[]>([])
+  const [uploading, setUploading] = useState(0)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [confirm, setConfirm] = useState<string | null>(null)
@@ -83,6 +93,7 @@ export function useGroupRecovery(room: RoomId, log: GroupLog | null, busy: boole
         journal,
         current: entry,
         text: draft,
+        files,
         retry,
         active: () =>
           alive.current && route.get() === page && client.hello?.profile === backends.home() && valid(),
@@ -97,12 +108,40 @@ export function useGroupRecovery(room: RoomId, log: GroupLog | null, busy: boole
         setEditing(version)
         setError(t.t('plugins.hermesBots.canonical.sendRefused'))
       }
-      if (!retry && (outcome === 'sent' || outcome === 'uncertain' || outcome === 'acknowledged'))
+      if (!retry && (outcome === 'sent' || outcome === 'uncertain' || outcome === 'acknowledged')) {
         change(words => (words === draft ? '' : words))
+        setFiles(current => current.filter(file => !files.includes(file)))
+      }
     } finally {
       sending.current = false
     }
   }
+
+  /** Keep one file for the next message (main: up to 8, each at most 15 MB). */
+  async function attach(client: WireClient, file: File) {
+    setError('')
+    if (file.size > 15_000_000) {
+      setError(t.t('plugins.hermesBots.group.attachmentTooLarge', { name: file.name }))
+      return
+    }
+    setUploading(n => n + 1)
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const added = await client.call('groups.upload', {
+        room_id: room,
+        upload_id: newRequestId(),
+        name: file.name || 'file',
+        mime: file.type || 'application/octet-stream',
+        data: bytes.toBase64(),
+      })
+      setFiles(current => (current.length < 8 ? [...current, added] : current))
+    } catch (reason) {
+      setError(describe(reason))
+    } finally {
+      setUploading(n => n - 1)
+    }
+  }
+  const detach = (file: GroupAttachment) => setFiles(current => current.filter(item => item !== file))
 
   const ready = entry !== undefined
   const recovery = (retryPost: () => void) => (
@@ -133,6 +172,9 @@ export function useGroupRecovery(room: RoomId, log: GroupLog | null, busy: boole
           <p dir="auto" className="group-saved-text">
             {post?.text ?? previous?.text}
           </p>
+          {!!post?.files?.length && (
+            <p className="group-saved-files">{post.files.map(file => file.name).join(', ')}</p>
+          )}
           {previous?.attachments && (
             <p>The previous version also saved attachments. They remain in its original record.</p>
           )}
@@ -180,5 +222,5 @@ export function useGroupRecovery(room: RoomId, log: GroupLog | null, busy: boole
       )}
     </>
   )
-  return { draft, change, pending, ready, send, recovery }
+  return { draft, change, files, uploading: uploading > 0, attach, detach, pending, ready, send, recovery }
 }

@@ -90,6 +90,8 @@ const WindowedRows = <T,>({
   readonly keyOf: (item: T) => string
   readonly row: (item: T) => ReactNode
 }) => {
+  // The virtualizer is one mutable object: the React Compiler would keep its first items.
+  'use no memo'
   const keys = useMemo(() => items.map(keyOf), [items, keyOf])
   const list = useRef<HTMLDivElement>(null)
   const [scroller, setScroller] = useState<HTMLElement | null>(null)

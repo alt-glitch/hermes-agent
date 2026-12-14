@@ -5,15 +5,33 @@
  * session). Settled children say how they ended; a failed one says why.
  */
 
-import type { Child, ChildState, Delegation } from '@hermes/wire'
+import type { Child, ChildState, Delegation, StopBy } from '@hermes/wire'
 import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import type { Theme } from '../view/theme'
-import { duration } from './process'
+import { duration, took } from './process'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 const SPIN = ['◐', '◓', '◑', '◒']
+
+/** Who stopped a child (`ChildInterrupted.by`, core R3); a value that cannot say says `stopped` (SPEC §0.3). */
+export function stoppedBy(by: StopBy | null): string {
+  switch (by) {
+    case 'user':
+      return 'stopped by you'
+    case 'parent':
+      return 'stopped by its parent'
+    case 'session_close':
+      return 'stopped: chat closed'
+    case null:
+      return 'stopped'
+    default: {
+      const _exhaustive: never = by
+      return _exhaustive
+    }
+  }
+}
 
 export function childStatus(
   state: ChildState,
@@ -37,7 +55,7 @@ export function childStatus(
     case 'failed':
       return { mark: '✗', style: { fg: t.error }, words: 'failed', live: false }
     case 'interrupted':
-      return { mark: '■', style: { fg: t.warn }, words: 'interrupted', live: false }
+      return { mark: '■', style: { fg: t.warn }, words: stoppedBy(state.by), live: false }
     case 'timed_out':
       return { mark: '⏱', style: { fg: t.warn }, words: 'timed out', live: false }
     default: {
@@ -119,26 +137,31 @@ export class Forest {
   /** Depth first: each tree's head, then its children, each followed by the trees that child made. */
   walk(): Walked[] {
     const out: Walked[] = []
-    const visit = (d: Delegation, depth: number, seen: ReadonlySet<string>) => {
-      out.push({ kind: 'tree', tree: d, depth })
+    const visit = (d: Delegation, depth: number, indent: string, seen: ReadonlySet<string>) => {
+      out.push({ kind: 'tree', tree: d, depth, indent })
       d.children.forEach((child, i) => {
-        out.push({ kind: 'child', tree: d, child, depth, last: i === d.children.length - 1 })
+        const last = i === d.children.length - 1
+        out.push({ kind: 'child', tree: d, child, depth, indent, last })
+        // A child's own delegations hang under it: the parent's rail runs on past them unless it was the last.
         for (const sub of this.sub(child.session))
-          if (!seen.has(sub.id)) visit(sub, depth + 1, new Set([...seen, sub.id]))
+          if (!seen.has(sub.id))
+            visit(sub, depth + 1, indent + (last ? '   ' : '│  '), new Set([...seen, sub.id]))
       })
     }
-    for (const root of this.roots) visit(root, 0, new Set([root.id]))
+    for (const root of this.roots) visit(root, 0, '', new Set([root.id]))
     return out
   }
 }
 
+/** A row of the walked forest; `indent` is the rails of the levels above it (`│  ` where a level goes on). */
 export type Walked =
-  | { readonly kind: 'tree'; readonly tree: Delegation; readonly depth: number }
+  | { readonly kind: 'tree'; readonly tree: Delegation; readonly depth: number; readonly indent: string }
   | {
       readonly kind: 'child'
       readonly tree: Delegation
       readonly child: Child
       readonly depth: number
+      readonly indent: string
       readonly last: boolean
     }
 
@@ -253,7 +276,7 @@ export function childRows(c: Child, indent: string, last: boolean, o: ChildOptio
       case 'failed':
       case 'interrupted':
       case 'timed_out':
-        return duration(state.duration_s)
+        return took(state.duration_s)
       default: {
         const _exhaustive: never = state
         return _exhaustive
@@ -283,7 +306,7 @@ export function childRows(c: Child, indent: string, last: boolean, o: ChildOptio
       case 'failed':
         return { text: state.error || 'failed', style: { fg: t.error } }
       case 'interrupted':
-        return { text: state.summary || 'stopped', style: { fg: t.warn } }
+        return { text: state.summary || stoppedBy(state.by), style: { fg: t.warn } }
       case 'timed_out':
         return { text: state.error || 'timed out', style: { fg: t.warn } }
       case 'queued':

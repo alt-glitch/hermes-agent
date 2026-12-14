@@ -33,7 +33,8 @@ from tests.e2e import fake_provider
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
 KEY = "diff-key-0123456789abcdef"
-CAPTURES = Path(os.environ.get("HERMES_API_CAPTURES", "/home/dev/workspaces/_refs/tmp/gateway-api/captures"))
+CAPTURES = Path(os.environ.get("HERMES_API_CAPTURES") or Path(
+    os.environ.get("HERMES_MAIN") or "/home/dev/workspaces/_refs/hermes-baseline").parent / "tmp/gateway-api/captures")
 HEADERS = ("content-type", "x-hermes-session-id", "x-hermes-session-key", "retry-after")
 SCRIPT: list[dict[str, Any]] = [
     {"text": "Hi there.", "cached": 4},   # the cache's part is still prompt to the API (main: session_prompt_tokens)
