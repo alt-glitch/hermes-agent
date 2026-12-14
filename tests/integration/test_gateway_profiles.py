@@ -619,3 +619,26 @@ def test_a_served_profiles_older_config_is_upgraded_before_it_is_read(root) -> N
     work_chat = Chat(work)
     work_chat.send("hi", "m1")
     assert work_chat.answer() == "from default"   # the profile is served after the upgrade
+
+
+def test_the_launch_profile_keeps_serving_after_a_config_change_rescan(root) -> None:
+    """A changed config.yaml re-scans the named profiles only; the launch profile, which holds the process's lock
+    and the one listener, keeps serving (`main` leaves the active profile out of its re-scan,
+    run_profile_reconcile.py `n != active`). The host writes `multiplex_profiles: true` into the launch config
+    itself at start, so before this the first forced re-scan (30 s) parked the launch profile on every root with a
+    second profile and its listener went away."""
+    path, start = root
+    host = start()
+    work = path / "profiles" / "work"
+    with (path / "config.yaml").open("a") as config:
+        config.write("# edited\n")
+    with (work / "config.yaml").open("a") as config:
+        config.write("# edited\n")
+    log = work / "logs" / "gateway.log"
+    _until(lambda: "Re-scanned profile 'work'" in _read(path / "logs" / "gateway.log") + _read(log), 45)
+    assert host.poll() is None
+    assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    assert _state(path)["parked_profiles"] == {}
+    default_chat = Chat(path)
+    default_chat.send("still there?", "m2")
+    assert default_chat.answer() == "from default"
