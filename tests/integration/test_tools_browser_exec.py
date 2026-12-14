@@ -451,13 +451,15 @@ def test_a_run_stopped_at_its_deadline_says_what_happened_and_never_just_retry(t
     url = f"http://127.0.0.1:{server.server_address[1]}/form"
     ctx = _ctx(tmp_path)
     try:
-        answer = _exec(ctx, f"new_tab({url!r})\nwait_for_load()\ntype_text('hunter2 secret words')\n"
-                            "click_at_xy(50, 50)\nprint('never')", timeout_s=5)
+        answer = _exec(ctx, f"new_tab({url!r})\nwait_for_load()\nprint(page_info())\n"
+                            "type_text('hunter2 secret words')\nclick_at_xy(50, 50)\nprint('never')", timeout_s=5)
         error = answer["error"]
         assert "timed out after 5s" in error and f"done: new_tab({url!r})" in error, error
         assert "done: type_text(<20 characters>)" in error and "hunter2" not in error, error
         assert "may or may not have happened: click_at_xy(50, 50)" in error, error
         assert "run only the steps that did not happen" in error and "retry with a larger" not in error
+        steps = [line.strip() for line in error.splitlines() if line.strip().startswith(("done:", "may or"))]
+        assert len(steps) == 3, steps   # the waits and looks in between are not steps
         assert not list((tmp_path / "home" / "cache" / "browser-use" / "journals").iterdir())
     finally:
         ctx.state.close()

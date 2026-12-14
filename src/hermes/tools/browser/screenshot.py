@@ -111,6 +111,10 @@ def _daemon_is_cloud() -> bool:
 # The harness helpers that can change a page or what it submits (`js` runs anything the model writes).
 JOURNALED = ("goto_url", "new_tab", "close_tab", "switch_tab", "click_at_xy", "type_text", "fill_input", "press_key",
              "dispatch_key", "upload_file", "scroll", "js", "cdp")
+# Helpers that only look or wait: their own inner `js`/`cdp` calls are not steps (a wait polling the page would bury
+# the click before it).
+QUIET = ("page_info", "list_tabs", "current_tab", "iframe_target", "wait", "wait_for_load", "wait_for_element",
+         "wait_for_network_idle", "capture_screenshot", "drain_events", "http_get", "ensure_real_tab")
 _TEXT_ARGS = {"type_text": 0, "fill_input": 1}   # the text typed is never written down, only its length
 
 
@@ -148,9 +152,22 @@ def _journal(helpers: Any, journal: Path) -> None:
             return result
         return step
 
+    def quiet(fn: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(fn)
+        def look(*args: Any, **kwargs: Any) -> Any:
+            depth[0] += 1
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                depth[0] -= 1
+        return look
+
     for name in JOURNALED:
         if callable(fn := getattr(helpers, name, None)):
             setattr(helpers, name, wrap(name, fn))
+    for name in QUIET:
+        if callable(fn := getattr(helpers, name, None)):
+            setattr(helpers, name, quiet(fn))
 
 
 def journal_of(journal: Path) -> tuple[tuple[str, ...], str | None]:
