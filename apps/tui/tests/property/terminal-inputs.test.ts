@@ -849,7 +849,7 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
   t.emit({ kind: 'turn.started', turn: 'one', request: one, message: userMessage(one, 'first') })
   t.emit({
     kind: 'queue.changed',
-    queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [] }],
+    queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [], held: false }],
     held: false,
   })
   await tick()
@@ -869,7 +869,7 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
   })
   t.emit({
     kind: 'queue.changed',
-    queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [] }],
+    queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [], held: true }],
     held: true,
   })
   await tick()
