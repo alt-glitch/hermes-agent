@@ -225,7 +225,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
       outcome: turn.interrupted ? 'interrupted' : 'answered',
       error: null,
       failure: null,
-      stopped_by: turn.interrupted ? 'user' : null,
+      stopped_by: turn.interrupted ? 'user' : 'nobody',
       usage: {
         input_tokens: 0,
         output_tokens: 0,

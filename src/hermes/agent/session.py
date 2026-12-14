@@ -198,6 +198,7 @@ class Session:
         self._compaction = compaction
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
+        self.last_stop: Stop | None = None   # what stopped the last turn (None: it was not stopped)
         self._live: Live | None = None
         self._context, self._personality = setup.options.context, ""
         self._emit: EventSink = _ignore
@@ -401,7 +402,7 @@ class Session:
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
-                                                            desktop=desktop)),
+                                                            desktop=desktop, yield_asked=live.take_yield)),
                         environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel,
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
@@ -443,6 +444,7 @@ class Session:
         finally:
             result_steers = self._inbox.close()
             returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
+            self.last_stop = self._cancel.stop if self._cancel is not None else None
             self._cancel = self._live = None
             self._emit = _ignore
             if lease is not None:

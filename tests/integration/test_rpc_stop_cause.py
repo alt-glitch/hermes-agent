@@ -14,7 +14,7 @@ import pytest
 from tests.e2e import fake_provider
 
 from hermes.core.home import Home
-from hermes.model.cancel import StopIssuer
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.rpc import events as ev
 from hermes.rpc.live.engine import AgentEngine
 from hermes.rpc.live.sessions import Live
@@ -29,9 +29,11 @@ SLOW = {"text": "word " * 200, "chunk_delay": 0.05}
 WAIT = 30.0
 
 
-@pytest.mark.parametrize(("how", "expected"), [("interrupt", "user"), ("close", "gateway_shutdown")])
-def test_turn_finished_names_who_stopped_the_turn(tmp_path: Path, how: Literal["interrupt", "close"],
+@pytest.mark.parametrize(("how", "expected"), [("interrupt", "user"), ("close", "gateway_shutdown"),
+                                               ("agent", "timed_out")])
+def test_turn_finished_names_who_stopped_the_turn(tmp_path: Path, how: Literal["interrupt", "close", "agent"],
                                                   expected: str) -> None:
+    """`agent`: the conversation's own stop (a watchdog, a profile change) that the registry never saw."""
     home = tmp_path / "home"
     home.mkdir()
     server = fake_provider.serve([SLOW], tmp_path / "requests.jsonl")
@@ -60,6 +62,10 @@ def test_turn_finished_names_who_stopped_the_turn(tmp_path: Path, how: Literal["
         assert streaming.wait(WAIT), "the reply never streamed"
         if how == "interrupt":
             assert live.interrupt(key, receipt.turn) == receipt.turn
+        elif how == "agent":
+            opened = engine._opened(key)
+            assert opened is not None
+            opened.session.interrupt(Stop.by(StopIssuer.TIMED_OUT, "the turn ran too long"))
         else:
             live.close()
         live.join(WAIT)
@@ -76,4 +82,4 @@ def test_turn_finished_names_who_stopped_the_turn(tmp_path: Path, how: Literal["
 
 def test_every_system_that_stops_work_has_its_name_on_the_wire() -> None:
     """A stopper added to `StopIssuer` must be nameable in `turn.finished.stopped_by`, or the wire would lie."""
-    assert {issuer.value for issuer in StopIssuer} | {"user"} == set(get_args(ev.StoppedBy.__value__))
+    assert {issuer.value for issuer in StopIssuer} | {"user", "nobody"} == set(get_args(ev.StoppedBy.__value__))

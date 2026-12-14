@@ -439,6 +439,10 @@ class ToolContext:
     delegated_for: str | None = None
     tools: ToolSurface | None = None    # the conversation's tools, set by `dispatch.run` for the call it runs
     budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
+    yield_asked: Callable[[], bool] | None = None
+    """True once (it is taken) when a person's message arrived while this round's tools ran: a foreground command
+    still running is handed to the background so the message is not held behind it (`main` 463292351f). None:
+    nobody can send one."""
 
     @property
     def delegated(self) -> bool:

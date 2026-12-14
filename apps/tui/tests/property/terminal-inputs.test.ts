@@ -768,7 +768,7 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
     outcome: 'answered',
     error: null,
     failure: null,
-    stopped_by: null,
+    stopped_by: 'nobody',
     usage,
   })
   await tick()

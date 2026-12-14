@@ -13,12 +13,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core import units
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.tools.exec import environment, guards, shell
+from hermes.tools.exec import environment, guards, shell, spawn
 from hermes.tools.exec import hints as hints
 from hermes.tools.exec import output as output
-from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, BackendMissing
+from hermes.tools.exec.backends.contract import (
+    BackendDegraded,
+    BackendError,
+    BackendMissing,
+    ExitUnseen,
+    Job,
+    Yielded,
+    Yielding,
+)
 from hermes.tools.exec.policy import PolicyError, TerminalPolicy, policy
 from hermes.tools.exec.processes import Launch
 from hermes.tools.files.paths import dumps, error
@@ -63,6 +72,10 @@ PROMOTED_NOTE_POLL_ONLY = (
     "Requested foreground timeout {requested}s exceeds the {cap}s cap, so this command was started as a tracked "
     "background process instead of being refused. Do NOT re-run it. This session cannot receive completion "
     "notifications, so poll it with process_manage(action=\"poll\", session_id=...) until it exits.")
+YIELDED_NOTE = ("The user sent a message while this command was running, so it was moved to the background WITHOUT "
+                "being killed and is still running. You will be notified when it exits (notify_on_complete). Read the "
+                "user's message and respond to it now; use process_manage(action='poll'|'wait'|'log', session_id=...) "
+                "to check on this command.")
 WATCH_CONFLICT = ("watch_patterns ignored because notify_on_complete=True; these two flags produce duplicate "
                   "notifications when combined")
 HEARTBEAT_IGNORED = "heartbeat needs notify=true delivery, which this session cannot receive"
@@ -228,19 +241,87 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
     with env.lock:
         script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env,
                                   transient=tuple(ctx.state.skill_env))
-        done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
+        def stop() -> bool:
+            return ctx.cancel.is_set
+
+        asked = ctx.yield_asked if ctx.async_delivery else None
+        if asked is not None and isinstance(env.backend, Yielding):
+            ran = env.backend.run_or_yield(script, Path(cwd), units.seconds(timeout), stop=stop, hand_off=asked)
+            if isinstance(ran, Yielded):
+                launch = Launch(request.command, cwd, True, (), 0, False, False, turn=ctx.turn, call=ctx.call_id)
+                return _yielded(ctx, env, launch, fallback, ran, marker)
+            done = ran
+        else:
+            done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=stop)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
             env.cwd = ended
-    limit = parse_int(ctx.config.get("tool_output.max_bytes"), 50_000)
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
-    seen = output.shown(raw, request.command, note, ctx,
-                        limit=limit, enabled=parse_bool(ctx.config.get("security.redact_secrets"), True))
+    seen = _shown(ctx, raw, request.command, note)
     approval = ctx.approval_note
     if approval and done.interrupted:
         approval = approval.rstrip(".") + ", then interrupted."
     return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval))
+
+
+def _shown(ctx: ToolContext, raw: str, command: str, note: str) -> output.Shown:
+    """A foreground command's output as the model is shown it (capped, redacted)."""
+    return output.shown(raw, command, note, ctx, limit=parse_int(ctx.config.get("tool_output.max_bytes"), 50_000),
+                        enabled=parse_bool(ctx.config.get("security.redact_secrets"), True))
+
+
+def _yielded(ctx: ToolContext, env: environment.Environment, launch: Launch, fallback: dict[str, str] | None,
+             ran: Yielded, marker: str) -> str:
+    """A person's message arrived while the command ran: it goes on running in the background, the model hears of
+    its end (notify_on_complete), and the turn reads the message now. `main`'s keys in `main`'s order (terminal_tool
+    `yielded_to_background`)."""
+    procs = environment.processes(ctx, env.policy.daemon_term_grace_seconds)
+    proc = procs.hand(_Unmarked(ran.job, marker), launch, ran.output, env.backend.name)
+    seen = _shown(ctx, ran.output.decode("utf-8", errors="replace"), launch.command, "")
+    result: dict[str, object] = {"output": seen.text, "exit_code": None, "error": None,
+                                 "status": "yielded_to_background", "session_id": proc.id, "pid": proc.job.pid,
+                                 "notify_on_complete": True, "note": YIELDED_NOTE}
+    if fallback:
+        result["cwd_fallback"] = _fallback_note(fallback)
+    return dumps(result)
+
+
+class _Unmarked:
+    """A yielded foreground command's job, read without the end line its script prints last (the marker around the
+    directory it ended in): the background process shows what the command printed, nothing of the wrapper."""
+
+    def __init__(self, job: Job, marker: str) -> None:
+        self._job, self._output = job, shell.WithoutEnd(marker)
+        self.pid, self.stdin, self.interval = job.pid, job.stdin, job.interval
+
+    @property
+    def tree(self) -> spawn.Tree | None:
+        return self._job.tree
+
+    def fileno(self) -> int | None:
+        return self._job.fileno()
+
+    def read(self) -> bytes | None:
+        chunk = self._job.read()
+        if chunk is None:
+            return self._output.end() or None
+        return self._output.feed(chunk)
+
+    def poll(self) -> int | ExitUnseen | None:
+        return self._job.poll()
+
+    def kill(self, grace: float) -> bool:
+        return self._job.kill(grace)
+
+    def write(self, data: bytes) -> int:
+        return self._job.write(data)
+
+    def close_stdin(self) -> None:
+        self._job.close_stdin()
+
+    def release(self) -> None:
+        self._job.release()
 
 
 def _result(command: str, cwd: str, code: int, seen: output.Shown, ended: str | None,

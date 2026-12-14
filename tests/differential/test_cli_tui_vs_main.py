@@ -206,11 +206,12 @@ def prepare_home(side: Side, scenario: Scenario) -> None:
 
 
 def cleaner(run: Path) -> Callable[[str], str]:
-    """Run paths and session ids out of a frame (they differ between the runs, not between the programs)."""
+    """Run paths, session and process ids out of a frame (they differ between the runs, not between the programs)."""
     subs = [(re.compile(re.escape(str(run / "home"))), "$HERMES_HOME"),
             (re.compile(re.escape(str(run / "work"))), "$WORK"), (re.compile(re.escape(str(run))), "$RUN"),
             (re.compile(r"\b\d{8}_\d{6}_[0-9a-f]{6}\b"), "$SESSION"),
-            (re.compile(r"\blocal-[0-9a-f]{16,64}\b"), "$SESSION")]
+            (re.compile(r"\blocal-[0-9a-f]{16,64}\b"), "$SESSION"),
+            (re.compile(r"\bproc_[0-9a-f]{12}\b"), "$PROCESS")]
 
     def apply(text: str) -> str:
         for pattern, replacement in subs:
@@ -308,9 +309,6 @@ def run_side(main: bool, name: str, scenario: Scenario, root: Path) -> str:
 # Behaviour main has that the backend has not built yet, by scenario: each names its owner and flips to a failure
 # (strict) the day it is built, so the entry is removed with the fix.
 NOT_BUILT = {
-    "busy-interrupt": "agent/tools (core): main yields a running foreground command to the background when a message "
-                      "interrupts the turn (463292351f, terminal_tool `yielded_to_background`, notify_on_complete); "
-                      "here the message waits for the command to finish (plans/core-v1.md, From terminal)",
 }
 
 

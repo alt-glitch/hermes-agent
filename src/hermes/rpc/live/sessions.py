@@ -142,6 +142,7 @@ class Ended:
     outcome: TurnOutcome
     error: str | None = None
     failure: ev.TurnError | None = None
+    stopped_by: ev.StoppedBy = "nobody"   # an interrupted turn's cause, as its engine knows it ("nobody": not known)
 
 
 class Host(Protocol):
@@ -923,9 +924,7 @@ class Live:
             if not _silent(claim):
                 self.streams.emit(key, ev.TurnFinished(turn=claim.turn, request=claim.job.request,
                                                        outcome=ended.outcome, error=ended.error, usage=host.total,
-                                                       failure=ended.failure,
-                                                       stopped_by=_stopped_by(claim.job.cancel)
-                                                       if ended.outcome == "interrupted" else None))
+                                                       failure=ended.failure, stopped_by=_stopped_by(ended, claim)))
             for event in notes:
                 self.streams.emit(key, event)
             if self._updated_locked(key) and notes:
@@ -1164,7 +1163,12 @@ class TurnHost:
             self.live._queue_changed_locked(self.key, self.session)
 
 
-def _stopped_by(cancel: Cancel) -> ev.StoppedBy:
-    """Who stopped the turn: the issuer of the first stop that took effect, a person when none is named."""
-    stop = cancel.stop
+def _stopped_by(ended: Ended, claim: Claim) -> ev.StoppedBy:
+    """Who stopped an interrupted turn: what its engine says (the agent's own stop: a watchdog, a profile change), else
+    the issuer of the stop this registry set (a person when none is named); `nobody` for any other outcome."""
+    if ended.outcome != "interrupted":
+        return "nobody"
+    if ended.stopped_by != "nobody":
+        return ended.stopped_by
+    stop = claim.job.cancel.stop
     return "user" if stop is None or stop.issuer is None else stop.issuer.value

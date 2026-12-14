@@ -10,9 +10,11 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, runtime_checkable
 
+from hermes.core.units import Seconds
 from hermes.tools.exec.spawn import Finished, Tree
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
@@ -106,6 +108,26 @@ class Backend(Protocol):
 
     def close(self) -> None:
         """Tear down what this backend started (a kept container is left running)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Yielded:
+    """A foreground command handed to the background while it ran: its job and what it printed so far."""
+
+    job: Job
+    output: bytes
+
+
+@runtime_checkable
+class Yielding(Protocol):
+    """A backend whose foreground command can be handed to the background without being stopped (a live process on
+    this host: `main` yields only on its local backend, 463292351f)."""
+
+    def run_or_yield(self, script: str, place: Path, timeout: Seconds, *, stop: Callable[[], bool],
+                     hand_off: Callable[[], bool]) -> Finished | Yielded:
+        """`Backend.run` in the host directory *place*, except that once *hand_off* answers True while the command
+        runs, it is returned running."""
         ...
 
 

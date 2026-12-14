@@ -27,6 +27,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from hermes.core import units
 from hermes.core.proc import START_TOLERANCE_TICKS, TICKS_PER_SECOND, ProcessId, send_signal
 
 TAG_VAR = "HERMES_EXEC_TAG"
@@ -53,6 +54,15 @@ class Finished:
     timed_out: bool = False
     interrupted: bool = False      # the caller's stop fired; the tree was killed
     bounded: bool = False          # the line bound was reached; the tree was killed (like `| head`)
+
+
+@dataclass(frozen=True, slots=True)
+class Handed:
+    """A `run` whose caller took the still-running child over (`hand_off`): nothing was killed or closed, and
+    `output` is what it printed so far. The child is the caller's now (read it, poll it, close it)."""
+
+    child: Child
+    output: bytes
 
 
 def _never() -> bool:
@@ -230,17 +240,31 @@ def run(argv: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float
     """Run *argv* to its end, the deadline (exit 124), *stop* (exit 130) or *max_lines* stdout lines
     (exit 0). In the last three cases the whole tree is killed. *stdin* bytes are fed and closed."""
     child = spawn(argv, cwd=cwd, env=env, stdin=Stdin.NULL if stdin is None else Stdin.PIPE, merge=merge)
+    ran = wait_or_hand(child, units.seconds(timeout), stop=stop, feed=stdin or b"", max_lines=max_lines, grace=grace)
+    assert isinstance(ran, Finished)   # nobody can take it over without `hand_off`
+    return ran
+
+
+def wait_or_hand(child: Child, timeout: units.Seconds, *, stop: Callable[[], bool] = _never,
+                 hand_off: Callable[[], bool] = _never, feed: bytes = b"", max_lines: int | None = None,
+                 grace: float = GRACE_S) -> Finished | Handed:
+    """Drain *child* as `run` does. Once *hand_off* answers True while it runs, the still-running child and its
+    output so far are returned (`Handed`) instead of waited for: `main`'s yield to the background (463292351f)."""
     try:
         try:
-            out, err, why = _pump(child, time.monotonic() + timeout, stop, stdin or b"", max_lines)
+            out, err, why = _pump(child, time.monotonic() + timeout, stop, feed, max_lines, hand_off)
         except BaseException:
             # The child owns a separate process group, so Ctrl+C only reached its caller.
             child.kill(grace)
             raise
+        if why == "hand_off":
+            return Handed(child, out)
         if why is not None:
             child.kill(grace)
-    finally:
+    except BaseException:
         child.close()
+        raise
+    child.close()
     code = child.wait()
     assert code is not None
     if why == "stop":
@@ -251,9 +275,9 @@ def run(argv: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float
 
 
 def _pump(child: Child, deadline: float, stop: Callable[[], bool], feed: bytes,
-          max_lines: int | None) -> tuple[bytes, bytes, str | None]:
+          max_lines: int | None, hand_off: Callable[[], bool] = _never) -> tuple[bytes, bytes, str | None]:
     """Drain the child's output until EOF (plus a short linger once the leader exits). Returns
-    (stdout, stderr, why it stopped early: "deadline", "stop", "bound", or None)."""
+    (stdout, stderr, why it stopped early: "deadline", "stop", "bound", "hand_off", or None)."""
     sel = selectors.DefaultSelector()
     bufs = {child.fd: bytearray()}
     sel.register(child.fd, selectors.EVENT_READ)
@@ -272,6 +296,8 @@ def _pump(child: Child, deadline: float, stop: Callable[[], bool], feed: bytes,
                 return bytes(bufs[child.fd]), bytes(bufs.get(child.err_fd or -1, b"")), "stop"
             if exited_at is None and child.poll() is not None:
                 exited_at = now
+            if exited_at is None and hand_off():
+                return bytes(bufs[child.fd]), bytes(bufs.get(child.err_fd or -1, b"")), "hand_off"
             if exited_at is not None and (now - exited_at > _LINGER_S or not sel.get_map()):
                 break
             if not sel.get_map():

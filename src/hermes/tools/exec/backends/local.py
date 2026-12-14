@@ -2,11 +2,13 @@
 
 import os
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.proc import ProcessId, Verdict, verdict
+from hermes.core.units import Seconds
 from hermes.tools.exec import spawn
-from hermes.tools.exec.backends.contract import EXIT_UNSEEN, Capabilities, ExitUnseen
+from hermes.tools.exec.backends.contract import EXIT_UNSEEN, Capabilities, ExitUnseen, Yielded
 
 if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
@@ -111,6 +113,13 @@ class Local:
             stdin: bytes | None = None) -> spawn.Finished:
         return spawn.run([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/",
                           env={**self._env, **self._skill_env}, timeout=timeout, stop=stop, stdin=stdin)
+
+    def run_or_yield(self, script: str, place: Path, timeout: Seconds, *, stop: Callable[[], bool],
+                     hand_off: Callable[[], bool]) -> spawn.Finished | Yielded:
+        child = spawn.spawn([self._bash, "-c", script], cwd=str(place) if place.is_dir() else "/",
+                            env={**self._env, **self._skill_env})
+        ran = spawn.wait_or_hand(child, timeout, stop=stop, hand_off=hand_off)
+        return Yielded(LocalJob(ran.child), ran.output) if isinstance(ran, spawn.Handed) else ran
 
     def start(self, script: str, *, cwd: str, pty: bool) -> LocalJob:
         env = {**self._env, **self._skill_env, "PYTHONUNBUFFERED": "1"}

@@ -262,7 +262,8 @@ class AgentEngine:
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
-        return Ended(outcome, result.notice or result.error or None, _model_failed(result))
+        return Ended(outcome, result.notice or result.error or None, _model_failed(result),
+                     _stopped(opened.session.last_stop))
 
     def _deliver(self, job: Job, host: Host) -> Ended:
         """The oldest notification waiting for the conversation, run as a turn of its own (its row is the
@@ -285,7 +286,7 @@ class AgentEngine:
         if result is None:
             return Ended("answered")
         return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.notice or result.error or None,
-                     _model_failed(result))
+                     _model_failed(result), _stopped(opened.session.last_stop))
 
     def _pictures(self, attachments: tuple[Attachment, ...]) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
@@ -816,3 +817,10 @@ def _ask(_question: OpenQuestion) -> None:
 def _uploads(attachments: tuple[Attachment, ...]) -> tuple[Upload, ...]:
     """Attached files as the user row keeps them (clients show them; the model never sees their ids)."""
     return tuple(Upload(file.id, file.name, file.mime) for file in attachments)
+
+
+def _stopped(stop: Stop | None) -> ev.StoppedBy:
+    """Who stopped the agent's turn (`nobody` when it was not stopped)."""
+    if stop is None:
+        return "nobody"
+    return "user" if stop.issuer is None else stop.issuer.value

@@ -1069,7 +1069,7 @@ export class FakeBackend {
           error: null,
           usage: noUsage,
           failure: null,
-          stopped_by: push.type === 'turn.completed' ? null : 'user',
+          stopped_by: push.type === 'turn.completed' ? 'nobody' : 'user',
         })
         return
       }
