@@ -162,7 +162,6 @@ class Status(enum.Enum):
     UNKNOWN_TOOL = "unknown_tool"      # no such tool on this surface or in the catalog
     NOT_RUN = "not_run"                # never started (stop, failed save): synthetic result
     OUTCOME_UNKNOWN = "outcome_unknown"  # started, result lost (stop while running): synthetic
-    INTERRUPTED = "interrupted"        # the handler returned early because the turn was stopped; its result is kept
 
 
 type DeniedBy = Literal["person", "expired", "withdrawn", "policy", "hard_block", "hook"]

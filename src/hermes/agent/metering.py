@@ -193,12 +193,10 @@ def toolset_of(name: str, surface: ToolSurface) -> str:
 
 _OUTCOMES: Final[dict[Status, m.ToolOutcome]] = {
     Status.OK: "success", Status.ERROR: "failed", Status.DENIED: "blocked", Status.INVALID: "failed",
-    Status.UNKNOWN_TOOL: "failed", Status.NOT_RUN: "cancelled", Status.OUTCOME_UNKNOWN: "cancelled",
-    Status.INTERRUPTED: "cancelled"}
+    Status.UNKNOWN_TOOL: "failed", Status.NOT_RUN: "cancelled", Status.OUTCOME_UNKNOWN: "cancelled"}
 _ERRORS: Final = {Status.OK: "none", Status.ERROR: "tool_error", Status.DENIED: "blocked",
                   Status.INVALID: "invalid_arguments", Status.UNKNOWN_TOOL: "invalid_arguments",
-                  Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted",
-                  Status.INTERRUPTED: "interrupted"}
+                  Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted"}
 
 
 def tool_failed(event: ToolFinished) -> bool:
