@@ -212,7 +212,8 @@ class AgentEngine:
             if job.skill:
                 try:
                     context, revision = load_invocation(job.text, opened.session.skill_context(),
-                                                        revision=job.skill_revision or job.queued_revision or "")
+                                                        revision=job.skill_revision or job.queued_revision or "",
+                                                        replay=job.skill_replay)
                 except (ValueError, OSError):
                     return _unavailable("skill", "The selected skill changed or is unavailable. Check it and resend.")
                 message = message.with_context(context, skill_revision=revision)
