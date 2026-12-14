@@ -591,7 +591,7 @@ def _usage(raw: Mapping[str, Any]) -> Usage:
     completion = raw.get("completion_tokens_details") or {}
     details = details if isinstance(details, Mapping) else {}
 
-    def first(*found: Any) -> int:
+    def first(*found: object) -> int:
         return next((int(v) for v in found if isinstance(v, int | float) and v), 0)
 
     return Usage(prompt_tokens=first(raw.get("prompt_tokens"), raw.get("input_tokens")),
