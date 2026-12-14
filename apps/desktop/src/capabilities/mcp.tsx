@@ -121,7 +121,7 @@ interface DetailProps {
 }
 
 /** What the agent's own conversations last saw of this server (`mcp.status`: never a probe of its own). */
-const useRuntime = (profile: string, name: string): McpServerStatus | null => {
+const useRuntime = (profile: string, name: string, revision: string): McpServerStatus | null => {
   const { backends } = useServices()
   const [row, setRow] = useState<McpServerStatus | null>(null)
   useEffect(() => {
@@ -133,7 +133,7 @@ const useRuntime = (profile: string, name: string): McpServerStatus | null => {
     return () => {
       live = false
     }
-  }, [backends, profile, name])
+  }, [backends, profile, name, revision]) // read again after a switch or edit (a new revision)
   return row
 }
 
@@ -156,7 +156,7 @@ const runtimeCopy = (row: McpServerStatus | null) => {
 
 const Details = ({ profile, server, revision, disabled, write, toggle, refresh }: DetailProps) => {
   const { t, backends, bridge } = useServices()
-  const runtime = useRuntime(profile, server.name)
+  const runtime = useRuntime(profile, server.name, revision)
   const said = runtimeCopy(runtime)
   const [result, setResult] = useState<McpProbe | null>(null)
   const [pending, setPending] = useState(false)
