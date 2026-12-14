@@ -233,10 +233,11 @@ test('two profiles of one machine are not peers: nothing is told and nothing dra
   push('a', 'default')
   await flush()
   expect(a.drains).toBe(0)
-  // The sole machine is told once that no other machine's agents are reachable.
-  expect(a.rosters.get('default')).toEqual([[]])
+  // A machine that never had a peer is asked nothing at all, not even its profiles (the window's own socket stays
+  // free for the person's work).
+  expect(a.rosters.get('default')).toBeUndefined()
   await relay.syncRosters()
-  expect(a.rosters.get('default')).toEqual([[]])
+  expect(a.rosters.get('default')).toBeUndefined()
   relay.stop()
 })
 

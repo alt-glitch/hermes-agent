@@ -161,6 +161,12 @@ export class BotRelay {
     try {
       const connections = await this.#host.connections().catch(() => [])
       if (!current()) return
+      // One machine and nothing told before: there is no one to relay to and nothing to take back, so the relay asks
+      // no gateway anything (a roster pushed by an earlier run goes stale by itself within 10 minutes).
+      if (connections.length < 2 && this.#agents.size === 0) {
+        this.#routes = []
+        return
+      }
       const read = await Promise.all(
         connections.map(async connection => {
           try {
@@ -197,7 +203,10 @@ export class BotRelay {
                 ),
             ),
           )
-          if (current() && cleared.every(Boolean)) this.#clearedFor = only
+          if (current() && cleared.every(Boolean)) {
+            this.#clearedFor = only
+            this.#agents.clear()
+          }
         }
         return
       }
