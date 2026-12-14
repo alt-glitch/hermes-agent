@@ -82,26 +82,14 @@ def _run(tmp_path: Path, side: str, steps: list[dict], stand_in: Path, *, seed: 
     config = f"tool_loop_guardrails:\n  warnings_enabled: false\nplugins:\n  enabled: [{PLUGIN}]\n{config}"
     code, out, requests = oneshot.invoke(side, tmp_path, "Meet.", steps, config, prepare, clock=stand_in,
                                          configured=configured)
-    if side == "main":
-        _stop_gateway(home)
+    if side == "main":   # main's gateway and its helpers; a bot the run started stays for the test to check
+        record = json.loads(active.read_text()) if (active := home / "workspace/meetings/.active.json").is_file() \
+            else {}
+        mains_gateway.stop(home, keep={record["pid"]} if record.get("pid") else set())
     assert code == 0, (side, out[-3000:])
     results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
     assert len(results) == len(steps) - 1, (side, out[-3000:])
     return {"results": [json.loads(r) for r in results], "home": home, "out": out}
-
-
-def _stop_gateway(home: Path) -> None:
-    """`main`'s `-z` runs its turn in a gateway it starts for the profile, which stays up (idle exit after 600 s):
-    stopped here (pid and start time from its own state file), so nothing is left running."""
-    state = home / "gateway_state.json"
-    if not state.is_file():
-        return
-    record = json.loads(state.read_text())
-    pid = record.get("pid")
-    if pid and _alive(pid) and Path(f"/proc/{pid}/stat").is_file() and _start_time(pid) == record.get("start_time"):
-        os.kill(pid, signal.SIGTERM)
-        if not _wait_exited(pid):
-            os.kill(pid, signal.SIGKILL)
 
 
 def _shape(value: Any, home: Path) -> Any:
