@@ -1010,7 +1010,7 @@ def _match(conn: sqlite3.Connection, table: str | None, text: str, title: str | 
     if hit.message is not None:
         row = conn.execute(_WINDOW_SQL, (words[0].lower() if words else "", hit.message)).fetchone()
         if row is not None:
-            snippet, ranges = _snippet(str(row[2] or ""), words, prefix=table == "messages_fts")
+            snippet, ranges = _snippet(_window(row), words, prefix=table == "messages_fts")
             uid = None if row[3] is None else MessageUid(str(row[3]))
             return MessageMatch(snippet, ranges, uid, str(row[0]), EpochSeconds(float(row[1])), hit.hits, hit.exact)
     shown = title or ""
@@ -1020,10 +1020,45 @@ def _match(conn: sqlite3.Connection, table: str | None, text: str, title: str | 
 SNIPPET_CHARS: Final = 160
 _WINDOW_SQL: Final = (
     f"SELECT role, timestamp, substr(body, max(1, instr(lower(body), ?1) - {SNIPPET_CHARS}), {SNIPPET_CHARS * 3}),"
-    f" message_uid FROM (SELECT role, timestamp, message_uid, COALESCE({text_sql('content')}, '') || char(10)"
-    f" || COALESCE(tool_name, '') || ' ' || COALESCE(tool_calls, '') AS body FROM messages WHERE id = ?2)")
-"""The matched message's text, then its tool name and calls (the full-text index holds all three: a search for a
-command finds the assistant row that ran it)."""
+    f" message_uid, tool_calls FROM (SELECT role, timestamp, message_uid, tool_calls,"
+    f" COALESCE({text_sql('content')}, '') || char(10) || COALESCE(tool_name, '') AS body FROM messages WHERE id = ?2)")
+"""The matched message's text and tool name around the first word, and its tool calls (the full-text index holds
+all three: a search for a command finds the assistant row that ran it); `_window` adds the calls as words."""
+
+
+def _window(row: tuple[object, ...]) -> str:
+    """The text a snippet is cut from: the message's text window, then each tool call it made as a person reads it
+    (`terminal echo checking the store`), never the JSON the provider sent."""
+    return f"{row[2] or ''} {_call_words(row[4])}"
+
+
+def _call_words(cell: object) -> str:
+    """Stored tool calls (`[{"function": {"name", "arguments"}}]`) as words: each call's name and its argument
+    values. A cell that is not that shape is shown as it is stored."""
+    if not isinstance(cell, str) or not cell:
+        return ""
+    try:
+        calls = json.loads(cell)
+    except ValueError:
+        return cell
+    if not isinstance(calls, list):
+        return cell
+    return " · ".join(_call_text(call) for call in calls)
+
+
+def _call_text(call: object) -> str:
+    function = call.get("function", call) if isinstance(call, dict) else None
+    if not isinstance(function, dict):
+        return json.dumps(call, ensure_ascii=False)
+    arguments = function.get("arguments")
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return f"{function.get('name', '')} {arguments}"
+    values = arguments.values() if isinstance(arguments, dict) else [arguments] if arguments else []
+    shown = (value if isinstance(value, str) else json.dumps(value, ensure_ascii=False) for value in values)
+    return " ".join([str(function.get("name", "")), *shown])
 
 
 def _needles(text: str, table: str) -> list[str]:
@@ -1094,6 +1129,6 @@ def find(conn: sqlite3.Connection, session: SessionId, text: str, roles: Sequenc
     words, found = _needles(text, table), []
     for message, uid in rows[:limit]:
         window = conn.execute(_WINDOW_SQL, (words[0].lower() if words else "", message)).fetchone()
-        snippet, ranges = _snippet(str(window[2] or ""), words, prefix=table == "messages_fts")
+        snippet, ranges = _snippet(_window(window), words, prefix=table == "messages_fts")
         found.append(Found(MessageUid(str(uid)), str(window[0]), EpochSeconds(float(window[1])), snippet, ranges))
     return tuple(found), len(rows) > limit

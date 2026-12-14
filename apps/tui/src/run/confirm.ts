@@ -11,6 +11,7 @@ export class Confirm implements Picker {
   readonly filter = ''
   readonly title: string
   readonly prompt: string
+  readonly keys = '↑↓ choose · enter confirm · y/n · esc cancel'
   readonly items: readonly { readonly label: string; readonly detail: string }[]
   index = 0
 

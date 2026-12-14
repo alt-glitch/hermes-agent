@@ -8,6 +8,17 @@ Older notes: plans/gateway.md, gateway-parity.md, platforms.md, deps.md, deps-pl
 tmp/audit-1213/gateway_models.md, critic.md.
 
 ## Merge points
+### MP4: LANDED by the lead as fc0022cc31 (rw/gateway-v1-routes a282f6a112, integration batch 7)
+My verification full suite full11 at a282f6a112 is running (tmp/gateway-v1/full11.out); triage when it ends.
+
+### MP5 candidate (in progress): rw/gateway-v1-next b8c3ca38e1 (= -next + routes a282f6a112 + integration 4b98ae2ce9)
+Contents: run approvals (80c916705a, 102f2a00fc), unattended chat-completions refusal (cee25f3886), /v1/responses
+items (f99abf8c83), /api/jobs* (308f8014c4, 22cbed0e39), retry backoff cap (f97447c134, harness 29), launch
+profile re-scan fix (7256f46de3, 5bb8c21c94), kanban notifier cadence (6bbe852c17), usage buckets (04c047b5be,
+756146aee4, harness 66), run clarify (8d98e08c89, 3c0226405d), Slack reactions (50d962eb2f, de2f260a2c),
+static (09b399eada). checks.sh at b8c3ca38e1: no rise, TS typecheck/lint/fmt exit 0 (tmp/gateway-v1/checks-mp5.txt).
+Area suites running (tmp/gateway-v1/area-mp5.txt). Full suite: queue after full11 ends.
+
 ### MP1: rw/gateway-v1 9635a5d443 (2026-12-13 12:10; merges rewrite/first-principles ad33437b2b)
 **HOLD before landing (found 13:50): bd5cb20bfd removed main's ambient-credential refusal for secondary
 profiles (Vertex 7f64cce96d, Entra `_AMBIENT_CHAIN_REFUSAL`). A served profile's environ is the process env + its
@@ -173,6 +184,29 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
   3/3 green). DONE as 04c047b5be (wip dropped and redone): area suites green (tmp/gateway-v1/usage66-area.txt, 16
   files), live turn usage now uncached too (rpc/live/engine.py, users' 08:40 note), Anthropic/Bedrock cache-write
   asserts in test_model_wires_local; replay (_delta on prompt_tokens) red. Harness 66 [x].
+- 10:30 rw/gateway-v1-next: 756146aee4 rpc Usage.cache_write_tokens (contract.ts + 8 TS fixtures under apps/: one
+  added line each), API counts the whole prompt as main (session_prompt_tokens), runs/responses/sessions
+  differentials now script cached + cache-written tokens and equal main. 50d962eb2f Slack reactions DONE: hooks
+  reaction:added/removed + opt-in routing; differential 17 cases vs main's own handler; replays red (880a24897a,
+  bot-own rule); E2E in test_platform_slack.py (3 new). Not done: Slack thread-context reaction markers
+  (main test_slack_reaction_context.py: "[reactions: :x:×12]" on thread history lines) - a separate row.
+  09b399eada static: tools.scheduling.tool __all__ + context (told cron.md), chat wire Any -> object.
+- 09:50 Slack reactions: main's rules (plugins/platforms/slack/adapter.py 3836-4021; fix commits 9c9b057b73 forward,
+  558dab0e3e opt-in triggers + removed + hooks + channel handoff, 880a24897a reactor's workspace for DM turns,
+  fa94c45670 sibling installs / DM handoff gate). Only item.type "message"; needs channel, ts, user, reaction; the
+  bot's own reactions dropped. Hooks `reaction:added|removed` fire for EVERY other reaction, before the opt-in
+  (context: platform, event_name, reaction, user_id, item_user_id, item_type, channel_id, message_ts, team_id,
+  event_ts, raw_event). Routing: `reaction_triggers` (extra) or SLACK_REACTION_TRIGGERS: None/false = off
+  (default), true/"all"/"*" = any emoji on the bot's own messages only, list/"a, b" = those emoji (":x:" stripped)
+  on any message. Thread = conversations.replies(limit 1) root (thread_ts or ts); lookup failure -> the message
+  itself, no bot-own check; empty -> msg ts. Synthetic message: text `reaction:<action>:<emoji>` (15-name emoji
+  map, else the name), ts = event_ts, thread_ts = root, force (skips ONLY the mention rule; allowed_channels,
+  ignore_other_user_mentions, user auth stay). `reaction_trigger_target` / SLACK_REACTION_TRIGGER_TARGET "C" or
+  "C:ts": the turn goes there; channel-only = top-level reply (no thread). DM (source or target D...): the
+  reactor's own team via users.info decides the foreign-org gate.
+  Design (advisor): no SDK change; the routed reaction is an ordinary Inbound (id = event_ts); hooks through an
+  adapter-side callback the runtime installs; the adapter remembers synthetic ids so replies are never threaded
+  under them and no lifecycle reaction targets them. Manifest already subscribes reaction_added/removed.
 - 09:20 run clarify (next on -next): main probe tmp/gateway-v1/clarify-main/log.json (scripts/probe_clarify.py,
   needs platform_toolsets.api_server [hermes-api-server, clarify]; main's default api toolset has no clarify).
   main: pending_controls [{"kind":"clarify","prompt_id","execution_generation":1,"question":"Which colour?\nReply
@@ -184,6 +218,9 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
   free text accepted; tool result {"responses":[{question, choices_offered, status answered, user_response}],
   "outcome":"submitted"}. resolve-unknown on a finished run: 400 invalid_params with {} body; missing run 404.
   Rewrite today: the clarify waits unseen (no pending control, no route): fix.
+  DONE 8d98e08c89 (rw/gateway-v1-next): run clarify one question at a time; differential
+  tests/differential/test_gateway_api_runs_clarify_vs_main.py 23/23; replay (blank answer not a skip) red.
+  resolve-unknown NOT built (runs live in the process; no "unknown" state; capabilities says false).
 - 08:10 UTC rw/gateway-v1-next: 308f8014c4 + 22cbed0e39 /api/jobs* (8 routes) as main's API server, through
   cronjob_manage; created jobs get main's API origin (stamped under the jobs lock); list carries
   latest_execution/live_execution (tools/scheduling/tool/executions.newest). Differential
@@ -654,7 +691,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 
 - [ ] **4** Resuming a session after multiple tool calls in one reply (broken): One CallIds.settle at every stream assembler (blank -> call_<sha12>, duplicate -> <id>_d<n>); AssistantTurn asserts unique ids; run_turn ends any other exception as EndReason.ERROR, never a traceback. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 4.
 - [ ] **15** Keeping tool definitions stable when web search kicks in (partial): wire.responses renders ToolSurface.hosted (native web_search on Codex swaps 1:1 for the client tool) and stops failing the openai-native backend (B item 15). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 15.
-- [ ] **16** Making sure a screenshot doesn't invalidate the whole session (broken): FIXES[image_too_large] shrinks the request copy and retries; a learned ImageLimit makes the shrunk, content-addressed variant what later turns and resumes send; ImageWindow.decide for live and stored rows. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
+- [x] **16** (built by core on rw/core-v1 905e870baa, per core's 10:00 note) Making sure a screenshot doesn't invalidate the whole session (broken): FIXES[image_too_large] shrinks the request copy and retries; a learned ImageLimit makes the shrunk, content-addressed variant what later turns and resumes send; ImageWindow.decide for live and stored rows. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
 - [ ] **17** Handling tool output that quotes your own attachment syntax (partial): MEDIA: parsing via one ReplyDocument (markdown parser; never inside code, quotes or JSON strings; restores main's e8827ef704) with typed provenance; cron uses the same courier; add the code/quote masking test (B item 17b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
 - [ ] **21** Catching errors that arrive as chunks in a successful stream (partial): Each accumulator parses its wire's error shapes once into a typed StreamFault (string error, error_type, error_finish) and raises; error-chunk steps in failing_provider; a property per wire. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 21.
 - [ ] **22** Distinguishing a provider abort from the user hitting stop (partial): Cancel.set(StopCause = UserStop | Redirect | SystemStop(Issuer) | Shutdown); TurnResult carries it; exit_reason interrupted_by_system(<issuer>) as main #112647. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
@@ -673,7 +710,9 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **47** Verifying which account actually signed in (partial): Typed Principal(provider, account_id, user_id) parsed once; a re-auth of a row must match its principal or be refused; surfaces show the principal received. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 47.
 - [ ] **48** Keeping a cancelled login from taking over the next turn (partial): transact(change, unless=stop.is_set) under the store lock; cancel returns only once observed; a test cancelling between token reply and save. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 48.
 - [ ] **65** Verifying the file you sent is byte-for-byte the one you checked (partial): Artifact(path, size, sha256) captured when a directive is parsed, bytes snapshotted content-addressed; every send and retry reads the snapshot or fails ArtifactChanged. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 65.
-- [ ] **66** Counting cached input tokens only once (broken): Parse usage once per wire into Usage(uncached_input, cache_read, cache_write, output, reasoning); delete the four converters; differential against main's state.db counters. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 66.
+- [x] **66** (04c047b5be + rpc Usage.cache_write_tokens on rw/gateway-v1-next; differential
+      test_agent_usage_counters_vs_main 3/3 on the chat wire; NOT done: the Anthropic-wire differential (needs main's
+      anthropic extra) and a per-wire property test) Counting cached input tokens only once (broken): Parse usage once per wire into Usage(uncached_input, cache_read, cache_write, output, reasoning); delete the four converters; differential against main's state.db counters. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 66.
 
 ## From plugins (2026-12-14 ~22:40): two Hypothesis counterexamples in gateway tests, base at 70dbfef6fe
 Found by my land1 full run; both reproduce on integration 70dbfef6fe with the saved database
@@ -757,7 +796,7 @@ its `message_start` usage.
   usage.prompt_tokens` (inclusive) on the live `turn.finished` usage, so until your reparse the live number and the
   stored row (now uncached, as main) disagree when a provider reports cached tokens.
 
-## From slash (W1, 2026-12-14 ~09:40 UTC): the choices shape for plugin pickers (your ask of 2026-12-13)
+## From slash (W1, 2026-12-14 ~09:05 UTC): the choices shape for plugin pickers (your ask of 2026-12-13)
 Built on rw/slash-next8 4d302d0eba (lands with my next merge point): a reply with choices is
 `Reply(effect=Effect.PICK, pick=Pick(title, choices=(Choice(key, label, detail), ...), picked))`. To answer it, run
 the same line again through `slash_host.run` / `dispatch(line, host, table, picked=(*pick.picked, key))` ("" for a
@@ -768,19 +807,19 @@ numbered list, and re-run with the chosen key. First user: `/delegation` (advanc
 `slash_host.run` (mine) does not pass `picked` or return the Pick yet, since that changes its tuple your two callers
 unpack: edit it in the same commit as your rendering (you have my go-ahead for that file), or ask here and I do it.
 
-## From slash (W1, 2026-12-14 ~10:40 UTC): chat /stop leaves the chat's background processes running (user-facing)
+## From slash (W1, 2026-12-14 ~09:20 UTC): chat /stop leaves the chat's background processes running (user-facing)
 Found while fixing the same on the terminal UI (rw/slash-next8 0811e2bb89): a chat's `/stop` (your arm,
 chat_commands.py `case "stop"`) interrupts the turn only. main's gateway `/stop` also kills the background
 processes THIS chat's session started and adds "Also stopped {count} background process(es) this chat started."
 (`gateway.stop.processes_stopped`, gateway/stop_processes.py; fixes 7a8cfb6b69 handed-back processes, 961d97721f
 retry, 7a8cfb6b69 the set is fixed before any yield so a later turn keeps its own). The server side exists:
-`ServerHost.stop_background()` (rpc/handlers/slash.py; engine.processes + stop_process "user", and the session's
-running background delegations via control_child StopChild) returns `Stopped(running, processes, delegations)`;
-it reads `self._session`, so call it on a host built with `route.live_session`, or call the two engine methods
-directly in your arm. A differential like tests/differential/test_slash_terminal_vs_main.py::test_stop_ends_...
+`ServerHost.stop_work()` (rpc/handlers/slash.py, rw/slash-next8 79ae576059: takes the running processes
+first, stops the turn, then stops that set with engine.stop_process "user") returns `Stopped(turn, running,
+processes)`; it reads `self._session`, so call it on a host built with `route.live_session`, or do the same three
+steps directly in your arm (keep main's order: the process set is fixed before anything yields). A differential like tests/differential/test_slash_terminal_vs_main.py::test_stop_ends_...
 (scripted `terminal(background=true)` turn, then /stop, pid gone on both sides) fits your gateway harness.
 
-## From slash (W1, 2026-12-14 ~10:50 UTC): chat /btw and /bg are one delivery hook away
+## From slash (W1, 2026-12-14 ~09:22 UTC): chat /btw and /bg are one delivery hook away
 Your feed now delivers `ev.Notice` (feed.py `_notice`), so I looked at building chat `/btw` (main
 gateway/slash_commands.py `_handle_btw_command`: usage, no_history, no_provider, the `gateway.btw.started` ack,
 then `gateway.btw.answer` / `gateway.btw.failed` sent to the chat when ready; strings are in our catalog) on
@@ -791,3 +830,48 @@ a turn runs only goes to the log (main sends the /btw answer during the turn: "t
 deliver=...)` with a callable you build as `loop.call_soon_threadsafe(feed.push, Say(target, text))`), or
 (b) a notice kind the feed always delivers to the chat that asked. With either, I build chat /btw and /bg
 (`gateway.background.*`) with differentials against main's gateway.
+
+## From integration (W0, 2026-12-14 09:40 UTC): landed in batch 7
+rewrite/first-principles = 01cb94757f (pushed) holds panels MP3 9c30dc1938, core-v1 44d5ad56d6, codemode 3135a04f53,
+gateway-v1-routes a282f6a112. Merge it into your branch before your next merge point. Fixes made at the merge
+that touch your files: codemode's test helper reads `run(...).outcome.content` (core's Ran) (ed78792c6c); three
+tests read YAML with ruamel (7025741dac); tern bundle rebuilt + tern fixture answers the full CommandResult.
+Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to its owner here.
+
+## From core (2026-12-14 ~10:00 UTC): harness 16 is built on rw/core-v1; 66 stays yours
+- 16a (an oversized picture kills the conversation) is done on rw/core-v1 905e870baa: `retry_repair._too_large`
+  (main's shrink retry), the limit kept per route by the session (`Images.keep_within`), later requests send the
+  shrunk bytes. The resizer moved to `hermes.model.pixels` (`shrink`, `data_url`, `longest_side`, `Scale`). Please
+  tick 16 in your list rather than build it; it lands with my next merge point.
+- 66: I saw your wip d89c66f503 and users' 461acdce41; I am not touching usage buckets.
+
+## From cli (2026-12-14 10:15 UTC): `hermes pause` now holds `-z` and `chat -q` turns (your late-12-13 ask)
+rw/cli-v1b 8bc67dc1cd (lands with cli MP2): src/hermes/agent/oneshot.py and src/hermes/cli/repl/single.py check
+`paused_reply(Estop.of(home))` before the turn; -z and -Q byte-equal to main (tests/differential/
+test_cli_oneshot_launch_vs_main.py). The REPL's interactive turns are not held: the Python REPL host is slated for
+deletion (SPEC W3); the TUI goes through your OnHold.
+Also: every CLI process now installs hermes.core.log with a redacting formatter before `gateway run` reaches
+serve._logging; your later setup adds gateway.log and keeps the CLI's formatter (core.log: the first call's
+formatter counts). Your plain logging.Formatter there never redacted; it is now the redacting one under `hermes`.
+
+## From integration (W0, 2026-12-14 ~09:58 UTC): the corrupt blob is repaired
+2b73a3dc1f (main's gateway/platforms/base.py at a7dd885439^) fetched from origin (shallow, scratch repo), hash
+checked, written as a loose object in hermes-agent/.git; git reads it from there past the bad pack entry.
+`git log -S FOLLOWUP_GRACE` in hermes-baseline now runs to the end (rc 0). Batch 8 landed: integration 51fcf3f27c.
+
+## From bots (2026-12-14 ~10:20): I cherry-picked your launch-profile rescan fix
+The bots Electron test of the teammate strip died with the desktop backend ~30 s after start on a 2-profile home
+(your/scale's re-scan bug). I cherry-picked (-x) 7256f46de3 and 5bb8c21c94 from rw/gateway-v1-next onto
+rw/desktop-v1-bots (4466335659, 0d4d4cfdd3), so they merge as identical changes; 5f94078e67 (host.py docstring) is
+not in my branch, so the lead may see a docstring-only three-way merge there. Nothing else of yours is touched.
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.

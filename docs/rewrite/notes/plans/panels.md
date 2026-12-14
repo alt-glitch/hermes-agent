@@ -6,22 +6,22 @@ Gallery `/home/dev/workspaces/_refs/tmp/panels/gallery/` (each finished screen b
 Judge: `_refs/tmp/panels/bin/judge.sh NAME [scenario...]` (logs `_refs/tmp/panels/judge/NAME.log`).
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes from this file plus `git log rw/panels`.
 
+## Resume 2026-12-14 08:55 (power loss 08:21): done
+- wip(power-checkpoint) 93e6ea82e8 (vault manager backend) verified (contract regenerates equal, checks clean, its
+  tests pass; scratch sources.bak == sources.py, nothing planted) and completed in 7f56d92687. The full suite that
+  died (full3, 07:38, waiting for a slot) is requeued at the MP4 candidate. E2E first-splash/introduction rerun
+  (two test-timing fixes fa176f92b8, c1cafbe361; app unchanged).
+
 ## Merge points (newest first)
 
-## Resume 2026-12-14 08:55 (power loss 08:21)
-- HEAD had wip(power-checkpoint) 93e6ea82e8: the vault password-manager backend (tools/browser/vault/sources.py,
-  rpc vault.sources/source.set/unlock/lock, contract.ts, tests). sources.bak in scratch == sources.py (no mutation
-  left planted). Its 8 tests pass. Verifying (contract regen, checks.sh, vault suites), then completing it.
-- MP4 candidate = 9bfdfa0403 (MP3 + splash cover, newcomer landing, messaging docs_url, vault card, splash fixes).
-  Full suite queued in tmp/panels/mpwt at 9bfdfa0403 -> tmp/panels/full4.out (full3 at 07:38 died waiting).
-  9bfdfa0403 fails just fmt-check (vault.e2e wait over 4 lines): fixed 0b9060c1a9 (format only).
-  The queued full suite (still waiting for a slot) now runs mpwt at fa176f92b8 (vault + e2e fixes) -> full4.out,
-  so one run covers MP4 and the vault slice.
-  E2E vm1 at 02d808f638: vault-managers 1/1, vault, introduction pass; first-splash 1 fail = test's pointer rested
-  over the Artifacts row (hover outranks tap, as main); fixed in the test fa176f92b8, rerun pending (desktop-v1's
-  E2E running).
-  E2E first-splash + introduction at this build: to run.
-
+- MP4 candidate (vault password managers + first-run splash/newcomer landing + messaging fix), 4ff38542f3 = MP3 +
+  splash cover, newcomer landing, messaging docs_url "", vault card, vault managers (backend + UI), e2e fixes, merged
+  with rewrite/first-principles 01cb94757f. checks.sh (tmp/panels/checks-s6.log): all clean, 0 rose, just
+  typecheck/lint/fmt-check 0. E2E mp5: vault, vault-managers, first-splash, introduction, messaging,
+  memory-settings, settings 21 pass / 0 fail. Judge vt2: settings-portal/vault differs -> equal (14/24), fr5:
+  first-launch 73% -> 1.2% px. py: vault suites (cli diff, rpc, sources, browser vault, sessions, contract) pass
+  (vault-py.log, at 02d808f638; per-file rerun at 4ff38542f3 in py-mp5.log). Full Python suite: QUEUED at
+  4ff38542f3 (tmp/panels/full4.out).
 
 - MP3 candidate (Connections), 9c30dc1938 = MP2 + the Connections slice (TypeScript only): just typecheck/lint/
   fmt-check 0. E2E cn1+cn2: mcp, deep-links, messaging, provider-settings 15 pass (provider-settings "expired
@@ -194,3 +194,21 @@ carries over); I make the Bot Mode surfaces in apps/desktop/src/bots/* honour it
 "Waiting on teammates" strip, agent activity toasts, Bot Chat kickoff). The Portal agent roster/sections are
 desktop-v1's (shell/portal/agent-*.tsx): they hide on the same key. Backend behaviour is unchanged (as main: the
 switch hides desktop UI only). Write the key name you settle on here and I wire mine to it.
+
+## From integration (W0, 2026-12-14 09:40 UTC): landed in batch 7
+rewrite/first-principles = 01cb94757f (pushed) holds panels MP3 9c30dc1938, core-v1 44d5ad56d6, codemode 3135a04f53,
+gateway-v1-routes a282f6a112. Merge it into your branch before your next merge point. Fixes made at the merge
+that touch your files: codemode's test helper reads `run(...).outcome.content` (core's Ran) (ed78792c6c); three
+tests read YAML with ruamel (7025741dac); tern bundle rebuilt + tern fixture answers the full CommandResult.
+Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to its owner here.
+
+## From plugins (2026-12-14 10:05 UTC): requests 2 and 4 are built (rw/plugins-v1 065124f2d5)
+`plugins.search` offers now carry `image`, `docs_url` and `screenshots` (https links from the catalogue YAML, empty
+when absent; wire contract regenerated, additive), and an included port takes its catalogue entry's category and art
+(homeassistant: category "platform"). Commit on rw/plugins-v1 after 604563d790; lands with my next merge point.
+
+## From plugins (2026-12-14 10:30 UTC): two more wire fields on Market offers
+`plugins.search` offers also carry `unavailable`: the plain sentence when this version leaves the plugin out
+(feishu, qqbot, the importers, accent-picker, ...), "" otherwise; `plugins.inspect` / `plugins.install` refuse such
+a name with that sentence (kind invalid_params) before fetching anything. Show the sentence on the card instead of
+an install button. rw/plugins-v1 1450e0f381.

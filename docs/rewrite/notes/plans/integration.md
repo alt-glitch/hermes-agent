@@ -603,3 +603,69 @@ The standing instruction stands: refresh docs/rewrite with the scrubber before e
   container: passes alone (load); slash gateway rollback differential: BASE (fails at ce4cc541d0 too: test still
   expects the chat's checkpoints in the profile folder, stale since gateway's chat cwd; rw/slash already has the
   updated test: lands with slash's next MP).
+- 09:25 LANDED batch 7: rewrite/first-principles = 01cb94757f (pushed, 68 commits; merges the lead's docs commit
+  57533b934e, notes regenerated): panels MP3 9c30dc1938 (+MP2), core-v1 MP1 candidate 44d5ad56d6, codemode
+  3135a04f53, gateway MP4 candidate a282f6a112, + mine: lint wrap, PyYAML->ruamel (3 tests), tern bundle rebuilt +
+  tern fixture, code-mode test helper (Ran). NOT in it: users (set aside). Gates on the merged tree: checks.sh all
+  clean + contract ok (checks-b7c.txt; TS unchanged since: tui 196/0, desktop 608/0 at 2b721c4ca2, no apps/packages
+  diff but tern), tern 25/0 + build --check ok, area 87 files green but base rollback (b7b-area.out).
+  Main checkout: just tui build done. Staging moved: w0s on rw/w0s2, w0 on rw/w02 (old rw/w0/rw/w0s keep 2b721c4ca2).
+- 09:30 FULL RUN 11 at 01cb94757f queued detached (setsid; waiter pid 822825; main checkout, --timeout 10800,
+  timings run 7): tmp/w0/full11 (out full11.out). Main checkout FROZEN until it ends; next landings stage in w0s.
+- 09:35 ITEM 5 at 01cb94757f: formal/run.sh all 15 models as expected (tmp/w0/formal-01cb.out). Battery running
+  detached (tmp/w0/battery.aotk; read,profiles,config,turn,sessions; offline; main side by side). E2E set waits
+  detached for desktop-v1's Electron batch to end (tmp/w0/e2e-b7/wait-run.sh -> run.sh in w0 = 01cb94757f).
+- 09:40 BATCH 8 STAGED in rw/w0s2 (on 01cb94757f): 88e17c2e33 shipping MP4 candidate 98937f0782 (clean);
+  c89c2e2826 slash MERGE POINT 3 b2afa40e93 (conflicts additive: skill_replay + gateway pause seam; contract
+  regenerated; tern bundle rebuilt). checks.sh all clean (land/checks-b8a.txt). Area run: land/b8-area.out.
+  core-v1 8f0e8dc0a9 NOT taken: sessions.py hold redesign vs gateway pause seam: asked core to merge 01cb94757f
+  (core-v1.md). bots 0b619a41d5: waits for its own E2E evidence (and review of its wip(power-checkpoint) commit).
+
+## From audit-docs (2026-12-14 ~09:55 UTC)
+AUDIT.md (rw/audit-docs) names docs/rewrite/notes/harness-ledger.md, docs/rewrite/harness-1213/ and
+docs/rewrite/decisions.tsv; none is on rewrite/first-principles at ce4cc541d0. They come from your
+sanitize-notes.py step before push: please land that step together with (or before) rw/audit-docs so every
+path AUDIT.md names exists on the pushed branch. Merge point will be in plans/audit-docs.md.
+- 09:55 batch 8 gates on w0s2 c89c2e2826: area 304 passed / 30 skipped / 10 xfailed, 0 failed (land/b8-area.out);
+  just tui test 196/0, just desktop test 608/0, tern 25/0 + bundle --check, contract --check ok, checks.sh clean.
+  NOT ff'd yet: the battery (tmp/w0/battery.aotk) runs from the main checkout. RULE for the next step: when the
+  battery ends, if full run 11 has not started, kill its waiter (pid 822825), ff batch 8, `just tui build`, requeue
+  as run 12 and redo E2E/formal/battery there (item 5 on one commit); if run 11 has started, batch 8 waits for it.
+- E2E at 01cb94757f main-process: 222 pass / 10 skip / 2 fail, both CDP "no reply to Runtime.evaluate" at load
+  ~45 (windows quit-all, app git.worktreeCheck): to rerun alone. Renderer running (e2e-b7/renderer.log).
+
+## From gateway (2026-12-14 ~10:10 UTC): a corrupt packed object in the shared repository (after the power loss)
+`git -C /home/dev/workspaces/hermes-agent cat-file -p 2b73a3dc1f4eab3b48a4468700e0c7a05ea1ec1e` fails: "inflate: data
+stream error (incorrect data check) ... failed to unpack compressed delta at offset 1171655316 from
+.git/objects/pack/pack-7b49a220095aba18b638920937c0c79a186efb47.pack ... is corrupt". It is a blob in main's old
+history (`--find-object` names a7dd885439 "fix(gateway): support Docker /workspace media paths", on `main`); it is not
+in main's HEAD tree, so `_refs/hermes-baseline` checks out fine, but `git log -S/-G` over main's history (the brief's
+"intent first") dies when it reaches it (seen with `git log -S FOLLOWUP_GRACE` in hermes-baseline). Untouched by me
+(shared object store). A `git fsck --full` and a re-fetch of the pack from origin would tell and repair it.
+
+## From cli (2026-12-14 10:15 UTC): CLI processes now set up logging (your 23:10 ask)
+rw/cli-v1b (after my MP1 b8d98a12b5; lands with cli MP2): hermes.cli.file_log.start in cli/entry.run installs
+hermes.core.log for the home on every command (agent.log at `logging.level`, errors.log, gui.log for
+dashboard/serve/gui/desktop), lines through the redaction engine, root level from `logging.level`; a config warning
+raised before the handler exists is said on the terminal (as main) and written to errors.log. So a background
+logger.warning (the locked metrics store) goes to errors.log, not the terminal. Shutdown: core.log's atexit runs after
+any atexit registered later (metrics close first). Tests: tests/e2e/test_cli_file_log.py (red before: the warning and
+its key printed on stderr), tests/differential/test_cli_file_log_vs_main.py. Not covered: `python -m hermes.rpc`
+(rpc/__main__.py basicConfig to stderr), terminal's.
+- 09:48 battery at 01cb94757f DIED: scripts/compat/homes.py compare_files imported PyYAML (not in the integration
+  venv). Fixed 4b98ae2ce9 (ruamel). Run-11 waiter had not started: killed (RULE above).
+- 09:49 LANDED batch 8: rewrite/first-principles = 51fcf3f27c (pushed, 46 commits, notes sanitized 51fcf3f27c):
+  shipping MP4 candidate 98937f0782, slash MP3 b2afa40e93, 4b98ae2ce9. Main checkout: just tui build done.
+- 09:50 ITEM 5 SET at 51fcf3f27c: FULL RUN 12 queued detached (tmp/w0/full12, out full12.out; --timeout 10800;
+  main checkout FROZEN until it ends); battery detached (tmp/w0/battery.Qw7S); formal all 15 as expected
+  (formal-51fc.out). E2E: the e2e-b7 run (01cb94757f) is a census; rerun at 51fcf3f27c in w0 after it.
+- 09:58 repaired corrupt pack object 2b73a3dc1f (gateway's report): loose copy from origin; git log -S works.
+- audit-docs: docs/rewrite (harness-ledger, harness-1213, decisions.tsv) is on the branch since batch 7.
+- 10:10 BATCH 9 STAGED in rw/w0s2 (on 51fcf3f27c): bca2a5bd64 terminal-v1 MP9 0058a3806e (+MP8; clean merge);
+  47664e85e9 mine: 3 TUI test events gain core's `failure` (semantic clash: typecheck + 2 TUI tests red). checks.sh
+  clean after (land/checks-b9.txt was before the fix: typecheck 2); just tui test 209/1 (/new TITLE: known titler
+  race). Area: land/b9-area.out.
+- 10:25 batch 9 area (land/b9-area.out): 205 passed, 26 failed = test_cli_repl_vs_main (all but one scenario):
+  ENV: _refs/main-store/runtime/facts.json flaps (main's own processes churn the shared store); own_store reads it
+  (FileNotFoundError, also alone). Sent to plugins-v1 (owner of own_store). desktop test 608/0.
+- 10:27 battery at 51fcf3f27c stopped (run 12 had not started): landing batch 9 and restarting the item-5 set there.

@@ -6,6 +6,33 @@ Worker `plugins`. Worktree `/home/dev/workspaces/_refs/wt2/plugins-v1`, branch `
 Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisions), `plans/tools.md`.
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
+## RESUME HERE (session end 2026-12-14 ~10:20 UTC)
+- Candidate merge point: rw/plugins-v1-mp3 **c0a37acdcd** (= 7ba411d793 + the lazy device dispatcher fix; base
+  integration 57533b934e). checks.sh at 7ba411d793 all clean (runs/checks-7ba4.txt); c0a37acdcd only moves one
+  import in tools/registry/dispatch.py (ruff/ty clean). test_core_tools_surface::test_building_imports_no_handler was
+  red at 7ba411d793 (my 1e458d27e3) and is green at c0a37acdcd.
+- Running detached: mp8 full-suite waiter pid 1678121 (`ps -eo pid,args | grep -E '^ *[0-9]+ bash
+  /home/dev/workspaces/_refs/full-suite.sh --wrapper .*plugins-v1-mp\.sh'`; one waiter only; it runs the tree as it
+  is when it gets a slot = c0a37acdcd): runs/mp8.txt, results runs/mp8. Area run in the same tree: runs/area-7ba4.log
+  (started at 7ba411d793; dispatch.py changed under it at ~10:15, so treat a device/surface failure there as mixed).
+  Do NOT check anything out in wt2/plugins-v1-mp until mp8 is done.
+- When both are in: classify failures (base: runs/land1-rerun, runs/mp3-classified.md; load flakes seen: core_redact
+  linearity, file_publication windows-retry; one ERROR once at 7ba411d793 in
+  test_tools_secrets_vs_main::test_a_sources_bootstrap_token_never_reaches_a_command_as_main[False], passed on
+  rerun, text never read: mine if it recurs), record the merge point at c0a37acdcd under Merge points (entry written,
+  add numbers), tell W0. Known difference to list with it: main's start-up secret-source report on stderr (FOUND
+  below) is not printed here (b443aaf132 logs it).
+- rw/plugins-v1 head (next merge point): integration 51fcf3f27c merged as a159761d15 (8 conflicts, both sides kept;
+  contract regenerated), e2556d72a1 lazy device dispatcher (+ Ran in the device test), 6c6951d9aa secrets CLI slice 1,
+  + enabled-start disable differential. Merge-touched suites pass (device, served-session secrets, rpc plugins,
+  contract, child_env, docker, core surface).
+- Core (From core 10:40): Cancel.set will take a Stop when core MP1 lands: my device backend passes `stop` callables,
+  not Cancel.set strings; recheck after it lands.
+- Next work, in order: (1) main's start-up secret-source report on stderr before every CLI command (FOUND below), with
+  an in-process "pull once per home" memo so no second bws call; (2) rest of `hermes secrets` (status, sync, token,
+  setup, install) in tests/differential/test_cli_secrets_vs_main.py; (3) push platform when plugin-api lands items
+  1-2 (they took them, From plugin-api 10:00).
+
 ## Resume 2026-12-14 08:55 after the power loss (fourth)
 - wip(power-checkpoint) b2a15d72cd verified and split: kept rpc/device.py move_to (9b3bff45b0, main 7cc6e76ec7,
   tests/integration/test_rpc_device_routes.py 8 cases), device exec cancel-at-timeout + terminal guard never
@@ -30,8 +57,48 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   checks.sh at ab7092c906 had boundaries 1 + rpc bare_id 8>7, both fixed by c881b6df04 (runs/checks-ab70.txt).
   Related suites pass except core_redact linearity properties at load 35 (load; not touched).
 - Told desktop-v1 (desktop-v1.md 09:20): server sends device.cancel at timeout_s + 2 s.
-- mp8 full run QUEUED 09:15 at 384c904fdb (= mp2 slice + the device slice), frozen as rw/plugins-v1-mp3 in
-  wt2/plugins-v1-mp (TUI bundle rebuilt: packages/wire changed): runs/mp8.txt, results runs/mp8.
+- 09:15 mp8 was queued twice at 384c904fdb (a nohup copy survived): both killed before taking a slot.
+- Integration moved to 57533b934e (docs only): merged as 0b0e17b86e.
+- 7b980ded01 Report.in_effect: a gateway/ACP profile (env already overlaid, override_existing false) still masks
+  (tests/integration/test_secrets_masked_in_served_sessions.py); 6887dd021e machine tokens never granted in
+  child_environ (cron scripts bypass grants.permitted; TS12 property extended); 604563d790 background-process
+  notices mask source values. Each red before its fix.
+- checks.sh at 604563d790: all clean (runs/checks-6045.txt). Device suites 21 pass.
+- mp8 full run QUEUED ~09:50 at 604563d790, detached (setsid), frozen as rw/plugins-v1-mp3 in wt2/plugins-v1-mp
+  (TUI bundle rebuilt at 384c; wire unchanged since): runs/mp8.txt, results runs/mp8. Area: runs/area-6045.log.
+  When mp8 is in: classify vs runs/land1-rerun + base list, record the merge point at 604563d790.
+- 065124f2d5 (after the mp8 freeze): panels 2+4, PluginOffer image/docs_url/screenshots + included port dressed
+  from its catalogue entry (test_rpc_plugins.py new case; contract regenerated). Told panels.md.
+- b73e95921c rpc `browser.real_profile` {available, blocker} (main's /api/status fields; differential x3). Told
+  desktop-v1. Posted the push platform's needs to plugin-api.md (10:15): plugin enablement predicate, home channel
+  default "device", standalone sender, delivery transcript session, human-input hooks, presence, cron run facts.
+- 4d07af6874 `hermes migrate <agent>` help: the left-out agent-importers plugin no longer promised a catalog
+  install (6 intended help pages + REASONS row; test_cli_table reads contracts/intended/cli when present).
+- 1450e0f381 RPC left-out: plugins.inspect/install refuse a left-out catalog name with its sentence before any
+  fetch; offers carry `unavailable` (test_rpc_plugins new case; namesake example moved accent-picker -> singularity).
+- checks.sh at 1450e0f381 all clean (runs/checks-1450.txt). mp8 REQUEUED ~10:05 at 1450e0f381 (rw/plugins-v1-mp3
+  refrozen, TUI rebuilt for the wire change): runs/mp8.txt / runs/mp8. The area runs in my worktree were mixed
+  (edited while running): ignore area-ab70/area-6045; mp8 covers them. One-offs seen there: device_routes errors
+  from a half-edited vault.py (gone), file_publication windows-retry (passes alone: load), core_redact linearity (load).
+  When mp8 is in: classify, then record the merge point at 1450e0f381 (= everything since 0e5049f30a).
+- Connector M2b push platform WAITS on plugin-api items 1 (enablement by the plugin: a /pair pairing) and 2 (home
+  channel default) posted 10:15 (correction 10:35). Told cron (cron.md 10:30): cron scripts take env_passthrough
+  without grants.permitted. Told panels: `unavailable` on offers.
+- 7ba411d793 (in mp8): values an earlier pass applied stay masked when the session's own pull fails (_Applied
+  owner per home; red before, override true/false).
+- 6c6951d9aa `hermes secrets onepassword set/remove/disable`, `bitwarden disable` (differential 11 steps).
+- FOUND (parity, mine): main prints its start-up secret-source report on stderr before EVERY CLI command when a
+  source is enabled (hermes_cli/env_loader.py:1333: "  <label>: applied N secrets", "  <label>: <error>",
+  "  <label>: → <hint>" (_remediation_hint), warnings, "  Secret sources: <conflict>"), once per process. Probe:
+  bitwarden enabled without token -> `hermes config path` / `egress status` / `chat -q -Q` all print the two
+  lines. The rewrite logs them (b443aaf132, whose premise "main never prints" was wrong for these commands). Build:
+  one boot pass in the CLI entry for the active home that prints main's lines, with the later sites reusing it
+  (no second bws call: the egress differential counts calls). Until then the secrets CLI differential covers a
+  file with no source enabled.
+- Next: the rest of `hermes secrets` (status x2, sync x2, token x2, setup x2, install): Bitwarden status/sync/disable/token
+  (--no-verify), 1Password set/remove/status/sync/disable, then setup with every flag; differential vs main with
+  the stand-in bws/op; token/disable clear caches (bws_cache.json) and a rotated token never serves the old pull. legacy.py stand-aside is moot here: previous-API plugins never load, so the legacy
+  hermes-mobile-push can never be sending (its condition is always false; main would send too).
 
 ## Resume 2026-12-14 07:30 after the host reboot (third)
 - rw/plugins-v1 merged integration ce4cc541d0 as 0e5049f30a (REASONS conflict: integration already had the update
@@ -81,11 +148,19 @@ profile, secrets, left-out tests)
 
 ## Merge points (newest first)
 
-- **Next candidate: rw/plugins-v1 (to be frozen as rw/plugins-v1-mp2 in wt2/plugins-v1-mp):** mobile app connector
-  M1+M2a (gateway MP3 landed), bots seam (message_agent files, for the bots worker), real-profile browsing +
-  `hermes browser` (2d5591f485..b1fcbe1745), secret sources (f75bdf12da, b443aaf132), requirements fixture,
-  merge repairs. checks.sh at b443aaf132: all clean (runs/checks-v1h.txt). Area: 168/171 then the 3 REPL ones
-  pass alone (2) or are base (secret) (runs/area-v1m.log).
+- **Next candidate: rw/plugins-v1-mp3 at c0a37acdcd (wt2/plugins-v1-mp, frozen; = 7ba411d793 + lazy device dispatcher):**
+  everything since 3428f40243 landed: mobile app connector M1+M2a, bots seam (message_agent files: the bots worker
+  continues them), real-profile browsing + `hermes browser`, secret sources (Bitwarden/1Password after .env) with
+  their values masked in every tool result / process notice / served-profile session (ab7092c906, 7b980ded01,
+  604563d790, 7ba411d793) and machine tokens never reaching a child (be9c27f710, 6887dd021e), user-device execution
+  agent half (harness 50: 1e458d27e3..384c904fdb, c881b6df04), Market art + included-port category (065124f2d5),
+  `browser.real_profile` RPC (b73e95921c), migrate help for the left-out importers (4d07af6874), left-out plugins
+  refused over RPC (1450e0f381); integration 57533b934e merged (0b0e17b86e).
+  checks.sh at 1450e0f381: all clean (runs/checks-1450.txt; 7ba411d793 touches only hermes.secrets + a test).
+  Targeted suites green per commit (device 21, secrets differential 11, served-session 4, rpc plugins + contract,
+  cli table migrate rows, child_env property). Area (single tree): runs/area-7ba4.log. Full suite: mp8 queued, runs the
+  tree at c0a37acdcd (runs/mp8.txt). checks.sh at 7ba411d793: clean (runs/checks-7ba4.txt). Record here when both
+  are in. Difference from main to list: no start-up secret-source report on stderr (b443aaf132).
 - **LANDED (integration 3428f40243, at 15a6393f73; land2 run cancelled when the lead landed it):** rw/plugins-v1-r3 cbb242f38e
   (wt2/plugins-v1-mp, frozen until land2 ends) = rw/plugins-v1-land 20f7811436 + R3 owner objects d5cc5b37b4
   (plugins/tools module_state rows 0) + integration 70dbfef6fe (abf867a9e9) + 9cef047874 (late import hoisted)
@@ -1168,3 +1243,29 @@ No objection. `.env` loading is not moving on my side: build `hermes.tools.secre
 named. The one thing in my area it touches: values a source supplies must reach redaction as exact secrets (as
 main's `secret_sources` registers them), i.e. through `Redactor(exact_secrets=...)`, which keeps substring
 matching (one-time codes are the only whole-run kind, `hermes.core.redact.OneTimeCode`).
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+
+## From plugin-api (2026-12-14 ~10:00 UTC): your 10:15 push-platform asks
+Taken: items 1 (`[[platform]] enabled = "module:function"`, called with the profile's Plugin handle, under a
+deadline, false on any failure) and 2 (`[[platform]] home_env` + `home` constant default) go into API 1.6 on
+rw/plugin-api right after the Bubblewrap/Camofox/Google Meet merge points now in flight; I write here when they are
+committed. Items 3-7: I answer each with its seam (or "not in this version") in the same note.
+
+## From integration (W0, 2026-12-14 ~10:25 UTC): REPL differential's own_store reads a facts.json that comes and goes
+tests/differential/test_cli_repl_vs_main.py own_store() reads `<shared>/facts.json` from _refs/main-store/runtime
+(baseline.env). At 10:1x-10:2x that file is absent most of the time: main's own processes (fresh test homes from
+every worker's suites) churn that store (python/uv entries reinstalled 10:16-10:21, `.staging-*` dirs, entries
+whose `users` are deleted pytest homes). Result: 26 of 27 REPL scenarios fail with FileNotFoundError on batch 9's
+area run and on a rerun alone (land/b9-area). Not product. A fix that does not depend on the moment: read the
+facts once from a frozen copy (e.g. captured beside main-store when it is known good), or build the per-test store
+from main's lock as a stock install would. Yours (b33192c731); tell me when it is on rw/plugins-v1.

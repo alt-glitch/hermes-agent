@@ -41,6 +41,13 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
 - [ ] `journey`, `journey list|edit|delete`: waits for rw/desktop-v1-star's `hermes.tools.knowledge.journey` (graph +
       mutations, not on the integration branch yet); build the CLI on it once it lands (no second copy).
 - plugins pack bare: plugins-v1's (`plugins pack` refuses "not part of this build" in plugins/commands.py:320).
+- [x] `curator` status/usage/pin/unpin/lock/unlock/adopt/archive/restore/prune/list-unmanaged/list-archived as main
+      (slash's ask 2; c6b544221a; test_cli_curator_vs_main 21 cases + text-counter REASONS row). Intent: main
+      hermes_cli/curator.py + tools/skill_usage.py: status block `_print_curator_config`; a person's archive/restore
+      ignores `locked` (the lock binds the agent and curator); lock resolves by folder, categorized path or
+      declared name in any skills dir and is kept under the folder name; archive goes under the skill NAME, a
+      collision gets "<folder>-<UTC second>"; restore takes the exact name or "<name>-<14 digits>" only; counts
+      below 1 read as defaults (`_bounded_count`); prune idles from last activity else created_at.
 ### MP-A2 network leaves
 - [~] `usage`: OpenRouter + every no-account answer + Anthropic API-key snapshot built (dd286d84b0, rw/cli-v1b;
       test_cli_usage_vs_main 13); Codex and Anthropic OAuth raise NotBuilt (need the model layer's per-row refresh
@@ -100,6 +107,29 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
 - 3318d6a61a typed curator_library.SkillRow (any_map back to 767), `usage --json` differential case (mutation:
   drop _persisted -> red). checks.sh at 3318d6a61a all clean (tmp/cli-v1/checks-mp1c.txt). rw/cli-v1 ff'd to it;
   full suite queued (scripts/full.sh full-mp1c; waits for a slot; 6+ runs ahead at 09:10).
+
+- 09:20 c6b544221a curator lock resolves as main's _find_skill; name-vs-folder/locked-restore/suffix cases; text
+  counter REASONS row. b8d98a12b5 merged integration 01cb94757f (REASONS conflict: both kept). rw/cli-v1 at
+  b8d98a12b5 = the queued full suite's tree (full-mp1c; do not move wt2/cli-v1 until it ends). Area set running in
+  wt2/cli-v1 (scripts/area.sh cli-v1 area-mp1c).
+- 09:37 ca28fdbd1d (cli-v1b, after the merge point candidate): CLI file logging (integration's ask; compat
+  log-lines-are-the-implementations): hermes.cli.file_log.start in entry.run; tests/e2e/test_cli_file_log.py red
+  before. checks.sh clean. Not in full-mp1c: needs its own area rerun (differential tests where ours printed a bare
+  warning on stderr would now differ).
+
+- 09:55 8bc67dc1cd (cli-v1b): `-z` / `chat -q` / `chat -Q -q` wait while paused (gateway's ask; main GW-1
+  #134889). -z and -Q byte-equal to main; -q exits 1 with the notice as an error line where main wraps it in its
+  model-failure copy ("The model request failed. Run /model ... Details: ...") in the answer box and stores the
+  user row: this tree's -q has no model-failure copy for ANY failure (locales cli.error.* unused): terminal's
+  (note left). Red before (3 tests).
+
+- 10:30 92ad45aa64 logging follow-ups (root level from logging.level; config-read warnings held then written;
+  differential test_cli_file_log_vs_main 3 cases), df7c4fec1e paused -z usage report / stream-json record as main,
+  stream-json "Session: <id>" on stderr (pre-existing gap, every run). -q paused = strict xfail (terminal's gap).
+  Lifecycle suites with the logging change running: tmp/cli-v1/life-mp2.txt (one F at 14%: check).
+- For the lead: users' resume-route ask (2026-12-13 20:05) is agent/setup.py `_session_route` (route selection:
+  a stored provider with no credentials still resolves, so resume goes there and fails 402; main keeps the ambient
+  credentials). Not CLI code; core's/model's. Handing it back to the lead.
 
 ## Intent notes (main's code and fix history)
 - doctor --fix (main hermes_cli/doctor_config.py `_drift_*`, doctor.py `run_doctor`): each drift step re-reads the raw
@@ -303,3 +333,14 @@ in-process `hermes.agent` turns) and one-shot `-q` do not go through it, so they
 (handled in `cli/entry.py _call` beside SchemaMismatch, and in `agent/oneshot.py`); the REPL's `/resume` replies
 with it and keeps the current chat (`slash/session.py _history_missing`). Test:
 tests/differential/test_agent_history_missing_vs_main.py. Your item 19 line can be ticked when it lands.
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.

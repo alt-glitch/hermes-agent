@@ -11,6 +11,7 @@ classic REPL's tests before the REPL is deleted; the REPL's panel words are the 
 
 import json
 import os
+import re
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from threading import Event
 import pytest
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal
+
+TURN_ENDED = re.compile(r"\u2713 [\d.]+s")  # an answered turn's end row: `✓ 0.4s · 5 out`
 
 pytestmark = pytest.mark.platforms("posix")
 
@@ -111,7 +114,7 @@ def test_a_destructive_command_asks_first(tmp_path: Path) -> None:
         term = session.term
         session.send("hello")
         term.wait_text("Hello there, friend.", timeout=60, screen_only=True)
-        term.wait_text("✓ done", timeout=30, screen_only=True)
+        term.wait_text(TURN_ENDED, timeout=30, screen_only=True)  # the turn's end row (SPEC §7.2)
         session.send("/new")
         term.wait_text("Start a new session?", timeout=30, screen_only=True)
         assert "▸ No, keep going" in "\n".join(term.screen_lines())

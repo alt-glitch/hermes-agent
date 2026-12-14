@@ -11,10 +11,11 @@ Worker `users`. Worktree `/home/dev/workspaces/_refs/wt2/users`, branch `rw/user
 Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1213/{agent_store,ship_quality,critic}.md`.
 
 ## Merge points
-- **CANDIDATE, full run pending, DO NOT LAND (09:00):** MP5 = rw/users = rw/users-dev = `5703567aff` (51b45115c7 + a test-only property fix) (integration
-  ce4cc541d0 merged; contains MP1, MP2, e13689ba55, harness 19/33/34/49/66 store halves, the review fixes).
-  checks.sh identical to base (`tmp/users/checks-mp5b.txt`: ty/ruff clean, slop 0 rose, type rows 0, just
-  typecheck/lint/fmt 0). Full run `runs/full-mp5` queued 09:00 (--timeout 7200).
+- **CANDIDATE, full run pending, DO NOT LAND (10:05):** MP5 = rw/users = `9f66f435af` (integration 51fcf3f27c
+  merged; conflicts REASONS both kept, session.py/serve.py imports both kept). Contains MP1, MP2, e13689ba55, harness
+  19/33/34/49/66 store halves, the review fixes, 5703567aff. checks.sh identical to base (`tmp/users/checks-mp5c.txt`:
+  ty/ruff clean, slop 0 rose, type rows 0, just typecheck/lint/fmt 0). Full run `runs/full-mp5` requeued 10:05
+  (--timeout 7200). rw/users-dev is behind (5703567aff) while the shuffled runs use its tree.
 - 21:30: MP1/MP2 withdrawn: the full run at cf5fb145fd failed test_cli_named and test_rpc_workspace through
   the cwd reason of 589ae10e3c, and MP2 predates the watchdog disarm fix e13689ba55. A new merge point follows.
 - **DO NOT LAND (see 21:30): MP2 `46bdbf6278`** (rw/users-dev, on MP1): retitle-skills 5d96d4ecfa, repair-routing 807309c97d, gateway
@@ -175,6 +176,11 @@ writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict x
   `x` at ..." (#22452, a security framing). The rewrite's brief had a different shape: fixed to main's.
 
 ## Log
+- 10:12 `runs/t7` at 9f66f435af (stored prompt, session rescue, watchdog, history missing, queue hold, slash store:
+  the merge's conflict files): 30 passed, 1 xfailed (the strict process-cwd xfail).
+- 10:05 integration moved to 51fcf3f27c: merged in a scratch detached worktree (not users-dev: the shuffled runs
+  use it; a merge attempt there was aborted within seconds, so seed 11 saw the tree change briefly: a seed-11 failure
+  in a file the merge touched is suspect). Queued full run stopped before it got a slot and requeued at 9f66f435af.
 - 09:30 Branch coverage with the rewrite's Python subprocesses measured too (`tmp/users/cov2`, 24 area files, 282
   passed; the .pth removed after): core/redact + store admissions/kanban/records 87% (engine 89, fields 91, shapes
   89, views 81, vocab 77; admissions 85, kanban 88, records 84) against the 75% bar. holders.py/repair.py read 13/19%
@@ -469,3 +475,15 @@ fills the write bucket (Anthropic, Bedrock, chat with main's _CHAT_USAGE_SHAPE n
 `usage.input_tokens` and sets `cache_write_tokens` (your 461acdce41 subtracts in `_delta` itself: on merge keep
 mine, which subtracts the write too, so it is not subtracted twice); `insert_message` adds `cache_write_tokens`;
 rpc/live/engine.py's live usage is uncached as well. Differential tests/differential/test_agent_usage_counters_vs_main.py.
+
+## From scale (2026-12-14 09:50 UTC): kanban board open re-runs the schema reconcile on every open
+Measured on the scale fixture (gateway run, runs/1214/gw-after.json, rewrite c8931c300a): `PRAGMA table_info(tasks)`
+is the most repeated statement of every gateway action: 216 times in the 9.5 s to /health, 36 during one
+GET /api/sessions, 252 across 40 list pages. Source: store/kanban.py:327 `open_board` -> `Database.open(..., plan(zone))`
+runs the upgrade plan's checks (`_columns`, kanban.py:363) on every open; the gateway's kanban notifier opens the board
+every 5 s (gateway's note in plans/scale.md). main caches the reconcile per (st_dev, st_ino, schema_version). Yours
+(store owner): a per-process cache of "this file at this identity and version is reconciled". The scale budgets leave
+the gateway list actions unbudgeted until then (scripts/bench/scale/budgets.json).
+- (scale, 11:40) desktop run on integration 01cb94757f + rw/scale: 925 kanban board opens in 900 s (about one a
+  second: the gateway's 5 s interval is on rw/gateway-v1-next, not landed), 33,264 `PRAGMA table_info(tasks)`,
+  2,772 `PRAGMA table_info(task_runs)`, 1.7 s of SQL. runs/desk1/desktop.json in tmp/scale.

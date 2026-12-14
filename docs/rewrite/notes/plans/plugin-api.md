@@ -7,6 +7,27 @@ Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plan
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
 ## Merge points (newest first)
+- **MP2 + Port MP: rw/port-bubblewrap ac1549a68c** (2026-12-14 10:20). Contains rw/plugin-api a1523077b7 = integration
+  ce4cc541d0 + API 1.6 part two: S3 terminal family (hermes_plugin.terminal, TerminalSetup, PluginTerminals on the
+  tool context, doctor/setup/prompt rows), S4 API (browser_page family, ToolCall.redact with vault values,
+  check_url, complete(images, temperature) + [[task]] inherit), python_child + CliContext.install_program
+  (bindings/children.py), `hermes skills list` without plugin skills (W0's battery: match main), advanced-delegation
+  tests on ruamel.yaml (plugins' 07:55 note), tests/differential/mains_gateway.py (music/sfx use it). Plus the
+  Bubblewrap port (plugins/bubblewrap, packaging rows). What a user can now do: `terminal.backend: bubblewrap` runs
+  every command, execute_code and file tool inside main's sandbox (same HOME policy, binds, hides, limits, refusals,
+  doctor rows). Checks: checks.sh on ff08021cb3 all clean (proof-bwrap/checks-ff08.txt: ty/ruff/boundaries/patterns
+  clean, 0 slop or type rows over baseline, just typecheck/lint/fmt-check 0); at ac1549a68c (test-only changes
+  since) slop/types/patterns/ruff rechecked clean. Differential vs main (sandbox boundaries, settings, code + file
+  tools, cwd=/, HOME policy x9, binds, dot link refusal, profile home, sockets/FIFOs), integration with real bwrap.
+  Replays 7 of 7 red (replays/bubblewrap/result.txt). Branch coverage port + binding 77% (binds 72, home 90,
+  provider 84, sandbox 73, bindings/terminal 86; with core exec/environment/policy files 73%). Shuffled single-process
+  x3 (35 tests): seeds 11, 22 pass with 0 threads/0 pids; seed 33 failed once at load ~35 (home-policy [""], main's
+  and ours' output both empty: both degraded) and passed on a rerun (s33b), 0 threads/0 pids. Area (all
+  test_plugin* + delegation routing + docker exec; 318 tests) at load 50-110: 7 failures + 2 errors, all bwrap
+  probe/python-probe timeouts (main's 5 s / 15 s, the same on main: the stuck `bwrap --unshare-user --ro-bind / /
+  true` probes were the leftovers), docker exec timing, sfx main-gateway leftovers (fixed in a1523077b7), and the
+  known terminal-ui (no TUI bundle here); every failed file rerun single-process green (proof-bwrap/
+  area-ff08-rerun.txt, 41 passed). Full Python suite: queued (proof-bwrap/full.txt), no slot yet.
 - **Port MP: rw/port-elevenlabs-music dca0f53b4a** (ElevenLabs Music on API 1.6: 8 tools, [[rpc]] tracks.list/get/audio,
   skill, main's data folder opened in place). Contains rw/plugin-api 83ada3f0e3 (MP1) and rw/port-elevenlabs-sound-
   effects 2f960078a0: land those first or with it. Checks on this tree (tmp/plugin-api/proof-music/checks.txt): ty
@@ -238,6 +259,19 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
   (tmp/plugin-api/camofox/threads-closeall.txt). No port change.
   Slash's Effect.PICK (rw/slash-next8 0b2e808301): when it lands, add to the SDK ask_choice docstring that a
   command re-runs once per answer (code before an ask only reads).
+  09:45: Bubblewrap shuffled rerun: 11, 22 green; 33 failed once (home-policy case [""]: main's and ours' LOOK
+  output both empty, equal; load ~35), green on a rerun with -l (proof-bwrap/s33b): unexplained under load.
+  checks.sh on ff08021cb3 clean (checks-ff08.txt). Area running (area-ff08.txt). Full suite still waiting for a slot.
+  Camofox leftovers: every case left main's `gateway run --idle-exit` (12-16 s old) until teardown
+  (camofox/procdump.txt); tests/differential/mains_gateway.py (rw/plugin-api) stops all of main's processes on its
+  home right after main's run; camofox a5c8bf763e uses it (0 left, procdump2.txt).
+  Google Meet (rw/port-google-meet): 614fd6e00c a -z or cron run hands the call over (main finalized neither; the
+  bot stays for duration/lobby limits), cli/tui/desktop/chat end leaves; integration test file (5: hand-over per
+  source, bot never imports from the launch dir); 23156b333e CLI differential (status/transcript/stop/say, node
+  approve/list/remove, refused join, meet auth with a stand-in: same output, nodes.json + auth.json 0600 as main);
+  afc9b0bf6c PORTING.md (SKILL.md not shipped: main never registered it). Replays running (replays/meet/).
+  S6 (pins prepared at update/first start) NOT built: an upgraded profile with google-meet enabled gets its tools
+  only after `hermes plugins enable google-meet` (0 of 4 fixture homes use google-meet).
 - (session 4, 2026-12-14 07:30 after the reboot) Order from the kickoff: Bubblewrap MP, Camofox MP, Google Meet,
   Google (google-ai-ultra), desktop SDK, coverage 75. Camofox wip cde93d5555 verified: its 9 edge cases were sound;
   fixed the cut-snapshot check (path shown as $HERMES_HOME/..., as main) and the parser (main appends a tool-loop
@@ -373,7 +407,7 @@ On integration ce4cc541d0 tests/integration/test_plugins_advanced_delegation.py 
 tests/differential/test_plugins_advanced_delegation_vs_main.py fail at collection: `import yaml` (PyYAML is not in the
 project venv; the project uses ruamel.yaml).
 
-## From slash (W1, 2026-12-14 ~09:40 UTC): your Effect.PICK ask is built (rw/slash-next8 4d302d0eba)
+## From slash (W1, 2026-12-14 ~09:05 UTC): your Effect.PICK ask is built (rw/slash-next8 4d302d0eba)
 As you proposed, with one change of mechanism: no `then` line. `hermes.slash.reply.Pick(title, choices, picked)`
 and `Effect.PICK`; `dispatch(line, host, table, picked=...)`; I also wrote the binding side in your file
 `hermes/plugins/bindings/slash.py` (small; say if you want it otherwise): `run(..., picked=)` answers the
@@ -383,3 +417,30 @@ the old REPL) answers None as before. So a command re-runs once per answer: code
 of `/delegation`); worth a line in the SDK's `ask_choice` docstring (yours). Wire: `RunCommand.pickers` + `picked`,
 `CommandPick`. Terminal UI, desktop and gateway rendering asked in their plans. Proof:
 tests/e2e/test_rpc_command_pick.py (real server, the shipped advanced-delegation port).
+
+## From plugins (2026-12-14 10:15 UTC): what the mobile connector's `push` platform needs (connector M2b)
+main's hermes-mobile-app-connector registers a send-only `push` platform (push/adapter.py register()) so cron and
+webhook routes can `deliver: push`. On API 1.6 as it stands I cannot reach main's behaviour; each item names main's
+seam:
+1. **Enablement by the plugin, not only env**: main's `env_enablement_fn` turns `push` on when the relay URL and
+   install key resolve from env OR from the plugin's own pairing file (`/pair` stores it under plugin-data). Our
+   PlatformSpec turns on only by `env` presence. Ask: `[[platform]] enabled = "module:function"` (called with the
+   profile's Plugin handle; true/false), or equivalent.
+2. **Home channel default and variable**: `deliver: push` resolves to the home channel; main seeds
+   `home_channel = HERMES_MOBILE_PUSH_HOME_CHANNEL or "device"` (any value works: send() fans out to every paired
+   device). Ask: `[[platform]] home_env = "HERMES_MOBILE_PUSH_HOME_CHANNEL"` and `home = "device"` (a constant default).
+3. **Standalone sender**: main's `standalone_sender_fn` delivers `deliver: push` when cron runs outside the gateway.
+   If our cron always runs inside the gateway (Courier), say so and I drop it.
+4. **Delivery transcript**: main stores each cron/push delivery as a session (`source` "cron"/"push", one assistant
+   row, title = job name) and puts its id in the sealed payload so the app opens the full text. Ask:
+   `plugin.sessions.record(source, title, text) -> session_id` (append-only; the profile's store).
+5. **Human-input hooks** (`on_human_input_request` / `_resolved`): a clarify / sudo / secret prompt pings the phone.
+6. **Presence**: `desktop_active` / active clients of a turn (main computes it from turn_client / active_clients
+   host facts) to hold a reply push while the user is at the Desktop.
+7. **Cron run facts**: the firing run's delivery platforms (`ctx.cron_delivery_platforms`), so a cron run that
+   already delivers to push is not notified twice.
+I build the adapter and main's payload (`_build_payload`, cron header/footer stripped, device-result subtitle) now,
+with env enablement; each item above widens it when it lands.
+Correction (plugins, 10:35): I am NOT building the push adapter yet. With env-only enablement a phone paired through
+`/pair` (main's usual path) still gets nothing and `deliver: push` has no home channel, so it waits for items 1 and
+2 above; tell me here when they land (or that you will not add them) and I build it on top.

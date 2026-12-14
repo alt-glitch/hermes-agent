@@ -20,6 +20,11 @@ export interface ClientHost {
   openModels(args: string): Promise<void>
   /** A new conversation on this screen, named *title* when its first message stores it. */
   fresh(title: string): Promise<void>
+  /** `hermes ARGS` in this terminal, the UI suspended meanwhile (main's setupHandoff): its exit code, or why it
+   * could not start. */
+  hermes(args: readonly string[]): Promise<{ readonly code: number | null; readonly error?: string }>
+  /** The profile read again (after something outside the UI changed it). */
+  reread(): Promise<void>
   /** A turn runs in the conversation on screen. */
   busy(): boolean
   /** `approvals.destructive_slash_confirm` (default on) and no `HERMES_TUI_NO_CONFIRM`. */
@@ -30,7 +35,7 @@ export interface ClientHost {
   /** One config value (`config.get`); undefined when it cannot be read. */
   setting(key: string): Promise<Json | undefined>
   /** Save one config value (`config.set`) and repaint from the saved config; false (said why) when refused. */
-  save(key: string, value: string): Promise<boolean>
+  save(key: string, value: string | boolean): Promise<boolean>
   /** The n-th newest reply as text, or null. */
   reply(n: number): string | null
   copy(text: string): boolean
@@ -104,7 +109,9 @@ function density(host: ClientHost, word: string): void {
   const on =
     word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? undefined : null
   if (on === null) return host.note('info', s.t('slashCmd.core.density.usage'))
-  host.note('info', s.t('slashCmd.core.density.state', host.compact(on) ? 'on' : 'off'))
+  const now = host.compact(on)
+  host.note('info', s.t('slashCmd.core.density.state', now ? 'on' : 'off'))
+  void host.save('display.tui_compact', now) // main's `/density` keeps it (config.set density)
 }
 
 /** `/verbose focus [on|off|status]` (main's focusCommand): only your prompts and the final answers. */
@@ -118,7 +125,9 @@ function focus(host: ClientHost, word: string): void {
   const on =
     word === 'on' ? true : word === 'off' ? false : word === '' || word === 'toggle' ? !host.focus() : null
   if (on === null) return host.note('info', s.t('slashCmd.core.focus.usage'))
-  host.note('info', s.t(host.focus(on) ? 'slashCmd.core.focus.enabled' : 'slashCmd.core.focus.disabled'))
+  const now = host.focus(on)
+  host.note('info', s.t(now ? 'slashCmd.core.focus.enabled' : 'slashCmd.core.focus.disabled'))
+  void host.save('display.focus_view', now) // main's `/verbose focus` keeps it (config.set focus)
 }
 
 /** `/verbose details [hidden|collapsed|expanded|cycle]` (main's detailsCommand, one level for every section). */
@@ -135,6 +144,7 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     'reset',
   ]),
   clear: command('Clear the screen and start a new conversation', host => startNew(host, 'clear', '')),
+  setup: command('run full setup wizard (launches `hermes setup`)', (host, args) => setup(host, args)),
   ps: command('Background processes and delegated agents', host => host.openWork('processes')),
   agents: command('Delegated agents, every level', host => host.openWork('agents')),
   sessions: command('Browse and search conversations', host => host.openSessions()),
@@ -249,12 +259,18 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
             ? !host.mouse()
             : null
       if (on === null) return host.note('info', s.t('slashCmd.core.mouse.usage'))
+      const now = host.mouse(on)
       host.note(
         'info',
         s.t(
           'slashCmd.core.mouse.tracking',
-          host.mouse(on) ? (on && mode !== 'toggle' && mode !== '' ? mode : 'on') : 'off',
+          now ? (on && mode !== 'toggle' && mode !== '' ? mode : 'on') : 'off',
         ),
+      )
+      // Kept for the next launch, as main's `/mouse` does (saveDisplayPref -> display.mouse_tracking).
+      void host.save(
+        'display.mouse_tracking',
+        now ? (['wheel', 'buttons'].includes(mode) ? mode : 'all') : 'off',
       )
     },
     '[on|off|toggle]',
@@ -351,6 +367,23 @@ async function theme(host: ClientHost, word: string): Promise<void> {
  * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
  * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
  */
+/**
+ * `/setup [args]` (main Ink's setupHandoff): `hermes setup` runs in this terminal with the UI suspended; when it
+ * exits 0 the profile is read again and a new conversation starts with what it configured.
+ */
+async function setup(host: ClientHost, args: string): Promise<void> {
+  const s = host.strings()
+  const argv = ['setup', ...args.split(/\s+/).filter(Boolean)]
+  host.note('info', s.t('session.handoff.launching', argv.join(' ')))
+  const done = await host.hermes(argv)
+  if (done.error !== undefined) return host.note('error', s.t('session.handoff.launchError', done.error))
+  if (done.code !== 0)
+    return host.note('warning', s.t('session.handoff.exitedWithCode', 'setup', done.code ?? '?'))
+  await host.reread()
+  await host.fresh('') // a new conversation's notices start empty: say it there
+  host.note('info', s.t('slashCmd.setup.setup.done'))
+}
+
 function startNew(host: ClientHost, kind: 'new' | 'clear', title: string): Promise<void> | void {
   const s = host.strings()
   if (host.busy()) {

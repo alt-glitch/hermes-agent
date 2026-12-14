@@ -38,6 +38,7 @@ from hermes.agent import (
     Compacted,
     CompactionReport,
     Event,
+    MemoryUnavailable,
     MessageStarted,
     NoReply,
     OpenQuestion,
@@ -212,7 +213,8 @@ class AgentEngine:
             if job.skill:
                 try:
                     context, revision = load_invocation(job.text, opened.session.skill_context(),
-                                                        revision=job.skill_revision or job.queued_revision or "")
+                                                        revision=job.skill_revision or job.queued_revision or "",
+                                                        replay=job.skill_replay)
                 except (ValueError, OSError):
                     return _unavailable("skill", "The selected skill changed or is unavailable. Check it and resend.")
                 message = message.with_context(context, skill_revision=revision)
@@ -654,6 +656,10 @@ class _Relay:
                 for uid in uids:
                     self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
                     self.host.steer_landed(RequestId(uid))
+            case MemoryUnavailable(notice=notice):
+                # A provider left out of this version or one that reports itself down: the user is told once
+                # that built-in memory is used (SPEC-v1 section 6), as the one-shot and the REPL tell them.
+                self.host.notice("warning", notice)
             case Compacted(before, after, rows):
                 self.host.notice("info", f"Compacted {rows} older messages (~{before:,} to ~{after:,} tokens).")
             case _:

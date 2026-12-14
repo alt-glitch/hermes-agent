@@ -115,3 +115,43 @@ on my list.
   id/title match reads `sessions` once per keystroke (~16 ms at 12k). UNEXPLAINED: at 09:13 open_state ran
   hermes.indexes on fx-3000b (an index was missing; 08:14 rpc-after had the uid index): something between
   08:15 and 09:13 (tui-after's main run? the power cut?) dropped one. Check indexes after every tree's run.
+- 09:50 0682b54076 CLI list previews batched (one statement; was 1 per row, 2,001 for --all --limit 2000),
+  f79a70c965 carrier test (red with the fallback dropped). 58...: budgets.json for rpc/cli/gateway/tui/desktop,
+  check.py longest-prefix budgets, tui case, desktop waits for the Electron slot. Dry run on runs/1214: after
+  breaks only the CLI N+1 (now fixed), base breaks 15 RPC budgets. Handed to users (their plan, "From scale"
+  09:50): kanban open_board re-runs PRAGMA table_info per open (216 in gateway start). TUI: one
+  sqlite_master index check per page (catalog._newest_shown): cheap, left.
+  RUNNING: check.py rpc,cli,gateway,tui on fx-3000b -> runs/check1, log logs/check1.log.
+- 10:10 merged integration 01cb94757f (b5ac53602b). checks.sh at b5ac53602b ALL CLEAN (logs/checks1.txt).
+  check.py rpc,cli,gateway,tui on fx-3000b (runs/check1, load ~55): all budgets met except CLI list: the
+  compression chain walk was still per compressed root (88 of one shape for --all --limit 2000). UNCOMMITTED
+  edit in sessions.py: _compression_chains (one recursive statement), tips + nearest titles batched: CLI
+  --all --limit 2000 now 22 statements (was 2,195; main 97), 0.8-0.9 s. Its tests running (logs/cli2.log).
+  Area run logs/area1.log running; desktop AFTER queued behind desktop-v1's Electron (runs/desk1, logs/desk1.log).
+- 10:25 b66dd9d8a8 chain batching committed (CLI tests green; one transient main-store facts.json miss,
+  passes alone). FULL SUITE queued detached at b66dd9d8a8: full-suite.sh -> tmp/scale/full1, out
+  logs/full1.out. DO NOT edit src/tests in wt2/scale while it runs (mutation checks in a scratch copy only).
+  Mutation still to do (scratch copy): chain step order (rotated-first) -> test_cli_sessions_vs_main red?
+- 10:45 AFTER numbers (fx-3000b; before = runs/1214 *-before at load ~30 with scale-base, after = runs/check1
+  at load ~55 + cli3; ms noisy, statements exact):
+  RPC: first sidebar page 4,299 -> 331 ms; search keystroke 92-596 ms / 179-568 statements (up to 512 of one
+  shape) -> 169-374 ms / 57 statements (50 = the page's snippets); message search 320 -> 26 statements; open
+  longest chat newest page 765 -> 126 ms; scroll back 72 pages 2.3 s -> 5.6 s at load 55 (paired cold runs at
+  equal load: new 1.8-2.5 s vs base 2.7-3.1 s, VM steps 30x fewer: load, see 09:25); all 180 sidebar pages
+  31.8 -> 32.4 s at load 55 (12.9 s cold at load ~30, 07:30 line).
+  Gateway: GET /api/sessions 6,334 -> 799 ms (main 4,065); messages latest page 1,080 -> 13 ms (main 193);
+  71 older pages 492 -> 284 statements; offset pages: whole-table query per page as main (~100 ms warm both
+  trees, same ids; 11.2 s vs 6.2 s for 40 pages is load: offset.py paired run equal).
+  CLI: list --all --limit 2000 2,189 -> 22 statements (main 97), 0.8-0.9 s (main 1.5 s); list 41 -> 21.
+  TUI: start 2.8-3.3 s (main 10.1 s); 40 Page Ups 66 -> 27 statements.
+- 11:05 area run (28 store/session files, main.env sourced) at b5ac53602b+: exit 0, no skips (logs/area1.log).
+  Desktop AFTER running (runs/desk1): cold start 6.9 s at load ~115 (before 3.9 s at ~30), chat list to end
+  193 s / 850 clicks / 33 rows mounted, keystrokes 331-510 ms (before 305-1,261), open longest 334 ms,
+  scroll back 73 pages 34.8 s with 6,613 thread elements mounted (not windowed; before 6,600: desktop-v1's).
+- 11:40 desktop AFTER (runs/desk1, load ~115): cold start 6.9 s, chat list to end 193 s (850 clicks, 33 rows
+  mounted, heap 34 MB), keystrokes 331-510 ms, open longest 334 ms, scroll back 73 pages 34.8 s (6,613 thread
+  elements: not windowed, as before: desktop-v1's), click around fast 2.8 s 15 clicks OK (before: renderer
+  lost). Long reply FAILED: the bench's repeated sentence tripped the repetition guard (correct product
+  behaviour); repro through RPC (tmp/scale/repro/test_long_reply.py): prose 200k chars streams in 2.7 s.
+  Bench fixed in 6c5ac28377 (prose, store-read failure, textContent probe). Rerun desktop when the slot frees.
+  Kanban notifier during that run: 33,264 PRAGMA table_info(tasks) in 900 s (925 board opens): users' handoff.

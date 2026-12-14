@@ -101,14 +101,16 @@ off), network loop fixed2 (runs 1-5 pass after f4c21d61f1, run 6 died: 5/5, caus
 ## Session 2026-12-14 08:55 UTC (resumed after the 08:21 power loss; head 98937f0782, no wip commit)
 Died with the power: full4 (never started: empty log), shuffle runs (seed 11 cut off; seeds 22/33 broke on
 a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Integration still ce4cc541d0 (merged).
-- [~] full suite at 98937f0782 queued (logs/full5.log, results full5/)
+- [~] full suite at 98937f0782 (logs/full5.log, results full5/): slot 1 opened 09:28:22 UTC
 - [x] shuffled x3 rerun, 187 items from 12 area files (update run/chat/from_main, maintenance, gateway
       update recovery, packaging docker/rollback/install/desktop/pins/nix, uninstall e2e): seeds 11/22/33 exit 0
       (logs/shuffle2-*.log); no container or process left
 - [x] artifacts-e2e on the AppImage/deb built at 98937f0782 (logs/artifacts-e2e-5.log): deb 1/1 (81 s),
       packaged + clean-install 2/2 (281 s; install 168 s), real-backend + workspace packaged 2/2. The shared
       repository has blob 79a0da90 again: the push ran without my alternate.
-- [ ] MP4 = 98937f0782 once full5 is triaged (do NOT merge the side branch into rw/shipping before)
+- [ ] MP4 = 98937f0782 once full5 is triaged (do NOT merge the side branch into rw/shipping before). The lead
+      already landed it as a candidate (integration 88e17c2e33). Integration 51fcf3f27c merged into the side
+      branch (a828473258); after full5, fast-forward rw/shipping to the side branch.
 - [~] Setup gaps vs main's command surface, built in a SIDE worktree so full5's tree stays still:
       `/home/dev/workspaces/_refs/tmp/shipping/wt-setup`, branch `rw/shipping-setup` from 98937f0782; merge
       into rw/shipping after full5, then its own checks.sh + cargo + WebDriver run (build into setup-out2/, not
@@ -121,8 +123,12 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
       missing-frame retry (Windows, d0bb377c96, unverifiable here), window close mid-install (main has none),
       main's "Open logs" button (the path is shown).
       caf71b293c on rw/shipping-setup: child.rs (runner, group kill, sticky Cancel, 20 s drain), install_log.rs,
-      UI Cancel + log path, 3 E2E cases + log asserts, libc (unix; already in Cargo.lock via tauri). Build
-      running -> setup-out2 (logs/setup-build-6.log; cargo test --release runs in it), then WebDriver E2E.
+      UI Cancel + log path, 3 E2E cases + log asserts, libc (unix; already in Cargo.lock via tauri). Built
+      at caf71b293c -> setup-out2 (logs/setup-build-6.log): cargo test --release 18/18; WebDriver E2E 13/13
+      (logs/setup-e2e-6.log). Replays (restored with git checkout, tree clean after): (a) kill the child only
+      (main's start_kill) -> cargo cancel test red + E2E "the cancelled stage left a process running" red
+      (logs/setup-replay-a-*.log); (b) unbounded read after exit -> E2E linger case red at its wait
+      (logs/setup-replay-b-e2e.log). To do after full5: merge rw/shipping-setup, checks.sh, MP5.
 
 ## Checklist (from the kickoff, 2026-12-13)
 
@@ -220,7 +226,7 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
   and rolls back (exit 1). Once the rewrite is `main` this is moot; until then tell testers to pass --branch.
 - Desktop T20 (tests/property/workspace-children.test.ts "generated starts, disposes...") failed once under
   host load 27 and passes alone: timing-sensitive under load.
-- The shared repository is missing one blob, 79a0da9015276a78f07fbe7cc9478eb667a27350 (referenced by
+- (REPAIRED by 2026-12-14 08:55: `cat-file -e` finds it in the shared repository.) The shared repository was missing one blob, 79a0da9015276a78f07fbe7cc9478eb667a27350 (referenced by
   f5900bf66e, main's history; `git rev-list --objects --missing=print --all` finds only this one). Any full-history
   push or clone fails ("unable to read 79a0da90"), e.g. clean-install.test.ts's push of HEAD to a bare upstream.
   The blob is public on github.com/NousResearch/hermes-agent; I fetched it into my scratch
@@ -258,8 +264,10 @@ data untouched, and prove it with one test. Also added to briefs/WORKER-v1.md.
   counterpart; the rewrite's flake.nix exposes nixosModules/homeManagerModules (packaging/nix/*.nix) and passed
   `nix flake check --all-systems --no-build` and `nix build .#default` earlier today, nothing deeper.
 - Hermes Setup: pin + download at the pin (f3d60a0bb2), update hold and finished-install markers (read side,
-  f3d60a0bb2), `--update` (98937f0782) built. Not carried from main's update.rs: Windows lock wait, pre-PM
-  rebuild, macOS .app swap, auto relaunch (no caller). macOS/Windows builds and signing unverified.
+  f3d60a0bb2), `--update` (98937f0782) built; Cancel, bounded read after exit, installer log (caf71b293c on
+  rw/shipping-setup, merge after full5). Not carried from main's update.rs: Windows lock wait, pre-PM
+  rebuild, macOS .app swap, auto relaunch (no caller); from lib.rs: get_bootstrap_status, get_hermes_home,
+  "Open logs", the Windows missing-frame retry. macOS/Windows builds and signing unverified.
 - `hermes update`: main drains live turns before a gateway restart without --force. Closes when gateway's
   restart-when-idle (rw/gateway-v1-routes bec274a94a) lands: the update already maps its exit 75 to main's
   "restarts itself on the new code once idle" (2a828beece). Until then the restart refuses while turns run.
