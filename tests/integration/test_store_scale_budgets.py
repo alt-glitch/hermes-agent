@@ -26,7 +26,7 @@ from hermes.store.catalog import Catalog
 from hermes.store.db import Database
 from hermes.store.queries import Archived, SessionQuery, pinned_first, query
 from hermes.store.records import MessageRecord, SessionRecord
-from hermes.store.session_rows import Before, MessageQuery, read_messages
+from hermes.store.session_rows import Before, Listing, MessageQuery, list_sessions, read_messages
 from hermes.store.sessions import SessionFilter, SessionReader, SessionStore, insert_message, insert_session, open_state
 
 SESSIONS = 6000     # past `queries.TOP_FROM`, where a list reads the freshest first
@@ -193,6 +193,18 @@ def test_the_gateways_message_pages_read_each_segment_down_its_own_index(home: D
         limit=50, latest=True, bound=Before(oldest.id))))
     assert len(page.rows) == 50
     assert cost.steps <= 100, cost          # this build ~20; sorting: ~210
+
+
+def test_the_gateways_session_list_costs_a_fixed_number_of_statements_per_page(home: Database) -> None:
+    """`GET /api/sessions` (the gateway's list, `main`'s offset paging): a page's statements do not grow with its rows
+    or its depth. Each page reads the whole sessions table once, as `main`'s does, so the steps are not budgeted
+    here; check.py times it on the scale fixture (budgets.json `GET /api/sessions`)."""
+    for offset in (0, 1950):
+        cost, rows = measure(home, lambda offset=offset: list_sessions(home, Listing(limit=50, offset=offset)))
+        assert len(rows) == 50
+        # This build: 9 statements on the first page (its pins and lineage), 3 below it; none repeated.
+        assert cost.statements <= 12 and cost.repeated <= 2, (offset, cost)
+        assert cost.scans == ()
 
 
 def test_a_command_line_listing_costs_a_fixed_number_of_statements(home: Database) -> None:
