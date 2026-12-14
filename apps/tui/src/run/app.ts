@@ -674,8 +674,17 @@ export class TerminalApp {
     return epilogue(this.session.store)
   }
 
+  /**
+   * Stop the turn on screen, by its id: a stop that reaches the server after that turn ended (Esc pressed as it
+   * finished) is refused there, so it cannot stop the queued turn that started next (harness 24; main fences
+   * its interrupt to the turn's generation, a218e81c0d). Nothing running, nothing to stop.
+   */
   private async interrupt(): Promise<void> {
-    await this.backend.client.call('turn.interrupt', { session: this.session.id }).catch(() => null)
+    const turn = this.session.turn
+    if (turn.kind !== 'running') return
+    await this.backend.client
+      .call('turn.interrupt', { session: this.session.id, turn: turn.id })
+      .catch(() => null)
   }
 
   private async submit(): Promise<void> {

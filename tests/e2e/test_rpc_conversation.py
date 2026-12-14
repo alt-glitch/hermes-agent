@@ -209,6 +209,37 @@ def test_interrupt_stops_the_turn_and_a_queued_follow_up_runs_next(stdio: Any) -
     assert [m["id"] for m in stored if m["role"] == "user"] == ["a", "b"]
 
 
+def test_a_late_stop_for_a_finished_turn_does_not_stop_the_queued_turn_after_it(stdio: Any) -> None:
+    # Harness 24 (main a218e81c0d: "never cancel its successor"): Esc pressed as turn one ends reaches the
+    # server once turn two, queued behind it, runs. The stop names turn one, so turn two answers.
+    peer, _log = stdio([{"delay": 0.5, "text": "First answer."}, {"delay": 1.0, "text": "Second answer."}])
+    peer.call("session.follow", {"session": "chat-late"})
+    first = peer.call("turn.send", {"session": "chat-late", "request": "a", "text": "first", "create": {}})
+    peer.until("turn.started")
+    queued = peer.call("turn.send", {"session": "chat-late", "request": "b", "text": "second", "mode": "queue"})
+    assert queued["status"] == "queued"
+    mark = len(peer.events)
+
+    def ev(kind: str, turn: str | None = None) -> list[dict[str, Any]]:
+        seen = [e["event"] for e in peer.events[mark:] if e["event"]["kind"] == kind]
+        return [e for e in seen if turn in (None, e.get("turn"))]
+
+    peer.pump(lambda: bool(ev("turn.finished", first["turn"])) and bool(ev("turn.started")))
+    assert ev("turn.finished", first["turn"])[0]["outcome"] == "answered"
+    second = ev("turn.started")[0]
+    assert second["request"] == "b" and second["turn"] != first["turn"]
+    late = peer.call("turn.interrupt", {"session": "chat-late", "turn": first["turn"]})
+    assert late["turn"] is None
+    peer.pump(lambda: bool(ev("turn.finished", second["turn"])))
+    assert ev("turn.finished", second["turn"])[0]["outcome"] == "answered"
+    assert not ev("turn.stopping")
+    stored = peer.call("sessions.messages", {"session": "chat-late"})["messages"]
+    assert [p["text"] for m in stored if m["role"] == "assistant" for p in m["parts"] if p["kind"] == "text"] == [
+        "First answer.",
+        "Second answer.",
+    ]
+
+
 @pytest.fixture
 def websocket(world: Any) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Dial, Path]]]:
     procs: list[subprocess.Popen[bytes]] = []

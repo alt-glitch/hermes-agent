@@ -39,6 +39,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   )
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
   const calls: Json[] = []
+  const stops: Json[] = []
   const history = {
     rows: [] as Json[],
     opened: [] as Json[],
@@ -124,6 +125,10 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     if (method === 'models.plan' && field(params, 'args') === '')
       return reply({ step: { kind: 'pick', provider: null }, persist: false, revision: 'first' })
     if (method === 'commands.list') return reply({ commands: [] })
+    if (method === 'turn.interrupt') {
+      stops.push(params ?? null)
+      return reply({ turn: field(params, 'turn') ?? null })
+    }
     if (
       [
         'turn.send',
@@ -209,6 +214,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     key,
     send,
     calls,
+    stops,
     dir,
     journal,
     reply,
@@ -711,4 +717,51 @@ test('a saved model change uses the same profile revision and effort as the sess
   expect(t.calls.at(-1)).toEqual({ choice: offered, reasoning: 'high', revision: 'prior' })
   await t.reply(models)
   expect(t.frame()).toContain('Saved as the default')
+})
+
+test('a stop names the turn on screen, so a late one cannot stop the queued turn after it', async () => {
+  // Harness 24 / main a218e81c0d: the server refuses a stop for a turn that already ended; the client must say
+  // which turn it means. Esc Esc while turn one runs names turn one, even if it reaches the server as turn two runs.
+  const t = await start()
+  const message = (id: string, text: string) => ({
+    id,
+    role: 'user',
+    created_at: 1,
+    display_kind: null,
+    widget: null,
+    parts: [{ kind: 'text', text }],
+  })
+  const usage = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    reasoning_tokens: 0,
+    context_tokens: 0,
+    model_seconds: 0,
+    api_calls: 1,
+    cost_usd: null,
+  }
+  const one = newRequestId()
+  t.emit({ kind: 'turn.started', turn: 'one', request: one, message: message(one, 'first') })
+  await tick()
+  t.key('escape')
+  t.key('escape')
+  await tick()
+  t.emit({ kind: 'turn.finished', request: one, turn: 'one', outcome: 'answered', error: null, usage })
+  await tick()
+  // Idle: Esc Esc and Ctrl+C stop nothing.
+  t.key('escape')
+  t.key('escape')
+  t.app.key({ name: 'c', alt: false, text: '', ctrl: true, shift: false })
+  await tick()
+  const two = newRequestId()
+  t.emit({ kind: 'turn.started', turn: 'two', request: two, message: message(two, 'second') })
+  await tick()
+  t.app.key({ name: 'c', alt: false, text: '', ctrl: true, shift: false })
+  await tick()
+  const session = t.subscriptions.current()
+  expect(t.stops).toEqual([
+    { session, turn: 'one' },
+    { session, turn: 'two' },
+  ])
 })
