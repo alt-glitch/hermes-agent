@@ -1,7 +1,7 @@
 """The tool-call loop guard decides as `main`'s does: the same calls, results and settings give the same refusals,
-the same text on every result, the same turn halt and the same metered loop-guard marks in `main` (`agent/tool_guardrails.ToolCallGuardrailController`,
-composed as run_agent's `_guardrail_block_result` / `_append_guardrail_observation`) and here
-(`hermes.agent.loop_guard.LoopGuard`).
+the same text on every result, the same turn halt and the same metered loop-guard marks in `main`
+(`agent/tool_guardrails.ToolCallGuardrailController`, composed as run_agent's `_guardrail_block_result` /
+`_append_guardrail_observation`, metered by shared_metrics_harness) and here (`hermes.agent.loop_guard.LoopGuard`).
 
 Sequences are generated (seeded, so a failure reproduces) from a small alphabet so that repeats, cycles and replays
 happen: reads and searches, terminal commands red and green, edits that land, a throttled endpoint, a poller, an MCP
