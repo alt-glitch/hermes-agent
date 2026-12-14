@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from main_tree import hermes, launcher, requires_main
+from tests.differential import mains_gateway
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
@@ -296,6 +297,8 @@ def test_cronjob_manage_answers_and_writes_as_main() -> None:
             results = (_main if side == "main" else _ours)(home, work, STEPS[:-1])
             jobs_file, listing = (home / "cron" / "jobs.json").read_text(), _cron_list(home, work)
             last = (_main if side == "main" else _ours)(home, work, STEPS[-1:])
+            if side == "main":
+                mains_gateway.stop(root)  # main's launcher leaves a `gateway run --idle-exit` writing in its home
             mask = _Mask(root)
             sides[side] = ([mask(r) for r in results], mask(jobs_file), mask(listing), last[-1])
     differences = []
