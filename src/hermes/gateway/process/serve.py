@@ -31,10 +31,11 @@ from typing import TYPE_CHECKING, Any
 from hermes.core import liveness, tls
 from hermes.core.config.store import ConfigStore
 from hermes.core.environ import AMBIENT_IDENTITY, SERVED_PROFILE
-from hermes.core.fs import write_json
-from hermes.core.proc import Lease, ProcessId
+from hermes.core.fs import read_json, write_json
+from hermes.core.proc import Lease, ProcessId, pid_alive
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
+from hermes.gateway.ondemand import RESTART_REQUEST
 from hermes.tools import sync_bundled_skills
 
 if TYPE_CHECKING:
@@ -46,6 +47,9 @@ log = logging.getLogger("hermes.gateway.run")
 
 EXIT_OK, EXIT_FAILED, EXIT_RESTART, EXIT_CONFIG = 0, 1, 75, 78
 PLANNED_STOP = ".gateway-planned-stop.json"
+IDLE_POLL = 0.1          # how often a restart's wait looks for idle (`main`'s `_POLL_S`)
+STATUS_EVERY = 30.0      # how often it refreshes `gateway_state.json` while it waits
+WARN_EVERY = 1800        # `agent.restart_after_turn_timeout`'s default
 BANNER = (
     "┌─────────────────────────────────────────────────────────┐\n"
     "│           ☤ Hermes Gateway Starting...                 │\n"
@@ -86,6 +90,7 @@ class Process:
     code: int = EXIT_OK
     reason: str = ""
     requester: dict[str, Any] | None = None    # the chat that asked for `/restart`
+    waiting: asyncio.Task[None] | None = None   # a restart waiting for the gateway to go idle
 
 
 def profile_environ(home: Home, environ: Mapping[str, str], *, served: bool = False) -> dict[str, str]:
@@ -211,8 +216,6 @@ def planned_stop(home: Home, pid: int) -> None:
 
 
 def _was_planned(home: Home) -> bool:
-    from hermes.core.fs import read_json
-
     marker = None
     with contextlib.suppress(OSError):
         marker = read_json(home.path / PLANNED_STOP, follow_symlinks=False)
@@ -245,17 +248,26 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
                 process.stop.set()
             return
         served = host.served()
-        write_state(process.home, "running", host.platform_states(), reason=host.reason, parked=host.parked,
-                    served=served if len(served) > 1 else [], cron=host.cron_states())
+        waiting = process.waiting is not None and not process.stop.is_set()
+        write_state(process.home, "draining" if waiting else "running", host.platform_states(), reason=host.reason,
+                    parked=host.parked, served=served if len(served) > 1 else [], cron=host.cron_states(),
+                    restart=waiting, active=len(host.work()) if waiting else 0)
+
+    def when_idle() -> None:
+        """SIGUSR1, `/restart`, `hermes gateway restart`: `main`'s restart when idle."""
+        if process.stop.is_set() or process.waiting is not None:
+            return
+        process.waiting = asyncio.get_running_loop().create_task(
+            _when_idle(process, host, _warn_every(process.home, environ), lambda: publish(host)),
+            name="restart-when-idle")
 
     def restart(profile: str, chat: Any) -> None:
-        if process.stop.is_set():
+        if process.stop.is_set() or process.waiting is not None:
             return
         log.info("Restart requested from %s chat %s", chat.platform, chat.chat_id)
         process.requester = {"profile": profile, "platform": chat.platform, "chat_id": chat.chat_id,
                              "chat_type": chat.chat_type.value, "thread_id": chat.thread_id}
-        process.code, process.reason = EXIT_RESTART, "restart"
-        process.stop.set()
+        when_idle()
 
     await asyncio.to_thread(_sync_skills, process.home, environ)
     host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason,
@@ -264,7 +276,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
     for runtime in host.runtimes():   # each served profile's own hooks hear its own platforms
         await runtime.hooks.emit("gateway:startup", {"platforms": list(runtime.platforms)})
     listener = await _listen(host)
-    _signals(asyncio.get_running_loop(), process)
+    _signals(asyncio.get_running_loop(), process, when_idle)
     platforms = sum(len(runtime.platforms) for runtime in host.runtimes())
     if not platforms:
         log.warning("No messaging platforms enabled.")
@@ -289,6 +301,72 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         await host.stop()
         log.info("Gateway stopped")
         _final_state(process, down)
+
+
+async def _when_idle(process: Process, host: Any, warn_every: float, publish: Callable[[], None]) -> None:
+    """`main`'s restart when idle (`gateway/restart_when_idle.py`, 579565e0e1): the gateway keeps serving
+    (new turns, notices) and restarts at the first moment no work is in flight. Live work is never stopped
+    on a timer: each time `agent.restart_after_turn_timeout` passes, a warning names what still runs and the
+    wait goes on. Admission closes in the tick that sees idle (3fed600eba). A stop meanwhile (SIGTERM,
+    Ctrl+C) ends the wait with that stop's code."""
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    next_warn, next_status = started + warn_every, started
+    units = host.work()
+    if units:
+        log.info("Restart requested; waiting for idle while serving normally (warn after %.0fs): %s", warn_every,
+                 "; ".join(units))
+    while units:
+        now = loop.time()
+        if now >= next_warn:
+            log.warning("Restart still waiting after %.0fs; live work is NOT interrupted (only a forced restart "
+                        "stops it). Waiting on: %s", now - started, "; ".join(units))
+            next_warn = now + max(warn_every, STATUS_EVERY)
+        if now >= next_status:
+            publish()
+            next_status = now + STATUS_EVERY
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(process.stop.wait(), IDLE_POLL)
+            return
+        units = host.work()
+    host.close_admission()
+    log.info("Restart wait complete after %.1fs: gateway idle; restarting", loop.time() - started)
+    process.code, process.reason = EXIT_RESTART, "restart"
+    process.stop.set()
+
+
+def _warn_every(home: Home, environ: Mapping[str, str]) -> float:
+    """`agent.restart_after_turn_timeout` (seconds), `main`'s default when unset or unreadable."""
+    try:
+        agent = ConfigStore(home.path).load(lookup=environ.get).get("agent")
+        value = float(agent.get("restart_after_turn_timeout", WARN_EVERY)) if isinstance(agent, Mapping) else WARN_EVERY
+    except (OSError, ValueError, TypeError):
+        return WARN_EVERY
+    return value if value > 0 else WARN_EVERY
+
+
+def relaunches(process: Process, environ: Mapping[str, str]) -> bool:
+    """Whether a gateway leaving to restart starts the next one itself. `hermes gateway restart` says so in
+    its request (`request_restart`: it starts the successor on its own code unless it gave up waiting);
+    otherwise a chat's `/restart` does when no service manager restarts this process on exit 75 (systemd,
+    launchd, s6, an external supervisor), as `main`'s detached helper did; a bare SIGUSR1 leaves it to the
+    supervisor (`main`: `request_restart(detached=False, via_service=True)`)."""
+    path = process.home.path / RESTART_REQUEST
+    marker = None
+    with contextlib.suppress(OSError):
+        marker = read_json(path, follow_symlinks=False)
+    with contextlib.suppress(OSError):
+        path.unlink()
+    if isinstance(marker, dict) and marker.get("pid") == os.getpid():
+        try:
+            waiting = pid_alive(ProcessId.parse(marker.get("waiter"))) and time.time() < float(marker["until"])
+        except (TypeError, ValueError, KeyError):
+            waiting = False
+        return marker.get("relaunch") is True or not waiting   # a command that died or gave up hands it back
+    supervised = environ.get("INVOCATION_ID") or environ.get("HERMES_SUPERVISED_CHILD") or \
+        environ.get("HERMES_S6_SUPERVISED_CHILD") or \
+        environ.get("HERMES_GATEWAY_EXTERNAL_SUPERVISOR", "").strip().lower() in ("1", "true", "yes", "on")
+    return process.requester is not None and not supervised
 
 
 def _sync_skills(home: Home, environ: Mapping[str, str]) -> None:
@@ -341,7 +419,7 @@ def _final_state(process: Process, down: Mapping[str, PlatformState]) -> None:
         write_state(home, "stopped", down)
 
 
-def _signals(loop: asyncio.AbstractEventLoop, process: Process) -> None:
+def _signals(loop: asyncio.AbstractEventLoop, process: Process, restart: Callable[[], None]) -> None:
     def stop(code: int, reason: str, name: str) -> Callable[[], None]:
         def handler() -> None:
             if process.stop.is_set():
@@ -360,7 +438,11 @@ def _signals(loop: asyncio.AbstractEventLoop, process: Process) -> None:
 
     pairs = [(signal.SIGINT, stop(EXIT_OK, "interrupted", "SIGINT")), (signal.SIGTERM, terminate)]
     if hasattr(signal, "SIGUSR1"):
-        pairs.append((signal.SIGUSR1, stop(EXIT_RESTART, "restart", "SIGUSR1")))
+        def usr1() -> None:
+            log.info("Received SIGUSR1 — restarting once the gateway is idle")
+            restart()
+
+        pairs.append((signal.SIGUSR1, usr1))
     for sig, handler in pairs:
         try:
             loop.add_signal_handler(sig, handler)
@@ -464,6 +546,11 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
         with contextlib.suppress(OSError):
             Path(home.path / "gateway.pid").unlink()
         claimed.release()
+    if process.code == EXIT_RESTART and relaunches(process, environ):
+        from hermes.rpc.host import spawn
+
+        log.info("Starting the next gateway in the background (no service manager restarts this one)")
+        spawn(home)
     if process.code == EXIT_FAILED and process.reason == "signal":
         log.info("Exiting with code 1 (signal-initiated shutdown without restart request) so the service manager "
                  "can revive the gateway.")

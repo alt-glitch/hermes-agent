@@ -17,6 +17,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.estop import Estop, paused_reply
 from hermes.core.ids import InvalidId
 from hermes.gateway import texts as texts
 from hermes.gateway.adapter import Command
@@ -138,6 +139,26 @@ class Forward:
         early, self.early = self.early, []
         for session, event in early:
             runtime.feed(session).push(event)
+        live = runtime.app.services.live
+        elsewhere = live.held
+
+        def held(key: SessionId, request: RequestId, notice: str) -> None:   # on the finishing turn's thread
+            self.loop.call_soon_threadsafe(self._held, key, request, notice, elsewhere)
+
+        live.held = held
+
+    def _held(self, key: SessionId, request: RequestId, notice: str,
+              elsewhere: Callable[[SessionId, RequestId, str], None] | None) -> None:
+        """A chat's queued message `hermes pause` held when its turn came: answered in that chat, after the
+        answer it waited for (the feed's order), and never replayed; another client's is told as before."""
+        runtime = self.runtime
+        target = runtime.target_of(request) if runtime is not None else None
+        if runtime is None or target is None:
+            if elsewhere is not None:
+                elsewhere(key, request, notice)
+            return
+        runtime.ledger.bind([request], key, None)
+        runtime.feed(key).push(Say(target, notice))
 
 
 @dataclass(slots=True)
@@ -170,6 +191,9 @@ class Runtime:
     dispatch: Callable[[str, Inbound], Runtime | None] | None = None
     lend: Callable[[str], Platform | None] | None = None
     peer_runtime: Callable[[str], Runtime | None] | None = None
+    # A restart found the gateway idle (`process.serve`): a message from now on stays in the ledger and
+    # the next process sends it (`replay`), so no turn starts only to be stopped by the restart.
+    closing: bool = False
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 
@@ -333,7 +357,7 @@ class Runtime:
         async def enqueue() -> None:
             route = self.router.route(inbound.chat, inbound.sender, None)
             await self.bursts.release(route.session)
-            await self._send(route, inbound, target, [request], inbound.text, "queue")
+            await self._send(route, inbound, target, [request], inbound.text, "queue", pausable=False)
 
         self._later(inbound.chat, enqueue())
 
@@ -353,6 +377,14 @@ class Runtime:
         task = asyncio.get_running_loop().create_task(run(), name=f"inbound-{chat.platform}")
         self.chains[key] = task
         task.add_done_callback(lambda done: self.chains.pop(key, None) if self.chains.get(key) is done else None)
+
+    def work(self) -> list[str]:
+        """What a restart when idle waits for here, by kind and id only (`main` names no user content):
+        each conversation with a turn running or input queued, and messages still being handled."""
+        units = [f"turn(session={key})" for key in self.app.services.live.working()]
+        if self.chains or self.bursts.held:
+            units.append(f"inbound(chats={len(self.chains)})")
+        return units
 
     async def drain(self, timeout: float) -> None:
         """Let admitted messages finish their handling (a stop); what is left is in the ledger."""
@@ -391,7 +423,23 @@ class Runtime:
                 await self._answer_prompt(route.session, served, inbound, target, text):
             self.ledger.bind([request], route.session, None)
             return
+        if await self.held(route, target, [request]):
+            return
         await self._text(served, route, inbound, target, request, text)
+
+    async def held(self, route: Route, target: ReplyTarget, requests: list[str]) -> bool:
+        """`hermes pause` (`main` `_hm_estop_gate`): a message that would start a new turn is answered with
+        the paused notice and dropped, before its media is read. What belongs to work already running
+        passes: a message to a chat whose turn runs (queued, steering, interrupting), as do the answers to
+        its prompts and the commands `main` knows, which are taken before this."""
+        notice = paused_reply(Estop.of(self.home))
+        if notice is None or self.app.services.live.running(route.live_session) is not None:
+            return False
+        log.info("Gateway turn paused by global emergency stop (platform=%s chat=%s)", target.chat.platform,
+                 target.chat.chat_id or "unknown")
+        self.ledger.bind(requests, route.session, None)
+        await self.say(route.session, target, notice)
+        return True
 
     async def _text(self, served: Platform, route: Route, inbound: Inbound, target: ReplyTarget, request: str,
                     text: str) -> None:
@@ -466,7 +514,8 @@ class Runtime:
                                    "Cannot verify the queued skill. Resend the command to use it.")
                 continue
             await self._send(route, inbound, target, [request], inbound.text,
-                             "queue" if skill else self.settings.busy_mode, skill=skill, skill_revision=revision)
+                             "queue" if skill else self.settings.busy_mode, skill=skill, skill_revision=revision,
+                             skill_replay=self.ledger.skill_replay(request) if skill else None)
 
     async def _stranger(self, served: Platform, inbound: Inbound) -> None:
         """An unknown sender's DM: a pairing code, one polite decline a day, or nothing. The
@@ -489,10 +538,12 @@ class Runtime:
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
                     mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False,
-                    skill_revision: str = "") -> Receipt | None:
+                    skill_revision: str = "", skill_replay: str | None = None,
+                    pausable: bool = True) -> Receipt | None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
-        into it), in the session's order. Return the receipt if the live session accepted it."""
-        from hermes.rpc.host import Busy, BusyElsewhere
+        into it), in the session's order. Return the receipt if the live session accepted it.
+        *pausable*: `hermes pause` holds it when its turn would start (a person's message; not a wake)."""
+        from hermes.rpc.host import Busy, BusyElsewhere, OnHold
 
         if not await self._accept_route(route, requests, target):
             return None
@@ -500,7 +551,7 @@ class Runtime:
         lock = self.order.setdefault(route.session, asyncio.Lock())
         async with lock:
             self.ledger.bind(requests, route.session, replace(inbound, text=text), skill=skill,
-                             skill_revision=skill_revision)
+                             skill_revision=skill_revision, skill_replay=skill_replay)
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
                 served = self.for_chat(inbound.chat)
@@ -508,6 +559,8 @@ class Runtime:
                     prefix = served.adapter.caps.command_prefix
                     await self.say(route.session, target, texts.NO_HOME.format(
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
+            if self.closing:   # restarting: the next process sends it from the ledger
+                return None
             self.feed(route.session)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
                         create=NewSession(source=inbound.chat.platform, cwd=self.cwd), skill=skill,
@@ -515,7 +568,12 @@ class Runtime:
             live, catalog = app.services.live, app.services.catalog
             try:
                 receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None,
-                                                  skill_revision=skill_revision)
+                                                  skill_revision=skill_revision, skill_replay=skill_replay,
+                                                  pausable=pausable)
+            except OnHold as held:   # paused since `held` let it through (a burst's wait, the media read)
+                self.ledger.bind(requests, route.session, None)
+                await self.say(route.session, target, held.notice)
+                return None
             except (Busy, BusyElsewhere):
                 # Recovery can hit the lease while adopting a previously accepted queue entry.
                 # It remains eligible for recovery. Asking for another copy would run it twice.

@@ -197,6 +197,47 @@ def test_queued_skill_replays_its_authorized_revision_once(tmp_path: Path, monke
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("queued", [True, False], ids=["in-the-session-queue", "held-by-the-gateway"])
+def test_a_queued_retried_skill_keeps_its_first_text_across_a_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                     queued: bool) -> None:
+    """A chat `/retry` of a skill turn queues the text the skill was first sent with; a restart before its turn
+    sends exactly that once, whether the session had queued it or only the gateway held it (the skill's inline
+    shell is not run again)."""
+    seen: list[tuple[str, str | None]] = []
+    original = Agent.run
+
+    def record(self: Agent, job: Job, host: Host) -> Ended:
+        if job.skill:
+            seen.append((job.skill_revision, job.skill_replay))
+        return original(self, job, host)
+
+    monkeypatch.setattr(Agent, "run", record)
+
+    async def scenario() -> None:
+        incoming = message(2, "/camp directions")
+        digest, first = "b" * 64, "/camp directions\n\n[The user invoked the \"camp\" skill.] Run 1."
+        async with gateway(tmp_path) as (runtime, adapter):
+            adapter.deliver(message(1, "hello"))
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            route = runtime.router.route(incoming.chat, incoming.sender, incoming.message_id)
+            request = runtime.ledger.admit("loopback", "bot", incoming, ReplyTarget(incoming.chat), keep=True)
+            assert request
+            runtime.ledger.bind([request], route.session, incoming, skill=True, skill_revision=digest,
+                                skill_replay=first)
+            assert runtime.ledger.skill_replay(request) == first
+            if queued:
+                runtime.app.services.live.ledger.queue(
+                    route.session, request, Intent.QUEUE, {"text": incoming.text, "attachments": [], "skill": True,
+                                                           "skill_revision": digest, "skill_replay": first})
+        async with gateway(tmp_path) as (runtime, adapter):
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            await asyncio.to_thread(runtime.app.services.live.join, 5)
+            assert seen == [(digest, first)]
+            assert not runtime.ledger.unsent() and not runtime.app.services.live.ledger.queued()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("queued", [True, False])
 def test_an_unverified_skill_is_returned_to_its_chat_once_after_restart(tmp_path: Path, queued: bool) -> None:
     async def scenario() -> None:

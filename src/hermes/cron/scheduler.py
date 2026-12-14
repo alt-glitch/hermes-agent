@@ -24,6 +24,7 @@ from datetime import tzinfo
 
 from hermes.core import fs, proc
 from hermes.core.clock import Instant
+from hermes.core.estop import Gate
 from hermes.core.json import JsonObject
 from hermes.core.owner import Background, Stop
 from hermes.core.profiles import ownership
@@ -132,6 +133,14 @@ class Scheduler:
     settings: Settings = field(default_factory=Settings)
     alive: Liveness = host_liveness
     clock: Callable[[], Instant] = Instant.now
+    gate: Gate | None = None
+    """`hermes pause` (the emergency stop): while it holds a pass books, claims and sweeps no scheduled occurrence
+    (`main`'s tick returns before dispatch, cron/scheduler_tick.py) and runs already going are left to finish; a run
+    a person or a webhook asked for still runs (`main` runs `hermes cron run` and a webhook's `cron_job` route at
+    once, outside the tick: an operator's override, 95fd5d6816)."""
+
+    def paused(self) -> bool:
+        return self.gate is not None and self.gate.held()
 
     # --- liveness ---------------------------------------------------------------------------------
 
@@ -163,10 +172,22 @@ class Scheduler:
         return decode_all(self.store.read().entries, self.zone)
 
     def tick(self, now: Instant) -> tuple[list[Fire], Instant | None]:
-        """Book what was missed, claim what is due; the claims to run and the next wake."""
+        """Book what was missed, claim what is due; the claims to run and the next wake. While paused only the
+        run-now requests are taken: what falls due meanwhile is owed when the pause lifts and the catch-up policy
+        decides it then, as for any time the scheduler was not running."""
+        if self.paused():
+            plans, _ = self.plan(now)
+            return self.requested(plans, now), None
         self.sweep(now)
         plans, wake = self.plan(now)
         return self.commit(plans, now), wake
+
+    def requested(self, plans: list[Plan], now: Instant) -> list[Fire]:
+        """Only the run-now requests of *plans* (`hermes cron run`, a webhook's `cron_job` route), also where a
+        due occurrence would have taken the request's place."""
+        return [fire for planned in plans
+                if (stamp := planned.manual if planned.run is None else planned.job.manual) is not None
+                and (fire := self._run_now(planned.job, stamp, now)) is not None]
 
     def plan(self, now: Instant) -> tuple[list[Plan], Instant | None]:
         """Read the job file and the ledger and decide, per job, what to book and what to claim.
@@ -215,11 +236,16 @@ class Scheduler:
                 got = self.ledger.claim(job.id, planned.retry, Source.RETRY.value, self.owner, now, self.lapsed)
                 if isinstance(got, Claimed):
                     fires.append(Fire(job, got.execution))
-            if planned.manual is not None and self._take_request(job, planned.manual):
-                got = self.ledger.claim(job.id, None, Source.TICK.value, self.owner, now, self.lapsed)
-                fires.append(Fire(job, got.execution))
+            if planned.manual is not None and (fire := self._run_now(job, planned.manual, now)) is not None:
+                fires.append(fire)
             self._advance(job, planned.upcoming, dispatched)
         return fires
+
+    def _run_now(self, job: Job, stamp: str, now: Instant) -> Fire | None:
+        if not self._take_request(job, stamp):
+            return None
+        got = self.ledger.claim(job.id, None, Source.TICK.value, self.owner, now, self.lapsed)
+        return Fire(job, got.execution)
 
     def _take_request(self, job: Job, stamp: str) -> bool:
         """Remove the run-now request from the job file, under its lock: the process that removes
@@ -476,7 +502,7 @@ class Scheduler:
             while not stop.is_set():
                 try:
                     fires, nxt = self.tick(self.clock())
-                    if deliverer is not None and recover is not None:
+                    if deliverer is not None and recover is not None and not self.paused():
                         self.redeliver(self.clock(), recover, deliverer)
                     self._heartbeat(success=True)
                 except Exception:

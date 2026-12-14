@@ -10,7 +10,8 @@ import type { Page, Route } from './routes'
 import { AgentsPage } from '../agents/agents-page'
 import { ArtifactsPage } from '../artifacts/artifacts-page'
 import { GroupPage } from '../bots/group-page'
-import { CapabilitiesPage, ConnectionsPage } from '../capabilities/capabilities-page'
+import { ConnectionsPage } from '../capabilities/connections/connections-page'
+import { MarketPage } from '../capabilities/market/market-page'
 import { CronPage } from '../cron/cron-page'
 import { InboxPage } from '../inbox/inbox-page'
 import { KanbanPage } from '../kanban/kanban-page'
@@ -32,7 +33,7 @@ const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   'command-center': CommandCenterPage,
   agents: AgentsPage,
   artifacts: ArtifactsPage,
-  capabilities: CapabilitiesPage,
+  capabilities: MarketPage,
   connections: ConnectionsPage,
   cron: CronPage,
   inbox: InboxPage,

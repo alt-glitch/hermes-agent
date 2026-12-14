@@ -90,7 +90,8 @@ class Receipt:
     def step(self, phase: Phase, outcome: Outcome) -> Outcome:
         steps = self.data["steps"]
         assert isinstance(steps, list)
-        steps.append({"name": phase.value, "ok": outcome.ok, "detail": outcome.detail, "at": _now()})
+        step = {"name": phase.value, "ok": outcome.ok, "detail": outcome.detail, "at": _now()}
+        steps.append({**step, "pending": True} if outcome.pending else step)
         return outcome
 
     def finish(self, outcome: str, code: int) -> int:
@@ -231,7 +232,7 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
     if run.restart_gateway:
         for name, restarted in restart_gateways(tree.launcher, run.root, run.environ, interrupt=run.interrupt):
             receipt.step(Phase.RESTART, restarted._replace(detail=f"{name}: {restarted.detail}"))
-            say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail + ("" if name == "default" else f" ({name})"))
+            say(f"  {restarted.mark} " + restarted.detail + ("" if name == "default" else f" ({name})"))
     say("")
     if not settled:
         say(f"⚠ Updated ({before_label} → {run.label()}), but your local changes are still parked (see above).")
