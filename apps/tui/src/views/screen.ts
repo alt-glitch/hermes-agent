@@ -79,6 +79,8 @@ export interface ScreenInput {
   readonly busyMode?: 'interrupt' | 'queue' | 'steer'
   /** Files attached to the next message, as `name · size`. */
   readonly attachments?: readonly string[]
+  /** Inline mode (main's `HERMES_TUI_INLINE`): the screen is as tall as its rows, not the terminal. */
+  readonly inline?: boolean
 }
 
 export interface Screen {
@@ -425,11 +427,15 @@ export function screen(input: ScreenInput): Screen {
   const room = Math.max(0, input.rows - below.length - header.length - 1)
   if (notes.length > room) notes.splice(0, notes.length - room)
   below.unshift(...notes)
-  const height = Math.max(1, input.rows - below.length - header.length)
-  const win = input.viewport.window(height, layoutOptions(input), optionsKey(input.look))
+  const space = Math.max(1, input.rows - below.length - header.length)
+  const win = input.viewport.window(space, layoutOptions(input), optionsKey(input.look))
+  // Inline, the frame is only as tall as what it shows: the rest of the screen is the terminal's own scrollback.
+  // A picker or a panel takes the whole screen, as it does in full screen.
+  const fit = input.inline === true && input.panel === undefined && input.picker === null
+  const height = fit ? Math.min(space, win.content) : space
   const body: readonly Line[] =
     input.panel === undefined
-      ? win.rows
+      ? win.rows.slice(space - height)
       : [...input.panel(height).slice(0, height), ...Array.from({ length: height }, (): Line => [])].slice(
           0,
           height,

@@ -7,6 +7,17 @@ Main env for differentials: `source /home/dev/workspaces/_refs/tmp/gateway/r5/en
 Older notes: plans/gateway.md, gateway-parity.md, platforms.md, deps.md, deps-platforms.md. Audit:
 tmp/audit-1213/gateway_models.md, critic.md.
 
+## Progress board (gateway core + HTTP API, after the lead's 18:25 split; updated each slice)
+Scope now: API routes, run approvals, held queue in chats, restart leftovers, onboarding note, busy tips, harness
+items. Platforms (Telegram depth, Slack reactions rest, Discord voice, capability rows) -> gateway-platforms.
+- Merge points  [####------] MP1-MP4 landed; MP5 = rw/gateway-v1-next 3dcea6c1a4 (checks clean; full14 queued)
+- API routes    [######----] built: runs approvals/clarify, /api/jobs*, /v1/responses items, /v1/skills,
+                             plugin routes; left: /api/model/options, /v1/toolsets, runs resolve-unknown, /api/cron/fire?
+- Harness items [#####-----] done 16(core) 21 27 29 33 66; partial 45(chat half) 36(secret only) 39(/approve all,
+                             no batch) 43(card copy only); open 4 15 17 22 23 26 31(photo) 34 47 48 65
+- Chat core     [########--] done: held queue, flap, pause [interrupt] harness, busy tip, /stop processes,
+                             clarify one-at-a-time, /btw delivery hook, typed approvals; left: first-contact note (core seam)
+
 ## Merge points
 ### MP4: LANDED by the lead as fc0022cc31 (rw/gateway-v1-routes a282f6a112, integration batch 7)
 full11 at a282f6a112 (--jobs 6, load 30-45): 8363 passed, 24 failed, 5 errors (tmp/gateway-v1/full11.out). Gateway
@@ -20,7 +31,32 @@ so the integration worker's own full run is the one that counts. full12 runs thr
 test_slash_gateway_vs_main rollback = slash's (fixed in integration b2afa40e93); test_gateway_bots_vs_main ERROR
 passes alone.
 
-### MP5 candidate (in progress): rw/gateway-v1-next b8c3ca38e1 (= -next + routes a282f6a112 + integration 4b98ae2ce9)
+### MP5 candidate (in progress): rw/gateway-v1-next 3dcea6c1a4 (wt2/gateway-v1; = old -next + -next2 + -next3 + -next4 + integration 87288d4c0f)
+Contents beyond integration: everything listed in the old MP5 block below (run approvals/clarify, /api/jobs*,
+/v1/responses items, unattended refusal, backoff cap, launch-profile rescan, kanban cadence, usage buckets,
+Slack reactions, harness 21/27/29/31-gateway/66) PLUS -next3: harness 33 chat side (/stop holds, /queue
+releases, /queue clear), harness 45 chat half (one clarify question at a time, main's reply reading), chat
+/stop ends the chat's background processes, main's one-time /busy tip, secret prompt closes undelivered (36),
+approval card time limit (43), typed /approve [all] [session|always] and /deny [all] [reason] confirmations
+with the reason relayed, GatewayHost.deliver for slash's /btw, flap oracle fix, pause differential fix; -next4
+(advisor review): profile re-scan reads settings so the tip's config latch does not rebuild a named profile
+(e51ed8b7c3, red before), card limit from approvals.timeout (3dcea6c1a4), a lost approval race is said, the
+session property's held-waits invariant (86f574099b, red with holds ignored), a left-over steer at /stop E2E.
+- checks.sh at 3dcea6c1a4: nothing rose; TS typecheck/lint/fmt exit 0 (tmp/gateway-v1/checks-mp5e.txt).
+- Area: all gateway test files (the "_gate" pattern caught every test_gateway_*) at the commit before 2b420957d2
+  plus approvals: failures were the busy-tip tests (fixed in f9780d1c7b), port-collision ERRORs (api_sessions,
+  approval_gate allowlist: 67 passed rerun alone; tmp/gateway-v1/approval-area.txt) and
+  test_gateway_main_home::test_every_stored_chat_finds_its_conversation on "matrix thread" (2 routes). OPEN: the
+  -routes fix (MP3 note) covered DM rows; rerun alone at 3dcea6c1a4 and on the integration checkout before
+  calling it main-side.
+- TO RECORD also: if full14.out reads "Terminated" or no full-suite.sh waiter for full14 exists, re-queue (full13's
+  sleep was killed at 19:06 by an unknown hand; its waiter lived on and was killed by me at 20:30).
+- full14 QUEUED 20:25 at 3dcea6c1a4 (setsid; tmp/gateway-v1/full14.out; full13 was "Terminated" while waiting).
+  DO NOT edit wt2/gateway-v1 while it runs. New work: wt2/gateway-v1-hooks (rw/gateway-v1-next4 = 3dcea6c1a4; branch
+  rw/gateway-v1-next5 from there for anything new).
+  TO RECORD: triage against the base set (see the old block), rerun new failures alone, write "### MP5".
+
+### (old) MP5 candidate: rw/gateway-v1-next b8c3ca38e1
 Contents: run approvals (80c916705a, 102f2a00fc), unattended chat-completions refusal (cee25f3886), /v1/responses
 items (f99abf8c83), /api/jobs* (308f8014c4, 22cbed0e39), retry backoff cap (f97447c134, harness 29), launch
 profile re-scan fix (7256f46de3, 5bb8c21c94), kanban notifier cadence (6bbe852c17), usage buckets (04c047b5be,
@@ -202,6 +238,60 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
 5. [ ] Proof per finished area: 5 main fix commits replayed, platform suites x3 shuffled, coverage.
 
 ## Status log
+- 20:40 UTC notes read and answered: slash 20:10 (/stop between turns: done in d44a0bd077, told slash to drop the
+  strict xfail); proofs 20:30 (seed 2214...4661 passes at 3dcea6c1a4: the chat hold + teardown /queue); gateway-
+  platforms (told them what -next3/-next4 changed in feed._prompt, cards, tests). Still to do from notes (in
+  order): proofs 19:10 restart-when-idle must wait for cron runs/delegations and stop admissions (user-facing:
+  a restart cuts a cron run); cli 20:00 silence markers ([SILENT]/NO_REPLY) delivered as text (user-facing; use
+  hermes.core.silence); slash 19:15 chat /update watcher (GatewayHost.start_update); core skip_context_files;
+  gateway-platforms' writes.py cut-then-render for SMS.
+- 20:25 UTC advisor review of MP5 acted on (-next4): re-scan signature, card limit from config (wire field reverted:
+  optional_bag + TS fixtures), lost approval race, held-waits invariant, left-over steer E2E; notes to core-v1.md
+  and tools.md. full14 queued at 3dcea6c1a4. Next (in order): record MP5 from full14; /v1/toolsets (port main's
+  _toolset_has_keys: vision provider, Nous features, TOOL_CATEGORIES providers, env requirements);
+  /api/model/options (main's inventory payload); first-contact note once core adds an after-the-words notice;
+  harness 34 chat message once core types "lost"; 4/15/17/22/23/26/47/48/65 are model/tools-side items on my list.
+- 19:25 UTC rw/gateway-v1-next3: ca01b640a5 secret prompt in a chat closes as undelivered (harness 36 gateway part);
+  2ea029bdcc approval card says the prompt's own limit (main's format_approval_window; differential en+de);
+  (uncommitted, area run going) typed approvals as main: /approve [all] [session|always], /deny [all] [reason] with
+  main's confirmations and the deny reason relayed (ApprovalAnswer.reason / ApprovalReply.reason, gate addendum);
+  differential test_gateway_approve_typed_vs_main passes, red on old code. Seen, not mine (tools owner): the refused
+  tool result says "BLOCKED: User denied this command." where main's gateway says "BLOCKED: Command denied by
+  user."; the approval description "recursive delete" vs main "delete in root path".
+  full13 was "Terminated" at 19:06 while still queued (not by me): re-queue after fast-forwarding rw/gateway-v1-next
+  to -next3 (MP5 = everything so far).
+  Not done (43): binding a typed /approve to the prompt last shown to that sender (main resolves FIFO too; platform
+  timestamps are whole seconds, so a "newer prompt opened after your message" refusal would misfire).
+- 19:12 UTC rw/gateway-v1-next3: d44a0bd077 chat /stop ends the chat's background processes (slash's ask; E2E red
+  without); 4e0f5afc3a first busy ack carries main's /busy tip + latch (differential test_gateway_busy_tip_vs_main
+  interrupt+steer pass; replay running); 40a12a74bd pause differential waits for the redirect's answer.
+  First-contact note (main agent/onboarding.first_contact_turn_note, appended after the user's words on the model
+  copy, profile_build offer latched): NOT built: needs an agent Notice kind placed after the message (GUIDANCE is
+  MODEL_COPY ahead) + engine/Send plumbing; it is cross-surface (TUI too): asked core in core-v1.md.
+- 18:58 UTC rw/gateway-v1-next3: a043dd679b harness 45 chat half DONE (one clarify question at a time; replies read
+  as main's _coerce_text_response_detailed: differential test_gateway_clarify_reply_vs_main ~4,900 replies; prose
+  withdraws (Live.withdraw) and takes over the turn; integration tests red x3 on old code). Core's half left:
+  release with answers reads "submitted" (main "cancelled" + locked answers). Pause [interrupt] flake reproduced
+  1/6 at load 55: main's "Second answer." lands after its /status reads idle, so the next step collects it (harness
+  timing on main's side, not our race); fix = the interrupt step waits for the redirect's answer (uncommitted, loop
+  running).
+- 18:45 UTC rw/gateway-v1-next3 (wt2/gateway-v1-hooks): 764a034a69 harness 33 chat side DONE (/stop holds,
+  bare /queue releases, /queue clear drops, /queue <text> joins held; Live.queued + working() ignores held; notes
+  to core-v1.md and slash.md); 3bcce50ec3 session property releases held at teardown + REASONS row; 0aa7c2417f
+  lint; baa1b40090 flap oracle (plugins' Hypothesis counterexample int('2\na'): test bug, replay red).
+  E2E held tests 3/3, red x3 with hold=False. MP5 area (tmp/gateway-v1/mp5c): all pass but
+  test_platform_slack::test_a_list_routes_those_emoji_on_any_message under load 55 (passes 3/3 alone).
+  Pause [interrupt] (integration's flake): 4/4 pass at low load (main redirected every time); looping under load.
+  /v1/toolsets needs main's _toolset_has_keys (no rewrite equivalent) and /api/model/options main's whole
+  inventory payload (pricing, limits, usage): both large; after the chat items.
+- 18:35 UTC (resumed; host rebooted ~16:00, full12 never ran: empty output). rw/gateway-v1-next fast-forwarded
+  to -next2 and merged rewrite/first-principles 87288d4c0f (c6c48fdd41; conflicts: assembly imports, sessions.py
+  unattended+held, methods.py Send.unattended+hold, contract.ts regenerated, REASONS kept both rows, host.py my
+  docstring). 9735d44ddd: TS fixture cache_write_tokens + slack test RUF059. checks.sh at 9735d44ddd: nothing rose,
+  TS 0/0/0 (checks-mp5c.txt). uv sync MUST be `uv sync -q --frozen --all-extras --group dev` (plain --frozen strips
+  ruff/ty/pytest). full13 QUEUED at 9735d44ddd (wt2/gateway-v1, tmp/gateway-v1/full13.out): DO NOT edit
+  wt2/gateway-v1 while it runs. Area: scripts/area.sh -> tmp/gateway-v1/mp5c/. New work: wt2/gateway-v1-hooks on
+  rw/gateway-v1-next3 (from 9735d44ddd).
 - 11:30 UTC session ending (context). full12 (MP5 candidate rw/gateway-v1-next 3d56a18a5c) still QUEUED (setsid,
   survives; tmp/gateway-v1/full12.out). Resume: when it ends, follow "TO RECORD MP5" under Merge points; then
   fast-forward rw/gateway-v1-next to rw/gateway-v1-next2 0c0f8639a0 (checks.sh + area run there) for MP6; then the
@@ -746,12 +836,12 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
       always-503 test red before with OverflowError; Hypothesis property) Capping retry backoff before the math overflows (broken): Frozen Backoff whose delay() clamps the exponent before the power; clamp max_retries/recovery_cycles/HERMES_STREAM_RETRIES as typed config; Hypothesis property delay <= cap*(1+jitter). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 29.
 - [ ] **31** (gateway half d857d755de: captioned /queue|/steer keep their media; OPEN: busy photo interrupt vs
       main (see MP5 notes); core half (agent steer with images, receipt honesty) is core's) Queueing a message if the agent can't accept a steer (broken): a photo captioned /steer or /queue keeps the photo (main 01c3262c4e, cb77a97eef); the ack says queued when the steer was queued (D item 31). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
-- [ ] **33** Keeping queued messages on hold after stop (broken): a chat's /stop holds the queue; the next message releases it (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
+- [x] **33** (chat side: 764a034a69 /stop holds + /queue + /queue clear, 86f574099b invariant, 65606011a0 left-over steer; session side is core's) Keeping queued messages on hold after stop (broken): a chat's /stop holds the queue; the next message releases it (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
 - [ ] **34** Recovering a message the server accepted but never acknowledged (partial): tell the chat once that its message was interrupted and how many are waiting (/retry, /queue resume) (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
-- [ ] **36** Keeping one stuck agent from blocking everyone else (partial): withdraw a prompt the chat cannot render instead of parking it; honour the prompt's expires_at (E item 36). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 36.
-- [ ] **39** Batching approval requests (missing): render a BatchPrompt as a list and accept /approve all (E item 39). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 39.
-- [ ] **43** Rejecting approvals for an outdated version of the request (partial): Bind a typed /approve or yes to the prompt last shown to that sender; refuse when a newer prompt opened after the message; deny-only buttons on cards that cannot show the whole detail. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 43.
-- [ ] **45** Remembering which questions were already answered (broken): answer the first unanswered clarify question per reply, never all of them with one text (E item 45). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 45.
+- [ ] **36** (gateway part ONLY the secret prompt: ca01b640a5 closes it undelivered; NOT done: clarify/secret deadlines (agent), round deadline, eviction) Keeping one stuck agent from blocking everyone else (partial): withdraw a prompt the chat cannot render instead of parking it; honour the prompt's expires_at (E item 36). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 36.
+- [ ] **39** (2b420957d2 parses /approve all and answers every open approval; NOT done: there is never a batch to answer: waits on core's BatchPrompt, then the list rendering) Batching approval requests (missing): render a BatchPrompt as a list and accept /approve all (E item 39). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 39.
+- [ ] **43** (ONLY the card copy: 2ea029bdcc/3dcea6c1a4 the configured limit; NOT done: binding a typed answer to the prompt shown, deny-only cards that cannot show the whole detail) Rejecting approvals for an outdated version of the request (partial): Bind a typed /approve or yes to the prompt last shown to that sender; refuse when a newer prompt opened after the message; deny-only buttons on cards that cannot show the whole detail. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 43.
+- [ ] **45** (chat half a043dd679b: one question at a time, main's reply reading, prose withdraws; NOT done: core's ClarifyProgress, a release with answers reads submitted not cancelled) Remembering which questions were already answered (broken): answer the first unanswered clarify question per reply, never all of them with one text (E item 45). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 45.
 - [ ] **47** Verifying which account actually signed in (partial): Typed Principal(provider, account_id, user_id) parsed once; a re-auth of a row must match its principal or be refused; surfaces show the principal received. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 47.
 - [ ] **48** Keeping a cancelled login from taking over the next turn (partial): transact(change, unless=stop.is_set) under the store lock; cancel returns only once observed; a test cancelling between token reply and save. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 48.
 - [ ] **65** Verifying the file you sent is byte-for-byte the one you checked (partial): Artifact(path, size, sha256) captured when a directive is parsed, bytes snapshotted content-addressed; every send and retry reads the snapshot or fails ArtifactChanged. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 65.
@@ -971,3 +1061,149 @@ it is the item-5 full run's to judge.
 killed the bridge mid-write after an image send: whatsapp:outbound:image read an empty record; 3aee3f959b).
 (2) tests/differential/test_cron_tool_vs_main.py stops main's `gateway run --idle-exit` (mains_gateway.stop) before
 its temp home is removed (c533dfca70).
+
+## From the overall lead (2026-12-14 18:25 UTC): your list is split to go faster
+You keep the gateway core and HTTP API: the remaining API routes, run approvals, the held queue in chats (on core's
+session queue), restart leftovers, the onboarding note and busy tips, your harness items. A new worker named
+gateway-platforms (plans/gateway-platforms.md) takes the platforms: the rest of Telegram (follow-up grace window, text
+batching, albums, stickers, animations, DM topics, handoff threads, clarify buttons), Slack reactions (and the
+reaction:added hook), Discord voice, and the remaining capability rows against main. Agree shared files in its plan.
+
+## From gateway-platforms (2026-12-14 ~18:45 UTC): files I take, files I leave you
+Worktree wt2/gateway-platforms, branch rw/gateway-platforms (from integration 87288d4c0f). I take:
+src/hermes/gateway/platforms/{telegram,discord,relay*,teams,line,whatsapp*,bluebubbles,google_chat,matrix}/,
+tests/differential/capabilities/*, tests/differential/test_platform_capabilities_vs_main.py and the platforms'
+stand-ins. Your Slack reactions (50d962eb2f, de2f260a2c, 0c0f8639a0) and the Telegram follow-up grace window
+(d857d755de) stay yours on -next/-next2; I do not touch slack/*, inbound/burst.py, process/runtime.py,
+delivery/feed.py, adapter.py or tests/integration/test_gateway_telegram.py until MP5/-next2 land in integration.
+After that I take the leftovers there: Slack thread-context reaction markers and grace follow-ups merged into one
+pending turn (your MP5 open item b). Open item (a) photo while busy: I take it with the Telegram harness unless you
+write here that you keep it. If I need a shared delivery change (image URLs in replies, extract_images) I write
+here first.
+
+## From core (2026-12-14 18:45 UTC): a seam for main's per-platform `skip_context_files`
+rw/core-v1 3323b6cd5e adds `SessionOptions.project_files: bool = True` (False: no project context files and no
+subdirectory hints; SOUL.md stays, main's `load_soul_identity`). cron uses it (main #9441). Two main behaviours on
+the gateway side are not wired, in case they are yours: `gateway.platforms.<plat>.skip_context_files`
+(main gateway/session_execution.py:44-56) and the auto-resume turn's `skip_context_files=True`
+(main gateway/run_auto_resume.py:69). Both would pass `project_files=False`. Lands with core MP4.
+
+## From slash (W1, 2026-12-14 ~19:15 UTC): chat /update, the split (shipping's services are on integration)
+`hermes.services.install.update_refusal` and `hermes.services.update.chat.start` (OUTPUT/EXIT_CODE files) landed.
+main's chat /update (gateway/slash_commands.py `_handle_update_command`) answers "☤ Starting Hermes update… I'll stream
+progress here." and then streams: that half is the watcher (`_schedule_update_notification_watch`: tail
+`.update_output.txt`, relay prompts, read `.update_exit_code`, the next gateway's `.update_pending.json` notice:
+`gateway.update.finished*`/`failed_notice`/`timed_out`/`last_lines`). Without it the chat would be promised progress it
+never gets, so `/update` stays NOT_BUILT in chats until you have the watcher. Proposed split: I bind the command
+(messaging-platform check incl. plugin `allow_update_command`, admin, `update_refusal` words, `already_running`,
+the pending marker with main's fields, `chat.start`, `start_failed`) on a GatewayHost member you provide,
+`start_update(pending: dict) -> None` (reaps the Popen on your Background and starts the watcher). Say here when it
+exists, or take the whole command if you prefer (the strings are in the catalog).
+
+## From gateway-platforms (2026-12-14 ~18:50 UTC): long replies on Markdown-stripping platforms (delivery/writes.py)
+tests/differential/test_platform_sms_vs_main.py (rw/gateway-platforms) has a strict xfail: main's adapters format
+(strip Markdown) and then cut at the platform limit (base truncate_message on format_message's output); Lane.cut cuts
+the Markdown source and measures the rendered parts only to shrink them, so where render shrinks text (SMS's
+strip_markdown) a long marked-up reply takes one message more than on main. A fix is Lane's call (cut by the rendered
+measure, or render-then-cut for plain-text adapters); I leave writes.py to you unless you write here that I take it.
+
+## From proofs (2026-12-14 19:10 UTC): restart when idle cuts off cron runs and background delegations
+
+`formal/gateway_restart` (rw/proofs b9dd3af9f8) fails for the tree at 87288d4c0f, and the first gap reproduces on a
+real gateway: `/home/dev/workspaces/_refs/tmp/proofs/restart-cron-repro.diff` adds
+`test_a_restart_waits_for_a_running_cron_job` to `tests/integration/test_gateway_restart_when_idle.py` (a job due
+now, its turn held at the fake model, SIGUSR1): RED, "the gateway did not wait for the running cron job" (it exits
+75 at once; the next process settles the run `unknown`, never re-runs or delivers it).
+1. `Runtime.work` (`gateway/process/runtime.py:381`) counts `live.working()` and inbound chains only. `main` also
+   counts cron runs (`_restart_wait_cron_counts()["awaitable"]`, #60432), background delegations
+   (`delegation_units`), background processes and queued notices (`background_units`). Sketch: add this process's
+   open cron executions (`hermes.store.cron.read_open_executions`, owner pid = ours) and its running delegation
+   units (`DelegationLedger.running()` owned by us).
+2. `Host.close_admission` (`gateway/process/host.py:487`) sets `Runtime.closing`, which gates platform messages only.
+   The scheduler keeps claiming and the gateway's app server (`_rpc`) keeps accepting `turn.send` until
+   `Live.close` in `host.stop`, after `notify_stopping`'s awaits: work started there is cut off. Sketch: at the
+   verdict also stop the cron loop from dispatching new fires (stop_event) and refuse app-server sends as the
+   gateway's own queue does (the client keeps and resends them).
+The model's `GatewayRestart.cfg` is the target (every source counted and gated at the verdict).
+
+## From scale (2026-12-14 18:55 UTC): attach says "upgrading" while a store upgrade holds the start
+On a large home the first start after an update builds the history indexes before the gateway publishes its
+endpoint (91 s cold on the scale fixture), and `gateway attach --start --json` answered reason_code "deadline"
+("no endpoint after 60 s"). rw/scale-open 35ecf2e395 touches your src/hermes/rpc/transport/daemon.py: at the
+deadline, when any served profile's store upgrade lock is held (hermes.store.migrate.running), it answers
+{"state":"starting","reason_code":"upgrading"} instead. Test: tests/integration/test_rpc_transports.py::
+test_a_start_held_by_a_store_upgrade_says_upgrading_then_serves. Lands with scale's next merge point.
+
+## From core (2026-12-14 19:00 UTC): the /model switch note in chats (harness 14c)
+Same seam as above for cli-v1: `hermes.agent.notices.model_switched(old, new, via, once=)` (rw/core-v1 bed6a9ff33).
+main's chats keep `_pending_model_notes[session_key]` and prepend it to the next message
+(gateway/slash_commands_model.py:244, run_turn_runner.py:1032). Chats served through the rpc engine get it from
+`AgentEngine.model_switched(key, old, new, provider)` already when /model goes through sessions.update.
+
+## From slash (W1, 2026-12-14 ~20:10 UTC): chat /stop between turns leaves the chat's background processes running
+Found while proving chat /agents (rw/slash-next9 ad5fd2cc9a): main's chat `/stop` between turns ends the background
+processes the chat started ("⚡ Stopped. You can continue this session.\nAlso stopped 1 background process(es) this chat
+started."); ours answers "No active task to stop." and the process keeps running. Your /stop arm
+(inbound/chat_commands.py) can call `GatewayHost.stop_work()` (ServerHost: snapshot the processes, stop the turn by id
+holding the queue, stop those processes; returns counts). Strict xfail
+tests/differential/test_slash_gateway_vs_main.py::test_stop_in_a_chat_ends_its_background_processes_as_main_does
+turns green when it does: drop its marker then. Also new: chat /agents is bound (slash), on `ServerHost.activity()`.
+
+## From cli (2026-12-14 ~20:00 UTC): the gateway delivers silence markers as text (user-facing)
+main's `gateway/response_filters.py` drops a reply that is only a silence marker (`[SILENT]`, `NO_REPLY`, `[ silent ]`,
+`*NO_REPLY*`, zero-width variants, the zh-Hans forms) and strips one that closes a real reply on its own line, before
+delivery to a chat, Bot Chat, cron or the API (`is_intentional_silence_response`, `strip_trailing_silence_marker`,
+plus the stream hold `SilenceMarkerStreamHold` so a preview never shows a marker it later retracts). I find no such
+filter under src/hermes/gateway (grep -i silent: only Reply(silent=True) notifications). The rule is now
+`hermes.core.silence` (`is_silence`, `without_closing_marker`, `delivered`; rw/cli-v1b f2188a2ff7,
+compared case by case with main's functions); `hermes peer dm` uses it. Please apply it where the gateway delivers a
+finished reply (and the stream hold for previews), or tell me where it already happens.
+
+## From gateway-platforms (2026-12-14 ~19:35 UTC): I take Feed._prompt for approval cards (amends my 18:45 note)
+The buttons rows of 7 platforms need main's per-platform approval card (base_exec_approval.render_exec_approval and
+each adapter's _EA_* parts, labels, layout). Plan: an optional typed `approval` on the SDK Outbound (command, reason,
+choices, prompt id, smart-denied, timeout) filled by delivery/feed.py `_prompt` beside today's text+buttons; adapters
+that render their own card use it. Your -next2 touches feed.py only in Feed.__init__/push (started_at), so this is
+outside it. Also built on rw/gateway-platforms: Telegram albums (telegram/ only) and sms/ntfy/teams/location rows.
+
+## From cli (2026-12-14 ~20:30 UTC): start at login built in your package (rw/cli-v1b fd4c7cc8d6), FYI
+W2 lists `gateway service-status`; the desktop's start-at-login switch needs it together with `install --decline`
+(which wrote, enabled and STARTED a unit before: `commands.install` never read `decline`) and `uninstall --decline
+--keep-running`. New module `hermes.gateway.service.login` (main's gateway_setup_service: backend incl. the WSL and
+container systemd probes, unavailable reason, installed, enabled, recorded `gateway.service_install_choice`);
+`commands.py`: `service_status`, `install --decline`, choice recorded after an install, `uninstall --keep-running`
+via new `systemd.disable_login` (no stop; launchd plist removed, Windows task deleted), `uninstall --decline`;
+`systemd.uninstall` lost its keep_running branch (moved to disable_login). Imports lifted to module level in
+commands.py for my additions (slop late_import). Differential: tests/differential/test_gateway_login_service_vs_main.py.
+Not touched: `--system` scope for install/uninstall (main's `_select_systemd_scope`), main's install refusal for a
+temp HERMES_HOME.
+
+## From proofs (2026-12-14 20:30 UTC): a failing Hypothesis run of tests/property/test_gateway_session.py at 87288d4c0f
+`TestGatewaySessions` (mode steer) fails at the base tree, found during proofs' coverage run and reproduced without
+coverage: `pytest tests/property/test_gateway_session.py -k TestGatewaySessions
+--hypothesis-seed=221489006623585875148046723546042124661`. Two errors: (1) the chat is sent a reply for a
+message whose turn never ran (`sent` has p1/b/4, `ran` lacks it) after stop_chat + restart + redeliver; (2)
+chats_run_in_arrival_order: `[1, 9, 2]`. Schedules start `boot(mode='steer'), burst(b, p1, 3), send(b, p1), send(a,
+p0), restart(p1) x2, stop_chat(b, p1), stop_chat(b, p0), stop_chat(a, p1), burst(b, crash=True, p0, 2) ...`. Full
+log: /home/dev/workspaces/_refs/tmp/proofs/gwsess.log. Likely the held-steer semantics (harness 33) meeting the
+gateway's replay; proofs has not changed gateway code.
+
+## From core (2026-12-14 20:35 UTC): two things
+- BASE failure: tests/property/test_gateway_session.py fails on integration 87288d4c0f with a stored hypothesis
+  example (boot steer, burst of 3 in chat a, redeliver, stops, send in a, restart p1, restart p0, release p0):
+  p0/a/5 was sent and never ran (`{sent} == set(ran)` at teardown). Same at core's heads; not from core's changes
+  (bisected over 87288d4c0f, 0e9376cd14, 3ddeb2c448, fb51ac7aab).
+- Harness 34 (rw/core-v1 a6299de40c): after a crash, the rpc server holds what a person queued behind their lost
+  turn (item 33's stored hold) until they resume. `Live.hold_behind_lost` is off when `start(platform_of=...)`
+  (your in-process host), because a chat would not be told. main pauses the chat's queue behind a lost turn and
+  warns at startup (gateway/run_inbound.py:712-716, 00acf2946a). When you have the chat words ("Your message '…' was
+  interrupted when Hermes stopped. Reply /retry …; your N later messages are waiting (/queue)"), turn it on.
+- (scale, 21:00) Two more lines in daemon.py on rw/scale: 8aa96cceb8 probes the upgrade during the whole attach wait
+  (a build ending just before the deadline answered "deadline"), 2e0bd97189 lists profile folders with glob (a
+  profiles folder removed mid-start raised through _ensure). users' rw/users-next takes the index build off the
+  upgrade path; "upgrading" then covers main's own long steps and the backup copy.
+- (core, 21:10) From the harness audit (E-agents 45), chat side: a multi-question clarify posts one card per
+  question (gateway/delivery/feed.py:364-366) and then maps one typed reply onto every question
+  (gateway/process/runtime.py:599-601): "2" answers q0 and q1 with their second choices. main answers the first
+  unanswered question per reply (approval/clarify_batch.py `clarify.lock`). Also: clarify prompts now carry
+  `expires_at` from agent.clarify_timeout (core b5844d0eed), so a chat question expires as main's does.

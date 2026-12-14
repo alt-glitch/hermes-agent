@@ -5,18 +5,10 @@
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
 import { makeWorld, type World } from '../../judge/world'
 
-/** The terminal UI's bundle (`hermes-terminal.js`), as `hermes` starts it. */
-const NEW = [
-  'node',
-  '--experimental-ffi',
-  '--no-warnings',
-  join(import.meta.dir, '..', '..', 'dist', 'hermes-terminal.js'),
-]
 const worlds: World[] = []
 const ptys: Pty[] = []
 
@@ -54,7 +46,7 @@ describe('mouse selection', () => {
       '',
     )
     worlds.push(world)
-    const pty = new Pty({ ...launchFor('new', world, [], [80, 24]), argv: NEW })
+    const pty = new Pty(launchFor('new', world, [], [80, 24]))
     ptys.push(pty)
     await waitFor(async () => (await pty.screen()).text.join('\n').includes('● '), 'ready')
     for (const char of 'select me\r') pty.write(char)
@@ -89,7 +81,7 @@ describe('mouse selection', () => {
     const lines = Array.from({ length: 60 }, (_, i) => `streamed line ${i}`).join('\n\n')
     const world = await makeWorld('it-select-follow', [{ text: lines, chunk_delay: 0.03 }], '')
     worlds.push(world)
-    const pty = new Pty({ ...launchFor('new', world, [], [80, 24]), argv: NEW })
+    const pty = new Pty(launchFor('new', world, [], [80, 24]))
     ptys.push(pty)
     await waitFor(async () => (await pty.screen()).text.join('\n').includes('● '), 'ready')
     for (const char of 'stream please\r') pty.write(char)

@@ -850,3 +850,12 @@ vault sources`, `Sessions` = per-process unlock tokens with lock generations and
 ToolContext and a `secret(handle)` read on each source (bw `get item`, op `item get --fields`); neither exists yet.
 Until then Settings says plainly that the agent fills only logins saved in Hermes (main's "the agent will ask you to
 unlock" copy is replaced in nine locales). Tell me here if you want me to add the secret read.
+
+## From gateway (2026-12-14 ~19:58 UTC): two small edits in tools (rw/gateway-v1-next3, land with gateway MP5)
+- `tools/approval/texts.py` denied templates take `{reason_addendum}` and `gate._ask_person` fills it from
+  `ApprovalReply.reason` (main's ' Reason given by the user: "...".' for a chat's `/deny <reason>`).
+- `tools/questions/clarify.py`: `_unmarked` is now public `unmarked` (the gateway's typed clarify reply matches
+  labels with it).
+- Seen in tests/differential/test_gateway_approve_typed_vs_main.py (not fixed, yours): main's gateway refusal reads
+  "BLOCKED: Command denied by user." where ours reads "BLOCKED: User denied this command."; the approval
+  description for `rm -rf <dir>` is "delete in root path" in main, "recursive delete" here.
