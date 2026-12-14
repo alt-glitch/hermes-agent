@@ -30,6 +30,19 @@ if TYPE_CHECKING:
 REFRESH_DEADLINE = 30.0
 
 
+def accounts(home: Home, environ: Mapping[str, str]) -> tuple[Found, ...]:
+    """The profile's enabled plugin providers with a sign-in of their own (the desktop's account cards)."""
+    from hermes.plugins.runtime.discover import has_any
+
+    if not has_any(home):
+        return ()
+    from hermes.plugins.runtime.host import Plugins
+
+    plugins = Plugins.open(home, environ)
+    return tuple(Found(plugins, entry.id, declared) for entry, declared in plugins.each_enabled(lambda m: m.providers)
+                 if declared.sign_in is not None)
+
+
 class SignInError(Exception):
     """The plugin's sign-in or refresh failed; the message is for the person."""
 
