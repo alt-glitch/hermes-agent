@@ -23,6 +23,7 @@ from main_tree import launcher, requires_main
 import hermes.tools
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.model.cancel import Stop
 from hermes.tools.exec.code.handler import execute_code
 from hermes.tools.registry.types import ConversationState, ToolContext
 
@@ -121,7 +122,7 @@ def _ours(root: Path) -> list[str]:
     out = []
     try:
         for _label, args, interrupt in STEPS:
-            timer = threading.Timer(interrupt, ctx.cancel.set, args=("interrupted",)) if interrupt else None
+            timer = threading.Timer(interrupt, ctx.cancel.set, args=(Stop(),)) if interrupt else None
             if timer:
                 timer.start()
             out.append(execute_code(dict(args), ctx))
