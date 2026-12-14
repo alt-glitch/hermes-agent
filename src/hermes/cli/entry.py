@@ -48,6 +48,9 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     from hermes.cli import stdio
 
     stdio.prepare()
+    from hermes.cli import file_log
+
+    file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
     _warn_if_pid1()
     if invocation.rest[:1] == ("pm",):
         return _pm(home, list(invocation.rest[1:]))
@@ -85,6 +88,14 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     if profile := getattr(namespace, "cpu_profile", None):
         return _profiled(profile, invocation, home, environ, spec, namespace)
     return _dispatch(invocation, home, environ, spec, namespace)
+
+
+def _ignores_config(invocation: Invocation, environ: Mapping[str, str]) -> bool:
+    """`--ignore-user-config` or `--safe-mode` anywhere before `--` (the root's or `chat`'s), or the environment's
+    `HERMES_IGNORE_USER_CONFIG=1`: known before argparse runs."""
+    words = invocation.rest[:invocation.rest.index("--")] if "--" in invocation.rest else invocation.rest
+    flags = {"--ignore-user-config", "--safe-mode"}
+    return environ.get("HERMES_IGNORE_USER_CONFIG") == "1" or not flags.isdisjoint(words)
 
 
 def _profiled(profile: str, invocation: Invocation, home: Home, environ: Mapping[str, str],
