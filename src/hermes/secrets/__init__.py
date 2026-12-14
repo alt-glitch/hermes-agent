@@ -347,7 +347,7 @@ def for_home(home: Path, environ: Mapping[str, str]) -> dict[str, str]:
     build a profile's environment without its loaded config (the gateway's profiles, the CLI's commands, ACP).
     A config that does not parse, or no source enabled, leaves it as it is; problems go to the log."""
     try:
-        section = ConfigStore(home).load(lookup=environ.get, keep_good=True).view(SecretsSection)
+        section = ConfigStore(home).load(lookup=environ.get).view(SecretsSection)  # a read: no good copy
     except (OSError, Unreadable):   # a broken config.yaml is reported by whoever loads it for real
         return dict(environ)
     if not any_enabled(section):
