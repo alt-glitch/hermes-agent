@@ -86,6 +86,8 @@ test('portal: someone who used Hermes before meets Hermes got a new look until t
     expect(await next.eval('location.hash')).not.toContain('settings')
     await next.press('Escape')
     await next.waitFor("!document.querySelector('[data-splash]')", 'the guide closed')
+    // The close hands focus to the composer a frame later; a bell click inside that frame lost the tray.
+    await settled(next)
     // Seen: the tray offers it again from now on.
     await next.click('.portal-nav-row[aria-label="Notifications"]')
     await next.waitFor(
