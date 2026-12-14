@@ -20,7 +20,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.units import epoch_seconds
@@ -151,6 +151,11 @@ def _kept(world: World, made: list[tuple[str, Card, Path | None]], parents: list
 
 @settings(max_examples=150, deadline=None)
 @given(cards)
+# Found by a shuffled run (tmp/proofs/runs-mp1/shuf-kanban-1): archiving a card whose workspace is a folder that
+# holds an archived parent's workspace, while that parent's child still works, removed the parent's folder too.
+@example(case=([Card("own", "scratch", "ready", None), Card("nested", "scratch", "archived", None),
+                Card("own", "scratch", "ready", None), Card("shared", "scratch", "ready", None)],
+               [None, None, 1, None], 3))
 def test_archiving_a_card_never_removes_a_workspace_something_still_needs(case) -> None:  # type: ignore[no-untyped-def]
     plan, parents, moved = case
     with tempfile.TemporaryDirectory() as tmp:
