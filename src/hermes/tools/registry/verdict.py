@@ -39,7 +39,7 @@ def reads_failed(tool: str, result: str) -> bool:
     return any(m.start() < 500 for m in _MARKER.finditer(result[:600])) or result.startswith("Error")
 
 
-def landed(tool: str, result: str) -> bool:
+def write_landed(tool: str, result: str) -> bool:
     """A file mutation whose result proves the write landed (`main`'s file_mutation_result_landed)."""
     return _landed(tool, _parsed(result))
 

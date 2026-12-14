@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.config.store import Config
-from hermes.tools.registry.verdict import landed, throttled
+from hermes.tools import throttled, write_landed
 
 IDEMPOTENT_TOOLS = frozenset({
     "read_file", "search_files", "web_search", "web_extract", "session_search", "skill_view", "skills_list",
@@ -374,7 +374,7 @@ class LoopGuard:
 
         self._exact.pop(signature, None)
         self._same_tool.pop(tool, None)
-        if tool in PROGRESS_RESET or landed(tool, result):
+        if tool in PROGRESS_RESET or write_landed(tool, result):
             self._progressed.update(dict.fromkeys(self._exact, True))
             self._same_tool.clear()
             self._no_progress.clear()
