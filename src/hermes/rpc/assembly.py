@@ -28,6 +28,7 @@ from hermes.rpc.handlers.records import session_of
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
+from hermes.store.kanban import Reconciled
 from hermes.store.state_indexes import IndexBuild, IndexProgress, Phase
 
 if TYPE_CHECKING:
@@ -77,6 +78,8 @@ class Services:
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
+    kanban: Reconciled = field(default_factory=Reconciled)
+    """The kanban boards this server has opened up to date: a poll or a view of one checks its schema once."""
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.

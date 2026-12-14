@@ -11,8 +11,16 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from tests.integration.test_store_boards import OLD_BOARD
 
+from hermes.core.home import Home
+from hermes.kanban.boards import Boards
+from hermes.rpc import assembly
+from hermes.rpc import kanban_types as kt
+from hermes.rpc import methods as m
+from hermes.rpc.handlers import config_files, kanban
+from hermes.rpc.server import Call, Connection
 from hermes.store.kanban import Reconciled, open_board
 
 
@@ -89,3 +97,34 @@ def test_a_board_deleted_under_the_owner_is_created_again(tmp_path: Path) -> Non
         board.close()
     with closing(sqlite3.connect(path)) as conn:
         assert "tasks" in {name for (name,) in conn.execute("SELECT name FROM sqlite_master")}
+
+
+def test_the_rpc_server_checks_a_board_once_and_a_restored_board_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The desktop polls its board every few seconds (`kanban.events`) and reads it (`kanban.board`): the server
+    holds one `Reconciled`, so a poll of a board it already opened up to date runs no checks (the row an older
+    writer added waits, as for the gateway's notifier), and a board put back at the same path is checked again."""
+    for key in ("HOME", "USERPROFILE", "HERMES_HOME"):
+        monkeypatch.setenv(key, str(tmp_path))
+    app = assembly.start(Home.at(tmp_path))
+    call = Call(Connection(send=lambda _: None), app.services)
+    try:
+        boards = Boards.at(app.services.home.root, config_files.environ())
+        slug = boards.resolve(None)
+        path = boards.database(slug, explicit=True)
+        open_board(path).close()
+        kanban.events(call, kt.BoardPoll(board=slug))
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("INSERT INTO task_events (task_id, kind, payload, created_at) VALUES ('t9', 'ready', NULL, 1)")
+        kanban.events(call, kt.BoardPoll(board=slug))
+        kanban.board(call, m.GetBoard(board=slug))
+        assert _kinds(path) == ["ready"]
+        restored = tmp_path / "restored.db"
+        with closing(sqlite3.connect(restored)) as conn:
+            conn.executescript(OLD_BOARD)
+        os.replace(restored, path)
+        shown = kanban.board(call, m.GetBoard(board=slug))
+        assert {card.id for card in shown.tasks} >= {"t1"}
+        assert _kinds(path)[0] == "promoted"
+    finally:
+        app.close()
