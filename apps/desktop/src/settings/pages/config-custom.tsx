@@ -6,17 +6,60 @@
  */
 
 import { SetupGuide } from '../../onboarding/guide'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import type { Json, Result } from '@hermes/wire'
 import { useStore } from '../../core/react'
 import { useServices } from '../../app/services'
-import { Toggle, TextBox } from '../controls'
-import { useConfigValue } from '../fields'
+import { Choice, Toggle, TextBox } from '../controls'
+import { fieldLabel, useConfigValue } from '../fields'
 import { AUTO_SPEAK } from '../../voice/options'
 import { useDesktopSettings, usePrefFlag, useQuickEntry } from '../machine'
 import { SettingRow } from '../row'
 import type { KeepAwake } from '@hermes/desktop-ipc'
 
-/** The agent being configured may differ from the Command Center's host profile. */
+type MemoryStatus = Result<'memory.status'>
+type ProviderStatus = MemoryStatus['providers'][number]['status']
+
+/** main's STATUS_TONE: ready reads green; a provider that adds no recall reads amber or red. */
+const TONE: Readonly<Record<ProviderStatus, 'good' | 'warn' | 'bad' | undefined>> = {
+  ready: 'good',
+  installed: undefined,
+  disabled: 'warn',
+  remote: undefined,
+  unavailable: 'bad',
+  not_in_version: 'warn',
+}
+
+/** The profile's `memory.status`, read again whenever its saved provider changes (main refetches GET
+ *  /api/memory on every config save). `failed` until a read answers. */
+const useMemoryStatus = (owner: string, saved: string) => {
+  const { backends } = useServices()
+  const [state, setState] = useState<{ readonly status: MemoryStatus | null; readonly failed: boolean }>({
+    status: null,
+    failed: false,
+  })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    backends
+      .client(owner)
+      .then(client => client.call('memory.status'))
+      .then(
+        status => active && setState({ status, failed: false }),
+        () => active && setState(previous => ({ status: previous.status, failed: true })),
+      )
+    return () => {
+      active = false
+    }
+  }, [backends, owner, saved, attempt])
+  return { ...state, retry: () => setAttempt(previous => previous + 1) }
+}
+
+const savedProvider = (value: Json | undefined): string => (typeof value === 'string' ? value.trim() : '')
+
+/** The agent being configured may differ from the Command Center's host profile. A saved provider this
+ *  version cannot run (SPEC-v1: external memory providers are left out of v1.0 unless a plugin provides one)
+ *  is named as such, with built-in memory in its place; its setting is never rewritten here. */
 export const MemoryLayers = ({ summary = false }: { readonly summary?: boolean }) => {
   const { t, settings, backends } = useServices()
   const selected = useStore(settings.scope)
@@ -24,25 +67,58 @@ export const MemoryLayers = ({ summary = false }: { readonly summary?: boolean }
   useEffect(() => settings.open(owner), [settings, owner])
   const agent = useConfigValue('memory.memory_enabled', owner).value !== false
   const user = useConfigValue('memory.user_profile_enabled', owner).value !== false
-  const external = useConfigValue('memory.provider', owner).value
-  const provider = typeof external === 'string' ? external.trim() : ''
+  const saved = savedProvider(useConfigValue('memory.provider', owner).value)
+  const { status, failed, retry } = useMemoryStatus(owner, saved)
+  const active = status === null ? null : status.active
+  const row = active ? status?.providers.find(provider => provider.name === active) : undefined
   const state =
     agent && user
       ? t.t(summary ? 'settings.memoryLayers.onByDefault' : 'settings.memoryLayers.on')
       : !agent && !user
         ? t.t('settings.memoryLayers.off')
         : t.t('settings.memoryLayers.onlyFile', { file: agent ? 'MEMORY.md' : 'USER.md' })
+  const description = !active
+    ? t.t('settings.memoryLayers.noProviderDesc')
+    : row === undefined
+      ? t.t('settings.memoryLayers.providerUnknownDesc', { name: active })
+      : row.status === 'ready'
+        ? t.t('settings.memoryLayers.providerDesc', { name: active })
+        : row.status === 'not_in_version'
+          ? t.t('settings.memoryLayers.notInVersionDesc', { name: active })
+          : t.t('settings.memoryLayers.providerNotReadyDesc', { name: active })
   return (
     <>
-      <SettingRow
-        control={<span className="s-value">{provider || t.t('settings.memoryLayers.noProvider')}</span>}
-        description={
-          provider
-            ? t.t('settings.memoryLayers.providerUnknownDesc', { name: provider })
-            : t.t('settings.memoryLayers.noProviderDesc')
-        }
-        label={t.t('settings.memoryLayers.activeProvider')}
-      />
+      {status === null ? null : (
+        <SettingRow
+          control={
+            active ? (
+              <span className="s-memory-provider">
+                <span className="s-value">{active}</span>
+                {row === undefined ? null : (
+                  <span className="s-pill" data-tone={TONE[row.status]}>
+                    {t.t(`settings.memoryLayers.status.${row.status}`)}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="s-value">{t.t('settings.memoryLayers.noProvider')}</span>
+            )
+          }
+          description={description}
+          label={t.t('settings.memoryLayers.activeProvider')}
+        />
+      )}
+      {failed ? (
+        <SettingRow
+          control={
+            <button className="s-button" onClick={retry} type="button">
+              {t.t('settings.memoryLayers.retry')}
+            </button>
+          }
+          description={t.t('settings.memoryLayers.statusUnavailableDesc')}
+          label={t.t('settings.memoryLayers.statusUnavailable')}
+        />
+      ) : null}
       <SettingRow
         control={
           <span className="s-pill" data-tone={agent || user ? 'good' : undefined}>
@@ -55,6 +131,38 @@ export const MemoryLayers = ({ summary = false }: { readonly summary?: boolean }
     </>
   )
 }
+
+/** `memory.provider` as main draws it: a select of "Built-in only" and the providers this build can run
+ *  (main serves them as the schema's options, #49513), plus the saved one when it cannot run it, so a
+ *  left-out provider is shown, never silently blanked. */
+export const MemoryProviderRow = () => {
+  const { t, settings } = useServices()
+  const owner = useStore(settings.scope)
+  const { value, set } = useConfigValue('memory.provider', owner)
+  const saved = savedProvider(value)
+  const { status } = useMemoryStatus(owner, saved)
+  const names = status?.providers.map(provider => provider.name) ?? []
+  const options = [
+    { value: '', label: t.t('settings.config.builtinOnly') },
+    ...[...new Set(saved && !isCoreProvider(saved) ? [...names, saved] : names)].map(name => ({
+      value: name,
+      label: name,
+    })),
+  ]
+  const label = fieldLabel(t, { key: 'memory.provider' })
+  return (
+    <SettingRow
+      control={<Choice onChange={set} options={options} value={isCoreProvider(saved) ? '' : saved} />}
+      description="Memory provider plugin"
+      kind="select"
+      label={label}
+    />
+  )
+}
+
+/** main's CORE_MEMORY_PROVIDER_SENTINELS: names that mean no external provider. */
+const isCoreProvider = (name: string): boolean =>
+  ['', 'default', 'builtin', 'built-in', 'none'].includes(name.trim().toLowerCase())
 
 export const ReadAloudRow = () => {
   const { t } = useServices()
