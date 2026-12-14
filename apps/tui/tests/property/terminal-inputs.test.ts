@@ -719,18 +719,19 @@ test('a saved model change uses the same profile revision and effort as the sess
   expect(t.frame()).toContain('Saved as the default')
 })
 
+const userMessage = (id: string, text: string) => ({
+  id,
+  role: 'user',
+  created_at: 1,
+  display_kind: null,
+  widget: null,
+  parts: [{ kind: 'text', text }],
+})
+
 test('a stop names the turn on screen, so a late one cannot stop the queued turn after it', async () => {
   // Harness 24 / main a218e81c0d: the server refuses a stop for a turn that already ended; the client must say
   // which turn it means. Esc Esc while turn one runs names turn one, even if it reaches the server as turn two runs.
   const t = await start()
-  const message = (id: string, text: string) => ({
-    id,
-    role: 'user',
-    created_at: 1,
-    display_kind: null,
-    widget: null,
-    parts: [{ kind: 'text', text }],
-  })
   const usage = {
     input_tokens: 0,
     output_tokens: 0,
@@ -742,7 +743,7 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
     cost_usd: null,
   }
   const one = newRequestId()
-  t.emit({ kind: 'turn.started', turn: 'one', request: one, message: message(one, 'first') })
+  t.emit({ kind: 'turn.started', turn: 'one', request: one, message: userMessage(one, 'first') })
   await tick()
   t.key('escape')
   t.key('escape')
@@ -755,7 +756,7 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
   t.app.key({ name: 'c', alt: false, text: '', ctrl: true, shift: false })
   await tick()
   const two = newRequestId()
-  t.emit({ kind: 'turn.started', turn: 'two', request: two, message: message(two, 'second') })
+  t.emit({ kind: 'turn.started', turn: 'two', request: two, message: userMessage(two, 'second') })
   await tick()
   t.app.key({ name: 'c', alt: false, text: '', ctrl: true, shift: false })
   await tick()
@@ -804,8 +805,8 @@ test('a stop is said once: the end row, with no notice repeating it; another sto
       .split('\n')
       .filter(l => l.trim().endsWith('interrupted')),
   ).toEqual([])
-  await run('two', 'the server is shutting down')
+  await run('two', 'the session was closed')
   expect(t.frame().match(/stopped by you/g)).toHaveLength(1) // turn one's; turn two was not stopped by the person
   expect(t.frame()).toContain('■ stopped · ')
-  expect(t.frame()).toContain('the server is shutting down')
+  expect(t.frame()).toContain('the session was closed')
 })

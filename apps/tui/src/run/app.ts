@@ -12,7 +12,6 @@ import {
   parseId,
   type Answer,
   type Command,
-  type CommandResult,
   type Event,
   type NewSession,
   type QueuedInput,
@@ -46,10 +45,12 @@ import { heard, pressed, Voice } from './voice'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { trace } from './trace'
+import { notices, over } from './frame'
+import { serverCommand, type ServerCommandHost } from './server-command'
+import { ContextWindows } from './windows'
+import { byPerson } from '../views/turn'
 
 const PAGE = 200
-/** Command output longer than this many lines is printed into the transcript rather than as a notice. */
-const NOTICE_LINES = 12
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -164,11 +165,7 @@ export class TerminalApp {
       const chat = this.session
       void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
     },
-    arm: (text, ms) => {
-      clearTimeout(this.armed?.timer)
-      this.armed =
-        text === null ? null : { text, timer: setTimeout(() => ((this.armed = null), this.render()), ms) }
-    },
+    arm: (text, ms) => this.arm(text, ms),
   })
 
   /** What the terminal's own commands (`./commands`) may do. */
@@ -272,23 +269,21 @@ export class TerminalApp {
   }
 
   /** Context windows by session and model (`session.info`), fetched once each. */
-  private readonly windows = new Map<string, number | null>()
+  private readonly windows = new ContextWindows(
+    session =>
+      this.backend.client
+        .call('session.info', { session })
+        .then(info => info.context_window)
+        .catch(() => null),
+    session => {
+      if (session === this.session.id && !this.stopped) this.render()
+    },
+  )
 
   /** The open conversation's context window, asked for once it is stored (null until it is known). */
   private windowOf(): number | null {
     if (!this.stored || this.connection.s !== 'ready') return null
-    const session = this.session
-    const key = `${session.id}\u0000${session.info?.model ?? ''}`
-    if (this.windows.has(key)) return this.windows.get(key) ?? null
-    this.windows.set(key, null)
-    void (async () => {
-      // A failed ask leaves the gauge as a bare count; it is not retried on every frame.
-      const info = await this.backend.client.call('session.info', { session: session.id }).catch(() => null)
-      if (info === null) return
-      this.windows.set(key, info.context_window)
-      if (session === this.session && !this.stopped) this.render()
-    })()
-    return null
+    return this.windows.of(this.session.id, this.session.info?.model ?? '')
   }
 
   /** A background process or a delegated agent runs: its clock and spinner keep moving while you read. */
@@ -302,6 +297,7 @@ export class TerminalApp {
 
   stop(): void {
     this.stopped = true
+    this.arm(null)
     if (this.timer !== null) clearInterval(this.timer)
     this.stream.clear()
   }
@@ -412,6 +408,7 @@ export class TerminalApp {
     this.history.reset()
     this.overlays.current = null
     this.noticesFrom = 0
+    this.arm(null)
     this.session = new SessionState(id)
     this.viewport = this.makeViewport()
     this.stored = stored
@@ -495,7 +492,12 @@ export class TerminalApp {
     }
     if (e.kind === 'turn.finished') {
       this.chrome.title(`✓ ${name}`)
-      this.chrome.notify(e.error === null ? 'Hermes finished' : 'Hermes stopped with an error')
+      const words = byPerson(e.outcome, e.error)
+        ? 'Hermes stopped'
+        : e.error === null && e.outcome === 'answered'
+          ? 'Hermes finished'
+          : 'Hermes stopped with an error'
+      this.chrome.notify(words)
     }
     this.render()
   }
@@ -675,6 +677,16 @@ export class TerminalApp {
       .catch(() => null)
   }
 
+  /** The double-Esc hint for *ms*, or none. */
+  private arm(text: string | null, ms = 0): void {
+    clearTimeout(this.armed?.timer)
+    const lapse = () => {
+      this.armed = null
+      this.render()
+    }
+    this.armed = text === null ? null : { text, timer: setTimeout(lapse, ms) }
+  }
+
   private note(level: 'info' | 'warning' | 'error', text: string): void {
     this.session.notices = [...this.session.notices, { level, text }]
   }
@@ -790,71 +802,36 @@ export class TerminalApp {
     await this.serverCommand(line)
   }
 
-  /** A slash line the registry answers (`commands.run`). */
-  private async serverCommand(line: string): Promise<void> {
-    const owner = this.navigation
-    const result = await this.backend.client
-      // A conversation not stored yet is unknown to the server: without a session the server starts one for a
-      // command that sends a turn (a skill) and names it in `session`, which is then opened. It starts it bare,
-      // so a draft carrying launch options (an endpoint, a key, a picked model) keeps its own id: those are
-      // never dropped (`commands.run` has no `create` yet: plans/slash.md).
-      .call('commands.run', {
-        request: newRequestId(),
-        line,
-        session: this.stored || !this.bareDraft() ? this.session.id : null,
-      })
-      .catch((error: unknown) => ({
-        output: error instanceof Error ? error.message : String(error),
-        session: null,
-        effect: null,
-      }))
-    if (this.stopped || owner !== this.navigation) return
-    if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
-    // The user asked for this text: a long answer (/help, /config) goes into the transcript in full, where it
-    // scrolls like any message; a short one is a notice above the composer (designer #30).
-    if (result.output.split('\n').length > NOTICE_LINES)
-      this.session.addLocal('system', result.output, Date.now() / 1000)
-    else if (result.output !== '')
-      this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
-    this.applyEffect(result.effect)
-    if (result.session !== null && result.session !== this.session.id) {
-      const target = result.session
-      // A session the command is still creating (a skill sent as a draft's first turn) has no row to read yet.
-      const before = this.navigation
-      // open() takes one navigation step: any other means the user went elsewhere meanwhile.
-      await this.open(target).catch(() => (this.navigation === before + 1 ? this.adopt(target) : undefined))
-    }
-    this.render()
+  /** A slash line the registry answers (`commands.run`): `./server-command`. */
+  private readonly forwarded: ServerCommandHost = {
+    run: line =>
+      this.backend.client
+        // A conversation not stored yet is unknown to the server: without a session the server starts one for a
+        // command that sends a turn (a skill) and names it in `session`, which is then opened. It starts it
+        // bare, so a draft carrying launch options (an endpoint, a key, a picked model) keeps its own id: those
+        // are never dropped (`commands.run` has no `create` yet: plans/slash.md).
+        .call('commands.run', {
+          request: newRequestId(),
+          line,
+          session: this.stored || !this.bareDraft() ? this.session.id : null,
+        })
+        .catch((error: unknown) => ({ output: errorMessage(error), session: null, effect: null })),
+    navigation: () => this.navigation,
+    stopped: () => this.stopped,
+    sessionId: () => this.session.id,
+    print: text => this.session.addLocal('system', text, Date.now() / 1000),
+    notice: text => this.note('info', text),
+    draft: text => this.draft.set(text),
+    reread: () => void this.readProfile(),
+    quit: () => this.quit(0),
+    checkDisk: () => this.checkDisk(),
+    open: id => this.open(id),
+    adopt: id => this.adopt(id),
   }
 
-  /**
-   * What a command answered for the client to do (`CommandResult.effect`, main's slash effects): `/undo` gives
-   * back the undone message to edit (main's TUI `_cmd_undo` and REPL: editable, not sent); a setting or a redraw
-   * re-reads the profile; an exit quits. A confirm is asked only by `/new` and `/clear`, which this terminal
-   * asks itself before they reach the server; new_session and clear likewise come from those.
-   */
-  private applyEffect(effect: CommandResult['effect']): void {
-    if (effect === null) return
-    switch (effect.kind) {
-      case 'draft':
-        if (effect.value !== '') this.draft.set(effect.value)
-        return
-      case 'setting':
-      case 'redraw':
-        void this.readProfile()
-        return
-      case 'exit':
-        this.quit(0)
-        return
-      case 'new_session':
-      case 'clear':
-      case 'confirm':
-        return
-      default: {
-        const _exhaustive: never = effect
-        return _exhaustive
-      }
-    }
+  private async serverCommand(line: string): Promise<void> {
+    await serverCommand(this.forwarded, line)
+    this.render()
   }
 
   /**
@@ -862,9 +839,9 @@ export class TerminalApp {
    * read yet: it is followed as a new one, like a first send, and is stored at its `turn.started`.
    */
   private async adopt(id: SessionId): Promise<void> {
-    const notices = this.session.notices
+    const kept = this.session.notices
     this.activate(id, false)
-    this.session.notices = notices
+    this.session.notices = kept
     await this.stream.select(this.backend.client, id, e => this.onEvent(e))
   }
 
@@ -933,66 +910,33 @@ export class TerminalApp {
           : this.session.store.count === 0 && this.session.turn.kind === 'idle'
             ? 'Ask anything · / for commands · ? for keys'
             : '',
-      notices: [
-        ...this.session.notices.slice(this.noticesFrom).slice(-3),
-        ...(this.armed ? [{ level: 'info' as const, text: this.armed.text }] : []),
-        ...(this.stream.problem ? [{ level: 'error' as const, text: this.stream.problem }] : []),
-        ...(error ? [{ level: 'error' as const, text: error }] : []),
-        ...(reminder ? [{ level: 'warning' as const, text: reminder }] : []),
-        ...(this.reminder.hint ? [{ level: 'warning' as const, text: this.reminder.hint }] : []),
-        ...(this.voice.recording
-          ? [
-              {
-                level: 'warning' as const,
-                text: this.strings.t('own.recording', this.settings.recordKey.label),
-              },
-            ]
-          : []),
-      ],
+      notices: notices({
+        recent: this.session.notices.slice(this.noticesFrom),
+        armed: this.armed?.text ?? null,
+        problem: this.stream.problem,
+        error,
+        reminder,
+        hint: this.reminder.hint,
+        recording: this.voice.recording
+          ? this.strings.t('own.recording', this.settings.recordKey.label)
+          : null,
+      }),
       attachments: this.inputs.attachmentLabels,
       busyMode: this.settings.busyMode,
     })
-    const session = this.session
-    const prompt = session.prompts[0]
-    this.draw(s, {
-      top: s.body.top,
-      sessions:
-        sessions === null
-          ? null
-          : {
-              view: sessions,
-              theme: this.look.theme,
-              now: Date.now() / 1000,
-              width: Math.max(1, cols - 1),
-              height: s.body.height,
-            },
-      card:
-        prompt === undefined || s.card === undefined || s.card.height === 0
-          ? null
-          : {
-              top: s.card.top,
-              frame: {
-                prompt,
-                asked: this.asking.state(prompt),
-                theme: this.look.theme,
-                now: Date.now() / 1000,
-                width: Math.max(20, cols - 1),
-                rows,
-              },
-            },
-      work:
-        work === null
-          ? null
-          : {
-              view: work,
-              theme: this.look.theme,
-              now: Date.now() / 1000,
-              width: Math.max(1, cols - 1),
-              height: s.body.height,
-              model: session.info?.model ?? null,
-              outputAt: id => session.outputAt.get(id),
-            },
-    })
+    this.draw(
+      s,
+      over(s, {
+        cols,
+        rows,
+        now: Date.now() / 1000,
+        theme: this.look.theme,
+        session: this.session,
+        work,
+        sessions,
+        asked: prompt => this.asking.state(prompt),
+      }),
+    )
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
       const win = this.viewport.window(
         rows,
