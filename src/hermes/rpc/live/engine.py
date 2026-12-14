@@ -269,7 +269,7 @@ class AgentEngine:
         notification's envelope, stored under the job's request id). Nothing waiting (another process delivered it,
         or a wait or a poll already took it): it ends without a turn. More waiting: the registry is told again."""
         with self._running_session(job.session):
-            opened, _created = self._session(job.session, None, for_turn=True)
+            opened, _created = self._session(job.session, None, for_turn=True, delivering=True)
             waiting = opened.session.notices()
             if not waiting:
                 return Ended("answered")
@@ -455,9 +455,13 @@ class AgentEngine:
             return
         plugins.notify_session_end(self.home, self.environ, key, reason)
 
-    def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
+    def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False,
+                 delivering: bool = False) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
-        new). One opening per conversation at a time: `session.info` and the first send may race."""
+        new). One opening per conversation at a time: `session.info` and the first send may race. A stored
+        conversation opened here with results its background work left waiting (a process that ended before
+        delivering them, or a child recorded `unknown` because its process died) asks for them to run as a turn
+        of their own (`completions`), unless *delivering* them is why it is opened."""
         with self._lock:
             opening = self._opening.setdefault(key, threading.Lock())
         with opening:
@@ -467,9 +471,9 @@ class AgentEngine:
                 with self._lock:
                     if key in self._running and (current := self._open.get(key)) is not None:
                         return current, False
-            return self._session_locked(key, create)
+            return self._session_locked(key, create, delivering)
 
-    def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+    def _session_locked(self, key: SessionId, create: NewSession | None, delivering: bool) -> tuple[_Open, bool]:
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
@@ -506,7 +510,12 @@ class AgentEngine:
                                                         metrics=self.metrics, bot_door=self._door(key)))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
-        return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
+        opened = self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip)))
+        if not delivering and session.results_waiting:
+            # `main` replays undelivered completions for the session that owns them when a process starts
+            # (agent/subagents/background.py `restore_undelivered_completions`; #97202, a desktop reload).
+            self.completions(key)
+        return opened, False
 
     def _reserved(self, key: SessionId) -> bool:
         """A client reserved the row and no turn has stored anything in it yet. Every reservation's id

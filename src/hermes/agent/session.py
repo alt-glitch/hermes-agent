@@ -841,6 +841,12 @@ class Session:
         self._waiting += coalesce(_process_notice(event) for event in process_events(self._tools.state))
         return [*self._delegations.notices(), *self._waiting]
 
+    @property
+    def results_waiting(self) -> bool:
+        """Background delegation results recorded for this conversation and not yet in it (one indexed read; the
+        delegation machinery stays unloaded): a host that just opened it runs them as turns of their own."""
+        return bool(DelegationLedger(self._setup.store.db).pending(self.id))
+
     def deliver(self, notice: Notice, on_event: EventSink | None = None, *, uid: str | None = None
                 ) -> TurnResult | None:
         """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
