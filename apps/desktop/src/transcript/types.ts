@@ -143,6 +143,8 @@ export interface Transcript {
   readonly pending: ReadonlyMap<RequestId, PendingPrompt>
   readonly turn: LiveTurnMirror | null
   readonly queue: readonly QueuedInput[]
+  /** A person's Stop holds the queue: nothing in it starts until new input or `turn.resume`. */
+  readonly held: boolean
   readonly prompts: readonly Prompt[]
   /** Prompts known to be settled: a replayed `prompt.opened` never brings one back (T12). */
   readonly closed: ReadonlySet<PromptId>

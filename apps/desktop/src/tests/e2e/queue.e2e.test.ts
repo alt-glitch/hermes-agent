@@ -138,3 +138,37 @@ test(`portal: a Stop that reaches the server after its turn ended leaves the nex
     await window.waitFor(has('Queued answer.'), 'the queued answer, not stopped by the late Stop')
   })
 })
+
+test(`portal: Stop pauses the queue until Resume`, async () => {
+  const w = await World.create(
+    [
+      { text: 'Cut short: this reply streams slowly enough to be stopped.', chunk_delay: 0.4 },
+      { text: 'Queued answer.' },
+    ],
+    { aux: 'Stop holds' },
+  )
+  world = w
+  const window = await w.launch()
+  await guard(w, window, `stop-holds`, async () => {
+    await sendPrompt(window, 'First prompt')
+    await window.waitFor(has('Cut sho'), 'the reply to stream')
+    await typeInto(window, 'Queued prompt')
+    await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
+    await window.click('[aria-label="Queue message"]')
+    await window.waitFor(has('1 Queued'), 'the queue stack')
+    await window.click('[aria-label="Stop"]')
+    // The stopped turn ends and nothing starts by itself: the queue waits, paused (main's
+    // "Stop pauses the queue"), and the model never saw the queued words.
+    await window.waitFor(has('1 Queued — paused'), 'the paused queue')
+    await window.waitFor(idle, 'the stopped turn to end')
+    expect(userWords(w)).not.toContain('Queued prompt')
+    expect(await window.eval<boolean>(has('Queued answer.'))).toBe(false)
+    // Resume runs it.
+    await window.eval(
+      `[...document.querySelectorAll('.composer-status button')].find(b => b.innerText.trim() === 'Resume').click()`,
+    )
+    await window.waitFor(has('Queued answer.'), 'the queued prompt to run after Resume')
+    await window.waitFor(`!${has('1 Queued')}`, 'the stack to empty')
+    expect(userWords(w)).toContain('Queued prompt')
+  })
+})
