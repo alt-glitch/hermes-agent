@@ -1618,6 +1618,12 @@ UNSEEDED = {
                                    kind=Kind.LIST),
     "secrets.profile_alias": F(True, "Under a named profile, a credential-shaped FOO_<PROFILE> from a source also "
                                "fills FOO."),
+    "secrets.command.enabled": F(False, "Run secrets.command.command at start-up and apply the KEY=VALUE lines it "
+                                 "prints (POSIX only)."),
+    "secrets.command.command": F("", "A fast, non-interactive helper run with /bin/sh -c that prints KEY=VALUE lines "
+                                 "(keepassxc-cli, secret-tool, cat of a tmpfs file).", kind=Kind.TEXT),
+    "secrets.command.helper_timeout_seconds": F(3.0, "Hard timeout for one helper run."),
+    "secrets.command.override_existing": F(False, "Helper values overwrite .env/shell values."),
     "model.default": F("", "Model id the main agent uses.", kind=Kind.TEXT),
     "model.provider": F("", "Provider id that serves model.default.", kind=Kind.TEXT),
     "model.base_url": F("", "Endpoint URL for a custom or self-hosted provider.", kind=Kind.TEXT),

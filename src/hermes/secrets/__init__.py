@@ -12,12 +12,14 @@ credential-shaped `FOO_<PROFILE>` also fills `FOO`. Complete pulls are cached in
 (`bws_cache.json`, `op_cache.json`: values only, auth material fingerprinted) for `cache_ttl_seconds`.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -26,8 +28,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from hermes.core.config.env import EnvFile
 from hermes.core.config.store import ConfigStore, Unreadable
-from hermes.core.config.views import SecretsBitwardenSection, SecretsOnepasswordSection, SecretsSection
+from hermes.core.config.views import (
+    SecretsBitwardenSection,
+    SecretsCommandSection,
+    SecretsOnepasswordSection,
+    SecretsSection,
+)
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.secrets import bitwarden as bws
 from hermes.secrets import sealed
@@ -214,7 +222,7 @@ class _Applied:
 APPLIED = _Applied()
 
 
-type Section = SecretsBitwardenSection | SecretsOnepasswordSection
+type Section = SecretsBitwardenSection | SecretsOnepasswordSection | SecretsCommandSection
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,12 +492,78 @@ def preserved(section: SecretsSection) -> frozenset[str]:
     return frozenset(n.strip() for n in section.preserve_existing if isinstance(n, str) and n.strip())
 
 
+_COMMAND_OUTPUT_MAX = 1024 * 1024   # a misbehaving helper cannot fill memory
+_COMMAND_HINTS = {
+    ErrorKind.NOT_CONFIGURED: "Set secrets.command.command in config.yaml to a fast, non-interactive helper that "
+                              "prints KEY=VALUE lines.",
+    ErrorKind.INTERNAL: "Run the helper manually in a shell to see its real error — Hermes discards helper stderr so "
+                        "diagnostics can't leak secret material.",
+}
+
+
+def _helper(command: str, timeout: Seconds, environ: Mapping[str, str]) -> str | None:
+    """The helper's stdout, or None after logging only structured fields (exit code, signal, errno): never the
+    command, its stderr (discarded) or a value (`main`'s agent/secret_sources/command.py `_run_helper`)."""
+    env = {**environ, "HERMES_SECRET_KEY": ""}   # the key travels as data; at start-up it is empty
+    try:
+        proc = subprocess.Popen(["/bin/sh", "-c", command], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, start_new_session=True)  # the timeout kills its whole group
+    except OSError as error:
+        logger.warning("[secrets:command] helper failed to spawn; resolving no value: errno=%s", error.errno)
+        return None
+    try:
+        out, _discarded = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError, ValueError):
+            proc.communicate(timeout=1.0)
+        logger.warning("[secrets:command] helper timed out after %ss; resolving no value", f"{timeout:g}")
+        return None
+    if proc.returncode != 0:
+        code, name = str(proc.returncode), "none"
+        if proc.returncode < 0:
+            code = "?"
+            try:
+                name = signal.Signals(-proc.returncode).name
+            except ValueError:
+                name = str(-proc.returncode)
+        logger.warning("[secrets:command] helper failed; resolving no value: code=%s signal=%s", code, name)
+        return None
+    if len(out) > _COMMAND_OUTPUT_MAX:
+        logger.warning("[secrets:command] helper output exceeded the %s-byte cap; resolving no value",
+                       _COMMAND_OUTPUT_MAX)
+        return None
+    return out.decode("utf-8", errors="replace")
+
+
+def _command(section: Section, home: Path, environ: Mapping[str, str]) -> Fetched:
+    """`secrets.command`: one run of the user's own helper, its KEY=VALUE lines read as `.env` lines are (values
+    as written, `${..}` left literal, lines that are no assignment skipped)."""
+    assert isinstance(section, SecretsCommandSection)
+    command = section.command.strip()
+    if not command:
+        return Fetched(error="secrets.command.enabled is true but secrets.command.command is empty.  Set the helper "
+                             "command in config.yaml.", kind=ErrorKind.NOT_CONFIGURED)
+    if os.name == "nt":
+        return Fetched(error="the 'command' secret source is POSIX-only (needs /bin/sh); skipping on Windows",
+                       kind=ErrorKind.NOT_CONFIGURED)
+    stdout = _helper(command, seconds(section.helper_timeout_seconds), environ)
+    if stdout is None:
+        return Fetched(error="helper command failed (see structured fields above); no secrets applied",
+                       kind=ErrorKind.INTERNAL)
+    secrets = {name: value for name, value in EnvFile(stdout).raw.items() if _NAME.match(name)}
+    return Fetched(secrets) if secrets else Fetched(warnings=("helper output was not a KEY=VALUE map; nothing to "
+                                                              "apply",))
+
+
 # Registration order is the default apply order within a shape.
 SOURCES = (Source("bitwarden", "Bitwarden Secrets Manager", "bulk", lambda s: s.bitwarden, _bitwarden_token,
                   _bitwarden, {ErrorKind.AUTH_FAILED: _BITWARDEN_AUTH, ErrorKind.AUTH_EXPIRED: _BITWARDEN_AUTH}),
            Source("onepassword", "1Password", "mapped", lambda s: s.onepassword, _onepassword_token, _onepassword,
                   {ErrorKind.AUTH_FAILED: _ONEPASSWORD_AUTH, ErrorKind.AUTH_EXPIRED: _ONEPASSWORD_AUTH,
-                   ErrorKind.BINARY_MISSING: _ONEPASSWORD_MISSING}))
+                   ErrorKind.BINARY_MISSING: _ONEPASSWORD_MISSING}),
+           Source("command", "Command helper", "bulk", lambda s: s.command, lambda _s: "", _command, _COMMAND_HINTS))
 
 
 def enabled(section: SecretsSection) -> list[Source]:
@@ -560,7 +634,7 @@ def overlay(home: Path, section: SecretsSection, environ: Mapping[str, str]) -> 
 
 def any_enabled(section: SecretsSection) -> bool:
     """At least one source switched on (the cheap check before any work)."""
-    return section.bitwarden.enabled or section.onepassword.enabled
+    return section.bitwarden.enabled or section.onepassword.enabled or section.command.enabled
 
 
 class _Pulled:

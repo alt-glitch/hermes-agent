@@ -44,6 +44,9 @@ print(answer["op"][sys.argv[-1]])
 BITWARDEN = f"  bitwarden:\n    enabled: true\n    project_id: {PROJECT}\n    cache_ttl_seconds: 0\n"
 ONEPASSWORD = "  onepassword:\n    enabled: true\n    cache_ttl_seconds: 0\n    env:\n"
 TOKEN = "BWS_ACCESS_TOKEN=0.machine-token\n"
+# main's `command` source: the user's own helper (tools/helper under HOME, which is the side's folder on both sides).
+COMMAND = "  command:\n    enabled: true\n    command: $HOME/tools/helper\n"
+HELPER = "#!/bin/sh\n{}\n"
 
 
 def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: str,
@@ -53,7 +56,7 @@ def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: s
     if not home.is_dir():
         home.mkdir(parents=True)
         tools.mkdir()
-        for name, text in (("bws", BWS), ("op", OP)):
+        for name, text in (("bws", BWS), ("op", OP), ("helper", str(vault.get("helper", "")))):
             (tools / name).write_text(text)
             (tools / name).chmod(0o755)
         (home / "config.yaml").write_text("model:\n  default: some-model\nsecrets:\n" + config)
@@ -88,6 +91,14 @@ CASES = {
     "unavailable-with-a-401-in-its-request-id": ({"bws": {}, "bws_error": 'Error:\n   0: [503 Service Unavailable] '
                                                   '{"request_id":"abc-401-def"}\n'}, BITWARDEN, TOKEN),
     "not-configured": ({"bws": {}}, BITWARDEN, ""),
+    "command-applied": ({"helper": HELPER.format("printf 'A_KEY=one\\n# a note\\nB_KEY=\\'two words\\'\\n"
+                                                 "C_REF=${A_KEY}\\nnot an assignment\\n1BAD=x\\n'")}, COMMAND, ""),
+    "command-keeps-dotenv": ({"helper": HELPER.format("echo A_KEY=from-helper; echo B_KEY=new")}, COMMAND,
+                             "A_KEY=from-dotenv\n"),   # override_existing defaults false here: only B_KEY applies
+    "command-fails": ({"helper": HELPER.format("echo oops >&2; exit 3")}, COMMAND, ""),
+    "command-empty": ({}, "  command:\n    enabled: true\n", ""),
+    "command-not-a-map": ({"helper": HELPER.format("echo hello")}, COMMAND, ""),
+    "command-too-slow": ({"helper": HELPER.format("sleep 5")}, COMMAND + "    helper_timeout_seconds: 0.3\n", ""),
     "plaintext-endpoint": ({"bws": {"A_KEY": "x"}}, BITWARDEN + "    server_url: http://vault.example.com\n", TOKEN),
     "endpoint-with-credentials": ({"bws": {"A_KEY": "x"}},
                                   BITWARDEN + "    server_url: https://me:pw@vault.example.com\n", TOKEN),
