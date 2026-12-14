@@ -7,6 +7,27 @@ Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plan
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
 ## Merge points (newest first)
+- **MP2 + Port MP: rw/port-bubblewrap ac1549a68c** (2026-12-14 10:20). Contains rw/plugin-api a1523077b7 = integration
+  ce4cc541d0 + API 1.6 part two: S3 terminal family (hermes_plugin.terminal, TerminalSetup, PluginTerminals on the
+  tool context, doctor/setup/prompt rows), S4 API (browser_page family, ToolCall.redact with vault values,
+  check_url, complete(images, temperature) + [[task]] inherit), python_child + CliContext.install_program
+  (bindings/children.py), `hermes skills list` without plugin skills (W0's battery: match main), advanced-delegation
+  tests on ruamel.yaml (plugins' 07:55 note), tests/differential/mains_gateway.py (music/sfx use it). Plus the
+  Bubblewrap port (plugins/bubblewrap, packaging rows). What a user can now do: `terminal.backend: bubblewrap` runs
+  every command, execute_code and file tool inside main's sandbox (same HOME policy, binds, hides, limits, refusals,
+  doctor rows). Checks: checks.sh on ff08021cb3 all clean (proof-bwrap/checks-ff08.txt: ty/ruff/boundaries/patterns
+  clean, 0 slop or type rows over baseline, just typecheck/lint/fmt-check 0); at ac1549a68c (test-only changes
+  since) slop/types/patterns/ruff rechecked clean. Differential vs main (sandbox boundaries, settings, code + file
+  tools, cwd=/, HOME policy x9, binds, dot link refusal, profile home, sockets/FIFOs), integration with real bwrap.
+  Replays 7 of 7 red (replays/bubblewrap/result.txt). Branch coverage port + binding 77% (binds 72, home 90,
+  provider 84, sandbox 73, bindings/terminal 86; with core exec/environment/policy files 73%). Shuffled single-process
+  x3 (35 tests): seeds 11, 22 pass with 0 threads/0 pids; seed 33 failed once at load ~35 (home-policy [""], main's
+  and ours' output both empty: both degraded) and passed on a rerun (s33b), 0 threads/0 pids. Area (all
+  test_plugin* + delegation routing + docker exec; 318 tests) at load 50-110: 7 failures + 2 errors, all bwrap
+  probe/python-probe timeouts (main's 5 s / 15 s, the same on main: the stuck `bwrap --unshare-user --ro-bind / /
+  true` probes were the leftovers), docker exec timing, sfx main-gateway leftovers (fixed in a1523077b7), and the
+  known terminal-ui (no TUI bundle here); every failed file rerun single-process green (proof-bwrap/
+  area-ff08-rerun.txt, 41 passed). Full Python suite: queued (proof-bwrap/full.txt), no slot yet.
 - **Port MP: rw/port-elevenlabs-music dca0f53b4a** (ElevenLabs Music on API 1.6: 8 tools, [[rpc]] tracks.list/get/audio,
   skill, main's data folder opened in place). Contains rw/plugin-api 83ada3f0e3 (MP1) and rw/port-elevenlabs-sound-
   effects 2f960078a0: land those first or with it. Checks on this tree (tmp/plugin-api/proof-music/checks.txt): ty
@@ -420,3 +441,6 @@ seam:
    already delivers to push is not notified twice.
 I build the adapter and main's payload (`_build_payload`, cron header/footer stripped, device-result subtitle) now,
 with env enablement; each item above widens it when it lands.
+Correction (plugins, 10:35): I am NOT building the push adapter yet. With env-only enablement a phone paired through
+`/pair` (main's usual path) still gets nothing and `deliver: push` has no home channel, so it waits for items 1 and
+2 above; tell me here when they land (or that you will not add them) and I build it on top.

@@ -6,6 +6,31 @@ Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
 
 ## Merge points (newest first)
 
+- MP6 candidate (head moved): 50fcbbd9fa = c18cd1e44a (merge of integration 51fcf3f27c, clean; just install,
+  typecheck, lint, fmt-check 0 after) + 50fcbbd9fa harness 33 desktop part (Stop sends hold; transcript mirrors
+  `held`; queue panel "N Queued — paused" + Resume -> turn.resume). At 50fcbbd9fa: renderer property 389/0; queue
+  E2E 4/4 (hold2), the hold test red without the flag (hold-red). Python changes only from integration: the full
+  suite result is integration's. Stress mp6.json (3 pairs at 1e6b83a6ab's judge build, load 30-95; main / new):
+  list 1.9-2.4 / 0.9-1.7 s; open 0.53-0.78 / 0.25 s; thread wheel main 117 px slow 6-9 (stops at the top of what it
+  drew: not equal work) / new 47.7k px slow 16-30, busy 0-0.18 s; sidebar wheel 24.0k px both, busy 4.2-5.2 s / 0-0.1
+  s, slow 60 / 32-39; 200k-char stream 7.0-8.7 s off screen (main onScreen false), busy 14-19 s, slow 45-54 / 8.9-10.2
+  s on screen, busy 18-19 s, slow 85-98; nodes 4.8k / 1.3k; heap 113 / 34 MB. Streaming is not yet at main's wall
+  time (about 1.2x) and has more slow frames: open item.
+- (earlier) MP6 candidate: 1e6b83a6ab (rw/desktop-v1; contained integration ce4cc541d0).
+  Desktop-only (no Python change since MP5's docstring; contract --check not needed: no wire change). Slices:
+  transcript windowing on @tanstack/react-virtual (562ca71844..d3f482a9a3: turns windowed, newest first, anchorTo end,
+  disclosures beside the list, old tool output to its end state, streaming at main's pace 8643dd4ee6), terminal
+  scrollback restore 648bc36d15, GFM proof ba71a1f4a5, sidebar wheel fix affdef1637, stress harness 5852d45d44,
+  harness 24 late Stop a39d741b19 + 1e6b83a6ab, harness 60 loopback reach 42d0eedd3c 9dfcab786e 6df73ad92f.
+  Checks at 6df73ad92f+: just typecheck / lint / fmt-check exit 0; desktop host property+integration 626/0 (was 603);
+  renderer E2E mp6a (18 files: flows conversation page-find rewind approval queue references completion
+  terminal-reconnect menus sidebar-search session-order pinned chat-tabs workspace markdown-table history-reminder
+  session-window) 128/2: the late-Stop test (old build, red as designed) and menus "create projects" (load; menus
+  whole file 32/0 at HEAD, menus2); queue late-Stop 3/3 (late9) and red without the fix; menus "largest stored
+  history" wheel red/green (side1red/side1); main-process connections 8/0 (conn1), reach test red with forwarding off
+  (conn-red); loopback-reach property 1/0, two mutants red. Judge mp6b: 141 captures, match 6, structure-equal 45
+  (MP5 44). Stress: see below (mp6.json, 3 pairs, host load 60-100).
+
 - MP5 candidate (small): 7dc0bb248e = integration fbc89073df + 2415345a37 (inline svg: no <style>, no outside href;
   REASONS row) + f46128f7a8 (judge fake pages history) + 94ef2b741d (scripts/contracts/desktop/stress.ts) +
   b75eb636de (docstring). just typecheck / lint / fmt exit 0; artifacts.e2e "rich fences" passes and fails with
@@ -692,11 +717,14 @@ memory-provider message, SSH "Update all" + recovery journal, telemetry check). 
 
 The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
 
-- [x] (a39d741b19, E2E queue "late Stop" pending at mp6) **24** Making sure a late stop can't kill the next turn (partial): Stop sends the turn id it shows (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
-- Status 2026-12-14 09:15: 33, 34, 40, 44 wait on core's wire (rw/core-v1, not landed: QueuedInput.held,
+- [x] (a39d741b19 + 1e6b83a6ab, queue E2E late-Stop 3/3, red without) **24** Making sure a late stop can't kill the next turn (partial): Stop sends the turn id it shows (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- Finding (10:00): in a chat the window learns a turn's id only from turn.started, which can arrive seconds after
+  Send under load (the engine stores the user row first); a Stop clicked before that names no turn (stops what
+  runs, as before). Seen in the late-Stop E2E (debug runs late1-late8).
+- Status 2026-12-14 09:15 (33 landed since, see above): 33, 34, 40, 44 wait on core's wire (rw/core-v1, not landed: QueuedInput.held,
   turn.resume, turn.interrupt{hold}; lost_turn outcome; Approval.subject; Respond.request/Responded.outcome);
   50 waits on plugins' device.* wire. When core lands: Stop sends hold=true, a Paused queue panel with Resume.
-- [ ] **33** Keeping queued messages on hold after stop (broken): restore main's queue hold after Stop with resume/discard (turn.resume) (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
+- [x] (50fcbbd9fa desktop part: hold on Stop, paused panel, Resume; E2E red/green) **33** Keeping queued messages on hold after stop (broken): restore main's queue hold after Stop with resume/discard (turn.resume) (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
 - [ ] **34** Recovering a message the server accepted but never acknowledged (partial): render the stored lost_turn row (Retry / Discard / Resume queue) from history (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
 - [ ] **40** Showing the exact account and action being approved (partial): render ApprovalSubject (backend/host, cwd, profile, account, asking child) on approval cards (E item 40). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
 - [ ] **44** Recovering an answer interrupted by a page refresh (partial): a reload test with an open prompt; retry an unacknowledged answer with the same request id and show Answered/Closed (E item 44). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 44.
@@ -821,3 +849,8 @@ between two real gateways with a test playing the desktop: tests/e2e/test_bot_re
 no answer here by my next session I will write the two pieces myself (a `backend.connect`-like channel taking a
 saved connection id in main/connections/service.ts, and `backends.peer(connectionId)` in app/backends.ts) as one
 commit touching only those two files plus their tests; say here if you object or are already on it.
+
+## From terminal (2026-12-14 ~11:50 UTC): `SessionActivity` now merges `process.output` (rw/terminal-v1 9fad278806)
+`packages/wire/src/activity.ts` places core's live output chunks onto the process value it publishes (tail, seen,
+kept, tail_cut), so your process views get live output with no change on your side. Your
+`activity.prop.test.ts` passes unchanged. Tell me here if you would rather it stay a terminal-UI-only merge.

@@ -8,14 +8,15 @@ import type { Prompt } from '@hermes/wire'
 import type { Unit } from '../model/composer'
 import type { SessionState } from '../state/session'
 import type { Line, Span, Style } from '../text/styled'
-import { padEnd, textWidth, truncate } from '../text/width'
-import type { Density, LayoutOptions } from '../transcript/layout'
+import { padEnd, textWidth, truncate, widthMethod } from '../text/width'
+import type { Density, LayoutOptions, Reasoning } from '../transcript/layout'
 import type { Viewport } from '../transcript/viewport'
 import { sanitize } from '../text/sanitize'
 import { wrapLines } from '../text/wrap'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
 import { litText } from './switcher'
+import { compact } from './turn'
 
 export type StatusStyle = 'line' | 'header'
 
@@ -28,6 +29,9 @@ export interface Look {
   readonly focus?: boolean
   /** The busy indicator (`/indicator`): its frames and how long each shows. */
   readonly indicator?: { readonly frames: readonly string[]; readonly tickMs: number }
+  /** The model's reasoning: shown, folded or hidden; a settled one in full (`display.reasoning_full`). */
+  readonly reasoning?: Reasoning
+  readonly reasoningFull?: boolean
 }
 
 export interface Picker {
@@ -44,6 +48,8 @@ export interface Picker {
   readonly style: 'popup' | 'panel'
   /** A line said instead of the filter (a confirm card's detail). */
   readonly prompt?: string
+  /** The keys it takes, in its bottom border (`↑↓ choose · enter confirm · y/n · esc cancel`). */
+  readonly keys?: string
 }
 
 export interface ScreenInput {
@@ -107,13 +113,7 @@ export function activity(input: ScreenInput): Line | null {
   const t = input.look.theme
   const turn = input.session.turn
   if (turn.kind === 'idle') {
-    const f = turn.finished
-    if (f === null || input.now - f.at > 8) return null
-    const ok = f.error === null && f.outcome !== 'interrupted'
-    return [
-      sp(ok ? '✓ ' : f.outcome === 'interrupted' ? '◼ ' : '✗ ', { fg: ok ? t.ok : t.warn }),
-      sp(f.outcome === 'interrupted' ? 'stopped' : ok ? 'done' : 'failed', { fg: t.muted }),
-    ]
+    return null // how it ended is the turn's last row in the transcript (views/turn.ts)
   }
   const ind = input.look.indicator ?? { frames: SPIN, tickMs: 250 }
   const spin = ind.frames[Math.floor((input.now * 1000) / ind.tickMs) % ind.frames.length] ?? '◐'
@@ -172,6 +172,8 @@ export function cardHeight(p: Prompt, rows: number): number {
 
 /** `48k/200k 24%` (main's `10/256k`): amber from 80%, red from 95% with the action that frees room. */
 function gauge(used: number, window: number | null, t: Theme): Span[] {
+  // Before the first reading of a conversation not yet created there is nothing to say (not `0 ctx`).
+  if ((window === null || window <= 0) && used <= 0) return []
   if (window === null || window <= 0) return [sp(`  ${compact(used)} ctx`, { fg: t.muted })]
   const pct = Math.min(100, Math.round((used / window) * 100))
   const style: Style = { fg: pct >= 95 ? t.error : pct >= 80 ? t.warn : t.muted }
@@ -181,20 +183,14 @@ function gauge(used: number, window: number | null, t: Theme): Span[] {
   ]
 }
 
-/** Tokens as main's status line writes them: `15`, `10k`, `256k`, `1M`. */
-export function compact(n: number): string {
-  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1))}M`
-  if (n >= 1000) return `${Math.round(n / 1000)}k`
-  return String(n)
-}
-
 const plural = (n: number, word: string): string =>
   `${n} ${word}${n === 1 ? '' : word === 'process' ? 'es' : 's'}`
 
 function statusLine(input: ScreenInput): Line {
   const t = input.look.theme
   const s = input.session
-  const ctx = s.usage?.context_tokens ?? 0
+  // A reopened conversation reads its stored context until a turn of this run reports a fresh one.
+  const ctx = s.usage?.context_tokens || s.info?.usage.context_tokens || 0
   // Live work only (designer SPEC §2.2): settled processes and agents are history, not news.
   const jobs = s.activity.processes.filter(p => p.state.kind === 'running').length
   const children = s.activity.delegations.reduce(
@@ -283,7 +279,16 @@ function pickerRows(
       sp('│', b),
     ])
   }
-  rows.push([sp('╰' + '─'.repeat(w - 2) + '╯', b)])
+  const keys = p.keys === undefined ? '' : truncate(p.keys, w - 6)
+  rows.push(
+    keys === ''
+      ? [sp('╰' + '─'.repeat(w - 2) + '╯', b)]
+      : [
+          sp('╰─ ', b),
+          sp(keys, { fg: t.muted }),
+          sp(' ' + '─'.repeat(Math.max(0, w - textWidth(keys) - 5)) + '╯', b),
+        ],
+  )
   return panel
     ? { rows, x: 0, y: 0 }
     : { rows, x: Math.floor((cols - w) / 2), y: Math.max(1, Math.floor((height - rows.length) / 3)) }
@@ -316,11 +321,13 @@ export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expand
     toolLines: input.look.toolLines,
     expanded: input.expanded,
     focus: input.look.focus === true,
+    reasoning: input.look.reasoning ?? 'expanded',
+    reasoningFull: input.look.reasoningFull === true,
   }
 }
 
 export function optionsKey(look: Look): string {
-  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}`
+  return `${look.theme.name}:${look.theme.skin}|${look.density}|${look.toolLines}|${look.focus === true}|${look.reasoning ?? 'expanded'}:${look.reasoningFull === true}|${widthMethod()}`
 }
 
 export function screen(input: ScreenInput): Screen {

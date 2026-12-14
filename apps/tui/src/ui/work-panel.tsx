@@ -56,10 +56,32 @@ export function childCounts(children: readonly Child[]): string {
   return parts.length > 0 ? parts.join(' · ') : 'none yet'
 }
 
-function header(title: string, counts: string, keys: string, t: Theme, width: number): Line {
+/**
+ * The key hints that fit in *room*, whole: the ones the user needs least go first (`pgup/pgdn scroll`, then
+ * the tab switch), never a hint cut mid-word (designer #15: at 80 columns the keys read `pgup/pgd…`).
+ */
+export function fitKeys(keys: readonly string[], room: number): string {
+  const least = [
+    'pgup/pgdn scroll',
+    'tab agents',
+    'tab processes',
+    'enter open',
+    'enter output',
+    'enter list',
+  ]
+  let shown = [...keys]
+  for (const drop of least) {
+    if (textWidth(shown.join(' · ')) <= room) break
+    shown = shown.filter(k => k !== drop)
+  }
+  const said = shown.join(' · ')
+  return textWidth(said) <= room ? said : truncate(said, room)
+}
+
+function header(title: string, counts: string, keys: readonly string[], t: Theme, width: number): Line {
   const left = ` ${title}  ${counts}`
   const room = Math.max(0, width - textWidth(left) - 2)
-  const k = truncate(keys, room)
+  const k = fitKeys(keys, room)
   return [
     sp(` ${title}`, { fg: t.label, bold: true }),
     sp(`  ${counts}`, { fg: t.muted }),
@@ -94,28 +116,28 @@ function wrapped(text: string, style: Style, width: number, max: number): Line[]
   ]
 }
 
-function agentKeys(f: WorkFrame): string {
+function agentKeys(f: WorkFrame): readonly string[] {
   const v = f.view
-  if (v.steering) return 'steer it: enter sends · esc cancels'
-  if (v.notice) return v.notice
+  if (v.steering) return ['steer it: enter sends', 'esc cancels']
+  if (v.notice) return [v.notice]
   const c = v.selected?.child
-  if (c === undefined) return 'tab processes · esc'
+  if (c === undefined) return ['tab processes', 'esc']
   const parts = ['↑↓ move']
   if (c.session !== null) parts.push('enter open')
   if (c.state.kind === 'running') parts.push('s steer')
   if (c.state.kind === 'running' || c.state.kind === 'queued') parts.push('x stop')
   if (v.below > 0) parts.push('X stop all below')
-  return [...parts, 'tab processes', 'esc'].join(' · ')
+  return [...parts, 'tab processes', 'esc']
 }
 
-function processKeys(f: WorkFrame): string {
+function processKeys(f: WorkFrame): readonly string[] {
   const v = f.view
-  if (v.notice) return v.notice
+  if (v.notice) return [v.notice]
   const p = v.processes[v.process]
-  if (p === undefined) return 'tab agents · esc'
+  if (p === undefined) return ['tab agents', 'esc']
   const parts = ['↑↓ move', v.fullOutput ? 'enter list' : 'enter output', 'pgup/pgdn scroll']
   if (p.state.kind === 'running' && !v.stopping.has(p.id)) parts.push('x stop')
-  return [...parts, 'tab agents', 'esc'].join(' · ')
+  return [...parts, 'tab agents', 'esc']
 }
 
 /** The selected child, in full: its goal, who it is, how it is doing, what it said. */
@@ -166,7 +188,7 @@ function AgentsTab(props: { readonly frame: WorkFrame }) {
     const out: Line[] = []
     let focus = 0
     for (const row of v.walked) {
-      const indent = '   '.repeat(row.depth)
+      const indent = row.indent
       if (row.kind === 'tree') {
         // A child's single delegation needs no heading: its one child sits under the child that made it.
         // Nested headings would break the parent's rail: the child that delegated already heads its level.

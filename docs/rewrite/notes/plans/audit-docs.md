@@ -39,3 +39,16 @@ Scratch `/home/dev/workspaces/_refs/tmp/audit-docs/`.
 - Contract check at HEAD: MATCH 484 of 497 (13 differ) -> reported only.
 - Running: sandbox full suite without main (queued, results _refs/tmp/audit-docs/run-nomain-1); smoke comparisons
   against sandbox main.
+- 09:50 650e385deb..65f62e62a1: --python 3.14.9 (sandbox uv picked 3.14.10: test_cli_version differs on the patch);
+  env.sh gives main's tool store when HERMES_MAIN is prepared (sandbox context/oneshot differed by 34 tokens: ours
+  named system python3 3.12 in the prompt); ts-types info line; TS tests need DESKTOP_TEST_TMP and
+  HERMES_TUI_JUDGE_ROOT on another machine (608/0, 196/0 with them). Base problems (one line each): tern 24/1
+  ("a low disk reminder stays in the dock", same on host); just check stops at `types` (desktop-main lintDisable
+  32 > 20, tui filesOver800 1 > 0); contract check MATCH 484 of 497.
+- Literal AUDIT.md run in sandbox clone2 (650e385deb): uv sync, just install, curl jar, just audit -> all ok once
+  Java is on PATH (without Java: formal NOT RUN, exit 1, as designed).
+- 10:05 smoke against sandbox-provisioned main (env.sh fix, clone2 on 3.14.9): context_files, context, oneshot,
+  cli_version: 72 passed, nothing left running. accbeca33f/f3af500ed5 AUDIT.md polish + operator-prompts pointer.
+  a0383b18e8 merged rewrite/first-principles 51fcf3f27c: every path AUDIT.md names now exists (notes scrub landed).
+- Running: no-main sandbox run of tests/differential + host-path files (nomain-diff.out); small shards run for the
+  parity ledger command (run-small).
