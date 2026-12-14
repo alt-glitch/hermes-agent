@@ -1,10 +1,25 @@
 /** Public, renderer-only plugin API. This module runs inside the plugin frame. */
-import { useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ComponentType,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import { createStore, type ReadStore } from '../core/store'
+import { toHost } from './link'
 
 export const ROUTES_AREA = 'routes'
 export const PALETTE_AREA = 'palette'
 export const STATUSBAR_AREAS = { left: 'statusBar.left', right: 'statusBar.right' } as const
+/** A `::name{attrs}` line in an older transcript. Accepted so an agent plugin's published desktop half (main's
+ * `desktop/plugin.js`) registers; this Desktop still shows such a line as text. */
+export const TRANSCRIPT_DIRECTIVE_AREA = 'transcript.directive'
+// `TOOL_MEDIA_RENDERER_AREA` is not exported yet: main's plugins test for it and, without it, leave a tool's
+// MEDIA file to the built-in player, which is what this Desktop does.
 
 export interface SettingsPage {
   readonly id: string
@@ -13,10 +28,32 @@ export interface SettingsPage {
   readonly children?: readonly SettingsPage[]
 }
 
+export interface TranscriptDirectiveProps {
+  readonly attrs: Readonly<Record<string, string>>
+  readonly source: string
+  readonly streaming: boolean
+  readonly sessionId?: string | null
+}
+
 export type Contribution =
   | { id: string; area: 'routes'; data: { path: string; label?: string }; render: ComponentType }
   | { id: string; area: 'statusBar.left' | 'statusBar.right'; render: ComponentType }
-  | { id: string; area: 'palette'; data: { label: string; run(): void | Promise<void> } }
+  | {
+      id: string
+      area: 'palette'
+      data: { label: string; id?: string; keywords?: readonly string[]; run(): void | Promise<void> }
+    }
+  | {
+      id: string
+      area: 'transcript.directive'
+      data: { name: string; render(props: TranscriptDirectiveProps): ReactNode }
+    }
+
+export interface HostEvent {
+  readonly type: string
+  readonly payload?: unknown
+  readonly session_id?: string
+}
 
 export interface PluginContext {
   readonly id: string
@@ -42,6 +79,15 @@ export interface PluginContext {
         ]
   ): () => void
   onDispose(dispose: () => void): void
+  /** Hermes events for this plugin (`tool.complete` of its tools, its settings changing). None arrive from
+   * this Desktop yet; the subscription is kept and released with the plugin. */
+  onEvent(type: string, listener: (event: HostEvent) => void): () => void
+  /** main's dashboard REST routes: not served by this Desktop (the rejection says so in words). */
+  rest<T>(path: string, options?: { method?: string; body?: unknown; timeoutMs?: number }): Promise<T>
+  readonly os: {
+    revealPath(path: string): Promise<boolean>
+    writeClipboard(text: string): Promise<boolean>
+  }
 }
 
 export interface HermesPlugin {
@@ -53,7 +99,19 @@ export interface HermesPlugin {
 
 export const atom = createStore
 export const gateway = atom<'open' | 'closed'>('open')
-export const host = { state: { gateway } }
+type NoticeLevel = 'error' | 'warning' | 'info' | 'success'
+export const host = {
+  state: { gateway },
+  /** A toast in the window. Returns an id (main's signature); the host words nothing itself. */
+  notify({ kind, message }: { kind: NoticeLevel; message: string }): string {
+    toHost({ kind: 'notify', level: kind, message: message.slice(0, 500) || ' ' })
+    return ''
+  },
+  /** Move the window to one of this plugin's pages or to Settings; the host refuses anything else. */
+  navigate(path: string): void {
+    toHost({ kind: 'navigate', path: path.slice(0, 512) })
+  },
+}
 export const useValue = <T,>(value: ReadStore<T>) => useSyncExternalStore(value.subscribe, value.get)
 export const cn = (...classes: readonly (string | false | undefined)[]) => classes.filter(Boolean).join(' ')
 export const Tip = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -119,3 +177,117 @@ export const SegmentedControl = ({
     ))}
   </div>
 )
+
+// The UI kit main's published plugins import (frame-local, styled by the frame's own CSS).
+
+type ButtonProps = ComponentProps<'button'> & {
+  size?: 'default' | 'icon' | 'sm'
+  variant?: 'default' | 'ghost' | 'outline'
+}
+export const Button = ({ size = 'default', variant = 'default', className, ...props }: ButtonProps) => (
+  <button
+    type="button"
+    {...props}
+    className={cn(className, 'hermes-button', 'size-' + size, 'variant-' + variant)}
+  />
+)
+
+export const Codicon = ({
+  name,
+  size = 16,
+  spinning,
+  style,
+}: {
+  name: string
+  size?: number
+  spinning?: boolean
+  style?: CSSProperties
+}) => (
+  <span
+    aria-hidden="true"
+    data-codicon={name}
+    className={cn('codicon', 'codicon-' + name, spinning && 'codicon-modifier-spin')}
+    style={{ fontSize: size, ...style }}
+  />
+)
+
+interface Menu {
+  readonly open: boolean
+  setOpen(open: boolean): void
+}
+const MenuState = createContext<Menu>({ open: false, setOpen: () => undefined })
+
+export const DropdownMenu = ({
+  children,
+  open,
+  onOpenChange,
+}: {
+  children?: ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) => {
+  const [own, setOwn] = useState(false)
+  const shown = open ?? own
+  const setOpen = (next: boolean) => {
+    setOwn(next)
+    onOpenChange?.(next)
+  }
+  return (
+    <MenuState.Provider value={{ open: shown, setOpen }}>
+      <span className="hermes-menu">{children}</span>
+    </MenuState.Provider>
+  )
+}
+
+export const DropdownMenuTrigger = ({ children }: { asChild?: boolean; children?: ReactNode }) => {
+  const menu = useContext(MenuState)
+  return (
+    <span role="button" tabIndex={0} aria-expanded={menu.open} onClick={() => menu.setOpen(!menu.open)}>
+      {children}
+    </span>
+  )
+}
+
+export const DropdownMenuContent = ({
+  children,
+  style,
+}: {
+  align?: 'center' | 'end' | 'start'
+  children?: ReactNode
+  style?: CSSProperties
+}) =>
+  useContext(MenuState).open ? (
+    <div role="menu" style={style}>
+      {children}
+    </div>
+  ) : null
+
+export const DropdownMenuItem = ({
+  children,
+  disabled,
+  onSelect,
+  title,
+}: {
+  children?: ReactNode
+  disabled?: boolean
+  onSelect?: (event: Event) => void
+  title?: string
+}) => {
+  const menu = useContext(MenuState)
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      title={title}
+      onClick={event => {
+        onSelect?.(event.nativeEvent)
+        menu.setOpen(false)
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+export const DropdownMenuSeparator = () => <hr role="separator" />
