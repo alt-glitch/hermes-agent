@@ -96,6 +96,30 @@ def test_a_clarify_question_is_answered_with_the_keys_and_reaches_the_model(clar
     assert result["responses"][0]["user_response"] == "Amber"
 
 
+def test_a_question_that_takes_several_choices_sends_the_ticked_ones(tmp_path: Path) -> None:
+    """A `multi_select` question, as main's Ink TUI answers one: Space and a digit tick choices, Enter sends the
+    ticked ones in the order they were ticked, and the model gets them as a list."""
+    question = {"question": "Which colors should the logo use?", "choices": ["Teal", "Amber", "Plum"],
+                "multi_select": True}
+    many = {"tool_calls": [{"name": "clarify", "arguments": {"questions": [question]}}]}
+    for active in chat(tmp_path, [many, {"text": "Plum and teal it is."}]):
+        term = active.term
+        active.send("design a logo")
+        term.wait_text("space ticks", timeout=60, screen_only=True)
+        assert "[ ] 1 Teal" in "\n".join(term.screen_lines())
+        term.type("3")
+        term.wait_text("[x] 3 Plum", timeout=10, screen_only=True)
+        term.type(" ")   # Space ticks the selected row: Teal
+        term.wait_text("[x] 1 Teal", timeout=10, screen_only=True)
+        term.press("enter", gap=0.15)
+        term.wait_text("Plum and teal it is.", timeout=60, screen_only=True)
+        term.wait_text("Which colors should the logo use? → Plum, Teal", timeout=10, screen_only=True)
+        _, second = active.requests()
+        response = tool_result(second)["responses"][0]
+        assert response["status"] == "answered"
+        assert response["user_response"] == ["Plum", "Teal"]
+
+
 def test_ctrl_c_closes_the_question_with_its_turn_and_the_chat_goes_on(clarifying: Chat) -> None:
     term = clarifying.term
     clarifying.send("design a logo")
