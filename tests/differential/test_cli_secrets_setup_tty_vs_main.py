@@ -71,6 +71,8 @@ def _run(main: bool, tmp: Path, vault: dict[str, object], args: list[str], steps
 
 
 def _answer(term: Terminal, prompt: str, text: str) -> None:
+    """Type *text* once *prompt* is on screen and the program has gone quiet (it is reading). A prompt asked again
+    is waited for by what comes before it (`Out of range`), since its own text is already on screen."""
     term.wait_text(prompt)
     term.wait_idle(200)
     term.type(text)
@@ -102,7 +104,7 @@ CASES: dict[str, tuple[dict[str, object], list[str], Steps]] = {
                        _token_region_project("3", "1")),
     "bw-a-wrong-number-first": ({"projects": PROJECTS, "bws": {"A_KEY": "x"}}, ["secrets", "bw", "setup"],
                                 _answers(("Paste access token", TOKEN), ("Select region", "9"),
-                                         ("Select region", "2"), ("Select project", "1"))),
+                                         ("Out of range", "2"), ("Select project", "1"))),
     "bw-token-flag-then-pick": ({"projects": PROJECTS, "bws": {}},
                                 ["secrets", "bitwarden", "setup", "--access-token", TOKEN],
                                 _answers(("Select region", "1"), ("Select project", "1"))),
