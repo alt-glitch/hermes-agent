@@ -277,8 +277,10 @@ def _yielded(ctx: ToolContext, env: environment.Environment, launch: Launch, fal
     its end (notify_on_complete), and the turn reads the message now. `main`'s keys in `main`'s order (terminal_tool
     `yielded_to_background`)."""
     procs = environment.processes(ctx, env.policy.daemon_term_grace_seconds)
-    proc = procs.hand(_Unmarked(ran.job, marker), launch, ran.output, env.backend.name)
-    seen = _shown(ctx, ran.output.decode("utf-8", errors="replace"), launch.command, "")
+    job = _Unmarked(ran.job, marker)
+    printed = job.seed(ran.output)   # a command that ended just before the hand-off has printed the end line too
+    proc = procs.hand(job, launch, printed, env.backend.name)
+    seen = _shown(ctx, printed.decode("utf-8", errors="replace"), launch.command, "")
     result: dict[str, object] = {"output": seen.text, "exit_code": None, "error": None,
                                  "status": "yielded_to_background", "session_id": proc.id, "pid": proc.job.pid,
                                  "notify_on_complete": True, "note": YIELDED_NOTE}
@@ -298,6 +300,10 @@ class _Unmarked:
     @property
     def tree(self) -> spawn.Tree | None:
         return self._job.tree
+
+    def seed(self, printed: bytes) -> bytes:
+        """What the foreground run read before the hand-off, through the same filter as what follows."""
+        return self._output.feed(printed)
 
     def fileno(self) -> int | None:
         return self._job.fileno()

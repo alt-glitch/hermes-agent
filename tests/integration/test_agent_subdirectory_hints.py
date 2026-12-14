@@ -70,3 +70,18 @@ def test_a_conversation_that_skips_context_files_gets_no_hints(tmp_path: Path) -
         session.run_turn("Read backend/app.py.")
         [result] = results(session)
         assert "app = None" in result and HINT not in result and RULES not in result
+
+
+def test_a_hint_file_that_links_to_a_denied_file_is_never_read(tmp_path: Path) -> None:
+    """`main` 5aca5406f0: a checked-in `AGENTS.md -> ../.env` passes the tree check but the file tools' read deny-list
+    refuses the target, so nothing of it reaches the model."""
+    read = {"tool_calls": [{"name": "read_file", "arguments": {"path": "web/page.html"}}]}
+    with scripted(tmp_path, [read, {"text": "Read."}], SessionOptions(toolsets=("file",))) as session:
+        work = session.cwd
+        (work / ".env").write_text("API_TOKEN=do-not-leak\n")
+        (work / "web").mkdir()
+        (work / "web" / "page.html").write_text("<p>hi</p>\n")
+        (work / "web" / "AGENTS.md").symlink_to(work / ".env")
+        session.run_turn("Read web/page.html.")
+        [result] = results(session)
+        assert "<p>hi</p>" in result and "do-not-leak" not in result and "Subdirectory context" not in result

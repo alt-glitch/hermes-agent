@@ -59,6 +59,7 @@ def stored_results(home: Path) -> list[str]:
     pytest.param("true", 5, [*calls(4), DONE], id="boolean-is-off"),
     pytest.param("0.5", 1, [*calls(1), DONE], id="a-cap-of-one-is-off"),
     pytest.param("0.5", 6, [CODE[0], CODE[1], *calls(3), DONE], id="program-rounds-are-refunded"),
+    pytest.param("0.5", 6, [*calls(2), CODE[0], *calls(2), DONE], id="a-program-round-at-the-threshold"),
 ])
 def test_the_budget_warning_lands_where_main_puts_it(tmp_path: Path, ratio: str, cap: int, steps: list) -> None:
     """`agent.budget_warning_ratio`: once per turn, on the tool result that crosses

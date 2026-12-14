@@ -666,10 +666,6 @@ def _tools(turn: Turn, state: _State) -> Outcome:
 
 def _run_round(turn: Turn, state: _State) -> Outcome:
     calls, transcript = state.calls, turn.transcript
-    if calls and all(call.name == "execute_code" for call in calls):
-        # `main` refunds the iteration of a round that only ran programs (turn_tool_round.py: programmatic tool
-        # calling is cheap); the reported call count stays the true one.
-        state.refunded += 1
     specs = [turn.surface.lookup(call.name) for call in calls]
     if len(calls) > 1 and all(spec is not None and spec.parallel_safe for spec in specs):
         for call in calls:
@@ -691,6 +687,11 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
             outcome = fit_batch([(call, ran.outcome)], turn.tools, settled)[0]
             settled += result_chars(outcome)
             _answer(turn, state, call, _fitted(ran, outcome))
+    if calls and all(call.name == "execute_code" for call in calls):
+        # `main` refunds the iteration of a round that only ran programs once its results are in (turn_tool_round.py:
+        # programmatic tool calling is cheap), so a warning this round crossed stays on it; the reported call count
+        # stays the true one.
+        state.refunded += 1
     state.calls = ()
     return Continue(Phase.REQUEST)
 
