@@ -7,6 +7,8 @@ index on `main`'s columns, a new table, a nullable column without a default on a
 and to ours, reads both back, lists, searches and exports; the file must pass `integrity_check` and keep the
 addition. Not allowed, though `main` survives it: a trigger (it runs inside `main`'s writes, so any fault or cost
 in it is `main`'s), and data that exists only in an added column (a `main` repair that rebuilds a table drops it).
+Every file this build creates already carries this build's own indexes (`state_upgrade.ADDITIONS`); `main` keeps
+them through its writes.
 """
 
 import json
@@ -18,6 +20,7 @@ import pytest
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.store.sessions import open_state
+from hermes.store.state_upgrade import TIMESTAMP_INDEX, UID_INDEX
 
 ADDITIONS = {
     "nothing": None,
@@ -66,7 +69,7 @@ def test_main_opens_reads_and_writes_a_file_with_an_allowed_addition(tmp_path: P
     assert seen["new"] == ["hello from main", "a reply from main"]
     assert seen["list"] == ["m-new", "ours"] and seen["search"] == ["m-new"]
     assert (seen["integrity"], seen["version"]) == ("ok", 35)
-    expected = {"index": ["hermes_messages_timestamp"], "table": ["hermes_extra"]}.get(kind, [])
+    expected = sorted({TIMESTAMP_INDEX, UID_INDEX, *{"table": ["hermes_extra"]}.get(kind, [])})
     assert seen["ours_objects"] == expected
     assert seen["columns"] == (["hermes_parts"] if kind == "column" else [])
     open_state(tmp_path).close()  # and this build opens what main left

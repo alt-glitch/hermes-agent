@@ -12,10 +12,11 @@
 //! (`--target-app`), and the relaunch of the desktop afterwards (the window's "Open Hermes" does it).
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::child;
 
 /// `hermes update`'s exit code when another update holds the install (`hermes.services.update.run.EXIT_HELD`,
 /// `main`'s UPDATE_EXIT_CONCURRENT).
@@ -73,7 +74,7 @@ pub fn failure(code: Option<i32>, tail: &[String]) -> String {
 
 /// Runs `hermes <args>` to the end, giving each output line to `line` (true for stderr); Ok when it
 /// succeeded, else what to tell the person.
-pub fn run(hermes: &Path, args: &[String], line: impl Fn(bool, String) + Send + Clone + 'static) -> Result<(), String> {
+pub fn run(hermes: &Path, args: &[String], line: impl FnMut(bool, String)) -> Result<(), String> {
     if RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Err("An update started from this window is still running.".to_owned());
     }
@@ -82,37 +83,24 @@ pub fn run(hermes: &Path, args: &[String], line: impl Fn(bool, String) + Send + 
     outcome
 }
 
-fn run_once(hermes: &Path, args: &[String], line: impl Fn(bool, String) + Send + Clone + 'static) -> Result<(), String> {
-    let mut child = Command::new(hermes)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("could not start {}: {error}", hermes.display()))?;
-    let stderr = child.stderr.take().map(BufReader::new);
-    let errors = line.clone();
-    let reader = std::thread::spawn(move || {
-        for text in stderr.into_iter().flat_map(|stream| stream.lines().map_while(Result::ok)) {
-            errors(true, text);
-        }
-    });
+fn run_once(hermes: &Path, args: &[String], mut line: impl FnMut(bool, String)) -> Result<(), String> {
+    let mut command = Command::new(hermes);
+    command.args(args);
     let mut tail = VecDeque::with_capacity(TAIL);
-    if let Some(stdout) = child.stdout.take() {
-        for text in BufReader::new(stdout).lines().map_while(Result::ok) {
+    let outcome = child::run(command, None, |stderr, text| {
+        if !stderr {
             if tail.len() == TAIL {
                 tail.pop_front();
             }
             tail.push_back(text.clone());
-            line(false, text);
         }
-    }
-    let status = child.wait().map_err(|error| error.to_string())?;
-    let _ = reader.join();
-    if status.success() {
+        line(stderr, text);
+    })
+    .map_err(|error| format!("could not start {}: {error}", hermes.display()))?;
+    if outcome.status.success() {
         return Ok(());
     }
-    Err(failure(status.code(), tail.make_contiguous()))
+    Err(failure(outcome.status.code(), tail.make_contiguous()))
 }
 
 #[cfg(test)]

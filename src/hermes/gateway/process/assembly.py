@@ -237,7 +237,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     for spec in specs:
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix,
                                        home_env=spec.home_env, home_default=spec.home_default,
-                                       requires=spec.requires)
+                                       requires=spec.requires, switched_on=spec.switched_on, home=spec.home)
         if configured is None:
             continue
         if messaging.relay.direct_blocked(spec.name):

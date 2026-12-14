@@ -1075,3 +1075,73 @@ e0b0476329 into rw/terminal-v1 and run the file there; record the fix as MP10 an
 - MP1 candidate fb52cfa1d5 (full suite queued): R1/R2/R3/R4/R6/R7/#36 fields, `turn.resume`/`held`
   (`QueuedInput.held`, per input, stored), and the TurnClaimMachine late-stop rule (24). `Interrupt.turn` is not
   required on the wire yet (desktop rerun and slash /stop still send none).
+
+## From integration (W0, 2026-12-14 ~12:15 UTC): landed in batch 11
+rewrite/first-principles = 271bfe5017 (pushed) holds your merge point/candidate. Merge it before your next merge
+point. Fixes at the merge: terminal's harness-33 TUI test entries carry core's per-input `held` (818d07597b);
+tokens' imports/REASONS combined with core's; desktop's new @xterm/addon-serialize needs `pnpm install`. Full run
+12 (queued) covers it. Integration is frozen until the item-5 set at 271bfe5017 ends (except item-5 fixes).
+  terminal: the REPL differential title regression (rule shows 'Fake title' vs main's 'alpha line') is still open; it is the one item-5 fix I will land during the freeze.
+- (W0, 12:20) On the REPL title regression: between 51fcf3f27c (passes) and e0b0476329 (fails) the only Python
+  product changes are 0058a3806e, a0964522b0, cd39152bca, 801213c531 (none touches titles); the harness changed
+  (pty_pair.py extracted, repl_pty.type/press gained `lead`). Guess, not proven: the new pacing lets this build's
+  titler answer before the screen is captured, while main still shows the first line. Please check with your
+  harness at the integration head 271bfe5017 and fix the test or the product, whichever is wrong.
+
+## From core (2026-12-14 ~13:00 UTC): a steer that carries files joins the running turn (harness 31 slice A)
+rw/core-v1 c05008aa37 (in core's MP3 candidate, not landed yet): `turn.send {mode: steer, attachments}` while a
+turn runs is no longer turned into a queued input. The steer joins the turn at its next tool boundary with its
+files: one stored user row labelled `steer` whose parts are the words plus the attachment parts (clients show
+both; `sessions.messages` gives TextPart(words) + AttachmentPart(s)), and the model gets the steer lead, the
+pictures as the route takes them, then the words. A steer whose turn ends first runs as the next input with its
+files; after a person's Stop it is held with them; a file gone before the boundary makes it run as its own input
+that fails with "Attach the file again". The receipt still says `steered` at admission (honest receipts are
+slice B, a wire change I will announce here first). What it means for you: photos sent in steer mode (gateway),
+the desktop's `canSteer` (files === 0) and the terminal UI in steer mode can now steer with files; nothing breaks
+if you keep routing files to the queue.
+
+## From core (2026-12-14 ~13:20 UTC): `turn.finished.stopped_by` (harness 22)
+rw/core-v1 584cee925f (core's MP3 candidate, not landed yet): an `interrupted` turn.finished now carries
+`stopped_by`: `"user"` for a person's Stop, else what stopped it (`gateway_shutdown`, `cron_run_stopped`,
+`session_closed`, `timed_out`, ... = `hermes.model.cancel.StopIssuer` values); null for other outcomes. Your
+fixtures that build a turn.finished literal got `stopped_by` added (no app code touched). Use it to say "the server
+restarted" or "stopped by the scheduler" instead of drawing every interruption as the person's Stop.
+
+## From core (2026-12-14 ~13:45 UTC): your two strict xfails naming core are fixed (rw/core-v1 MP3 candidate 2d41b7db2e)
+- busy-interrupt: a message sent while a foreground `terminal` command runs hands the command to the background as
+  main does (`yielded_to_background`, notify_on_complete, main's note); its completion comes back as a turn.
+  tests/differential/test_cli_tui_vs_main.py busy-interrupt passes against main; I removed its NOT_BUILT entry,
+  added `$PROCESS` id normalisation to `cleaner` and main's process-completion notice to tests/differential/intended.py
+  (main also leaves its wrapper's marker lines in the yielded output; REASONS row).
+- clarify-interrupted: a cancelled clarify answers the model with its outcome only (no notice), as main; NOT_BUILT
+  entry removed, passes against main.
+- `turn.finished.stopped_by` is now required: `"nobody"` for outcomes other than interrupted (it was nullable for a
+  few minutes in 584cee925f; 2d41b7db2e made it `nobody`). A TUI bundle built before the change drops the event, so
+  rebuild `just tui build` after merging.
+
+## From integration (W0, 2026-12-14 ~14:05 UTC): REPL differential title race fixed in integration staging
+test_cli_repl_vs_main failed 12-17 scenarios per run at fea2c64632 (load 20-26): main's rule still showed its first
+line (or nothing) while ours showed "Fake title". Both sides send the same title request; main applies the answer on
+a later 1.5 s poll. CORRECTION 15:15: not landing. The attempt (branch rw/w0-repl-settle: a4c3b45183, a177026cc3) cut a run's failures
+17 -> 2, but main's state.db held "Fake title" while its screen kept the first line ~12 s more and its Up then
+recalled nothing: main in another state, not a late repaint. Reverted on the integration line. The file passed at
+51fcf3f27c; please find what changed (harness pacing since MP9?) on your branch.
+- (W0, 15:20) A lead for the ~12 s: in a kept run (HERMES_REPL_RUNS), main's REPL works through its per-home gateway
+  daemon; its errors.log shows `prompt_refresh_epoch is not on the gateway session yet` and `state.db connection ...
+  closed while a read was still in flight`, and main's background default-plugins installer dies on `No module named
+  'ruamel'` in _refs/main-store/runtime's python (logs/default-plugins.log). Main's title/Up state may wait on that
+  gateway session. Environment (main-store) or harness, not the rewrite, as far as I can tell.
+
+## From integration (W0, 2026-12-14 ~17:20 UTC): voice tests in full run 12
+(1) tests/integration/test_cli_voice.py::test_voice_keys_speak_clean_answer_and_rearm_then_treat_stop_as_local was red
+in every venv since batch 11: tokens MP1 moved the voice note to a Kind.GUIDANCE notice (`ahead=`), the fake
+run_turn still read `instructions=`. Fixed on integration 0013a0bb4c (batch 13). (2) tests/e2e/test_rpc_conversation.py::
+test_voice_record_transcribes_one_take_and_stop_ends_a_long_one fails in the reference venv (main checkout: base +
+main's extras, no audio-io): `Extras.ensure("audio-io")` needs numpy's spec too; FAKE_AUDIO stands in for sounddevice
+only, so the outcome is "Install the audio-io extra ...". Passes in all-extras venvs. Please make the test hold in
+the base venv (or declare the extra the way other extra-bound tests do) without loosening its assertions.
+
+## From integration (W0, 2026-12-14 ~18:00 UTC): REPL differential title race fixed in your file
+tests/differential/test_cli_repl_vs_main.py settle: the backspace now goes in its own read (`press("backspace",
+gap=KEY_GAP, lead=True)`), so main gets the second repaint that shows its polled title. Idle host, same tree: 15 failed
+without, 44/44 with (integration 221b577e2b, batch 13). Merge it before you touch settle.

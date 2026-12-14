@@ -96,8 +96,10 @@ def test_rapid_upgrade_retries_keep_each_private_snapshot(tmp_path: Path) -> Non
             assert reader.execute("SELECT COUNT(*) FROM history").fetchone() == (count,)
 
 
-def main_file(path: Path) -> None:
-    """An empty `state.db` exactly as `main` (770108ef16) creates it: its schema text and rows."""
+def main_file(path: Path, *, additions: bool = False) -> None:
+    """An empty `state.db` exactly as `main` (770108ef16) creates it: its schema text and rows. With *additions*,
+    plus the `hermes_*` indexes this build adds to every file it opens (`state_upgrade.ADDITIONS`, the
+    "R4 item 4" rule): what an upgraded file must end as."""
     conn = sqlite3.connect(path, isolation_level=None)
     conn.execute("PRAGMA journal_mode=wal")
     conn.execute("BEGIN")
@@ -107,6 +109,8 @@ def main_file(path: Path) -> None:
     conn.executemany("INSERT INTO state_meta VALUES (?, ?)", [
         ("store_instance_id", "x"), ("message_uid_backfill", "1"), ("legacy_refusal_repair", "1"),
         ("fts_storage_version", "3")])
+    if additions:
+        state_upgrade.add_indexes(conn)
     conn.execute("COMMIT")
     conn.close()
 
@@ -206,7 +210,7 @@ def test_an_open_keeps_every_row_and_leaves_main_s_schema(history: tuple[list[di
         for at in (path, reference):
             at.parent.mkdir()
         make(path, kind, history)
-        main_file(reference)
+        main_file(reference, additions=True)
         before = table_dump(path)
         open_state(path.parent).close()
         after = without_ledger(table_dump(path))
@@ -319,7 +323,8 @@ def test_two_processes_upgrade_once(tmp_path: Path) -> None:
     conn = sqlite3.connect(tmp_path / "state.db")
     ledger = conn.execute("SELECT key FROM state_meta WHERE key LIKE 'hermes.upgrade.%'").fetchall()
     conn.close()
-    assert sorted(k for (k,) in ledger) == ["hermes.upgrade.overlay.drop", "hermes.upgrade.stamp.36-is-35"]
+    assert sorted(k for (k,) in ledger) == ["hermes.upgrade.hermes.indexes", "hermes.upgrade.overlay.drop",
+                                            "hermes.upgrade.stamp.36-is-35"]
 
 
 @SETTINGS
@@ -335,7 +340,7 @@ def test_an_overlay_another_program_took_apart_is_finished_off(
         home.mkdir()
         reference.mkdir()
         make(home / "state.db", kind, history)
-        main_file(reference / "state.db")
+        main_file(reference / "state.db", additions=True)
         conn = sqlite3.connect(home / "state.db", isolation_level=None)
         for what, name in gone:
             conn.execute(f"DROP {what.upper()} IF EXISTS {name}")

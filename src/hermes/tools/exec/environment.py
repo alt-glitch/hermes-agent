@@ -10,18 +10,27 @@ import threading
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from hermes_plugin.terminal import BackendError, TerminalSetup
 
 from hermes.core import platform
 from hermes.core.background import OutputChunk, Process
+from hermes.core.paths import user_home
 from hermes.core.redact import Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
 from hermes.tools.exec import shell
+from hermes.tools.exec.backends import local
 from hermes.tools.exec.backends.contract import Backend
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, unknown_backend
 from hermes.tools.exec.processes import Processes, claim, orphaned, recover
-from hermes.tools.registry.types import ConversationState, Provisioner, ToolContext
+from hermes.tools.files.paths import write_denied
+from hermes.tools.registry.types import ConversationState, PluginTerminal, Provisioner, ToolContext
+
+if TYPE_CHECKING:
+    from hermes_plugin.terminal import Wrap
 
 _ENV, _LOCK, _CLOSER = "exec.environment", "exec.lock", "exec.closer"
 _PROCS = PROCESSES_KEY
@@ -108,6 +117,42 @@ def setup(ctx: ToolContext, policy: TerminalPolicy) -> Setup:
                  scratch=scratch)
 
 
+# Where Hermes stages what the user hands the agent: desktop attachments (`attachments/<id>/<name>`) and the gateway's
+# media cache (gateway/inbound/media.py).
+_STAGING = ("attachments", "cache/images", "cache/audio", "cache/videos", "cache/documents")
+
+
+def _plugin_backend(row: PluginTerminal, ctx: ToolContext, policy: TerminalPolicy, built: Setup) -> Backend:
+    """A plugin's backend for this conversation: its factory gets the `TerminalSetup` facts and Hermes' local shell
+    (its spawn, deadlines and stop) to wrap. Raises `BackendError` when the plugin cannot make one."""
+    bash = built.which("bash") or "/bin/bash"
+
+    def host_shell(wrap: Wrap) -> Backend:
+        return local.Local(bash=bash, env=built.environ, skill_env=built.skill_env, scratch=built.scratch,
+                           home=built.environ.get("HOME") or "/", wrap=wrap)
+
+    denied, prefixes = write_denied(ctx)
+    terminal_setup = TerminalSetup(
+        home=built.home, profile=built.profile, conversation=built.conversation,
+        key=f"{built.profile}:{built.conversation or 'default'}", host_cwd=built.host_cwd,
+        configured_cwd=policy.cwd, home_mode=policy.home_mode, timeout=float(policy.timeout),
+        sandbox_dir=os.path.expanduser(policy.sandbox_dir) if policy.sandbox_dir else str(built.home / "sandboxes"),
+        user_home=_account_home(ctx.environ, built.home), scratch_dir=built.environ.get("TMPDIR") or built.scratch,
+        staging_dirs=tuple(str(built.home / name) for name in _STAGING), write_denied=denied,
+        write_denied_prefixes=prefixes, environ=built.environ, which=built.which, host_shell=host_shell,
+        rebase=shell.rebase)
+    return row.create(terminal_setup)
+
+
+def _account_home(environ: Mapping[str, str], home: Path) -> str:
+    """The OS user's home: `HOME`, unless that is the profile home (`<HERMES_HOME>/home`, which commands may get under
+    `terminal.home_mode: profile`), then the account database's (main's `get_real_home`)."""
+    named = user_home(environ)
+    if named and os.path.realpath(named) != os.path.realpath(home / "home"):
+        return named
+    return user_home({}) or os.path.expanduser("~")
+
+
 def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
     """Where commands start: the conversation's directory on the host, else the configured
     directory when it makes sense inside the backend, else the backend's own default."""
@@ -118,7 +163,8 @@ def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
     wanted = policy.cwd
     if wanted and wanted.startswith("/") and not wanted.startswith(_HOST_PATH_PREFIXES):
         return wanted
-    fallback = BACKENDS[policy.backend].default_cwd
+    spec = BACKENDS.get(policy.backend)
+    fallback = spec.default_cwd if spec is not None else "~"   # a plugin's backend starts in its own home
     return backend.home if fallback == "~" or wanted == "~" else fallback
 
 
@@ -137,12 +183,12 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         if env is not None:
             env.close()
         spec = BACKENDS.get(policy.backend)
-        if spec is None:
-            from hermes.tools.exec.backends.contract import BackendError
-
-            raise BackendError(unknown_backend(policy.backend))
+        plugin = ctx.terminals.get(policy.backend)
+        if spec is None and plugin is None:
+            raise BackendError(unknown_backend(policy.backend, ctx.terminals))
         built = setup(ctx, policy)
-        backend: Backend = importlib.import_module(spec.module).create(policy, built)
+        backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
+                            else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)

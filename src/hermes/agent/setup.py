@@ -59,12 +59,21 @@ from hermes.model import (
     resolve,
     supported_efforts,
 )
-from hermes.plugins import bind_memory, left_out, mcp_servers, profile_skill_dirs, skill_dirs
+from hermes.plugins import (
+    bind_memory,
+    left_out,
+    mcp_servers,
+    plugin_pages,
+    plugin_terminals,
+    profile_skill_dirs,
+    skill_dirs,
+)
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state, rescue
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
     ConversationState,
     DelegationSchema,
+    PluginTerminals,
     Provisioner,
     SurfaceContext,
     ToolContext,
@@ -75,6 +84,8 @@ from hermes.tools import (
 )
 from hermes.tools.bots.message import with_message_agent
 from hermes.tools.bots.roster import BOT_CHAT_TITLE, Roster
+from hermes.tools.exec import PolicyError
+from hermes.tools.exec import policy as terminal_policy
 from hermes.tools.knowledge.skills import preload
 from hermes.tools.media.vision.pixels import fit as fit_pictures
 
@@ -463,7 +474,7 @@ def surface(setup: Setup, session_id: SessionId) -> ToolSurface:
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
         packages=setup.packages, mcp=setup.mcp, plugin_specs=_plugin_specs(setup),
-        plugin_providers=_plugin_providers(setup), delegation=_delegation(setup)))
+        plugin_providers=_plugin_providers(setup), delegation=_delegation(setup), terminals=_terminals(setup)))
     if options.curator:
         return options.curator.restrict(built)
     if child is None:
@@ -481,6 +492,11 @@ def _delegation(setup: Setup) -> DelegationSchema:
     if setup.options.curator is not None or setup.options.ignore_user_config:
         return DelegationSchema()
     return delegation_backends.schema_extension(delegation_section(setup.config), setup.plugins)
+
+
+def _terminals(setup: Setup) -> PluginTerminals:
+    """The enabled plugins' terminal backends (`terminal.backend`), for the terminal tool and its availability."""
+    return plugin_terminals(setup.plugins)
 
 
 def _plugin_providers(setup: Setup) -> frozenset[str]:
@@ -508,9 +524,15 @@ def _plugin_sections(setup: Setup, session_id: SessionId, cwd: Path) -> tuple[tu
     from hermes.plugins import prompt_sections
 
     options = setup.options
+    try:
+        terminal = terminal_policy(setup.config, setup.environ)
+        backend, home_mode = terminal.backend, terminal.home_mode
+    except PolicyError:
+        backend, home_mode = "", "auto"
     return prompt_sections(setup.plugins, PromptFacts(session_id=session_id, platform=options.platform,
                                                       source=options.source, client=options.source, cwd=str(cwd),
-                                                      model=setup.route.model))
+                                                      model=setup.route.model, terminal_backend=backend,
+                                                      terminal_home_mode=home_mode))
 
 
 def pin(setup: Setup, session_id: SessionId, cwd: Path, started: float, now: float | None = None) -> Pinned:
@@ -595,7 +617,8 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
                        surface=options.child.surface_platform if options.child else options.platform,
-                       plugin_skills=skill_dirs(setup.plugins),
+                       plugin_skills=skill_dirs(setup.plugins), terminals=_terminals(setup),
+                       pages=plugin_pages(setup.plugins, session_id),
                        delegated_for=options.child.surface_platform if options.child else None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        shell_hooks=None if options.curator else shell_hooks.activate(
@@ -696,7 +719,7 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
     metadata = meta.metadata if meta else None
     tool = meta.message if meta and isinstance(meta.message, ToolResult) else None
     if tool is not None and isinstance(stored, str):
-        metadata = codec.tool_parts(tool.ended, stub_of(tool), stored, tool.edits)
+        metadata = codec.tool_parts(tool.ended, stub_of(tool), stored, tool.edits, tool.program)
     return MessageRecord(
         role=row["role"], content=stored, timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),

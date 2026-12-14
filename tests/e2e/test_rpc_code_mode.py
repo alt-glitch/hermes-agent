@@ -33,6 +33,7 @@ except ToolError as e:
 
 
 Start = Callable[..., tuple[Peer, Path, Path]]   # (steps, config after `code_mode`) -> (client, provider log, work)
+# `reopen=True` stops the servers started so far and serves the same home again (a session opened later).
 
 
 @pytest.fixture
@@ -40,10 +41,14 @@ def server(tmp_path: Path) -> Iterator[Start]:
     """A real `hermes.rpc --stdio` on a fresh home with code mode on: (client, provider log, working directory)."""
     providers, procs = [], []
 
-    def start(steps: list[dict[str, Any]], config: str = "approvals:\n  mode: off\n") -> tuple[Peer, Path, Path]:
-        home, log, work = tmp_path / "home", tmp_path / "requests.jsonl", tmp_path / "work"
-        home.mkdir()
-        work.mkdir()
+    def start(steps: list[dict[str, Any]], config: str = "approvals:\n  mode: off\n", *,
+              reopen: bool = False) -> tuple[Peer, Path, Path]:
+        home, log, work = tmp_path / "home", tmp_path / f"requests-{len(procs)}.jsonl", tmp_path / "work"
+        if reopen:
+            for running in procs:
+                _stop(running)
+        home.mkdir(exist_ok=reopen)
+        work.mkdir(exist_ok=reopen)
         provider = fake_provider.serve(steps, log)
         providers.append(provider)
         (home / "config.yaml").write_text(
@@ -75,12 +80,16 @@ def server(tmp_path: Path) -> Iterator[Start]:
 
     yield start
     for proc in procs:
-        if proc.stdin:
-            proc.stdin.close()
-        proc.wait(timeout=20)
+        _stop(proc)
     for provider in providers:
         provider.shutdown()
         provider.server_close()
+
+
+def _stop(proc: subprocess.Popen[bytes]) -> None:
+    if proc.stdin and not proc.stdin.closed:
+        proc.stdin.close()
+    proc.wait(timeout=20)
 
 
 def _programs(peer: Any) -> list[dict[str, Any]]:
@@ -205,3 +214,37 @@ def _cmdline(proc: Path) -> str:
         return (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
     except OSError:
         return ""
+
+
+def test_a_session_opened_later_shows_the_programs_calls_and_the_model_is_sent_the_same_rows(server: Start) -> None:
+    """D10: the program's calls are stored with the execute_code row. A new server on the same home lists them under
+    the call in the session's history, as the live stream last showed them; the next turn sends the model the tool
+    row it was sent before, byte for byte (the calls never reach the model)."""
+    peer, log, work = server([{"tool_calls": [{"name": "execute_code", "arguments": {"code": PROGRAM}}]},
+                              {"text": "Three files."}])
+    for name, lines in (("a.txt", 1), ("b.txt", 2), ("c.txt", 3)):
+        (work / name).write_text("x\n" * lines)
+    peer.call("session.follow", {"session": "code-4"})
+    peer.call("turn.send", {"session": "code-4", "request": "r1", "text": "Count lines.",
+                            "create": {"source": "tui", "cwd": str(work)}})
+    assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
+    live = _programs(peer)[-1]
+    committed = [e["event"]["message"] for e in peer.events
+                 if e["event"]["kind"] == "message.committed" and e["event"]["message"]["role"] == "tool"]
+    assert [[p["kind"] for p in m["parts"]] for m in committed] == [["tool_result", "program"]]
+    assert committed[0]["parts"][1]["program"] == live, "the committed row carries the program as stored"
+    first_sent = [b for b in (json.loads(line)["body"] for line in log.read_text().splitlines()) if b.get("tools")]
+    tool_row = next(m for m in first_sent[-1]["messages"] if m["role"] == "tool")
+
+    peer, log, _work = server([{"text": "You are welcome."}], reopen=True)
+    rows = peer.call("sessions.messages", {"session": "code-4", "limit": 100})["messages"]
+    parts = [p for m in rows if m["role"] == "tool" for p in m["parts"]]
+    assert [p["kind"] for p in parts] == ["tool_result", "program"] and parts[0]["call"] == live["call"]
+    assert parts[1]["program"] == live, "history shows the program as the stream last showed it"
+    assert [c["state"]["kind"] for c in parts[1]["program"]["calls"]].count("succeeded") == 3
+
+    peer.call("session.follow", {"session": "code-4"})
+    peer.call("turn.send", {"session": "code-4", "request": "r2", "text": "Thanks."})
+    assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
+    resumed = [b for b in (json.loads(line)["body"] for line in log.read_text().splitlines()) if b.get("tools")]
+    assert [m for m in resumed[-1]["messages"] if m["role"] == "tool"] == [tool_row]

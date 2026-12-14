@@ -17,7 +17,7 @@ from prompt_toolkit.output import DummyOutput
 from tests.integration.test_rpc_wake import _Features, _Model, _Packages
 from tests.integration.waiting import until_async
 
-from hermes.agent import EndReason, Session, TurnEnded, TurnResult
+from hermes.agent import EndReason, Kind, Notice, Session, TurnEnded, TurnResult
 from hermes.cli.repl.app import Repl
 from hermes.cli.repl.conversation import Conversation
 from hermes.cli.repl.display.view import View
@@ -139,8 +139,9 @@ class Terminal:
     def words(self, sentence: str) -> None:
         (self.home / "words").write_text(sentence)
 
-    def run_turn(self, text: str, emit: Any, *, instructions: str = "", **kwargs: Any) -> None:
-        self.turns.append((text, instructions))
+    def run_turn(self, text: str, emit: Any, *, ahead: tuple[Notice, ...] = (), **kwargs: Any) -> None:
+        # A spoken turn's guidance rides on the model's copy of the message (a GUIDANCE notice), not the prompt.
+        self.turns.append((text, "".join(notice.body for notice in ahead if notice.kind is Kind.GUIDANCE)))
         if self.pause_first_turn and len(self.turns) == 1:
             assert self.interrupted.wait(timeout=6)
             emit(TurnEnded(TurnResult(EndReason.INTERRUPTED)))

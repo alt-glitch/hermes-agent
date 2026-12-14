@@ -31,10 +31,12 @@
         <summary>Live output</summary>
         <pre id="output"></pre>
       </details>
+      <button id="cancel" type="button" hidden>Cancel</button>
       <section id="failure" hidden>
         <p id="failure-stage" class="lede"></p>
         <p id="failure-reason" class="error"></p>
         <p class="note">An install that worked before keeps working. The output shows what went wrong.</p>
+        <p id="log-path" class="note" hidden></p>
         <button id="retry" class="primary" type="button">Try again</button>
       </section>
     </main>

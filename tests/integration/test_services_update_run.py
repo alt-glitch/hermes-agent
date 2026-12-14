@@ -156,6 +156,26 @@ def test_a_running_gateway_is_restarted_on_the_new_code(setup: tuple[Path, Path,
     assert code == 0 and "gateway restart" not in (tree.root / ".hermes" / "calls").read_text()
 
 
+def test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts(setup: tuple[Path, Path, Tree]) -> None:
+    """(plugins S6) The new launcher's `update --prepare-plugins`, once, after it answers and before the gateway
+    restart, so the restarted gateway finds every enabled plugin's packages built (`main` built them inside its
+    update). Its failure is a warning and a receipt step, never a failed update (`main`'s plugin_eviction rule)."""
+    work, home, tree = setup
+    gateway = subprocess.Popen(["sleep", "30"])
+    try:
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "running", "pid": {gateway.pid}}}')
+        _commit(work, "ok", "second")
+        code, out = _update(tree, home)
+        assert code == 0, out
+        calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+        assert calls == [" config path", f"{home} update --prepare-plugins", f"{home} gateway restart --detach"], calls
+        receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
+        assert [s["ok"] for s in receipt["steps"] if s["name"] == "plugin_dependencies"] == [True]
+    finally:
+        gateway.kill()
+        gateway.wait()
+
+
 @pytest.mark.parametrize("state", ["running", "draining"])
 def test_a_gateway_busy_with_live_work_restarts_once_idle_and_the_update_succeeds(
     setup: tuple[Path, Path, Tree], state: str

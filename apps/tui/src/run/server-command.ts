@@ -51,7 +51,8 @@ export async function serverCommand(host: ServerCommandHost, line: string): Prom
  * What a command answered for the client to do (`CommandResult.effect`, main's slash effects): `/undo` gives
  * back the undone message to edit (main's TUI `_cmd_undo` and REPL: editable, not sent); a setting or a redraw
  * re-reads the profile; an exit quits. A confirm is asked only by `/new` and `/clear`, which this terminal
- * asks itself before they reach the server; new_session and clear likewise come from those.
+ * asks itself before they reach the server; new_session and clear likewise come from those. A pick (a plugin
+ * command's question) comes only to a client that sends `pickers`, which this one does not yet.
  */
 function applyEffect(host: ServerCommandHost, effect: CommandResult['effect']): void {
   if (effect === null) return
@@ -69,6 +70,7 @@ function applyEffect(host: ServerCommandHost, effect: CommandResult['effect']): 
     case 'new_session':
     case 'clear':
     case 'confirm':
+    case 'pick':
       return
     default: {
       const _exhaustive: never = effect
