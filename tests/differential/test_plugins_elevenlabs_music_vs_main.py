@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 import pytest
-from tests.differential import oneshot
+from tests.differential import mains_gateway, oneshot
 from tests.integration.elevenlabs_standin import ElevenLabsStandIn, archive, mp3, opus, song
 
 OFFICIAL = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins"))
@@ -119,6 +119,8 @@ def _run(tmp_path: Path, side: str, steps: list[dict], replies: list[tuple], set
                                               _settings_block(standin.url, settings), prepare)
     finally:
         standin.close()
+        if side == "main":
+            mains_gateway.stop(tmp_path / side / "home")
     assert code == 0, side
     home, work = tmp_path / side / "home", tmp_path / side / "work"
     offered = next(r["tools"] for r in requests if r.get("tools"))
