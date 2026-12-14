@@ -57,7 +57,11 @@ TEXT = st.lists(CHARS, max_size=40).map("".join)
 @example(head="a\r\n", old="b\nc", tail="\r\nd", new="X\nY")
 def test_ts05_an_exact_match_is_a_verbatim_splice(head: str, old: str, tail: str, new: str) -> None:
     content = head + old + tail
-    if content.count(old) != 1 or old == new:
+    # Exactly one position, overlaps counted. `str.count` misses an overlapping second one ('\t\\\t' twice in
+    # '\t\\\t\\\t'); then the first occurrence is spliced, as main's exact strategy (non-overlapping matches)
+    # does, and that is not necessarily the one right after `head`.
+    first = content.find(old)
+    if content.find(old, first + 1) != -1 or old == new:
         return
     with tempfile.TemporaryDirectory() as tmp:
         ctx = _ctx(Path(tmp))

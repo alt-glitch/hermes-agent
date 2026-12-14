@@ -18,13 +18,16 @@ from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes_plugin.memory import is_core_memory_provider
+
 from hermes.core import fs
 from hermes.core.config import layers
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.views import MemorySection
 from hermes.core.i18n import Strings
 from hermes.core.json import JsonObject
 from hermes.core.scalars import parse_bool
-from hermes.plugins import profile_skill_dirs
+from hermes.plugins import MemoryState, memory_backends, profile_skill_dirs
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files, dictation, projects, sessions, settings, voice, wake
 from hermes.rpc.handlers import slash as _slash
@@ -72,6 +75,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.TOOLS_SET_ENABLED)(tools_set_enabled)
     handlers.add(m.MEMORY_GET)(memory_get)
     handlers.add(m.MEMORY_SET)(memory_set)
+    handlers.add(m.MEMORY_STATUS)(memory_status)
     handlers.add(m.COMMANDS_LIST)(commands_list)
     handlers.add(m.COMMANDS_RUN)(commands_run)
     handlers.add(m.FILES_COMPLETE)(completion.Files().complete)
@@ -313,6 +317,26 @@ def memory_set(call: Call[Services], params: m.SetMemory) -> m.Memory:
     except fs.LockTimeout:
         raise Fail("busy", "the agent is writing its memory; retry") from None
     return _memory(home)
+
+
+_STATUS: dict[MemoryState, m.MemoryProviderStatus] = {MemoryState.AVAILABLE: "ready", MemoryState.UNAVAILABLE: "unavailable", MemoryState.FAILED: "unavailable",
+           MemoryState.DISABLED: "disabled", MemoryState.REMOTE: "remote", MemoryState.INACTIVE: "installed",
+           MemoryState.LEGACY: "not_in_version"}
+
+
+def memory_status(call: Call[Services], params: m.Empty) -> m.MemoryStatus:
+    """External memory providers other than the ones a plugin here provides are not part of this version
+    (SPEC-v1 decision 10): a profile that saved one keeps its setting and uses built-in memory."""
+    home = call.services.home
+    environ = config_files.environ(home)
+    config = config_files.store(home).load(lookup=environ.get)
+    saved = (config.view(MemorySection).provider or "").strip()
+    active = "" if is_core_memory_provider(saved) else saved
+    rows = [m.MemoryProvider(name=row.name, status=_STATUS[row.state])
+            for row in memory_backends(home, environ, home.path, config, active)]
+    if active and all(row.name != active for row in rows):
+        rows.insert(0, m.MemoryProvider(name=active, status="not_in_version"))
+    return m.MemoryStatus(active=active, providers=tuple(rows))
 
 
 def _memory(home: Home) -> m.Memory:

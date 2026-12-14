@@ -1,0 +1,330 @@
+// The desktop at the operator's sizes, main's renderer against the rewrite's, in the judge's Chromium
+// against the judge's stand-in backends (the same harness as bench.ts).
+//
+//   bun scripts/contracts/desktop/stress.ts <main-dist> <new-dist> [runs=3] [--out <file.json>]
+//   (STRESS_CHATS / STRESS_MESSAGES / STRESS_HUGE shrink the seed; STRESS_SHOTS=<dir> keeps a screenshot of a failure)
+//
+// The seed is generated: one profile with 1,955 chats (the operator's largest profile), the newest
+// of which holds 3,595 messages (their longest session) with prose, code, tables, tool calls and one
+// reply of about 200,000 characters (their largest message). Runs alternate main, new, main, new...
+// each in a fresh browser context with a real clock. Per run:
+// - `list`: navigation to the long chat's row being clickable, with JS heap and DOM nodes then;
+// - `open`: the row clicked to the last reply's text in the document, with heap and nodes then;
+// - `threadScroll` / `sidebarScroll`: 120 wheel steps of 400 px, one a frame; frames over 33 ms;
+// - `stream`: a 200,000-character reply streamed in 2,000-character deltas, one a frame: wall time,
+//   time in long tasks (main thread busy), frames over 33 ms, heap and nodes after.
+
+import { resolve } from 'node:path'
+
+import { type CDPSession, chromium, type Page } from 'playwright-core'
+
+import { mainTarget } from './main/target'
+import { newTarget } from './new/target'
+import type { Message, Scenario, Session } from './scenario'
+
+const CHROMIUM =
+  process.env.JUDGE_CHROMIUM ??
+  '/home/dev/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell'
+
+const CHATS = Number(process.env.STRESS_CHATS ?? 1955)
+const MESSAGES = Number(process.env.STRESS_MESSAGES ?? 3595)
+const HUGE = Number(process.env.STRESS_HUGE ?? 200_000)
+const LONG_TITLE = 'Longest conversation'
+const END_MARKER = 'Closing note zebra-quartz.'
+
+const args = process.argv.slice(2)
+const outAt = args.indexOf('--out')
+const out = outAt >= 0 ? (args[outAt + 1] ?? null) : null
+const positional = outAt >= 0 ? args.filter((_, i) => i !== outAt && i !== outAt + 1) : args
+const [mainArg = '', newArg = '', runsArg = '3'] = positional
+const mainDist = resolve(mainArg)
+const newDist = resolve(newArg)
+const runs = Number(runsArg)
+
+const iso = (base: number, offsetSeconds: number): string =>
+  new Date(base + offsetSeconds * 1000).toISOString()
+
+const paragraph = (n: number): string =>
+  `Step ${n} reads the config, checks the ${n % 2 ? 'gateway' : 'session'} state and writes a short report. ` +
+  'It keeps the transcript intact, never deletes stored rows, and retries once on a transient error. '.repeat(
+    1 + (n % 3),
+  )
+
+const code = (n: number): string =>
+  [
+    '```python',
+    `def step_${n}(state):`,
+    '    total = 0',
+    '    for row in state.rows:',
+    '        total += row.size',
+    '    return total',
+    '```',
+  ].join('\n')
+
+const table = (n: number): string =>
+  [
+    '| key | value | note |',
+    '| --- | --- | --- |',
+    ...Array.from({ length: 6 }, (_, i) => `| k${n}_${i} | ${i * n} | row ${i} |`),
+  ].join('\n')
+
+const reply = (n: number): string =>
+  [paragraph(n), n % 5 === 0 ? code(n) : '', n % 7 === 0 ? table(n) : '', `- point ${n}\n- point ${n + 1}`]
+    .filter(Boolean)
+    .join('\n\n')
+
+const huge = (): string => {
+  const parts: string[] = []
+  let size = 0
+  for (let n = 0; size < HUGE; n++) {
+    const piece = `## Section ${n}\n\n${reply(n)}`
+    parts.push(piece)
+    size += piece.length + 2
+  }
+  return parts.join('\n\n')
+}
+
+const longMessages = (base: number): Message[] => {
+  const messages: Message[] = []
+  for (let i = 0; i < MESSAGES; i++) {
+    const at = iso(base, i * 30)
+    const n = Math.floor(i / 2)
+    if (i % 2 === 0) {
+      const question = `Question ${n}: what does step ${n} do?`
+      const text = i === MESSAGES - 1 ? `${question} ${END_MARKER}` : question
+      messages.push({ role: 'user', at, parts: [{ kind: 'text', text }] })
+      continue
+    }
+    const text =
+      i === MESSAGES - 1
+        ? `${reply(n)}\n\n${END_MARKER}`
+        : i === (Math.floor(MESSAGES / 2) | 1)
+          ? huge()
+          : reply(n)
+    messages.push({
+      role: 'assistant',
+      at,
+      parts:
+        n % 3 === 0
+          ? [
+              {
+                kind: 'tool',
+                id: `call-${n}`,
+                name: 'terminal',
+                args: { command: `ls -la /srv/data/${n}` },
+                result: `total ${n}\n` + 'drwxr-xr-x 2 dev dev 4096 Dec 13 12:00 entry\n'.repeat(40),
+                status: 'ok',
+              },
+              { kind: 'text', text },
+            ]
+          : [{ kind: 'text', text }],
+    })
+  }
+  return messages
+}
+
+const seedScenario = async (): Promise<Scenario> => {
+  const raw = (await Bun.file(
+    new URL('../../../contracts/desktop/seeds/base.json', import.meta.url),
+  ).json()) as Scenario['seed']
+  const base = Date.parse('2026-06-01T09:00:00Z')
+  const long: Session = {
+    id: 'long-session',
+    title: LONG_TITLE,
+    createdAt: iso(base, 0),
+    updatedAt: '2026-12-12T09:00:00Z',
+    messages: longMessages(base),
+  }
+  const others: Session[] = Array.from({ length: CHATS - 1 }, (_, i) => ({
+    id: `chat-${i}`,
+    title: `Chat ${i}: notes on ${['release', 'gateway', 'billing', 'search'][i % 4]}`,
+    createdAt: iso(base, i * 60),
+    updatedAt: iso(base, 9_000_000 - i * 60),
+    messages: [
+      { role: 'user', at: iso(base, i * 60), parts: [{ kind: 'text', text: `Note ${i}` }] },
+      { role: 'assistant', at: iso(base, i * 60 + 5), parts: [{ kind: 'text', text: `Reply ${i}` }] },
+    ],
+  }))
+  return {
+    name: 'stress',
+    description: 'The operator-sized profile and session.',
+    seed: { ...raw, sessions: [long, ...others] },
+    settings: { shell: 'portal', locale: 'en', theme: 'light' },
+    steps: [{ do: 'navigate', path: '/' }],
+  } as unknown as Scenario
+}
+
+const metrics = async (cdp: CDPSession): Promise<{ heapMb: number; nodes: number }> => {
+  await cdp.send('HeapProfiler.collectGarbage')
+  const { metrics: list } = await cdp.send('Performance.getMetrics')
+  const value = (name: string) => list.find(m => m.name === name)?.value ?? -1
+  return { heapMb: Math.round((value('JSHeapUsedSize') / 1048576) * 10) / 10, nodes: value('Nodes') }
+}
+
+/** Long tasks and frame gaps from here on, read by `takeFrames`. */
+const watchFrames = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __stress: { busy: number; gaps: number[]; last: number; on: boolean } }
+    w.__stress = { busy: 0, gaps: [], last: performance.now(), on: true }
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) w.__stress.busy += entry.duration
+    }).observe({ type: 'longtask', buffered: false })
+    const tick = (now: number) => {
+      if (!w.__stress.on) return
+      w.__stress.gaps.push(now - w.__stress.last)
+      w.__stress.last = now
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+
+const takeFrames = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __stress: { busy: number; gaps: number[]; on: boolean } }
+    w.__stress.on = false
+    return {
+      busyMs: Math.round(w.__stress.busy),
+      frames: w.__stress.gaps.length,
+      slow: w.__stress.gaps.filter(g => g > 33).length,
+    }
+  })
+
+/** Wheel the scroller holding `text` by 120 steps of `dy`, one a frame. */
+const wheel = async (page: Page, text: string, dy: number) => {
+  await watchFrames(page)
+  await page.evaluate(
+    ({ text: needle, dy: step }) =>
+      new Promise<void>(done => {
+        const holder = [...document.querySelectorAll('body *')].find(
+          node => node.childElementCount === 0 && node.textContent?.includes(needle),
+        )
+        const scrolls = (node: Element) =>
+          node.scrollHeight > node.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(node).overflowY)
+        let scroller: Element | null = holder ?? null
+        while (scroller && !scrolls(scroller)) scroller = scroller.parentElement
+        // Not under the text (a virtualized or portaled list): the tallest scroller on that side of the window.
+        if (!scroller) {
+          const right = needle.startsWith('Chat ') ? false : true
+          scroller =
+            [...document.querySelectorAll('body *')]
+              .filter(node => scrolls(node) && node.getBoundingClientRect().left > 400 === right)
+              .sort((a, b) => b.scrollHeight - a.scrollHeight)[0] ?? null
+        }
+        let left = 120
+        const step1 = () => {
+          if (!scroller || left-- <= 0) return done()
+          scroller.scrollTop += step
+          scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: step, bubbles: true }))
+          requestAnimationFrame(step1)
+        }
+        requestAnimationFrame(step1)
+      }),
+    { text, dy },
+  )
+  return takeFrames(page)
+}
+
+const run = async (
+  which: 'main' | 'new',
+  scenario: Scenario,
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+) => {
+  const target = which === 'main' ? await mainTarget(mainDist, scenario) : await newTarget(newDist, scenario)
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US' })
+  const page = await context.newPage()
+  page.on('pageerror', error => console.error(which, 'pageerror', String(error).slice(0, 300)))
+  page.on('console', message => {
+    if (message.type() === 'error') console.error(which, 'console', message.text().slice(0, 300))
+  })
+  let phase = 'load'
+  try {
+    await target.prepare(context, page, scenario.settings, 'first')
+    const start = Date.now()
+    await page.goto(target.url('/', scenario.settings, 'first'))
+    // The chat's row: an enabled button whose text is its title (bench.ts's rule; accessible names differ).
+    const findRow = (title: string) =>
+      [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === title && !b.disabled) ??
+      null
+    await page.waitForFunction(findRow, LONG_TITLE, { timeout: 120_000 })
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Performance.enable')
+    const list = { ms: Date.now() - start, ...(await metrics(cdp)) }
+    phase = 'open'
+    console.error(which, phase, Date.now())
+    const opened = Date.now()
+    await page.evaluate(
+      title =>
+        [...document.querySelectorAll('button')]
+          .find(b => b.textContent?.trim() === title && !b.disabled)
+          ?.click(),
+      LONG_TITLE,
+    )
+    await page.waitForFunction(marker => document.body.textContent?.includes(marker), END_MARKER, {
+      timeout: 120_000,
+    })
+    const open = { ms: Date.now() - opened, ...(await metrics(cdp)) }
+    phase = 'scroll'
+    console.error(which, phase, Date.now())
+    const threadScroll = await wheel(page, END_MARKER, -400)
+    const sidebarScroll = await wheel(page, 'Chat 0: notes', 400)
+    phase = 'stream'
+    console.error(which, phase, Date.now())
+    // Stream a reply the size of the largest stored message.
+    await page.getByRole('textbox', { name: 'Message' }).first().click()
+    await page.keyboard.type('Write the long report.')
+    await page.keyboard.press('Enter')
+    await watchFrames(page)
+    const streamed = Date.now()
+    await target.push([page], { type: 'turn.started', turn: 't1' } as never)
+    const body = `${huge()}\n\nStream end kiwi-77.`
+    for (let offset = 0; offset < body.length; offset += 2000) {
+      // oxlint-disable-next-line no-await-in-loop -- one delta a frame, in order
+      await target.push([page], {
+        type: 'text.delta',
+        turn: 't1',
+        segment: 0,
+        offset,
+        text: body.slice(offset, offset + 2000),
+      } as never)
+      // oxlint-disable-next-line no-await-in-loop
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+    }
+    await target.push([page], { type: 'turn.completed', turn: 't1', text: body } as never)
+    await page.waitForFunction(() => document.body.textContent?.includes('Stream end kiwi-77.'), null, {
+      timeout: 120_000,
+    })
+    const frames = await takeFrames(page)
+    const stream = { ms: Date.now() - streamed, ...frames, ...(await metrics(cdp)) }
+    return { list, open, threadScroll, sidebarScroll, stream }
+  } catch (error) {
+    if (process.env.STRESS_SHOTS)
+      await page
+        .screenshot({ path: `${process.env.STRESS_SHOTS}/${which}-${phase}.png` })
+        .catch(() => undefined)
+    throw new Error(`${phase}: ${String(error)}`)
+  } finally {
+    await context.close()
+    await target.close()
+  }
+}
+
+const scenario = await seedScenario()
+const browser = await chromium.launch({ executablePath: CHROMIUM })
+const results: Record<'main' | 'new', unknown[]> = { main: [], new: [] }
+try {
+  for (let i = 0; i < runs * 2; i++) {
+    const which = i % 2 === 0 ? 'main' : 'new'
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- runs are sequential by design
+      const result = await run(which, scenario, browser)
+      results[which].push(result)
+      console.log(which, JSON.stringify(result))
+    } catch (error) {
+      results[which].push({ error: String(error) })
+      console.log(which, 'error', String(error))
+    }
+  }
+} finally {
+  await browser.close()
+}
+if (out) await Bun.write(out, JSON.stringify(results, null, 2))

@@ -293,6 +293,7 @@ class Commands:
         if tip:
             body += labels("gateway.reset.tip", tip=tip)
         await rt.say(route.session, target, body + suffix)
+        await asyncio.to_thread(rt.app.services.engine.ended, route.live_session, "reset")   # plugins' session.end
         ended = {"platform": inbound.chat.platform, "user_id": inbound.sender.id, "session_key": route.key}
         await rt.hooks.emit("session:end", dict(ended))
         await rt.hooks.emit("session:reset", dict(ended))

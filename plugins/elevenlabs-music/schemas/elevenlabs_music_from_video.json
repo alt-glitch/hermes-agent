@@ -1,0 +1,46 @@
+{
+ "type": "object",
+ "properties": {
+  "video_paths": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "minItems": 1,
+   "maxItems": 10
+  },
+  "description": {
+   "type": "string",
+   "maxLength": 4100
+  },
+  "tags": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "maxItems": 10
+  },
+  "model": {
+   "type": "string",
+   "enum": [
+    "music_v1",
+    "music_v2",
+    "music_v2_5"
+   ]
+  },
+  "add_sfx": {
+   "type": "boolean"
+  },
+  "separate_tracks": {
+   "type": "boolean",
+   "description": "Music and sound effects as separate files."
+  },
+  "use_audio_as_reference": {
+   "type": "boolean",
+   "description": "Match the genre, tempo and mood of the video's own audio."
+  }
+ },
+ "required": [
+  "video_paths"
+ ]
+}
