@@ -373,6 +373,8 @@ class QueuedInput:
     text: str
     mode: BusyMode
     attachments: tuple[Attachment, ...] = ()
+    held: bool = False
+    """A person's Stop holds it: it waits until `turn.resume` (or is removed); later input runs before it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -385,7 +387,7 @@ class LiveState:
     queue: tuple[QueuedInput, ...] = ()
     """Inputs waiting for the next turn, in the order they will run."""
     held: bool = False
-    """A person's Stop holds the queue: nothing in it starts until new input or `turn.resume`."""
+    """Some queued inputs are held by a person's Stop (each says so: `QueuedInput.held`)."""
     prompts: tuple[Prompt, ...] = ()
     """Questions waiting for an answer."""
     last_message: MessageId | None = None

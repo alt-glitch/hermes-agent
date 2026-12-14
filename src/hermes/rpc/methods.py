@@ -816,6 +816,9 @@ class Send:
     """An explicitly confirmed widget prompt. Stored as a hidden user turn with visible provenance."""
     context_paths: tuple[str, ...] = ()
     """User-selected @file and @folder values in this prompt. Never expand implicit or relayed text."""
+    hold: bool = False
+    """While a Stop holds inputs, this one joins them (a chat's `/queue <prompt>`) instead of running first; with
+    nothing held it is sent as usual."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -834,9 +837,9 @@ class Interrupt:
     turn: TurnId | None = None
     """Stop only this turn; None stops whichever is running."""
     hold: bool = False
-    """A person's Stop that holds what is queued: nothing queued starts by itself after this turn ends, until new
-    input or `turn.resume` (main's desktop: Stop pauses the queue). Steers the stopped turn hands back are held
-    whatever this says: they never start a turn the person did not send (main #159085)."""
+    """A person's Stop that holds what is queued: nothing queued starts by itself after this turn ends, until
+    `turn.resume` (or each is removed); input sent afterwards runs before it. Steers left over are held whatever
+    this says: they never start a turn the person did not send (main #159085)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -847,7 +850,7 @@ class Resume:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Resumed:
     turn: TurnId | None
-    """The turn the held queue started with, or None when nothing was held (or a turn runs)."""
+    """The turn the released inputs started with, or None when nothing was held (or a turn runs: they wait for it)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

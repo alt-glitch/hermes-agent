@@ -75,6 +75,7 @@ from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.program import Program
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
+from hermes.model.cancel import Stop
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
@@ -585,7 +586,7 @@ class _Stop:
 
     def __call__(self) -> None:
         if self.job.cancel.is_set and not self.landed:
-            self.landed = self.session.interrupt(self.job.cancel.reason or "interrupted")
+            self.landed = self.session.interrupt(self.job.cancel.stop or Stop())
 
 
 class _Relay:
