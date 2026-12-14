@@ -65,11 +65,11 @@ interface Server {
 
 /** A gateway that answers `mcp.list`, `mcp.status` and `mcp.enable` from `world`; `hold` parks status reads. */
 const gateway = (profile: string, world: { servers: Server[]; status: McpServerStatus[] }) => {
-  let receive: (text: string) => void = () => undefined
+  let receive: ((text: string) => void) | null = null
   const calls: { method: string; params: JsonObject }[] = []
   const held: (() => void)[] = []
   let hold = false
-  const answer = (id: unknown, result: unknown) => receive(JSON.stringify({ id, jsonrpc: '2.0', result }))
+  const answer = (id: unknown, result: unknown) => receive?.(JSON.stringify({ id, jsonrpc: '2.0', result }))
   const transport: Transport = {
     listen: onMessage => {
       receive = onMessage
@@ -140,7 +140,7 @@ const harness = async (options: {
     return opened
   }
   let now = 1_000_000
-  let tick: () => void = () => undefined
+  let tick: (() => void) | null = null
   const ticks: number[] = []
   const toasts = createToasts({ after: () => () => undefined })
   const opened: [string, string][] = []
@@ -158,7 +158,7 @@ const harness = async (options: {
       ticks.push(ms)
       tick = run
       return () => {
-        tick = () => undefined
+        tick = null
       }
     },
     open: (name, server) => opened.push([name, server]),
@@ -175,7 +175,7 @@ const harness = async (options: {
     gateway: (name = 'work') => gateways.get(name),
     later: async (ms: number) => {
       now += ms
-      tick()
+      tick?.()
       await settle()
     },
   }
