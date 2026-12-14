@@ -20,6 +20,7 @@ import { WorkspacePanel } from '../../workspace/panel'
 import { Stage } from './stage'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
+import { SplashLayer } from '../../onboarding/splash-layer'
 import { StatusBar } from './status-bar'
 import { Commands } from '../../commands/commands'
 import { HistoryReminder } from '../../notify/history-reminder'
@@ -86,6 +87,7 @@ export const PortalShell = () => {
           <WindowControls bridge={bridge} t={t} />
           <div className="completion-host" ref={setCompletionHost} />
           {!detached && <SetupLayer />}
+          {!detached && <SplashLayer />}
           {!detached && <TourHost />}
           {!detached && <HistoryReminder />}
           <LayoutControls />

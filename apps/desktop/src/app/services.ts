@@ -16,6 +16,8 @@ import { paletteFor, type Skin } from '../profiles/skins'
 import { createLayout, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
 import type { Tutorial } from '../workspace/tour'
+import type { ShownSplash } from '../onboarding/first-splash'
+import type { SetupPhase } from '../onboarding/flow'
 import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
 import { worktreeUsers } from '../workspace/worktree-users'
@@ -104,6 +106,11 @@ export interface Services extends WindowBasics {
   readonly backends: Backends
   readonly confirmRestart: Store<boolean>
   readonly tutorial: Store<Tutorial | null>
+  /** Where the first-run provider setup stands (onboarding/layer.tsx SetupLayer writes it): `settled`
+   *  once it is off screen for good this launch (a usable route, or set up later). */
+  readonly setupPhase: Store<SetupPhase>
+  /** The discovery splash over the chat area (onboarding/splash-layer.tsx), null while none is up. */
+  readonly splash: Store<ShownSplash | null>
   readonly profiles: Resource<Profiles>
   readonly choice: ReturnType<typeof profileChoice>
   /** The chat list of one profile. */
@@ -418,6 +425,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     updates: createUpdates(window.bridge),
     confirmRestart: createStore(false),
     tutorial: createStore<Tutorial | null>(null),
+    splash: createStore<ShownSplash | null>(null),
+    setupPhase: createStore<SetupPhase>('unknown'),
     chat,
     chatsOpen: layout.chats,
     statusBarOpen: layout.status,

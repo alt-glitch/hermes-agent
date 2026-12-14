@@ -1,10 +1,11 @@
 /**
- * Which guide greets a first launch (main `lib/existing-user.ts`, `store/rename-splash.ts`,
+ * Which splash greets a first launch (main `lib/existing-user.ts`, `store/rename-splash.ts`,
  * `store/first-time-splash.ts`, `app/discovery/splash-layer.tsx`): someone who used Hermes before (a
  * chat, a second agent or a routine is prior use) meets "Hermes got a new look", someone new meets
- * "Welcome to Hermes". The answer waits for the first-run provider setup to settle (its outcome is
- * not prior use). Each splash has its own topic in the guidance ledger (`hermes.desktop.guidance.v1`,
- * main's `renameSplash` / `firstTimeSplash`):
+ * "Welcome to Hermes". The verdict waits for the machine to answer; main also waits for its onboarding
+ * chat run and setup guide, which this version does not have, and never for the provider setup card
+ * (main draws the splash under it). Each splash has its own topic in the guidance ledger
+ * (`hermes.desktop.guidance.v1`, main's `renameSplash` / `firstTimeSplash`):
  *
  * - The verdict settles the rename topic first: `fresh` marks it `not_applicable` (a new install never
  *   gets it, even after it gains chats), `existing` opens it.
@@ -20,8 +21,7 @@ import { useEffect } from 'react'
 import { useStore } from '../core/react'
 
 import { useServices } from '../app/services'
-import type { Guide } from '../menus/introduction'
-import { LEDGER_KEY, useOnboardingSettled } from '../telemetry/consent'
+import { LEDGER_KEY } from '../telemetry/consent'
 
 export interface Evidence {
   readonly chats: number
@@ -97,24 +97,18 @@ const evidence = async (client: WireClient, home: string): Promise<Evidence> => 
   return { chats: chats.sessions.length, agents: profiles.profiles.length, routines: routines.jobs.length }
 }
 
-export interface FirstSplash {
-  /** Record a close of `guide` (a splash closes `seen` for good; other guides change nothing). */
-  readonly closed: (guide: Guide) => void
-  /** Whether the tray lists the splash: once it has been seen. */
-  readonly reopenable: (splash: Splash) => boolean
+/** The splash over the chat area and why it is there: it showed itself, or the tray reopened it. */
+export interface ShownSplash {
+  readonly kind: Splash
+  readonly reason: 'shown' | 'reopened'
 }
 
-/** Open the first launch's splash once the machine's first settled look decides it. */
-export const useFirstSplash = (show: (guide: Guide) => void): FirstSplash => {
-  const { backends, prefs, writePrefs } = useServices()
-  const settled = useOnboardingSettled()
-  const raw = useStore(prefs, values => values[LEDGER_KEY])
-  const write = (next: string): void => {
-    const before = prefs.get()[LEDGER_KEY] ?? null
-    void writePrefs({ [LEDGER_KEY]: next }, { [LEDGER_KEY]: before }).catch(() => undefined)
-  }
+/** Open the first launch's splash once the machine's first settled look decides it, and mark a
+ *  splash `seen` whenever it closes (any close: its buttons, Escape, a click in the nav). */
+export const useSplashTriggers = (): void => {
+  const { backends, prefs, writePrefs, splash } = useServices()
   useEffect(() => {
-    if (!settled || splashesSettled(prefs.get()[LEDGER_KEY])) return
+    if (splashesSettled(prefs.get()[LEDGER_KEY])) return
     let live = true
     const decide = (found: Evidence): void => {
       if (!live) return
@@ -125,7 +119,10 @@ export const useFirstSplash = (show: (guide: Guide) => void): FirstSplash => {
         ledger === null
           ? Promise.resolve()
           : writePrefs({ [LEDGER_KEY]: ledger }, { [LEDGER_KEY]: before }).catch(() => undefined)
-      void stored.then(() => live && open !== null && show(open))
+      const showIt = (): void => {
+        if (live && open !== null && splash.get() === null) splash.set({ kind: open, reason: 'shown' })
+      }
+      void stored.then(showIt)
     }
     // A backend that cannot answer yet decides nothing: the next launch looks again.
     const undecided = (): void => {}
@@ -136,12 +133,25 @@ export const useFirstSplash = (show: (guide: Guide) => void): FirstSplash => {
     return () => {
       live = false
     }
-  }, [backends, prefs, settled, show, writePrefs])
-  return {
-    closed: guide => {
-      if (guide === 'rename' || guide === 'first-time')
-        write(withSplashMark(prefs.get()[LEDGER_KEY], guide, 'seen'))
-    },
-    reopenable: splash => reopenable(raw, splash),
-  }
+  }, [backends, prefs, splash, writePrefs])
+  useEffect(() => {
+    let previous = splash.get()
+    return splash.subscribe(() => {
+      const next = splash.get()
+      if (previous !== null && next?.kind !== previous.kind) {
+        const before = prefs.get()[LEDGER_KEY] ?? null
+        const ledger = withSplashMark(before ?? undefined, previous.kind, 'seen')
+        void writePrefs({ [LEDGER_KEY]: ledger }, { [LEDGER_KEY]: before }).catch(() => undefined)
+      }
+      previous = next
+    })
+  }, [prefs, splash, writePrefs])
+}
+
+/** The splash the tray can reopen (main notification-tray.tsx: a returning user's rename splash, else
+ *  a newcomer's welcome), once it has been seen; null before. */
+export const useReopenableSplash = (): Splash | null => {
+  const { prefs } = useServices()
+  const raw = useStore(prefs, values => values[LEDGER_KEY])
+  return reopenable(raw, 'rename') ? 'rename' : reopenable(raw, 'first-time') ? 'first-time' : null
 }

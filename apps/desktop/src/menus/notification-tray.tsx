@@ -9,8 +9,9 @@ import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
 
 import { useServices } from '../app/services'
-import { useFirstSplash } from '../onboarding/first-splash'
-import { Introduction, type Guide } from './introduction'
+import { reopenable, useReopenableSplash, type Splash } from '../onboarding/first-splash'
+import { LEDGER_KEY } from '../telemetry/consent'
+import { Introduction } from './introduction'
 import { useStore } from '../core/react'
 import { createResource } from '../core/latest'
 import { NONE } from '../core/store'
@@ -23,7 +24,7 @@ import './notification-tray.css'
 import { useUsageStatsNotice } from '../telemetry/usage-offer'
 
 interface Notice {
-  readonly id: Guide
+  readonly id: Splash | 'check-in'
   readonly glyph: string
   readonly title: MessageKey
   readonly description: MessageKey
@@ -93,28 +94,28 @@ const useRoutineResult = () => {
 }
 
 export const NotificationTray = () => {
-  const { t, kv, navigate, clock } = useServices()
+  const { t, kv, navigate, clock, splash, prefs } = useServices()
   const { result, agent, refresh } = useRoutineResult()
   const usage = useUsageStatsNotice()
-  const [guide, setGuide] = useState<Guide | null>(null)
-  // A first launch opens its splash by itself (main's rename / first-time splash); closing one marks it seen.
-  const splash = useFirstSplash(setGuide)
-  const show = (next: Guide | null) => {
-    if (guide !== null && next !== guide) splash.closed(guide)
-    setGuide(next)
+  const [checkIn, setCheckIn] = useState(false)
+  const ledger = useStore(prefs, values => values[LEDGER_KEY])
+  // Main reopens a splash over a new chat (tray-items.tsx), and only once it has been seen.
+  const reopen = (kind: Splash) => {
+    splash.set({ kind, reason: 'reopened' })
+    navigate({ kind: 'new-chat' })
   }
+  const introduction = useReopenableSplash()
   const tray = useMemo(() => trayStore(kv), [kv])
   useEffect(() => tray.follow(), [tray])
   const record = useStore(tray)
-  // Main lists a splash in the tray only once it has been seen (tray-items.tsx).
-  const offered = NOTICES.filter(item => item.id === 'check-in' || splash.reopenable(item.id))
+  const offered = NOTICES.filter(item => item.id === 'check-in' || reopenable(ledger, item.id))
   const introductions = offered.map(item => ({
     id: item.id,
     glyph: item.glyph,
     title: t.t(item.title),
     description: t.t(item.description),
     action: t.t(item.action),
-    open: () => show(item.id),
+    open: () => (item.id === 'check-in' ? setCheckIn(true) : reopen(item.id)),
   }))
   const notices = [
     ...(usage.notice ? [usage.notice] : []),
@@ -150,20 +151,23 @@ export const NotificationTray = () => {
     if (unseen.length) tray.see(unseen.map(notice => notice.id))
     setOpen(next)
   }
-  const openNotice = () => {
+  const openIntroduction = () => {
     onOpenChange(false)
-    show('first-time')
+    if (introduction !== null) reopen(introduction)
   }
   return (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
       {usage.dialog}
-      {guide && (
+      {checkIn && (
         <Introduction
-          guide={guide}
-          show={show}
+          close={() => setCheckIn(false)}
+          tour={() => {
+            setCheckIn(false)
+            splash.set({ kind: 'first-time', reason: 'reopened' })
+          }}
           answer={() => {
             tray.clear('check-in')
-            show(null)
+            setCheckIn(false)
           }}
         />
       )}
@@ -171,6 +175,7 @@ export const NotificationTray = () => {
         aria-description={unseen.length > 0 ? t.t('features.discovery.tray.unseen') : undefined}
         aria-label={title}
         className="portal-nav-row"
+        data-nav-spot="notifications"
         type="button"
       >
         <span aria-hidden className="portal-nav-row-icon">
@@ -230,9 +235,11 @@ export const NotificationTray = () => {
             </ul>
           )}
           <div className="tray-actions">
-            <button className="tray-primary" onClick={openNotice} type="button">
-              {t.t('features.discovery.tray.openIntroduction')}
-            </button>
+            {introduction !== null && (
+              <button className="tray-primary" onClick={openIntroduction} type="button">
+                {t.t('features.discovery.tray.openIntroduction')}
+              </button>
+            )}
             {listed.some(notice => isNew(notice.id)) && (
               <button
                 className="tray-secondary"

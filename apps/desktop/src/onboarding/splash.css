@@ -1,0 +1,760 @@
+/* main's discovery splashes (apps/desktop/src/app/discovery/discovery.css): the splash layer over the chat
+   area, the welcome column and its card of rows, "Make it yours" and the artwork row. Carried as main
+   wrote it; the rail rules name this rail's buttons (.portal-rail .portal-nav-row). */
+
+:root[data-shell='portal'] .discovery-splash-layer {
+  position: absolute;
+  z-index: var(--portal-layer-stage-overlay);
+  inset: 0;
+  display: flex;
+  container: discovery-splash / inline-size;
+  /* The stage-wide artwork row bleeds past the column by --discovery-bleed and, when a classic
+     scrollbar eats into .discovery-splash's client box, a few px past the scroller too. Clip that at
+     the stage: a theme switch changing the row (Light offers two artworks, Dark ten) must never hand
+     an ancestor a horizontal scroll range for a focus or scroll offset to move. */
+  overflow: clip;
+  /* Paint the fixed window artwork on the non-scrolling wrapper so .discovery-splash can composite-scroll. */
+  background:
+    var(--artwork-stage-noise), linear-gradient(var(--portal-surface-stage-veil)), var(--artwork-paint);
+  background-color: var(--portal-surface-canvas);
+  background-blend-mode: normal, normal, var(--artwork-blend);
+}
+
+/* ── The splashes: first-time, recovery, rename ─────────────────────────────────────────────── */
+
+:root[data-shell='portal'] .discovery-splash {
+  /* The text's inset in the 640 column (Figma's content inset, 32). */
+  --discovery-welcome-inset: 2rem;
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  /* Vertical scrolling only. `overflow-y: auto` used to compute `overflow-x: auto` too, so the stage-
+     wide artwork row (three options in Light, eleven in Dark) could leave a horizontal scroll offset
+     here — and the column, centred by auto margins, would ride it off-centre and off the right edge
+     when the mode changed. Clipping the inline axis keeps every horizontal pixel fixed. */
+  overflow-x: clip;
+  overflow-y: auto;
+  color: var(--portal-text-primary);
+}
+
+/* The 640 column (the landing's, tokens/space.css), 85px under the stage's top (State content 18695:17157), 24 between
+   its groups. */
+:root[data-shell='portal'] .discovery-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  /* How far the stage reaches past the column on each side: the artwork row runs into it. The
+     stage here is the SPLASH's client box — the layer less the 0.5rem vertical scrollbar this
+     leaving the splash a horizontal scroll range when the mode swaps Light's two artworks for
+     Dark's ten. */
+  --discovery-stage: calc(100cqi - var(--portal-scrollbar-size));
+  --discovery-bleed: calc(
+    (var(--discovery-stage) - min(var(--portal-column-landing), var(--discovery-stage))) / 2
+  );
+  inline-size: min(var(--portal-column-landing), 100%);
+  /* The artwork row is the one child whose content width changes with the mode; it must not be able
+     to raise the column's automatic minimum size above its 640 width. */
+  min-inline-size: 0;
+  margin-inline: auto;
+  /* token-exempt: Figma's 85px from the stage's top */
+  padding-block: 5.3125rem 2.5rem;
+}
+
+/* The column is as tall as its content and scrolls with the splash; nothing squeezes to fit. */
+:root[data-shell='portal'] .discovery-welcome {
+  align-self: flex-start;
+}
+
+:root[data-shell='portal'] .discovery-welcome > * {
+  flex-shrink: 0;
+}
+
+:root[data-shell='portal']
+  .discovery-welcome
+  > :is(
+    .discovery-welcome-eyebrow,
+    .discovery-welcome-eyebrow-row,
+    .discovery-welcome-heading,
+    .discovery-welcome-lead,
+    .discovery-welcome-actions,
+    .discovery-welcome-footnote
+  ) {
+  padding-inline: var(--discovery-welcome-inset);
+}
+
+/* Programmatic focus lands on the surface so Tab starts inside it; it is not a control, so it draws no
+   ring (Chromium counts a focus moved on load as keyboard focus and would ring the whole stage). */
+:root[data-shell='portal'] .discovery-splash:focus {
+  outline: none;
+}
+
+/* While a row is lit, everything else steps back by a fifth (Figma 18924:28709, 18924:28895): the
+   heading, the way on, the other rows; only the row the pointer or the keyboard is on keeps full ink.
+   A click leaves focus on its row, and that alone holds nothing back. Hover paints at once
+   (DESIGN.md, quiet motion). */
+:root[data-shell='portal']
+  .discovery-welcome:has(.discovery-welcome-places:hover, .discovery-welcome-places :focus-visible)
+  > :not(.discovery-welcome-places),
+:root[data-shell='portal']
+  .discovery-welcome-places:is(:hover, :has(:focus-visible))
+  > li:not([data-active]) {
+  opacity: var(--portal-backdrop-opacity);
+}
+
+:root[data-shell='portal'] .discovery-welcome-eyebrow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+/* "HERMES AGENT": Nous/Uppercase, 10/16 mono at the ladder's floor (Figma's .4 fails AA). */
+:root[data-shell='portal'] .discovery-welcome-eyebrow {
+  margin: 0;
+  color: var(--portal-text-quaternary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-caption-size);
+  font-weight: var(--portal-weight-display);
+  letter-spacing: var(--portal-tracking-caption);
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+:root[data-shell='portal'] .discovery-welcome-eyebrow-row > .discovery-welcome-eyebrow {
+  padding: 0;
+}
+
+/* Back, at the eyebrow's line so the step keeps Figma's rhythm: quiet text with its arrow. */
+:root[data-shell='portal'] .discovery-welcome-back {
+  gap: 0.25rem;
+  color: var(--portal-text-tertiary);
+  font-size: var(--portal-type-meta-size);
+}
+
+:root[data-shell='portal'] .discovery-welcome-back:hover {
+  color: var(--portal-text-primary);
+}
+
+:root[data-shell='portal'] .discovery-welcome-back-glyph:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+:root[data-shell='portal'] .discovery-welcome-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* "Welcome to Hermes": Nous / Display, 40/48 Light. */
+:root[data-shell='portal'] .discovery-welcome-title {
+  margin: 0;
+  font-family: var(--portal-font-display);
+  font-size: var(--portal-type-display-xl-size);
+  font-weight: var(--portal-weight-display);
+  letter-spacing: var(--portal-tracking-display);
+  line-height: 1.2;
+}
+
+:root[data-shell='portal'] .discovery-welcome-title:focus {
+  outline: none;
+}
+
+/* Figma's Nous/Body (16 Medium, .8) on step 1 and Nous/Compact (13 SemiBold, .8) on step 2, both at
+   the redesign's 14px body. */
+:root[data-shell='portal'] .discovery-welcome-subtitle {
+  margin: 0;
+  color: var(--portal-text-secondary);
+  font-size: var(--portal-type-body-size);
+  font-weight: var(--portal-weight-medium);
+  line-height: 1.5;
+}
+
+:root[data-shell='portal'] .discovery-welcome-subtitle[data-tone='regular'] {
+  font-weight: var(--portal-weight-regular);
+}
+
+:root[data-shell='portal'] .discovery-welcome-subtitle[data-tone='compact'] {
+  font-weight: var(--portal-weight-semibold);
+  line-height: 1.43;
+}
+
+/* "Information" (18695:17163): one card, 15 radius, 16 / 32 padding. */
+:root[data-shell='portal'] .discovery-welcome-card {
+  margin: 0;
+  padding: 1rem var(--discovery-welcome-inset);
+  border: 0;
+  border-radius: var(--portal-radius-frame);
+  background-color: var(--portal-welcome-card);
+  list-style: none;
+}
+
+/* The rows reach 17px past the text on each side, so the speaking row's fill (610 × 65, 18695:17349)
+   frames it; the dividers keep to the text's width. */
+:root[data-shell='portal'] .discovery-welcome-places {
+  /* token-exempt: Figma's 15px between the card's edge and a row's fill */
+  padding-inline: 0.9375rem;
+}
+
+:root[data-shell='portal'] .discovery-welcome-places > li {
+  position: relative;
+}
+
+:root[data-shell='portal'] .discovery-welcome-places > li + li::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: calc(var(--discovery-welcome-inset) - 0.9375rem);
+  block-size: 1px;
+  background-color: var(--portal-stroke-divider);
+  content: '';
+}
+
+:root[data-shell='portal'] .discovery-welcome-place {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  inline-size: 100%;
+  min-block-size: 4rem;
+  padding-block: 0.75rem;
+  padding-inline: calc(var(--discovery-welcome-inset) - 0.9375rem);
+  border: 0;
+  border-radius: var(--portal-radius-surface);
+  background: none;
+  color: var(--portal-text-primary);
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+}
+
+/* One place is pointed at at a time: its fill on either splash. The first-time rows also take their
+   name bold in full ink and their glyph full (Figma 18924:28709); its card opens at rest
+   (18695:17147) with no row lit. */
+:root[data-shell='portal'] .discovery-welcome-places > li[data-active] .discovery-welcome-place {
+  background-color: var(--portal-surface-selected);
+}
+
+:root[data-shell='portal']
+  [data-splash='first-time']
+  .discovery-welcome-places
+  > li[data-active]
+  .discovery-welcome-place-name {
+  color: var(--portal-text-primary);
+  font-weight: var(--portal-weight-semibold);
+}
+
+:root[data-shell='portal']
+  [data-splash='first-time']
+  .discovery-welcome-places
+  > li[data-active]
+  .discovery-welcome-glyph {
+  opacity: 1;
+}
+
+/* The speaking row's fill covers the divider above it, as Figma's fill does. */
+:root[data-shell='portal'] .discovery-welcome-places > li[data-active]::before,
+:root[data-shell='portal'] .discovery-welcome-places > li[data-active] + li::before {
+  visibility: hidden;
+}
+
+:root[data-shell='portal'] .discovery-welcome-place:focus-visible {
+  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
+  outline-offset: var(--portal-focus-ring-inset);
+}
+
+/* The glyph sits on the name's line, not the row's middle (18695:17165). */
+:root[data-shell='portal'] .discovery-welcome-glyph {
+  flex: none;
+  align-self: flex-start;
+  inline-size: var(--portal-welcome-glyph);
+  block-size: var(--portal-welcome-glyph);
+  /* token-exempt: centres the 16px glyph on the name's 21px line */
+  margin-block-start: 0.15625rem;
+  font-size: var(--portal-welcome-glyph);
+}
+
+:root[data-shell='portal'] .discovery-welcome-place-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+/* At rest a first-time row's glyph is muted (Figma 18924:28709): a row lit by pointer or focus
+   brings its own glyph to full (above) while the card is otherwise read at a glance. The rename
+   splash keeps its own row language. */
+:root[data-shell='portal'] [data-splash='first-time'] .discovery-welcome-places .discovery-welcome-glyph {
+  opacity: 0.65;
+}
+
+/* The place's name: Nous/Body Regular at the 14px body; its line: Nous/Metadata, mono at .6. Only a
+   first-time row the pointer or focus is on takes the SemiBold (above). */
+:root[data-shell='portal'] .discovery-welcome-place-name {
+  font-size: var(--portal-type-body-size);
+  line-height: 1.5;
+}
+
+:root[data-shell='portal']
+  [data-splash='first-time']
+  .discovery-welcome-places
+  .discovery-welcome-place-name {
+  font-weight: var(--portal-weight-regular);
+}
+
+:root[data-shell='portal'] .discovery-welcome-place-line {
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-ui-size);
+  font-weight: var(--portal-weight-display);
+  line-height: 1.2;
+}
+
+/* A row's count (E5 18677:29831): Nous/Metadata at .8, an 88px column at the end. */
+:root[data-shell='portal'] .discovery-welcome-place-meta {
+  flex: none;
+  min-inline-size: 5.5rem;
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-ui-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--portal-weight-display);
+  text-align: end;
+}
+
+/* The arrow between a classic name and its new one, at the name's size. */
+:root[data-shell='portal'] .discovery-rename-arrow {
+  margin-inline: 0.25rem;
+  color: var(--portal-text-tertiary);
+  font-size: var(--portal-type-ui-size);
+  vertical-align: -0.0625em;
+}
+
+:root[data-shell='portal'] .discovery-rename-arrow:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+/* Under the actions: how else it closes (E5's Nous/Metadata at .6). */
+:root[data-shell='portal'] .discovery-welcome-footnote {
+  margin: 0;
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-ui-size);
+  font-weight: var(--portal-weight-display);
+  line-height: 1.3;
+}
+
+/* "Select your style" / "Ready to get started?": Nous/Body Medium .8, then Nous/Metadata. */
+:root[data-shell='portal'] .discovery-welcome-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+:root[data-shell='portal'] .discovery-welcome-lead[data-gap='loose'] {
+  gap: 0.5rem;
+}
+
+:root[data-shell='portal'] .discovery-welcome-lead-title {
+  margin: 0;
+  padding: 0;
+  color: var(--portal-text-secondary);
+  font-size: var(--portal-type-body-size);
+  font-weight: var(--portal-weight-medium);
+  line-height: 1.5;
+}
+
+:root[data-shell='portal'] .discovery-welcome-lead-line {
+  margin: 0;
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-ui-size);
+  font-weight: var(--portal-weight-display);
+  line-height: 1.2;
+}
+
+:root[data-shell='portal'] .discovery-welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* Figma's actions: 44px, 16px across, 6px corners, Nous/Compact SemiBold at the 14px body. The
+   primary is the brand fill in the accent; the secondary the control fill with no rim (18695:18130). */
+:root[data-shell='portal'] .discovery-welcome-action[data-size] {
+  min-block-size: var(--portal-dialog-action-height);
+  padding-block: 0;
+  padding-inline: 1rem;
+  border-radius: var(--portal-radius-surface);
+  font-size: var(--portal-type-body-size);
+  font-weight: var(--portal-weight-semibold);
+}
+
+:root[data-shell='portal'] .discovery-welcome-action[data-variant='default'] {
+  background-color: var(--portal-surface-brand);
+  color: var(--portal-text-on-brand);
+}
+
+:root[data-shell='portal']
+  .discovery-welcome-actions
+  .discovery-welcome-action[data-size][data-variant='secondary'] {
+  box-shadow: none;
+}
+
+/* While a splash is up the open destination's selection stands down in the rail (18695:17294,
+   18695:17488): the only place marked is the one a row points at, by the rename splash's ring or
+   the first-time splash's rail-button glow. Main's Chats button is not a page destination
+   (no aria-current), so it stays lit under a splash: this rail's is, and is kept lit to match. */
+:root[data-shell='portal'][data-discovery-splash] [data-nav-spot]:not([data-nav-spot='chat'])[aria-current='page'] {
+  background-color: var(--portal-rail-fill);
+  color: var(--portal-rail-ink);
+}
+
+/* The lit row's place, drawn on the rail button itself (Figma 18924:28709: no connector, the place
+   glows): the brand selection fill, a crisp brand rim and a soft brand glow, all from existing
+   tokens; the rim is inset so lighting the button moves nothing. */
+:root[data-shell='portal'][data-discovery-splash] [data-nav-spot][data-splash-highlight='true'] {
+  background-color: var(--portal-surface-brand-selected);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--portal-text-brand) 80%, transparent),
+    0 0 0.75rem color-mix(in srgb, var(--portal-surface-brand) 48%, transparent);
+  color: var(--portal-text-primary);
+}
+
+:root[data-shell='portal'] .discovery-theme-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+:root[data-shell='portal'] .discovery-theme-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+:root[data-shell='portal'] .discovery-theme-density-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--portal-stroke-divider);
+}
+
+:root[data-shell='portal'] .discovery-theme-density-label {
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-body-size);
+  font-weight: var(--portal-weight-medium);
+}
+:root[data-shell='portal'] :is(.discovery-theme-modes, .discovery-theme-colors, .discovery-artworks) {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:root[data-shell='portal'] .discovery-theme-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* A 32px swatch of the accent's own fill, a black .8 rim inside it; the picked one wears a 2px ring
+   at the ladder's .6 around it (18695:18079). */
+:root[data-shell='portal'] .discovery-theme-color {
+  --discovery-swatch: var(--portal-raw-blue);
+  display: inline-flex;
+  border-radius: var(--portal-radius-round);
+  cursor: pointer;
+}
+
+:root[data-shell='portal'] .discovery-theme-color[data-accent='violet'] {
+  --discovery-swatch: var(--portal-raw-violet);
+}
+
+:root[data-shell='portal'] .discovery-theme-color[data-accent='pink'] {
+  --discovery-swatch: var(--portal-raw-pink);
+}
+
+:root[data-shell='portal'] .discovery-theme-color[data-accent='red'] {
+  --discovery-swatch: var(--portal-raw-red);
+}
+
+:root[data-shell='portal'] .discovery-theme-color[data-accent='orange'] {
+  --discovery-swatch: var(--portal-raw-orange-deep);
+}
+
+:root[data-shell='portal'] .discovery-theme-color[data-accent='yellow'] {
+  --discovery-swatch: var(--portal-raw-yellow);
+}
+
+:root[data-shell='portal'] .discovery-theme-color[data-accent='green'] {
+  --discovery-swatch: var(--portal-raw-green);
+}
+
+:root[data-shell='portal'] .discovery-theme-color[data-accent='cyan'] {
+  --discovery-swatch: var(--portal-raw-cyan);
+}
+
+:root[data-shell='portal'] .discovery-theme-swatch {
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--portal-radius-round);
+  background-color: var(--discovery-swatch);
+  box-shadow: inset 0 0 0 4px var(--portal-choice-rim);
+}
+
+:root[data-shell='portal'] .discovery-theme-color:has(:checked) .discovery-theme-swatch {
+  box-shadow:
+    inset 0 0 0 4px var(--portal-choice-rim),
+    0 0 0 2px var(--portal-text-tertiary);
+}
+
+:root[data-shell='portal']
+  :is(.discovery-theme-mode, .discovery-theme-color, .discovery-artwork):has(:focus-visible) {
+  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
+  outline-offset: var(--portal-focus-ring-outset);
+}
+
+:root[data-shell='portal'] .discovery-theme-color:has(:checked:focus-visible) {
+  outline-offset: 4px;
+}
+
+/* Light / Dark: Figma's segmented (18695:18088), a 36px track of ink 5 with 3px padding, its pick on
+   the brand fill. */
+:root[data-shell='portal'] .discovery-theme-modes {
+  display: flex;
+  gap: 0.125rem;
+  block-size: 2.25rem;
+  padding: 0.1875rem;
+  border-radius: var(--portal-radius-surface);
+  background-color: var(--portal-surface-control);
+}
+
+:root[data-shell='portal'] .discovery-theme-mode {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 0.75rem;
+  border-radius: var(--portal-radius-control);
+  color: var(--portal-text-tertiary);
+  cursor: pointer;
+  font-size: var(--portal-type-body-size);
+  font-weight: var(--portal-weight-semibold);
+}
+
+:root[data-shell='portal'] .discovery-theme-mode:hover {
+  color: var(--portal-text-primary);
+}
+
+:root[data-shell='portal'] .discovery-theme-mode:has(:checked) {
+  background-color: var(--portal-surface-brand);
+  color: var(--portal-text-on-brand);
+}
+
+/* ── Make it beautiful: the artworks (18695:18095) ── */
+
+:root[data-shell='portal'] .discovery-artworks {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+:root[data-shell='portal'] .discovery-artworks > legend {
+  /* A legend lays out outside the fieldset's flow; floated, it is the first item like a heading. */
+  float: inline-start;
+  inline-size: 100%;
+  padding-inline: var(--discovery-welcome-inset);
+}
+
+/* The cards run the stage's whole width, the first 20px into the column, and fade off both of the
+   stage's sides (18695:18059, 18695:18219); the row scrolls sideways. */
+:root[data-shell='portal'] .discovery-artworks-shell {
+  position: relative;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+:root[data-shell='portal'] .discovery-artworks-nav {
+  position: absolute;
+  top: 50%;
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--portal-stroke-control);
+  border-radius: var(--portal-radius-round);
+  background: var(--portal-surface-elevated);
+  box-shadow: var(--portal-shadow-floating);
+  color: var(--portal-text-primary);
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: background-color var(--portal-motion-fast) var(--portal-ease);
+}
+
+:root[data-shell='portal'] .discovery-artworks-nav:hover {
+  background: var(--portal-surface-chrome-hover);
+}
+
+:root[data-shell='portal'] .discovery-artworks-nav[data-dir='prev'] {
+  inset-inline-start: 0.5rem;
+}
+
+:root[data-shell='portal'] .discovery-artworks-nav[data-dir='next'] {
+  inset-inline-end: 0.5rem;
+}
+
+:root[data-shell='portal'] .discovery-artworks-track {
+  display: flex;
+  gap: 1.25rem;
+  margin-inline: calc(-1 * var(--discovery-bleed));
+  padding-inline: calc(var(--discovery-bleed) + 1.25rem);
+  padding-bottom: 0.375rem;
+  overflow-x: auto;
+  scroll-padding-inline: calc(var(--discovery-bleed) + 1.25rem);
+  scroll-snap-type: x proximity;
+  scrollbar-color: var(--portal-stroke-control) transparent;
+  scrollbar-width: thin;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--portal-raw-black) var(--discovery-bleed),
+    var(--portal-raw-black) calc(100% - var(--discovery-bleed)),
+    transparent
+  );
+}
+/* A 135 × 200 card, 12 radius, the art covering it on the card's fill. */
+:root[data-shell='portal'] .discovery-artwork {
+  position: relative;
+  flex: none;
+  inline-size: 8.4375rem;
+  block-size: 12.5rem;
+  border-radius: var(--portal-radius-tile);
+  background:
+    var(--discovery-artwork-image) center / cover no-repeat,
+    var(--portal-welcome-card);
+  background-blend-mode: var(--discovery-artwork-blend, normal);
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+:root[data-shell='portal'] .discovery-artwork[data-artwork='none'] {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 1rem;
+  border: 1px solid var(--portal-stroke-control);
+  background: var(--portal-surface-canvas);
+}
+
+:root[data-shell='portal'] .discovery-artwork-none-label {
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-meta-size);
+  font-weight: var(--portal-weight-medium);
+}
+
+/* The chosen card: a 2px brand ring around the rim and the SELECTED tag (18695:18096). */
+:root[data-shell='portal'] .discovery-artwork:has(:checked) {
+  box-shadow:
+    inset 0 0 0 2px var(--portal-surface-brand),
+    inset 0 0 0 4px var(--portal-choice-rim);
+}
+
+:root[data-shell='portal'] .discovery-artwork-tag {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-start: 1rem;
+  padding: 0.25rem;
+  border-radius: var(--portal-radius-control);
+  background-color: var(--portal-surface-brand);
+  color: var(--portal-text-on-brand);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-caption-size);
+  font-weight: var(--portal-weight-medium);
+  letter-spacing: var(--portal-tracking-caption);
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* Touch: each swatch keeps its visual and reaches a 44px target past it; Light / Dark take the
+   touch target's height. */
+@media (hover: none), (pointer: coarse) {
+  :root[data-shell='portal'] .discovery-theme-color {
+    position: relative;
+  }
+
+  :root[data-shell='portal'] .discovery-theme-color::after {
+    position: absolute;
+    inset: calc((2rem - var(--portal-touch-target)) / 2);
+    content: '';
+  }
+
+  :root[data-shell='portal'] .discovery-theme-modes {
+    block-size: var(--portal-touch-target);
+  }
+}
+
+/* A narrow stage (a phone, < 640 in breakpoints.ts, or a squeezed one): the column takes the stage
+   less a 16px gutter, the text and cards inset 16. */
+@container discovery-splash (max-width: 39.98rem) {
+  :root[data-shell='portal'] .discovery-splash {
+    --discovery-welcome-inset: 1rem;
+  }
+
+  :root[data-shell='portal'] .discovery-welcome {
+    padding: 2.5rem 1rem 1.5rem;
+  }
+
+  :root[data-shell='portal'] .discovery-welcome {
+    --discovery-bleed: 1rem;
+  }
+
+  /* The count hugs its digits, so the row's lines keep the width. */
+  :root[data-shell='portal'] .discovery-welcome-place-meta {
+    min-inline-size: 0;
+  }
+}
+
+:root[data-shell='portal'] .discovery-artwork[data-artwork='ascend'] {
+  --discovery-artwork-image: url('../assets/artwork-ascend-thumb.avif');
+}
+
+:root[data-shell='portal'] .discovery-artwork[data-artwork='vanilla'] {
+  --discovery-artwork-image: url('../assets/artwork-wing-ghost-thumb.avif');
+}
+:root[data-shell='portal']:not(.dark) .discovery-artwork[data-artwork='vanilla'] {
+  background-color: var(--portal-artwork-ground-light);
+  --discovery-artwork-blend: difference;
+}
+
+:root[data-shell='portal']:not(.dark) .discovery-artwork[data-artwork='ascend'] {
+  background:
+    linear-gradient(var(--portal-raw-blue), var(--portal-raw-blue)),
+    linear-gradient(var(--portal-raw-gray), var(--portal-raw-gray)),
+    var(--discovery-artwork-image) center / cover no-repeat;
+  background-color: var(--portal-artwork-ground-light);
+  background-blend-mode: lighten, saturation, difference;
+}
+
+/* This shell's seat for the layer: over the active pane's chat area, under its 48px tab bar
+   (shell/portal/stage.css .portal-stage-bar), with the covered chat kept laid out but unpainted
+   (main route-cover.tsx CoveredRegion: content-visibility keeps its scroll and drafts). */
+:root[data-shell='portal'] .portal-stage:has(> .discovery-splash-layer) {
+  position: relative;
+}
+
+:root[data-shell='portal'] .portal-stage > .discovery-splash-layer {
+  top: 48px;
+}
+
+:root[data-shell='portal'] .portal-stage > .portal-stage-body[data-route-covered] {
+  content-visibility: hidden;
+}

@@ -32,6 +32,7 @@ const RailRow = ({
   expanded,
   marker,
   badge,
+  spot,
   onClick,
 }: {
   readonly label: string
@@ -40,6 +41,8 @@ const RailRow = ({
   readonly expanded?: boolean | undefined
   readonly marker?: string | undefined
   readonly badge?: ReactNode
+  /** The place a discovery splash row lights (main `data-nav-spot`, the area's id). */
+  readonly spot: string
   readonly onClick: () => void
 }) => (
   <button
@@ -47,6 +50,7 @@ const RailRow = ({
     aria-expanded={expanded}
     aria-label={label}
     className="portal-nav-row"
+    data-nav-spot={spot}
     data-tour={marker}
     onClick={onClick}
     type="button"
@@ -191,6 +195,7 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
               key={destination.area}
               marker={destination.marker}
               label={destination.label}
+              spot={destination.area}
               onClick={() =>
                 panel
                   ? chatsOpen.set(!chatsShown)
@@ -205,6 +210,7 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
         <RailRow
           active={area === 'settings'}
           icon={<Codicon name="settings-gear" />}
+          spot="settings"
           label={t.t('commandCenter.settings')}
           onClick={() => navigate({ kind: 'page', page: 'settings', query: {} })}
         />
