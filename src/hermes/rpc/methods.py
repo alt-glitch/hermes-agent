@@ -1937,6 +1937,19 @@ class VaultRef:
     id: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RealProfileSupport:
+    """Whether `browser.use_real_profile` can work on the machine running Hermes (main's `/api/status`
+    `real_browser_profile` and `real_browser_profile_blocker`)."""
+
+    available: bool
+    blocker: Literal["no_default_browser", "no_profile"] | None = None
+    """`no_default_browser`: the default browser is no installed stable Chromium; `no_profile`: it was never
+    launched, so it has no profile to copy. None when available."""
+
+
+BROWSER_REAL_PROFILE = Method("browser.real_profile", Empty, RealProfileSupport,
+                              "Whether browsing with the user's own signed-in browser profile can work here.")
 VAULT_LIST = Method("vault.list", Empty, VaultItems, "List this profile's encrypted vault items.")
 VAULT_ADD = Method("vault.add", AddVaultItem, VaultItem, "Store an encrypted browser credential.", Lane.WRITE)
 VAULT_UPDATE = Method("vault.update", UpdateVaultItem, VaultItem, "Edit a saved browser credential.", Lane.WRITE)
@@ -2737,7 +2750,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_UPDATES, SKILLS_UPDATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     MEMORY_STATUS,
-    VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
+    VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE, BROWSER_REAL_PROFILE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
