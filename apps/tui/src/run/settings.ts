@@ -33,6 +33,9 @@ export interface Settings {
   /** `display.program_status`, `display.program_resume` (main: on), `display.bell_on_complete`,
    * `display.bell_on_prompt` (off); null until a config read succeeds, so nothing is reported before. */
   readonly reports: ReportConfig | null
+  /** `display.status_bar.fields` (main's and the classic bar's key): which status-line segments show; null when
+   * the profile lists none (every one shows). Unknown names are kept; only membership is asked. */
+  readonly statusFields: ReadonlySet<string> | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -47,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   compact: false,
   focus: false,
   reports: null,
+  statusFields: null,
 }
 
 const KEYS = [
@@ -66,6 +70,7 @@ const KEYS = [
   'display.program_resume',
   'display.bell_on_complete',
   'display.bell_on_prompt',
+  'display.status_bar',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -92,7 +97,16 @@ export async function readSettings(client: WireClient): Promise<Settings> {
       bellOnComplete: read.values['display.bell_on_complete'] === true,
       bellOnPrompt: read.values['display.bell_on_prompt'] === true,
     },
+    statusFields: statusFields(read.values['display.status_bar']),
   }
+}
+
+/** main Ink's normalizeStatusBarFields: a non-empty list of names, lowercased; anything else is null. */
+function statusFields(bar: Json | undefined): ReadonlySet<string> | null {
+  const raw = isJsonObject(bar) ? bar['fields'] : undefined
+  if (!Array.isArray(raw)) return null
+  const names = raw.map(v => String(v).trim().toLowerCase()).filter(Boolean)
+  return names.length > 0 ? new Set(names) : null
 }
 
 /** main's tui_gateway `_display_mouse_tracking`: a bool (false: off) or a mode (`off`, else on); default on. */

@@ -773,6 +773,7 @@ export class TerminalApp {
       attachments: this.inputs.attachmentLabels,
       busyMode: this.settings.busyMode,
       inline: this.launch.inline,
+      statusFields: this.settings.statusFields,
     })
     this.drawn = s
     this.draw(

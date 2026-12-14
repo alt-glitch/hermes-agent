@@ -81,6 +81,8 @@ export interface ScreenInput {
   readonly attachments?: readonly string[]
   /** Inline mode (main's `HERMES_TUI_INLINE`): the screen is as tall as its rows, not the terminal. */
   readonly inline?: boolean
+  /** `display.status_bar.fields`: the status-line segments to show; null or absent: every one. */
+  readonly statusFields?: ReadonlySet<string> | null
 }
 
 export interface Screen {
@@ -189,14 +191,19 @@ const plural = (n: number, word: string): string =>
 function statusLine(input: ScreenInput): Line {
   const t = input.look.theme
   const s = input.session
+  // main's `display.status_bar.fields` (the classic bar's key too): a listed name shows, an unlisted one does not.
+  const fields = input.statusFields ?? null
+  const ok = (name: string): boolean => fields === null || fields.has(name)
   // A reopened conversation reads its stored context until a turn of this run reports a fresh one.
   const ctx = s.usage?.context_tokens || s.info?.usage.context_tokens || 0
   // Live work only (designer SPEC §2.2): settled processes and agents are history, not news.
-  const jobs = s.activity.processes.filter(p => p.state.kind === 'running').length
-  const children = s.activity.delegations.reduce(
-    (n, d) => n + d.children.filter(c => c.state.kind === 'running' || c.state.kind === 'queued').length,
-    0,
-  )
+  const jobs = ok('bg_tasks') ? s.activity.processes.filter(p => p.state.kind === 'running').length : 0
+  const children = ok('bg_subagents')
+    ? s.activity.delegations.reduce(
+        (n, d) => n + d.children.filter(c => c.state.kind === 'running' || c.state.kind === 'queued').length,
+        0,
+      )
+    : 0
   const work = [
     ...(jobs > 0 ? [plural(jobs, 'process')] : []),
     ...(children > 0 ? [plural(children, 'agent')] : []),
@@ -205,22 +212,57 @@ function statusLine(input: ScreenInput): Line {
   const left = [
     sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
     sp(input.model, { fg: t.text }),
-    ...gauge(ctx, input.window ?? null, t),
+    ...(ok('context_pct') || ok('context_detail') ? gauge(ctx, input.window ?? null, t) : []),
     ...(work === '' ? [] : [sp(`  ${spin} ${work}`, { fg: t.accent }), sp(' · Ctrl+B', { fg: t.muted })]),
     ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
     // Scrolled up from the live edge: more is below (End returns), whether or not anything new came (#26).
     ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ more below · End', { fg: t.accent })] : []),
   ]
-  const title = s.info?.title ?? ''
+  const title = ok('title') ? (s.info?.title ?? '') : ''
   const right = title !== '' ? title : input.cwd
-  const used = left.reduce((n, x) => n + textWidth(x.text), 0)
-  const room = input.cols - used - 2
-  const label = truncate(right, Math.max(0, Math.min(40, room - 2)))
+  const label = truncate(right, Math.max(0, Math.min(40, input.cols - lineWidth(left) - 4)))
+  // main's tail segments, each at the width main starts it at and only when it fits whole (appChrome.tsx
+  // statusBarSegments): the prompt cache's hit rate over the conversation, then the model's average seconds per
+  // call and output tokens per second over its last 10 calls.
+  let budget = input.cols - lineWidth(left) - textWidth(label) - 3
+  for (const segment of tail(input, ok)) {
+    if (input.cols < segment.from || textWidth(segment.span.text) > budget) continue
+    left.push(segment.span)
+    budget -= textWidth(segment.span.text)
+  }
+  const room = input.cols - lineWidth(left) - 2
   return [
     ...left,
     sp(' '.repeat(Math.max(1, room - textWidth(label)))),
     sp(label, { fg: title !== '' ? t.accent : t.muted }),
     sp(' '),
+  ]
+}
+
+const lineWidth = (line: Line): number => line.reduce((n, x) => n + textWidth(x.text), 0)
+
+/** The status line's data segments after the essentials, in main's order of priority, with the width each needs. */
+function tail(
+  input: ScreenInput,
+  ok: (name: string) => boolean,
+): { readonly from: number; readonly span: Span }[] {
+  const t = input.look.theme
+  const usage = input.session.info?.usage
+  const hit =
+    usage !== undefined && usage.input_tokens > 0 && usage.cache_read_tokens > 0
+      ? Math.max(0, Math.min(100, Math.round((usage.cache_read_tokens / usage.input_tokens) * 100)))
+      : null
+  const speed = input.session.speed.reading()
+  return [
+    ...(hit !== null && ok('cache_hit')
+      ? [{ from: 96, span: sp(`  ◎ ${hit}%`, { fg: hit >= 70 ? t.ok : hit >= 40 ? t.warn : t.muted }) }]
+      : []),
+    ...(speed !== null && ok('latency')
+      ? [{ from: 104, span: sp(`  ◷ ${speed.latency.toFixed(1)}s`, { fg: t.muted }) }]
+      : []),
+    ...(speed !== null && speed.tps !== null && ok('tps')
+      ? [{ from: 110, span: sp(`  ↑ ${Math.round(speed.tps)} t/s`, { fg: t.muted }) }]
+      : []),
   ]
 }
 
