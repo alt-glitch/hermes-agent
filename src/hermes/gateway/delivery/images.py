@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.config.store import Config
+from hermes.core.image_bytes import sniff
 from hermes.gateway.types import (
     AdapterCaps,
     ImageLinks,
@@ -41,7 +42,6 @@ from hermes.gateway.types import (
     ReplyTarget,
     SendResult,
 )
-from hermes.tools.media.vision.source import sniff
 from hermes.tools.net import Blocked, Http, HttpError, TooLarge, UrlPolicy
 
 log = logging.getLogger("hermes.gateway.images")

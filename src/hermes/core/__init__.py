@@ -36,6 +36,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
   stop and join at close).
 - `metrics`: the shared metrics `main` counts for Nous as typed rows, the consent that allows them, and buckets.
 - `liveness`: whether a home's gateway runs, from the lock its live process holds.
+- `image_bytes`: what a picture's bytes say it is (`sniff`), for the vision tools and the gateway's downloads.
 - `skins`: the terminal's looks as data (`Skin`, `load`, the built-ins in `main`'s order), a profile's own
   `skins/<name>.yaml` first.
 - `program`: a code-mode execute_code program as a value (`Program`, its `ProgramCall`s and their states),
@@ -60,6 +61,7 @@ __all__ = [
     "fs",
     "home",
     "i18n",
+    "image_bytes",
     "ids",
     "json",
     "layout",
