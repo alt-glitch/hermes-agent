@@ -171,6 +171,31 @@ def _closed(params: Any) -> dict[str, Any] | None:
     return params
 
 
+def closed_refusal(spec: ToolSpec, args: Mapping[str, Any], served: Mapping[str, Any] | None) -> str | None:
+    """The refusal for names a third-party schema that closes the object (`additionalProperties: false`) does not
+    declare: zod/pydantic-backed MCP servers advertise that form yet strip unknown keys at parse time, so a misspelt
+    or wrapped call came back a default success and the model kept the shape all session (`main` ce029b91f8,
+    fa57c687c1). A built-in tool keeps the warn-and-run contract (`check_arguments`)."""
+    params = spec.rules or spec.schema.get("parameters")
+    if not spec.third_party or not isinstance(params, dict):
+        return None
+    properties = params.get("properties", {})   # omitted: no arguments; not an object: malformed, left alone
+    if (not isinstance(properties, dict) or params.get("additionalProperties") is not False
+            or any(key in params for key in _OPEN_ROOT)):
+        return None
+    live = (served or {}).get("parameters")   # a name the served schema adds was offered to the model
+    if spec.render is not None and isinstance(live, dict) and isinstance(live.get("properties"), dict):
+        properties = {**properties, **live["properties"]}
+    unknown = [key for key in args if key not in properties]
+    if not unknown:
+        return None
+    valid = ", ".join(properties) or "none"
+    unwrap = (' Do not wrap the arguments in an "arguments" field (that shape is only for tool_call);'
+              " pass each one at the top level." if "arguments" in unknown else "")
+    return tool_error(f"{', '.join(unknown)}: not a parameter of {spec.name}. The tool was NOT invoked. "
+                      f"Valid parameters: {valid}.{unwrap}")
+
+
 def _findings(params: dict[str, Any], args: Mapping[str, Any], rules: registry.ArgRules) -> tuple[list[str], list[str]]:
     unknown = [k for k in args if k not in params["properties"] and k not in rules.compat]
     if any(k in rules.compat for k in args):  # a call shape the handler owns
@@ -269,6 +294,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     ctx.check_profile()
     if spec.name in tool_search.NAMES:
         return _bridge(spec.name, args, surface, ctx, call_id)
+    if (closed := closed_refusal(spec, args, surface.served(spec.name))) is not None:
+        return ToolOutcome(closed, Status.INVALID)
     args = coerce_value(args, spec.schema.get("parameters"))
     refusal, unknown, valid = check_arguments(spec, args, surface.served(spec.name))
     if refusal is not None:
@@ -344,6 +371,9 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
 
 
 def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
+    """A deferred tool's call (through `tool_call`, or by its own name: `normalize`): a closed third-party schema's
+    refusal first, in `main`'s words for a direct call, then the tool's whole schema, the rules a provider-safe schema
+    had to drop included (harness items 5 and 7)."""
     if name == tool_search.SEARCH:
         return ToolOutcome(tool_search.tool_search(args, surface, ctx), Status.OK)
     if name == tool_search.DESCRIBE:
@@ -359,7 +389,10 @@ def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolCont
     if spec is None or served is None:
         return ToolOutcome(tool_error(f"'{target}' is not available in this session. "
                                       "Use tool_search to find tools you can call."), Status.INVALID)
-    if problem := tool_search.validate(target, target_args, served, spec.schema.get("parameters")):
+    if (closed := closed_refusal(spec, target_args, served)) is not None:
+        return ToolOutcome(closed, Status.INVALID)
+    own = None if spec.third_party else spec.schema.get("parameters")   # only our handlers clamp their bounds
+    if problem := tool_search.validate(target, target_args, served, own, spec.rules):
         return ToolOutcome(problem, Status.INVALID)
     return replace(_invoke(spec, target_args, surface, ctx, call_id), deferred_tool=target)
 
@@ -378,10 +411,11 @@ def _hosted(calls: list[tool_search._Call], surface: ToolSurface, ctx: ToolConte
         if (tool := tools.get(call.name)) is None:
             item["error"] = {"code": "NOT_FOUND", "message": "This connector tool is not available."}
             continue
-        if problem := tool_search.validate(call.name, call.arguments, tool.function, tool.parameters):
+        if problem := tool_search.validate(call.name, call.arguments, tool.function, None):
             item.update(parse_object(problem))
             continue
-        spec = ToolSpec(call.name, "connections", tool.function, handler=bridge.Execute(client, tool))
+        spec = ToolSpec(call.name, "connections", tool.function, handler=bridge.Execute(client, tool),
+                        third_party=True)
         outcome = _invoke(spec, call.arguments, surface, ctx, call_id)
         try:
             parsed = parse_object(outcome.content)

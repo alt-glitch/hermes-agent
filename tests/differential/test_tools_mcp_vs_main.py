@@ -73,11 +73,14 @@ INTENDED = {
 }
 
 
-def _config(python: str, url: str | None = None) -> str:
+MODES = "tools,resources,prompts,hang,crash"
+
+
+def _config(python: str, url: str | None = None, modes: str = MODES) -> str:
     if url:
         return f"mcp_servers:\n  test:\n    url: {url}\n    timeout: 1\n"
     return (f"mcp_servers:\n  test:\n    command: {python}\n"
-            f'    args: ["{SERVER}", "--mode", "tools,resources,prompts,hang,crash"]\n    timeout: 1\n')
+            f'    args: ["{SERVER}", "--mode", "{modes}"]\n    timeout: 1\n')
 
 
 def _normalize(text: str) -> str:
@@ -87,11 +90,11 @@ def _normalize(text: str) -> str:
     return re.sub(r"timed out after [0-9.]+s", "timed out after <n>s", text)
 
 
-def _main(root: Path, url: str | None = None, calls: list[Any] = CALLS) -> dict[str, Any]:
+def _main(root: Path, url: str | None = None, calls: list[Any] = CALLS, modes: str = MODES) -> dict[str, Any]:
     home = root / "main-home"
     home.mkdir(parents=True)
     python = str(venv() / "bin" / "python")
-    (home / "config.yaml").write_text(_config(python, url))
+    (home / "config.yaml").write_text(_config(python, url, modes))
     env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "BENCH_HOME": str(home), "BENCH_CWD": str(root)}
     proc = subprocess.run([str(launcher()), python, "-c", DRIVER],
                           input=json.dumps({"toolsets": ["test"], "calls": calls}), capture_output=True, text=True,
@@ -100,10 +103,11 @@ def _main(root: Path, url: str | None = None, calls: list[Any] = CALLS) -> dict[
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-def _ours(root: Path, url: str | None = None, calls: list[Any] = CALLS) -> dict[str, Any]:
+def _ours(root: Path, url: str | None = None, calls: list[Any] = CALLS, modes: str = MODES) -> dict[str, Any]:
     home = root / "our-home"
     home.mkdir(parents=True)
-    (home / "config.yaml").write_text("model:\n  provider: custom\n  default: m\n" + _config(sys.executable, url))
+    (home / "config.yaml").write_text("model:\n  provider: custom\n  default: m\n"
+                                      + _config(sys.executable, url, modes))
     environ = {**os.environ, "HERMES_HOME": str(home)}
     config = ConfigStore(home).load(lookup=environ.get)
     hub = Hub(Home.at(home), environ, cwd=str(root))
@@ -178,3 +182,48 @@ def test_streamable_http_server_through_both(tmp_path: Path) -> None:
     assert [d["name"] for d in ours["defs"]] == sorted(d["name"] for d in main["defs"])
     for theirs, mine, call in zip(main["results"], ours["results"], HTTP_CALLS, strict=True):
         assert mine == theirs, call
+
+
+ARGUMENT_CALLS: list[tuple[str, dict[str, Any]]] = [
+    ("mcp__test__closed", {"levle": "error"}),
+    ("mcp__test__closed", {"arguments": {"level": "x"}}),
+    ("mcp__test__closed", {"level": "error"}),
+    ("mcp__test__either", {}),
+    ("mcp__test__either", {"a": "1", "b": "2"}),
+    ("mcp__test__ranged", {"n": 9}),
+    ("mcp__test__ranged", {"n": 0, "code": "abc"}),
+    ("mcp__test__ranged", {"n": "3"}),
+    ("tool_call", {"calls": [{"name": "mcp__test__ranged", "arguments": {"n": 9}}]}),
+    ("tool_call", {"calls": [{"name": "mcp__test__ranged", "arguments": {"code": "abc"}}]}),
+    ("tool_call", {"calls": [{"name": "mcp__test__either", "arguments": {}}]}),
+    ("tool_call", {"calls": [{"name": "mcp__test__either", "arguments": {"a": "1"}}]}),
+    ("tool_call", {"calls": [{"name": "mcp__test__closed", "arguments": {"levle": "x"}}]}),
+    ("tool_call", {"calls": [{"name": "mcp__test__closed", "arguments": {"level": "x", "levle": "x"}}]}),
+]
+
+
+# Call index -> why this tree answers differently on purpose (contracts/intended/REASONS.md, "Arguments of a
+# deferred tool called by its own name").
+_BY_NAME = ("a deferred tool called by its own name is checked against its whole schema as a tool_call is; main "
+            "sends it to the server unchecked")
+_CLOSED_FIRST = ("an undeclared name for a schema that closes the object is refused in main's direct-call words on "
+                 "every path; main's tool_call path reports the first schema error instead")
+ARGUMENT_INTENDED = {3: _BY_NAME, 4: _BY_NAME, 5: _BY_NAME, 6: _BY_NAME, 12: _CLOSED_FIRST, 13: _CLOSED_FIRST}
+
+
+def test_a_servers_argument_rules_hold_as_in_main(tmp_path: Path) -> None:
+    """Harness items 5 and 7. A third-party schema that closes the object refuses an undeclared name before the
+    server sees it, naming it (and the unwrap hint for `arguments`), as `main` does (ce029b91f8: zod/pydantic servers
+    strip unknown keys, so the misspelt call came back a default success). A bridged (`tool_call`) call is checked
+    against the server's own rules: its maximum is not waived (only a built-in handler clamps its own bounds) and a
+    root `oneOf` the provider-safe schema drops still holds."""
+    main = _main(tmp_path / "main", calls=ARGUMENT_CALLS, modes="tools,strict")
+    ours = _ours(tmp_path / "ours", calls=ARGUMENT_CALLS, modes="tools,strict")
+    for index, (theirs, mine, call) in enumerate(zip(main["results"], ours["results"], ARGUMENT_CALLS, strict=True)):
+        if index in ARGUMENT_INTENDED:
+            assert theirs != mine, f"intended difference vanished: {ARGUMENT_INTENDED[index]}"
+            assert '"error"' in mine and "The tool was NOT invoked." in mine, (call, mine)
+            continue
+        assert mine == theirs, call
+    by_name = {d["name"]: d for d in ours["defs"]}
+    assert by_name["mcp__test__either"] == {d["name"]: d for d in main["defs"]}["mcp__test__either"]

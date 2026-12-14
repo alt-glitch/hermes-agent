@@ -212,6 +212,12 @@ class ToolSpec:
     parallel_safe: bool = False
     max_result_chars: int | None = None
     guard: Ref | None = None           # guard(args, ctx) -> approval Request | None: what needs consent
+    # an MCP server's or a plugin's tool: its schema is its author's promise, not a description of a handler of ours
+    # (a schema that closes the object refuses undeclared names; no bound in it is waived for a handler to clamp)
+    third_party: bool = False
+    # the parameters with rules `schema` cannot carry to a provider (a root oneOf/anyOf/allOf/enum/not):
+    # arguments are validated against these; None: `schema`'s parameters say everything
+    rules: Mapping[str, Any] | None = None
 
 
 class Status(enum.Enum):
