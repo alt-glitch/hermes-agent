@@ -61,3 +61,17 @@ def test_mapping_and_disabling_the_sources_reads_and_writes_as_main(tmp_path: Pa
         assert ours == theirs, (step, theirs, ours)
     assert ours[3]["onepassword"]["env"] == {"ANTHROPIC_API_KEY": "op://Work/Claude/credential",
                                              "MARKUP": "op://v/[bold]x[/bold]/f", "LATER": "op://v/i/f"}
+
+
+@pytest.mark.parametrize("section", ["bitwarden", "onepassword"])
+def test_disabling_a_source_that_is_on_writes_enabled_false_as_main(tmp_path: Path, section: str) -> None:
+    """Where the file turned the source on, disable writes `enabled: false` and keeps the rest of the block. stderr
+    is left out: with a source on, `main` prints its start-up source report there first (not built yet here,
+    plans/plugins-v1.md)."""
+    start = f"model:\n  default: some-model\nsecrets:\n  {section}:\n    enabled: true\n    cache_ttl_seconds: 0\n"
+    for side in ("main", "new"):
+        (tmp_path / side / "home").mkdir(parents=True)
+        (tmp_path / side / "home" / "config.yaml").write_text(start)
+    theirs, ours = (_run(main, tmp_path, ["secrets", section, "disable"]) for main in (True, False))
+    assert (ours[0], ours[1], ours[3]) == (theirs[0], theirs[1], theirs[3]), (theirs, ours)
+    assert ours[3] == {section: {"enabled": False, "cache_ttl_seconds": 0}}
