@@ -142,6 +142,35 @@ def test_slash_skills_stack_once_in_a_real_turn_without_echoing_their_contents(t
         assert "Record each halt." not in "\n".join(active.term.screen_lines())
 
 
+def test_retry_keeps_the_reviewed_skill_and_rejects_a_changed_one_before_rewind(tmp_path: Path) -> None:
+    """`/retry` resends a skill turn as it was first sent (the reviewed skill text) and refuses one whose skill
+    changed since, before anything is taken back (main's REPL; `commands.run` /retry, rw/slash d439dcaccb)."""
+    with_steps = [{"text": text} for text in ("Initial route.", "Route checked.", "Still here.")]
+    for active in chat(tmp_path, with_steps):
+        path = tmp_path / "home/skills/route-log/SKILL.md"
+        path.parent.mkdir(parents=True)
+        source = "---\nname: route-log\ndescription: Travel\n---\nRecord each halt."
+        path.write_text(source)
+        active.send("/route-log Walk the coast.")
+        active.term.wait_text("Initial route.", timeout=45, screen_only=True)
+        active.send("/retry")
+        active.term.wait_text("Route checked.", timeout=45, screen_only=True)
+        first, second = active.requests()
+        original = first["messages"][-1]["content"]
+        assert "Record each halt." in str(original)
+        assert second["messages"][-1]["content"] == original
+        path.write_text(source.replace("halt", "mile"))
+        active.send("/retry")
+        active.term.wait_idle(600, timeout=10)
+        assert len(active.requests()) == 2
+        assert "Record each halt." not in "\n".join(active.term.screen_lines())
+        active.send("Continue.")
+        active.term.wait_text("Still here.", timeout=45, screen_only=True)
+        follow_up = str(active.requests()[-1]["messages"])
+        assert "Route checked." in follow_up and "Record each halt." in follow_up
+        assert "Record each mile." not in follow_up
+
+
 @pytest.mark.parametrize("draft", ["", "My newer draft"])
 def test_changed_queued_skill_is_never_sent_and_preserves_the_composer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                     draft: str) -> None:
