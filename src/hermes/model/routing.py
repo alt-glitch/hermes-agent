@@ -25,6 +25,7 @@ from hermes.model.types import ENTRA_SCOPE, ApiMode, Minted, Purpose, Route, Sec
 
 NO_KEY = "no-key-required"
 USER_AGENT = "HermesAgent"
+OPENAI_API = "https://api.openai.com/v1"   # `provider: openai` with no URL of its own (`_direct_openai`)
 
 
 class RouteProblem(enum.Enum):
@@ -111,6 +112,8 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     named = None if direct else find_named(request.config, request.provider, frozenset(table.providers))
     if named is not None:
         request, named = _as_custom(request, named, environ, auth)
+    else:
+        request = _direct_openai(request, environ)
     row, base_url = _provider(request, environ, table, auth)
     if not base_url:
         raise RouteError(RouteProblem.MISSING, f"provider {row.id!r} needs model.base_url")
@@ -231,6 +234,21 @@ def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str
                                  model=request.model or named.model, headers=headers)
     # Extra request fields can contain credentials just like the endpoint's headers.
     return routed, named if target.origin == origin else None
+
+
+def _direct_openai(request: RouteRequest, environ: Mapping[str, str]) -> RouteRequest:
+    """`provider: openai` (`main` #116055, `expand_direct_api_alias`): the custom route at the user's OpenAI
+    endpoint: a URL of the request's own (a fallback or auxiliary entry's), else `OPENAI_BASE_URL` (a proxy the
+    key was issued for), else api.openai.com. `model.base_url` is not one: `main` passes only an explicit URL
+    on, so its main model goes to OpenAI with the OpenAI key. A `providers.openai` entry is a named endpoint
+    and was taken before this."""
+    if request.provider.strip().casefold() != "openai":
+        return request
+    own = request.base_url.strip()
+    if own and own == str(_section(request.config, "model").get("base_url") or "").strip():
+        own = ""
+    base = own or environ.get("OPENAI_BASE_URL", "").strip().rstrip("/") or OPENAI_API
+    return dataclasses.replace(request, provider="custom", base_url=base)
 
 
 def _managed_local(request: RouteRequest) -> RouteRequest:

@@ -291,7 +291,7 @@ def _background(ctx: ToolContext, env: environment.Environment, request: Request
         watch = ()
     procs = environment.processes(ctx, env.policy.daemon_term_grace_seconds)
     launch = Launch(request.command, cwd, notify, watch, request.heartbeat if notify else 0, request.persist, pty,
-                    turn=ctx.turn)
+                    turn=ctx.turn, call=ctx.call_id)
     try:
         proc = procs.start(env.backend, shell.background(request.command, cwd, env.snapshot), launch)
     except (OSError, BackendError) as exc:

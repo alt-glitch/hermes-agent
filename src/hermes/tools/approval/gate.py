@@ -22,7 +22,7 @@ from hermes.tools.approval.display import visible
 from hermes.tools.approval.grants import remember_always
 from hermes.tools.approval.policy import Mode, Policy
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome
-from hermes.tools.registry.types import ApprovalState, ToolContext
+from hermes.tools.registry.types import ApprovalState, DeniedBy, ToolContext
 
 logger = logging.getLogger(__name__)
 Verdict = Allow | Block
@@ -82,11 +82,11 @@ class _Run:
 def check(request: Request, ctx: ToolContext) -> Verdict:
     """The gate's answer for *request* in this conversation. Never raises for a refusal."""
     state = ctx.state.approvals
-    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot,
+    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot,
                          yolo=state.yolo, human=ctx.ask is not None, hermes_home=str(ctx.home.path),
-                         cwd=str(ctx.cwd))
+                         cwd=str(ctx.cwd), delegated=ctx.delegated)
     run = _Run(request, policy, ctx)
-    decision = decide(request, policy, frozenset(state.session_keys), platform=ctx.platform)
+    decision = decide(request, policy, frozenset(state.session_keys), platform=ctx.approvals_platform)
     if isinstance(decision, Allow):
         run.fire(Event.ALLOW, decision)
     elif isinstance(decision, Block):
@@ -103,7 +103,7 @@ def check(request: Request, ctx: ToolContext) -> Verdict:
 def hook_approval(name: str, reason: str, rule: str, ctx: ToolContext) -> Block | None:
     """Ask the same human gate for any tool. Its own guard still runs on the final arguments."""
     state = ctx.state.approvals
-    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot,
+    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot,
                          yolo=state.yolo, human=ctx.ask is not None)
     key = f"plugin_rule:{rule}"
     if policy.yolo or policy.mode is Mode.OFF or key in state.session_keys or key in policy.allowlist:
@@ -205,7 +205,7 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
     one_shot = ask.one_shot or run.smart_denied
     gate = _gate_text(request)
     detail = request.text if request.kind is Kind.COMMAND else f"execute_code <<'PY'\n{request.text}\nPY"
-    if request.kind is Kind.CODE or run.ctx.platform not in LOCAL_VIEWERS:
+    if request.kind is Kind.CODE or run.ctx.approvals_platform not in LOCAL_VIEWERS:
         detail = _redacted(detail)
     choices = ("once", "deny") if one_shot else ("once", "session", "always", "deny")
     # The person sees every character that will run; the command itself is untouched.
@@ -213,23 +213,23 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
                                  timeout=float(policy.timeout)))
     breaker = _breaker(state, policy)
 
-    def refuse(template: str, outcome: str, **fmt: str) -> None:
+    def refuse(template: str, outcome: str, by: DeniedBy, **fmt: str) -> None:
         message = template.format(description=ask.description, breaker=breaker, **fmt)
-        run.fire(Event.REFUSED, Block(message, outcome))
+        run.fire(Event.REFUSED, Block(message, outcome, by=by))
 
     if isinstance(reply, NoReply):
         if reply.outcome is Outcome.TIMED_OUT:
-            refuse(gate.timeout, "timeout")
+            refuse(gate.timeout, "timeout", "expired")
         else:
             cause = reply.notice or reply.outcome.value
-            refuse(gate.refused, "cancelled", reason=text.CANCELLED_REASON.format(cause=cause))
+            refuse(gate.refused, "cancelled", "withdrawn", reason=text.CANCELLED_REASON.format(cause=cause))
         return
     decision = reply.decision if isinstance(reply, ApprovalReply) else ""
     if decision == "deny":
-        refuse(gate.denied, "denied")
+        refuse(gate.denied, "denied", "person")
         return
     if decision not in ("once", "session", "always"):
-        run.fire(Event.REFUSED, Block(text.UNRECOGNIZED, "unrecognized_answer"))
+        run.fire(Event.REFUSED, Block(text.UNRECOGNIZED, "unrecognized_answer", by="person"))
         return
     if not one_shot and decision in ("session", "always"):
         state.session_keys.update(ask.keys)

@@ -133,7 +133,7 @@ def complete_from_main(request_path: Path, result_path: Path, environ: Mapping[s
         if request.restart_gateway and not request.gateway_mode:
             restarted = restart_gateway(tree.launcher, request.home, environ)
             if restarted is not None:
-                say(f"  {'✓' if restarted.ok else '⚠'} {restarted.detail}")
+                say(f"  {restarted.mark} {restarted.detail}")
         return _finish(request, result_path, installed, say, rolled_back=None)
     say(f"  ✗ {installed.detail}")
     return _finish(request, result_path, installed, say, rolled_back=_roll_back(tree, request, saved, environ, say))

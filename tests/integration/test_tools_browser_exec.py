@@ -302,7 +302,7 @@ def test_browser_exec_shares_only_the_agents_private_screen(tmp_path: Path, site
     inspect = ToolCall("2", "browser_exec", json.dumps({"code": "print(js('document.title'))"}))
     try:
         display.start(viewer, 800, 600)
-        opened = dispatch.run(navigate, surface, ctx)
+        opened = dispatch.run(navigate, surface, ctx).outcome
         assert "Hermes test page" in opened.content, opened
         deadline = time.monotonic() + 5
         while True:
@@ -315,12 +315,12 @@ def test_browser_exec_shares_only_the_agents_private_screen(tmp_path: Path, site
             assert time.monotonic() < deadline, "the tool's test page never appeared on Screen"
             time.sleep(0.05)
         display.control(viewer, True)
-        blocked = dispatch.run(inspect, surface, ctx)
+        blocked = dispatch.run(inspect, surface, ctx).outcome
         assert blocked.status is Status.DENIED and "viewer controls" in blocked.content
         display.control(viewer, False)
-        assert "Hermes test page" in dispatch.run(inspect, surface, ctx).content
+        assert "Hermes test page" in dispatch.run(inspect, surface, ctx).outcome.content
         display.detach(viewer)
-        assert dispatch.run(inspect, surface, ctx).status is Status.DENIED
+        assert dispatch.run(inspect, surface, ctx).outcome.status is Status.DENIED
     finally:
         display.close()
         ctx.state.close()

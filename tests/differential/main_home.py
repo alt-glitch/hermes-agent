@@ -506,6 +506,12 @@ class World:
         time.sleep(0.5)
         after = snapshot(self.home)
         touched = sorted(k for k, v in after["routes"].items() if before["routes"].get(k) != v)
+        # `main` sometimes rewrites an earlier chat's row while this turn runs (seen for the Telegram group and
+        # Signal DM rows, under load): when this turn also wrote a row of its own, the earlier chat's is not this
+        # chat's route.
+        owned = {key for chat in self.chats for key in chat["routes_touched"]}
+        if len(touched) > 1 and (fresh := [key for key in touched if key not in owned]):
+            touched = fresh
         self.chats.append({"chat": label, "path": path, "event": event, "routes_touched": touched})
         print(f"{label}: {touched}", flush=True)
 

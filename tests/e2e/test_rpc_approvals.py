@@ -87,15 +87,37 @@ def test_denied_runs_nothing_and_the_model_hears_it(stdio: Any, tmp_path: Path) 
     assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
     assert target.exists()
     finished = peer.until("tool.finished", since=0)["event"]
-    assert finished["end"] == "refused" and finished["is_error"]
+    assert finished["end"] == "refused" and finished["is_error"] and finished["refused_by"] == "person"
     history = peer.call("sessions.messages", {"session": "ap-deny"})["messages"]
     tool, = [message for message in history if message["role"] == "tool"]
     assert tool["id"] == finished["result"]
     assert tool["parts"][0]["end"] == finished["end"] and tool["parts"][0]["is_error"]
+    # A reopened conversation draws who refused and how long it waited, as the live one did (terminal R7).
+    ending = tool["parts"][0]["ending"]
+    assert ending["end"] == "refused" and ending["refused_by"] == "person" and ending["duration_s"] >= 0
     result = _tool_result(peer, "ap-deny")
     assert result["status"] == "blocked" and "denied" in result["error"].lower()
     sent = [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
     assert sent[-1]["messages"][-1]["role"] == "tool"
+
+
+def test_a_client_joining_mid_turn_reads_who_refused_from_the_stored_row(stdio: Any, tmp_path: Path) -> None:
+    """The refused call's row is stored when the call ends, so a client that attaches while the turn still runs
+    (here: the second card is open) learns who refused it from the history, without the live event."""
+    target = _target(tmp_path / "requests.jsonl")
+    peer, _log = _start(stdio, [_rm(target), _rm(target), {"text": "Left it."}], "ap-join")
+    deny = {"kind": "approval", "decision": "deny"}
+    first = peer.until("prompt.opened")["event"]["prompt"]
+    assert peer.call("turn.respond", {"session": "ap-join", "prompt": first["id"], "answer": deny})["accepted"]
+    opened = [i for i, e in enumerate(peer.events) if e["event"]["kind"] == "prompt.opened"]
+    after_first = opened[0] + 1
+    second = peer.until("prompt.opened", since=after_first)["event"]["prompt"]
+    assert second["id"] != first["id"]
+    history = peer.call("sessions.messages", {"session": "ap-join"})["messages"]
+    tool, = [message for message in history if message["role"] == "tool"]
+    assert tool["parts"][0]["ending"]["refused_by"] == "person"
+    assert peer.call("turn.respond", {"session": "ap-join", "prompt": second["id"], "answer": deny})["accepted"]
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
 
 
 def test_nobody_answering_expires_the_card_and_runs_nothing(stdio: Any, tmp_path: Path) -> None:
@@ -111,6 +133,7 @@ def test_nobody_answering_expires_the_card_and_runs_nothing(stdio: Any, tmp_path
     assert target.exists()
     result = _tool_result(peer, "ap-late")
     assert result["status"] == "blocked" and "timed out" in result["error"].lower()
+    assert peer.until("tool.finished", since=0)["event"]["refused_by"] == "expired"   # nobody answered, not "you"
 
 
 def test_an_interrupt_while_asking_withdraws_the_card_and_runs_nothing(stdio: Any, tmp_path: Path) -> None:
@@ -153,3 +176,11 @@ def test_yolo_from_the_terminal_ui_skips_the_card_for_this_conversation_until_tu
                                       "answer": {"kind": "approval", "decision": "deny"}})["accepted"]
     assert peer.until("turn.finished", since=mark)["event"]["outcome"] == "answered"
     assert second.exists()
+
+
+def test_a_command_that_is_never_allowed_is_refused_by_the_hard_line_without_asking(stdio: Any) -> None:
+    peer, _log = _start(stdio, [{"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf /"}}]},
+                                {"text": "Refused."}], "ap-hard")
+    finished = peer.until("tool.finished", since=0)["event"]
+    assert finished["end"] == "refused" and finished["refused_by"] == "hard_block"
+    assert "prompt.opened" not in [e["event"]["kind"] for e in peer.events]

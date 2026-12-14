@@ -35,7 +35,7 @@ def _surface(ctx: ToolContext, enabled: tuple[str, ...] = ("a2a",)) -> ToolSurfa
 
 
 def _run(ctx: ToolContext, tool: str, **params: object) -> ToolOutcome:
-    return run_tool(ToolCall("id", tool, json.dumps(params)), _surface(ctx), ctx)
+    return run_tool(ToolCall("id", tool, json.dumps(params)), _surface(ctx), ctx).outcome
 
 
 def test_a2a_exposure_needs_profile_opt_in_and_toolset(tmp_path: Path) -> None:

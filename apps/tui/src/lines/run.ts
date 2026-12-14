@@ -67,6 +67,8 @@ export class LinePrinter {
       case 'sessions.changed':
       case 'delegation.changed':
       case 'process.changed':
+      case 'process.output':
+      case 'program.changed':
       case 'tool.progress':
       case 'turn.phase':
       case 'turn.started':

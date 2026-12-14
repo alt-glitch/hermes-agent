@@ -85,8 +85,8 @@ class Asking:
     session_id: str
     hooks: Fired | None = None         # plugin `approval.*` hooks; None when no plugin wants them
 
-    def for_call(self, call: ToolCall) -> Callable[[Question], Reply]:
-        return lambda question: self.ask(question, call)
+    def for_call(self, call: ToolCall) -> CallAsker:
+        return CallAsker(self, call)
 
     def ask(self, question: Question, call: ToolCall | None) -> Reply:
         pending = OpenQuestion(f"{self.session_id}:q{next(self.ids)}", question, call)
@@ -111,6 +111,19 @@ class Asking:
         if approval is not None:
             approval.approval_answered(pending.id, _choice(reply))
         return reply
+
+
+@dataclass(frozen=True, slots=True)
+class CallAsker:
+    """What one tool call's `ToolContext.ask` is: the turn's asker, naming the call. A delegated child working for
+    this call asks through the same asker (`asking`), so its questions reach the person this conversation's turn
+    reaches."""
+
+    asking: Asking
+    call: ToolCall
+
+    def __call__(self, question: Question) -> Reply:
+        return self.asking.ask(question, self.call)
 
 
 def _choice(reply: Reply) -> str:
