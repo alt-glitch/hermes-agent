@@ -66,6 +66,13 @@ class Admission:
     payload: Mapping[str, Any]
     skill_revision: str | None = None
 
+    @property
+    def retry_of(self) -> str | None:
+        """The request this one retries (a turn lost with its process, run again on a person's Retry): the
+        `retry_of` key of its payload, so `main`'s table keeps its columns."""
+        value = self.payload.get("retry_of")
+        return value if isinstance(value, str) and value else None
+
 
 def digest(payload: JsonMapping) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()

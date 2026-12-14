@@ -4,7 +4,8 @@ The hold is a `state_meta` row (`hermes.store.admissions.Admissions.hold`): the 
 process reads `held()` and starts none of them until new input or a resume lifts it (`release`); a hold whose rows
 all left the queue holds nothing, and nothing is held when nothing was queued. `main` keeps the hold in memory
 (gateway/session_queue_hold.py: its restart lets the queue run); it opens, lists and continues a home that carries
-the row, and leaves the row as it found it.
+the row, and leaves the row as it found it. A turn lost with its process stays `unknown` (main's own status), and
+a Retry links its new request to it in the payload (harness invariant 34), which main reads past.
 """
 
 import sqlite3
@@ -95,12 +96,32 @@ def test_a_hold_whose_rows_left_the_queue_holds_nothing(tmp_path: Path) -> None:
         ledger.db.close()
 
 
+def test_a_retry_names_the_lost_request_it_runs_again(tmp_path: Path) -> None:
+    """A turn lost with its process is `unknown`; a person's Retry admits a new request linked to it (harness
+    invariant 34), in the payload so the table keeps `main`'s columns."""
+    home = _home(tmp_path)
+    ledger = _admissions(home)
+    try:
+        ledger.begin(SESSION, "r-lost", Intent.QUEUE, {"text": "slow one"}, epoch=1, generation=1)
+        assert ledger.abandon_started(epoch=2) == 1
+        (lost,) = ledger.unknown(SESSION)
+        assert lost.request == "r-lost" and lost.retry_of is None
+        ledger.queue(SESSION, "r-retry", Intent.QUEUE, {"text": "slow one", "retry_of": "r-lost"})
+        assert ledger.find(SESSION, "r-retry").retry_of == "r-lost"
+    finally:
+        ledger.db.close()
+
+
 @requires_main
 def test_main_opens_lists_and_keeps_a_home_with_a_held_queue(tmp_path: Path) -> None:
+    """`main` opens, lists and exports a home holding a held queue, a lost turn and its retry, and leaves them."""
     home = _home(tmp_path)
     _queue(home, "r-1")
     ledger = _admissions(home)
     try:
+        ledger.begin(SESSION, "r-lost", Intent.QUEUE, {"text": "slow one"}, epoch=1, generation=1)
+        ledger.abandon_started(epoch=2)
+        ledger.queue(SESSION, "r-retry", Intent.QUEUE, {"text": "slow one", "retry_of": "r-lost"})
         assert ledger.hold(SESSION)
     finally:
         ledger.db.close()
@@ -120,5 +141,7 @@ def test_main_opens_lists_and_keeps_a_home_with_a_held_queue(tmp_path: Path) -> 
     later = _admissions(home)
     try:
         assert later.held() == {SESSION}
+        assert [a.request for a in later.unknown(SESSION)] == ["r-lost"]
+        assert later.find(SESSION, "r-retry").retry_of == "r-lost"
     finally:
         later.db.close()
