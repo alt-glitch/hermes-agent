@@ -252,3 +252,38 @@ test("agents: a child's own agents hang under it and the parent's rail runs on p
   expect(shown[at]).toMatch(/^ {2}│ {2}└─ ◐ Shard 1a/)
   expect(shown[at + 1]).toMatch(/^ {2}└─ ✓ Survey shard 2/)
 })
+
+test('agents: the selected child says what it spent, and with the agents below it (core R4)', async () => {
+  const parent = newSessionId()
+  const running = { kind: 'running' as const, since: NOW - 20, activity: 'terminal', tools: 1 }
+  const spent = (input: number, output: number, calls: number) => ({
+    input,
+    output,
+    cache_read: 0,
+    reasoning: 0,
+    calls,
+  })
+  const lead = { ...child(0, 'Lead the survey', running), tokens: spent(12_000, 1_500, 4) }
+  const top: Delegation = {
+    id: 'top',
+    parent,
+    mode: 'sync',
+    call: null,
+    started_at: NOW - 30,
+    children: [lead],
+  }
+  const under: Delegation = {
+    id: 'under',
+    parent: lead.session ?? parent,
+    mode: 'sync',
+    call: null,
+    started_at: NOW - 15,
+    children: [
+      { ...child(0, 'Shard a', running), tokens: spent(20_000, 2_000, 3) },
+      { ...child(1, 'Shard b', running), tokens: spent(8_000, 500, 1) },
+    ],
+  }
+  const shown = await frame(new WorkPanel('agents'), { processes: [], delegations: [top, under] }, 160, 30)
+  expect(shown).toContain('tokens 12k in · 2k out · 4 calls')
+  expect(shown).toContain('with 2 below: 40k in · 4k out · 8 calls')
+})

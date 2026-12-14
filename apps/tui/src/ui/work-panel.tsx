@@ -5,7 +5,7 @@
  * output below. The header names the keys valid for the selected row only.
  */
 
-import type { Child, ChildState, Process } from '@hermes/wire'
+import type { Child, ChildState, ChildTokens, Process } from '@hermes/wire'
 import { For, Show, createMemo } from 'solid-js'
 import type { WorkView } from '../run/work'
 import type { Line, Style } from '../text/styled'
@@ -23,6 +23,7 @@ import {
   REATTACHED,
   reattached,
 } from '../views/process'
+import { compact } from '../views/turn'
 import { LineView, Lines } from './line'
 
 export interface WorkFrame {
@@ -171,6 +172,19 @@ function childDetail(f: WorkFrame, width: number): Line[] {
     how,
     ...(f.view.below > 0 ? [`${f.view.below} live below`] : []),
   ].join(' · ')
+  const used = (k: ChildTokens): string =>
+    [
+      `${compact(k.input)} in`,
+      `${compact(k.output)} out`,
+      ...(k.cache_read > 0 ? [`${compact(k.cache_read)} cached`] : []),
+      `${k.calls} call${k.calls === 1 ? '' : 's'}`,
+    ].join(' · ')
+  const sub = f.view.subtree
+  const tokens =
+    c.tokens.calls === 0 && sub === null
+      ? null
+      : `tokens ${used(c.tokens)}` +
+        (sub === null ? '' : `  ·  with ${sub.agents} below: ${used(sub.tokens)}`)
   const said =
     st.kind === 'succeeded'
       ? wrapped(st.summary, { fg: t.text, italic: true }, width - 2, 3)
@@ -183,6 +197,7 @@ function childDetail(f: WorkFrame, width: number): Line[] {
   return [
     ...wrapped(c.goal, { fg: t.label, bold: true }, width - 2, 2),
     ...wrapped(who, { fg: t.muted }, width - 2, 2),
+    ...(tokens === null ? [] : wrapped(tokens, { fg: t.muted }, width - 2, 2)),
     ...said,
   ].map((l): Line => [pad].concat(l))
 }
