@@ -120,7 +120,8 @@ def test_an_upgraded_home_signed_in_by_main_works_here_and_main_still_runs_on_it
     turn = run("ours", home, google, "-z", "Again.")
     assert turn.returncode == 0, turn.stderr
     refresh = google.grants[-1]
-    assert refresh["form"]["grant_type"] == "refresh_token" and refresh["form"]["refresh_token"] == "1//stand-in-refresh-1"
+    assert refresh["form"]["grant_type"] == "refresh_token"
+    assert refresh["form"]["refresh_token"] == "1//stand-in-refresh-1"
     stored = json.loads((home / "credentials" / "google_accounts.json").read_text())["accounts"][google.sub]
     key = {k: stored["dpop_jwk_private"][k] for k in ("kty", "crv", "x", "y")}
     header = refresh["dpop"].split(".")[0]

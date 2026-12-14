@@ -230,3 +230,88 @@ def test_a_call_without_a_signature_is_replayed_with_the_skip_marker(tmp_path: P
     turn = run(home, google, "-z", "List todos.", "--toolsets", "todo")
     assert turn.returncode == 0, turn.stderr
     assert "skip_thought_signature_validator" in json.dumps(google.requests[1]["body"]["input"])
+
+
+@pytest.mark.parametrize(("status", "words"), [
+    (451, "Google AI Ultra plan sign-in is not available in your region."),
+    (404, "Google Desktop OAuth client is not configured yet."),
+])
+def test_sign_in_says_why_the_desktop_client_is_unavailable(tmp_path: Path, google: StandIn, status: int,
+                                                           words: str) -> None:
+    """main's desktop-config words: a region refusal (451) and a client not configured yet (404); nothing stored."""
+    home = root_with_plugin(tmp_path)
+    google.config_status = status
+    done = run(home, google, "auth", "add", "google-ai-ultra", "--no-browser")
+    assert done.returncode != 0
+    assert words in done.stdout + done.stderr
+    assert not (home / "credentials" / "google_accounts.json").exists()
+
+
+def test_a_refused_code_exchange_stores_nothing(tmp_path: Path, google: StandIn) -> None:
+    home = root_with_plugin(tmp_path)
+    google.exchange_error = "invalid_grant"
+    done = sign_in(home, google)
+    assert done.returncode != 0
+    assert "Google token exchange was rejected (HTTP 400, invalid_grant)." in done.stdout + done.stderr
+    assert not (home / "credentials" / "google_accounts.json").exists()
+
+
+def test_a_revoked_grant_drops_the_account_and_status_says_the_session_expired(tmp_path: Path,
+                                                                              google: StandIn) -> None:
+    """main: a refresh answered invalid_grant removes the account (a 7-day grant ended or was revoked); the next
+    status tells the person to sign in again instead of claiming a sign-in."""
+    google.expires_in = 30
+    home = root_with_plugin(tmp_path)
+    assert sign_in(home, google).returncode == 0
+    google.live_refresh = "1//revoked-elsewhere"
+    turn = run(home, google, "-z", "Hi.")
+    assert "Your Google AI Ultra session has expired or was revoked (invalid_grant)." in turn.stderr
+    assert json.loads((home / "credentials" / "google_accounts.json").read_text())["accounts"] == {}
+    shown = run(home, google, "auth", "status", "google-ai-ultra").stdout.strip()
+    assert shown == ("google-ai-ultra: session expired for ultra.user@example.com (Google sign-in grants expire "
+                     "after 7 days). Run `hermes auth add google-ai-ultra` to sign in again.")
+
+
+def test_with_an_os_keychain_the_secrets_stay_out_of_the_files(tmp_path: Path, google: StandIn) -> None:
+    """main's store: with an OS keychain the refresh token and the DPoP key live there, the account file and the
+    pool row hold only references; a turn and a refresh still work, and disconnect removes them."""
+    home = root_with_plugin(tmp_path)
+    vault = tmp_path / "keychain.json"
+    repo = str(Path(__file__).resolve().parents[2])
+    keychain = {"PYTHON_KEYRING_BACKEND": "tests.integration.keyring_standin.Keychain",
+                "KEYRING_STANDIN_FILE": str(vault), "PYTHONPATH": repo}
+
+    def with_keychain(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(HERMES), *args], env={**env(home, google), **keychain}, capture_output=True,
+                              text=True, timeout=180, check=False, cwd=env(home, google)["HOME"])
+
+    child = subprocess.Popen([str(HERMES), "auth", "add", "google-ai-ultra", "--no-browser"],
+                             env={**env(home, google), **keychain}, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=env(home, google)["HOME"])
+    assert child.stdout is not None
+    for line in child.stdout:
+        if found := re.search(r"https://accounts\.google\.com/o/oauth2/v2/auth\?\S+", line):
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(found.group(0)).query))
+            google.nonce = query["nonce"]
+            urllib.request.urlopen(f"{query['redirect_uri']}?code=4/k&state={query['state']}", timeout=30).read()
+            break
+    child.communicate(timeout=180)
+    assert child.returncode == 0
+    account = json.loads((home / "credentials" / "google_accounts.json").read_text())["accounts"][google.sub]
+    assert account["storage_backend"] == "keychain" and "refresh_token" not in account
+    assert "dpop_jwk_private" not in account and account["refresh_token_ref"].startswith("keychain:")
+    secrets = json.loads(vault.read_text())
+    assert google.live_refresh in secrets.values()
+    row = json.loads((home / "auth.json").read_text())["credential_pool"]["google-ai-ultra"][0]
+    assert google.live_refresh not in json.dumps(row)
+
+    auth = json.loads((home / "auth.json").read_text())
+    auth["credential_pool"]["google-ai-ultra"][0]["expires_at"] = "2000-01-01T00:00:00+00:00"
+    (home / "auth.json").write_text(json.dumps(auth))
+    turn = with_keychain("-z", "Hi.")
+    assert turn.returncode == 0, turn.stderr
+    assert google.requests[-1]["headers"]["authorization"] == "Bearer ya29.stand-in-2"
+    assert google.live_refresh in json.loads(vault.read_text()).values()
+
+    assert with_keychain("auth", "disconnect", "google-ai-ultra").returncode == 0
+    assert json.loads(vault.read_text()) == {}

@@ -119,6 +119,8 @@ class StandIn:
         self.requests: list[dict[str, Any]] = []      # {"body": ..., "headers": ...} per inference request
         self.replies: list[Any] = []
         self.challenge_nonce = ""                     # set: the next refresh is answered `use_dpop_nonce` once
+        self.config_status = 200                      # the desktop-config route's status (451: region, 404: none)
+        self.exchange_error = ""                      # set: the code exchange is refused with this OAuth error
         self.live_refresh = ""
         self.issued = 0
         self._folder = tempfile.TemporaryDirectory(prefix="google-standin-")
@@ -188,6 +190,9 @@ class StandIn:
             def do_GET(self) -> None:
                 if self.host == "portal.nousresearch.com" and self.path.startswith(
                         "/api/oauth/gemini-auth/desktop-config"):
+                    if standin.config_status != 200:
+                        self._json(standin.config_status, {"error": "unavailable"})
+                        return
                     self._json(200, {"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET},
                                {"Cache-Control": "max-age=300"})
                     return
@@ -212,6 +217,9 @@ class StandIn:
                     standin.grants.append({"form": form, "dpop": self.headers.get("DPoP", "")})
                     if form.get("client_secret") != CLIENT_SECRET or form.get("client_id") != CLIENT_ID:
                         self._json(401, {"error": "invalid_client"})
+                        return
+                    if form.get("grant_type") == "authorization_code" and standin.exchange_error:
+                        self._json(400, {"error": standin.exchange_error})
                         return
                     if form.get("grant_type") == "authorization_code":
                         self._json(200, standin._tokens(id_token=True), {"DPoP-Nonce": "nonce-0"})
