@@ -1150,9 +1150,7 @@ run(
       )
     }
     // Each jump read only as far back as its hit: two pages of the three.
-    const seenP = await allPrompts(window)
-    console.log('PROBE', JSON.stringify(seenP), await window.eval<string>("JSON.stringify([document.querySelectorAll('.thread-turn').length, document.querySelector('.thread-turns').style.paddingTop, document.querySelector('.thread-scroll').scrollHeight, !!document.querySelector('.thread-earlier'), document.querySelectorAll('.thread-gap').length])"))
-    expect(seenP).toHaveLength(50)
+    expect(await allPrompts(window)).toHaveLength(50)
   },
   seedTimeline,
 )
