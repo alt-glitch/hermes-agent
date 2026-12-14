@@ -79,7 +79,7 @@ from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, lineage, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
-from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_todos
+from hermes.tools import Budget, ConversationState, Provisioner, ToolSurface, restore_todos
 from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
@@ -369,8 +369,10 @@ class Session:
         *uid* is the user row's message uid (minted when None). *images* are local files the user
         attached: sent as pictures or described, as `main` does on this session's platform
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
-        message (a cron run's), sent and stored with it. A caller that owns the work before the
-        turn begins can supply its stop signal, including a stop already requested."""
+        message (a cron run's, shown and stored with it; a turn's guidance, `Kind.GUIDANCE`, on the
+        model's copy only, never in the system prompt, so the cached prefix holds). A caller that
+        owns the work before the turn begins can supply its stop signal, including a stop already
+        requested."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
@@ -420,7 +422,8 @@ class Session:
                 if prepared:
                     message = message.plus(PluginContext(prepared))
                 turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
-                                     turn_images=tuple(i.named for i in message.images if i.hinted))
+                                     turn_images=tuple(i.named for i in message.images if i.hinted),
+                                     budget=Budget.for_window(self._compaction.policy.context_length))
                 result = run_turn(turn, message, uid)
             turn_hooks.finish(turn, result)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):

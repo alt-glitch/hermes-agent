@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from hermes.model import Cancel
 from hermes.model.cancel import Stop, StopIssuer
+from hermes.tools.registry.spillover import Budget
 from pm import InstallError
 
 if TYPE_CHECKING:
@@ -436,6 +437,7 @@ class ToolContext:
     # (None: a conversation of the user's)
     delegated_for: str | None = None
     tools: ToolSurface | None = None    # the conversation's tools, set by `dispatch.run` for the call it runs
+    budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
 
     @property
     def delegated(self) -> bool:
