@@ -498,6 +498,8 @@ def onepassword_token(ctx: Context[OpToken]) -> int:
 
 
 def bitwarden_install(ctx: Context[BwInstall]) -> int:
+    if _elsewhere(ctx):
+        return 1
     console = Console()
     environ = effective.secrets(ctx)
     try:
