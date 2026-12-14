@@ -16,11 +16,12 @@ exports nothing, so importing one service never imports another.
 - ``install``: the install's facts (root, method, channel, checkout, update status) from its stamp.
 - ``version``: the version report (``hermes --version`` and ``/version`` on every surface).
 - ``uninstall``: ``hermes uninstall`` (keep data, full, data only, the desktop app, the guards on the home).
+- ``verify``: ``hermes verify`` (a project's run recipe and the smoke test that runs it).
 """
 
 __all__: list[str] = []
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["account_usage", "backup", "config_upgrade", "diagnostics", "estop", "insights", "install", "kanban",
-            "maintenance", "memory", "migrate", "projects", "security", "setup", "uninstall", "update", "version",
-            "webhooks", "working_diff", "worktrees"]
+            "maintenance", "memory", "migrate", "projects", "security", "setup", "uninstall", "update", "verify",
+            "version", "webhooks", "working_diff", "worktrees"]

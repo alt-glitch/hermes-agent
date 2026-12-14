@@ -22,4 +22,4 @@ from hermes.agent.prompt.texts import DEFAULT_IDENTITY, SEEDED_SOULS
 __all__ = ["DEFAULT_IDENTITY", "SEEDED_SOULS"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["build", "environment", "facts", "personality", "size", "types"]
+__all__ += ["build", "coding", "environment", "facts", "personality", "size", "types"]
