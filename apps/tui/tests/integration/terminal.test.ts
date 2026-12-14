@@ -1178,8 +1178,8 @@ for (const mode of ['opentui', 'fallback']) {
   test(`typed model choice reaches a fresh ${mode} chat before its first turn`, async () => {
     const world = await makeWorld('model-' + mode, [{ text: 'A fresh answer.' }], '')
     worlds.push(world)
-    const launch = launchFor('new', world, [], [110, 30])
-    const pty = new Pty(mode === 'opentui' ? { ...launch, argv: NEW } : launch)
+    // `fallback` is the old bundle (hermes-tui.js), until it is deleted.
+    const pty = new Pty(launchFor(mode === 'opentui' ? 'new' : 'old', world, [], [110, 30]))
     ptys.push(pty)
     const profile = join(world.home, 'config.yaml')
     const before = readFileSync(profile, 'utf8')
