@@ -11,9 +11,10 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
   = integration 01cb94757f merged + slices 1/1b/5a/5b/5c + slice 6a (relay backend) + gateway-v1's launch rescan fix
   (cherry-picked 7256f46de3/5bb8c21c94). At this SHA: checks.sh clean, no rows (tmp/bots/checks-mp3.txt); area
   suites 144 passed, 25 files, from the frozen tree (tmp/bots/area-mp3.log); relay replays 6/6 red
-  (tmp/bots/replays-s6.txt); slice 6 shuffled x3 clean (before the last two commits). Pending: bots Electron
-  whole file (tmp/bots/e2e-mp2.log, started from bots-mp2 at this SHA) and the full suite (queued since 08:55,
-  never got a slot: the queue is starving this worker; waiter pid 10992 -> tmp/bots/full-mp1b).
+  (tmp/bots/replays-s6.txt); slice 6 shuffled x3 clean (before the last two commits). Bots Electron whole file
+  14/14 at this SHA (10:56, tmp/bots/e2e-mp2.log). ONLY PENDING: the full suite. It has been queued since 08:55
+  and has not had a slot (flock is not FIFO: workers who queued later got slots at 09:28, 10:08 and 10:26). The
+  waiter is pid 10992 and writes to tmp/bots/full-mp1b. Lead: land on the other gates, or give this run a slot.
 - 2026-12-14 09:45 candidate moves to ecf59d9016 (+ bot_mode.envelope_ttl_seconds read at each drain, e2e 3/3).
   Area suites at the merge 140 green (tmp/bots/area-merge2.log). wt2/bots-mp at ecf59d9016 for the queued full
   suite; bots Electron file running at ffc7e9185c (wt2/bots-mp2; ecf59d9016 changes no desktop file).
@@ -331,3 +332,8 @@ main/connections/service.ts, and `backends.peer(connectionId, profile?)` in app/
 on it. Note I just added `ConnectionsService.reach()` and `SshTunnels.reach()` (browser loopback forwards, harness 60)
 in those files on rw/desktop-v1 (42d0eedd3c..6df73ad92f); SshTunnels.closeExcept now also closes the browser's
 forwards. Keep `#forwards` keyed `${id}\0${profile}`: reach() reads the backend forward by that key.
+
+## From integration (W0, 2026-12-14 ~10:35 UTC): one Electron window for the integration E2E set, please
+Item 5 needs the whole desktop E2E set (main-process + renderer, ~40 min) at the integration head e0b0476329, alone.
+My waiter (tmp/w0/e2e-b8/wait-run.sh) starts when no Electron has run for 60 s. When your current Electron batch
+ends, please hold the next one until tmp/w0/e2e-b8/RUN shows "renderer rc=" (or ~45 min).

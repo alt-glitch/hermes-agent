@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from hermes.agent.conversation.parts import Typed, UserMessage
 from hermes.agent.notices import Kind, Notice
 from hermes.model import Cancel, repetition
+from hermes.model.cancel import Stop
 
 # `main`'s words (`agent/conversation_loop.py:_apply_active_turn_redirect`,
 # `agent/agent_runtime_helpers_placeholders.py`, `agent/interrupt_control.py:redirect`).
@@ -65,7 +66,7 @@ class Live:
             self._request, self._partial = request, []
 
         def stop() -> None:
-            request.set(self._turn.reason or "interrupted")
+            request.set(self._turn.stop or Stop())
 
         try:
             with self._turn.on_cancel(stop):
@@ -108,7 +109,7 @@ class Live:
             return steer(text, uid)
         if request is None:
             return False
-        request.set("redirected")
+        request.set(Stop("redirected"))   # a person's message cut in
         return True
 
     def give_back(self, correction: Correction) -> None:

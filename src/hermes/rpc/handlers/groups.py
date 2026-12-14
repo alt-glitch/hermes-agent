@@ -1,5 +1,7 @@
 """Bot groups belong to the connected profile's running gateway."""
 
+import base64
+import binascii
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Protocol
@@ -7,8 +9,11 @@ from typing import TYPE_CHECKING, Protocol
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import download_verified
 from hermes.rpc.artifacts import ArtifactChunk
+from hermes.rpc.group_types import ApproveGroupTurn, GroupActivity, GroupTurn, UploadGroupFile
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.store.rooms import Group, GroupMember, GroupVersion, Refused, RoomBook
+from hermes.rpc.types import ApprovalDecision, LiveState, PromptId
+from hermes.store.room_files import MAX_FILE
+from hermes.store.rooms import Group, GroupAttachment, GroupMember, GroupVersion, Refused, RoomBook, RoomId
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -18,6 +23,9 @@ class GroupHost(Protocol):
     def notify(self) -> None: ...
     def book(self, *, create: bool = False) -> RoomBook | None: ...
     def check_members(self, members: tuple[GroupMember, ...]) -> None: ...
+    def member_state(self, room: RoomId, task: str, attempt: int) -> LiveState | None: ...
+    def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
+                decision: ApprovalDecision) -> bool: ...
 
 
 def register(handlers: Handlers[Services]) -> None:
@@ -32,6 +40,10 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_DISBAND)(disband)
     handlers.add(m.GROUPS_LOG)(history)
     handlers.add(m.GROUPS_DOWNLOAD)(download)
+    handlers.add(m.GROUPS_RETRY)(retry)
+    handlers.add(m.GROUPS_DISCARD)(discard)
+    handlers.add(m.GROUPS_APPROVE)(approve)
+    handlers.add(m.GROUPS_UPLOAD)(upload)
 
 
 @contextmanager
@@ -85,9 +97,17 @@ def disband(call: Call[Services], params: GroupVersion) -> m.Ok:
 def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
     if params.after < 0 or params.epoch < 0:
         raise Fail("invalid_params", "The group cursor cannot be negative.")
-    with _access(call) as (_, book):
+    with _access(call) as (host, book):
         group, events, pending = book.history(params.room_id, params.after, params.epoch)
-        return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group))
+        try:
+            turn = book.peek(params.room_id) if pending else None
+        except Refused:
+            turn = None   # the history still reads when the turn cannot be planned (a lead no longer seated)
+        activity = None
+        if turn is not None:
+            activity = GroupActivity.of(turn, host.member_state(params.room_id, turn.request, turn.attempt))
+        return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group),
+                          activity=activity)
 
 
 def download(call: Call[Services], params: m.DownloadGroupAttachment) -> ArtifactChunk:
@@ -116,7 +136,8 @@ def resolve_pause(call: Call[Services], params: m.ResolveGroupPause) -> m.Posted
 
 def send(call: Call[Services], params: m.GroupPost) -> m.PostedGroup:
     with _access(call) as (host, book):
-        seq, duplicate = book.post(params.room_id, params.epoch, params.revision, params.request, params.text)
+        seq, duplicate = book.post(params.room_id, params.epoch, params.revision, params.request, params.text,
+                                   params.files)
         host.notify()
         return m.PostedGroup(seq=seq, duplicate=duplicate)
 
@@ -130,3 +151,40 @@ def stop(call: Call[Services], params: m.StopGroup) -> m.Ok:
             raise Fail("conflict", "The active agent changed. Refresh and try again.")
         host.notify()
         return m.Ok()
+
+
+def retry(call: Call[Services], params: GroupTurn) -> m.Ok:
+    with _access(call) as (host, book):
+        book.retry(params.room_id, params.task, params.attempt)
+        host.notify()
+        return m.Ok()
+
+
+def discard(call: Call[Services], params: GroupTurn) -> m.Ok:
+    with _access(call) as (host, book):
+        if not book.discard(params.room_id, params.task, params.attempt):
+            raise Fail("conflict", "This turn is no longer waiting. Refresh the group.")
+        host.notify()
+        return m.Ok()
+
+
+
+def approve(call: Call[Services], params: ApproveGroupTurn) -> m.Ok:
+    """main's room approvals: once or deny, only for the exact attempt and prompt the user saw."""
+    with _access(call) as (host, book):
+        turn = book.peek(params.room_id)
+        if turn is None or (turn.request, turn.attempt) != (params.task, params.attempt) or not host.approve(
+                params.room_id, params.task, params.attempt, params.prompt, params.decision):
+            raise Fail("conflict", "This approval is no longer pending. Refresh the group.")
+        return m.Ok()
+
+
+def upload(call: Call[Services], params: UploadGroupFile) -> GroupAttachment:
+    if len(params.data) > (MAX_FILE + 2) // 3 * 4:
+        raise Fail("invalid_params", "A file is at most 15 MB.", path="$.data")
+    try:
+        data = base64.b64decode(params.data, validate=True)
+    except (ValueError, binascii.Error):
+        raise Fail("invalid_params", "The file is not valid base64.", path="$.data") from None
+    with _access(call) as (_, book):
+        return book.upload(params.room_id, params.upload_id, params.name, params.mime, data)

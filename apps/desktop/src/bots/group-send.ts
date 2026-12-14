@@ -72,6 +72,7 @@ interface Submit {
   readonly journal: Journal
   readonly current: GroupRecord | null
   readonly text: string
+  readonly files: readonly { readonly attachment_id: string; readonly name: string }[]
   readonly retry: boolean
   readonly active: () => boolean
   readonly saved: (entry: GroupRecord | null) => void
@@ -79,7 +80,17 @@ interface Submit {
 
 /** Only a click reaches here. An unconfirmed earlier attempt survives even a
  * definitive refusal of a later attempt. A lost CAS never authorizes a post. */
-export async function submitGroup({ group, client, journal, current, text, retry, active, saved }: Submit) {
+export async function submitGroup({
+  group,
+  client,
+  journal,
+  current,
+  text,
+  files,
+  retry,
+  active,
+  saved,
+}: Submit) {
   const previous = current && 'post' in current ? current.post : null
   if (
     (current && !previous) ||
@@ -92,7 +103,16 @@ export async function submitGroup({ group, client, journal, current, text, retry
   const exact =
     retry && previous
       ? previous
-      : { request: newRequestId(), text, epoch: group.epoch, revision: group.revision, attempts: 0 }
+      : {
+          request: newRequestId(),
+          text,
+          epoch: group.epoch,
+          revision: group.revision,
+          attempts: 0,
+          ...(files.length
+            ? { files: files.map(({ attachment_id, name }) => ({ attachment_id, name })) }
+            : {}),
+        }
   const { attempts, epoch, revision } = exact
   const request = decode('GroupPost', {
     room_id: group.room_id,
@@ -100,6 +120,7 @@ export async function submitGroup({ group, client, journal, current, text, retry
     revision,
     request: exact.request,
     text: exact.text,
+    files: (exact.files ?? []).map(file => file.attachment_id),
   })
   const reserved = await journal({
     expected: current?.version ?? null,

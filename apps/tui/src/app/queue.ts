@@ -208,7 +208,7 @@ export class Inputs {
     }
     // Held until `queue.changed` shows it: an edit must see every row behind the one it edits.
     if (receipt.status === 'queued' || receipt.status === 'steered')
-      this.sentQueued.push({ request, text, mode, attachments: [] })
+      this.sentQueued.push({ request, text, mode, attachments: [], held: false })
   }
 
   /**

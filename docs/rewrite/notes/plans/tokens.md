@@ -4,7 +4,16 @@ Worker: tokens. Worktree `/home/dev/workspaces/_refs/wt2/tokens` (branch `rw/tok
 Scratch: `/home/dev/workspaces/_refs/tmp/tokens/` (copied homes under `homes/`, delete when done).
 
 ## Merge points
-- MP1 candidate 5a4d9298ee (= b422f1d606 + 14b): B1 per-batch budget + window-scaled cap, B2 SAID_ELSEWHERE dedup,
+- MP1 candidate a427568d4c (= 5a4d9298ee's B1 + B2 + 14b, merged with rewrite/first-principles e0b0476329; the
+  Ran x fit_batch merge resolved in 16b7349207). checks.sh at a427568d4c: ty/ruff clean, boundaries/patterns empty,
+  slop 0 rose, types 0 over, just typecheck/lint/fmt 0 (`_refs/tmp/tokens/checks-mp1e.txt`). Targeted at a427568d4c
+  (21 files: batch budget diff+property, notices + cache, session, live, code mode, tools surface, stream-json, rpc
+  display, patch batch, edit counts, steer, questions, delegation tree, code program order, mcp, approval gate,
+  core_prompt, agent/tools prompt surface; `targeted-mp1e.txt`): all pass but 1 flake = test_tools_mcp
+  test_lazy_server_is_offered_from_the_schema_cache (schema cache file not yet written at load 50; passes alone x2
+  here and on integration e0b0476329, whole file 22/22 here; MCP hub code, untouched by tokens). Full suite: queued
+  on mpwt at a427568d4c (`full-mp1.txt`), not yet run (~14 suites waiting on 2 slots).
+- (superseded by a427568d4c above; its full suite was killed at 09:35 when the base moved) MP1 candidate 5a4d9298ee (= b422f1d606 + 14b): B1 per-batch budget + window-scaled cap, B2 SAID_ELSEWHERE dedup,
   14b voice guidance on the message; merged rewrite/first-principles ce4cc541d0. Suite tree: detached worktree
   `_refs/tmp/tokens/mpwt` (own .venv, wrapper `_refs/tmp/tokens/mp.sh`), moved to 5a4d9298ee while the full suite
   waited for a slot -> `_refs/tmp/tokens/full-mp1.txt`, results `full-mp1/`.
@@ -263,3 +272,5 @@ can reach or is told, or departs from main.
 - `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
   stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
 - `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+- 10:25 integration moved to e0b0476329 (terminal-v1 MP9). Merged clean -> a427568d4c; mpwt moved there (suite still
+  queued; ~14 full suites waiting on 2 slots). checks.sh -> checks-mp1e.txt.

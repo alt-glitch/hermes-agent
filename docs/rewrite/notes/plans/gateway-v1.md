@@ -9,7 +9,16 @@ tmp/audit-1213/gateway_models.md, critic.md.
 
 ## Merge points
 ### MP4: LANDED by the lead as fc0022cc31 (rw/gateway-v1-routes a282f6a112, integration batch 7)
-My verification full suite full11 at a282f6a112 is running (tmp/gateway-v1/full11.out); triage when it ends.
+full11 at a282f6a112 (--jobs 6, load 30-45): 8363 passed, 24 failed, 5 errors (tmp/gateway-v1/full11.out). Gateway
+ones rerun alone: test_platform_mattermost_wait = a test-oracle bug (int('0\x1f')), fixed on -next 3d56a18a5c;
+test_gateway_render_vs_main, test_gateway_takeover_from_main, test_core_session_in_main: MY WRAPPER's fault, not the
+tree: wt2/gateway-v1-hooks.sh exported BENCH_CWD (to point gateway-v1.sh at the hooks tree) and b.sh honours it, so
+every run_baseline/main gateway ran main in the rewrite tree ("Hermes's dependencies changed; installing them...",
+exit 1). Fixed 11:20 (gateway-v1.sh unsets BENCH_CWD after its cd): all three pass at a282f6a112. Other full11
+differential failures run under that wrapper (setup_vs_main, consent, cli_tui) may share the cause; MP4 is landed,
+so the integration worker's own full run is the one that counts. full12 runs through gateway-v1.sh (no BENCH_CWD).
+test_slash_gateway_vs_main rollback = slash's (fixed in integration b2afa40e93); test_gateway_bots_vs_main ERROR
+passes alone.
 
 ### MP5 candidate (in progress): rw/gateway-v1-next b8c3ca38e1 (= -next + routes a282f6a112 + integration 4b98ae2ce9)
 Contents: run approvals (80c916705a, 102f2a00fc), unattended chat-completions refusal (cee25f3886), /v1/responses
@@ -17,7 +26,25 @@ items (f99abf8c83), /api/jobs* (308f8014c4, 22cbed0e39), retry backoff cap (f974
 profile re-scan fix (7256f46de3, 5bb8c21c94), kanban notifier cadence (6bbe852c17), usage buckets (04c047b5be,
 756146aee4, harness 66), run clarify (8d98e08c89, 3c0226405d), Slack reactions (50d962eb2f, de2f260a2c),
 static (09b399eada). checks.sh at b8c3ca38e1: no rise, TS typecheck/lint/fmt exit 0 (tmp/gateway-v1/checks-mp5.txt).
-Area suites running (tmp/gateway-v1/area-mp5.txt). Full suite: queue after full11 ends.
+Area suites at b8c3ca38e1 (42 gateway files + slack + usage + session facts + pause): all pass but
+test_platform_slack::test_a_dm_is_answered_once (a load race: passes 3/3 alone) (tmp/gateway-v1/area-mp5.txt).
+After it: d857d755de (harness 31 gateway half + Telegram follow-up grace), 3d56a18a5c (mattermost oracle).
+checks.sh at 3d56a18a5c: no rise, TS exit 0 (checks-mp5b.txt). full12 QUEUED at 3d56a18a5c (wt2/gateway-v1;
+tmp/gateway-v1/full12.out; timings full11). DO NOT edit wt2/gateway-v1 while it runs: new work continues in
+wt2/gateway-v1-hooks on branch rw/gateway-v1-next2 (from 3d56a18a5c; wrapper wt2/gateway-v1-hooks.sh).
+TO RECORD MP5 when full12 ends: triage each failure against the base set (browser_exec 9, browser_vault 4,
+computer_use 3, agent_import_cost 2, structure_slop, core_type_ratchet, core_tools_surface, cli_repl
+start-modern/secret/ctrl-c, setup_vs_main, cli_vault, services_setup_secrets, terminal-ui/tern without a TUI bundle,
+redact/approval_detect linear-cost properties under load); rerun every other failure alone in wt2/gateway-v1
+(gateway-v1.sh, now without the BENCH_CWD leak) and, if it fails there, on the integration checkout
+(`cd /home/dev/workspaces/hermes-agent && /home/dev/workspaces/_refs/n.sh .venv/bin/python -m pytest ...`, with
+`source _refs/tmp/gateway/r5/env.sh`); then write "### MP5" with the commit, checks-mp5b.txt and the triage. Delete
+tmp/gateway-v1/full11 after (full12 used it for timings).
+Open from MP5's content: (a) photo while busy: test_gateway_telegram pins "interrupts" but the harness report reads
+main as never interrupting for a photo (run_inbound.py:677 vs the durable path :820): settle with one case on a
+main-vs-rewrite Telegram harness; harness 31 stays open until then. (b) grace follow-ups: main MERGES them into one
+pending turn in interrupt/steer mode (merge_text=True); the rewrite queues each as its own turn: two follow-ups
+inside the window differ (a differential case to add).
 
 ### MP1: rw/gateway-v1 9635a5d443 (2026-12-13 12:10; merges rewrite/first-principles ad33437b2b)
 **HOLD before landing (found 13:50): bd5cb20bfd removed main's ambient-credential refusal for secondary
@@ -175,6 +202,10 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
 5. [ ] Proof per finished area: 5 main fix commits replayed, platform suites x3 shuffled, coverage.
 
 ## Status log
+- 11:30 UTC session ending (context). full12 (MP5 candidate rw/gateway-v1-next 3d56a18a5c) still QUEUED (setsid,
+  survives; tmp/gateway-v1/full12.out). Resume: when it ends, follow "TO RECORD MP5" under Merge points; then
+  fast-forward rw/gateway-v1-next to rw/gateway-v1-next2 0c0f8639a0 (checks.sh + area run there) for MP6; then the
+  "Left on the list" line of the 11:00 entry.
 - 2026-12-14 08:55 UTC (resumed after the 08:21 power loss). full10 died (6 shard logs, no summary): rerun as full11
   at the MP4 candidate a282f6a112 (wt2/gateway-v1-hooks, slot 2 at 08:54; tmp/gateway-v1/full11.out, results
   full11, timings full8, --timeout 10800). DO NOT edit wt2/gateway-v1-hooks while it runs.
@@ -184,6 +215,17 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
   3/3 green). DONE as 04c047b5be (wip dropped and redone): area suites green (tmp/gateway-v1/usage66-area.txt, 16
   files), live turn usage now uncached too (rpc/live/engine.py, users' 08:40 note), Anthropic/Bedrock cache-write
   asserts in test_model_wires_local; replay (_delta on prompt_tokens) red. Harness 66 [x].
+- 11:00 rw/gateway-v1-next2 (wt2/gateway-v1-hooks, from 3d56a18a5c while full12 waits in the queue for
+  wt2/gateway-v1): 030fc355a4 harness 27 (test only), ed882d2d7c + 7a51af59bc harness 21 (end to end: one
+  request per shape as main, probe tmp/gateway-v1/h21/probe.py), 0c0f8639a0 Slack reaction hooks deduped on
+  redelivery. Gateway differentials (pause, slash-gateway, main_home) rerun on -next2: all pass (5 strict xfails as before), tmp/gateway-v1/gwdiff-next2.txt.
+  Next MP after MP5: merge -next2 into -next (fast-forward) once MP5 is recorded.
+  Left on the list (in order): harness 45 chat half (one clarify question per reply: main's clarify_gateway
+  coercion rules, prose releases the clarify, invalid selection keeps it; feed posts one card at a time),
+  /api/model/options + /v1/toolsets (main's inventory + _toolset_has_keys), Discord voice, Telegram albums/
+  stickers/animations/DM topics/clarify buttons, Slack thread-context reaction markers, harness 4/15/17/22/23/
+  26/34/36/39/43/47/48/65, held queue after Stop (waits for core's session side), slash's asks (chat /stop
+  processes when ServerHost.stop_work lands; /btw delivery; plugin pickers), onboarding note, busy tips.
 - 10:30 rw/gateway-v1-next: 756146aee4 rpc Usage.cache_write_tokens (contract.ts + 8 TS fixtures under apps/: one
   added line each), API counts the whole prompt as main (session_prompt_tokens), runs/responses/sessions
   differentials now script cached + cache-written tokens and equal main. 50d962eb2f Slack reactions DONE: hooks
@@ -693,14 +735,17 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **15** Keeping tool definitions stable when web search kicks in (partial): wire.responses renders ToolSurface.hosted (native web_search on Codex swaps 1:1 for the client tool) and stops failing the openai-native backend (B item 15). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 15.
 - [x] **16** (built by core on rw/core-v1 905e870baa, per core's 10:00 note) Making sure a screenshot doesn't invalidate the whole session (broken): FIXES[image_too_large] shrinks the request copy and retries; a learned ImageLimit makes the shrunk, content-addressed variant what later turns and resumes send; ImageWindow.decide for live and stored rows. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
 - [ ] **17** Handling tool output that quotes your own attachment syntax (partial): MEDIA: parsing via one ReplyDocument (markdown parser; never inside code, quotes or JSON strings; restores main's e8827ef704) with typed provenance; cron uses the same courier; add the code/quote masking test (B item 17b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
-- [ ] **21** Catching errors that arrive as chunks in a successful stream (partial): Each accumulator parses its wire's error shapes once into a typed StreamFault (string error, error_type, error_finish) and raises; error-chunk steps in failing_provider; a property per wire. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 21.
+- [x] **21** (rw/gateway-v1-next2 ed882d2d7c: text error, choiceless error_type/error_message, error_finish;
+      test red x3 before; NOT done: the typed StreamFault refactor and a per-wire property) Catching errors that arrive as chunks in a successful stream (partial): Each accumulator parses its wire's error shapes once into a typed StreamFault (string error, error_type, error_finish) and raises; error-chunk steps in failing_provider; a property per wire. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 21.
 - [ ] **22** Distinguishing a provider abort from the user hitting stop (partial): Cancel.set(StopCause = UserStop | Redirect | SystemStop(Issuer) | Shutdown); TurnResult carries it; exit_reason interrupted_by_system(<issuer>) as main #112647. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
 - [ ] **23** Making stop actually cancel the model call (holds-unproven): oauth.urllib_post takes the turn's Cancel (the client.py socket-cut pattern), so a stop during a token refresh is immediate (C item 23). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 23.
 - [ ] **26** Telling "never sent" from "sent but no response" (partial): Frozen Dispatch = Unsent | Unanswered(sent_at) | Cut(after_bytes) replaces ModelError.stage strings and merges the two NotSent classes; ladder resends Unsent at once. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 26.
-- [ ] **27** Reusing the same idempotency key across retries (holds-unproven): Test only: 503-then-200 on a Codex-shaped route asserting equal affinity headers on both requests. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 27.
+- [x] **27** (rw/gateway-v1-next2: test_model_recovery Codex 503-then-200 affinity equal; replay per-send
+      request id red) Reusing the same idempotency key across retries (holds-unproven): Test only: 503-then-200 on a Codex-shaped route asserting equal affinity headers on both requests. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 27.
 - [x] **29** (f97447c134 on rw/gateway-v1-next: recovery.doubling = main's guard at the 3 sites; 1100-attempt
       always-503 test red before with OverflowError; Hypothesis property) Capping retry backoff before the math overflows (broken): Frozen Backoff whose delay() clamps the exponent before the power; clamp max_retries/recovery_cycles/HERMES_STREAM_RETRIES as typed config; Hypothesis property delay <= cap*(1+jitter). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 29.
-- [ ] **31** Queueing a message if the agent can't accept a steer (broken): a photo captioned /steer or /queue keeps the photo (main 01c3262c4e, cb77a97eef); the ack says queued when the steer was queued (D item 31). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
+- [ ] **31** (gateway half d857d755de: captioned /queue|/steer keep their media; OPEN: busy photo interrupt vs
+      main (see MP5 notes); core half (agent steer with images, receipt honesty) is core's) Queueing a message if the agent can't accept a steer (broken): a photo captioned /steer or /queue keeps the photo (main 01c3262c4e, cb77a97eef); the ack says queued when the steer was queued (D item 31). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
 - [ ] **33** Keeping queued messages on hold after stop (broken): a chat's /stop holds the queue; the next message releases it (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
 - [ ] **34** Recovering a message the server accepted but never acknowledged (partial): tell the chat once that its message was interrupted and how many are waiting (/retry, /queue resume) (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
 - [ ] **36** Keeping one stuck agent from blocking everyone else (partial): withdraw a prompt the chat cannot render instead of parking it; honour the prompt's expires_at (E item 36). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 36.
@@ -875,3 +920,7 @@ not in my branch, so the lead may see a docstring-only three-way merge there. No
 - `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
   stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
 - `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+- (W0, 11:12) At 11:03:31, when main's _refs/main-store/runtime/facts.json vanished, a process of yours held that
+  store: pid 3174282, main-store's python3 -I -c "...sys.path.insert(0, '.../wt2/gateway-v1-hooks/src')..." (cwd
+  wt2/gateway-v1-hooks). If that runs this build's code with HERMES_RUNTIME_DIR = main's store, the rewrite's pm
+  take-over converts main's store and drops facts.json for every run on the host. Please give it its own store.

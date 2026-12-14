@@ -24,6 +24,8 @@ from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery
 from hermes.cron.prompt import Message
 from hermes.cron.record import Job
+from hermes.model.cancel import Stop as Halt
+from hermes.model.cancel import StopIssuer
 from hermes.model.errors import Classified
 from hermes.tools.scheduling.replies import NO_RESPONSE
 
@@ -123,7 +125,7 @@ def _interrupt_when(stop: Stop, lost: threading.Event, session: Any) -> None:
     while not lost.wait(_WATCH_EVERY):
         if stop.stopped:
             return
-    while not stop.stopped and not session.interrupt("cron run stopped"):
+    while not stop.stopped and not session.interrupt(Halt.by(StopIssuer.CRON, "cron run stopped")):
         # Cancellation may have raced the turn installing its interrupt handle.
         stop.wait(seconds(0.05))
 

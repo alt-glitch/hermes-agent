@@ -107,7 +107,7 @@ test('a full disk while editing a pending retry leaves both original and new wor
 test('when queue editing runs out of disk before withdrawing anything the original queue and draft survive', async () => {
   const { app, original, calls, journal, queue } = await setup()
   const request = newRequestId()
-  const first = { request, text: 'old', mode: 'queue' as const, attachments: [] }
+  const first = { request, text: 'old', mode: 'queue' as const, attachments: [], held: false }
   queue.server = [first, { ...first, request: newRequestId(), text: 'behind' }]
   queue.editing = request
   app.draft.set('edited')
@@ -126,7 +126,7 @@ test('when queue editing runs out of disk before withdrawing anything the origin
 
 test('switching mid-reorder never withdraws or sends in the other chat', async () => {
   const { app, original, calls, change, journal, queue, during } = await setup()
-  const first = { request: newRequestId(), text: 'old', mode: 'queue' as const, attachments: [] }
+  const first = { request: newRequestId(), text: 'old', mode: 'queue' as const, attachments: [], held: false }
   const behind = { ...first, request: newRequestId(), text: 'behind' }
   queue.server = [first, behind]
   queue.editing = first.request
@@ -147,7 +147,7 @@ test('switching mid-reorder never withdraws or sends in the other chat', async (
 
 test('a second edit typed while waiting for the outbox is not cleared by a stale save', async () => {
   const { app, calls, queue } = await setup()
-  const first = { request: newRequestId(), text: 'old', mode: 'queue' as const, attachments: [] }
+  const first = { request: newRequestId(), text: 'old', mode: 'queue' as const, attachments: [], held: false }
   queue.server = [first]
   queue.editing = first.request
   app.draft.set('edited')
@@ -164,7 +164,13 @@ for (const removed of [true, false]) {
     'a lost withdrawal reply waits for replay before offering the removed tail, removed=' + removed,
     async () => {
       const { app, original, calls, journal, queue, during, disconnect } = await setup()
-      const target = { request: newRequestId(), text: 'old', mode: 'queue' as const, attachments: [] }
+      const target = {
+        request: newRequestId(),
+        text: 'old',
+        mode: 'queue' as const,
+        attachments: [],
+        held: false,
+      }
       const behind = { ...target, request: newRequestId(), text: 'behind' }
       const tail = { ...target, request: newRequestId(), text: 'tail' }
       queue.server = [target, behind, tail]
@@ -196,7 +202,7 @@ for (const removed of [true, false]) {
 
 test('a text-only reorder cannot withdraw and silently strip another queued message’s attachments', async () => {
   const { app, original, calls, journal, queue } = await setup()
-  const first = { request: newRequestId(), text: 'old', mode: 'queue' as const, attachments: [] }
+  const first = { request: newRequestId(), text: 'old', mode: 'queue' as const, attachments: [], held: false }
   const id = parseId('AttachmentId', newRequestId())
   if (!id) throw new Error('invalid test attachment')
   const file = { id, name: 'notes.txt', mime: 'text/plain', size: 4 }
