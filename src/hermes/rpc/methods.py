@@ -2784,6 +2784,9 @@ MCP_REMOVE = Method("mcp.remove", mt.McpRef, Ok, "Remove an MCP server and token
 MCP_PROBE = Method("mcp.probe", mt.McpRef, mt.McpProbe, "Connect once and list an MCP server's tools.", Lane.PLUGIN)
 MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
 MCP_LOGOUT = Method("mcp.logout", mt.McpRef, Ok, "Clear an MCP server's sign-in.", Lane.WRITE, (ev.ConfigChanged,))
+MCP_SET_KEY = Method("mcp.set_key", mt.SetMcpKey, mt.McpKeySaved, "Save an MCP server's API key to the profile's .env.",
+                     Lane.WRITE, (ev.ConfigChanged,))
+MCP_STATUS = Method("mcp.status", Empty, mt.McpStatus, "MCP servers as running conversations last saw them; never connects.")
 PLUGINS_LIST = Method("plugins.list", Empty, pt.PluginList, "Installed plugins and their declared capabilities.")
 PLUGINS_SEARCH = Method("plugins.search", pt.SearchPlugins, pt.PluginMatches,
                         "Search shipped plugin ports and pinned catalog entries.", Lane.PLUGIN)
@@ -2898,7 +2901,7 @@ METHODS: tuple[Method, ...] = (
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
     CONNECTORS_TOOLS, CONNECTORS_POLICY,
-    MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
+    MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
     LOCAL_MODELS_STATUS, LOCAL_MODELS_HARDWARE, LOCAL_MODELS_CATALOG, LOCAL_MODELS_JOBS, LOCAL_MODELS_JOB,

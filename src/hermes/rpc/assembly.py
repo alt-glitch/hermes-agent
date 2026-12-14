@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.browser.vault.sources import Sessions
     from hermes.tools.desktop.screen import Display
+    from hermes.tools.mcp import Hub
     from hermes.tools.toolsets import Selection
 
 
@@ -278,6 +279,9 @@ class _Engine:
 
     def selected_toolsets(self, key: SessionId) -> Selection | None:
         return self._engine.selected_toolsets(key) if self._engine else None
+
+    def mcp_hubs(self) -> tuple[Hub, ...]:
+        return self._engine.mcp_hubs() if self._engine else ()
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         return self._loaded().processes(key)

@@ -72,3 +72,44 @@ class McpProbe:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class McpLogin:
     url: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetMcpKey(McpRef):
+    """An API key or bearer token for a configured server. It goes to the profile's `.env` (under `env_var`,
+    default `MCP_<NAME>_API_KEY`); config.yaml keeps only a `${...}` reference: the `Authorization: Bearer`
+    header of an HTTP server, an `env` entry of a local one."""
+
+    value: str = field(repr=False)
+    env_var: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpKeySaved:
+    env_var: str
+    revision: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpServerStatus:
+    """One server as this profile's running conversations last saw it (`main`'s `mcp.servers.status` row).
+
+    `status`: connected, connecting, failed, lazy (registered, not started until a tool needs it), disabled,
+    or configured (no running conversation has it). `needs_auth`: parked until someone signs in. `source`:
+    config (config.yaml) or plugin (declared by an enabled plugin)."""
+
+    name: str
+    transport: str
+    tools: int
+    connected: bool
+    disabled: bool
+    status: str
+    needs_auth: bool
+    source: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpStatus:
+    servers: tuple[McpServerStatus, ...]
+    checked_at: int
+    """Epoch milliseconds of this read."""
