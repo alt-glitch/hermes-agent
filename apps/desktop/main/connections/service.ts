@@ -68,6 +68,8 @@ export interface ConnectionsDeps {
   readonly protectEdits?: () => boolean
   /** The target may be another now, or a sign-in may unblock it: dial the primary again. */
   readonly redial: () => void
+  /** The main window's id: `connections.dial` hands out credentials for every saved machine, to it alone. */
+  readonly mainWindow?: () => number | null
 }
 
 const CLOUD_PARTITION = 'persist:hermes-cloud'
@@ -506,7 +508,17 @@ export class Connections {
     const entryOf = (id: string): Entry | undefined => findEntry(this.#registry, id)
     return {
       'connections.list': () => this.view(),
-      'connections.dial': ({ id, profile }) => this.#peers.connect(id, profile),
+      'connections.dial': ({ id, profile }, caller) =>
+        this.#deps.mainWindow?.() === caller.windowId
+          ? this.#peers.connect(id, profile)
+          : Promise.resolve({
+              ok: false,
+              failure: {
+                kind: 'start-failed',
+                message: 'Only the main window relays between machines.',
+                retryable: false,
+              },
+            }),
       'connections.authentication': gatewayAuthentication,
       'connections.recover': async () => {
         try {

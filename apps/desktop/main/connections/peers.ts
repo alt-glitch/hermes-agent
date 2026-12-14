@@ -43,6 +43,9 @@ export class PeerBackends {
         log: this.#log,
         onStatus: () => undefined,
         onExit: () => undefined,
+        // No /health probe every 5 s per peer for the app's life (main #118856's idle cost; it can keep a cloud
+        // machine awake): the relay's socket closing is how a dead peer shows, and it redials at its next use.
+        probe: false,
       })
       this.#byKey.set(key, backend)
     }
