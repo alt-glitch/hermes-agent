@@ -21,7 +21,9 @@ from pty_pair import stop_daemons
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 NEW = Path(sys.executable).parent / "hermes"
 PROJECT = "0d5b2bd6-1c2f-4d73-9b1e-3a4c5d6e7f80"
-TERMINAL = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb"}
+# GIT_ALLOW_PROTOCOL=file: `main`'s `--version` checks for updates with `git fetch` over https, whose remote helper
+# could outlive the run (a process left on the test's home); refused at once, it prints nothing either way.
+TERMINAL = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb", "GIT_ALLOW_PROTOCOL": "file"}
 BWS = """#!/usr/bin/env python3
 import json, os, sys
 root = os.path.dirname(os.path.abspath(__file__))
