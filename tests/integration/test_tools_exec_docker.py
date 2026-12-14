@@ -228,3 +228,24 @@ def test_files_handed_to_the_agent_open_inside_the_container(tmp_path: Path) -> 
         assert page["content"] == "29999|29999\n30000|30000", page
     finally:
         ctx.state.close()
+
+
+def test_after_a_recreate_a_directory_that_went_with_the_container_does_not_strand_the_terminal(
+        tmp_path: Path) -> None:
+    """Harness item 58: the terminal had `cd`ed into a directory that lived only in the removed container (`/tmp`
+    is a tmpfs there). The command after the recreate must run (in the container's default directory, saying so
+    with main's recreate note), and so must every one after it."""
+    profile = "d" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    try:
+        assert run(ctx, command="mkdir -p /tmp/gone && cd /tmp/gone")["cwd"] == "/tmp/gone"
+        (container,) = _containers(profile)
+        subprocess.run(["docker", "rm", "-f", container], capture_output=True, check=True, timeout=60)
+        again = run(ctx, command="echo two")
+        assert (again["output"], again["exit_code"]) == ("two", 0), again
+        assert "environment_recreated" in again
+        assert run(ctx, command="echo three")["output"] == "three"
+    finally:
+        ctx.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)

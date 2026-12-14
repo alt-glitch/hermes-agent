@@ -13,6 +13,7 @@ world-readable argv (`main` d10ef89ee5)."""
 
 import os
 import re
+import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -46,6 +47,7 @@ class Docker:
             forward, keep
         self._skill_env = skill_env
         self._provision = provision     # finds this conversation's container again, or makes a new one
+        self._revived, self._reviving = 0, threading.Lock()   # revivals so far; one revival at a time
         self.caps = Capabilities(isolated=isolated, host_files=False, pty=False, stdin=False)
         self.home = home
 
@@ -60,14 +62,19 @@ class Docker:
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
-        started = time.monotonic()
+        started, seen = time.monotonic(), self._revived
         done = self._exec(script, timeout, stop, stdin)
-        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE) \
-                and not self._running():
+        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE):
             # The daemon refused the exec (the container stopped or was removed): the command never ran, so it runs
             # once more in a restarted or new container, and says so. A command that printed those words itself, in
-            # a running container, is its own result.
-            self._revive()
+            # a running container nobody revived meanwhile, is its own result. Another caller (a background job's
+            # poll) may have revived it while this exec was refused.
+            with self._reviving:
+                if self._revived == seen:
+                    if self._running():
+                        return done
+                    self._revive()
+                    self._revived += 1
             done = replace(self._exec(script, timeout, stop, stdin), recreated=True)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
             return replace(done, timed_out=True)

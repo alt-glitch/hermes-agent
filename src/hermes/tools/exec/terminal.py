@@ -8,8 +8,9 @@ with notify on; a command that detaches itself or starts a server is refused wit
 Results keep `main`'s keys, order and wording."""
 
 import os
+import shlex
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -238,6 +239,16 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                                   transient=tuple(ctx.state.skill_env))
         done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
+        if done.recreated and ended is None and not request.workdir and cwd != env.default_cwd \
+                and _gone(env, cwd, ctx):
+            # The directory went with the old environment, so the script stopped at entering it and the command
+            # never ran: it runs once in the new environment's own directory, and the conversation moves there.
+            fallback, ctx.state.workdir, cwd = {"requested": cwd, "used": env.default_cwd}, None, env.default_cwd
+            script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env,
+                                      transient=tuple(ctx.state.skill_env))
+            done = replace(env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set),
+                           recreated=True)
+            ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
             ctx.state.workdir = Workdir(ended, host=env.backend.caps.host_files)
     limit = parse_int(ctx.config.get("tool_output.max_bytes"), 50_000)
@@ -250,6 +261,12 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
         approval = approval.rstrip(".") + ", then interrupted."
     return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval,
                          recreated=done.recreated))
+
+
+def _gone(env: environment.Environment, directory: str, ctx: ToolContext) -> bool:
+    """Whether *directory* is missing in *env* now (asked of the environment itself, never read from output)."""
+    probe = env.backend.run(f"test -d {shlex.quote(directory)}", cwd="/", timeout=15, stop=lambda: ctx.cancel.is_set)
+    return probe.returncode == 1
 
 
 def _result(command: str, cwd: str, code: int, seen: output.Shown, ended: str | None,
