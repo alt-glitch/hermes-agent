@@ -376,7 +376,7 @@ def test_a_busy_steer_with_a_file_is_queued_whole_never_steered(world: World) ->
 
 def test_a_redelivered_reaction_is_heard_once(world: World) -> None:
     """Slack sends an event again when its acknowledgement came late (a slow hook); the hooks hear it once."""
-    standin, home, log = world([{"text": "first answer"}])
+    standin, home, _log = world([{"text": "first answer"}])
     heard = _hooks(home)
     _connected(standin, home)
     asked = standin.user_says("hi there")
