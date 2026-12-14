@@ -44,6 +44,8 @@ class Gateway {
   listFails = false
   rosterFails = false
   drains = 0
+  /** Runs once a drain has claimed what was queued, before its answer reaches the relay. */
+  afterDrain: (() => void) | null = null
   answer: (params: RelayDeliver) => Promise<RelayReceipt> = async params => ({
     status: 'settled',
     delivery_id: params.id,
@@ -77,7 +79,9 @@ class Gateway {
           for (const envelope of this.outbox.get(profileName) ?? []) claimed.set(envelope.id, envelope)
           this.outbox.delete(profileName)
           this.claimed.set(profileName, claimed)
-          return { envelopes: [...claimed.values()] }
+          const envelopes = [...claimed.values()]
+          this.afterDrain?.()
+          return { envelopes }
         }
         case 'bot_relay.deliver':
           this.delivered.push(params as RelayDeliver)
@@ -152,6 +156,7 @@ const world = (machines: Record<string, Gateway>) => {
     push: (connection: string, name: string) => signal?.({ connection, profile: name }),
     /** Every push window that is due, and every drain and delivery they start. */
     async flush() {
+      await relay.idle()
       while (clock.due()) {
         clock.elapse()
         await relay.idle()
@@ -272,19 +277,20 @@ test('a drain visits only routes that signaled; a burst of signals is one drain 
 test('a signal that lands while a drain runs is drained after it, not lost', async () => {
   const a = new Gateway([profile('default')])
   const b = new Gateway([profile('default')])
-  const { relay, clock, push } = world({ a, b })
+  const { relay, clock, push, flush } = world({ a, b })
   relay.start()
   await relay.syncRosters()
+  // The gateway queues another envelope just after the drain claimed, and its signal's window comes due
+  // while that drain still runs: the gateway signals each envelope once.
+  a.afterDrain = () => {
+    a.afterDrain = null
+    a.queue('default', envelope('b', 'default', 'late'))
+    push('a', 'default')
+    clock.elapse()
+  }
   push('a', 'default')
-  clock.elapse()
-  const first = relay.drain()
-  a.queue('default', envelope('b', 'default', 'late'))
-  push('a', 'default')
-  clock.elapse() // the debounced drain finds the first one busy
-  await first
-  clock.elapse()
-  await relay.drain()
-  await relay.idle()
+  // Only the push windows that come due follow: no backstop tick, no other signal.
+  await flush()
   expect(b.delivered.map(d => d.message)).toEqual(['late'])
   relay.stop()
 })
