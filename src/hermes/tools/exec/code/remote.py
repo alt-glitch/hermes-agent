@@ -93,13 +93,15 @@ def has_python(backend: Backend) -> bool:
 
 
 def run(backend: Backend, code: str, tools: frozenset[str], answer: Callable[[str, object], str], *, timeout: Seconds,
-        cwd: str, cancelled: Callable[[], bool]) -> Ran:
+        cwd: str, cancelled: Callable[[], bool], functions: str | None = None) -> Ran:
     """Run *code* once; raises `BackendError` when the sandbox cannot be set up."""
     base = private_directory(backend)
     rpc, token, stop = base, secrets.token_urlsafe(32), threading.Event()
     server: threading.Thread | None = None
     try:
-        ship(backend, f"{base}/hermes_tools.py", runner.tools_module(tools, "files"))
+        library = runner.tools_module(tools, "files") if functions is None else \
+            runner.program_module(functions, "files")
+        ship(backend, f"{base}/hermes_tools.py", library)
         ship(backend, f"{base}/script.py", code)
         ship(backend, f"{base}/sandbox.env", "".join(
             f"{k}={shlex.quote(v)}\n" for k, v in (("HERMES_RPC_DIR", rpc), ("HERMES_RPC_TOKEN", token),

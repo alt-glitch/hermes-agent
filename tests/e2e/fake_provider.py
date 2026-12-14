@@ -22,6 +22,7 @@ whose prompts differ see the same counts for the same conversation.
 
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
+    {"tool_calls": [{"id": "call_0", "name": "terminal", ...}]}   a call keeps the id given (chat wire)
     {"status": 429, "error": "rate limited"}            an API error
 
 Agents that run at once (a parent and the children it delegated to) race for steps; a step with
@@ -133,7 +134,7 @@ def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
     finish = "stop"
     if calls := step.get("tool_calls"):
         message["tool_calls"] = [
-            {"id": f"call_{seq}_{i}", "type": "function",
+            {"id": call.get("id", f"call_{seq}_{i}"), "type": "function",
              "function": {"name": call["name"], "arguments": json.dumps(call.get("arguments", {}))}}
             for i, call in enumerate(calls)]
         finish = "tool_calls"
@@ -173,7 +174,7 @@ def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[di
         chunks.append(chunk({"content": text[start:start + 7]}))
     for i, call in enumerate(step.get("tool_calls") or []):
         arguments = json.dumps(call.get("arguments", {}))
-        chunks.append(chunk({"tool_calls": [{"index": i, "id": f"call_{seq}_{i}", "type": "function",
+        chunks.append(chunk({"tool_calls": [{"index": i, "id": call.get("id", f"call_{seq}_{i}"), "type": "function",
                                              "function": {"name": call["name"], "arguments": ""}}]}))
         for start in range(0, len(arguments), 11):
             chunks.append(chunk({"tool_calls": [{"index": i, "function": {"arguments": arguments[start:start + 11]}}]}))

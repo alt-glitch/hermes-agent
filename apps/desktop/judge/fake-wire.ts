@@ -166,6 +166,7 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
           content: part.result,
           is_error: part.status === 'error',
           end: part.status === 'error' ? 'failed' : 'succeeded',
+          ending: null,
         },
       ],
       created_at,
@@ -695,8 +696,6 @@ export class FakeBackend {
         const cwd = typeof params['cwd'] === 'string' ? params['cwd'] : this.seed.cwd
         return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
       }
-      case 'plugins.list':
-        return { plugins: [] }
       case 'vault.list':
         return { items: [] }
       // The scenarios' chats run no background process (main's stand-in lists none either).
@@ -775,7 +774,9 @@ export class FakeBackend {
     const rows = stored === undefined ? [] : this.rowsOf(stored)
     const last = rows.at(-1)?.id ?? null
     const state =
-      key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: last }
+      key === SERVER_STREAM
+        ? null
+        : { session: key, turn: null, queue: [], held: false, prompts: [], last_message: last }
     const frame = {
       session: key === SERVER_STREAM ? null : key,
       epoch: EPOCH,
@@ -974,6 +975,7 @@ export class FakeBackend {
               content: push.result,
               is_error: push.status === 'error',
               end: push.status === 'error' ? 'failed' : 'succeeded',
+              ending: null,
             },
           ],
           created_at: this.clock() / 1000,
@@ -989,6 +991,7 @@ export class FakeBackend {
           result,
           end: push.status === 'error' ? 'failed' : 'succeeded',
           duration_s: null,
+          refused_by: null,
         })
         return
       }
@@ -1066,6 +1069,7 @@ export class FakeBackend {
           outcome: push.type === 'turn.completed' ? 'answered' : 'interrupted',
           error: null,
           usage: noUsage,
+          failure: null,
         })
         return
       }

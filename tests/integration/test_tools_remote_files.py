@@ -56,7 +56,7 @@ def test_all_file_tools_follow_backend_through_dispatch(tmp_path: Path) -> None:
                                            enabled_toolsets=("file",), assume_available=True))
 
     def call(tool: str, **args: object) -> dict:
-        return json.loads(dispatch.run(ToolCall("1", tool, json.dumps(args)), surface, ctx).content)
+        return json.loads(dispatch.run(ToolCall("1", tool, json.dumps(args)), surface, ctx).outcome.content)
 
     assert call("read_file", path="~/a.txt", offset=-1)["content"] == "2|beta"
     assert call("write_file", path="a.txt", content="stale")["stale_write_blocked"]

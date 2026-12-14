@@ -4,8 +4,9 @@ import os
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
+from hermes.core.proc import ProcessId, Verdict, verdict
 from hermes.tools.exec import spawn
-from hermes.tools.exec.backends.contract import Capabilities
+from hermes.tools.exec.backends.contract import EXIT_UNSEEN, Capabilities, ExitUnseen
 
 if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
@@ -21,6 +22,10 @@ class LocalJob:
         self._child = child
         self.pid: int | None = child.id.pid
         self.stdin: str | None = "pty" if child.pty else None
+
+    @property
+    def tree(self) -> spawn.Tree:
+        return self._child.tree
 
     def fileno(self) -> int | None:
         return self._child.fd
@@ -45,6 +50,52 @@ class LocalJob:
 
     def release(self) -> None:
         self._child.close()
+
+
+def still_running(leader: ProcessId) -> bool:
+    """Whether the recorded incarnation may still run (`main`'s rule for a recovered pid, 7550800d8b): provably it,
+    or something runs under the pid and nothing proves it is another process (an unreadable start time is not proof
+    the pid was reused). Gone, or a start time that positively differs, is not."""
+    judged = verdict(leader)
+    return judged is Verdict.SAME or (judged is Verdict.UNKNOWN and ProcessId.read(leader.pid) is not None)
+
+
+class ReattachedJob:
+    """A process tree on this host that another program started and left running when it died, taken over by tree
+    identity: it can be watched (is its leader still that incarnation?) and ended, but its output went to the dead
+    program and its exit status can no longer be collected (`EXIT_UNSEEN`)."""
+
+    interval = 1.0
+    stdin = None
+
+    def __init__(self, tree: spawn.Tree) -> None:
+        self._tree = tree
+        self.pid: int | None = tree.leader.pid
+
+    @property
+    def tree(self) -> spawn.Tree:
+        return self._tree
+
+    def fileno(self) -> int | None:
+        return None
+
+    def read(self) -> bytes | None:
+        return None
+
+    def poll(self) -> ExitUnseen | None:
+        return None if still_running(self._tree.leader) else EXIT_UNSEEN
+
+    def kill(self, grace: float) -> bool:
+        return self._tree.kill(grace)
+
+    def write(self, data: bytes) -> int:
+        raise BrokenPipeError("a reattached process has no stdin")
+
+    def close_stdin(self) -> None:
+        raise BrokenPipeError("a reattached process has no stdin")
+
+    def release(self) -> None:
+        pass
 
 
 class Local:

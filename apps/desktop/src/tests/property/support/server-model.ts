@@ -364,7 +364,7 @@ class Checkpoints {
 class Server {
   readonly frames: EventFrame[] = []
   readonly states: LiveState[] = [
-    { session: ids.session, turn: null, queue: [], prompts: [], last_message: null },
+    { session: ids.session, turn: null, queue: [], held: false, prompts: [], last_message: null },
   ]
   readonly logs: (readonly Message[])[] = [[]]
   log: readonly Message[] = []
@@ -462,6 +462,7 @@ class TurnRun {
     if (this.turn.queued && this.i > 0) {
       server.emit({
         kind: 'queue.changed',
+        held: false,
         queue: server.state().queue.filter(q => q.request !== input.request),
       })
     }
@@ -477,7 +478,7 @@ class TurnRun {
       const queued = server.inputOf(this.i + 1)
       server.admitted.set(
         queued.request,
-        server.emit({ kind: 'queue.changed', queue: [...server.state().queue, queued] }),
+        server.emit({ kind: 'queue.changed', held: false, queue: [...server.state().queue, queued] }),
       )
     }
     if (outcome === 'interrupted') server.emit({ kind: 'turn.stopping', turn: this.id })
@@ -491,6 +492,7 @@ class TurnRun {
       outcome,
       error,
       usage,
+      failure: null,
     })
     if (outcome !== 'answered')
       server.drafts.push({ kind: 'turn-end', key: `end:${this.id}`, turn: this.id, outcome, error })
@@ -604,6 +606,7 @@ class TurnRun {
       content: t.result,
       is_error: t.isError,
       end,
+      ending: null,
     }
     const message: Message = {
       id: result,
@@ -626,6 +629,7 @@ class TurnRun {
       result,
       end,
       duration_s: null,
+      refused_by: null,
     })
     return true
   }
@@ -637,9 +641,13 @@ class TurnRun {
     const queued: QueuedInput = { request, text: this.turn.prompt, mode: 'steer', attachments: [] }
     server.admitted.set(
       request,
-      server.emit({ kind: 'queue.changed', queue: [queued, ...server.state().queue] }),
+      server.emit({ kind: 'queue.changed', held: false, queue: [queued, ...server.state().queue] }),
     )
-    server.emit({ kind: 'queue.changed', queue: server.state().queue.filter(q => q.request !== request) })
+    server.emit({
+      kind: 'queue.changed',
+      held: false,
+      queue: server.state().queue.filter(q => q.request !== request),
+    })
     const message = server.userMessage(request, this.turn.prompt, [])
     server.emit({ kind: 'message.committed', message, turn: this.id })
     server.drafts.push(userDraft(message, this.turn.prompt, []))

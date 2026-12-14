@@ -12,16 +12,18 @@ from hermes.rpc.types import (
     MessageId,
     Part,
     ReasoningPart,
+    RefusedBy,
     Session,
     SessionId,
     TextPart,
     ToolCallId,
     ToolCallPart,
     ToolEnd,
+    ToolEnding,
     ToolResultPart,
     Usage,
 )
-from hermes.tools import Status
+from hermes.tools import DeniedBy, Status
 
 if TYPE_CHECKING:
     from hermes.store.catalog import SessionRow, StoredMessage
@@ -105,15 +107,32 @@ def tool_end(status: Status) -> ToolEnd:
             assert_never(status)
 
 
+def refused_by(status: Status, denied_by: DeniedBy | None) -> RefusedBy | None:
+    """Why a refused call did not run (None for a call that was not refused). A denial recorded without its author
+    is the policy's."""
+    match status:
+        case Status.INVALID:
+            return "arguments"
+        case Status.UNKNOWN_TOOL:
+            return "unknown_tool"
+        case Status.DENIED:
+            return denied_by or "policy"
+        case _:
+            return None
+
+
 def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
-        status, _ = codec.decode_tool(row.display_metadata, row.content or "")
+        ended = codec.decode_tool(row.display_metadata, row.content or "").ended
+        status = ended.status if ended is not None else None
         end = tool_end(status) if status is not None else None
         failed = end not in (None, "succeeded")
         name, content = row.tool_name or "", row.content or ""
         changes = codec.file_edits(name, content, row.display_metadata, status)
+        ending = None if ended is None else ToolEnding(end=tool_end(ended.status), duration_s=ended.took,
+                                                       refused_by=refused_by(ended.status, ended.denied_by))
         return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
-                               is_error=failed, edits=changes),)
+                               is_error=failed, edits=changes, ending=ending),)
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))
