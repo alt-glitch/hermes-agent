@@ -70,7 +70,7 @@ class Waits:
         """Carry a message from an agent on another connection into one of these Bot Chats (`relayed.deliver`)."""
         receipt = relayed.deliver(self.peers, relayed.Envelope(
             envelope.id, envelope.profile, envelope.message, envelope.from_profile, envelope.from_handle,
-            envelope.from_connection), self.cwd)
+            envelope.from_connection), self.cwd, self.app.services.home.path)
         return RelayReceipt(status=receipt.status, delivery_id=receipt.delivery_id,
                             admission_id=RELAYED + receipt.delivery_id, refused=receipt.refused, reply=receipt.reply,
                             error=receipt.error, reason=receipt.reason)

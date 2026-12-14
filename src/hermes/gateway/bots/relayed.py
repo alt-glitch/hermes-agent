@@ -65,16 +65,16 @@ def author(envelope: Envelope) -> str | None:
     return json.dumps({"id": f"bot:{origin}/{profile}" if origin else f"bot:{profile}", "hops": 0, "reply": reply})
 
 
-def deliver(peers: Peers, envelope: Envelope, cwd: Path) -> Receipt:
+def deliver(peers: Peers, envelope: Envelope, cwd: Path, serving: Path) -> Receipt:
     """Admit *envelope* into its target's Bot Chat unless it was admitted before, then say where it stands. Raises
     `UnknownProfile`, or the registry's refusals when the target cannot take a message now (the desktop carries it
-    again at its next drain)."""
+    again at its next drain). *serving*: the home of the profile the desktop called, whose relay roster it keeps."""
     name = envelope.profile
     target = peers("default" if name.lower() == "hermes" else name)
     if target is None:
         raise UnknownProfile(f"no profile '{name}' on this gateway")
     home = target.services.home
-    rows = relay.roster(home.path)
+    rows = relay.roster(serving)
     # The sender stamped itself with its bare @handle; a relayed `@hermes` is another machine's default, so the stamp
     # names it as THIS gateway can reply to it (#103731).
     text = relay.qualify_stamp(envelope.message, envelope.from_handle, envelope.from_connection, rows,

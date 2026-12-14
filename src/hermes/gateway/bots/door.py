@@ -369,14 +369,30 @@ def where(target: App, session: SessionId, request: str) -> JsonObject | None:
     return {"status": "failed", "error": f"its turn ended without an answer ({admission.outcome})", "reason": "unknown"}
 
 
-def wake_text(entries: list[JsonObject]) -> str:
-    """What wakes the sender: main's completion notice of its delivery runner, the outcome first."""
-    if len(entries) == 1:
-        body: JsonObject = {"outcome": outcome_line(str(entries[0]["to"]), entries[0]), **entries[0]}
-    else:
-        body = {"outcome": combined_summary(entries), "fan_out": list(entries)}
+def wake_text(entries: list[JsonObject], relayed: Delivery | None = None) -> str:
+    """What wakes the sender: main's completion notice of its delivery runner, the outcome first; for a lone message
+    the desktop relayed, of main's reply waiter (`dm_delivery._wait_reply_main`), which prints the reply as text."""
     names = ", ".join(str(e["to"]) for e in entries)
-    return f"[IMPORTANT: Your message to {names} is done.\nOutput:\n{json.dumps(body, ensure_ascii=False)}]"
+    if relayed is not None and len(entries) == 1:
+        output = relay_output(relayed, entries[0])
+    elif len(entries) == 1:
+        output = json.dumps({"outcome": outcome_line(str(entries[0]["to"]), entries[0]), **entries[0]},
+                            ensure_ascii=False)
+    else:
+        output = json.dumps({"outcome": combined_summary(entries), "fan_out": list(entries)}, ensure_ascii=False)
+    return f"[IMPORTANT: Your message to {names} is done.\nOutput:\n{output}]"
+
+
+def relay_output(receipt: Delivery, entry: JsonObject) -> str:
+    """main's reply waiter output; it names the agent by its connection's id, as the envelope does."""
+    label = f"{receipt.label.partition(' on ')[0]} on {receipt.target.partition('/')[0]}"
+    if entry.get("status") == "settled":
+        return f"Reply from {label}:\n{entry.get('reply') or '(empty reply)'}"
+    if entry.get("status") == "queued":   # the reply wait ran out
+        return (f"No reply from {label} within {relay.REPLY_WAIT}s. The message may still be delivered when the "
+                "Desktop reconnects; do not resend blindly.")
+    code = str(entry.get("reason") or "").strip()
+    return f"Delivery to {label} failed{f' [reason: {code}]' if code else ''}: {entry.get('error') or ''}"
 
 
 FAILURES = ("failed", "cancelled", "ambiguous")
@@ -412,7 +428,8 @@ def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
         finished = [entry for _, entry in waited if entry is not None]
         session = members[0].sender_session
         try:
-            admit(app, DeliveryId("wake:" + call), wake_text(finished), cwd, session=session)
+            lone = waited[0][0] if len(waited) == 1 and waited[0][0].id.startswith(RELAYED) else None
+            admit(app, DeliveryId("wake:" + call), wake_text(finished, lone), cwd, session=session)
         except Reused:
             # This call already woke the sender with other words: a second wake can never be admitted.
             log.error("Bot Mode call %s already woke %s; its later answers are dropped", call, session)
