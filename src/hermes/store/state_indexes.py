@@ -55,6 +55,8 @@ LEDGER_STEP = "hermes.indexes"   # the ledger row an index build writes (as the 
 TICK_OPS = 100_000               # SQLite VM instructions between two looks at the server (about 10 ms of a build)
 REPORT_EVERY = Seconds(10.0)     # how often a running build says how long it has run
 IDLE_LOOK = Seconds(1.0)         # how long the server must be quiet before a build (again)
+QUIET_MOST = Seconds(60.0)       # the longest quiet asked for after giving way (it doubles each time: a burst of
+                                 # writes does not restart the scan once per write)
 
 log = logging.getLogger("hermes.store")
 
@@ -87,7 +89,7 @@ class IndexProgress:
     step: int                 # 1-based, of `steps`
     steps: int
     elapsed: Seconds          # since the build began, pauses included
-    detail: str = ""          # why it failed
+    detail: str = ""          # why it failed; how often it gave way
 
 
 class IndexBuild:
@@ -106,6 +108,7 @@ class IndexBuild:
         self._wanted = wanted_lock(path)
         self._job: Job | None = None
         self._began: float | None = None   # when the first statement began
+        self._gave_way = 0
         self._last_report = 0.0
         self._current = ("", 0, 0)
 
@@ -131,10 +134,17 @@ class IndexBuild:
             return ()
         try:
             with closing(sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, isolation_level=None)) as conn:
-                return missing(conn)
+                pending = missing(conn)
+                journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
         except sqlite3.Error as error:
             log.warning("%s: cannot read which indexes it has (%s); readers work without them", self.path, error)
             return ()
+        if pending and str(journal).lower() != "wal":
+            # Without WAL a long write takes the file whole once its pages spill, and every reader waits for it.
+            log.info("%s: journal mode %s: its indexes are built only on a WAL file; readers work without them",
+                     self.path, journal)
+            return ()
+        return pending
 
     def _run(self, stop: Stop, pending: tuple[str, ...]) -> None:
         self._stop = stop
@@ -191,7 +201,10 @@ class IndexBuild:
                     raise
                 if self._stop.stopped:
                     return False
-                self._say(Phase.PAUSED)
+                self._gave_way += 1
+                self._say(Phase.PAUSED, f"gave way to a writer {self._gave_way} time(s)")
+                if self._stop.wait(min(Seconds(IDLE_LOOK * 2 ** self._gave_way), QUIET_MOST)):
+                    return False
 
     def _tick(self) -> int:
         """SQLite's progress handler: nonzero interrupts the statement. It never asks *busy*: that takes the

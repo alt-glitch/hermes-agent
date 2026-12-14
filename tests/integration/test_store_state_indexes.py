@@ -173,6 +173,7 @@ def test_a_build_gives_way_while_a_writer_waits_and_finishes_when_quiet(home: Pa
     finally:
         build.close()
     assert [p.phase for p in said] == [Phase.STARTED, Phase.PAUSED, Phase.DONE]
+    assert said[1].detail == "gave way to a writer 1 time(s)"
     assert _missing(home) == ()
 
 
@@ -219,6 +220,18 @@ def test_a_busy_server_never_builds_and_closing_stops_the_wait(home: Path) -> No
     assert build.wait(seconds(0))
     assert said == []
     assert _missing(home) == ALL
+
+
+def test_a_file_without_wal_is_left_to_the_readers(home: Path) -> None:
+    """A rollback-journal file (`sessions set-journal-mode delete`, a shared filesystem): a long write there takes the
+    whole file once its pages spill, and every reader would wait for the build. It is not built; readers answer."""
+    with closing(sqlite3.connect(home / "state.db", isolation_level=None)) as conn:
+        conn.execute("PRAGMA journal_mode=delete")
+    said: list[IndexProgress] = []
+    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    assert not build.start()
+    build.close()
+    assert said == [] and _missing(home) == ALL
 
 
 def test_one_process_builds_a_file_at_a_time(home: Path) -> None:

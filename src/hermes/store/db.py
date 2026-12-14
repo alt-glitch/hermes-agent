@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator, Iterator
-from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
@@ -186,8 +186,15 @@ class Database:
 
     def write(self, change: Callable[[sqlite3.Connection], T]) -> T:
         """Run *change* in one immediate transaction; retry the lock a bounded number of times."""
-        with self._lock, self._giving_way():
+        with self._lock, ExitStack() as waiting:
+            said = False
             for attempt in range(WRITE_ATTEMPTS):
+                if not said and self._building():
+                    # A build that can give way holds the file (any process): say so for the length of this write,
+                    # so the build stops and starts again later and the write waits a moment, not the whole build.
+                    # Asked again before each try: a build can take the file while this write waits for it.
+                    waiting.enter_context(FileLock(wanted_lock(self.path), timeout=None))
+                    said = True
                 try:
                     self._conn.execute("BEGIN IMMEDIATE")
                 except sqlite3.OperationalError as error:
@@ -206,12 +213,9 @@ class Database:
                     return change(self._conn)
         raise StoreBusy(f"{self.path}: write lock held by another process")
 
-    def _giving_way(self) -> AbstractContextManager[object]:
-        """While a build that can give way holds this file (any process), say so for the length of this write:
-        the build stops and starts again later, so the write waits a moment, not the whole build."""
-        if self._identity is None or not probe_held(build_lock(self.path)):
-            return nullcontext()
-        return FileLock(wanted_lock(self.path), timeout=None)
+    def _building(self) -> bool:
+        """Whether a build that can give way holds this file now (`build_lock`)."""
+        return self._identity is not None and probe_held(build_lock(self.path))
 
     def read(self, query: Callable[[sqlite3.Connection], T]) -> T:
         with self._lock:
