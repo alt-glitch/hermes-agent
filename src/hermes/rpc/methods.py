@@ -2336,6 +2336,12 @@ class RunCommand:
     create: NewSession | None = None
     """A conversation not stored yet (a draft, `session` null): how a turn the command starts creates it (the
     draft's model, title...), and `cwd` the folder the command reads (`/init`, `/diff`) until it is stored."""
+    pickers: bool = False
+    """The client draws pickers (`CommandPick`). False: a command that would ask answers as if the user
+    cancelled (a plugin's own listing, as before pickers)."""
+    picked: tuple[str, ...] = ()
+    """With `pickers`: the answers to the questions this line asked so far, in order ("" for one the user
+    cancelled)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2348,7 +2354,8 @@ class CommandSpan:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CommandChoice:
     key: str
-    """What `commands.run` is given back as `answer`: "once", "always", "cancel"."""
+    """What `commands.run` is given back: a confirm's `answer` ("once", "always", "cancel"), a pick's value in
+    `picked`."""
     label: str
     detail: str
 
@@ -2363,6 +2370,19 @@ class CommandConfirm:
     title: str
     detail: str
     choices: tuple[CommandChoice, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandPick:
+    """A command that needs one of `choices` before it answers (a plugin's `ask_choice`), to a client that
+    sent `pickers`: ask, then run `commands.run` again with the same `line`, `pickers`, and `picked` = this
+    `picked` plus the chosen key ("" when the user cancelled). The answer may be the next question."""
+
+    kind: Literal["pick"] = "pick"
+    title: str
+    choices: tuple[CommandChoice, ...]
+    picked: tuple[str, ...]
+    """The answers so far, the ones this question follows."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2382,7 +2402,7 @@ class CommandResult:
     """A session the command created or switched to (/new, /branch, /resume); open it."""
     lines: tuple[tuple[CommandSpan, ...], ...] = ()
     """The reply's lines, each a run of spans with their tone."""
-    effect: CommandEffect | CommandConfirm | None = None
+    effect: CommandEffect | CommandConfirm | CommandPick | None = None
     """What the client does after drawing `lines`: apply an effect, or ask the question first."""
 
 
