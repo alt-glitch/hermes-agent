@@ -9,6 +9,7 @@ the same row.
 """
 
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -16,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import psutil
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from main_tree import hermes as main_hermes
@@ -41,6 +44,25 @@ def _run(side: str, home: Path, argv: list[str]) -> tuple[int, str, str]:
     done = subprocess.run(command, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120,
                           cwd=home.parent)
     return done.returncode, done.stdout, done.stderr
+
+
+def _stop_mains_helpers(root: Path) -> None:
+    """`main` leaves helpers running on a home it ran in (its package worker, its gateway launcher) and lets them
+    idle out later; stop the ones under this example's homes, as `tests/differential/conftest.py` stops its
+    daemons. Only `main`'s own processes: anything of the rewrite left there still fails the run's check."""
+    found = []
+    for process in psutil.process_iter():
+        try:
+            home = process.environ().get("HERMES_HOME") if process.uids().real == os.getuid() else None
+            command = " ".join(process.cmdline())
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+        if home and Path(home).is_relative_to(root) and ("hermes-baseline" in command or "baseline-home" in command):
+            found.append(process)
+            process.terminate()
+    _, alive = psutil.wait_procs(found, timeout=10)
+    for process in alive:
+        process.kill()
 
 
 def options(work: str) -> st.SearchStrategy[list[str]]:
@@ -75,13 +97,30 @@ def _row(home: Path, card: str) -> dict[str, object] | None:
     return {key: row[key] for key in COLUMNS if key in names}
 
 
+@pytest.fixture(scope="module")
+def homes(tmp_path_factory):  # type: ignore[no-untyped-def]
+    """One `main` home that builds the boards and one home per side, kept for the module: `main` sets up its
+    runtime once per home (and leaves a worker doing it), so every example reuses the same three homes."""
+    root = tmp_path_factory.mktemp("create")
+    for name in ("built", "main", "new", "work"):
+        (root / name).mkdir()
+    yield root
+    _stop_mains_helpers(root)
+
+
+def _fresh(home: Path) -> None:
+    """The board files of the previous example gone; the home itself (and `main`'s runtime in it) kept."""
+    for path in home.glob("kanban.db*"):
+        path.unlink()
+    shutil.rmtree(home / "kanban", ignore_errors=True)
+
+
 @settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(st.data())
-def test_create_as_main(tmp_path_factory, data) -> None:  # type: ignore[no-untyped-def]
-    root = tmp_path_factory.mktemp("create")
-    work = root / "work"
-    work.mkdir()
-    built = root / "built"
+def test_create_as_main(homes, data) -> None:  # type: ignore[no-untyped-def]
+    root = homes
+    work, built = root / "work", root / "built"
+    _fresh(built)
     code, out, err = _run("main", built, ["kanban", "create", "parent card", "--json"])
     assert code == 0, err
     parent = json.loads(out)["id"]
@@ -89,7 +128,9 @@ def test_create_as_main(tmp_path_factory, data) -> None:  # type: ignore[no-unty
     seen = []
     for side in ("main", "new"):
         home = root / side
-        shutil.copytree(built, home)
+        _fresh(home)
+        for path in built.glob("kanban.db*"):
+            shutil.copy2(path, home / path.name)
         code, out, err = _run(side, home, argv)
         card = json.loads(out)["id"] if code == 0 else None
         stored = _row(home, card) if card else None
