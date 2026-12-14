@@ -96,13 +96,19 @@ export const NotificationTray = () => {
   const { t, kv, navigate, clock } = useServices()
   const { result, agent, refresh } = useRoutineResult()
   const usage = useUsageStatsNotice()
-  const [guide, show] = useState<Guide | null>(null)
-  // A first launch opens its guide by itself (main's rename / first-time splash), once per machine.
-  useFirstSplash(show)
+  const [guide, setGuide] = useState<Guide | null>(null)
+  // A first launch opens its splash by itself (main's rename / first-time splash); closing one marks it seen.
+  const splash = useFirstSplash(setGuide)
+  const show = (next: Guide | null) => {
+    if (guide !== null && next !== guide) splash.closed(guide)
+    setGuide(next)
+  }
   const tray = useMemo(() => trayStore(kv), [kv])
   useEffect(() => tray.follow(), [tray])
   const record = useStore(tray)
-  const introductions = NOTICES.map(item => ({
+  // Main lists a splash in the tray only once it has been seen (tray-items.tsx).
+  const offered = NOTICES.filter(item => item.id === 'check-in' || splash.reopenable(item.id))
+  const introductions = offered.map(item => ({
     id: item.id,
     glyph: item.glyph,
     title: t.t(item.title),
