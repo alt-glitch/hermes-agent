@@ -759,3 +759,255 @@
 :root[data-shell='portal'] .portal-stage > .portal-stage-body[data-route-covered] {
   content-visibility: hidden;
 }
+
+/* main's newcomer landing (discovery.css): the greeting above an empty chat's composer and the check-in. */
+
+/* ── The empty chat: heading and starter ideas (18695:18388) ──────────────────────────────── */
+
+/* Over the composer, at its leading edge: "Welcome to Hermes Agent" and its line, half a line apart,
+   in the composer's own column. Two lines: the agent's name is the heading's own last words, so no
+   eyebrow stands above it. */
+:root[data-shell='portal'] .discovery-landing-greeting {
+  display: flex;
+  flex-direction: column;
+  margin-block-end: var(--portal-page-rhythm);
+  padding-inline: 5px;
+  text-align: start;
+}
+
+:root[data-shell='portal'] .discovery-landing-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* A greeting's heading and its line sit tight (8px): one block of type, not two paragraphs. The
+   check-in and the developer offer keep the roomier 12. */
+:root[data-shell='portal'] .discovery-landing-greeting[data-moment] .discovery-landing-heading {
+  gap: 0.5rem;
+}
+
+/* The heading's own display role (page H1: Oswald Light, 40 on a 44 line, -1px) at the composer's
+   column; its line breaks balance when the stage is narrow. */
+:root[data-shell='portal'] .discovery-landing-greeting[data-moment] .discovery-welcome-title {
+  color: var(--portal-text-primary);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+/* 14/21 Mona Sans in 70% ink: the supporting line the page hero carries, one step under the heading
+   (AA on the stage in both modes). */
+:root[data-shell='portal'] .discovery-landing-subtitle {
+  margin: 0;
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-body-size);
+  font-weight: var(--portal-weight-regular);
+  line-height: 1.5;
+}
+
+/* Compact (< 640, breakpoints.ts): the heading steps down so the greeting still reads as one block on
+   a narrow stage instead of breaking mid-phrase. */
+@media (max-width: 639.98px) {
+  :root[data-shell='portal'] .discovery-landing-greeting {
+    margin-block-end: 1rem;
+  }
+
+  :root[data-shell='portal'] .discovery-landing-greeting[data-moment] .discovery-welcome-title {
+    font-size: var(--portal-type-display-lg-size);
+  }
+}
+
+/* Hide ideas and Show ideas: small quiet mono text actions under the chips (18677:28385, 18677:28493). */
+:root[data-shell='portal'] .discovery-ideas-toggle {
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-meta-size);
+  font-weight: var(--portal-weight-display);
+}
+
+:root[data-shell='portal'] .discovery-ideas-toggle:hover {
+  color: var(--portal-text-primary);
+}
+
+/* Touch: every quiet text action (Hide / Show ideas, Dismiss) is a 44px target. */
+@media (hover: none), (pointer: coarse) {
+  :root[data-shell='portal'] .discovery-ideas-toggle {
+    min-block-size: var(--portal-touch-target);
+  }
+}
+
+/* ── Activate & grow (Onboarding 03): the landing's later moments, the check-in, the developer view ── */
+
+/* Back and away (C4, C5, C8: "Empty chat introduction" 18677:28394): the title and its line 16 apart in
+   Nous/Body Regular at .6, 16 above the composer; no eyebrow. */
+:root[data-shell='portal'] .discovery-landing-greeting:is([data-moment='back'], [data-moment='away']) {
+  margin-block-end: 1rem;
+}
+
+:root[data-shell='portal']
+  .discovery-landing-greeting:is([data-moment='back'], [data-moment='away'])
+  .discovery-landing-heading {
+  gap: 1rem;
+}
+
+:root[data-shell='portal']
+  .discovery-landing-greeting:is([data-moment='back'], [data-moment='away'])
+  .discovery-landing-subtitle {
+  color: var(--portal-text-tertiary);
+  font-weight: var(--portal-weight-regular);
+  line-height: 1.5;
+}
+
+/* Section 03's own buttons (Onboarding / Button 18677:32714): 36px, 12 across, 6 corners, Nous/Compact
+   SemiBold at the 14px body; the primary in the accent, the secondary ink 5 with no rim. */
+:root[data-shell='portal'] .discovery-check-in-answers .discovery-landing-action[data-size][data-variant] {
+  min-block-size: 2.25rem;
+  padding-block: 0;
+  padding-inline: 0.75rem;
+  border-radius: var(--portal-radius-surface);
+  box-shadow: none;
+  font-size: var(--portal-type-body-size);
+  font-weight: var(--portal-weight-semibold);
+}
+
+:root[data-shell='portal'] .discovery-landing-action[data-variant='default'] {
+  background-color: var(--portal-surface-brand);
+  color: var(--portal-text-on-brand);
+}
+
+/* The check-in's answers, 10 apart, under its heading. */
+:root[data-shell='portal'] .discovery-check-in-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+/* C7: the check-in in the heading's place, its text 32 in from the column like the welcome splash,
+   its card the column's width; 24 between its groups and to the composer. */
+:root[data-shell='portal'] .discovery-landing-greeting:has(> .discovery-check-in) {
+  margin-block-end: 1.5rem;
+  padding-inline: 0;
+}
+
+:root[data-shell='portal'] :is(.discovery-check-in, .discovery-developer-offer, .discovery-update-notice) {
+  --discovery-welcome-inset: 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1.5rem;
+  text-align: start;
+}
+
+:root[data-shell='portal']
+  :is(.discovery-check-in, .discovery-developer-offer)
+  > :is(
+    .discovery-welcome-eyebrow,
+    .discovery-landing-heading,
+    .discovery-check-in-answers,
+    .discovery-ideas-toggle,
+    .discovery-developer-note
+  ) {
+  padding-inline: var(--discovery-welcome-inset);
+}
+
+:root[data-shell='portal'] .discovery-check-in > .discovery-ideas-toggle {
+  align-self: flex-start;
+  gap: 0.25rem;
+}
+
+/* Their lines are Nous/Body Regular: the check-in's at .8 (18677:28720), the offer's in full ink
+   (18677:28610). */
+:root[data-shell='portal'] :is(.discovery-check-in, .discovery-developer-offer) .discovery-landing-subtitle {
+  font-weight: var(--portal-weight-regular);
+  line-height: 1.5;
+}
+
+:root[data-shell='portal'] .discovery-developer-offer .discovery-landing-subtitle {
+  color: var(--portal-text-primary);
+}
+
+/* A suggestion (18677:28722): the welcome row's shape, its action in the meta voice at .8 and a
+   chevron at the end. */
+:root[data-shell='portal'] :is(.discovery-check-in-rows, .discovery-tray-items) > li {
+  position: relative;
+}
+
+:root[data-shell='portal'] :is(.discovery-check-in-rows, .discovery-tray-items) > li + li::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 1px;
+  background-color: var(--portal-stroke-divider);
+  content: '';
+}
+
+:root[data-shell='portal'] :is(.discovery-check-in-row, .discovery-developer-preview) {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  inline-size: 100%;
+  min-block-size: 4rem;
+  padding: 0.75rem 0;
+  border: 0;
+  background: none;
+  color: var(--portal-text-primary);
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+}
+
+:root[data-shell='portal'] :is(.discovery-check-in-row, .discovery-developer-preview):focus-visible {
+  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
+  outline-offset: var(--portal-focus-ring-outset);
+}
+
+:root[data-shell='portal'] .discovery-check-in-row:hover .discovery-welcome-place-name {
+  text-decoration: underline;
+  text-underline-position: from-font;
+}
+
+:root[data-shell='portal'] .discovery-check-in-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  min-inline-size: 5.5rem;
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-ui-size);
+  font-weight: var(--portal-weight-display);
+}
+
+:root[data-shell='portal'] .discovery-check-in-chevron {
+  flex: none;
+  font-size: var(--portal-welcome-glyph);
+}
+
+:root[data-shell='portal'] .discovery-check-in-chevron:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+/* Compact (< 640, breakpoints.ts): the text 16 in; the check-in shares a phone's height with the
+   composer, so it drops its eyebrow and its suggestions' second lines, and its title steps down. */
+@media (max-width: 639.98px) {
+  :root[data-shell='portal'] :is(.discovery-check-in, .discovery-developer-offer) {
+    --discovery-welcome-inset: 1rem;
+    gap: 1rem;
+  }
+
+  :root[data-shell='portal'] .discovery-check-in > .discovery-welcome-eyebrow,
+  :root[data-shell='portal'] .discovery-check-in-row .discovery-welcome-place-line {
+    display: none;
+  }
+
+  :root[data-shell='portal'] .discovery-check-in .discovery-welcome-title {
+    font-size: var(--portal-type-display-lg-size);
+  }
+
+  :root[data-shell='portal'] .discovery-check-in-row {
+    min-block-size: var(--portal-touch-target);
+    padding-block: 0.5rem;
+  }
+}

@@ -10,7 +10,7 @@ import {
   verdictOf,
   withSplashMark,
   type Splash,
-} from '../../onboarding/first-splash'
+} from '../../onboarding/guidance'
 
 const evidence = fc.record({ chats: fc.nat(5), agents: fc.integer({ min: 1, max: 4 }), routines: fc.nat(3) })
 const verdict = fc.constantFrom('existing' as const, 'fresh' as const)

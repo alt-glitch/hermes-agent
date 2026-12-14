@@ -9,9 +9,10 @@ import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
 
 import { useServices } from '../app/services'
-import { reopenable, useReopenableSplash, type Splash } from '../onboarding/first-splash'
+import { useReopenableSplash } from '../onboarding/first-splash'
+import { reopenable, type Splash } from '../onboarding/guidance'
+import { checkInMark } from '../onboarding/landing'
 import { LEDGER_KEY } from '../telemetry/consent'
-import { Introduction } from './introduction'
 import { useStore } from '../core/react'
 import { createResource } from '../core/latest'
 import { NONE } from '../core/store'
@@ -94,10 +95,9 @@ const useRoutineResult = () => {
 }
 
 export const NotificationTray = () => {
-  const { t, kv, navigate, clock, splash, prefs } = useServices()
+  const { t, kv, navigate, clock, splash, prefs, checkInReopened } = useServices()
   const { result, agent, refresh } = useRoutineResult()
   const usage = useUsageStatsNotice()
-  const [checkIn, setCheckIn] = useState(false)
   const ledger = useStore(prefs, values => values[LEDGER_KEY])
   // Main reopens a splash over a new chat (tray-items.tsx), and only once it has been seen.
   const reopen = (kind: Splash) => {
@@ -108,14 +108,22 @@ export const NotificationTray = () => {
   const tray = useMemo(() => trayStore(kv), [kv])
   useEffect(() => tray.follow(), [tray])
   const record = useStore(tray)
-  const offered = NOTICES.filter(item => item.id === 'check-in' || reopenable(ledger, item.id))
+  // Main lists a splash once it has been seen, and the check-in once Dismiss put it away (tray-items.tsx).
+  const offered = NOTICES.filter(item =>
+    item.id === 'check-in' ? checkInMark(ledger) === 'dismissed' : reopenable(ledger, item.id),
+  )
+  // The check-in comes back on a new chat's landing for this window (main store/check-in.ts reopenCheckIn).
+  const reopenCheckIn = () => {
+    checkInReopened.set(true)
+    navigate({ kind: 'new-chat' })
+  }
   const introductions = offered.map(item => ({
     id: item.id,
     glyph: item.glyph,
     title: t.t(item.title),
     description: t.t(item.description),
     action: t.t(item.action),
-    open: () => (item.id === 'check-in' ? setCheckIn(true) : reopen(item.id)),
+    open: () => (item.id === 'check-in' ? reopenCheckIn() : reopen(item.id)),
   }))
   const notices = [
     ...(usage.notice ? [usage.notice] : []),
@@ -158,19 +166,6 @@ export const NotificationTray = () => {
   return (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
       {usage.dialog}
-      {checkIn && (
-        <Introduction
-          close={() => setCheckIn(false)}
-          tour={() => {
-            setCheckIn(false)
-            splash.set({ kind: 'first-time', reason: 'reopened' })
-          }}
-          answer={() => {
-            tray.clear('check-in')
-            setCheckIn(false)
-          }}
-        />
-      )}
       <Popover.Trigger
         aria-description={unseen.length > 0 ? t.t('features.discovery.tray.unseen') : undefined}
         aria-label={title}

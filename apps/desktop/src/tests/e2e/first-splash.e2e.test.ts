@@ -73,6 +73,14 @@ test('portal: someone who used Hermes before meets Hermes got a new look until t
   const next = await w.launch()
   await guard(w, next, 'first-splash-existing-again', async () => {
     await next.waitFor("!!document.querySelector('[data-splash=rename]')", 'what moved, again')
+    // A row lights its place in the rail (Settings holds Machines); it does not navigate.
+    const machines = `[...document.querySelectorAll('.discovery-welcome-place')].find(e => e.getAttribute('aria-label').includes('Machines'))`
+    await next.eval(`${machines}.click()`)
+    await next.waitFor(
+      `document.querySelector('[data-nav-spot="settings"]').dataset.splashHighlight === 'true'`,
+      'Settings lit for Machines',
+    )
+    expect(await next.eval('location.hash')).not.toContain('settings')
     await next.press('Escape')
     await next.waitFor("!document.querySelector('[data-splash]')", 'the guide closed')
     // Seen: the tray offers it again from now on.

@@ -10,14 +10,14 @@ import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useS
 
 import { useServices } from '../app/services'
 import { places, renames } from '../app/places'
-import { combine } from '../core/store'
 import { useStore } from '../core/react'
 import { useColorMode } from '../panes/visibility'
 import { usePrefText } from '../settings/machine'
 import { ACCENT_KEY, ARTWORK_KEY } from '../settings/presentation'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
-import type { Splash } from './first-splash'
+import { useLoadedChats } from './chats'
+import type { Splash } from './guidance'
 import './splash.css'
 
 /** A place in the rail a row can light: each rail button carries `data-nav-spot` with its area. */
@@ -280,11 +280,10 @@ type Count = { readonly value: number; readonly more: boolean } | null
 
 /** What each renamed place holds, as its own page counts it; null hides a count rather than guess. */
 const useRenamedCounts = (): Readonly<Record<NavSpot, Count>> => {
-  const { profiles, sessions, workspace, backends, clock } = useServices()
+  const { profiles, workspace, backends, clock } = useServices()
   const agents = useStore(profiles.state, state => state.value?.profiles)
   const names = useMemo(() => (agents ?? []).map(agent => agent.name), [agents])
-  const lists = useMemo(() => combine(names.map(name => sessions(name).state)), [names, sessions])
-  const loaded = useStore(lists)
+  const chats = useLoadedChats()
   const library = useStore(workspace.library.state)
   const [routines, setRoutines] = useState<number | null>(null)
   // Main's item index checks a stale index when something shows its count.
@@ -305,14 +304,8 @@ const useRenamedCounts = (): Readonly<Record<NavSpot, Count>> => {
       live = false
     }
   }, [backends])
-  const chatsReady = loaded.length > 0 && loaded.every(list => list.value !== null)
   return {
-    chats: chatsReady
-      ? {
-          value: loaded.reduce((sum, list) => sum + (list.value?.sessions.length ?? 0), 0),
-          more: loaded.some(list => (list.value?.next ?? null) !== null),
-        }
-      : null,
+    chats: chats.ready ? { value: chats.rows.length, more: chats.more } : null,
     agents: agents === undefined ? null : { value: agents.length, more: false },
     library: library.updated === null || library.busy ? null : { value: library.rows.length, more: false },
     routines: routines === null ? null : { value: routines, more: false },

@@ -17,9 +17,10 @@ import { useEffect, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { LEDGER_KEY } from '../onboarding/guidance'
 
 export const DOCS_URL = 'https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics'
-export const LEDGER_KEY = 'hermes.desktop.guidance.v1'
+export { LEDGER_KEY }
 
 /** The offer's two answers, each the two opt-ins `hermes setup` writes. */
 export type Choice = 'share' | 'off'

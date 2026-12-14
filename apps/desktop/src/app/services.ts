@@ -16,8 +16,10 @@ import { paletteFor, type Skin } from '../profiles/skins'
 import { createLayout, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
 import type { Tutorial } from '../workspace/tour'
-import type { ShownSplash } from '../onboarding/first-splash'
+import type { ShownSplash } from '../onboarding/guidance'
 import type { SetupPhase } from '../onboarding/flow'
+import { withFinishedChat } from '../onboarding/landing'
+import { LEDGER_KEY } from '../onboarding/guidance'
 import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
 import { worktreeUsers } from '../workspace/worktree-users'
@@ -109,6 +111,8 @@ export interface Services extends WindowBasics {
   /** Where the first-run provider setup stands (onboarding/layer.tsx SetupLayer writes it): `settled`
    *  once it is off screen for good this launch (a usable route, or set up later). */
   readonly setupPhase: Store<SetupPhase>
+  /** The check-in brought back from the notifications tray for this window (onboarding/landing.ts). */
+  readonly checkInReopened: Store<boolean>
   /** The discovery splash over the chat area (onboarding/splash-layer.tsx), null while none is up. */
   readonly splash: Store<ShownSplash | null>
   readonly profiles: Resource<Profiles>
@@ -261,7 +265,14 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const conversations = createConversations(backends, {
     kv: window.kv,
     clock: deps.clock,
-    answered: turn => chime(completionSound(window.prefs.get()), turn),
+    answered: (turn, session) => {
+      chime(completionSound(window.prefs.get()), turn)
+      // A newcomer's finished-task chats (onboarding/landing.ts): the greeting and the check-in read them.
+      const before = services.prefs.get()[LEDGER_KEY] ?? null
+      const counted = withFinishedChat(before ?? undefined, session)
+      if (counted !== null)
+        void services.writePrefs({ [LEDGER_KEY]: counted }, { [LEDGER_KEY]: before }).catch(() => undefined)
+    },
     listChanged: profile => void sessions(profile).load(profile),
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
   })
@@ -426,6 +437,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     confirmRestart: createStore(false),
     tutorial: createStore<Tutorial | null>(null),
     splash: createStore<ShownSplash | null>(null),
+    checkInReopened: createStore(false),
     setupPhase: createStore<SetupPhase>('unknown'),
     chat,
     chatsOpen: layout.chats,
