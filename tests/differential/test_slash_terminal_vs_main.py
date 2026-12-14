@@ -700,3 +700,33 @@ def test_footer_answers_as_mains_terminal_ui(sides: Any) -> None:
     assert found[2][1][0] == "  Runtime footer: ON\n  Fields: model, context_pct, cwd"
     for line, theirs, ours in found:
         assert ours == theirs, line
+
+
+
+def _alive(pid: int) -> bool:
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text().rsplit(")", 1)[1].split()[0] not in ("Z", "X")
+    except (FileNotFoundError, IndexError):
+        return False
+
+
+def test_stop_ends_the_conversations_background_processes_as_mains_terminal_ui(sides: Any) -> None:
+    """`/stop` between turns ends the background process the conversation started, as main's terminal UI does
+    (its server's `_mirror_stop`); a second /stop finds none. The words differ on purpose: main's answer comes
+    from its slash worker, a separate process that cannot see the server's processes, so it says "No running
+    background processes." while its server kills one; the rewrite says what it stopped in main's own words
+    for it (`_stop_background_work`: "Stopping 1 background process(es)...", "✅ Stopped 1 process(es).")."""
+    script = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 300", "background": True}}]},
+              {"text": "Started it."}, {"text": TITLE}]
+    found = run(sides, ("start a sleeper",), ("/stop", "/stop"), script=script)
+    (_, theirs, ours), (_, theirs_again, ours_again) = found
+    for main in (True, False):
+        bodies = [json.loads(line)["body"] for line in LOGS[main].read_text().splitlines()]
+        result = next(m for body in bodies for m in body.get("messages", []) if m.get("role") == "tool")
+        started = json.loads(result["content"])
+        assert started["output"] == "Background process started"
+        assert not _alive(int(started["pid"])), f"{'main' if main else 'the rewrite'} left the process running"
+    assert theirs == ("  No running background processes.", None, None)
+    assert ours == ("  Stopping 1 background process(es)...\n  ✅ Stopped 1 process(es).", None, None)
+    assert ours_again == theirs_again == ("  No running background processes.", None, None)
