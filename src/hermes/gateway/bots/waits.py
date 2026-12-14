@@ -10,6 +10,7 @@ Nothing here writes, claims, cancels or resends.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from hermes.gateway.bots.door import RELAYED
 from hermes.rpc.bot_types import DeliveryState, TeammateDelivery, WaitingOn
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt
 from hermes.store import bot_deliveries
@@ -61,9 +62,11 @@ class Waits:
     peers: Peers
 
     def deliveries(self, now: float) -> tuple[TeammateDelivery, ...]:
+        # main lists the requests to teammates on this install; one the desktop relays to another connection is not.
         rows = [row for receipt in bot_deliveries.pending(self.app.services.state)
-                if (row := self._pending(receipt)) is not None]
-        rows += [self._failed(failure) for failure in bot_deliveries.failures(self.app.services.state, now)]
+                if not receipt.id.startswith(RELAYED) and (row := self._pending(receipt)) is not None]
+        rows += [self._failed(failure) for failure in bot_deliveries.failures(self.app.services.state, now)
+                 if not failure.delivery.id.startswith(RELAYED)]
         return tuple(sorted(rows, key=lambda row: row.since, reverse=True))
 
     def _live(self, receipt: Delivery) -> tuple[str | None, WaitingOn | None]:

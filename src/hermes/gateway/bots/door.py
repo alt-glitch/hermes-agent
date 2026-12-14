@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from hermes.core.json import JsonObject
 from hermes.gateway.bots.botchat import DeliveryId, admit
 from hermes.gateway.bots.chain import Author, Chains
+from hermes.rpc import events as ev
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import Busy, BusyElsewhere
 from hermes.rpc.types import RequestId
@@ -37,7 +38,9 @@ from hermes.store import bot_chat, bot_deliveries
 from hermes.store.admissions import Reused, Status
 from hermes.store.bot_deliveries import Delivery, Failure
 from hermes.store.db import StoreError
+from hermes.tools.bots import relay
 from hermes.tools.bots.message import Gate, Route, no_owner, reason
+from hermes.tools.bots.roster import Roster
 
 if TYPE_CHECKING:
     from hermes.gateway.bots.lanes import Peers
@@ -122,7 +125,7 @@ class GatewayDoor:
         """This conversation's running request and, when a teammate's message started it, that teammate."""
         running = self.app.services.live.running_request(self.session)
         request = running[1] if running else ""
-        if not request.startswith("bot:"):
+        if not request.startswith(("bot:", RELAYED)):   # a person's message, or the machinery's
             return request, None
         row = self.app.services.state.read(lambda conn: conn.execute(
             "SELECT value FROM state_meta WHERE key = ?", (AUTHOR + request,)).fetchone())
@@ -152,18 +155,20 @@ class GatewayDoor:
             # the sender before the others are even asked.
             call = _digest([self.app.services.home.profile.name, self.session, request, body])
             self._gated = (request, call)
-            sending = [r for r in routes if r.kind == "local" and r.recipient not in refused]
+            sending = [r for r in routes if r.kind in ("local", "relay") and r.recipient not in refused]
             for index, found in enumerate(sending):
                 bot_deliveries.record(self.app.services.state, self._receipt(found, call, index, True, body))
         return Gate(verdict.refusal, refused, notify)
 
     def _receipt(self, route: Route, call: str, index: int, reply: bool, text: str) -> Delivery:
-        delivery = "bot:" + _digest([call, route.recipient])
+        # A relayed message's id is also its envelope's: 32 hex characters, as main's relay ids.
+        delivery = (RELAYED + _digest([call, route.recipient])[:32] if route.kind == "relay"
+                    else "bot:" + _digest([call, route.recipient]))
         return Delivery(delivery, route.recipient, route.label, self.session, reply, time.time(), call=call,
                         index=index, epoch=self.app.services.epoch, preview=preview(text))
 
     def deliver(self, route: Route, text: str, reply: bool) -> JsonObject:
-        if route.kind != "local":
+        if route.kind == "peer":
             return {"status": "failed", "to": route.label, "reason": "runtime_unavailable",
                     "error": "Messaging an agent on another gateway is not available in this version — the message "
                              "was NOT sent."}
@@ -177,6 +182,8 @@ class GatewayDoor:
         receipt = self._receipt(route, call, len(named), reply, text)
         receipt = next((replace(r, reply=reply, preview=receipt.preview) for r in named if r.id == receipt.id), receipt)
         delivery = DeliveryId(receipt.id)
+        if route.kind == "relay":
+            return self._relay(route, receipt, text, reply)
         target = self.peers(route.recipient)
         if target is None:
             # Nothing is sent: the gate's receipt and ask go too, so the call's wake does not wait on it and the
@@ -213,10 +220,45 @@ class GatewayDoor:
                     "detail": NOTIFY_ONLY_DETAIL}
         return {"status": "queued", "delivery_id": delivery, "to": route.label, "detail": QUEUED_DETAIL}
 
+    def _relay(self, route: Route, receipt: Delivery, text: str, reply: bool) -> JsonObject:
+        """Queue the message for the desktop to carry to the agent on another connection (main's
+        `_try_relay_delivery`); the reply it writes back settles the receipt like a teammate's answer."""
+        home, db = self.app.services.home, self.app.services.state
+
+        def unsent(answer: JsonObject) -> JsonObject:
+            bot_deliveries.done(db, receipt.id)
+            self.chains.release(self.session, "peer:" + route.recipient, self._body)
+            return answer
+
+        row = next((a for a in relay.roster(home.path) if f"{a.connection_id}/{a.profile}" == route.recipient), None)
+        if row is None:   # the desktop's roster changed since the route was resolved
+            return unsent({"error": f"{route.label} is not on a connected machine any more — the message was NOT "
+                                    "sent.", "reason": "runtime_offline"})
+        bot_deliveries.record(db, receipt)
+        me = home.profile.name
+        try:
+            envelope = relay.enqueue(home.path, row, text, me, Roster.of(home).handle(me), time.time(),
+                                     receipt.id.removeprefix(RELAYED))
+        except relay.Offline as offline:
+            return unsent({"error": str(offline), "reason": offline.reason})
+        except OSError as error:
+            return unsent({"error": f"The message to {route.label} could not be queued ({error}) — it was NOT sent; "
+                                    "it is safe to resend.", "reason": "runtime_unavailable"})
+        self.app.services.streams.emit(None, ev.RelayOutboxPending())
+        self.notify()
+        if not reply:
+            return {"status": "queued", "delivery_id": envelope.id, "to": route.label, "expects_reply": False,
+                    "detail": NOTIFY_ONLY_DETAIL}
+        return {"status": "queued", "delivery_id": envelope.id, "to": route.label, "detail": QUEUED_DETAIL}
+
     def cancel(self, delivery: str, target: str) -> JsonObject:
         """Withdraw this agent's own queued request, or stop the turn it started (main's
         `dm_coordination.cancel_own_delivery` + `session_bot_cancel`). The wait then wakes the sender with
         `cancelled`, as for any other ending."""
+        if relay.ENVELOPE_ID.match(delivery) and any(
+                r.id == RELAYED + delivery for r in bot_deliveries.pending(self.app.services.state)):
+            return _cancel_refused("No request with that delivery_id to a teammate on this install (requests to "
+                                   "another machine cannot be cancelled). Do not retry.")
         if not _DELIVERY.fullmatch(delivery):
             return _cancel_refused("cancel takes the delivery_id from your own message_agent ack. Do not retry.")
         named = target.strip().lstrip("@")
@@ -250,6 +292,8 @@ class GatewayDoor:
 
 
 _DELIVERY = re.compile(r"bot:[0-9a-f]{64}")
+RELAYED = "relay:"
+"""The receipt id prefix of a message the desktop relays to another connection."""
 ALREADY_FINISHED = "That request already finished; nothing to cancel."
 
 
@@ -261,8 +305,19 @@ def _digest(parts: list[str]) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
-def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str) -> JsonObject | None:
-    """The final record of *receipt*, or None while its teammate still works on it (or this run still admits it)."""
+def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str, home: Path | None = None) -> JsonObject | None:
+    """The final record of *receipt*, or None while its teammate still works on it (or this run still admits it).
+    *home*: the sender's profile folder, where a relayed message's reply lands."""
+    if receipt.id.startswith(RELAYED):
+        entry: JsonObject = {"to": receipt.label, "delivery_id": receipt.id.removeprefix(RELAYED)}
+        answer = relay.read_reply(home, receipt.id.removeprefix(RELAYED)) if home is not None else None
+        if answer is None:
+            if now - receipt.created_at < relay.REPLY_WAIT:
+                return None
+            return entry | {"status": "queued", "target_state": "unreachable"}
+        if answer.error:
+            return entry | {"status": "failed", "error": answer.error, "reason": answer.reason or "unknown"}
+        return entry | {"status": "settled", **({"reply": answer.reply} if answer.reply else {})}
     if receipt.target_session is None and receipt.epoch == epoch:
         # Still being admitted in this run (or named at the gate and never sent): judged once the wait is over.
         if now - receipt.created_at < WAIT_LIMIT:
@@ -270,7 +325,7 @@ def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str) -> JsonObje
         return {"to": receipt.label, "delivery_id": receipt.id, "status": "ambiguous",
                 "error": "its admission never finished"}
     target = peers(receipt.target)
-    entry: JsonObject = {"to": receipt.label, "delivery_id": receipt.id}
+    entry = {"to": receipt.label, "delivery_id": receipt.id}
     if target is None:
         if now - receipt.created_at < WAIT_LIMIT:
             return None
@@ -335,7 +390,7 @@ def settle(app: App, peers: Peers, cwd: Path, now: float) -> int:
         calls.setdefault(receipt.call or receipt.id, []).append(receipt)
     settled = 0
     for call, members in calls.items():
-        entries = [outcome(receipt, peers, now, app.services.epoch) for receipt in members]
+        entries = [outcome(receipt, peers, now, app.services.epoch, app.services.home.path) for receipt in members]
         for receipt, entry in zip(members, entries, strict=True):
             if not receipt.reply and entry is not None:
                 _finish(app, peers, receipt, entry, now)

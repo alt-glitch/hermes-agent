@@ -25,6 +25,7 @@ from typing import Protocol
 
 from hermes.core.json import JsonObject, JsonValue
 from hermes.store.sessions import SessionStore, open_state_reader
+from hermes.tools.bots import relay
 from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster, alias_forms
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import ToolContext, ToolSpec
@@ -78,6 +79,8 @@ class Sender:
 
     roster: Roster
     peers: list[str]
+    remote: list[relay.Agent] = field(default_factory=list)
+    """The agents on the desktop's other connections (its relay roster)."""
 
     @property
     def me(self) -> str:
@@ -125,8 +128,26 @@ class Sender:
         if peer or name.lower() in self.peers:
             peer_name, profile = peer.groups() if peer else (name.lower(), "")
             return "peer", f"{peer_name}/{profile}".lower()
+        if "@" in name:
+            return "relay", name.lower()
         local = self.local(name)
         return ("local", local) if local is not None else ("unresolved", name.lower())
+
+    def relayed(self, raw_target: str) -> Route | str | None:
+        """The relay route *raw_target* names on another connection, its refusal, or None (main's
+        `_try_relay_delivery` resolution)."""
+        if not self.remote:
+            return None
+        match = relay.resolve(raw_target, self.remote)
+        if match is None:
+            return None
+        if match == "ambiguous":
+            want = raw_target.strip().lstrip("@").partition("@")[0].lower()
+            named = zip(self.remote, relay.forms(self.remote, self.roster.taken()), strict=True)
+            options = ", ".join(form for row, form in named if want in relay.resolve_forms(row))
+            return refused(f"'{raw_target}' exists on several connected machines — disambiguate with one of: "
+                           f"{options}.")
+        return Route("relay", f"{match.connection_id}/{match.profile}", match.label)
 
     def targets(self, raw_target: str) -> list[str]:
         raw = str(raw_target or "").strip().lstrip("@")
@@ -144,7 +165,7 @@ class Sender:
 class Route:
     """Where one target's message goes: a local teammate's Bot Chat or a peer gateway's agent."""
 
-    kind: str                          # "local" or "peer"
+    kind: str                          # "local", "peer" (a registered peer gateway) or "relay" (another connection)
     recipient: str                     # the folder id, or `<peer>` / `<peer>/<agent>`
     label: str                         # how acks name it: "@scribe", "@researcher on peer 'spark'"
 
@@ -167,9 +188,16 @@ def route(sender: Sender, raw_target: str) -> Route | str:
                 f"Use '{peer_name}/<agent>' for the peer, or {local} to reach it on this install.")
         return Route("peer", f"{peer_name}/{profile}" if profile else peer_name,
                      f"@{profile or peer_name} on peer '{peer_name}'")
+    # A connection-qualified target ('hermes@mini') names a relay row outright (the form the relay hands out for a
+    # colliding row); an '@' name no connection answers to still resolves locally.
+    if "@" in raw_target.strip().lstrip("@") and (relayed := sender.relayed(raw_target)) is not None:
+        return relayed
     resolved = sender.local(raw_target)
     if resolved is None and not _LOCAL_TARGET.match(raw_target) and "@" not in raw_target:
         return sender.refused(f"Invalid target: {raw_target!r}.")
+    if (resolved is None or resolved == sender.me) and (relayed := sender.relayed(raw_target)) is not None:
+        # Unknown here, or the same name on another connection (this gateway's default messaging the cloud's).
+        return relayed
     if resolved == sender.me:
         return refused("You can't message yourself. Pick a teammate from the roster.")
     if resolved is None:
@@ -278,7 +306,7 @@ def tool(args: JsonObject, ctx: ToolContext) -> str:
         return refused(UNAVAILABLE)
     if str(args.get("cancel") or "").strip():
         return json.dumps(door.cancel(str(args["cancel"]).strip(), str(args.get("target") or "")))
-    return message_agent(Sender(roster, roster.peers()), args, door.deliver, door.gate)
+    return message_agent(Sender(roster, roster.peers(), relay.roster(ctx.home.path)), args, door.deliver, door.gate)
 
 
 def with_message_agent(surface: ToolSurface) -> ToolSurface:

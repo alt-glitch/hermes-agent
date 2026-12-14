@@ -129,6 +129,11 @@ class Roster:
                 out.setdefault(form, set()).add(member.name)
         return out
 
+    def taken(self) -> set[str]:
+        """Every bare form a local profile answers to (folder ids, handles, friendly-name forms): a remote agent is
+        never offered under one (main's local_taken_forms)."""
+        return set(self.names) | {self.handle(n) for n in self.names} | set(self.aliases())
+
     def peers(self) -> list[str]:
         """Registered peer gateway names (`hermes peer`), from the root's config.yaml `bot_peers`."""
         doc = _yaml(self.root / "config.yaml", "bot_peers")
@@ -175,8 +180,25 @@ class Roster:
             f"You are `@{self.handle(self.me)}`. Your teammates (live roster; roles from their "
             "profiles):\n"
             + ("\n".join(lines) or "- (no teammates yet)")
+            + self._relay_paragraph()
             + self._peer_paragraph()
         )
+
+    def _relay_paragraph(self) -> str:
+        """The agents on the desktop's other connections, each under the one form that reaches it (main's
+        `_remote_paragraph`); "" while the relay roster is empty."""
+        from hermes.tools.bots import relay
+
+        me = self.member(self.me)
+        rows = relay.roster(me.path) if me else []
+        if not rows:
+            return ""
+        lines = [" — ".join(p for p in (f"- `@{form}`", f"on {row.connection_label or row.connection_id}", row.title,
+                                        row.description) if p)
+                 for row, form in zip(rows, relay.forms(rows, self.taken()), strict=True)]
+        return ("\n\nTeammates on OTHER connected machines (reachable through the Desktop relay — message them with "
+                "message_agent exactly like local teammates; replies arrive as completion notifications the same way, "
+                "or via reply_delivery=\"poll\" as below):\n" + "\n".join(lines))
 
     def _peer_paragraph(self) -> str:
         peers = self.peers()
