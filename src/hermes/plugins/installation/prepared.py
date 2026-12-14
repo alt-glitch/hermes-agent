@@ -59,12 +59,15 @@ class Failure:
     at: float
     reason: str
 
-    def due(self, inputs: str, now: float) -> bool:
+    def due(self, inputs: str, now: float, *, at_once: bool) -> bool:
+        """Whether to try again now. *at_once* False (a gateway's start): a failure of the same inputs waits out
+        the backoff even the first time (`main`'s #145470: a gateway the update restarts must not repeat the
+        build that just failed before it serves)."""
         if inputs != self.inputs:
             return True  # built from something else now: a fresh try
         if self.attempts >= _MAX_ATTEMPTS:
             return False
-        return self.attempts < _BACKOFF_AFTER or now - self.at >= _BACKOFF_SECONDS
+        return (at_once and self.attempts < _BACKOFF_AFTER) or now - self.at >= _BACKOFF_SECONDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,24 +122,31 @@ def _plugin_inputs(manifest: Manifest) -> str:
     return _inputs(manifest.id, [p.text for p in requirements.pins(manifest)])
 
 
+def _overall(home: Home, environ: Mapping[str, str], wanted: Mapping[str, Manifest], each: Mapping[str, str]) -> str:
+    """What one pass covers: every wanted plugin's inputs and its side environment as selected now (one removed or
+    rebuilt since is looked at again)."""
+    return _inputs(sorted(each.items()),
+                   sorted(requirements.import_path(manifest, home, environ) for manifest in wanted.values()))
+
+
 def failure(home: Home, manifest: Manifest) -> Failure | None:
     """Why the plugin's packages could not be prepared the last time it was tried without a person (None: never
     failed, or prepared since)."""
     return _Record.read(_path(home)).failed.get(manifest.id)
 
 
-def prepare_enabled(home: Home, environ: Mapping[str, str], say: Say) -> None:
-    """Prepare every enabled plugin's unmet pins in this profile, each at most on its schedule. Never raises for
-    one plugin's packages: the failure is recorded and said."""
+def prepare_enabled(home: Home, environ: Mapping[str, str], say: Say, *, at_once: bool = True) -> None:
+    """Prepare every enabled plugin's unmet pins in this profile, each at most on its schedule (*at_once*: see
+    `Failure.due`). Never raises for one plugin's packages: the failure is recorded and said."""
     wanted = _wanted(home, environ)
     if not wanted:
         return
     each = {plugin_id: _plugin_inputs(manifest) for plugin_id, manifest in wanted.items()}
-    overall = _inputs(sorted(each.items()))
     path = _path(home)
     record, now = _Record.read(path), time.time()
-    if record.inputs == overall and not any(
-            f.due(each[plugin_id], now) for plugin_id, f in record.failed.items() if plugin_id in each):
+    due = [plugin_id for plugin_id, f in record.failed.items()
+           if plugin_id in each and f.due(each[plugin_id], now, at_once=at_once)]
+    if record.inputs == _overall(home, environ, wanted, each) and not due:
         return  # the fast path: this build already prepared what this profile enables
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock.beside(path, timeout=_LOCK_SECONDS):
@@ -148,7 +158,7 @@ def prepare_enabled(home: Home, environ: Mapping[str, str], say: Say) -> None:
                 failed.pop(plugin_id, None)
                 continue
             earlier = failed.get(plugin_id)
-            if earlier is not None and not earlier.due(each[plugin_id], time.time()):
+            if earlier is not None and not earlier.due(each[plugin_id], time.time(), at_once=at_once):
                 continue
             say(f"Preparing {plugin_id}'s Python packages ({', '.join(missing)})…")
             try:
@@ -161,23 +171,24 @@ def prepare_enabled(home: Home, environ: Mapping[str, str], say: Say) -> None:
                 continue
             failed.pop(plugin_id, None)
             say(f"✓ {plugin_id}'s Python packages are ready.")
-        _Record(overall, failed).write(path)
+        _Record(_overall(home, environ, wanted, each), failed).write(path)
 
 
-def prepare_at_start(home: Home, environ: Mapping[str, str], *, quiet: bool = False) -> None:
+def prepare_at_start(home: Home, environ: Mapping[str, str], *, server: bool = False) -> None:
     """At the start of a conversation or of the gateway (never inside a turn): `prepare_enabled` for *home*. A
     profile whose config cannot be read, a disk error or a build another start holds past the wait never stop the
-    start: the plugin then stays off with its reason. *quiet*: lines go to the log only (a server)."""
+    start: the plugin then stays off with its reason. *server* (the gateway): lines go to the log only, and a
+    failure of the same inputs is not retried before its backoff."""
 
     def say(text: str) -> None:
-        if quiet:
+        if server:
             log.warning("%s", text)
         else:
             sys.stderr.write(text + "\n")
             sys.stderr.flush()
 
     try:
-        prepare_enabled(home, environ, say)
+        prepare_enabled(home, environ, say, at_once=not server)
     except Unreadable:
         return  # the command reports an unreadable config itself
     except (OSError, LockTimeout) as error:

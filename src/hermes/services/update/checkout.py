@@ -96,11 +96,12 @@ class Tree(NamedTuple):
             return Outcome(False, f"the new version's installer exited {code_}" + (f": {last}" if last else ""))
         return Outcome(True, "installed")
 
-    def prepare_plugins(self, environ: Mapping[str, str], say: Say) -> Outcome:
-        """The new version prepares every profile's enabled plugins' Python packages it has not prepared
-        (`hermes update --prepare-plugins`), so no gateway or chat start has to. Never fails an update
-        (`main`'s rule: a plugin that cannot be prepared stays off with its reason)."""
-        ran = self._stream([str(self.launcher), "update", "--prepare-plugins"], environ, say, _PLUGINS_TIMEOUT)
+    def prepare_plugins(self, home: Path, environ: Mapping[str, str], say: Say) -> Outcome:
+        """The new version prepares the enabled plugins' Python packages it has not prepared, in every profile of
+        *home*'s data root (`hermes update --prepare-plugins`), so no gateway or chat start has to. Never fails an
+        update (`main`'s rule: a plugin that cannot be prepared stays off with its reason)."""
+        ran = self._stream([str(self.launcher), "update", "--prepare-plugins"],
+                           {**environ, "HERMES_HOME": str(home)}, say, _PLUGINS_TIMEOUT)
         if isinstance(ran, str):
             return Outcome(False, f"plugin packages not prepared: {ran}")
         if ran[0] != 0:

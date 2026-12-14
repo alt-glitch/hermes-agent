@@ -17,9 +17,9 @@ from hermes.services.config_upgrade import on_start
 
 def _upgrade(home: Home, environ: Mapping[str, str]) -> None:
     on_start(home, environ, quiet=True)
-    prepare_at_start(home, environ, quiet=True)
+    prepare_at_start(home, environ, server=True)
 
 
 def run(ctx: commands.Invocation) -> int:
-    prepare_at_start(ctx.home, ctx.environ)   # the launch profile's, before it serves (lines on stderr)
+    prepare_at_start(ctx.home, ctx.environ, server=True)   # the launch profile's, before it serves
     return commands.run(ctx, upgrade=_upgrade)
