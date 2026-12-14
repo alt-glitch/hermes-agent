@@ -5,7 +5,7 @@
  * app, the Python CLI) pushes `connections.changed`; a change of target re-dials.
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { groupEndpoint } from '../group-journal.ts'
 import { CloudTransfer } from './transfer.ts'
@@ -45,6 +45,7 @@ import { resolveTarget, targetOf, usesCloudPortal } from './target.ts'
 import { SignInAgain } from './tokens.ts'
 import { CloudAccess, CloudStopped } from './cloud.ts'
 import { atMachine, disconnect, syncCloud } from './cloud-sync.ts'
+import { PeerBackends, type PeerTarget } from './peers.ts'
 import type { TokenKey } from './tokens.ts'
 
 export interface ConnectionsDeps {
@@ -87,10 +88,13 @@ export class Connections {
   readonly handshakes = new GatewayHandshakes()
   /** The managed update running for each SSH connection; a second request joins it (main's gate). */
   readonly #updates = new Map<string, Promise<ManagedUpdateResult>>()
+  /** Backends on the other saved connections, for Bot Mode's relay (`connections.dial`). */
+  readonly #peers: PeerBackends
 
   constructor(deps: ConnectionsDeps) {
     this.#deps = deps
     this.#cloud = new CloudAccess(deps.portalUrl, deps.store.tokens)
+    this.#peers = new PeerBackends(id => this.#peerTarget(id), deps.log)
   }
 
   async load(): Promise<void> {
@@ -273,6 +277,28 @@ export class Connections {
         }
   }
 
+  /**
+   * A saved connection as a peer: its own dialer, keyed by what dialing it means (a changed address,
+   * token or header makes a new key, as the active target's generation does).
+   */
+  #peerTarget(id: string): PeerTarget {
+    const entry = findEntry(this.#registry, id)
+    if (!entry) return { refused: 'That connection is no longer saved.' }
+    const target = targetOf(entry)
+    if (target.kind === 'local')
+      return { refused: "This computer's gateway is reached as the active connection only." }
+    const digest = createHash('sha256').update(JSON.stringify(target)).digest('hex').slice(0, 32)
+    return {
+      target: {
+        key: `${this.#generation}:${digest}`,
+        gateway: id,
+        generation: this.#generation,
+        kind: target.kind,
+        dial: this.#dialer(target, this.#generation),
+      },
+    }
+  }
+
   #current(registry = this.#registry, selected = this.#selected): BackendTarget {
     const chosen = selected === null ? undefined : findEntry(registry, selected)
     if (chosen && this.#deps.override === null) return targetOf(chosen)
@@ -294,6 +320,7 @@ export class Connections {
     if (this.#leaveWithEdits(registry, selected)) selected = LOCAL_ID
     this.#registry = registry
     this.#selected = selected !== null && findEntry(registry, selected) ? selected : null
+    this.#peers.keep(new Set(registry.connections.map(entry => entry.id)))
     const after = this.#current()
     const changed = reauthorize || JSON.stringify(after) !== JSON.stringify(before)
     if (changed) {
@@ -479,6 +506,7 @@ export class Connections {
     const entryOf = (id: string): Entry | undefined => findEntry(this.#registry, id)
     return {
       'connections.list': () => this.view(),
+      'connections.dial': ({ id, profile }) => this.#peers.connect(id, profile),
       'connections.authentication': gatewayAuthentication,
       'connections.recover': async () => {
         try {

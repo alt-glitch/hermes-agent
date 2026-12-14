@@ -532,6 +532,7 @@ export class App {
         )
         break
       case 'config.changed':
+      case 'bot_relay.outbox.pending':
       case 'history.rewound':
       case 'message.committed':
       case 'message.started':
