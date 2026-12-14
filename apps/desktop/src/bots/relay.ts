@@ -20,6 +20,7 @@ import {
   settleFailure,
   settleReceipt,
   targetGone,
+  DELIVER_TIMEOUT_MS,
   type RelayConnection,
   type RelayRoute,
   type Settlement,
@@ -47,6 +48,8 @@ const ROSTER_MS = 60_000
 const DRAIN_MS = 30_000
 /** A burst of pending signals collapses to one drain (main #93091). */
 const PUSH_DEBOUNCE_MS = 250
+/** How soon a delivery whose turn is running on the target is asked about again. */
+const RECHECK_MS = 2_000
 
 export const realTimers: RelayTimers = {
   every: (ms, run) => {
@@ -58,6 +61,11 @@ export const realTimers: RelayTimers = {
     return () => clearTimeout(timer)
   },
 }
+
+const DONE = 'done' as const
+const RUNNING = 'running' as const
+type Outcome = typeof DONE | typeof RUNNING
+const noop = () => {}
 
 interface RosterPass {
   done: Promise<void>
@@ -94,6 +102,8 @@ export class BotRelay {
   readonly #queued = new Set<string>()
   /** One delivery at a time per target profile; other targets are not held up (1eb771e2ff). */
   readonly #lanes = new Map<string, Promise<void>>()
+  /** Pending re-asks of deliveries whose turn runs on the target. */
+  readonly #rechecks = new Set<() => void>()
 
   constructor(host: RelayHost, timers: RelayTimers = realTimers) {
     this.#host = host
@@ -129,6 +139,8 @@ export class BotRelay {
     this.#work.clear()
     this.#lanes.clear()
     this.#queued.clear()
+    for (const cancel of this.#rechecks) cancel()
+    this.#rechecks.clear()
     this.#pushTimer?.()
     this.#pushTimer = null
     for (const stop of this.#stops.splice(0)) stop()
@@ -273,45 +285,74 @@ export class BotRelay {
 
   /** Queue one envelope behind the deliveries running for the same target profile (b469be8cc3). */
   #enqueue(item: Claimed, machines: ReadonlySet<string>): void {
-    if (this.#queued.has(item.envelope.id)) return
-    this.#queued.add(item.envelope.id)
+    const { id } = item.envelope
+    if (this.#queued.has(id)) return
+    this.#queued.add(id)
     const target = { connection: item.envelope.target_connection, profile: item.envelope.target_profile }
     const key = routeKey(target)
-    const tail = (this.#lanes.get(key) ?? Promise.resolve())
-      .then(() => (this.#running ? this.#deliver(item, target, machines) : undefined))
-      .finally(() => {
-        this.#queued.delete(item.envelope.id)
-        if (this.#lanes.get(key) === tail) this.#lanes.delete(key)
-      })
+    const tail: Promise<void> = (this.#lanes.get(key) ?? Promise.resolve())
+      .then(() => (this.#running ? this.#deliver(item, target, machines) : DONE))
+      .catch(() => DONE)
+      .then(outcome => this.#delivered(item, machines, key, tail, outcome))
     this.#lanes.set(key, tail)
   }
 
-  async #deliver({ sender, envelope }: Claimed, target: RelayRoute, machines: ReadonlySet<string>) {
+  #delivered(
+    item: Claimed,
+    machines: ReadonlySet<string>,
+    key: string,
+    tail: Promise<void>,
+    outcome: Outcome,
+  ) {
+    if (this.#lanes.get(key) === tail) this.#lanes.delete(key)
+    const { id } = item.envelope
+    if (outcome === DONE) {
+      this.#queued.delete(id)
+      return
+    }
+    // Its turn runs on the target: ask again soon, as main's deliver call returned when the turn ended.
+    const cancel = this.#timers.after(RECHECK_MS, () => {
+      this.#rechecks.delete(cancel)
+      this.#queued.delete(id)
+      if (this.#running && this.#claimedBy(item.sender).has(id)) this.#enqueue(item, machines)
+    })
+    this.#rechecks.add(cancel)
+  }
+
+  /** One delivery attempt; `running` when the target took it and its turn has not ended. */
+  async #deliver(
+    { sender, envelope }: Claimed,
+    target: RelayRoute,
+    machines: ReadonlySet<string>,
+  ): Promise<Outcome> {
     const { id } = envelope
-    if (!this.#claimedBy(sender).has(id)) return
+    if (!this.#claimedBy(sender).has(id)) return DONE
     let settlement: Settlement
     if (!machines.has(target.connection)) settlement = targetGone(id, target.connection)
     else {
       try {
         const client = await this.#client(target)
-        const receipt = await client.call('bot_relay.deliver', {
-          id,
-          profile: target.profile,
-          message: envelope.message,
-          from_profile: envelope.from_profile,
-          from_handle: envelope.from_handle,
-          from_connection: sender.connection,
-        })
+        const receipt = await this.#bounded(
+          client.call('bot_relay.deliver', {
+            id,
+            profile: target.profile,
+            message: envelope.message,
+            from_profile: envelope.from_profile,
+            from_handle: envelope.from_handle,
+            from_connection: sender.connection,
+          }),
+        )
         settlement = settleReceipt(id, receipt)
       } catch (error) {
         settlement = settleFailure(id, error)
       }
     }
-    if (!this.#running) return
+    if (!this.#running) return DONE
     if ('retain' in settlement) {
+      if (settlement.retain === null) return RUNNING
       // Carried again at the next backstop drain of its sender.
       this.#work.add(routeKey(sender))
-      return
+      return DONE
     }
     try {
       await (await this.#client(sender)).call('bot_relay.reply', settlement.post)
@@ -319,5 +360,15 @@ export class BotRelay {
     } catch {
       this.#work.add(routeKey(sender)) // the answer is posted at the next drain
     }
+    return DONE
+  }
+
+  /** A delivery that never answers (a stalled socket) gives up after main's budget and is carried again. */
+  #bounded<T>(call: Promise<T>): Promise<T> {
+    let cancel = noop
+    const late = new Promise<never>((_, reject) => {
+      cancel = this.#timers.after(DELIVER_TIMEOUT_MS, () => reject(new Error('The delivery did not answer.')))
+    })
+    return Promise.race([call, late]).finally(cancel)
   }
 }

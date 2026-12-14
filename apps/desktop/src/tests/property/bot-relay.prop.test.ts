@@ -99,22 +99,30 @@ class Gateway {
 const base = (d: RelayDeliver) => ({ delivery_id: d.id, refused: false, reply: '', error: '', reason: '' })
 
 /** Timers the test fires by hand. */
+const SOON = 5_000
+
 class Clock implements RelayTimers {
   readonly intervals = new Map<number, () => void>()
-  pending: (() => void)[] = []
+  pending: { readonly ms: number; readonly run: () => void }[] = []
   every(ms: number, run: () => void) {
     this.intervals.set(ms, run)
     return () => this.intervals.delete(ms)
   }
-  after(_ms: number, run: () => void) {
-    this.pending.push(run)
+  after(ms: number, run: () => void) {
+    const timer = { ms, run }
+    this.pending.push(timer)
     return () => {
-      this.pending = this.pending.filter(other => other !== run)
+      this.pending = this.pending.filter(other => other !== timer)
     }
   }
-  /** The push debounce elapses: every waiting timer runs once. */
+  /** The timers due within a few seconds (the push debounce, a re-ask) run once; a delivery's budget does not. */
+  due(): boolean {
+    return this.pending.some(timer => timer.ms <= SOON)
+  }
   elapse(): void {
-    for (const run of this.pending.splice(0)) run()
+    const due = this.pending.filter(timer => timer.ms <= SOON)
+    this.pending = this.pending.filter(timer => timer.ms > SOON)
+    for (const { run } of due) run()
   }
 }
 
@@ -144,7 +152,7 @@ const world = (machines: Record<string, Gateway>) => {
     push: (connection: string, name: string) => signal?.({ connection, profile: name }),
     /** Every push window that is due, and every drain and delivery they start. */
     async flush() {
-      while (clock.pending.length > 0) {
+      while (clock.due()) {
         clock.elapse()
         await relay.idle()
       }
@@ -255,7 +263,7 @@ test('a drain visits only routes that signaled; a burst of signals is one drain 
   push('a', 'default')
   push('a', 'default')
   push('a', 'default')
-  expect(clock.pending.length).toBe(1)
+  expect(clock.pending.filter(timer => timer.ms <= SOON).length).toBe(1)
   await flush()
   expect([a.drains, b.drains]).toEqual([1, 0])
   relay.stop()
@@ -309,8 +317,17 @@ test('an answer goes back to the sender only when the target settles or refuses 
   ])
   const anonymous = envelope('b', 'scribe', 'three') // settled, but names no admission (e1734e7de6)
   cases.push([anonymous, async d => ({ ...base(d), status: 'settled', admission_id: '' }), null])
+  // Its turn is still running on the target: asked again shortly, answered once the turn ends.
   const running = envelope('b', 'scribe', 'four')
-  cases.push([running, async d => ({ ...base(d), status: 'claimed', admission_id: 'x' }), null])
+  let asked = 0
+  cases.push([
+    running,
+    async d =>
+      (asked += 1) === 1
+        ? { ...base(d), status: 'claimed', admission_id: 'x' }
+        : { ...base(d), status: 'settled', admission_id: 'x', reply: 'late' },
+    { id: running.id, reply: 'late' },
+  ])
   const busy = envelope('b', 'scribe', 'five')
   cases.push([
     busy,
@@ -342,10 +359,9 @@ test('an answer goes back to the sender only when the target settles or refuses 
   const posted = new Map((a.replies.get('default') ?? []).map(reply => [reply.id, reply]))
   for (const [e, , expected] of cases)
     expect([e.message, posted.get(e.id) ?? null]).toEqual([e.message, expected])
+  expect(asked).toBe(2)
   // The ones not answered stay claimed and are carried again at the sender's next backstop drain.
-  expect([...(a.claimed.get('default')?.keys() ?? [])].toSorted()).toEqual(
-    [anonymous.id, running.id, busy.id].toSorted(),
-  )
+  expect([...(a.claimed.get('default')?.keys() ?? [])].toSorted()).toEqual([anonymous.id, busy.id].toSorted())
   const before = b.delivered.length
   await relay.drain()
   await relay.idle()
@@ -354,7 +370,7 @@ test('an answer goes back to the sender only when the target settles or refuses 
       .slice(before)
       .map(d => d.message)
       .toSorted(),
-  ).toEqual(['five', 'four', 'three'])
+  ).toEqual(['five', 'three'])
   relay.stop()
 })
 
