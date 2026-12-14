@@ -16,6 +16,7 @@ from pathlib import Path
 from hermes.agent.notices import Kind, Notice
 from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject
+from hermes.core.program import Program
 from hermes.model import Finish
 from hermes.tools import DeniedBy, Status
 
@@ -425,6 +426,7 @@ class ToolResult:
     body: Output | Stub
     ended: Ending | None = None  # Older rows may have no recorded outcome.
     edits: tuple[FileEdit, ...] = ()
+    program: Program | None = None  # the calls a code-mode program made (display only; the model never sees it)
 
     @property
     def content(self) -> str | tuple[JsonObject, ...]:

@@ -29,7 +29,8 @@ from hermes.tools.exec.code import output, remote, remote_kernel, signatures
 from hermes.tools.exec.code.capacity import Capacity, Limits, Owner
 from hermes.tools.exec.code.program import ProgramRun, default_surface
 from hermes.tools.registry.dispatch import tool_error
-from hermes.tools.registry.types import ToolContext
+from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
+from hermes.tools.registry.verdict import reads_failed
 
 _KERNEL = "code.kernel"
 _LOCAL = Capacity[_kernel.Kernel]()
@@ -79,7 +80,7 @@ def guard(args: Mapping[str, object], ctx: ToolContext) -> Request | None:
     return Request(Kind.CODE, code, isolated=isolated(ctx.config, ctx.environ))
 
 
-def execute_code(args: Mapping[str, object], ctx: ToolContext) -> str:
+def execute_code(args: Mapping[str, object], ctx: ToolContext) -> str | ToolOutcome:
     if "code" not in args and "command" in args:
         return tool_error("execute_code received a 'command' parameter, but it requires Python source in 'code'. Use "
                           "terminal(command=...) for shell commands; for Python, retry as execute_code(code=...).")
@@ -106,7 +107,8 @@ def execute_code(args: Mapping[str, object], ctx: ToolContext) -> str:
     return json.dumps(_run_local(code, ctx, settings, calls, reset=reset), ensure_ascii=False)
 
 
-def _run_program(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, *, reset: bool) -> str:
+def _run_program(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, *,
+                 reset: bool) -> ToolOutcome:
     """Code mode: the program's calls go through `ProgramRun` (every tool of the conversation, typed failures,
     concurrent reads, a published `Program`); where the program runs is execute_code's, unchanged."""
     surface = ctx.tools or default_surface()
@@ -121,14 +123,18 @@ def _run_program(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings
             result = _run_local(code, ctx, settings, program, reset=reset, functions=functions)
         match result.get("status"):
             case "success":
-                program.end("success")
+                ran = program.end("success")
             case "timeout":
-                program.end("timeout")
+                ran = program.end("timeout")
             case "interrupted":
-                program.end("interrupted")
+                ran = program.end("interrupted")
             case _:
-                program.end("error", str(result.get("error") or "")[:300])
-    return json.dumps(result, ensure_ascii=False)
+                ran = program.end("error", str(result.get("error") or "")[:300])
+    text = json.dumps(result, ensure_ascii=False)
+    # The program rides with the result so its row stores the calls (D10); the status is read from the text as
+    # the registry reads every text result (`verdict.reads_failed`, main's rule).
+    return ToolOutcome(text, Status.ERROR if reads_failed("execute_code", text) else Status.OK,
+                       shown=ran if ran is not None else ())
 
 
 # --- the local session kernel --------------------------------------------------------------------

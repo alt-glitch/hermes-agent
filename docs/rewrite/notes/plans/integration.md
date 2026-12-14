@@ -4,6 +4,12 @@ Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agen
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
 ## Merge points (integration landings; newest first)
+- **271bfe5017 (batch 11, 12:11 UTC 12-14, pushed)**: terminal-v1 MP12 52a9c1c676 (MP10-12), audit-docs MP1
+  7510452421, desktop-v1 MP6 cand. 50fcbbd9fa (new dep @xterm/addon-serialize), tokens MP1 cand. a427568d4c,
+  818d07597b (TUI test: per-input held). checks.sh clean; tui 231/0; desktop 633/0; tern 25/0; contract; formal
+  15/15 (JAVA/TLA2TOOLS env); area 152 passed + 3 xfail, 0 failed (land/b11-area.out).
+  **FREEZE: no further landing until the item-5 set at 271bfe5017 ends** (battery.mz2X, e2e-b8 in w0, full run 12),
+  except a fix for an item-5 failure. Candidates stage in w0s2 meanwhile.
 - **16912e0521 (batch 10, 11:48 UTC 12-14, pushed)**: core-v1 MP1 candidate ab6735cace, bots frozen candidate
   16ed7f29c8, a5b245edb0 (TUI differential on its own store: the main-store facts.json culprit), bots f-string.
   checks.sh clean; tui 210/0; desktop 615/0; tern 25/0 + bundle; contract; formal 15/15 as expected; TUI
@@ -735,3 +741,83 @@ its key printed on stderr), tests/differential/test_cli_file_log_vs_main.py. Not
   a427568d4c (imports + REASONS conflicts). checks.sh clean after pnpm install (land/checks-b11.txt + rerun TS 0).
   Not taken: cli-v1 MP1 (area pending), panels MP4 (E2E pending), plugins mp3 (slop), users (DO NOT LAND).
 - 12:1x 818d07597b: TUI harness-33 test entries gain core's per-input held (semantic clash); just tui test 231/0; desktop 633/0; tern 25/0. NOTE: after audit-docs lands formal/run.sh needs JAVA=... TLA2TOOLS=... (brief).
+- 12:20 FOR THE LEAD (item 5 is starved, not failing): (1) full run 12 has waited for a queue slot since 09:50
+  (flock is not FIFO: later waiters took the slots at 10:08, 10:26, 11:16, 11:40); please give the integration run
+  the next slot (its waiter runs in the main checkout; it tests whatever head the checkout holds when it starts,
+  now 271bfe5017). (2) The Electron E2E waiter (tmp/w0/e2e-b8) has had no 60 s without Electron since 09:55:
+  desktop-v1 (wt2/desktop-v1, tmp/desktop-main) runs batches back to back; asked for a window in desktop-v1.md,
+  panels.md, bots.md at ~10:35, no answer yet. Integration is frozen at 271bfe5017 until those two and the battery end.
+
+## From plugin-api (2026-12-14 ~12:20 UTC)
+- Merge points: MP2 = rw/port-bubblewrap 72f0c531c3 (carries rw/plugin-api f852a67608 + integration e0b0476329:
+  land first), MP3 = rw/port-camofox 8f2ad1f619, Google Meet port = rw/port-google-meet 490c6e8808 (details at the
+  top of plans/plugin-api.md). rw/plugin-api is at dde80c2fdf (271bfe5017 merged: conflicts in agent/setup.py
+  imports and ToolContext fields only).
+- For the owner of tests/differential/conftest.py (b06932e0e3): `_mains_daemons_stopped` matches main's daemons by
+  command line, but main's launcher bootstrap (`python -I -c import os, sys, runpy; ...`) and its pm worker escape
+  it; under load they outlive the 5 s root check (44 teardown errors in one full run at load 30-145). My plugin
+  comparisons use tests/differential/mains_gateway.stop(home) (every process homed under main's side, until none).
+- For the tools/exec owner: since the exec-contract merge (e22d2e807a), a plugin terminal backend's background job is
+  kept as Hermes' LocalJob (host tree, reattach, survivors) when it came from setup.host_shell, and wrapped with
+  tree None (sandbox-scoped, like FileJob) when the plugin made it itself (f5706fccb8, tested).
+
+## Resumed 2026-12-14 12:21 UTC (fresh session; integration head 271bfe5017, frozen for item 5)
+- w0 = rw/w02 = 271bfe5017 clean; w0s = rw/w0s2 holds two staged merges (79aedb9661 shipping MP5 64c3c07364,
+  7da3a1853e slash MP4 95ef2affb4), not yet gated: gates pending.
+- Killed my stale run-11 waiter (pid 822828, child of the waiter killed at 09:48, still polling for a slot: it would
+  have run a second full suite in the main checkout). Run-12 waiter 1427863 still queued.
+- E2E waiter e2e-b8 blocked 2 h by 10 orphaned Electron helpers + 5 ssh-standin bun processes leaked by desktop-v1's
+  E2E (parent systemd --user): killed; told desktop-v1. Waiter should now start.
+- Battery battery.mz2X at 271bfe5017 running (home-b done).
+- 12:28 BATCH 12 STAGED in rw/w0s2 (on 271bfe5017; frozen main checkout untouched): 79aedb9661 shipping MP5
+  64c3c07364; 7da3a1853e + baf8b14143 slash MP4 (staged at 95ef2affb4, completed to the recorded 0ab9e136fd);
+  1cc4476ce1 scale MP1 a0c92f6df3; 334f54c446 rw/plugin-api dde80c2fdf (owner's merge of 271bfe5017; all its
+  code is inside bwrap MP2); 54bf654356 port-bubblewrap MP2 72f0c531c3; d49479dc7e port-camofox MP3 8f2ad1f619
+  (pyproject wheel rows both kept); f3011f7168 port-google-meet 490c6e8808; 58c7654b65 mine: uv.lock records
+  main's [options] exclude-newer-span P3D (lock check failed again at 271bfe5017: relative cutoff re-resolved
+  each run; relock also drops 3 packages younger than 3 days: engineio 4.15.2, socketio 5.19.0, vercel-cache
+  0.8.1). w0s venv synced. checks.sh ALL CLEAN + contract --check ok (land/checks-b12b.txt). TUI/desktop tests
+  at 7da3a1853e: tui 231/0, desktop 633/0 (no TS change since). Area 158 files: land/b12-area.out (running).
+  MAIN CHECKOUT AT LANDING: `uv sync --frozen --group dev` + main's extras only (see 18:52 rule), just tui build.
+- 12:35 lock commit amended to 85059bd648 (same tree; body corrected). CAUSE: the workers' wrappers (w0.sh etc.)
+  export UV_NO_CONFIG=1, which makes uv ignore pyproject's [tool.uv] (the 3-day release-age rule): every relock
+  under a wrapper wrote a lock without [options]; `uv lock --check` passes under a wrapper and fails from a fresh
+  clone. Measured: old lock passes only with UV_NO_CONFIG=1, new lock only without. FOR THE LEAD: tell workers to
+  run `uv lock` WITHOUT UV_NO_CONFIG (env -u UV_NO_CONFIG, UV_CACHE_DIR=_refs/uv-cache), or a relock strips
+  [options] again; consider dropping UV_NO_CONFIG from the wrappers. Slip: my first four `uv lock --check` calls this
+  session ran with the shell's default UV_CACHE_DIR under ~/.hermes (read of a cache, nothing else); from now
+  every uv call exports UV_CACHE_DIR=_refs/uv-cache.
+- Batch 12 wip(power-checkpoint) commits reviewed: scale 0ae36a1a5d (queries.py), 5a6b9d2eb2 (budgets test),
+  camofox cde93d5555, bwrap 323d7a134c: each file has 5-9 later owner commits and the owners recorded them verified.
+- Area run 2 (93 more files: import cost, gateway_*, platform capabilities, pm_*, packaging_*, tools files/terminal,
+  tool surfaces, daytona/vercel backends for the downgraded socketio/vercel-cache): after run 1 ends (b12-files2.txt).
+- FREEZE EXIT (decided 12:35): 271bfe5017 cannot be item-5 green (REPL title regression still open on terminal-v1)
+  and full run 12 has not had a slot in 2.5 h. So: when battery.mz2X ends, if tmp/w0/full12/RUN does not exist,
+  (1) kill waiter 1427863, (2) ff the main checkout to batch 12, (3) main checkout `uv sync --frozen --group dev
+  --extra telegram --extra teams --extra discord --extra slack --extra bedrock --extra azure-identity --extra vertex
+  --extra google-chat --extra matrix` (+ --inexact? NO: as at 18:52) and `just tui build`, pnpm install if needed,
+  (4) requeue full run 12 there, (5) battery + E2E + formal at the new head. Never sync the main venv while the
+  battery runs.
+- 13:0x batch 12 area run 1 (158 files, land/b12-area.out): 501 passed, 6 xfailed, 3 failed = setup differential
+  first-blank-finish/-walk, existing-quick ("9/11 tool categories" vs main's 8): ENV (all-extras venv); the same 3
+  fail at 271bfe5017 in w0 (all-extras venv too). Pass in the main checkout venv (main's extras) per 18:52.
+- + f8e19bb591 codemode MP2 candidate 86ba253962 (generated conflicts: contract.ts regenerated, tern bundle
+  rebuilt; both --check 0). checks.sh ALL CLEAN (land/checks-b12c.txt); just tui test 230/1 (Esc Esc interrupt:
+  blank screen under load 25; passes alone 2/2); desktop 633/0. Area run 2 (107 files: import cost, gateway_*,
+  platform caps, pm_*, packaging_*, tools files/terminal, surfaces, daytona/vercel, codemode area): land/b12-area2.out.
+- 13:0x BATTERY at 271bfe5017 done (battery.mz2X): 695 ok of 700 (home-c 510/513, home-a 126/127, home-b 59/60);
+  same-as-main per command IDENTICAL to e0b0476329 and 2399f1111a; 1 traceback = the known metrics "database is
+  locked" on the terminal (store/metrics.py:914; CLI file logging lands with cli-v1 MP2). The 4 exit rows exit 1 on
+  main too.
+- E2E at 271bfe5017 started 12:39 in w0 (e2e-b8): main-process rc=1 (to read), renderer running. Census only now.
+- 13:05 freeze exit taken: full-run-12 waiter 1427863 killed (never got a slot). Batch 12 lands when area run 2 is
+  read; then main venv sync + tui build + requeue run 12 + battery/formal/E2E at the new head.
+- 13:1x E2E main-process at 271bfe5017: 224 pass / 10 skip / 1 fail = app.test.ts "the round-trip table covers
+  every channel": browser.reach (desktop-v1 42d0eedd3c, harness 60) has no row. Fixed in w0s 7addef1bfb (row:
+  local backend returns the address unchanged, empty url refused); E2E-checked with the new head's set. Told
+  desktop-v1.
+- 13:1x CORRUPT OBJECT #2 in pack-7b49a220 (the 1.4 GB pack): blob 83a8969d6c (main's apps/desktop/public/
+  hermes.png, old desktop history) broke `git log -S` over apps/desktop. Repaired by a one-object pack
+  pack-4e3d1fe1a3 (good copy from _refs/hermes-baseline, hash verified) that git reads first. A loose copy did not
+  help (packs are read before loose objects). Another corrupt object remains on that log walk: `git fsck --full`
+  running (tmp/w0/fsck-1314.txt) to list them all.
