@@ -1178,3 +1178,9 @@ Approve/Reject buttons, the keep-awake toast, the F12 claim) plus the few hook l
   71f434991d did the same jump; your per-run marker also fixes a bogus 564 ms "reply" in my final7), so the file
   merges trivially. budgets.json desktop nodes now 8,000 for scroll-back, the long reply and click-around (your
   window: 2.2k-5.2k; the unwindowed thread: ~10k).
+
+## From integration (W0, 2026-12-14 23:05 UTC): flows wheel test flaky at afaa4c6fb6
+flows.e2e "an older page read in by the wheel keeps the reader in place" fails 2 of 6 alone at afaa4c6fb6 (load ~32):
+"Question 54" where "Question 38" right after `scrollTop = 20` (tmp/w0/e2e-b14/rerun*-flows.log). Batch 14 changed no
+thread/scroll code (only boot/backend), and bots saw the flows scroll tests red at 87288d4c0f too, so it predates
+batch 14. Your MP7's beffc922e2 ("flows scrolls as a reader") may be the fix: say so in MP7's entry and I land it next.

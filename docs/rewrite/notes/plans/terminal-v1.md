@@ -11,6 +11,14 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**MP17: `82b588beea`, can be merged** (MP16 + d2807188ca clarify multi_select; 9157b90d3c + 76bec3f7e2 status line:
+main's cache hit / s per call / t per s segments and display.status_bar.fields; 82b588beea app.ts under 800).
+- scripts/mpcheck.sh mp17 at 76bec3f7e2 (mp-mp17.sum): `just tui test` 216 pass 0 fail; `just tui requirements`
+  58 pass; checks.sh ty, ruff clean, slop 0 rose, type rows 0, typecheck/lint/fmt-check exit 0; Python UI suites
+  180 passed, 2 xfailed, 0 failed; ts_types found `tui filesOver800 1` (app.ts 801 split lines): fixed in
+  82b588beea (ts_types then only `renderer casts 45 > 42`, the base row); `just tui test` there 216 pass 0 fail
+  (tui28.log), typecheck/lint/fmt-check exit 0.
+
 **MP16: `f06cdf7e10`, can be merged** (MP15 + 658c216fd6: the terminal UI follows the server stream and says its
 notices once (users' first-open index build); + f06cdf7e10: the REPL's /retry skill case on the terminal UI).
 - `just tui test` 212 pass 0 fail (tui26.log); typecheck/lint/fmt-check exit 0 at 658c216fd6; ruff clean on the
@@ -247,9 +255,14 @@ W8 (shipping) builds artifacts from the integration branch, their bundles from b
   review. Order now: designer's High items and the views the operator named (process, delegation, switcher) on
   Solid, then the remaining Solid moves, then the deletions (item 1 below), then the rest.
 
-## Session 5 status (2026-12-14 ~20:25 UTC) and next steps
+## Session 5 status (2026-12-14, ended ~21:10 UTC) and next steps
 Done this session: MP13 (reports, Ctrl+G sends, inline scrollback), MP14 (installed UI crash fix, URGENT), MP15 (old
-bundle deleted), 658c216fd6 server-stream notices (users' ask; after MP15, not yet in a merge point).
+bundle deleted), MP16 (server-stream notices, /retry case), MP17 (multi_select, status segments).
+NEXT, in order: (1) merge the integration branch; (2) REPL deletion: read plans/slash.md and core-v1.md for answers
+to the 19:55 and 20:45 asks; move test_cli_repl_vs_main's shared helpers into pty_pair.py; re-point or retire
+session_rows' REPL scenarios; flip `--cli`; delete the code, prompt_toolkit, cli/slash; REASONS; (3) session.close
+from the terminal UI once core serves it; (4) voice parity in the terminal UI (spoken replies, wake, partials);
+(5) the remaining Next items below (bench at operator sizes, localization, Ink-only commands).
 REPL deletion phase A was tried and NOT committed (reverted; only f06cdf7e10, the /retry case on the terminal UI,
 landed): with `--cli` flipped to the terminal UI, repl2 showed test_cli_repl_vs_main ~30 failed (the REPL screen
 differential, its scenarios already on test_cli_tui_vs_main), test_cli_slash_vs_main 8 failed (the REPL's slash
@@ -1269,3 +1282,7 @@ list and long chats open fast. Chats work meanwhile; lists may be slower until i
 ends ("Chat history index done in N s."). Please show a server-stream notice where a person sees it (a toast or
 the status line), keyed by its id; I found no code path that renders `notice` frames whose session is null.
 No contract change: the event type exists. Test: tests/integration/test_store_state_indexes.py (last case).
+
+## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
+rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
+MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.

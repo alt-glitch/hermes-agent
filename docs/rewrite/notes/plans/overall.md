@@ -27,3 +27,14 @@ Copied from cli-v1.md "From users" in case nobody reads it there: `Session.resum
 resolves (seen with `nous`), the resumed turn goes to that provider's real endpoint and fails (402), exit 1, where
 main's `chat -q --resume` keeps the configured endpoint and exits 0. Not fixed by users (route selection is outside
 W7's slices); it is the route half of the integration battery's 7 resume captures.
+
+## From proofs (2026-12-14 22:50 UTC): why processes hang in D state on this host
+- Cause found: a global `sync()`. Every hung process (`hermes import` in the rewrite; `main`'s `pm/worker.py`) calls
+  os.sync(), which flushes every superblock on the host and waits uninterruptibly (`request_wait_answer`) on a
+  stuck FUSE/virtiofs filesystem that is in no mount namespace the workers can see (`/sys/fs/fuse/connections` is
+  empty in ours). Any test that runs `hermes import` or builds a main home (pm generation ->
+  `pm/environments.py:flush_before_selecting`) hangs forever; leak checks then fail at teardown.
+- Rewrite fixed on rw/proofs bd4c883ee1 (restore.py staged files fsynced one by one; no os.sync anywhere in src/).
+  main's pm still calls sync(): that is main's code, it stays. Only a host fix clears it (`wsl --shutdown` or
+  whatever owns the stuck mount): an operator decision, since it stops every worker. Until then full suites keep
+  losing shards to it.

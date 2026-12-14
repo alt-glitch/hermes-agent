@@ -3,22 +3,28 @@
 Worker: proofs. Worktree `/home/dev/workspaces/_refs/wt2/proofs`, branch `rw/proofs` (from rewrite/first-principles
 at 87288d4c0f). Wrapper `/home/dev/workspaces/_refs/wt2/proofs.sh`. Scratch `/home/dev/workspaces/_refs/tmp/proofs/`.
 
-## Progress (bars: done/total)
+## Progress (bars: done/total; updated 2026-12-14 22:55 UTC)
 ```
 formal models (4 asked)        [##########] 4/4   held_queue, background_process, delegation_child, gateway_restart
 replays >=5 per package (13)   [##########] 13/13 (kanban, model, rpc, store+1 by proofs; others from owners' evidence)
-coverage measured (13)         [#########-] 12/13 (services hung on a host FUSE wait; re-run in v2); cli/tools v2 running
-shuffled x3 (13 pkgs, 39 runs) [#---------] kanban x3 clean on the worktree (44/55/66 + 22/33); the rest queued
-raise weakest                  [######----] kanban (tests, 2 differentials, 11 parity fixes), model/rpc/store replays
-merge point MP1                [#######---] checks.sh clean, formal 19/19, area suites green; full suite QUEUED
+coverage measured (13)         [#########-] 12/13 services re-running on mp1 (hang fixed bd4c883ee1); core/gateway v2 queued
+shuffled x3 (13 pkgs, 39 runs) [###-------] 12/39 done (agent cron model rpc slash tools ok; cli gateway plugins triaged)
+raise weakest                  [######----] kanban, model/rpc/store replays, backup import hang fixed; store/slash wide sets queued
+merge point MP1                [########--] merged integration (88515afed6) + bd4c883ee1: checks.sh clean; full suite QUEUED on mp1
 ```
+Host: every sync(2) hangs (stuck FUSE superblock; see overall.md "From proofs" 22:50 and "From core" 20:5x).
+main's pm worker calls sync(), so differential tests that build a main home hang until a WSL restart.
 
 ## Merge points
-- MP1 candidate: rw/proofs at 92604c0533 (frozen copy tmp/proofs/mp1 moved there before its run started). checks.sh: ty/ruff/boundaries/patterns
-  clean, slop 0 rose, type counts 0 over, just typecheck/lint/fmt-check exit 0 (rerun at b1a97e3818, 20:25). formal/run.sh: 19 models as expected. Area
-  suites green: rpc stop holds + turn claim + e2e conversation/steer/pause, kanban sets + both new differentials
-  + verbs differential, model vertex, store attachments. Full suite: QUEUED (full/mp1.out). Not recorded until it
-  finishes.
+- MP1 candidate (not recorded until its full suite finishes): rw/proofs at bd4c883ee1 = merge of
+  rewrite/first-principles (88515afed6, clean) + the backup import fix. Frozen copy tmp/proofs/mp1 moved there
+  22:45. Its first full run had in fact taken a slot at 22:32 on the old tree (92604c0533), so moving the tree
+  and building the TUI under it made that run invalid: stopped (one shard is stuck in the host sync hang). Rerun
+  on bd4c883ee1 with the TUI built: slot 2 from 23:04, out tmp/proofs/full/mp1b.out, homes full/mp1b. mp1 frozen.
+  checks.sh at bd4c883ee1 (22:50): ty/ruff/boundaries/patterns clean, slop 0 rose, type counts 0 over, just
+  typecheck/lint/fmt-check exit 0. formal/run.sh: running (tmp/proofs/formal2.log). Area suites: backup roundtrip
+  11 passed (hung before the fix); earlier at 92604c0533: rpc stop/turn claim/e2e, kanban sets + differentials,
+  model vertex, store attachments green.
 
 ## Task (from the overall lead's kickoff, 2026-12-14)
 Bar per package of src/hermes: five of main's real fix commits replayed (old behaviour put back, a test goes red);
@@ -37,7 +43,8 @@ nothing left running; formal models (TLA+, formal/) for critical state machines.
           guards): 0e21933114 alone, symlink check alone.
     - [x] cd8156b7fe generative differential `kanban diagnostics --json` vs main; found + fixed 9 findings' wording
           and the card order (main: insertion order).
-    - [ ] after-coverage on the worktree (runs-wt/cov-kanban-*), 3 shuffled runs of the kanban set.
+    - [x] after-coverage on the worktree: 61.3 -> 65.4 branches (runs-wt2); shuffled 22/33/44/55/66 clean (runs-wt2,
+          runs-wt3): 0 failed, nothing left running. Kanban again on mp1 in the shuffle queue.
   - model: [x] 8a8f28568e vertex rotation test; 5 replays red.
   - rpc: [x] 5 replays red (existing tests; no new code).
 - [x] 3. Formal model: held message queue -> `formal/held_queue` (503e35ab5e). Found 2 gaps in Live at 87288d4c0f,
@@ -80,6 +87,28 @@ reads the setting from the nearest ancestor (runs-v2, runs-wt2, runs-b2 use it).
 | slash | 5: plans/slash.md session 5 | 45.5 / 59.1 (v2: children counted) - BELOW | pending | below the bar under its own tests; terminal-UI probes vs main found /steer and /insights differences + a /queue hang: handed to slash ("From proofs" in plans/slash.md) |
 | store | 5: core5/replay s1 41eaac0771, s2 033c9f1baa, s3 5e0384bcda, s5 15b0786ecf (s4 10403e9e52 GREEN) + proofs 08946095d0 | 54.2 / 67.2 (v2) - BELOW | pending | 0% own-test coverage: approval_history, kanban_graph, routes; <20%: delegations, pets, room_files, kanban_transfer, profile_moves (tested only under other packages' names) |
 | tools | >10: plans/tools.md (tools5/replay/results.txt), codemode.md 5, cli-migrate 3 | 62.5 / 72.3 (lower bound*); re-run v2 queued | pending | 1 failed under coverage (linear-time test) |
+
+### Second pass on the merge-point copy (tmp/proofs/mp1 at bd4c883ee1, TUI bundle built), from 22:55
+- Why: the snapshot had no `just tui build`, so ~12 terminal-UI tests failed there for that reason alone (cli,
+  plugins); services could not be measured (the import hang, now fixed). Every remaining run goes on mp1.
+- Two sets per package: own (prefix, else most-imported; as above) and wide = own + every test file that
+  imports the package directly (`sets-mp1/<pkg>-wide.txt`). Many packages' behaviours are tested under the user
+  surface's name (store's ledger under agent, pet studio under tools, approval history under cli), so "own" alone
+  undercounts. Both are reported; the verdict uses branches-only.
+- Queues (detached, `bin/queue4.sh`, at most 6-7 runs at once on a 24-core host at load ~32):
+  jobs-mp1.txt (services cov + 3 shuffles), jobs-wide.txt (8 wide coverage runs), jobs-shuf-mp1.txt (36 shuffled
+  runs, 12 packages x seeds 1-3). Bars: `bash tmp/proofs/bin/bars.sh`. Results in tmp/proofs/runs-mp1/.
+- Shuffled triage of the snapshot's seed-1 runs (no order-dependent rewrite failure found):
+  cli 13F/6E = terminal UI missing (env), AF_UNIX path too long (scratch path length, env), vault differential
+  and slash differentials (also in file order: base), retention dry-run (clock minute boundary between sides),
+  profile clone (main's pm worker hung in sync: host). gateway 8F/1E = Hypothesis counterexample (base, handed
+  to gateway), pause differential [interrupt] (main's side answered late: load), LINE 403 (network), takeover/
+  render (main's gateway could not start: host sync hang), AF_UNIX (env). plugins 3F = bubblewrap trust anchors
+  (host), AF_UNIX, terminal UI missing.
+- services shuffled seed 1 on mp1: 312 passed, 3 failed = test_services_setup_vs_main [existing-quick,
+  first-blank-walk, first-blank-finish]: "Speech-to-Text (Local Whisper) ✓" vs main's "not installed": this
+  worktree's venv has faster_whisper (the stt-whisper extra), main's environment and the main checkout's venv do not.
+  Environment, not code; the differential assumes both sides have the same optional packages. Told services-setup.
 
 ## Measurement setup (scratch /home/dev/workspaces/_refs/tmp/proofs)
 - Frozen snapshot worktree `snap` (detached at 87288d4c0f, own venv + node_modules) so commits here do not move
@@ -132,3 +161,9 @@ reads the setting from the nearest ancestor (runs-v2, runs-wt2, runs-b2 use it).
   chat side of the held queue, harness 33, plus the teardown releasing held messages with /queue and a new
   held-waits invariant). Re-check after my MP5 lands.
 - restart when idle vs cron runs / delegations / admissions (your 19:10 note): accepted, next on my list.
+
+## From integration (W0, 2026-12-14 22:55 UTC): restore fsync, take the integration's version when you merge
+Integration batch 15 carries 4e7a7c249d (same fix as your bd4c883ee1, made before I saw yours): restore.stage fsyncs
+the staged files 32 at a time after staging. Measured on a 3,000-file home at load ~32: serial per-file fsync (your
+version) 30-38 s, the pooled one 1.9-2.8 s, no flush 1.2 s. When you merge rewrite/first-principles, resolve
+restore.py to the integration's side.

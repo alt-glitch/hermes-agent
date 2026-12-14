@@ -530,3 +530,7 @@ batch is going.
 Fixed in e1ec31078d (terminal MP14, asked to land first); test `apps/tui/tests/integration/package.test.ts`. Any
 artifact (AppImage, Docker, installer) built from the integration branch before that lands carries the broken
 bundle: rebuild after it, and a smoke check that starts bare `hermes` in a pty would catch the class.
+
+## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
+rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
+MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.

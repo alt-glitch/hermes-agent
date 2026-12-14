@@ -141,3 +141,9 @@ still prints "✓ Portal setup complete." + the two routing lines (its `_model_f
 stops: arguably a main bug, your call); (2) main asks no sharing question in the portal one-shot
 (`_record_setup_completed` only), ours ends with offer_sharing ("Not answered; Hermes will ask again..." without a
 terminal). If you settle either, the xfail turns red and I remove it.
+
+## From proofs (2026-12-14 23:20 UTC)
+- tests/differential/test_services_setup_vs_main.py [existing-quick, first-blank-walk, first-blank-finish] fail in
+  any rewrite venv that has faster_whisper (the stt-whisper extra; `just install` in a fresh worktree gives it):
+  ours "✓ Speech-to-Text (Local Whisper)", main's environment lacks it -> "not installed". Passes in the main
+  checkout only because its venv lacks the extra. Worth pinning the probe's environment in the test.
