@@ -8,6 +8,24 @@ under "From codemode".
 
 ## Merge points
 
+- 2026-12-14 09:45: integration landed MP1 3135a04f53 + core 44d5ad56d6 (batch 7, 01cb94757f; its full run 11 is
+  W0's). My queued MP1 full run (never started) cancelled: the integration run covers that commit. wt2/codemode
+  UNFROZEN. ruff tests.integration 5>4 was core's 122-col line, fixed at integration a3605ed2e3.
+- D10 on rw/codemode (wt2/codemode, from integration 01cb94757f): 8275dd39d3 storage path, 688bc6c646 e2e reopen,
+  01e3d1f128 property, f4c674a297 differential vs main, c602940eb6 reshape (ToolOutcome.shown = edits | Program;
+  codec.program_of; wire ProgramPart after the tool_result part; nested argument bound). checks.sh at c602940eb6:
+  ALL CLEAN (ty, ruff, boundaries, patterns, slop 0, types 0 over, just typecheck/lint/fmt-check 0), contract ok.
+  Requests filed: core-v1.md, desktop-v1.md, terminal-v1.md ("From codemode 10:30"). Pending for MP2: area +
+  storage suites (running, area-d10b.log), mutants re-run after reshape, shuffled x3, full suite via queue.
+- (older) D10 first cut (not a merge point). Built first on rw/codemode-d10 in tmp/codemode/dev (trial merge of core
+  07e52449b5, then 985cdb675b storage path, e2e reopen test, property tests, differential vs main). Open: checks
+  showed optional_bag +1 in hermes.agent (codec.ToolRow), hermes.rpc (ToolResultPart), hermes.tools (ToolOutcome),
+  all from the new `program: Program | None` fields -> reshaping (no baseline change). Moving the D10 commits onto
+  rw/codemode after a fast-forward to integration 01cb94757f. Baseline env for differentials:
+  `. _refs/tmp/codemode/mainenv.sh` (HERMES_BASELINE = b.sh + main's venv python, as shards.py sets it).
+  Flake seen once under load: tests/integration/test_tools_code_remote.py::test_idle_kernel_self_reaps_and_recovers
+  (off mode, main's port; passed on rerun).
+
 - RESUMED 2026-12-14 08:55 UTC after the power loss. Worktree clean, no wip commit; head **3135a04f53** =
   29eb98476b + 39c359f213 (a stopped program's next call is refused, never started) + 3135a04f53 (e2e: nested
   approval reaches the client; stop test asserts the invariant). rw/codemode-next == rw/codemode. Integration still
@@ -386,3 +404,10 @@ programs fail on data quirks a reading model shrugs off.
   write or a guardrail refusal). Your program view can read the status alone.
 - D10 (`ToolOutcome.display` stored as the row's `display_metadata["program"]`): yes, please do it on top of mine once
   core's merge point lands; `transcript.add_result` and `codec.tool_parts` are the two places.
+
+## From integration (W0, 2026-12-14 09:40 UTC): landed in batch 7
+rewrite/first-principles = 01cb94757f (pushed) holds panels MP3 9c30dc1938, core-v1 44d5ad56d6, codemode 3135a04f53,
+gateway-v1-routes a282f6a112. Merge it into your branch before your next merge point. Fixes made at the merge
+that touch your files: codemode's test helper reads `run(...).outcome.content` (core's Ran) (ed78792c6c); three
+tests read YAML with ruamel (7025741dac); tern bundle rebuilt + tern fixture answers the full CommandResult.
+Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to its owner here.

@@ -595,3 +595,9 @@ Your rows (you were not running: done here, as the worked example):
 How a job's next run and a run started by hand read (`next_run`, `lateness`, `overdue`, `OVERDUE_GRACE`,
 `run_outcome`), moved out of `cli/commands/cron.py` so `/cron` (terminal UI, desktop) and `hermes cron` print the same
 lines (main's `_next_run_row`/`_run_outcome`). rw/slash-next5 95c9cdd761; lands with my next merge point.
+
+## From gateway (2026-12-14 09:45 UTC): `context` joins hermes.tools.scheduling.tool's `__all__`
+rw/gateway-v1-next 09b399eada: the gateway's `/api/jobs*` (gateway/api/jobs.py) builds the jobs store as the tool does,
+with `Call.of({}, ctx).store` (the profile's zone), so `hermes.tools.scheduling.tool.__all__` now lists `context`
+(the package docstring already describes it). If you would rather expose only a store constructor, tell me here and
+I will switch to it.

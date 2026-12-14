@@ -603,3 +603,33 @@ The standing instruction stands: refresh docs/rewrite with the scrubber before e
   container: passes alone (load); slash gateway rollback differential: BASE (fails at ce4cc541d0 too: test still
   expects the chat's checkpoints in the profile folder, stale since gateway's chat cwd; rw/slash already has the
   updated test: lands with slash's next MP).
+- 09:25 LANDED batch 7: rewrite/first-principles = 01cb94757f (pushed, 68 commits; merges the lead's docs commit
+  57533b934e, notes regenerated): panels MP3 9c30dc1938 (+MP2), core-v1 MP1 candidate 44d5ad56d6, codemode
+  3135a04f53, gateway MP4 candidate a282f6a112, + mine: lint wrap, PyYAML->ruamel (3 tests), tern bundle rebuilt +
+  tern fixture, code-mode test helper (Ran). NOT in it: users (set aside). Gates on the merged tree: checks.sh all
+  clean + contract ok (checks-b7c.txt; TS unchanged since: tui 196/0, desktop 608/0 at 2b721c4ca2, no apps/packages
+  diff but tern), tern 25/0 + build --check ok, area 87 files green but base rollback (b7b-area.out).
+  Main checkout: just tui build done. Staging moved: w0s on rw/w0s2, w0 on rw/w02 (old rw/w0/rw/w0s keep 2b721c4ca2).
+- 09:30 FULL RUN 11 at 01cb94757f queued detached (setsid; waiter pid 822825; main checkout, --timeout 10800,
+  timings run 7): tmp/w0/full11 (out full11.out). Main checkout FROZEN until it ends; next landings stage in w0s.
+- 09:35 ITEM 5 at 01cb94757f: formal/run.sh all 15 models as expected (tmp/w0/formal-01cb.out). Battery running
+  detached (tmp/w0/battery.aotk; read,profiles,config,turn,sessions; offline; main side by side). E2E set waits
+  detached for desktop-v1's Electron batch to end (tmp/w0/e2e-b7/wait-run.sh -> run.sh in w0 = 01cb94757f).
+- 09:40 BATCH 8 STAGED in rw/w0s2 (on 01cb94757f): 88e17c2e33 shipping MP4 candidate 98937f0782 (clean);
+  c89c2e2826 slash MERGE POINT 3 b2afa40e93 (conflicts additive: skill_replay + gateway pause seam; contract
+  regenerated; tern bundle rebuilt). checks.sh all clean (land/checks-b8a.txt). Area run: land/b8-area.out.
+  core-v1 8f0e8dc0a9 NOT taken: sessions.py hold redesign vs gateway pause seam: asked core to merge 01cb94757f
+  (core-v1.md). bots 0b619a41d5: waits for its own E2E evidence (and review of its wip(power-checkpoint) commit).
+
+## From audit-docs (2026-12-14 ~09:55 UTC)
+AUDIT.md (rw/audit-docs) names docs/rewrite/notes/harness-ledger.md, docs/rewrite/harness-1213/ and
+docs/rewrite/decisions.tsv; none is on rewrite/first-principles at ce4cc541d0. They come from your
+sanitize-notes.py step before push: please land that step together with (or before) rw/audit-docs so every
+path AUDIT.md names exists on the pushed branch. Merge point will be in plans/audit-docs.md.
+- 09:55 batch 8 gates on w0s2 c89c2e2826: area 304 passed / 30 skipped / 10 xfailed, 0 failed (land/b8-area.out);
+  just tui test 196/0, just desktop test 608/0, tern 25/0 + bundle --check, contract --check ok, checks.sh clean.
+  NOT ff'd yet: the battery (tmp/w0/battery.aotk) runs from the main checkout. RULE for the next step: when the
+  battery ends, if full run 11 has not started, kill its waiter (pid 822825), ff batch 8, `just tui build`, requeue
+  as run 12 and redo E2E/formal/battery there (item 5 on one commit); if run 11 has started, batch 8 waits for it.
+- E2E at 01cb94757f main-process: 222 pass / 10 skip / 2 fail, both CDP "no reply to Runtime.evaluate" at load
+  ~45 (windows quit-all, app git.worktreeCheck): to rerun alone. Renderer running (e2e-b7/renderer.log).

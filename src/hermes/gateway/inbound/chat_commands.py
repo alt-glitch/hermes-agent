@@ -27,6 +27,7 @@ from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
 from hermes.rpc.types import TurnId
 from hermes.slash import Busy, registry
+from hermes.slash.reply import SkillLine
 from hermes.tools.exec.egress import report
 
 if TYPE_CHECKING:
@@ -172,9 +173,12 @@ class Commands:
                     return
                 if answer:
                     await rt.say(session, target, answer)
-                if seed:   # a command that starts a turn (/retry, /blueprint): the chat's next turn
-                    # `main`'s gate passed the command; `/retry` was held above, before it rewound
-                    await rt._send(route, inbound, target, [request], seed, "queue", pausable=False)
+                # `main`'s gate passed the command; `/retry` was held above, before it rewound
+                if isinstance(seed, SkillLine):   # a retried skill turn: as first sent, its skill unchanged
+                    await rt._send(route, inbound, target, [request], str(seed), "queue", skill=True,
+                                   skill_revision=seed.revision, skill_replay=seed.replay, pausable=False)
+                elif seed:   # a command that starts a turn (/retry, /blueprint): the chat's next turn
+                    await rt._send(route, inbound, target, [request], str(seed), "queue", pausable=False)
 
     def _skill_refusal(self, served: Platform, inbound: Inbound, name: str, rest: str, skill: ChatSkill) -> str:
         from hermes.gateway import slash_access

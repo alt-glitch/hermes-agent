@@ -30,8 +30,34 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   checks.sh at ab7092c906 had boundaries 1 + rpc bare_id 8>7, both fixed by c881b6df04 (runs/checks-ab70.txt).
   Related suites pass except core_redact linearity properties at load 35 (load; not touched).
 - Told desktop-v1 (desktop-v1.md 09:20): server sends device.cancel at timeout_s + 2 s.
-- mp8 full run QUEUED 09:15 at 384c904fdb (= mp2 slice + the device slice), frozen as rw/plugins-v1-mp3 in
-  wt2/plugins-v1-mp (TUI bundle rebuilt: packages/wire changed): runs/mp8.txt, results runs/mp8.
+- 09:15 mp8 was queued twice at 384c904fdb (a nohup copy survived): both killed before taking a slot.
+- Integration moved to 57533b934e (docs only): merged as 0b0e17b86e.
+- 7b980ded01 Report.in_effect: a gateway/ACP profile (env already overlaid, override_existing false) still masks
+  (tests/integration/test_secrets_masked_in_served_sessions.py); 6887dd021e machine tokens never granted in
+  child_environ (cron scripts bypass grants.permitted; TS12 property extended); 604563d790 background-process
+  notices mask source values. Each red before its fix.
+- checks.sh at 604563d790: all clean (runs/checks-6045.txt). Device suites 21 pass.
+- mp8 full run QUEUED ~09:50 at 604563d790, detached (setsid), frozen as rw/plugins-v1-mp3 in wt2/plugins-v1-mp
+  (TUI bundle rebuilt at 384c; wire unchanged since): runs/mp8.txt, results runs/mp8. Area: runs/area-6045.log.
+  When mp8 is in: classify vs runs/land1-rerun + base list, record the merge point at 604563d790.
+- 065124f2d5 (after the mp8 freeze): panels 2+4, PluginOffer image/docs_url/screenshots + included port dressed
+  from its catalogue entry (test_rpc_plugins.py new case; contract regenerated). Told panels.md.
+- b73e95921c rpc `browser.real_profile` {available, blocker} (main's /api/status fields; differential x3). Told
+  desktop-v1. Posted the push platform's needs to plugin-api.md (10:15): plugin enablement predicate, home channel
+  default "device", standalone sender, delivery transcript session, human-input hooks, presence, cron run facts.
+- 4d07af6874 `hermes migrate <agent>` help: the left-out agent-importers plugin no longer promised a catalog
+  install (6 intended help pages + REASONS row; test_cli_table reads contracts/intended/cli when present).
+- 1450e0f381 RPC left-out: plugins.inspect/install refuse a left-out catalog name with its sentence before any
+  fetch; offers carry `unavailable` (test_rpc_plugins new case; namesake example moved accent-picker -> singularity).
+- checks.sh at 1450e0f381 all clean (runs/checks-1450.txt). mp8 REQUEUED ~10:05 at 1450e0f381 (rw/plugins-v1-mp3
+  refrozen, TUI rebuilt for the wire change): runs/mp8.txt / runs/mp8. The area runs in my worktree were mixed
+  (edited while running): ignore area-ab70/area-6045; mp8 covers them. One-offs seen there: device_routes errors
+  from a half-edited vault.py (gone), file_publication windows-retry (passes alone: load), core_redact linearity (load).
+  When mp8 is in: classify, then record the merge point at 1450e0f381 (= everything since 0e5049f30a).
+- Next: connector M2b, the send-only `push` platform first ([[platform]] kind; port _build_payload; differential of
+  relay payloads vs main via the stand-in relay); post the hooks it lacks (human input, viewer facts, cron delivery
+  platforms) to plugin-api.md. legacy.py stand-aside is moot here: previous-API plugins never load, so the legacy
+  hermes-mobile-push can never be sending (its condition is always false; main would send too).
 
 ## Resume 2026-12-14 07:30 after the host reboot (third)
 - rw/plugins-v1 merged integration ce4cc541d0 as 0e5049f30a (REASONS conflict: integration already had the update
