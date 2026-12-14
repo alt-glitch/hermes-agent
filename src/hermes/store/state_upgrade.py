@@ -73,11 +73,15 @@ TIMESTAMP_INDEX = "hermes_messages_timestamp"
 conversation's activity (`hermes.store.queries._freshest_first`). `session_id` makes the read index-only: a page below
 a cursor meets the older messages of every conversation already listed, and a table lookup per message made a cold
 page 0.5 s on 975k messages (0.07 s with it)."""
-UID_INDEX = "hermes_messages_uid"
-"""`messages(message_uid)`: where history shows a message (its first row) and whether any of its rows is shown,
-asked of each row of a page instead of grouping the whole conversation (`hermes.store.catalog._SHOWN_ROW`)."""
+UID_INDEX = "hermes_messages_session_uid"
+"""`messages(session_id, message_uid, active, compacted, _compressed_summary)`: where history shows a message (its
+first row) and whether any of its rows is shown, asked of each row of a page instead of grouping the whole
+conversation (`hermes.store.catalog._SHOWN_ROW`). Keyed by session first, a page's lookups stay inside its own
+conversation's part of the index, and the shown test reads no table row: scrolling the scale fixture's 3,597-row
+chat back cold took 0.4-0.6 s with it, 1.0-1.3 s keyed by `message_uid` alone (random pages of a 975k-row index)."""
 ADDITIONS = (f"CREATE INDEX IF NOT EXISTS {TIMESTAMP_INDEX} ON messages(timestamp, session_id)",
-             f"CREATE INDEX IF NOT EXISTS {UID_INDEX} ON messages(message_uid)")
+             f"CREATE INDEX IF NOT EXISTS {UID_INDEX}"
+             " ON messages(session_id, message_uid, active, compacted, _compressed_summary)")
 
 
 def _additions_missing(conn: sqlite3.Connection) -> bool:

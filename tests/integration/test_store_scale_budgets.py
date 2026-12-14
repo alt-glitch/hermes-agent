@@ -218,4 +218,4 @@ def test_the_fixture_is_what_the_budgets_assume(home: Database) -> None:
     assert messages == SESSIONS * 4 + 3 * LONG + 9 * COMPRESSED  # 2 + i % 5 rows each: 4 on average
     assert json.dumps(home.read(lambda conn: [r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE name LIKE 'hermes_%' ORDER BY 1")])) == \
-        '["hermes_messages_timestamp", "hermes_messages_uid"]'
+        '["hermes_messages_session_uid", "hermes_messages_timestamp"]'

@@ -310,11 +310,11 @@ _SHOWN = (f"SELECT MIN(f.id) FROM messages f WHERE f.session_id IN ({_LINEAGE}) 
 
 
 # `_SHOWN` asked of one row `m` (bound twice to `_members`): what a page reads from the newest row down, so a
-# page costs its own rows, not the conversation's (`hermes_messages_uid` answers the two uid lookups).
+# page costs its own rows, not the conversation's (`UID_INDEX` answers the two uid lookups from the index alone).
 _SHOWN_ROW = ("((m.message_uid IS NULL AND (m.active = 1 OR m.compacted = 1) AND m._compressed_summary = 0)"
-              " OR (m.message_uid IS NOT NULL AND m.id = (SELECT MIN(f.id) FROM messages f"
+              f" OR (m.message_uid IS NOT NULL AND m.id = (SELECT MIN(f.id) FROM messages f INDEXED BY {UID_INDEX}"
               f" WHERE f.message_uid = m.message_uid AND f.session_id IN ({_LINEAGE}))"
-              " AND EXISTS (SELECT 1 FROM messages s WHERE s.message_uid = m.message_uid"
+              f" AND EXISTS (SELECT 1 FROM messages s INDEXED BY {UID_INDEX} WHERE s.message_uid = m.message_uid"
               f" AND s.session_id IN ({_LINEAGE}) AND (s.active = 1 OR s.compacted = 1)"
               " AND s._compressed_summary = 0)))")
 _NEWEST_SHOWN = {bounded: "SELECT {columns} FROM messages m WHERE m.session_id = ?"
@@ -326,7 +326,7 @@ def _newest_shown(conn: sqlite3.Connection, members: Sequence[str], columns: str
                   limit: int) -> list[Any]:
     """The newest *limit* rows history shows below row *before* (None: from the newest), newest first, with
     *columns* (the first must be `m.id`): each segment read down its own index range, the pages merged. A file
-    without `hermes_messages_uid` (a reader that does not upgrade, or `main` dropped it) groups the whole
+    without `UID_INDEX` (a reader that does not upgrade, or `main` dropped it) groups the whole
     conversation instead, as before: asking each row without the index would read the conversation per row."""
     ids = json.dumps(list(members))
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (UID_INDEX,)).fetchone() is None:
