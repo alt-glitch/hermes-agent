@@ -170,6 +170,19 @@ def test_a_gateway_start_does_not_repeat_a_build_that_just_failed(tmp_path: Path
     assert json.loads(record.read_text())["failed"]["packaged"]["attempts"] == 2
 
 
+def test_a_profile_another_backend_maintains_is_left_to_it(tmp_path: Path, index: str) -> None:
+    """A home with an ownership marker (a plugin runs its backend elsewhere) is not prepared here, as the config
+    upgrade and the gateway leave it (`hermes.core.profiles.ownership`)."""
+    from hermes.core.profiles.ownership import FOLDER
+
+    home = upgraded(tmp_path, index, "hermes-test-dep==1.0.0")
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "default.json").write_text('{"plugin": "elsewhere"}')
+    done = run(home, index, "update", "--prepare-plugins")
+    assert done.returncode == 0 and "Preparing" not in done.stdout, done.stdout + done.stderr
+    assert not (home / "environments" / "plugin-packaged").exists()
+
+
 def test_two_starts_at_once_build_once(tmp_path: Path, index: str) -> None:
     home = upgraded(tmp_path, index, "hermes-test-dep==1.0.0")
     keep = ("HERMES_RUNTIME_DIR",)

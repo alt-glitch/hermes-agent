@@ -34,7 +34,9 @@ class Outcome(NamedTuple):
 
 
 #: git's automatic housekeeping runs in the foreground of the call that triggers it, or not at all.
-_PLUGINS_TIMEOUT = seconds(1800)  # the new build preparing every profile's plugin packages (a playwright is large)
+# The new build preparing every profile's plugin packages (a playwright is large): applied, as the install's own,
+# once the step's output has ended.
+_PLUGINS_TIMEOUT = seconds(1800)
 _NO_DETACH = ("-c", "gc.autoDetach=false", "-c", "maintenance.auto=false")
 
 

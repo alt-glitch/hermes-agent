@@ -124,12 +124,16 @@ def test_an_expiring_credential_is_refreshed_once_across_processes(tmp_path: Pat
     assert row["access_token"] == "secret-1-renewed"
 
 
-MAINS_ROW_CODE = TOKEN_CODE.replace('''def refresh(credential, plugin):
-    with open(plugin.data_dir / "refreshes.log", "a") as log:
-        log.write(credential.secret + "\\n")''', '''def refresh(credential, plugin):
+MAINS_ROW_CODE = TOKEN_CODE.split("def refresh(", 1)[0] + """def refresh(credential, plugin):
     import json
     with open(plugin.data_dir / "refreshes.log", "a") as log:
-        log.write(json.dumps({"secret": credential.secret, "extra": dict(credential.extra)}) + "\\n")''')
+        log.write(json.dumps({"secret": credential.secret, "extra": dict(credential.extra)}) + "\\n")
+    # a rotating refresh token (google-ai-ultra's are single-use); a field named like Hermes' own is not taken
+    return Credential(kind="oauth", secret=credential.secret + "-renewed", expires_at=time.time() + 3600,
+                      extra={"refresh_token": "1//rotated", "email": credential.extra["email"], "priority": 99})
+
+
+def stream(call):""" + TOKEN_CODE.split("def stream(call):", 1)[1]
 
 
 def test_a_sign_in_the_previous_hermes_stored_is_refreshed_and_keeps_its_shape(tmp_path: Path) -> None:
@@ -163,6 +167,6 @@ def test_a_sign_in_the_previous_hermes_stored_is_refreshed_and_keeps_its_shape(t
     kept = json.loads((home / "auth.json").read_text())["credential_pool"]["tokenprov"][0]
     assert kept["access_token"] == "ya29.old-renewed" and "plugin_extra" not in kept
     assert kept["expires_at_ms"] > int(time.time() * 1000) + 3000 * 1000
-    assert {k: kept[k] for k in ("google_sub", "email", "refresh_token", "source")} == {
-        "google_sub": "1234", "email": "user@example.com", "refresh_token": "1//refresh",
-        "source": "manual:loopback_pkce"}
+    assert {k: kept[k] for k in ("google_sub", "email", "refresh_token", "source", "priority")} == {
+        "google_sub": "1234", "email": "user@example.com", "refresh_token": "1//rotated",
+        "source": "manual:loopback_pkce", "priority": 0}

@@ -35,6 +35,7 @@ from hermes_plugin import Manifest
 from hermes.core.config.store import Unreadable
 from hermes.core.fs import FileLock, LockTimeout, read_json, write_json
 from hermes.core.home import Home, ProfileId
+from hermes.core.profiles.ownership import marker
 from hermes.plugins import requirements
 from hermes.plugins.runtime.host import Plugins
 from pm import InstallError
@@ -137,7 +138,10 @@ def failure(home: Home, manifest: Manifest) -> Failure | None:
 
 def prepare_enabled(home: Home, environ: Mapping[str, str], say: Say, *, at_once: bool = True) -> None:
     """Prepare every enabled plugin's unmet pins in this profile, each at most on its schedule (*at_once*: see
-    `Failure.due`). Never raises for one plugin's packages: the failure is recorded and said."""
+    `Failure.due`). Never raises for one plugin's packages: the failure is recorded and said. A home another
+    backend maintains (its ownership marker) is left to that backend, as the config upgrade leaves it."""
+    if marker(home):
+        return
     wanted = _wanted(home, environ)
     if not wanted:
         return

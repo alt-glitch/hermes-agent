@@ -286,8 +286,8 @@ def _store_back(row: dict[str, object], fields: Mapping[str, object], credential
         return
     row.update({k: v for k, v in fields.items() if k != "plugin_extra"})
     extra = fields.get("plugin_extra")
-    if isinstance(extra, Mapping):
-        row.update(extra)
+    if isinstance(extra, Mapping):   # never over Hermes' own fields (id, priority, status, the token)
+        row.update({k: v for k, v in extra.items() if k not in HERMES_ROW_FIELDS})
     if credential.expires_at is not None:
         row["expires_at_ms"] = int(credential.expires_at * 1000)
 

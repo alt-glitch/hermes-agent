@@ -9,17 +9,19 @@ build has not prepared (`hermes.plugins.installation.prepared`): each profile's,
 
 from collections.abc import Mapping
 
+import hermes.plugins as plugins
 from hermes.core.home import Home
 from hermes.gateway import commands
-from hermes.plugins import prepare_at_start
 from hermes.services.config_upgrade import on_start
 
 
 def _upgrade(home: Home, environ: Mapping[str, str]) -> None:
     on_start(home, environ, quiet=True)
-    prepare_at_start(home, environ, server=True)
+    if plugins.has_any(home):
+        plugins.prepare_at_start(home, environ, server=True)
 
 
 def run(ctx: commands.Invocation) -> int:
-    prepare_at_start(ctx.home, ctx.environ, server=True)   # the launch profile's, before it serves
+    if plugins.has_any(ctx.home):   # the launch profile's, before it serves
+        plugins.prepare_at_start(ctx.home, ctx.environ, server=True)
     return commands.run(ctx, upgrade=_upgrade)
