@@ -7,7 +7,7 @@ the command's typed listing, as before pickers. The command is the shipped advan
 from pathlib import Path
 from typing import Any
 
-import yaml
+from ruamel.yaml import YAML
 from tests.e2e import test_rpc_conversation as conversation
 
 world, stdio = conversation.world, conversation.stdio  # the conversation tests' fixtures, shared
@@ -44,7 +44,7 @@ def _ask(peer: Any, request: str, picked: list[str]) -> dict[str, Any]:
 
 
 def _mode(home: Path) -> object:
-    return (yaml.safe_load((home / "config.yaml").read_text())["delegation"]).get("backend")
+    return (YAML(typ="safe").load((home / "config.yaml").read_text())["delegation"]).get("backend")
 
 
 def test_a_plugin_command_asks_one_question_at_a_time_and_runs_with_the_answers(world: Any, stdio: Any) -> None:
