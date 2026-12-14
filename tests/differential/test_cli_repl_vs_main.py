@@ -514,6 +514,12 @@ def drive(side: Side, scenario: Scenario, clean: Callable[[str], str], args: lis
             (side.run / "pty.raw").write_bytes(bytes(term.raw))
 
 
+def title_asked(side: Side) -> bool:
+    """Whether *side* has asked the model to name the conversation (main and ours send the same prompt)."""
+    return any(str(m.get("content", "")).startswith("You name chat sessions.")
+               for r in fake_provider.requests(side.run / "requests.jsonl") for m in r["body"].get("messages", [])[:1])
+
+
 def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], str], styled: bool) -> None:
     if verb == "ready":  # the composer is drawn and the program has gone quiet
         term.wait_text(PROMPT, timeout=150, screen_only=True)
@@ -531,12 +537,21 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
     elif verb == "idle":
         term.wait_idle(int(arg), timeout=90)
     elif verb == "settle":
-        # Main polls the title at most once per 1.5 s, and only on a repaint. Type and
-        # erase a space after the poll interval so both frames include the final title.
-        term.wait_idle(1650, timeout=90)
-        term.type(" ", per_key=KEY_GAP)
-        term.press("backspace")
-        term.wait_idle(400, timeout=60)
+        # Each side asks the model for the title in the background after the reply, and under load
+        # main's answer can land after any fixed window: its frame kept the first line as the title
+        # while ours had the model's. So wait for this side's title request, then repaint until the
+        # rule shows the model's title (bounded: a side that never shows it fails the comparison).
+        # Main polls the title at most once per 1.5 s, and only on a repaint: type and erase a
+        # space after the poll interval.
+        term.wait_for(lambda _: title_asked(side), timeout=90, what="the title request")
+        deadline = time.monotonic() + 30
+        while True:
+            term.wait_idle(1650, timeout=90)
+            term.type(" ", per_key=KEY_GAP)
+            term.press("backspace")
+            term.wait_idle(400, timeout=60)
+            if any(row.endswith(" Fake title ─") for row in term.screen_lines()) or time.monotonic() > deadline:
+                break
     elif verb == "sleep":
         time.sleep(float(arg))
     elif verb == "requests":
