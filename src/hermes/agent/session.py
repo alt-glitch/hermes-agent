@@ -83,6 +83,7 @@ from hermes.tools import Budget, ConversationState, Provisioner, ToolSurface, re
 from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
+from hermes.tools.exec import process_values
 from hermes.tools.exec.environment import reattach
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
@@ -846,6 +847,16 @@ class Session:
         `deliver`."""
         self._waiting += coalesce(_process_notice(event) for event in process_events(self._tools.state))
         return [*self._delegations.notices(), *self._waiting]
+
+    @property
+    def working_in_background(self) -> bool:
+        """A background child or process of this conversation still runs: closing it now would stop that work."""
+        built = self._built
+        if built is not None:
+            with built.lock:
+                if built.units:
+                    return True
+        return any(not process.finished for process in process_values(self._tools.state))
 
     @property
     def results_waiting(self) -> bool:

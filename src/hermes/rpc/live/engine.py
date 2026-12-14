@@ -589,8 +589,11 @@ class AgentEngine:
         return opened
 
     def _evict(self) -> None:
+        """Close the least recently used idle conversations past `KEEP_OPEN`; never one whose background work still
+        runs (closing it would stop its processes and children)."""
         with self._lock:
-            idle = [key for key in self._open if key not in self._running]
+            idle = [key for key, opened in self._open.items()
+                    if key not in self._running and not opened.session.working_in_background]
             closing = [self._open.pop(key) for key in idle[:max(0, len(idle) - KEEP_OPEN)]]
         for opened in closing:
             opened.session.close()
