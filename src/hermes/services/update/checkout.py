@@ -95,13 +95,13 @@ class Tree(NamedTuple):
 
     def prepare_plugins(self, environ: Mapping[str, str], say: Say, timeout: float = 1800) -> Outcome:
         """The new version prepares every profile's enabled plugins' Python packages it has not prepared
-        (`hermes plugins prepare --all-profiles`), so no gateway or chat start has to. Never fails an update
+        (`hermes update --prepare-plugins`), so no gateway or chat start has to. Never fails an update
         (`main`'s rule: a plugin that cannot be prepared stays off with its reason)."""
-        ran = self._stream([str(self.launcher), "plugins", "prepare", "--all-profiles"], environ, say, timeout)
+        ran = self._stream([str(self.launcher), "update", "--prepare-plugins"], environ, say, timeout)
         if isinstance(ran, str):
             return Outcome(False, f"plugin packages not prepared: {ran}")
         if ran[0] != 0:
-            return Outcome(False, f"plugin packages not prepared: `hermes plugins prepare` exited {ran[0]}")
+            return Outcome(False, f"plugin packages not prepared: `hermes update --prepare-plugins` exited {ran[0]}")
         return Outcome(True, "plugin packages prepared")
 
     def _stream(self, command: list[str], environ: Mapping[str, str], say: Say,

@@ -5,7 +5,7 @@ The profile is the one an upgrade leaves: the plugin installed and listed in `pl
 had it), its pins never prepared here. `main` built them into its environment at `hermes update` and at the launch
 that found it stale (`hermes_cli/venv_sync.py` `prepare_launch`, `pm/plugin_eviction.py`), so a user never ran a
 command for it. Here: the next conversation start prepares them before its turn and the plugin's tool answers in
-that same run; the update's step (`hermes plugins prepare --all-profiles`, run by the new build) does every
+that same run; the update's step (`hermes update --prepare-plugins`, run by the new build) does every
 profile. A pin that cannot be prepared never stops a start; it is recorded, said in `plugins list`, and retried on
 `main`'s schedule (at once, then not again within 15 minutes) or as soon as what it is built from changes.
 """
@@ -103,7 +103,7 @@ def test_the_updates_step_prepares_every_profile(tmp_path: Path, index: str) -> 
     assert installed.returncode == 0, installed.stdout + installed.stderr
     (other / "config.yaml").write_text("plugins:\n  enabled:\n  - packaged\n")
 
-    done = run(home, index, "plugins", "prepare", "--all-profiles")
+    done = run(home, index, "update", "--prepare-plugins")
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.count("✓ packaged's Python packages are ready.") == 2
     for profile in (home, other):
@@ -114,12 +114,12 @@ def test_the_updates_step_prepares_every_profile(tmp_path: Path, index: str) -> 
 def test_a_failure_is_recorded_and_retried_on_mains_schedule(tmp_path: Path, index: str) -> None:
     home = upgraded(tmp_path, index, "hermes-test-greedy==1.0.0")
     for _ in range(2):   # main retries a first failure at once
-        tried = run(home, index, "plugins", "prepare")
+        tried = run(home, index, "update", "--prepare-plugins")
         assert tried.returncode == 0, tried.stdout + tried.stderr
         assert "Preparing packaged's Python packages (hermes-test-greedy==1.0.0)…" in tried.stdout
         assert "⚠ packaged stays off until its packages are prepared:" in tried.stdout
         assert "Run `hermes plugins enable packaged` to try again." in tried.stdout
-    waited = run(home, index, "plugins", "prepare")
+    waited = run(home, index, "update", "--prepare-plugins")
     assert waited.returncode == 0 and waited.stdout == ""   # then not again within 15 minutes
     record = json.loads((home / "environments" / "plugin-preparation.json").read_text())
     assert record["failed"]["packaged"]["attempts"] == 2
@@ -136,7 +136,7 @@ def test_a_failure_is_recorded_and_retried_on_mains_schedule(tmp_path: Path, ind
 
     manifest = home / "plugins" / "packaged" / "plugin.toml"   # what it is built from changes: tried afresh
     manifest.write_text(manifest.read_text().replace("hermes-test-greedy==1.0.0", "hermes-test-dep==1.0.0"))
-    fixed = run(home, index, "plugins", "prepare")
+    fixed = run(home, index, "update", "--prepare-plugins")
     assert "✓ packaged's Python packages are ready." in fixed.stdout, fixed.stdout + fixed.stderr
     assert json.loads((home / "environments" / "plugin-preparation.json").read_text())["failed"] == {}
 
@@ -146,7 +146,7 @@ def test_two_starts_at_once_build_once(tmp_path: Path, index: str) -> None:
     keep = ("HERMES_RUNTIME_DIR",)
     env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_") or k in keep}
     env.update(HERMES_HOME=str(home), NO_COLOR="1", UV_DEFAULT_INDEX=index, UV_OFFLINE="0")
-    starts = [subprocess.Popen([str(HERMES), "plugins", "prepare"], env=env, stdin=subprocess.DEVNULL,
+    starts = [subprocess.Popen([str(HERMES), "update", "--prepare-plugins"], env=env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in range(2)]
     said = [start.communicate(timeout=600)[0] for start in starts]
     assert all(start.returncode == 0 for start in starts), said

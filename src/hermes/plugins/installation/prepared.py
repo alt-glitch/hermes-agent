@@ -7,7 +7,7 @@ the launch that found its environment stale (`hermes_cli/venv_sync.py` `prepare_
 moments run `prepare_enabled`:
 
 - `hermes update` (and the first update from `main`), by the new build's launcher, after the new code answers
-  and before a running gateway restarts (`hermes plugins prepare --all-profiles`, unlisted);
+  and before a running gateway restarts (`hermes update --prepare-plugins`, hidden);
 - the start of a conversation (`hermes`, `hermes chat`, `hermes -z`) and of the gateway (each served
   profile), before any turn. A start whose inputs were already prepared reads one small record and goes on.
 
@@ -185,8 +185,8 @@ def prepare_at_start(home: Home, environ: Mapping[str, str], *, quiet: bool = Fa
         log.warning("plugin packages not prepared for %s: %s", home.path, error)
 
 
-def every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
-    """`hermes plugins prepare --all-profiles` (what an update runs with the new build): every profile of the
+def prepare_every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
+    """`hermes update --prepare-plugins` (what an update runs with the new build): every profile of the
     data root, one line per problem; 0 even when a plugin could not be prepared (an update never fails for a
     plugin, `main`'s rule)."""
     store = home.store
