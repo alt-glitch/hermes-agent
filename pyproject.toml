@@ -227,6 +227,21 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/claude-subscription-directsdk-experimental/*.toml",
   "plugins/claude-subscription-directsdk-experimental/LICENSE",
 ]
+"share/hermes-agent/plugins/google-meet" = [
+  "plugins/google-meet/*.py",
+  "plugins/google-meet/*.md",
+  "plugins/google-meet/*.toml",
+  "plugins/google-meet/LICENSE",
+]
+"share/hermes-agent/plugins/google-meet/schemas" = [
+  "plugins/google-meet/schemas/*.json",
+]
+"share/hermes-agent/plugins/google-meet/node" = [
+  "plugins/google-meet/node/*.py",
+]
+"share/hermes-agent/plugins/google-meet/realtime" = [
+  "plugins/google-meet/realtime/*.py",
+]
 "share/hermes-agent/plugins/hermes-tern" = [
   "plugins/hermes-tern/*.py",
   "plugins/hermes-tern/*.md",
