@@ -2082,6 +2082,7 @@
         "providerDesc": "{name} añade su propio recuerdo a cada sesión, además de la capa integrada.",
         "providerNotReadyDesc": "{name} es el proveedor guardado, pero no aporta recuerdos hasta que esté listo. La capa integrada funciona de todos modos.",
         "providerUnknownDesc": "{name} es el proveedor guardado; Hermes no pudo leer si está listo.",
+        "notInVersionDesc": "{name} no está disponible en esta versión de Hermes. Se usa la memoria integrada en su lugar; tus ajustes de {name} se conservan.",
         "statusUnavailable": "Estado de la memoria no disponible",
         "statusUnavailableDesc": "No se pudo leer qué proveedor de memoria está activo ni si está listo.",
         "retry": "Reintentar",
@@ -2089,7 +2090,11 @@
           "ready": "listo",
           "needs_config": "requiere configuración",
           "unavailable": "no disponible",
-          "missing": "no instalado"
+          "missing": "no instalado",
+          "installed": "instalado",
+          "disabled": "desactivado",
+          "remote": "se ejecuta en otro lugar",
+          "not_in_version": "no incluido en esta versión"
         },
         "builtinLayer": "Capa integrada",
         "onByDefault": "Activada por defecto",

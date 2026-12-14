@@ -17,12 +17,17 @@ def own_store(tmp: Path, package: str, folder: Path) -> Path:
     store = tmp / "store"
     target = store / folder.name
     if not target.exists():
-        shutil.copytree(folder, target, symlinks=True, copy_function=_link)
+        link_tree(folder, target)
     facts = store / "facts.json"
     known = json.loads(facts.read_text()) if facts.exists() else {"packages": {}}
     known["packages"][package] = {"entry": folder.name}
     facts.write_text(json.dumps(known))
     return store
+
+
+def link_tree(folder: Path, target: Path) -> None:
+    """*folder* at *target*, file by file as hard links (a copy where the filesystem refuses one)."""
+    shutil.copytree(folder, target, symlinks=True, copy_function=_link)
 
 
 def _link(source: str, destination: str) -> None:
