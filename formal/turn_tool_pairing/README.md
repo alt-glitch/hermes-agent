@@ -42,6 +42,15 @@ Baseline `/home/dev/workspaces/_refs/hermes-baseline` at 770108ef16.
 | (invariant) send path | `agent/agent_runtime_helpers.py:_pair_tool_calls_positionally` (2396, stub :2428), `sanitize_api_messages` (2592) | drops a result outside its call's run, stubs the call |
 | `TurnOver` | — | finished turn (no-op so deadlock stays meaningful) |
 
+## Segments (harness items 2 and 3)
+
+`Segmented = TRUE` (`TurnPairingNewSegments.cfg`) gives each round three calls run as
+`hermes.tools.registry.rounds.plan` runs them: the first two in one concurrent segment, the third
+alone and only after both are answered (`agent/turn.py` `_run_round`). Every fault is on, so a stop
+lands before, inside and between segments. `NoCallOvertakes`: a started call never overtook an
+earlier call outside its segment (that call had its result first). It holds (5,949 states); with
+`ToolStarts`' segment guard removed TLC breaks it at once.
+
 ## Bounds
 
 One user turn, `MaxRounds = 2` rounds of 2 calls, each fault at most once (`interrupt`, `apiError`,
