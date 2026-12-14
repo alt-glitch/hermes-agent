@@ -158,6 +158,7 @@ test('a reused tool id shows the outcome of its own message, across pages and re
           content: refused ? 'first denied' : 'second allowed',
           is_error: refused,
           end: refused ? 'refused' : 'succeeded',
+          ending: null,
         },
       ],
     },
@@ -225,12 +226,21 @@ test('a live tool reusing an id cannot change a previous reply', () => {
             call,
             content: 'blocked',
             end: 'refused',
+            ending: null,
             is_error: true,
           },
         ],
       })
       state.apply(
-        { kind: 'tool.finished', call, end: 'refused', is_error: true, result: id(2), duration_s: 0.1 },
+        {
+          kind: 'tool.finished',
+          call,
+          end: 'refused',
+          is_error: true,
+          result: id(2),
+          duration_s: 0.1,
+          refused_by: 'person',
+        },
         1.1,
       )
     }

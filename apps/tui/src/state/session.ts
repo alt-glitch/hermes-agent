@@ -379,7 +379,10 @@ export class SessionState {
         return
       case 'delegation.changed':
       case 'process.changed':
+      case 'process.output':
         this.work.receive(event)
+        return
+      case 'program.changed': // drawn under its execute_code row once the terminal UI has the view
         return
       default: {
         const _exhaustive: never = event

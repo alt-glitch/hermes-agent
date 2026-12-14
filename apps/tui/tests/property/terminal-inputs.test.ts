@@ -271,7 +271,7 @@ test('an attachment reply cannot land in a newly opened chat', async () => {
 test('an outstanding withdrawal cannot insert its text in a newly opened chat', async () => {
   const t = await start()
   const old = { request: newRequestId(), text: 'old words', mode: 'queue', attachments: [] }
-  t.emit({ kind: 'queue.changed', queue: [old] })
+  t.emit({ kind: 'queue.changed', held: false, queue: [old] })
   t.key('up')
   t.send('/new')
   await tick()
@@ -283,7 +283,7 @@ test('an outstanding withdrawal cannot insert its text in a newly opened chat', 
 test('a withdrawal restores attachment ownership along with text', async () => {
   const t = await start()
   const old = { request: newRequestId(), text: 'take this back', mode: 'queue', attachments: [attachment] }
-  t.emit({ kind: 'queue.changed', queue: [old] })
+  t.emit({ kind: 'queue.changed', held: false, queue: [old] })
   t.key('up')
   await t.reply({ removed: true })
   expect(t.frame()).toContain('take this back')
@@ -419,6 +419,7 @@ test('after rapid navigation a delayed subscription cannot show a private prompt
   t.emit({ kind: 'reset', state: null })
   t.emit({
     kind: 'queue.changed',
+    held: false,
     queue: [{ request: newRequestId(), text: 'current queue', mode: 'queue', attachments: [] }],
   })
   expect(t.frame()).toContain('current queue')

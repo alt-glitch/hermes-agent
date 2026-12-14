@@ -96,11 +96,13 @@ def result(record: MessageRecord) -> ToolResult:
     """*record* (a tool row): its output, or the stub a compaction shortened it to (from its parts,
     else from its text)."""
     content = record.content or ""
-    state, stub = codec.decode_tool(record.display_metadata, content)
-    if state is None and stub is None:
+    kept = codec.decode_tool(record.display_metadata, content)
+    stub = kept.stub
+    if kept.ended is None and stub is None:
         stub = legacy.stub(content)
     name = record.tool_name or ""
-    return ToolResult(record.tool_call_id or "", name, stub or Output(content), state,
+    state = kept.ended.status if kept.ended is not None else None
+    return ToolResult(record.tool_call_id or "", name, stub or Output(content), kept.ended,
                       codec.file_edits(name, content, record.display_metadata, state))
 
 

@@ -40,7 +40,7 @@ function proc(n: number, state: Process['state'], tail = ''): Process {
     cwd: '/work',
     backend: 'local',
     pty: false,
-    started_by: { session: 'parent', turn: n, via: 'terminal' },
+    started_by: { session: 'parent', turn: n, call: null, via: 'terminal' },
     started_at: NOW - 100 * n,
     notify: false,
     heartbeat_s: 0,
@@ -56,6 +56,7 @@ function proc(n: number, state: Process['state'], tail = ''): Process {
       read: false,
     },
     watch: { patterns: [], hits: 0, off: null },
+    reattached_at: null,
   }
 }
 
@@ -111,7 +112,15 @@ test('processes: an empty conversation says so in words', async () => {
 })
 
 function child(index: number, goal: string, state: Child['state'], model = 'main-model'): Child {
-  return { index, goal, subagent: `sa-${index}-${goal.length}`, model, session: newSessionId(), state }
+  return {
+    index,
+    goal,
+    subagent: `sa-${index}-${goal.length}`,
+    model,
+    session: newSessionId(),
+    state,
+    tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
+  }
 }
 
 test('agents: one row per live child, the model only when it differs, the selected child in full', async () => {

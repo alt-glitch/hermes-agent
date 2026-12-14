@@ -68,6 +68,7 @@ class Policy:
     sudo_password: bool = False                # SUDO_PASSWORD is set: `sudo -S` is the user's own setup
     human: bool = False                        # a person can answer a prompt now
     unattended: tuple[Unattended, ...] = ()    # active contexts with nobody to answer
+    stranded: bool = False                     # a delegated child nobody can be asked for (no context either)
     smart_policy: str = ""
     breaker: int = 3                           # consecutive guardian denials before the hard stop
     protected: tuple[tuple[str, str], ...] = ()  # Hermes's own runtime (path, label): deleting it is a floor
@@ -76,7 +77,8 @@ class Policy:
 
     @classmethod
     def read(cls, config: Config, environ: Mapping[str, str], *, platform: str, oneshot: bool,
-             yolo: bool = False, human: bool = False, hermes_home: str = "", cwd: str = "") -> Policy:
+             yolo: bool = False, human: bool = False, hermes_home: str = "", cwd: str = "",
+             delegated: bool = False) -> Policy:
         raw = config.get("approvals", {})
         approvals = raw if isinstance(raw, Mapping) else {}
         deny = approvals.get("deny", ())
@@ -94,7 +96,8 @@ class Policy:
             yolo=yolo or parse_bool(environ.get("HERMES_YOLO_MODE"), False),
             sudo_password=bool(environ.get("SUDO_PASSWORD")),
             human=human,
-            unattended=_contexts(approvals, platform=platform, oneshot=oneshot),
+            unattended=(contexts := _contexts(approvals, platform=platform, oneshot=oneshot)),
+            stranded=delegated and not human and not contexts,
             smart_policy=str(approvals.get("smart_policy") or "").strip(),
             breaker=parse_int(approvals.get("denial_breaker_threshold"), 3),
             protected=runtime_paths(),

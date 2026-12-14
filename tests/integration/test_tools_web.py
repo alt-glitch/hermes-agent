@@ -36,7 +36,7 @@ def _ctx(root: Path, stand: StandIn, config: str = "") -> tuple[ToolContext, Any
 
 
 def _run(ctx: ToolContext, surface: Any, name: str, args: dict[str, Any]) -> Any:
-    return json.loads(run_tool(ToolCall("c1", name, json.dumps(args)), surface, ctx).content)
+    return json.loads(run_tool(ToolCall("c1", name, json.dumps(args)), surface, ctx).outcome.content)
 
 
 def test_search_is_served_once_per_query_and_bucket(tmp_path: Path) -> None:

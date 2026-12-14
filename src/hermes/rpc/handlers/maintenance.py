@@ -16,6 +16,8 @@ from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from hermes.core.home import Home
     from hermes.rpc.assembly import Services
 
@@ -55,10 +57,17 @@ PERFORM_TIMEOUT = seconds(180)
 """How long a `hermes` subcommand run for a maintenance verb may take unless the verb says otherwise."""
 
 
-def _perform(home: Home, *args: str, timeout: Seconds = PERFORM_TIMEOUT,
-             worker: bool = False) -> subprocess.CompletedProcess[str]:
-    command = (["-m", "hermes.services.maintenance"] if worker else ["-m", "hermes.cli"])
-    env = {**os.environ, "HERMES_HOME": str(home.path), "NO_COLOR": "1", "HERMES_NO_UPDATE_CHECK": "1"}
+def perform(home: Home, *args: str, timeout: Seconds = PERFORM_TIMEOUT, worker: bool = False,
+            session: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """`hermes <args>` for *home*'s profile with no input, its output and errors together. *session*: the
+    `HERMES_SESSION_*` values of the conversation that asked (a chat's slash command).
+
+    A root-shaped home is pinned with `-p default`: a bare `hermes` under the root follows `<root>/active_profile`
+    (`hermes profile use`), which would run the command for another profile (a profile's own home ignores it)."""
+    pin = ["-p", "default"] if home.profile.is_default else []
+    command = ["-m", "hermes.services.maintenance"] if worker else ["-m", "hermes.cli", *pin]
+    env = {**os.environ, **(session or {}), "HERMES_HOME": str(home.path), "NO_COLOR": "1",
+           "HERMES_NO_UPDATE_CHECK": "1"}
     return subprocess.run([sys.executable, "-I", *command, *args], env=env, check=False,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           encoding="utf-8", errors="replace", timeout=timeout)
@@ -75,15 +84,15 @@ def run(call: Call[Services], params: m.MaintenanceAction) -> m.MaintenanceResul
             prefix = "hermes-transfer" if params.routines_paused else "hermes-backup"
             path = home.mkdir("backups") / f"{prefix}-{stamp}-{secrets.token_hex(8)}.zip"
             options = ["--routines-paused"] if params.routines_paused else []
-            process = _perform(home, "backup", "--output", str(path), "--keep", "0", *options, timeout=seconds(1800))
+            process = perform(home, "backup", "--output", str(path), "--keep", "0", *options, timeout=seconds(1800))
         elif params.action == "doctor":
-            process = _perform(home, "doctor")
+            process = perform(home, "doctor")
         elif params.action == "security_audit":
-            process = _perform(home, "security", "audit")
+            process = perform(home, "security", "audit")
         else:
             if not params.consent:
                 raise Fail("invalid_params", "Confirm before uploading a public debug summary.", path="$.consent")
-            process = _perform(home, "public-summary", "--consent", call.services.version, worker=True)
+            process = perform(home, "public-summary", "--consent", call.services.version, worker=True)
             if process.returncode:
                 raise Fail("conflict", "Could not publish a diagnostic summary. Check your connection.") from None
             url = process.stdout.strip()
@@ -118,7 +127,7 @@ def review(call: Call[Services], params: m.Empty) -> m.CuratorStatus:
 
     try:
         args = review_skills.worker_args(call.services.profile_owner)
-        process = _perform(call.services.home, *args, worker=True, timeout=seconds(900))
+        process = perform(call.services.home, *args, worker=True, timeout=seconds(900))
         call.services.profile_owner.check()
     except ValueError as error:
         raise Fail("conflict", str(error)) from None

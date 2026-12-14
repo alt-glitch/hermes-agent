@@ -62,7 +62,16 @@ function result(
   end: ToolEnd | null,
   isError = end !== null && end !== 'succeeded',
 ): ToolResultPart {
-  return { kind: 'tool_result', call: CALL, name: 'x', content, is_error: isError, end, edits: [] }
+  return {
+    kind: 'tool_result',
+    call: CALL,
+    name: 'x',
+    content,
+    is_error: isError,
+    end,
+    edits: [],
+    ending: null,
+  }
 }
 
 function rows(message: Message, over: Partial<Omit<LayoutInput, 'message'>> = {}, width = 100): string[] {
@@ -126,6 +135,7 @@ function child(index: number, state: Child['state'], model = 'm'): Child {
     model,
     session: newSessionId(),
     state,
+    tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
   }
 }
 
@@ -154,6 +164,7 @@ const states: fc.Arbitrary<Child['state']> = fc.oneof(
     summary: fc.option(fc.string(), { nil: null }),
     at: fc.constant(NOW),
     duration_s: fc.nat(500),
+    by: fc.constantFrom('user' as const, 'parent' as const, 'session_close' as const, null),
   }),
   fc.record({
     kind: fc.constant('timed_out' as const),
@@ -231,7 +242,7 @@ function proc(state: Process['state'], tail = ''): Process {
     cwd: '/w',
     backend: 'local',
     pty: false,
-    started_by: { session: 's', turn: 1, via: 'terminal' },
+    started_by: { session: 's', turn: 1, call: null, via: 'terminal' },
     started_at: NOW - 92,
     notify: false,
     heartbeat_s: 0,
@@ -247,6 +258,7 @@ function proc(state: Process['state'], tail = ''): Process {
       read: false,
     },
     watch: { patterns: [], hits: 0, off: null },
+    reattached_at: null,
   }
 }
 

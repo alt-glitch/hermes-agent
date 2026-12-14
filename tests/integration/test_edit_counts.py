@@ -34,7 +34,7 @@ def test_only_verified_changes_survive_restore_and_compaction(tmp_path: Path, gu
         call = ToolCall("reused", tool, json.dumps(args))
         transcript.append_assistant(AssistantTurn("", (call,), Finish.TOOL_CALLS))
         transcript.start(call.id)
-        outcome = run_tool(call, surface, ctx)
+        outcome = run_tool(call, surface, ctx).outcome
         assert outcome.edits == expected, outcome.content
         assert transcript.add_result(call.id, outcome)
         assert not transcript.add_result(call.id, outcome)

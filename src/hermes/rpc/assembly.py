@@ -15,17 +15,19 @@ from importlib import metadata
 from typing import TYPE_CHECKING
 
 from hermes.agent.census import recorder
-from hermes.core.background import Process, ProcId
+from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
+from hermes.core.estop import Estop, paused_reply
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.core.program import Program
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, SessionInfo
+from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
@@ -172,16 +174,23 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
-    def background(key: SessionId, value: Process | Delegation) -> None:
+    def background(key: SessionId, value: Process | OutputChunk | Delegation | Program) -> None:
         match value:
             case Process():
                 streams.emit(key, ev.ProcessChanged(process=value))
+            case OutputChunk():
+                streams.emit(key, ev.ProcessOutput(chunk=value))
             case Delegation():
                 streams.emit(key, ev.DelegationChanged(delegation=value))
+            case Program():
+                streams.emit(key, ev.ProgramChanged(program=value))
 
     metrics = recorder(home, config_files.environ(home))
+    def completion(key: SessionId) -> None:   # `live` is bound below, before any session opens
+        live.completion(key)
+
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, completion)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -194,6 +203,13 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics)
     live.after_answered = goal_loop.after_turn(services, notice)
+    estop = Estop.of(home)
+    live.paused = lambda: paused_reply(estop)
+
+    def held(key: SessionId, _request: RequestId, text: str) -> None:   # a queued prompt `hermes pause` held
+        streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="warning", text=text))
+
+    live.held = held
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
@@ -212,9 +228,11 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 background: Callable[[SessionId, Process | Delegation], None] | None = None,
-                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None) -> None:
+                 background: Callable[[SessionId, Process | OutputChunk | Delegation | Program], None] | None = None,
+                 metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None,
+                 completions: Callable[[SessionId], None] = lambda _key: None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
+        self.completions = completions
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
         self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
@@ -257,6 +275,9 @@ class _Engine:
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         return None if self._engine is None else self._engine.stop_process(key, process)
 
+    def follow_process(self, key: SessionId, process: ProcId, after: int) -> OutputChunk | None:
+        return None if self._engine is None else self._engine.follow_process(key, process, after)
+
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
         return self._loaded().delegations(key)
 
@@ -269,9 +290,9 @@ class _Engine:
             if self._engine is None:
                 self._engine = (
                     factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
-                            background=self.background) if self.environ is None else
+                            background=self.background, completions=self.completions) if self.environ is None else
                     factory(home=self.home, catalog=self.catalog, notice=self.notice, metrics=self.metrics,
-                            background=self.background, environ=self.environ))
+                            background=self.background, completions=self.completions, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine

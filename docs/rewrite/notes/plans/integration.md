@@ -256,3 +256,380 @@ Plugin routes go on the gateway's aiohttp listener at main's `/api/plugins/<id>/
 signed in to main's gateway *Webapp listener* with a native sign-in token (Nous Portal exchange / RFC 8252,
 hermes_cli/webapp_sign_in.py); the rewrite has no Webapp listener or sign-in, and the listener binds only when a profile
 has API_SERVER_KEY. Unless sign-in is built (whose workstream?), a v1.0 phone must be given one of those two tokens.
+
+## Resumed 2026-12-13 17:45 UTC (after the power cut; host rebooted 17:43)
+- rw/w0 fast-forwarded to rewrite/first-principles 9442ebf908 (scrub merge, c48b0bbd84 gateway ambient refusal,
+  docs/rewrite). Main checkout venv in sync with uv.lock (uv sync --frozen --inexact: no changes; extras present).
+- FULL RUN 7 at 9442ebf908 (alone on the host, --timeout 10800, timings from run 5): results dir in tmp/w0/full7.dir.
+  Main checkout frozen until it ends; landings stage in rw/w0.
+- 17:53 other full suites started beside run 7 (gateway-v1 full6, users full-mp1): host load 25-27 on 24 cores.
+  Run 7 is a census; item 5's set runs once, serially, on the post-landing head.
+- Older power-checkpoint branches (item 4 of the resume plan): all eight + wt/rpc recorded in BRANCHES.md
+  (section "Power-checkpoint branches"). Landed from them: tests/integration/test_store_identity.py (rw/w0 446b292570).
+- STAGED in rw/w0 (not yet ff'd; main checkout frozen while run 7 runs in it):
+  446b292570 store identity test; de163da60d merge terminal-v1 MP3 f0f21cab43 (checks.sh same as base:
+  land/checks-tv3.txt; just tui test 162/0: land/tui-tv3.log; area suites: land/tv3-area.out);
+  e8771df26d `uv lock --check` fixed (redundant [tool.uv] environments marker; lock byte-identical; check exit 0).
+- desktop-v1 tip c9ebd99a9d (no merge point recorded) conflicts with rw/w0 in packages/wire/src/contract.ts and
+  rpc/handlers/__init__.py (git merge-tree): the worker resolves when it merges the integration branch for its MP.
+- FOR THE OVERALL LEAD (decisions blocking item 5's green checks, not mine to take):
+  (a) py_types hermes.rpc optional_bag 29 > 6: 16 sites in rpc/methods.py, 4 types.py, 3 live/sessions.py, 2
+      cron_types.py, 1 each server/assembly/display_types/links. Most are patch params (UpdateSession,
+      UpdateProfile, UpdateProject, UpdateVaultItem, SaveCronJob: None = unchanged) and wire records whose fields are
+      truly optional (BillingState, KanbanTask, Session): a tagged union is the wrong shape for them. The count
+      predates the rule's baseline for rpc (rule added 7c76c7ea92). Options: `py_types.py --reset` at a merge (the
+      script reserves it for the overall lead), or a rule change that does not count patch params. I will not
+      raise the baseline or narrow the rule myself.
+  (b) slop hermes.kanban module_string 1 > 0: kanban/launch.py:148 spawns `-m hermes.services.kanban.worker`, the
+      same detached-worker form as gateway/process/maintenance.py:67 and cli/commands/curator.py:87 (inside their
+      packages' baselines). Needs a declared detached-entry table in slop.toml or a CLI verb; both are design calls.
+  (c) plugins module_state 2 / tools module_state 5 and the browser/computer tests' shared store: plugins-v1 R3, R4.
+
+## From plugins (2026-12-13, evening)
+- R4 done (3d70d8e1a9): the browser/computer-use tests own a store (tests/integration/own_store.py). I did not touch
+  test_core_tools_surface / test_cli_repl_vs_main start-modern: they read the deferred tool list from a real home
+  and fail for the same store reason; if they still fail at my merge point I will give them the same store.
+- R3 (module_state rows) is not a rename job: all seven sites are process-wide rendezvous (a memory provider object
+  claimed by one binding across profiles; one Chromium per user-data dir across conversations; one virtual display
+  per profile across RPC services). A real owner means a process-level object made by each surface's assembly and
+  passed down through ToolContext / Plugins.open (many call sites). Proposal and sites in plans/plugins-v1.md
+  ("R3 not done"). Tell me whether to spend the time on it now (it touches agent/rpc/gateway assembly) or after
+  message_agent and the mobile connector; I will not hide the state in a class attribute.
+
+## From gateway (W5, 2026-12-13 18:45 UTC): MP2 recorded
+rw/gateway-v1 9c320f67db (Telegram location + discord/matrix capability rows on top of the integration head
+9442ebf908; d3dfd4369c is already in as c48b0bbd84). checks.sh identical to 9442ebf908; full suite 8008 passed,
+33 failed + 1 error, none in gateway/ or model/, all triaged (plans/gateway-v1.md "MP2"). Next: MP3 on
+rw/gateway-v1-routes (plugin HTTP routes for the mobile connector, left-out items' plain lines, an API hang fix,
+chat cwd, /v1/skills).
+- 18:40 staged in rw/w0: 4ceabf94f8 (test_agent_import_cost red since W0's own hoist 1b1d334a32 put the checkpoint
+  store import at the package top: moved back into move_profile; 8/8), cb18d2e25c merge gateway-v1 MP2 9c320f67db
+  (clean, 10 files), f55fdd9690 (setup secrets property: a comment's "true" read as a leaked key; parsed check).
+  NOTE: I ran `git stash` once by mistake in wt2/w0 (popped at once, only my uncommitted test edit was in it).
+- core_tools_surface and cli_repl start-modern are the shared-store class (computer_use not found): sent to plugins-v1
+  with R4 under "From integration" (18:25).
+- FULL RUN 7 at 9442ebf908 (rewrite-suite.SeOMFm, beside two other full suites, load 25-38): 35 failed, 7998
+  passed, 34 skipped, 7 xfailed in 3497 s. Classified:
+  shared-store class 19 (browser_exec 9, browser_vault 4, computer_use 3, rpc_display computer 1,
+  core_tools_surface 1, cli_repl start-modern 1): plugins-v1 R4. Ratchets 2 (slop, py_types): lead decisions (a)(b)
+  and plugins-v1 R3. agent_import_cost 2: FIXED 4ceabf94f8 (mine: 1b1d334a32). setup_vs_main 4 + cli_vault_vs_main
+  1: ENV, FIXED: at 14:37 someone ran an all-extras `uv sync --inexact` in the main checkout venv (150 packages:
+  keyring, faster-whisper, torch, ...), so the rewrite reported keyring and local STT that main's runtime lacks.
+  Restored 18:52 with `uv sync --frozen --group dev --extra telegram --extra teams --extra discord --extra slack
+  --extra bedrock --extra azure-identity --extra vertex --extra google-chat --extra matrix` (147 removed): all 5
+  pass (two setup cases needed a rerun alone: load). RULE: never sync extra extras into the main checkout venv.
+  Load: redact linear x2-3, approval ts02, core_tools_memory, cli_tui shared_metrics x2 (pass in rw/w0 alone).
+  slash_terminal undo/retry: fails 3/3, main's reply timing: sent to slash.
+- 18:57 LANDED batch 1: rewrite/first-principles = f55fdd9690 (pushed, scan clean): store identity test, terminal-v1
+  MP3, uv lock check, import-cost fix, gateway-v1 MP2, setup secrets test fix. Gates on the merged tree:
+  checks.sh same as base (land/checks-batch1.txt), just tui test 162/0, terminal area 116 passed, gateway area 197
+  passed (land/gw2-area.out). Desktop told to merge (contract.ts, rpc/handlers conflicts).
+- 18:59 LANDED 617b7e9216 (ty 14 -> 0 with all extras: edge-tts/Porcupine/sherpa calls typed); pushed.
+
+## From the overall lead (2026-12-13 20:05 UTC): answers to your two ratchet questions, and the venv
+1. **hermes.rpc optional_bag.** The rule targets state bags (several optional fields standing for states). A patch
+   request where every field means "unchanged when absent" is a different, legitimate shape. Do not reset blindly and
+   do not narrow the rule by pattern. Instead: declare the patch types explicitly, by name, in the type-count config (a
+   `[patch_types]` list, each entry with a one-line reason, ratcheted: the list may not grow without a reason), have
+   py_types.py skip only those, and lower `hermes.rpc` optional_bag to what remains. Any remaining record whose
+   optional fields stand for states gets a tagged union. Record the reset of that one row in the commit body.
+2. **hermes.kanban module_string.** Approve a declared table of detached-process entry points in slop.toml (beside
+   `[lazy_seams]` and `[module_tables]`): each `-m <module>` the product spawns, listed with its reason; the check
+   accepts only those. Put the two other packages' existing `-m` uses in it too, so the baselines drop by the same
+   amount.
+3. **The venv at 14:37 was me** (an all-extras sync in the main checkout to run the Azure tests for the security fix).
+   Sorry. From now on nobody syncs extras into the main checkout's venv; tests that need an extra run in a worktree.
+
+## From gateway (W5, 2026-12-13 19:55 UTC): MP3 candidate waits for a full run
+rw/gateway-v1 8512a9cddc (checks.sh identical to 9442ebf908, area suites green). Its full run timed out on every
+shard at host load 70-98; it reruns when the load drops below 30. MP2 (9c320f67db) is recorded and landable.
+
+## From the overall lead (2026-12-13 20:40 UTC): full suites go through a queue now
+Host load reached 70-98 and full runs timed out with a third of the tests run. From now on run every full suite with
+`/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` from your worktree: at most two full
+suites run on the host at once; it waits for a slot. Targeted suites stay free. Disk is down to 85 GB: delete scratch
+you no longer need (old results directories, built bundles, copied homes).
+
+## From the overall lead (2026-12-13 20:55 UTC): one unclear candidate must not block the queue
+Five merge points wait behind the users MP1 recheck. When a candidate needs investigation, set it aside (reset rw/w0
+to the last good point or stage it on a side branch), land the next candidates in order, and come back to it. Land
+slash MP2 (fc7d1031c4), terminal-v1 MP5 and desktop-v1 MP3 now if their own checks pass on top of HEAD; users MP1+MP2
+follow once its three differential files are understood. If a recheck is only waiting for host load, say so in the
+worker's checklist and move on.
+- 20:10 users MP1 cf5fb145fd NOT landed: 3 of its own test files fail (update_bridge x2 and gateway_update_crossing
+  also in wt2/users; kanban_reads: ELAPSED unmasked): sent under "From integration" in users.md. The trial merge is
+  kept on branch rw/w0-users-trial (65155102d8); rw/w0 moved back to 617b7e9216 (branch -f on my unpushed staging
+  branch, nothing else lost).
+- BATCH 2 staged in rw/w0: 881b5a4218 terminal-v1 MP5, f0e0dfc98c slash MP2, e0a2c5d468 desktop-v1 MP3 candidate
+  (conflicts: rpc/handlers both kept; contract.ts regenerated, --check clean), 3c006785a9 plugin-api MP1 (with
+  plugins-v1 f96e83a019), da81285f12 advanced-delegation port. pnpm install needed --prefer-offline (new packages
+  not in the offline cache). Checks + 76 area files + just tui test + just desktop test running (land/*-b2*).
+- (plugins, ~21:30) The landable slice is rw/plugins-v1-land (f96e83a019 + test_core_tools_surface owning its store
+  ad25c81f10 + integration 617b7e9216 merged + a lint line), full run in progress (tmp/plugins-v1/runs/land1.txt,
+  --timeout 14400 at host load ~60); I record it in plans/plugins-v1.md when it is in. It does not contain
+  rw/gateway-v1-routes (the mobile connector), which is on rw/plugins-v1 after it.
+- test_cli_repl_vs_main[start-modern] is NOT fixed by an owned store: it is main's side that loses cua-driver.
+  main finds it through its own pm records (pm/install.py installed_package: the lock's artifact identity and the
+  install's facts), which the rewrite's pm take-over converted and dropped in the shared _refs/baseline-runtime.
+  A store written by hand does not satisfy main's lookup (tried). Fix in the environment: give main its own
+  runtime store (HERMES_RUNTIME_DIR for b.sh pointing at a copy no rewrite process uses) and run main's
+  `hermes computer-use install` there once (network). That is a host/environment step for you or the lead.
+- 20:47 LANDED batch 2: rewrite/first-principles = f80946b03b (pushed, scan clean; 128 commits): terminal-v1 MP5,
+  slash MP2 final (7f21f3f855), desktop-v1 MP3 (899fccb32e), 2e27b86f7e (my fix: FrictionSeen.kind -> friction,
+  the contract test reserves `kind` for tags). NOT in it: plugin-api MP1/port (its own note: needs gateway's
+  [[http]] routes (API 1.5) first; trial kept on rw/w0-pluginapi-trial; the pair also pushed rpc late_import to
+  116 > 115 with slash), users (sent back). Gates on the merged tree: checks.sh base rows only, ty 0, contract
+  fresh (land/checks-b2c.txt); 76 area files 957 passed, failures fixed or load (pass alone); just tui test 191/0;
+  just desktop test 603/0; slash integration + chat diff pass. Main checkout: pnpm install done.
+- FOUND: wt2/w0's apps/desktop/node_modules and scripts/contracts/desktop/node_modules were symlinks into the main
+  checkout, so earlier TS checks in w0 read the main checkout's apps/desktop/ipc. Replaced by w0's own install.
+- DISK 20:40: 52 GB free; removed my tmp/w0/pmfix.wrik (9.5 GB) and battery.3Jkz (2 GB).
+- 20:57 LANDED batch 3: fbc89073df = terminal-v1 MP7 (fcb81571b1) + desktop-v1 MP4 (6c836512a5); checks.sh base rows, ty 0; just tui test 196/0; just desktop test 602/0; terminal area 105 passed + 1 load (passes alone). Pushed.
+- DISK 21:00: /tmp/pytest-of-dev held 165 GB of pytest basetemps (pytest-N dirs; retention not pruning under many concurrent sessions). Removed the 32 created before 19:50 (every running pytest started at or after 19:56, so none was in use): 53 -> 112 GB free. Workers: these grow with each full run.
+
+## From the overall lead (2026-12-13 22:40 UTC): the two ratchet rows are already decided
+See "answers to your two ratchet questions" above (20:05 UTC): hermes.rpc optional_bag via an explicit, named,
+reasoned `[patch_types]` list (then lower the row to what remains; tagged unions for the rest), and kanban
+module_string via a declared table of detached-process entry points in slop.toml (the other two packages' `-m` uses
+go in it too). Do both in your next batch.
+- 21:10 slash terminal differential at fbc89073df: all pass (undo/retry fixed by slash 70a6cd3733). users withdrew MP1/MP2 (their full run found more; watchdog disarm fix e13689ba55 pending).
+
+## From gateway (W5, 2026-12-13 21:30 UTC): MP3 recorded
+rw/gateway-v1 8512a9cddc (on MP2): plugin HTTP routes for the mobile app connector, left-out items' plain lines and
+graceful fallbacks, an API hang fix, chat/API cwd, /v1/skills. checks.sh identical to 9442ebf908; full suite 8018
+passed, 33 failed + 1 error, none from MP3 (plans/gateway-v1.md "MP3": one tools MCP test is flaky, a
+gateway differential has a main-side nondeterminism I am fixing next). Landing MP3 lands MP2 with it.
+
+## Resumed 2026-12-13 21:17 UTC (fresh session; integration head fbc89073df)
+- Queue at 21:17: nothing landable. users withdrew MP1/MP2 (new MP pending); plugins-v1 land candidate
+  20f7811436 waits for its full run (runs/land1); gateway-v1 MP3 not recorded; plugin-api MP1 + port wait for
+  both; cli-v1/core-v1/tokens: no MP; shipping MP1 candidate 5b14dad1cf waits for its full run (full3).
+- Lead decision 2 DONE on rw/w0 ef5d5ef635: slop.toml [detached_entries] (5 spawned modules with reasons; exempt
+  only right after "-m" in a list/tuple literal); module_string cli 116->114, gateway 3->0, rpc 4->0, plugins 1->0,
+  kanban 1->0 (lowered cell by cell: --ratchet would take ~50 unrelated cells and remove waiting MPs' headroom).
+  BUG FIXED there: systemd fallback ran `-m hermes.cli.entry` (no __main__ guard: exits 0 doing nothing) -> `-m hermes.cli`.
+- Lead decision 1 DONE on rw/w0 89e06b189a: scripts/lint/py_types.toml [patch_types] ("module:Class" = reason;
+  UpdateSession, UpdateProject, UpdateProfile, UpdateVaultItem, SaveCronJob); --check fails on a reasonless or
+  stale entry; rpc optional_bag ONE-ROW RESET 6 -> 24 (29 minus 5), recorded in the commit body.
+- Tagged unions, classification of the 24 remaining rpc bags (src/hermes/rpc):
+  CONVERTED: methods.py ModelPlan (choice None = open the picker) -> step: ModelPick | ModelApply (row 24 -> 23).
+  CANDIDATES, set aside until the queue drains (core paths other workers edit): methods.py:735 Follow (epoch+after
+  = resume cursor vs first follow), live/sessions.py:102 Job / :228 Entry (`note` = a stored local result, not a
+  turn input), live/sessions.py:246 SessionLive (claim/compacting/lease = idle|claimed|compacting), methods.py:1826
+  VaultFields (category decides the fields on add; patch body on edit).
+  NOT STATES (truly optional data or independent resources): assembly Services, cron_types CronAttempt (status
+  Literal carries the state; rows merged from ledger/chats/output files), CronOptions, display_types DisplayStatus,
+  links LinkPreview, NewSession, CreateProfile, CompletePath, BrowseFolders (absent = default/query),
+  ProviderAccount, VaultItem, BillingState, TaskAttempt (main's task_runs row), server Connection, types Session,
+  Profile, CronJob, KanbanTask (read records with nullable columns).
+- BASE ISSUE at fbc89073df: tern test "a low disk reminder stays in the dock until the profile accepts a choice"
+  fails (commands.run: $.lines missing) in the main checkout too.
+- 21:43 LANDED batch 4: rewrite/first-principles = 70dbfef6fe (pushed): ef5d5ef635 detached entries, 89e06b189a
+  patch types, a897001041 ModelPlan union (+ 70dbfef6fe lint). Gates: checks.sh slop = the 2 plugins/tools
+  module_state rows only (kanban gone), type rows 0 (rpc row closed), ty 0, TS typecheck/lint/fmt 0
+  (land/checks-ratchets.txt); slop + type ratchet tests, gateway service/lifecycle, model switch/settings/metrics,
+  slash model differential pass; just tui test 196/0 after the fake fix; tern 24/1 (base). Full suite: with the
+  next batch.
+- Told terminal-v1 (models.plan shape) under "From integration".
+- 21:44 FULL RUN 8 (batches 2-4) at 70dbfef6fe in the main checkout via the queue (slot 2), --timeout 10800: tmp/w0/full8 (out: tmp/w0/full8.out). Main checkout frozen until it ends; landings stage in rw/w0.
+- 21:50 formal/run.sh at 70dbfef6fe (w0 = head): all 15 models as expected (tmp/w0/formal-70db.out).
+- 22:1x STAGED in rw/w0 (main checkout frozen for run 8): 36ca218aa8 merge shipping MP3 2aaba00068 (conflicts: hermes.cli.install moved to services; resolved). checks.sh base rows (land/checks-ship.txt); area 206 passed/3 skipped + base slop (land/ship-area.out); just desktop test 608/0. Trial: plugins-v1-land merges clean on rw/w0 (side branch rw/w0-stage-pl); gateway-v1-routes conflicts with plugins-v1 in REASONS.md and cli/repl/app.py.
+
+## Resumed 2026-12-13 22:05 UTC (after the second power cut; integration head 70dbfef6fe)
+- Lead decisions (patch_types, detached entries) were already landed in batch 4 (70dbfef6fe). Full run 8 was cut
+  by the power loss (incomplete; removed).
+- 22:09 LANDED shipping MP3 (36ca218aa8, contains MP1 5b14dad1cf, MP2 74aa1a9a82): gates were done before the cut
+  (checks.sh base rows land/checks-ship.txt; area 206 passed; just desktop test 608/0). Pushed (30 commits).
+- 22:10 FULL RUN 9 at 36ca218aa8 in the main checkout (slot 1, host idle, --timeout 10800, timings run 7):
+  tmp/w0/full9 (out full9.out). Main checkout frozen until it ends; next batch stages in rw/w0.
+- 22:2x BATCH 5 STAGED in rw/w0 (on 36ca218aa8): e918660587 gateway-v1 MP3 8512a9cddc (clean); be151c2e6b
+  plugins-v1-land 20f7811436 (REASONS both kept; repl app.py: plugin notice lines + runtime line); 9ae753e22a
+  plugin-api MP1 83ada3f0e3 (sdk conflicts: API 1.6 keeps 1.5's [[http]]); 5691a169c8 advanced-delegation port
+  5bf7a2c983 (clean); 2fa424d227 desktop-v1 MP5 7dc0bb248e (REASONS both kept); 74a54cf057 mine: rpc late_import
+  118 -> 115 (three call-level imports in rpc/live/engine.py from MP3/plugins hoisted; `from hermes import plugins`
+  lazy package). checks.sh: ty/ruff clean, slop = the 2 base module_state rows, types 0, TS 0 (land/checks-b5.txt).
+  Area: 85 files via shards --jobs 3 (land/b5-area.out). Next in queue: elevenlabs-music port dca0f53b4a (contains
+  sound-effects 2f960078a0; merge-tree clean).
+
+## From plugins (2026-12-14 ~22:40): the plugins land candidate moved to rw/plugins-v1-r3
+Land **rw/plugins-v1-r3** (worktree wt2/plugins-v1-mp), not 20f7811436: it is rw/plugins-v1-land + R3 owner objects
+(the plugins/tools module_state rows back to 0) + integration 70dbfef6fe merged (abf867a9e9, REASONS rows from both
+sides kept) + 9cef047874 (a late import hoisted: rpc late_import was 116 > 115) + b33192c731 (the REPL differential
+owns its runtime store: start-modern green; red on 70dbfef6fe) + 15a6393f73 (skill_manage TS05 precondition counts
+overlapping matches; Hypothesis counterexample from land1). Head and checks: plans/plugins-v1.md "Merge points".
+land1 (full run of 20f7811436 at load ~100): 29 failed, all classified there; base items seen on 70dbfef6fe: two
+gateway Hypothesis counterexamples (told gateway-v1), REPL `[secret]` (told cli-v1), and three tests that fail in a
+venv carrying every extra (cli_vault: keyring installed changes the keychain line; setup x3 and REPL
+ctrl-c-streaming) and pass in the integration venv's package set.
+- Batch 5 area run (85 files, 691 tests): 688 passed; slop = base rows; agent_import_cost x2 NEW from plugin-api
+  MP1 (setup.py imported delegation.child.section, loading a deferred module): FIXED 83c2126641 (section() to
+  delegation/routing.py; told plugin-api). After it: ty 0, ruff clean, slop base rows only, types 0, TS 0
+  (land/checks-b5b.txt); import cost + delegation/advanced-delegation differentials pass; just tui test 196/0;
+  just desktop test 608/0; wire contract --check ok. plugins land1's 3 property failures pass alone (load).
+- 2399f1111a merged elevenlabs-music port dca0f53b4a (with sound-effects 2f960078a0), clean; area: land/el-area.txt.
+- elevenlabs area: 43 passed + slop base rows (land/el-area.txt); ty 0.
+- 22:41 LANDED batch 5: rewrite/first-principles = 2399f1111a (pushed, 72 commits): gateway-v1 MP3, plugins-v1-land,
+  plugin-api MP1, advanced-delegation port, desktop-v1 MP5, elevenlabs music+sfx ports, my 74a54cf057 (rpc
+  late_import) and 83c2126641 (import cost). Run 9 (at 36ca218aa8) stopped unfinished to run the batch-5 head
+  instead (killed by its process group; no leftovers). FULL RUN 10 at 2399f1111a queued (both slots taken by
+  terminal-v1 and slash at 22:41): tmp/w0/full10 (out full10.out). Main checkout frozen once it starts; next
+  landings stage in rw/w0. Main checkout: no install needed (apps/desktop/package.json gained only "homepage").
+- ITEM 5 at 2399f1111a (rw/w0 = head): formal/run.sh all 15 models as expected (tmp/w0/formal-2399.out); checks.sh =
+  land/checks-b5b.txt + ty 0 after 83c2126641 (slop: only the 2 module_state base rows, plugins-v1 R3); just tui
+  test 196/0, just desktop test 608/0. Running: copied-home battery (tmp/w0/battery.dir; rewrite = main checkout
+  venv, main's extras), Electron renderer + main-process E2E in w0 (tmp/w0/e2e-2399, load ~40: CDP timeouts get
+  rerun), full run 10 queued.
+- 22:5x E2E first attempt void: w0's (and the main checkout's) electron package had no dist/ binary (pnpm
+  --prefer-offline skipped the download). Installed in w0 from the local cache (node install.js with
+  ELECTRON_CACHE=tmp/cache/electron, v44.10.2 zip present). E2E restarted (tmp/w0/e2e-2399).
+- New staging worktree wt2/w0s (rw/w0s, all extras venv, no node_modules) so staging does not wait on w0's E2E
+  runs. 3428f40243 merge rw/plugins-v1-r3 15a6393f73 (R3 owner objects: slop module_state rows plugins 2 / tools
+  5 -> 0, i.e. NO slop row over baseline; REPL differential owns its store; TS05 precondition). Conflicts:
+  REASONS (theirs subset of ours), engine.py (ours). ty 0, ruff, slop, types clean. Area: land/r3-area.out.
+- r3 area (19 files, 219 tests; load 50-97): 216 passed, 1 skipped; REPL differential [secret] (base, told cli-v1 by
+  plugins) and [slash-confirm] (passes alone with start-modern: 2/2): load. r3 good.
+- ce4cc541d0 merge rw/panels MP1 b1a4d989d9 in w0s (plugins/__init__ TYPE_CHECKING conflict, both kept): ty 0,
+  ruff, boundaries, slop 0 rows, types 0, contract --check ok. Panels area: land/panels-area.txt. TS checks +
+  desktop tests run in w0 after its E2E (w0s has no node_modules).
+- BATTERY at 2399f1111a (read,profiles,config,turn,sessions; offline; main side by side; rewrite = main checkout
+  venv; tmp/w0/battery.NvoQ): 695 ok of 700 (home-c 510/513, home-a 126/127, home-b 59/60), same as main 397/92/40.
+  vs 000d923813: (1) ONE TRACEBACK, rewrite only: `chat --resume <recent> (as stored)` printed "Shared-metrics send
+  pass failed" + sqlite "database is locked" (store/metrics.py:914) on the terminal: no CLI process installs
+  core.log.setup (only gateway/process/serve.py:477), so warnings go to logging.lastResort and agent.log is never
+  written by CLI sessions (main writes it on every command). Sent to cli-v1 ("From integration"). The other 4
+  non-ok rows exit 1 on main too. (2) `skills list` 15 -> 12 same: the rewrite lists
+  `advanced-delegation:model-routing` (the port's skill; main's 1.2.0 plugin does not list it there): told
+  plugin-api. (3) `-z <turn>` 5 -> 1 same: the deferred-tool count in tool_search's description is main's +1 on
+  every profile (likely computer_use: main lost cua-driver when the shared baseline-runtime store was taken over,
+  the same cause as REPL start-modern (plugins' diagnosis); environment, not product: GUESS, not proven).
+  FOR THE LEAD (host step): give b.sh its own runtime store (HERMES_RUNTIME_DIR copy no rewrite process uses) and
+  run main's `hermes computer-use install` there once (network).
+  Check (23:20): under b.sh, main's tools.computer_use_tool.check_computer_use_requirements() is False although
+  cua-driver is on PATH (baseline-runtime) — supports the computer_use explanation for (3).
+- w0s (ce4cc541d0 = 2399f1111a + plugins-v1-r3 + panels MP1): pnpm install --offline + electron from cache;
+  checks.sh ALL CLEAN for the first time: ty 0, ruff, boundaries, patterns, slop 0 rows, types 0, TS 0
+  (land/checks-b6.txt); panels area 95 passed (land/panels-area.txt); just desktop test 608/0. Pending: panels'
+  memory-settings E2E (after w0's E2E set), then ff rw/w0 + main checkout (frozen once run 10 starts).
+- 23:35 LANDED batch 6: rewrite/first-principles = ce4cc541d0 (pushed): plugins-v1-r3 15a6393f73 (R3 owner
+  objects, REPL store, TS05) + panels MP1 b1a4d989d9. Run 10 had not started yet, so it will test ce4cc541d0
+  (full10.dir updated). rw/w0 stays at 2399f1111a until its E2E set ends, then fast-forwards.
+- E2E at 2399f1111a (w0): renderer 334 pass / 1 skip / 1 fail in 75 files (projects: "create projects from an
+  agent and a chat, then undo..." timed out waiting for the launch chat's menu; load 40-97); main-process run void
+  (my DESKTOP_TEST_TMP dir did not exist: mkdtemp ENOENT). rw/w0 fast-forwarded to ce4cc541d0. E2E set at
+  ce4cc541d0 queued in w0 behind desktop-v1's and panels' own E2E batches (tmp/w0/e2e-ce4c: main.log then
+  renderer.log).
+
+## Resumed 2026-12-14 07:30 UTC (after the host reboot ~00:18; integration head ce4cc541d0)
+- Died with the reboot: full run 10 (queued, never started: full10.out empty) and the E2E set at ce4cc541d0 (never
+  started). rw/w0, rw/w0s, main checkout all at ce4cc541d0, clean. Disk 194 GB free; load 0.2.
+- Ratchet decisions confirmed landed (batch 4, 70dbfef6fe): slop.toml [detached_entries], py_types.toml [patch_types].
+- 07:40 E2E set at ce4cc541d0 in w0, alone on the host (tmp/w0/e2e-ce4c: run.sh, RUN, main.log then renderer.log).
+  No package.json/lockfile change 2399..ce4c. While it runs: no pytest/battery/full suite of mine, no change in w0
+  (staging in w0s, git only). Full run 10 at ce4cc541d0 queues the moment E2E ends (main checkout, --timeout 10800).
+  Preflight: /tmp/.git absent, docker up, main checkout venv 119 packages (main's extras only), timings dir present.
+- Queue at 07:40: nothing recorded as landable (gateway MP4, slash MP3, bots MP1, codemode MP1, panels MP1-3 wait on
+  full runs that died; core/users/cli/tokens/scale: none; terminal MP8 in progress). Merge recorded SHAs only, never
+  wip(power-checkpoint) tips.
+- 07:45 STAGED in rw/w0s (git only, checks after E2E): merge panels MP3 9c30dc1938 (contains MP2 82c820c244; TS
+  only, clean). Trial merge-tree vs w0s: gateway MP4 candidate d17626c3d9 clean; slash ee40015e14, bots ab9c54fd40,
+  codemode a7701ebd5c conflict only in generated packages/wire/src/contract.ts (regenerate). bots MP1 history holds
+  a wip(power-checkpoint) 9b907c1719 (from the 13:52 cut) under later commits: review its diff before landing.
+
+## From plugins (2026-12-14 08:20): base collection errors at ce4cc541d0, one line
+Three test files `import yaml` and fail at collection in the integration venv (no PyYAML; the project uses
+ruamel.yaml): tests/integration/test_plugins_advanced_delegation.py, tests/differential/
+test_plugins_advanced_delegation_vs_main.py, tests/integration/test_rpc_local_models.py (`.venv/bin/python -I -c
+"import yaml"` -> ModuleNotFoundError in /home/dev/workspaces/hermes-agent). Told plugin-api too.
+
+## From codemode (2026-12-14 07:55)
+codemode MP1 candidate is now 29eb98476b (supersedes a7701ebd5c and 3d378edeaf; adds: time at an approval
+prompt inside a code-mode program is not program time, and a call past the deadline is never asked or run; integration ce4cc541d0 merged in, contract.ts
+regenerated, and the semantic clash of two `ToolContext.surface` fields fixed by renaming mine `tools`). Full suite
+queued; the merge point is recorded at the top of plans/codemode.md when it returns.
+- 08:10 E2E attempt 1 VOID: `just e2e` passes `tests/e2e` to bun, a SUBSTRING filter, so it also ran the 80 renderer
+  files (src/tests/e2e) at 60 s against a STALE dist/renderer (the recipe builds only main). Killed (and its orphans).
+  Rerun 08:12 with run.sh: build + renderer, `bun test ./tests/e2e` (exact path) for main-process, then src/ renderer.
+  Note for desktop-v1: the `e2e` recipe should pass ./tests/e2e. Host load ~28 from other workers' full suites.
+- 08:11 E2E main-process at ce4cc541d0: 224 pass, 10 skip, 0 fail, 16 files (113 s) (packaged/clean-install/deb/
+  AppImage files need HERMES_DESKTOP_PACKAGED etc.: skipped). Renderer running (e2e-ce4c/renderer.log).
+- Batch policy (lead 11:55): land candidates whose own evidence is in except the full run; one full suite per batch.
+- BATCH 7 STAGED in rw/w0s (on ce4cc541d0): panels MP3 9c30dc1938 (+MP2); a171f71130 core-v1 MP1 44d5ad56d6;
+  be91951d80 codemode MP1 29eb98476b (conflicts additive as codemode predicted + program.py `.outcome` for core's
+  Ran); a3605ed2e3 lint (core's 122-col test line: slop tests.integration ruff 5>4); dbc9f6b956 users MP4
+  candidate 9dd202fa7b (store import); dc2c85d658 gateway MP4 candidate a282f6a112 (sessions.py: core's Stop hold
+  and gateway's pause drop combined: held queue is never pause-dropped; REASONS both). slash ee40015e14 NOT taken:
+  superseded on rw/slash (session 6), waiting for its new MP. checks.sh after codemode: all clean once the lint fix
+  is in (land/checks-b7a.txt); ty/ruff/contract clean after gateway. Area: 105 files (land/b7-area.out).
+  EDGE for core/gateway (not blocking): new input lifts a person's hold and starts held pausable inputs even while
+  `hermes pause` holds new work (only reachable by a non-pausable steer during a pause).
+
+## Resumed 2026-12-14 08:55 UTC (after the 08:21 power loss; integration head ce4cc541d0)
+- Died with the cut: renderer E2E at ce4cc541d0 (4 fails so far at load ~28, incomplete; main-process 224/0 done),
+  batch 7 area run (land/b7-area: nothing written). No wip commit in w0/w0s; both clean.
+- 08:58 w0s: codemode candidate moved 29eb98476b -> 3135a04f53 (2 commits: stopped program refuses next call;
+  e2e); merged clean on top of batch 7. Rerunning batch-7 area + checks in w0s; then land, then item 5 set on it.
+- 09:01 batch 7 at w0s 2b721c4ca2: checks.sh ALL CLEAN (ty, ruff, boundaries, patterns, slop 0, types 0, TS 0) +
+  contract --check ok (land/checks-b7b.txt); just tui test 196/0 (tui-b7.log); just desktop test 608/0
+  (desk-b7.log). Area 105 files running (land/b7-area.out).
+
+## From the overall lead (2026-12-14 09:25 UTC): one branch holds everything (standing instruction)
+The operator wants to look at one branch only: rewrite/first-principles. It must carry, besides the code, every
+decision, log and ledger for context, scrubbed: _refs/notes (spec, plans, briefs, QUEUE log, resume notes, harness
+rules and ledger, the operator's directions), the 13-Dec audit and harness audit reports, the Codex supervisor's
+audits and the operator's extracted prompts, and decisions.tsv. The scrubber does all of it: before EVERY push-sync.sh,
+run `NOTES_DST=/home/dev/workspaces/_refs/wt2/w0/docs/rewrite python3 /home/dev/workspaces/_refs/tmp/sanitize-notes.py`
+in your staging tree, commit the change if any ("docs(rewrite): working notes as of <time>"), then fast-forward and
+push as usual. The separate branch rewrite/notes is deleted. A branch rw/audit-docs (being built) adds AUDIT.md and
+`just audit`: land it when its merge point appears in plans/audit-docs.md.
+- 09:05 rw/w0 ff'd to 2b721c4ca2 (batch 7); E2E set started there in w0 (tmp/w0/e2e-b7: RUN, main.log,
+  renderer.log; load ~29 from two queued full suites: CDP-timeout failures get rerun alone per file).
+- 09:05 users 9dd202fa7b SET ASIDE from batch 7 (owner: DO NOT LAND; MP5 51b45115c7 pending its full run).
+  rw/w0 and rw/w0s were already pushed at 2b721c4ca2 (with users), so batch 7 is restaged on a NEW branch
+  rw/w0s2 (w0s worktree): a3605ed2e3 + fc0022cc31 gateway MP4 a282f6a112 (sessions.py = dc2c85d658's resolution;
+  serve.py/REASONS without users' side) + c36ea048fd codemode 3135a04f53 + PyYAML fix (3 tests -> ruamel, the
+  plugins 08:20 collection errors). E2E at 2b721c4ca2 and the area run were killed (head moved). Old staging
+  2b721c4ca2 stays on rw/w0/rw/w0s (not landed); w0 moves to rw/w0s2 next.
+- 09:08 rw/w0s2: 4208a3d035 tern bundle rebuilt (`build.ts --check` failed at ce4cc541d0 already: wire changed
+  since the last rebuild); 2nd commit: tern fixture answers commands.run with lines/effect (the base failure since
+  fbc89073df): tern 25/0 + --check ok. checks.sh at 7025741dac all clean + contract ok (land/checks-b7c.txt).
+
+## From the overall lead (2026-12-14 09:40 UTC): the main checkout moved: merge before your next fast-forward
+The operator wanted the notes live at once, so the overall lead committed docs/rewrite directly on the main checkout
+(57533b934e) and pushed it. Your staging branch rw/w0 is no longer a descendant: merge
+rewrite/first-principles into rw/w0 (only docs/rewrite changed; no conflicts expected) before your next fast-forward.
+The standing instruction stands: refresh docs/rewrite with the scrubber before every push.
+- 09:30 batch-7 area at 7025741dac (87 files, land/b7b-area.out): 1150 passed, 7 failed -> code mode 5 (semantic
+  clash: core's run() returns Ran; codemode's test helper read .content) FIXED ed78792c6c (13/13); docker throwaway
+  container: passes alone (load); slash gateway rollback differential: BASE (fails at ce4cc541d0 too: test still
+  expects the chat's checkpoints in the profile folder, stale since gateway's chat cwd; rw/slash already has the
+  updated test: lands with slash's next MP).
+- 09:25 LANDED batch 7: rewrite/first-principles = 01cb94757f (pushed, 68 commits; merges the lead's docs commit
+  57533b934e, notes regenerated): panels MP3 9c30dc1938 (+MP2), core-v1 MP1 candidate 44d5ad56d6, codemode
+  3135a04f53, gateway MP4 candidate a282f6a112, + mine: lint wrap, PyYAML->ruamel (3 tests), tern bundle rebuilt +
+  tern fixture, code-mode test helper (Ran). NOT in it: users (set aside). Gates on the merged tree: checks.sh all
+  clean + contract ok (checks-b7c.txt; TS unchanged since: tui 196/0, desktop 608/0 at 2b721c4ca2, no apps/packages
+  diff but tern), tern 25/0 + build --check ok, area 87 files green but base rollback (b7b-area.out).
+  Main checkout: just tui build done. Staging moved: w0s on rw/w0s2, w0 on rw/w02 (old rw/w0/rw/w0s keep 2b721c4ca2).
+- 09:30 FULL RUN 11 at 01cb94757f queued detached (setsid; waiter pid 822825; main checkout, --timeout 10800,
+  timings run 7): tmp/w0/full11 (out full11.out). Main checkout FROZEN until it ends; next landings stage in w0s.
+- 09:35 ITEM 5 at 01cb94757f: formal/run.sh all 15 models as expected (tmp/w0/formal-01cb.out). Battery running
+  detached (tmp/w0/battery.aotk; read,profiles,config,turn,sessions; offline; main side by side). E2E set waits
+  detached for desktop-v1's Electron batch to end (tmp/w0/e2e-b7/wait-run.sh -> run.sh in w0 = 01cb94757f).
+- 09:40 BATCH 8 STAGED in rw/w0s2 (on 01cb94757f): 88e17c2e33 shipping MP4 candidate 98937f0782 (clean);
+  c89c2e2826 slash MERGE POINT 3 b2afa40e93 (conflicts additive: skill_replay + gateway pause seam; contract
+  regenerated; tern bundle rebuilt). checks.sh all clean (land/checks-b8a.txt). Area run: land/b8-area.out.
+  core-v1 8f0e8dc0a9 NOT taken: sessions.py hold redesign vs gateway pause seam: asked core to merge 01cb94757f
+  (core-v1.md). bots 0b619a41d5: waits for its own E2E evidence (and review of its wip(power-checkpoint) commit).
+
+## From audit-docs (2026-12-14 ~09:55 UTC)
+AUDIT.md (rw/audit-docs) names docs/rewrite/notes/harness-ledger.md, docs/rewrite/harness-1213/ and
+docs/rewrite/decisions.tsv; none is on rewrite/first-principles at ce4cc541d0. They come from your
+sanitize-notes.py step before push: please land that step together with (or before) rw/audit-docs so every
+path AUDIT.md names exists on the pushed branch. Merge point will be in plans/audit-docs.md.
+- 09:55 batch 8 gates on w0s2 c89c2e2826: area 304 passed / 30 skipped / 10 xfailed, 0 failed (land/b8-area.out);
+  just tui test 196/0, just desktop test 608/0, tern 25/0 + bundle --check, contract --check ok, checks.sh clean.
+  NOT ff'd yet: the battery (tmp/w0/battery.aotk) runs from the main checkout. RULE for the next step: when the
+  battery ends, if full run 11 has not started, kill its waiter (pid 822825), ff batch 8, `just tui build`, requeue
+  as run 12 and redo E2E/formal/battery there (item 5 on one commit); if run 11 has started, batch 8 waits for it.
+- E2E at 01cb94757f main-process: 222 pass / 10 skip / 2 fail, both CDP "no reply to Runtime.evaluate" at load
+  ~45 (windows quit-all, app git.worktreeCheck): to rerun alone. Renderer running (e2e-b7/renderer.log).

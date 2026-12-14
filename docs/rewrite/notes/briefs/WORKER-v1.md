@@ -81,3 +81,17 @@ For anything the operator left out (SPEC-v1.md section 6 lists them), keep the s
 seam, plugin kind, provider row, platform slot, command row, config key) and make it degrade gracefully: one plain
 message saying it is not available in this version and what happens instead, never a crash, hang, silent loss or
 silent behaviour change, and its stored data left untouched. One test per item in your area proves it.
+
+## Full suites go through the queue (added 2026-12-13 20:40 UTC)
+Eleven workers running full suites at once pushed the host to load 70-98 and runs hit their one-hour limit with a
+third of the tests run. Never call scripts/test/shards.py directly for a full run: use
+`/home/dev/workspaces/_refs/full-suite.sh <the same arguments, without --jobs>` from your worktree. It waits for one of
+two host-wide slots. Run targeted suites (your area's files) freely; the full suite only at a merge point. Electron E2E
+batches the same way: one at a time per worker, never two workers' E2E sets at once (check `pgrep -f electron`).
+
+## Mutation and replay testing (added 2026-12-13 21:10 UTC)
+A same-length edit (`rows` -> `roww`) with its timestamp kept was found in a shared copy of main (the bridge fixture);
+git showed it clean, and tests on it failed for hours. When you put an old bug back to prove a test bites, do it only
+in your own scratch copy or worktree, never in `_refs/hermes-baseline`, `_refs/bridge` or another worker's tree;
+restore it with git (checkout of the file) rather than by hand, and confirm with `git update-index --really-refresh &&
+git status` afterwards.

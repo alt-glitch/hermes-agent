@@ -5,9 +5,7 @@ import { openLink } from '../../app/open-link'
 import { useStore } from '../../core/react'
 import { updateLine } from '../../updates/state'
 import { RELEASES_URL } from '../../updates/updates'
-import { useInventory } from '../../capabilities/inventory'
-import { Plugins } from '../../capabilities/plugins'
-import type { Session, WireClient } from '@hermes/wire'
+import type { Session } from '@hermes/wire'
 import { IconArchive, IconCloudUpload, IconRestore, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 
@@ -18,6 +16,7 @@ import { Choice, NumberBox } from '../controls'
 import { useConfigReady, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo, useScopedConfig } from '../scope'
+import { PluginSettings } from './plugin-settings'
 import { Operations } from '../maintenance'
 import { CloudTransfer } from '../cloud-transfer'
 import { History } from './history'
@@ -86,51 +85,12 @@ export const BackupPage = () => {
   )
 }
 
-const plugins = async (client: WireClient) => (await client.call('plugins.list')).plugins
-const PluginManager = ({ profile }: { readonly profile: string }) => {
-  const { t, navigate, slashCommands } = useServices()
-  const inventory = useInventory(profile, plugins)
-  const [search, setSearch] = useState('')
-  return (
-    <div className="s-stack">
-      <div className="s-toolbar">
-        <input
-          type="search"
-          className="s-input"
-          value={search}
-          onChange={event => setSearch(event.target.value)}
-          placeholder={t.t('catalog.searchPlugins')}
-          aria-label={t.t('catalog.searchPlugins')}
-        />
-        <Button
-          onClick={() =>
-            navigate({ kind: 'page', page: 'capabilities', query: { tab: 'plugins', agentProfile: profile } })
-          }
-        >
-          {t.t('settings.pluginPages.manage')}
-        </Button>
-      </div>
-      {inventory.error && (
-        <div role="alert">
-          {inventory.error} <Button onClick={() => void inventory.refresh()}>{t.t('common.retry')}</Button>
-        </div>
-      )}
-      <Plugins
-        profile={profile}
-        needle={search.trim().toLowerCase()}
-        catalog={inventory}
-        changed={() => void slashCommands(profile).load(profile)}
-      />
-    </div>
-  )
-}
-
 export const PluginsPage = () => {
   const profile = useScopedConfig()
   return (
     <>
       <AppliesTo />
-      <PluginManager key={profile} profile={profile} />
+      <PluginSettings key={profile} profile={profile} />
     </>
   )
 }

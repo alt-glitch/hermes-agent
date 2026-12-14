@@ -31,6 +31,7 @@ export function took(seconds: number): string {
 const LOST: Record<LostCause, string> = {
   backend_gone: 'its sandbox went away',
   owner_died: 'Hermes stopped while it ran',
+  exit_unseen: 'it ended after Hermes restarted; its exit status is unknown',
 }
 
 /** The state as a mark, its colour, and the words after the command. */
