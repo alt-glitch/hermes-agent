@@ -338,9 +338,11 @@ def test_a_full_pre_update_backup_saves_every_profile_and_a_zip(setup: tuple[Pat
     for stamp in ("2020-01-01-000000", "2020-01-02-000000"):
         (zips / f"pre-update-{stamp}.zip").write_bytes(b"old")
     _commit(work, "ok", "second")
-    code, out = _update(tree, home, snapshot=lambda say: save(home, home, Mode.FULL, 2, say).snapshot)
+    account = {"HOME": str(home.parent)}
+    code, out = _update(tree, home, snapshot=lambda say: save(home, home, Mode.FULL, 2, say, account).snapshot)
     assert code == 0, out
-    assert "◆ Pre-update snapshot: " in out and "◆ Sibling profile snapshot(s): alpha=" in out, out
+    # main prints the sibling profiles' names; their snapshot ids go to the receipt
+    assert "◆ Pre-update snapshot: " in out and "◆ Sibling profile snapshot(s): alpha, beta\n" in out, out
     for name in ("alpha", "beta"):
         assert any((home / "profiles" / name / "state-snapshots").iterdir())
     kept = sorted(p.name for p in zips.glob("pre-update-*.zip"))
@@ -351,7 +353,7 @@ def test_a_full_pre_update_backup_saves_every_profile_and_a_zip(setup: tuple[Pat
     with zipfile.ZipFile(newest) as archive:
         names = archive.namelist()
     assert "config.yaml" in names and "profiles/alpha/config.yaml" in names
-    assert f"Restore:  hermes import {newest}" in out
+    assert f"  Saved:    ~/home/backups/{newest.name} (" in out and f"Restore:  hermes import {newest}" in out
 
 
 def _local_commit(tree: Tree, name: str) -> str:
