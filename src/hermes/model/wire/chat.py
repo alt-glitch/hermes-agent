@@ -487,12 +487,19 @@ class Accumulator:
             self.reported_model = model
         if isinstance(chunk.get("usage"), dict):
             self.usage = _usage(chunk["usage"])
+        kind, message = chunk.get("error_type"), chunk.get("error_message")
+        if not chunk.get("choices") and (kind or message):
+            # The choiceless error chunk of some OpenAI-compatible providers (DeepInfra; `main` 48cca664c6): the
+            # request was refused, so it is not sent again as it is (a 400, never a timeout to retry).
+            raise ModelError(classify(400, f"Provider in-stream error ({kind or 'unknown'}): {message or dict(chunk)}",
+                                      code=str(kind or "")))
         deltas: list[TextDelta | ReasoningParts] = []
         for choice in chunk.get("choices") or ():
             error = choice.get("error")
             if isinstance(error, Mapping) and any(error.values()):
                 raise ModelError(classify(None, str(error.get("message") or error), code=str(error.get("code") or "")))
-            if choice.get("finish_reason") in ("error", "error_finish"):   # `main`'s _PROVIDER_STREAM_ERROR_FINISH_REASONS
+            # `main`'s _PROVIDER_STREAM_ERROR_FINISH_REASONS
+            if choice.get("finish_reason") in ("error", "error_finish"):
                 raise ModelError(Classified(Reason.incomplete_response, None, "Provider reply ended with an error."))
             delta = choice.get("delta") or {}
             if text := delta.get("content"):

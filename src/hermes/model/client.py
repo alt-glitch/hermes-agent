@@ -336,17 +336,13 @@ def _chunk_of(reply: Any) -> dict[str, Any]:
 
 def _checked(event: dict[str, Any]) -> dict[str, Any]:
     """An error event mid-stream raises, classified: a truthy top-level `error`, an object or text (as `main`'s
-    OpenAI SDK raises on either), and the choiceless `error_type`/`error_message` chunk some OpenAI-compatible
-    providers (DeepInfra) send with HTTP 200 (`main` 48cca664c6)."""
+    OpenAI SDK raises on either)."""
     error = event.get("error")
     if isinstance(error, dict) and any(error.values()):
         code = str(error.get("code") or error.get("type") or "")
         raise ModelError(classify(None, str(error.get("message") or error), code=code))
     if isinstance(error, str) and error.strip():
         raise ModelError(classify(None, error.strip()))
-    message = event.get("error_message")
-    if not event.get("choices") and isinstance(message, str) and message.strip():
-        raise ModelError(classify(None, message.strip(), code=str(event.get("error_type") or "")))
     return event
 
 
