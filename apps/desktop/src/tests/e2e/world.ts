@@ -46,6 +46,10 @@ export interface Launch {
   readonly switches?: readonly string[]
 }
 
+/** The guidance ledger (telemetry/consent.ts LEDGER_KEY) with both first-launch splashes decided. */
+const GUIDANCE = 'hermes.desktop.guidance.v1'
+const SPLASHES_SEEN = JSON.stringify({ renameSplash: 'seen', firstTimeSplash: 'seen' })
+
 export class World {
   readonly dir: string
   readonly home: string
@@ -124,9 +128,12 @@ export class World {
 
   /** Starts the app; resolves with its first window once the renderer has mounted. */
   async launch(options: Launch = {}): Promise<AppWindow> {
-    if (options.prefs !== undefined) {
-      const doc = { version: 1, generation: 'e2e', revision: 1, values: options.prefs }
-      writeFileSync(join(this.home, 'ui-preferences.json'), JSON.stringify(doc))
+    const preferences = join(this.home, 'ui-preferences.json')
+    if (options.prefs !== undefined || !existsSync(preferences)) {
+      // A test meets the first launch's guide only when it asks to (`prefs` without the ledger):
+      // the splash would cover the window every other test drives.
+      const values = { [GUIDANCE]: SPLASHES_SEEN, ...options.prefs }
+      writeFileSync(preferences, JSON.stringify({ version: 1, generation: 'e2e', revision: 1, values }))
     }
     const port = await freePort()
     const url = `file://${RENDERER}`

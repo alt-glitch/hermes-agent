@@ -9,6 +9,7 @@ import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
 
 import { useServices } from '../app/services'
+import { useFirstSplash } from '../onboarding/first-splash'
 import { Introduction, type Guide } from './introduction'
 import { useStore } from '../core/react'
 import { createResource } from '../core/latest'
@@ -96,6 +97,8 @@ export const NotificationTray = () => {
   const { result, agent, refresh } = useRoutineResult()
   const usage = useUsageStatsNotice()
   const [guide, show] = useState<Guide | null>(null)
+  // A first launch opens its guide by itself (main's rename / first-time splash), once per machine.
+  useFirstSplash(show)
   const tray = useMemo(() => trayStore(kv), [kv])
   useEffect(() => tray.follow(), [tray])
   const record = useStore(tray)
