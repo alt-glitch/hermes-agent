@@ -17,7 +17,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NewType
 
@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
 PRINCIPAL = "local"
 CRON_OWNER = "cron-owner"
+HOLD_PREFIX = "rpc.queue_hold.v1:"
+"""`state_meta` key of a session's held inputs (a person's Stop holds them): the JSON list of their request ids.
+`main` keeps this set in memory only; here it survives a restart, so a held input never runs by itself."""
 AdmissionId = NewType("AdmissionId", str)
 
 
@@ -211,6 +214,30 @@ class Admissions:
             f"SELECT {_COLUMNS} FROM session_admissions WHERE principal_id = ? AND status = 'queued' ORDER BY seq",
             (PRINCIPAL,)).fetchall())
         return [_admission(row) for row in rows]
+
+    def hold(self, session: str, requests: Collection[str]) -> None:
+        """Record *requests* as the session's held inputs (none: the row is removed)."""
+        key = HOLD_PREFIX + session
+        if requests:
+            value = json.dumps(sorted(requests))
+            self.db.write(lambda conn: conn.execute("INSERT OR REPLACE INTO state_meta (key, value) VALUES (?, ?)",
+                                                    (key, value)))
+        else:
+            self.db.write(lambda conn: conn.execute("DELETE FROM state_meta WHERE key = ?", (key,)))
+
+    def holds(self) -> dict[str, frozenset[str]]:
+        """Every session's held inputs, as `hold` recorded them (a damaged row holds nothing)."""
+        rows = self.db.read(lambda conn: conn.execute("SELECT key, value FROM state_meta WHERE substr(key, 1, ?) = ?",
+                                                      (len(HOLD_PREFIX), HOLD_PREFIX)).fetchall())
+        found: dict[str, frozenset[str]] = {}
+        for key, value in rows:
+            try:
+                requests = json.loads(value)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(requests, list):
+                found[key[len(HOLD_PREFIX):]] = frozenset(r for r in requests if isinstance(r, str))
+        return found
 
     def abandon_started(self, epoch: int) -> int:
         """Inputs another process started and never finished: their outcome is unknown."""

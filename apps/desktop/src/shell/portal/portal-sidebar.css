@@ -32,7 +32,11 @@
   min-width: 0;
   gap: var(--portal-sidebar-actions-gap);
   padding: 0 var(--portal-sidebar-gutter);
-  overflow: hidden;
+  /* main clips this column and scrolls its agents section (FadeScroll portal-section-scroll); here
+     the column itself is the sidebar's scroller (windowed rows, the chat limits and reveal measure
+     it), so it must scroll: clipped, a list grown past the window by Show more could not be wheeled. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* Blocks that are neither rows nor the New chat slab sit on the text inset. */

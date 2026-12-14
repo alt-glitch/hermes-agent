@@ -79,7 +79,7 @@ export function groupJournal(
     } else if (change.next) {
       if (
         !identifier.test(change.next.request) ||
-        !change.next.text.trim() ||
+        (!change.next.text.trim() && !change.next.files?.length) ||
         Buffer.byteLength(change.next.text) > 65536
       )
         throw new Error('Group messages need an identifier and at most 64 KiB of text.')

@@ -285,6 +285,54 @@ describe('the new terminal UI against the real backend', () => {
     expect(before).toBeLessThan(80)
   }, 60_000)
 
+  test("a person's stop holds the queue on the real server; Enter on an empty line runs it (harness 33)", async () => {
+    const { pty, world } = await start('stop-holds', [
+      { text: 'slow answer '.repeat(200), chunk_delay: 0.05 },
+      { text: 'Deployed after all.' },
+    ])
+    await waitFor(pty, '● fake-model')
+    await type(pty, 'first\r')
+    await waitFor(pty, 'ctrl+c to interrupt')
+    await type(pty, 'and then deploy it\r')
+    await waitFor(pty, 'queued and then deploy it')
+    pty.write('\x03') // Ctrl+C: the person's stop
+    await waitFor(pty, 'on hold and then deploy it')
+    await waitFor(pty, 'stopped: enter on an empty line runs them')
+    // The held strip is the server's word that nothing started: one request to the model so far.
+    const asked = () =>
+      readFileSync(world.requests, 'utf8')
+        .split('\n')
+        .filter(l => l.includes('chat/completions'))
+    expect(asked()).toHaveLength(1)
+    pty.write('\r')
+    await waitFor(pty, 'Deployed after all.', 30_000)
+  }, 60_000)
+
+  // The old bundle's own input parser proved these with its unit tests; the terminal UI reads keys with OpenTUI's,
+  // so they are proved here, through a real terminal, on what the user types reaching the model.
+  test('a paste whose end marker arrives in two reads, and a character split across reads, arrive whole', async () => {
+    const { world, pty } = await start('split-input', [{ text: 'got it' }])
+    await waitFor(pty, '● ')
+    pty.write('\x1b[200~one two\x1b[20')
+    pty.write('1~ x ')
+    const emoji = new TextEncoder().encode('😀')
+    pty.write(emoji.slice(0, 2))
+    pty.write(emoji.slice(2))
+    await waitFor(pty, /❯ one two x 😀/)
+    pty.write('\r')
+    await waitFor(pty, 'got it')
+    const users = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .filter(line => line.includes('chat/completions'))
+      .flatMap(
+        line =>
+          (JSON.parse(line) as { body: { messages: { role: string; content: unknown }[] } }).body.messages,
+      )
+      .filter(m => m.role === 'user')
+      .map(m => String(m.content))
+    expect(users.at(-1)).toBe('one two x 😀')
+  }, 60_000)
+
   test('a long paste becomes one chip in the draft and is sent whole', async () => {
     const { world, pty } = await start('paste', [{ text: 'got it' }])
     await waitFor(pty, '● ')
@@ -513,6 +561,27 @@ describe('the new terminal UI against the real backend', () => {
     expect(out).not.toContain('\x1b')
   }, 60_000)
 })
+
+test('a background process outlives a backend crash on screen: listed again, said so, and stoppable (#36)', async () => {
+  const { pty } = await start('restart-process', [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'sleep 900', background: true } }] },
+    { text: 'started it' },
+  ])
+  await waitFor(pty, '● ')
+  await type(pty, 'start a sleeper\r')
+  await waitFor(pty, 'running in the background')
+  await waitFor(pty, 'started it')
+  await waitFor(pty, /✓ [\d.]+s · 1 tool/)
+  const children = readFileSync(`/proc/${pty.pid}/task/${pty.pid}/children`, 'utf8').trim().split(/\s+/)
+  for (const child of children) process.kill(Number(child), 'SIGKILL')
+  await waitFor(pty, 'Hermes is back')
+  await type(pty, '/ps\r')
+  // Reattached by the new backend: listed running, with words for the restart (never a silent loss).
+  await waitFor(pty, /Processes[\s\S]*sleep 900[^\n]*restarted/, 30_000)
+  await waitFor(pty, 'what it printed before Hermes restarted is not shown')
+  pty.write('x')
+  await waitFor(pty, 'stopped by you', 30_000)
+}, 90_000)
 
 test('background work: stop the selected process and open the delegated transcript', async () => {
   const { pty, world } = await start('background', [
@@ -808,6 +877,17 @@ test('a lone ? shows the quick help over the transcript; Backspace takes it away
   expect(help).toMatch(/Ctrl\+F\s+find in this conversation/)
   pty.write('\x7f')
   await waitFor(pty, screen => !screen.includes('Common commands'))
+}, 60_000)
+
+test('on a short terminal the quick help keeps off the composer and the status line', async () => {
+  const { pty } = await start('help-short', [], {}, [80, 12])
+  await waitFor(pty, '● ')
+  pty.write('?')
+  const help = await waitFor(pty, 'Common commands')
+  const rows = help.split('\n')
+  // The draft and the status line are still the last rows drawn: the box is cut at the transcript's bottom.
+  expect(rows.some(r => /^❯ \?\s*$/.test(r.trimEnd()))).toBe(true)
+  expect(rows.some(r => r.startsWith('● '))).toBe(true)
 }, 60_000)
 
 test("the quick help speaks the profile's language with main's TUI pack", async () => {

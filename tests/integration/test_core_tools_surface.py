@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from types import MappingProxyType
 
+import pytest
 from tests.integration.own_store import own_store
 
 from hermes.core.config.store import ConfigStore
@@ -24,7 +25,10 @@ CONFIG = "model:\n  provider: custom\n  default: fake-model\n  base_url: http://
 # store the computer_use check reads), so keep the environment as it stood at import. The test harness
 # also turns lazy installs off, which the capture did not (text_to_speech counts on its first-use install).
 HOST_ENV = {k: v for k, v in os.environ.items() if k != "HERMES_DISABLE_LAZY_INSTALLS"}
-DRIVER = Path("/home/dev/workspaces/_refs/baseline-runtime/cua-driver-0.52.0-linux-x64/cua-driver")
+# The runtime store the capture ran with: this host's, or the one HERMES_RUNTIME_DIR names (scripts/audit/env.sh
+# sets it to main's tool store on another machine).
+STORE = Path(os.environ.get("HERMES_RUNTIME_DIR", "/home/dev/workspaces/_refs/baseline-runtime"))
+DRIVER = STORE / "cua-driver-0.52.0-linux-x64" / "cua-driver"
 
 
 def _home(tmp_path: Path, config: str = "") -> Path:
@@ -64,6 +68,8 @@ def _final_tool_rows(case: str) -> list[str]:
     return [row["content"] for row in rows if row["role"] == "tool"]
 
 
+@pytest.mark.skipif(not DRIVER.is_file(), reason="the golden's capture offered computer_use: needs cua-driver-0.52.0 "
+                    "in HERMES_RUNTIME_DIR (main's tool store, scripts/audit/main-setup.sh)")
 def test_stock_cli_surface_equals_the_old_code(tmp_path: Path) -> None:
     surface = build(_ctx(_home(tmp_path)))
     got = json.dumps(list(surface.tools), indent=1, ensure_ascii=False) + "\n"

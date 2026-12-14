@@ -21,6 +21,7 @@ import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './att
 import { DictationStrip, useDictation } from './dictation'
 import type { RestoredDraftNotice } from './gone'
 import { QueuePanel } from './queue-panel'
+import { TeammateWaits } from '../bots/teammate-waits'
 import { ComposerEditor } from './editor'
 import { CompletionList, useComposer } from './use-composer'
 import { PortalPlaceholder, useCyclingPlaceholder } from './placeholder'
@@ -131,6 +132,7 @@ export const PortalComposer = (props: ComposerProps) => {
   const card = (body: ReactNode) => (
     <div className="portal-composer flex flex-col" data-redesigned-composer="" data-slot="composer-dock">
       {restored && <RestoredDraft notice={restored} clear={() => setText('')} />}
+      {live !== null && <TeammateWaits profile={props.profile} session={live.id} />}
       {live !== null && <QueuePanel busy={busy} live={live} onEdit={setText} />}
       <form
         className="group/composer relative w-full overflow-visible rounded-2xl"
