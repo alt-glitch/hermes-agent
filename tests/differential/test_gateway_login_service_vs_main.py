@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from cli_pair import Ran, run
+from cli_pair import Ran, run, tree
 from main_tree import requires_main
 
 pytestmark = [requires_main, pytest.mark.skipif(not sys.platform.startswith("linux"), reason="systemd")]
@@ -196,3 +196,22 @@ def test_migrate_legacy_matches_main(tmp_path: Path, case: str) -> None:
     for step, theirs, ours in zip(compared, old, new, strict=True):
         assert ours == theirs, f"hermes gateway {step}"
     assert new_after == old_after
+
+
+@pytest.mark.parametrize("config", ["_config_version: 5\nmodel: old/model\n", "model: [unclosed\n"],
+                         ids=["older-version", "unparsable"])
+def test_status_changes_nothing_in_the_home(tmp_path: Path, config: str) -> None:
+    """The desktop polls `service-status`: this tree leaves the home exactly as it was, with a config.yaml from an
+    older version (no upgrade written) or one that does not parse, and answers as main does. (main itself is
+    not read-only here: its start-up makes logs/ and other folders in the home.)"""
+    results = []
+    for side in ("main", "new"):
+        root = tmp_path / side
+        environ = _environ(root)
+        (root / "h").mkdir(parents=True)
+        (root / "h" / "config.yaml").write_text(config)
+        before = tree(root / "h")
+        results.append(run(side, ["gateway", "service-status", "--json"], root, environ))
+        if side == "new":
+            assert tree(root / "h") == before
+    assert results[1] == results[0]

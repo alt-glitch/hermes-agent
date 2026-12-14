@@ -494,7 +494,8 @@ def service_status(ctx: Invocation) -> int:
     try:
         payload, code = login.status(ctx.home, ctx.environ), 0
     except (login.ProbeFailed, Unreadable, OSError, ValueError) as error:
-        print(f"gateway service-status: {error}", file=sys.stderr)
+        # A config.yaml that does not parse: the parser's words, as main's loader raises them.
+        print(f"gateway service-status: {error.error if isinstance(error, Unreadable) else error}", file=sys.stderr)
         payload, code = dict(login.UNKNOWN), 1
     print(json.dumps(payload, separators=(",", ":"), sort_keys=True))
     return code
