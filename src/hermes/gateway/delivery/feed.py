@@ -35,6 +35,7 @@ from hermes.gateway.delivery.voice import TurnSpeech
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.hooks import SessionHooks
 from hermes.gateway.inbound import media
+from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.types import (
     Button,
     Buttons,
@@ -372,7 +373,12 @@ class Feed:
                 first = prompt.questions[0]
                 await self._say(served, texts.clarify_card(first.question, first.choices))
             case SecretPrompt():
+                # a chat never takes a secret (`main`'s messaging surfaces get the unsupported hint at once):
+                # say so, and close the question as undelivered, so the turn goes on instead of waiting for /stop
                 await self._say(served, texts.SECRET_UNAVAILABLE)
+                live = self.runtime.app.services.live
+                await asyncio.to_thread(live.withdraw, live_session(self.session), prompt.id,
+                                        undelivered=True)
 
     def _react(self, served: Served, emoji: str | None) -> None:
         """Set (None: clear) the bot's reaction on the message the turn answers; never waited for,

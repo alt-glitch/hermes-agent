@@ -222,7 +222,7 @@ class Claim:
     stopped: bool = False   # a person stopped it (`turn.interrupt`), not a send that cut in
 
 
-type Unanswered = Literal["withdrawn", "expired"]
+type Unanswered = Literal["withdrawn", "expired", "undelivered"]
 Settle = Callable[[Answer | Unanswered], bool]
 """Hands the user's answer (or why there is none) to whoever asked; True when it was the one that
 settled the question."""
@@ -669,16 +669,18 @@ class Live:
                                                    reason=None if accepted else "late"))
             return accepted
 
-    def withdraw(self, key: SessionId, prompt: PromptId) -> bool:
+    def withdraw(self, key: SessionId, prompt: PromptId, *, undelivered: bool = False) -> bool:
         """The person moved on without answering (a chat's message that is no answer): the question closes
-        unanswered, as when its asker stops waiting. False when it was already closed."""
+        unanswered, as when its asker stops waiting. *undelivered*: the surface cannot show it (a secret in a
+        chat), and the asker is told so at once. False when it was already closed."""
         live = self.session(key)
         with live.lock:
             pending = live.prompts.pop(prompt, None)
             if pending is None:
                 return False
-            pending.close("withdrawn")
-            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="withdrawn", reason="cancelled"))
+            pending.close("undelivered" if undelivered else "withdrawn")
+            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="withdrawn",
+                                                   reason="undelivered" if undelivered else "cancelled"))
             return True
 
     def _idle_lease(self, key: SessionId, live: SessionLive) -> Held | None:

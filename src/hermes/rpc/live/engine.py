@@ -783,6 +783,8 @@ def _reply(answer: Answer | Unanswered) -> Reply:
             return NoReply(Outcome.TIMED_OUT, "nobody answered in time")
         case "withdrawn":
             return NoReply(Outcome.CANCELLED, "the question was withdrawn")
+        case "undelivered":
+            return NoReply(Outcome.UNDELIVERED, "the question cannot be shown where the user is")
 
 
 def _ask(_question: OpenQuestion) -> None:

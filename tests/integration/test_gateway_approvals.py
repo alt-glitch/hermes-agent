@@ -29,6 +29,7 @@ from hermes.rpc.types import (
     Message,
     MessageId,
     PromptId,
+    SecretPrompt,
     TextPart,
     TurnId,
 )
@@ -204,11 +205,11 @@ class Clarifying(Asking):
         return super().run(job, host)
 
 
-def _clarifying(tmp_path: Path, steps: Any) -> None:
+def _clarifying(tmp_path: Path, steps: Any, engine_type: type[Clarifying] = Clarifying) -> None:
     async def scenario() -> None:
         sent: list[Outbound] = []
         adapter = LoopbackAdapter(bot="bot", fate=lambda _op, out: sent.append(out))
-        engine = Clarifying(tmp_path)
+        engine = engine_type(tmp_path)
         running = await start(Home.at(tmp_path), {"LOOPBACK_ALLOW_ALL_USERS": "true",
                                                   "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")},
                               {"loopback": {"home_channel": "c0"}, "display": {"busy_input_mode": "queue"}},
@@ -274,3 +275,19 @@ def test_prose_before_any_answer_withdraws_the_clarify(tmp_path: Path) -> None:
         assert engine.answers[0] == "withdrawn"
 
     _clarifying(tmp_path, steps)
+
+
+def test_a_secret_question_is_closed_as_undelivered_in_a_chat(tmp_path: Path) -> None:
+    """Harness 36: a chat cannot take a secret, so the question closes at once as undelivered (`main`'s messaging
+    surfaces answer the skill with the unsupported hint) and the turn goes on; before, it waited for /stop."""
+    class Secretive(Clarifying):
+        def question(self, pid: PromptId, turn: TurnId) -> ApprovalPrompt | ClarifyPrompt | SecretPrompt:
+            return SecretPrompt(id=pid, turn=turn, name="SUDO_PASSWORD", description="sudo password")
+
+    async def steps(send: Any, engine: Clarifying, sent: list[Outbound], adapter: LoopbackAdapter) -> None:
+        shown = await send("m1", "start")
+        await _until(lambda: any(out.text == "decided:none" for out in sent))
+        assert shown[0].startswith("🔒 This step needs a secret")
+        assert engine.answers == ["undelivered"]
+
+    _clarifying(tmp_path, steps, Secretive)
