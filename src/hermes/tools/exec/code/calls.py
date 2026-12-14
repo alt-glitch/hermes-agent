@@ -95,7 +95,7 @@ class Calls:
             arguments = json.dumps(args if isinstance(args, dict) else {}, ensure_ascii=False)
             call = ToolCall(f"code_{uuid.uuid4().hex[:12]}", tool, arguments)
             scripted = replace(self.ctx, programmatic=True, pictures=False)   # code reads text, never pixels
-            return run(call, _surface(self.ctx, self.tools), scripted).content
+            return run(call, _surface(self.ctx, self.tools), scripted).outcome.content
         except Exception as exc:  # a call that cannot run answers the script; the cell goes on
             logger.error("Tool call failed in sandbox: %s", exc, exc_info=True)
             return tool_error(str(exc))

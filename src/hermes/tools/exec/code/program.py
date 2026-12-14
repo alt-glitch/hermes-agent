@@ -240,7 +240,7 @@ class ProgramRun:
         call = ToolCall(f"code_{uuid.uuid4().hex[:12]}", request.tool, json.dumps(request.args, ensure_ascii=False))
         started = time.monotonic()
         try:
-            outcome = run(call, self.surface, self._ctx)
+            outcome = run(call, self.surface, self._ctx).outcome
         except Exception as exc:  # a call that cannot run answers the program; the program goes on
             logger.error("Tool call failed in a program: %s", exc, exc_info=True)
             outcome = ToolOutcome(json.dumps({"error": str(exc)}), Status.ERROR)

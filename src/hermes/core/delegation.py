@@ -11,7 +11,9 @@ knows), then exactly one of:
 
 - `ChildSucceeded(summary)`: it answered its task.
 - `ChildFailed(error)`: the model failed, it answered nothing usable, or it raised.
-- `ChildInterrupted`: its parent (or a person, through the parent) stopped it; `summary` is what it had said so far.
+- `ChildInterrupted(by)`: it was stopped, `by` a person (`user`, through a surface), its `parent` (the parent agent
+  asked, or the parent's turn was interrupted), or the conversation closing (`session_close`); `summary` is what it had
+  said so far.
 - `ChildTimedOut(error)`: it went quiet past `delegation.child_timeout_seconds` and was stopped.
 
 A delegation's own state is derived: running while any child is not finished, settled when all are.
@@ -24,6 +26,7 @@ from hermes.core.ids import SessionId, ToolCallId
 from hermes.core.units import EpochSeconds
 
 type Mode = Literal["sync", "background"]
+type StopBy = Literal["user", "parent", "session_close"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -77,6 +80,8 @@ class ChildInterrupted:
     summary: str | None
     at: EpochSeconds
     duration_s: float
+    by: StopBy | None = None
+    """Who stopped it; None when not known (a result recorded before this was kept)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -92,6 +97,18 @@ type ChildState = ChildQueued | ChildRunning | ChildFinished
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ChildTokens:
+    """What a child's model calls used so far, summed over its calls (its own: a child that delegates has its own
+    `Delegation`, whose children's tokens a surface adds for the subtree)."""
+
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    reasoning: int = 0
+    calls: int = 0
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Child:
     index: int
     """The task's place in the call (`task_index`)."""
@@ -102,6 +119,7 @@ class Child:
     """The child's own conversation (open it to read the transcript)."""
     model: str | None
     state: ChildState
+    tokens: ChildTokens = ChildTokens()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -121,16 +139,31 @@ class Delegation:
         return all(not isinstance(child.state, ChildQueued | ChildRunning) for child in self.children)
 
 
-def finished(status: object, summary: object, error: object, at: EpochSeconds, duration_s: float) -> ChildFinished:
-    """A child's end from its result entry (`main`'s `status`: completed, failed, error, interrupted, timeout)."""
+def finished(status: object, summary: object, error: object, at: EpochSeconds, duration_s: float,
+             by: StopBy | None = None) -> ChildFinished:
+    """A child's end from its result entry (`main`'s `status`: completed, failed, error, interrupted, timeout); *by*:
+    who stopped it, for an interrupted one."""
     said = summary if isinstance(summary, str) else None
     why = error if isinstance(error, str) and error else (said or "")
     match status:
         case "completed":
             return ChildSucceeded(summary=said or "", at=at, duration_s=duration_s)
         case "interrupted":
-            return ChildInterrupted(summary=said, at=at, duration_s=duration_s)
+            return ChildInterrupted(summary=said, at=at, duration_s=duration_s, by=by)
         case "timeout":
             return ChildTimedOut(error=why, at=at, duration_s=duration_s)
         case _:
             return ChildFailed(error=why, at=at, duration_s=duration_s)
+
+
+def stop_by(value: object) -> StopBy | None:
+    """Who stopped a child, read back from a record (None for anything else)."""
+    match value:
+        case "user":
+            return "user"
+        case "parent":
+            return "parent"
+        case "session_close":
+            return "session_close"
+        case _:
+            return None

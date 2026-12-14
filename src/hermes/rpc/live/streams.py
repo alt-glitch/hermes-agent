@@ -193,7 +193,7 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
         case ev.PromptClosed():
             return replace(state, prompts=tuple(p for p in state.prompts if p.id != event.prompt))
         case ev.QueueChanged():
-            return replace(state, queue=event.queue)
+            return replace(state, queue=event.queue, held=event.held)
         case ev.HistoryRewound():
             return replace(state, last_message=event.last_message)
         case _:

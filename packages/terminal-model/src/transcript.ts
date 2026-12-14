@@ -327,6 +327,7 @@ export class Transcript {
       case 'delegation.changed':
       case 'process.changed':
       case 'program.changed':
+      case 'process.output':
       case 'turn.phase':
       case 'turn.stopping':
         return false

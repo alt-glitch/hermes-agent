@@ -468,6 +468,7 @@ const applyEvent = (t: Transcript, event: Event): Transcript => {
     case 'delegation.changed':
     case 'process.changed':
     case 'program.changed':
+    case 'process.output':
       return t
     default: {
       const exhaustive: never = event

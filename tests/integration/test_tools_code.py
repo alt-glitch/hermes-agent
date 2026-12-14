@@ -69,7 +69,7 @@ def test_kernel_cap_respects_profile_and_delegated_children(tmp_path: Path) -> N
     base = _ctx(tmp_path, config)
     sibling = replace(base, state=ConversationState(), session_id="sibling")
     third = replace(base, state=ConversationState(), session_id="third")
-    child = replace(base, state=ConversationState(), session_id="child", delegated=True)
+    child = replace(base, state=ConversationState(), session_id="child", delegated_for="cli")
     other = replace(base, home=Home.at(tmp_path / "second-profile"), state=ConversationState())
     with ExitStack() as stack:
         for ctx in (base, sibling, third, child, other):

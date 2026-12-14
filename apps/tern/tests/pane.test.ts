@@ -387,6 +387,7 @@ test('palette completion, background controls and a live review guide share one 
         subagent: 'sa-1',
         session: 'child',
         model: 'm',
+        tokens: { input: 0, output: 0, cache_read: 0, reasoning: 0, calls: 0 },
         state: { kind: 'running', since: 1, activity: 'Reading', tools: 2 },
       },
     ],
@@ -436,7 +437,7 @@ function job(session: string) {
     cwd: '/work',
     backend: 'local',
     pty: false,
-    started_by: { session, turn: 1, via: 'terminal' },
+    started_by: { session, turn: 1, call: null, via: 'terminal' },
     started_at: 1,
     notify: true,
     heartbeat_s: 0,
@@ -452,6 +453,7 @@ function job(session: string) {
       receipt: null,
       read: false,
     },
+    reattached_at: null,
   }
 }
 
@@ -564,7 +566,11 @@ test('queue editing retains draft and files, lost races leave the draft untouche
   chat.turn = parseId('TurnId', 't1')
   function queue(request: string, text: string, attachments: Json[] = []) {
     chat.apply(
-      decode('Event', { kind: 'queue.changed', queue: [{ request, text, attachments, mode: 'queue' }] }),
+      decode('Event', {
+        kind: 'queue.changed',
+        held: false,
+        queue: [{ request, text, attachments, mode: 'queue' }],
+      }),
     )
   }
   chat.draft.set('My text')

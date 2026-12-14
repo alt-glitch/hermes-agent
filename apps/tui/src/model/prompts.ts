@@ -44,6 +44,7 @@ export class Prompts {
       case 'delegation.changed':
       case 'process.changed':
       case 'program.changed':
+      case 'process.output':
       case 'text.delta':
       case 'tool.finished':
       case 'tool.progress':

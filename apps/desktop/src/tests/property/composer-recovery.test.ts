@@ -285,6 +285,7 @@ test('a late queue confirmation withdraws Retry without sending and invalidates 
   first.event(0, { kind: 'reset', state: null })
   first.event(1, {
     kind: 'queue.changed',
+    held: false,
     queue: [{ request, text: prompt.text, mode: 'queue', attachments: files }],
   })
   expect(first.live.recovery.get()).toEqual([])
