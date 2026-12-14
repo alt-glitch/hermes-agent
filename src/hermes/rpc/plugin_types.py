@@ -64,6 +64,10 @@ class PluginOffer:
     subdir: str
     ref: str
     """Catalog commit, empty for a port already included in this release."""
+    image: str = ""
+    """The catalogue's card art (an https URL), empty when it has none."""
+    docs_url: str = ""
+    screenshots: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

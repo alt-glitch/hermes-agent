@@ -146,7 +146,8 @@ def plugins_search(call: Call[Services], params: pt.SearchPlugins) -> pt.PluginM
     matches = tuple(pt.PluginOffer(
         id=row.name, title=row.title or row.name, description=row.description, tier=row.tier,
         category=row.category, version=row.version, maintainer=row.maintainer, tools=row.tools,
-        repository=row.repo, subdir=row.subdir, ref=row.sha) for row in rows[start:start + params.limit])
+        repository=row.repo, subdir=row.subdir, ref=row.sha, image=row.image, docs_url=row.docs_url,
+        screenshots=row.screenshots) for row in rows[start:start + params.limit])
     return pt.PluginMatches(plugins=matches, total=len(rows))
 
 

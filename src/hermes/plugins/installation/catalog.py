@@ -7,7 +7,7 @@ An entry that fails its checks is skipped, never raised: one bad file must not h
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,9 @@ class CatalogEntry:
     subdir: str = ""
     tools: tuple[str, ...] = ()
     title: str = ""
+    image: str = ""                     # the card art the Market draws (https only)
+    docs_url: str = ""
+    screenshots: tuple[str, ...] = ()
 
     def source(self) -> Source:
         return Source("git", self.repo, revision=self.sha, subdir=self.subdir, catalog=self.name)
@@ -60,8 +63,16 @@ def parse_entry(raw: Any) -> CatalogEntry | None:
     caps = raw.get("capabilities") if isinstance(raw.get("capabilities"), dict) else {}
     tools = tuple(t for t in caps.get("provides_tools") or () if isinstance(t, str))
     tier = raw.get("tier") if raw.get("tier") in TIERS else "community"
+    shots = raw.get("screenshots") if isinstance(raw.get("screenshots"), list) else []
     return CatalogEntry(name, repo, sha, _text(raw.get("description")), _text(raw.get("maintainer")), tier,
-                        _text(raw.get("category")), _text(raw.get("version")), subdir, tools, _text(raw.get("title")))
+                        _text(raw.get("category")), _text(raw.get("version")), subdir, tools, _text(raw.get("title")),
+                        _https(raw.get("image")), _https(raw.get("docs_url")),
+                        tuple(url for url in map(_https, shots) if url))
+
+
+def _https(value: Any) -> str:
+    """A link the desktop may load: an https URL, or nothing."""
+    return value.strip() if isinstance(value, str) and value.strip().startswith("https://") else ""
 
 
 def _text(value: Any) -> str:
@@ -155,14 +166,24 @@ def _included() -> Iterator[CatalogEntry]:
                            title=plugin.name, tools=tuple(tool.name for tool in plugin.tools))
 
 
+def _dressed(port: CatalogEntry, listed: CatalogEntry | None) -> CatalogEntry:
+    if listed is None:
+        return port
+    return replace(port, category=port.category or listed.category, image=listed.image, docs_url=listed.docs_url,
+                   screenshots=listed.screenshots)
+
+
 def offers(query: str, tier: str) -> list[CatalogEntry]:
     """Catalog browsing needs no network, credentials or imports from the plugin being shown."""
     directory = default_dir()
     blocked = removed(directory)
-    ports = {entry.name: entry for entry in _included()}
+    listed = {entry.name: entry for entry in _release(directory, directory.stat().st_mtime_ns)} \
+        if directory.is_dir() else {}
+    # An included port shows as its catalogue entry does (category, art, docs) where its manifest says nothing.
+    ports = {entry.name: _dressed(entry, listed.get(entry.name)) for entry in _included()}
     rows = list(ports.values())
-    if tier != "included" and directory.is_dir():
-        rows.extend(entry for entry in _release(directory, directory.stat().st_mtime_ns)
+    if tier != "included":
+        rows.extend(entry for entry in listed.values()
                     if entry.name not in ports and _repo_key(entry.repo) not in blocked)
     words = query.casefold().split()
     matches = []

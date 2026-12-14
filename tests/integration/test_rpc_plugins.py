@@ -196,3 +196,21 @@ def test_offline_catalog_never_resolves_to_a_namesake_working_directory(tmp_path
         assert client.fails("plugins.inspect", {"source": "catalog:accent-picker", "ref": "a" * 40}) == "conflict"
     finally:
         client.close()
+
+
+def test_the_market_gets_each_offers_art_and_an_included_port_its_catalogue_category(tmp_path: Path) -> None:
+    """The Market draws main's card art, docs link and screenshots from the catalogue (catalog-card.tsx
+    CatalogImage); an included port whose manifest declares no category lists under its catalogue entry's, so Home
+    Assistant shows among the messaging platforms as on main."""
+    client = Client(tmp_path)
+    try:
+        hits = client.ok("plugins.search", {"query": "abeyance"})["plugins"]
+        offer = next(item for item in hits if item["id"] == "abeyance")
+        assert offer["image"].startswith("https://") and offer["image"].endswith("/assets/cover.jpg")
+        assert offer["docs_url"] == "https://github.com/0xkinno/abeyance#readme" and len(offer["screenshots"]) == 3
+        port = next(item for item in client.ok("plugins.search", {"query": "homeassistant"})["plugins"]
+                    if item["id"] == "homeassistant")
+        assert port["tier"] == "included" and port["category"] == "platform"
+        assert port["image"].endswith("/assets/homeassistant.jpg") and port["docs_url"].endswith("/homeassistant")
+    finally:
+        client.close()
