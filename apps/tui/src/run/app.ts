@@ -24,9 +24,9 @@ import { History } from '@hermes/terminal-model/history'
 import type { SessionState } from '../state/session'
 import type { Launch } from '../launch'
 import type { Viewport } from '../transcript/viewport'
-import { FULL_DETAILS } from '../transcript/layout'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
+import { nextDetails, type LayoutOptions } from '../transcript/layout'
 import type { Key } from './key'
 import type { Over } from '../ui/root'
 import { Asking } from './asking'
@@ -42,7 +42,8 @@ import { heard, pressed, Voice } from './voice'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { LaunchLatency, trace } from './trace'
-import { notices, over } from './frame'
+import { backendLost, notices, over } from './frame'
+import { MouseSelection } from './select'
 import { serverCommand, type ServerCommandHost } from './server-command'
 import { Conversation } from './conversation'
 import { signalOf } from '../views/turn'
@@ -105,6 +106,15 @@ export class TerminalApp {
   private strings = new Strings()
   private readonly voice = new Voice()
   private settings: Settings = DEFAULT_SETTINGS
+  private drawn: Screen | null = null
+  private readonly selecting = new MouseSelection({
+    screen: () => this.drawn,
+    hold: height => this.viewport.hold(height, this.layout(), optionsKey(this.look)),
+    copy: text => this.chrome.copy(text),
+    render: () => this.render(),
+    theme: () => this.look.theme,
+  })
+
   private profileRead = false
   private readonly history: History
   private readonly overlays = new Overlays({
@@ -282,15 +292,8 @@ export class TerminalApp {
         this.everReady = true
         break
       case 'lost':
-        this.note(
-          'warning',
-          `Hermes's backend stopped (${c.code === null ? 'a signal' : `exit ${c.code}`}); restarting…`,
-        )
-        if (this.session.lost(Date.now() / 1000))
-          this.note(
-            'warning',
-            '■ the running turn was lost with the backend · ↑ then enter sends your message again',
-          )
+        for (const text of backendLost(c.code, this.session.lost(Date.now() / 1000)))
+          this.note('warning', text)
         break
       case 'failed':
         this.note('error', `${c.reason}. /logs shows what it said; restart hermes to try again`)
@@ -397,11 +400,20 @@ export class TerminalApp {
   // ---- input ---------------------------------------------------------------------------------
 
   /** A wheel notch scrolls three rows (towards older for `up`). */
+  /** The layout the transcript is drawn with now. */
+  private layout(): LayoutOptions {
+    return layoutOptions({ cols: this.size().cols, look: this.look, expanded: this.expanded })
+  }
+
+  /** A mouse press, drag or release over the screen (transcript selection, `run/select.ts`). */
+  pointer(kind: 'down' | 'drag' | 'up', x: number, y: number, button = 0): void {
+    if (this.overlays.current === null) this.selecting.on(kind, x, y, button)
+  }
+
   wheel(direction: 'up' | 'down'): void {
+    this.selecting.clear()
     if (this.overlays.current !== null) return
-    const { cols, rows } = this.size()
-    const opts = layoutOptions({ cols, look: this.look, expanded: this.expanded })
-    this.viewport.scroll(direction === 'up' ? 3 : -3, rows, opts, optionsKey(this.look))
+    this.viewport.scroll(direction === 'up' ? 3 : -3, this.size().rows, this.layout(), optionsKey(this.look))
     this.render()
   }
 
@@ -436,6 +448,8 @@ export class TerminalApp {
       return this.render()
     }
     if (this.overlays.current !== null) return this.overlays.key(k)
+    if (k.ctrl && k.name === 'c' && this.selecting.copy()) return // Ctrl+C with a selection copies it
+    this.selecting.clear()
     if (this.voice.on && pressed(k, this.settings.recordKey)) return void this.talk()
     if (k.alt && k.name === 'g' && !k.ctrl) {
       void this.inputs.editDraft(this.chrome.edit).then(() => this.render()) // main's fallback where Ctrl+G is taken
@@ -504,10 +518,9 @@ export class TerminalApp {
         break
       case 'pageup':
       case 'pagedown': {
-        const { cols, rows } = this.size()
+        const { rows } = this.size()
         const page = Math.max(4, rows - 8) * (k.name === 'pageup' ? 1 : -1)
-        const opts = layoutOptions({ cols, look: this.look, expanded: this.expanded })
-        this.viewport.scroll(page, rows, opts, optionsKey(this.look))
+        this.viewport.scroll(page, rows, this.layout(), optionsKey(this.look))
         break
       }
       default:
@@ -520,14 +533,9 @@ export class TerminalApp {
 
   /** Tool results folded to three lines, shown whole, or not at all (Ctrl+O, `/details`). */
   private cycleDetails(to?: 'some' | 'all' | 'none'): void {
-    const order = { some: 3, all: FULL_DETAILS, none: 0 } as const
-    const now = this.look.toolLines === 3 ? 'some' : this.look.toolLines === 0 ? 'none' : 'all'
-    const next = to ?? (now === 'some' ? 'all' : now === 'all' ? 'none' : 'some')
-    this.look = { ...this.look, toolLines: order[next] }
-    this.note(
-      'info',
-      `details: ${next === 'some' ? 'tool results folded to 3 lines' : next === 'all' ? 'tool results in full' : 'tool results hidden'}`,
-    )
+    const next = nextDetails(this.look.toolLines, to)
+    this.look = { ...this.look, toolLines: next.toolLines }
+    this.note('info', next.said)
     this.render()
   }
 
@@ -766,8 +774,9 @@ export class TerminalApp {
       attachments: this.inputs.attachmentLabels,
       busyMode: this.settings.busyMode,
     })
+    this.drawn = s
     this.draw(
-      s,
+      { ...s, rows: this.selecting.paint(s.rows) },
       over(s, {
         cols,
         rows,
@@ -781,11 +790,7 @@ export class TerminalApp {
       }),
     )
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
-      const win = this.viewport.window(
-        rows,
-        layoutOptions({ cols, look: this.look, expanded: this.expanded }),
-        optionsKey(this.look),
-      )
+      const win = this.viewport.window(rows, this.layout(), optionsKey(this.look))
       if (win.wantsOlder) void this.chat.older()
     }
   }

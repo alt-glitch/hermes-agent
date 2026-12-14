@@ -147,6 +147,22 @@ export function harnessNotice(
 }
 /** `toolLines` from here on is "details: all" (Ctrl+O): tool results in full. */
 export const FULL_DETAILS = 100_000
+
+/** Ctrl+O and `/verbose details`: the next tool-result detail (folded to 3 lines, in full, hidden), and its words. */
+export function nextDetails(
+  toolLines: number,
+  to?: 'some' | 'all' | 'none',
+): { readonly toolLines: number; readonly said: string } {
+  const now = toolLines === 3 ? 'some' : toolLines === 0 ? 'none' : 'all'
+  const next = to ?? (now === 'some' ? 'all' : now === 'all' ? 'none' : 'some')
+  const lines = { some: 3, all: FULL_DETAILS, none: 0 } as const
+  const words = {
+    some: 'tool results folded to 3 lines',
+    all: 'tool results in full',
+    none: 'tool results hidden',
+  }
+  return { toolLines: lines[next], said: `details: ${words[next]}` }
+}
 const MAX_LINE = 20 // a source line is cut at this many screen rows before wrapping
 
 function gutter(text: string, style: Style = {}): Span {

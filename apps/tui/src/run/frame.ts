@@ -104,3 +104,13 @@ export function notices(n: {
     ...one('warning', n.recording),
   ]
 }
+
+/** What the notices say when the backend stops: that it is restarting, and a turn it took with it (designer #28). */
+export function backendLost(code: number | null, turnLost: boolean): string[] {
+  return [
+    `Hermes's backend stopped (${code === null ? 'a signal' : `exit ${code}`}); restarting…`,
+    ...(turnLost
+      ? ['■ the running turn was lost with the backend · ↑ then enter sends your message again']
+      : []),
+  ]
+}

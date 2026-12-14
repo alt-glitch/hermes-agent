@@ -5,10 +5,18 @@
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
 import { makeWorld, type World } from '../../judge/world'
 
+/** The terminal UI's bundle (`hermes-terminal.js`), as `hermes` starts it. */
+const NEW = [
+  'node',
+  '--experimental-ffi',
+  '--no-warnings',
+  join(import.meta.dir, '..', '..', 'dist', 'hermes-terminal.js'),
+]
 const worlds: World[] = []
 const ptys: Pty[] = []
 
@@ -46,12 +54,12 @@ describe('mouse selection', () => {
       '',
     )
     worlds.push(world)
-    const pty = new Pty(launchFor('new', world, [], [80, 24]))
+    const pty = new Pty({ ...launchFor('new', world, [], [80, 24]), argv: NEW })
     ptys.push(pty)
-    await waitFor(async () => (await pty.screen()).text.join('\n').includes('/help for commands'), 'ready')
+    await waitFor(async () => (await pty.screen()).text.join('\n').includes('● '), 'ready')
     for (const char of 'select me\r') pty.write(char)
     await waitFor(async () => (await pty.screen()).text.join('\n').includes('Second line here.'), 'the reply')
-    await waitFor(async () => (await pty.screen()).text.some(row => row.includes('─ ready')), 'idle')
+    await waitFor(async () => (await pty.screen()).text.some(row => /✓ [\d.]+s/.test(row)), 'idle')
     const screen = (await pty.screen()).text
     const first = screen.findIndex(row => row.includes('First line of the answer.'))
     const second = screen.findIndex(row => row.includes('Second line here.'))
@@ -62,13 +70,13 @@ describe('mouse selection', () => {
     pty.write(mouse(32, end, second))
     pty.write(mouse(0, end, second, true))
     await waitFor(
-      async () => (await pty.screen()).styled[first]?.includes('bg=#3a3a55') ?? false,
+      async () => (await pty.screen()).styled[first]?.includes('bg=#3a3a3a') ?? false,
       'the highlight',
     )
     pty.write('\x03')
     await waitFor(() => copied(pty).length === 1, 'the copy')
     expect(copied(pty)[0]).toBe('First line of the answer.\n\nSecond line here.')
-    await waitFor(async () => !(await pty.screen()).styled.some(row => row.includes('bg=#3a3a55')), 'cleared')
+    await waitFor(async () => !(await pty.screen()).styled.some(row => row.includes('bg=#3a3a3a')), 'cleared')
     expect(pty.exitCode).toBeNull() // Ctrl+C with a selection copies; it does not quit
     const word = (screen[second]?.indexOf('line') ?? 0) + 1
     for (const release of [false, true, false, true]) pty.write(mouse(0, word, second, release))
