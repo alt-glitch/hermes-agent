@@ -117,7 +117,8 @@ test(`portal: a bearer token typed on Add server reaches only the agent's .env; 
     await app.waitFor(`!!document.querySelector('[data-app="remote"] .conn-app-trigger')`, 'server card')
   })
   const yaml = readFileSync(join(w.home, 'config.yaml'), 'utf8')
-  expect(yaml).toContain('Authorization: Bearer ${MCP_REMOTE_API_KEY}')
+  // The YAML writer may quote the value or use flow style: compare the value, not the layout.
+  expect(yaml).toMatch(/Authorization: '?Bearer \$\{MCP_REMOTE_API_KEY\}'?/)
   expect(yaml).not.toContain('sk-e2e-1')
   expect(readFileSync(join(w.home, '.env'), 'utf8')).toContain('MCP_REMOTE_API_KEY=sk-e2e-1')
 })
