@@ -76,7 +76,8 @@ const prose = (chars: number): string => {
   const syllables =
     'ba be bi bo bu da de di do du ka ke ki ko ku la le li lo lu ma me mi mo mu na ne ni no nu'.split(' ')
   let seed = 12345
-  const next = (): number => (seed = (seed * 1103515245 + 12345) % 2 ** 31)
+  // 32-bit integer steps (Math.imul): a float product past 2 ** 53 loses bits and the sequence falls into a short cycle.
+  const next = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff)
   const out: string[] = []
   let size = 0
   while (size < chars) {
