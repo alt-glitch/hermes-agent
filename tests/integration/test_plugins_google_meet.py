@@ -22,6 +22,7 @@ from tests.integration.test_plugins_browser_api import call
 from tests.integration.waiting import until
 
 from hermes.agent import Session, SessionOptions
+from hermes.plugins.runtime.shared import SHARED
 
 SOURCE = Path(__file__).resolve().parents[2] / "plugins" / "google-meet"
 URL = "https://meet.google.com/abc-defg-hij"
@@ -102,6 +103,7 @@ def test_the_conversation_that_joined_leaves_the_call_unless_a_run_hands_it_over
             until(lambda: (meetings / "abc-defg-hij" / "env.json").is_file())
             assert _alive(record["pid"])   # the bot outlives the turn that started it
             session.finish("closed")
+        SHARED.close_all()   # what the process's exit does: every queued session.end is delivered first
         try:
             if leaves:
                 # session.end reaches the plugin off the conversation's thread; meet_leave's record goes last
