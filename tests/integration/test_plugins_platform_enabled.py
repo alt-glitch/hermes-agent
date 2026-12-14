@@ -6,14 +6,18 @@ channel from `HERMES_MOBILE_PUSH_HOME_CHANNEL`, else `device`. The rows here go 
 (`platform_settings`, the enabled check and the home list the gateway and the desktop use).
 """
 
+import asyncio
+import json
 from pathlib import Path
 
 import pytest
 from ruamel.yaml import YAML
+from tests.integration.waiting import until_async
 
 from hermes.core.home import Home
 from hermes.gateway import platform_fields
 from hermes.gateway.config import platform_settings
+from hermes.gateway.process.assembly import start, stop
 from hermes.plugins import Plugins
 from hermes.plugins.bindings.gateway import PluginPlatformSpec, platform_specs
 
@@ -48,7 +52,11 @@ def truthy(plugin):
 
 
 def make(setup):
-    raise RuntimeError("not started in this test")
+    import json
+    from hermes_plugin.platform import Fatal
+
+    (setup.plugin.data_dir / "made.json").write_text(json.dumps({"token": setup.token, "home": setup.home_channel}))
+    raise Fatal("stand-in: the adapter's setup was recorded")
 '''
 
 
@@ -117,3 +125,30 @@ def test_the_keys_need_api_1_6(tmp_path: Path) -> None:
     entry = Plugins.open(home, {}).entry("pushy")
     assert entry is not None and entry.manifest is None
     assert any("platform[0]" in problem and '1.6' in problem for problem in entry.problems), entry.problems
+
+
+@pytest.mark.parametrize("paired", [True, False])
+def test_the_gateway_starts_a_paired_platform_with_no_token_and_its_home(tmp_path: Path, paired: bool) -> None:
+    """Through the gateway's own start: a paired platform's factory is reached with no token (the relay variables
+    are unset) and the constant home; an unpaired one is not started at all."""
+    home = _home(tmp_path)
+    if paired:
+        _pair(home)
+    tree = YAML(typ="safe").load((home.path / "config.yaml").read_text()) or {}
+    environ = {"HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+    made = home.path / "plugin-data" / "pushy" / "made.json"
+
+    async def scenario() -> None:
+        running = await start(home, environ, tree, tree)
+        try:
+            if paired:
+                await until_async(made.is_file, timeout=10)
+        finally:
+            async with asyncio.timeout(10):
+                await stop(running)
+
+    asyncio.run(scenario())
+    if paired:
+        assert json.loads(made.read_text()) == {"token": "", "home": "device"}
+    else:
+        assert not made.exists()
