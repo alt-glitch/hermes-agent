@@ -167,9 +167,6 @@ class GatewayDoor:
             return {"status": "failed", "to": route.label, "reason": "runtime_unavailable",
                     "error": "Messaging an agent on another gateway is not available in this version — the message "
                              "was NOT sent."}
-        target = self.peers(route.recipient)
-        if target is None:
-            return no_owner(route, text, reply) | {"to": route.label}
         running = self.app.services.live.running_request(self.session)
         request = running[1] if running else ""
         db = self.app.services.state
@@ -180,6 +177,13 @@ class GatewayDoor:
         receipt = self._receipt(route, call, len(named), reply, text)
         receipt = next((replace(r, reply=reply, preview=receipt.preview) for r in named if r.id == receipt.id), receipt)
         delivery = DeliveryId(receipt.id)
+        target = self.peers(route.recipient)
+        if target is None:
+            # Nothing is sent: the gate's receipt and ask go too, so the call's wake does not wait on it and the
+            # resend the answer allows is not refused as a repeat.
+            bot_deliveries.done(db, delivery)
+            self.chains.release(self.session, "bot:" + route.recipient, self._body)
+            return no_owner(route, text, reply) | {"to": route.label}
         # The receipt first: a stop right after the admission still finds what it has to wait for.
         bot_deliveries.record(db, receipt)
         author = json.dumps({"id": f"bot:{self.app.services.home.profile.name}", "hops": self._hop, "reply": reply})
@@ -292,6 +296,8 @@ def outcome(receipt: Delivery, peers: Peers, now: float, epoch: str) -> JsonObje
         # A turn stopped mid-run (the sender's cancel, or a Stop on the teammate) did not fail (main
         # `_admission_outcome`): the sender hears `cancelled`, never a failure to retry.
         return entry | {"status": "cancelled"}
+    if admission.outcome == "shutdown":
+        return entry | {"status": "failed", "error": "its gateway stopped during the turn", "reason": "unknown"}
     return entry | {"status": "failed", "error": f"its turn ended without an answer ({admission.outcome})",
                     "reason": "unknown"}
 

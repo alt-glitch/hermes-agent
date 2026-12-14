@@ -236,3 +236,40 @@ def test_a_cancel_names_only_this_agents_own_requests(tmp_path: Path) -> None:
             "cancel takes the delivery_id from your own message_agent ack. Do not retry.")
         assert str(door.cancel(str(ack["delivery_id"]), "@sam")["error"]).startswith("No request with that delivery_id")
         assert str(door.cancel("bot:" + "0" * 64, "")["error"]).startswith("No request with that delivery_id")
+
+
+def test_a_teammate_turn_its_gateway_stopped_is_not_reported_cancelled(tmp_path: Path) -> None:
+    """main `_admission_outcome`: an interrupted turn reads `cancelled` only when someone stopped it; one its own
+    gateway stopped (owner_stopped) is `failed`, since nobody cancelled it."""
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        ack = _door(apps, tmp_path).deliver(Route("local", "eve", "@eve"), "Message from 🤖 Dawn: take your time", True)
+        assert engines["eve"].started.wait(10)
+        apps["eve"].services.live.close()
+        apps["eve"].services.live.join(5)
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        assert _settled(apps, tmp_path, time.time()) == 1
+        apps["default"].services.live.join(5)
+        wake = _wake(engines["default"])
+        assert (wake["delivery_id"], wake["status"], wake["outcome"]) == (
+            ack["delivery_id"], "failed",
+            "@eve never answered: its gateway stopped during the turn. Do not resend blindly.")
+
+
+def test_a_teammate_no_gateway_serves_leaves_nothing_to_wait_on(tmp_path: Path) -> None:
+    """A gated call to @eve and @zed, where no gateway here serves zed: zed is told NOT sent, the sender is woken by
+    eve's answer alone (not after a 30 minute wait), and the resend the answer allows is not a repeated ask."""
+    with ExitStack() as stack:
+        apps, engines = _served(stack, tmp_path, "default", "eve")
+        door = _door(apps, tmp_path)
+        eve, zed = Route("local", "eve", "@eve"), Route("local", "zed", "@zed")
+        assert door.gate([eve, zed], "status?") == Gate()
+        door.deliver(eve, "Message from 🤖 Dawn (@default): status?", True)
+        missing = door.deliver(zed, "Message from 🤖 Dawn (@default): status?", True)
+        assert missing["reason"] == "runtime_unavailable" and "NOT sent" in str(missing["error"])
+        assert [r.target for r in bot_deliveries.pending(apps["default"].services.state)] == ["eve"]
+        assert _settled(apps, tmp_path) == 1
+        assert _wake(engines["default"]) | {"delivery_id": ""} == {
+            "outcome": "@eve answered.", "to": "@eve", "status": "settled", "delivery_id": "", "reply": "ok"}
+        assert door.gate([zed], "status?") == Gate()
