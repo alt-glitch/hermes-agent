@@ -1,6 +1,7 @@
 /** Agents and Kanban in the Market (main's bundled desktop plugins): their switches write main's decision record and
  *  the choice survives a relaunch. */
 import { afterEach, expect, test } from 'bun:test'
+import { once } from 'node:events'
 
 import { guard } from './conversation.e2e.test'
 import { World } from './world'
@@ -38,6 +39,11 @@ test(`portal: the Market's Agents and Kanban switches keep main's choices across
       'hermes-bots': false,
       kanban: true,
     })
+    // Quit for real: the renderer's storage reaches disk on a clean exit, not on a kill.
+    if (!app.process) throw new Error('Missing Electron process')
+    const exited = once(app.process, 'exit')
+    app.requestQuit()
+    expect((await exited)[0]).toBe(0)
   })
   const next = await w.launch()
   await guard(w, next, 'built-in-features-relaunch', async () => {
