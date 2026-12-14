@@ -79,6 +79,24 @@ button.primary:disabled {
   opacity: 0.6;
   cursor: default;
 }
+#cancel {
+  align-self: flex-end;
+  padding: 6px 16px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#cancel[hidden] {
+  display: none;
+}
+#cancel:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .option {
   display: flex;
   gap: 8px;
