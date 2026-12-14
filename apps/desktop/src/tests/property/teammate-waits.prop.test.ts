@@ -1,12 +1,19 @@
 /** The "Waiting on teammates" strip's rules from main's plugins/hermes-bots/teammate-waits.test.ts: only a failure
  * can be dismissed, a failure always reads in plain words in every bundled locale, and an age never goes backwards. */
 import { expect, test } from 'bun:test'
-import type { TeammateDelivery } from '@hermes/wire'
+import { newSessionId, RpcError, type TeammateDelivery } from '@hermes/wire'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 
-import { compactAge, failureReason, visibleDeliveries } from '../../bots/teammate-waits-rules'
+import {
+  compactAge,
+  failureReason,
+  isOwnBotChat,
+  pollFailure,
+  teammateFor,
+  visibleDeliveries,
+} from '../../bots/teammate-waits-rules'
 import { holds } from './support/holds'
 
 const STATES = ['queued', 'claimed', 'working', 'waiting_on_you', 'failed'] as const
@@ -88,4 +95,30 @@ test('an age counts up through seconds, minutes, hours and days and never below 
     }),
     300,
   )
+})
+
+test("the strip belongs only to the profile's own Bot Chat", () => {
+  const chat = newSessionId()
+  expect(isOwnBotChat(chat, chat)).toBe(true)
+  expect(isOwnBotChat(chat, newSessionId())).toBe(false)
+  expect(isOwnBotChat(null, chat)).toBe(false)
+  expect(isOwnBotChat(undefined, chat)).toBe(false)
+})
+
+test('a failed poll keeps the last rows; only a missing method means no strip (main 4b4f87920d)', () => {
+  expect(pollFailure(new RpcError('method_not_found', 'Method not found'))).toBe('no-strip')
+  for (const error of [
+    new RpcError('disconnected', 'gone'),
+    new RpcError('internal', 'db'),
+    new Error('timed out'),
+  ])
+    expect(pollFailure(error)).toBe('stale')
+})
+
+test('Open never resolves to the sender, and waits for a teammate the roster has not caught up with (main b210b45834)', () => {
+  const profiles = [{ name: 'alice' }, { name: 'scribe' }]
+  expect(teammateFor(profiles, 'alice', { target: 'scribe' })).toBe(profiles[1] ?? null)
+  expect(teammateFor(profiles, 'alice', { target: 'alice' })).toBeNull()
+  expect(teammateFor(profiles, 'alice', { target: 'newcomer' })).toBeNull()
+  expect(teammateFor(undefined, 'alice', { target: 'scribe' })).toBeNull()
 })

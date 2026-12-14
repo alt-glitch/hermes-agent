@@ -11,7 +11,7 @@
  * method meaning no strip, Open never routing to the sender's own chat).
  */
 
-import { RpcError, type SessionId, type TeammateDelivery } from '@hermes/wire'
+import type { SessionId, TeammateDelivery } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../app/services'
@@ -25,9 +25,12 @@ import {
   compactAge,
   DISMISSED_KEY,
   failureReason,
+  isOwnBotChat,
+  pollFailure,
   REASON_CODES,
   readDismissed,
   type Reasons,
+  teammateFor,
   visibleDeliveries,
 } from './teammate-waits-rules'
 
@@ -52,12 +55,12 @@ const useDeliveries = (profile: string, session: SessionId): Poll | null => {
     const run = async () => {
       try {
         const client = await backends.client(profile)
-        if (mine === null) mine = (await client.call('bots.get')).session?.id === session
+        if (mine === null) mine = isOwnBotChat((await client.call('bots.get')).session?.id, session)
         if (!mine || stopped) return
         const { deliveries } = await client.call('bots.deliveries')
         if (!stopped) setPoll({ rows: deliveries, stale: false, at: Date.now() })
       } catch (error) {
-        if (error instanceof RpcError && error.kind === 'method_not_found') return
+        if (pollFailure(error) === 'no-strip') return
         if (!stopped) setPoll(last => (last ? { ...last, stale: true, at: Date.now() } : last))
       }
       if (!stopped) timer = setTimeout(() => void run(), POLL_MS)
@@ -82,9 +85,7 @@ const DeliveryRow = ({ row, now, sender, onDismiss }: RowProps) => {
   const services = useServices()
   const { t } = services
   const { bots } = useCommands()
-  const teammate = useStore(services.profiles.state, state =>
-    row.target === sender ? undefined : state.value?.profiles.find(p => p.name === row.target),
-  )
+  const teammate = useStore(services.profiles.state, state => teammateFor(state.value?.profiles, sender, row))
   const reasonWords = Object.fromEntries(
     REASON_CODES.map(code => [code, t.t(`plugins.hermesBots.waiting.reasons.${code}`)]),
   ) as Record<keyof Reasons, string>

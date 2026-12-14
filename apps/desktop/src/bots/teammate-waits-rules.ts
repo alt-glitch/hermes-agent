@@ -1,5 +1,5 @@
 /** The "Waiting on teammates" strip's rules, apart from React (main: plugins/hermes-bots/teammate-waits.tsx). */
-import type { TeammateDelivery } from '@hermes/wire'
+import { RpcError, type Profile, type SessionId, type TeammateDelivery } from '@hermes/wire'
 
 import type { KeyValue } from '../core/kv'
 import type { Messages } from '../i18n/types'
@@ -58,3 +58,21 @@ export const REASON_CODES: readonly (keyof Reasons)[] = [
   'cancelled',
   'unknown',
 ]
+
+/** The strip belongs only to the composer of the profile's own Bot Chat (the root the server names; clients address
+ * a compressed conversation by its root). */
+export const isOwnBotChat = (botChat: SessionId | null | undefined, session: SessionId): boolean =>
+  botChat !== null && botChat !== undefined && botChat === session
+
+/** What a failed poll means: a backend without the method has no strip; anything else (a timeout, a dropped
+ * socket, a storage error) is NOT an empty answer, so the last rows stay, marked stale. */
+export const pollFailure = (error: unknown): 'no-strip' | 'stale' =>
+  error instanceof RpcError && error.kind === 'method_not_found' ? 'no-strip' : 'stale'
+
+/** The teammate Open fronts: its own profile, or null while the roster has not caught up with it. Never the
+ * sender itself, whose chat is the one already open. */
+export const teammateFor = <P extends Pick<Profile, 'name'>>(
+  profiles: readonly P[] | undefined,
+  sender: string,
+  row: Pick<TeammateDelivery, 'target'>,
+): P | null => (row.target === sender ? null : (profiles?.find(p => p.name === row.target) ?? null))
