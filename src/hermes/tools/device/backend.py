@@ -32,6 +32,7 @@ from hermes.tools.exec.spawn import Finished
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 _EXEC_GRACE_S = 30
+_ANSWER_GRACE_S = 2
 _CANCEL_TIMEOUT_S = seconds(10)
 _MAX_TIMEOUT_S = 86_400
 _TIMEOUT_EXIT = 124
@@ -39,6 +40,10 @@ _TIMEOUT_EXIT = 124
 
 def _not_run(why: str = "") -> Finished:
     return Finished(f"{NOT_RUN_PREFIX}{': ' + why if why else ''}]".encode(), b"", NOT_RUN_EXIT)
+
+
+def _stopped_or_late(stop: Callable[[], bool], late: float) -> bool:
+    return stop() or time.monotonic() >= late
 
 
 def not_run(output: str) -> bool:
@@ -95,13 +100,20 @@ class DeviceBackend(FileJobs):
             if not grant:
                 return _not_run("it has not allowed this action")
             started = time.monotonic()
+            # The app ends the command at `timeout_s` and answers; one that has not answered a moment later is
+            # stopped from here (`main`'s environment cancels at the command's timeout).
+            late = started + timeout_s + _ANSWER_GRACE_S
             try:
                 answer = route.request("device.exec", {**params, "grant": grant},
-                                       timeout=seconds(timeout_s + _EXEC_GRACE_S), cancelled=stop)
+                                       timeout=seconds(timeout_s + _EXEC_GRACE_S),
+                                       cancelled=partial(_stopped_or_late, stop, late))
             except DeviceRequestError as exc:
-                if stop():
+                if exc.code == 0:  # sent and never answered: it may be running there, so it is stopped
                     self._cancel(params)
+                if stop():
                     return Finished(b"", b"", 130, interrupted=True)
+                if exc.code == 0 and time.monotonic() >= late:
+                    return Finished(b"", b"", _TIMEOUT_EXIT, timed_out=True)
                 if exc.code == 4403:
                     route.grants.drop(grant)  # the app forgot it (a restart, a setting change): ask once more
                     if not last:
