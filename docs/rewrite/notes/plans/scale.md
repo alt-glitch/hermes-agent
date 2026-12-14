@@ -454,3 +454,7 @@ example: please reword it when you next touch it. Whichever lands second merges 
   s) and expect a cold start of seconds with "upgrading" never shown. (3) Optional, from core: make the fake
   provider refuse a request over N bytes with a 400 context_length_exceeded to exercise compaction on resume.
   Checklist items 1-5 done; nothing needs the operator.
+
+## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
+rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
+MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.

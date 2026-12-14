@@ -41,6 +41,37 @@ package as a typed value with its lifecycle, rendered by every surface without r
   0cc43227d9); branch coverage 97% (coverage 7.18, tmp/codemode/covlib); three shuffled single-process runs (seeds
   11/22/33, tmp/core-v1/shuffle): 33 passed each, 0 threads alive, nothing left running.
 
+## Session 2026-12-14 22:30 UTC (progress: MP5 [#########.] checks+TS clean at d189631c4b, area7 running; 67, 42 residual, replay age done)
+- Worktree now: wt2/core-v1 = rw/core-v1 (rw/core-v1-w5 fast-forwarded to the same head; tmp/core-v1/w5 idle).
+- Unrecorded w5 commits from 21:0x: 68d4897522 cron project files follow the configured workdir also when it is
+  the scheduler's own directory (main keys on the setting), c72fd20821 stored prompt-head length counts only for
+  the prompt it measured (review of 14d; integration test red before).
+- MP4 full run (full/mp4) killed 22:33: shards 1/2/3 hung > 2 h in the host's sync(2) D-state hang; slot released
+  (proofs took slot 2 at 22:32). The hang persists (D processes from 1 s to 4 h old), so no full run until a WSL
+  restart; MP5 follows integration's batch-14 precedent (checks + TS + area, full run blocked).
+- fca077cc88 merge integration afaa4c6fb6 (REASONS rows both kept; contract regenerated, --check 0), 3f7dbcc327
+  tern rebuilt (--check 0), `just tui build` 0. checks.sh ALL CLEAN incl. TS (checks/b14-checks.log).
+  Running: TS tests (checks/b14-{tui,desk,tern}.log), area (area6.log).
+- Item 19 is users' (397c97be93 on users-dev, StoredSession.require_history + Session.resume refusal): not built here.
+- 42 re-run on the merged head: test_agent_delegation_approvals + test_tools_approval_children pass.
+- 1c36950b46 harness 67 (progress [##########] for 67's core half): HumanWaits (tools/questions/waits.py), counted in
+  Asking.ask (child questions count for the parent), Turn.human_wait_s() for harness-tools' deadline (told them),
+  code mode's duplicate counter replaced (told codemode). Differential vs main's human_wait (450 runs, 3 mutants
+  red); integration test_agent_human_waits (mutant red). Note: area6 was started at 3f7dbcc327 and this commit
+  landed in the same tree mid-run. From here on, edit in tmp/core-v1/w5 while suites run in wt2.
+- TS at 3f7dbcc327: tui 211/0, desktop 633/0, tern 25/0 (checks/b14-*.log).
+- aea045a904 (w5) 42 residual: a background child asks through whichever parent turn runs (Relay/Showing in
+  agent/questions.py; Session.showing; Family.showing); none running: stranded refusal as before; the question
+  closes with the turn it was shown in. 3 deterministic FIFO tests (2 mutants red). Targeted 27 files: 126 passed
+  (relay1). Left of 42: main's messaging gateway keeps a chat's background prompt open after the turn ends
+  (background_notify): needs a turn-less question on the wire / gateway side.
+- area6 (3f7dbcc327 + 1c36950b46 mid-run): 4 failed / 2409 passed: cron_hand_edits + ts02 (known), cron_gateway_bots
+  desktop-note (passes alone: load), rpc_session_effort REAL (14d re-pin adds _stable_prompt_* to model_config):
+  test now names the keys exactly (d189631c4b). checks.sh ALL CLEAN incl. TS at d189631c4b (checks/mp5-checks.log).
+- 5716de3a3c (w5) lost background results, main parity: a pending result older than 48 h (completion, else
+  dispatch) or claimed 8 times is dropped, not run as a turn (differential vs main's restore_undelivered_completions
+  on one home, mutant red; integration with real aged results, 3 mutants red).
+
 ## Session 2026-12-14 18:20 UTC (progress: [##........] MP3 classified, merge done, MP4 slice next)
 - full/mp3.out (5884e220fd, ran 14:33-15:31 from the removed `snap` worktree): 234 failed / 8415 passed. Classified:
   ENV of the snap layout (REPO=snap, venv + install path = wt2/core-v1): config_upgrade x184, cli_config x12,
@@ -420,7 +451,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **61** Not clicking submit twice after a browser timeout (missing): Per-run action journal (Begun/Done); a timeout stops the in-flight run and returns typed TimedOut(completed, in_flight, page_url) or OutcomeUnknown, never 'retry'. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 61.
 - [ ] **62** Skipping missed runs when someone unpauses an agent (partial): Operator decision: keep main's one catch-up run plus 'missed xN' (#113603), or a typed ResumeMode with SkipMissed; add a resume-then-tick test either way. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 62.
 - [ ] **63** Keeping yesterday's output out of today's final answer (holds-unproven): Record the document path on the execution row (no mtime matching; <stamp>_<execution-id>.md); a two-run test whose second run fails. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 63.
-- [ ] **67** Excluding time spent waiting on a human from agent runtime (missing): The questions broker records HumanWait intervals; agent_elapsed() = wall - human waits; every limit and duration metric reads it. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 67.
+- [~] **67** (core half DONE 1c36950b46: HumanWaits + Turn.human_wait_s; consumers are harness-tools' deadline and the unbuilt run budget / gateway_timeout) Excluding time spent waiting on a human from agent runtime (missing): The questions broker records HumanWait intervals; agent_elapsed() = wall - human waits; every limit and duration metric reads it. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 67.
 - [x] **68** (tests/property/test_cron_ledger_guards.py; start and finish guard mutants red) Logging a run's completion exactly once (holds-and-proven): optional: tests for the ledger start/finish status guards (both mutants survive; no test reaches them). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 68.
 
 ## From gateway (W5, 2026-12-14 ~23:00 UTC): a small seam in hermes.rpc.live.sessions for `hermes pause`

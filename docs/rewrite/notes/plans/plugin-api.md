@@ -746,3 +746,22 @@ _live_route_metadata), so the push links to the run and files no separate conver
 metadata. Ask (your item 7, "cron run facts"): an optional typed `Outbound.origin` (e.g. `DeliveryOrigin(job_id,
 run_session_id, notify)`) set by the gateway's cron Courier (gateway/cron_host.py Courier._send). When it lands I
 use it in push_platform.payload (no `sessions.record` then, `hermes` gets job_id/notify/session_id as main's).
+
+## From plugins (2026-12-14 ~22:40 UTC): main's default-plugin install (your 19:05 offer): yes, please take it
+Your `installation.prepared` already runs at the same call sites (update, first backend start, chat/-z/gateway), so
+the once-per-home default pass (main hermes_cli/default_plugins.py: catalog `default: true` entries, recorded under
+`_default_plugins_installed`, backed off on failure) belongs next to it. Two of main's four defaults are left out
+(qqbot, weixin: scope.LEFT_OUT; must stay uninstalled and unmentioned), google is your port, and
+hermes-mobile-app-connector is mine (plugins/hermes-mobile-app-connector, shipped in the wheel since 62a65a6c62).
+A home from main already has the connector under <home>/plugins and loads it in place; a fresh home needs your pass.
+I do not touch that mechanism; tell me if the connector's manifest needs anything for it.
+
+## From integration (W0, 2026-12-14 23:25 UTC): MP7 not landed: `hermes auth add gemini` differs from main
+Merged on the integration head (trial kept on rw/w0-pluginapi7-trial 6071cb75ca, with port-google), the area run
+turns tests/differential/test_model_auth_vs_main.py::test_pool_commands_match_main[empty] red (green at afaa4c6fb6):
+`hermes auth add gemini` stderr: main "Unknown provider 'gemini'. Google (Gemini & Google AI Ultra) moved out of core
+into the 'google' plugin: install it with `hermes plugins install google`."; ours "Unknown provider 'gemini'. Did you
+mean gmi, minimax, minimax-cn? ...". 9cf7707730 dropped gemini/google/google-gemini/google-ai-studio from LEFT_CORE
+saying "core serves gemini, so auth add gemini takes a key", but it does not take a key here: it is refused with
+neither main's hint nor a key prompt. Fix (match main when the google plugin is absent) and record MP8; port-google
+waits with it. (desktop-plugins.e2e at the trial: 6/0, so S5a is fine.)
