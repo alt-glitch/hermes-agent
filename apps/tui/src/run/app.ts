@@ -35,7 +35,7 @@ import { Menu } from './menu'
 import { clientCommand, palette, type ClientHost } from './commands'
 import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
-import { hasInterpolation, interpolate, shellText, spliced } from './shell'
+import { hasInterpolation, interpolate, runShell, spliced } from './shell'
 import { faces, Strings } from '../strings'
 import { Confirm } from './confirm'
 import { heard, pressed, Voice } from './voice'
@@ -49,6 +49,7 @@ import { Conversation } from './conversation'
 import { signalOf } from '../views/turn'
 import { Reports, sessionReport } from './reports'
 import { NO_CHROME, type Chrome } from './chrome'
+import { InlineScrollback } from './inline'
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -145,6 +146,7 @@ export class TerminalApp {
   private readonly launched = new LaunchLatency()
   /** The title, program status, resume record and bells (`./reports`). */
   readonly reports: Reports
+  private readonly inlined: InlineScrollback | null
   /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
   private stopped = false
   constructor(
@@ -157,6 +159,7 @@ export class TerminalApp {
     private readonly chrome: Chrome = NO_CHROME,
   ) {
     this.reports = new Reports(launch, chrome)
+    this.inlined = launch.inline ? new InlineScrollback(rows => chrome.scrollback?.(rows)) : null
     this.journal = new Journal(launch.home, Date.now, () => backend.client.hello?.profile)
     this.history = new History(join(launch.home, '.hermes_history'))
   }
@@ -572,9 +575,18 @@ export class TerminalApp {
       .catch(() => null)
   }
 
-  /** Ctrl+G: the draft in `$EDITOR`; what it saves is sent, as main's openEditor submits it. */
+  /** Whether `chat` is still the conversation on screen; if so it is drawn again. */
+  private readonly shown = (chat: SessionState): boolean => {
+    if (chat !== this.session || this.stopped) return false
+    this.render()
+    return true
+  }
+
+  /** Ctrl+G: the draft in `$EDITOR`; what it saves is sent, as main's openEditor submits it. Saved for a chat no
+   * longer on screen, it stays that chat's draft. */
   private async editor(): Promise<void> {
-    if (await this.inputs.editDraft(this.chrome.edit)) await this.submit()
+    const inputs = this.inputs
+    if ((await inputs.editDraft(this.chrome.edit)) && inputs === this.inputs) await this.submit()
     this.render()
   }
 
@@ -610,7 +622,7 @@ export class TerminalApp {
     }
     if (shell !== '') {
       this.draft.clear()
-      return this.shell(shell)
+      return runShell(this.session, this.backend.client, this.launch.cwd, shell, this.shown)
     }
     const clarify = this.session.prompts.find(p => p.kind === 'clarify')
     const typed = clarify === undefined ? null : this.asking.typed(clarify, text)
@@ -633,19 +645,6 @@ export class TerminalApp {
       if (session !== this.session || this.stopped || this.draft.text() !== text) return
     }
     await this.inputs.send(this.create(), false, undefined, prepared)
-    this.render()
-  }
-
-  /** `!command`: run in a shell here (`shell.exec`); it and what it printed stay on this screen only. */
-  private async shell(command: string): Promise<void> {
-    const session = this.session
-    session.addLocal('user', `!${command}`, Date.now() / 1000)
-    this.render()
-    const result = await this.backend.client
-      .call('shell.exec', { command, cwd: this.launch.cwd })
-      .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
-    if (session !== this.session || this.stopped) return
-    session.addLocal('system', shellText(result), Date.now() / 1000)
     this.render()
   }
 
@@ -715,6 +714,7 @@ export class TerminalApp {
   render(): void {
     if (this.stopped) return
     const { cols, rows } = this.size()
+    this.inlined?.settle(this.session, this.viewport, this.layout(), optionsKey(this.look))
     const o = this.secret.active ? null : this.overlays.current
     const picker = o?.kind === 'menu' ? o.menu : null
     const work = o?.kind === 'work' ? o.panel.view(this.session.activity) : null
@@ -771,6 +771,7 @@ export class TerminalApp {
       }),
       attachments: this.inputs.attachmentLabels,
       busyMode: this.settings.busyMode,
+      inline: this.launch.inline,
     })
     this.drawn = s
     this.draw(

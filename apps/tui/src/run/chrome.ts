@@ -1,5 +1,6 @@
 /** What the terminal UI asks of the terminal it runs in, besides the screen (`main.ts` builds it on OpenTUI). */
 
+import type { Line } from '../text/styled'
 import type { ReportSink } from './reports'
 
 export interface Chrome extends ReportSink {
@@ -11,6 +12,8 @@ export interface Chrome extends ReportSink {
   readonly edit: (text: string) => Promise<string | null>
   /** Mouse tracking on or off (`/mouse`); whether it is now on. */
   readonly mouse?: (on?: boolean) => boolean
+  /** Inline mode: rows printed once into the terminal's own scrollback, above the frame. */
+  readonly scrollback?: (rows: readonly Line[]) => void
   /** `hermes ARGS` in this terminal with the UI suspended (`/setup`): its exit code, or why it did not start. */
   readonly hermes?: (
     args: readonly string[],

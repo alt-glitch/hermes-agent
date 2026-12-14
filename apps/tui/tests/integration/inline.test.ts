@@ -1,8 +1,8 @@
 /**
- * Inline and native mode (main's `HERMES_TUI_INLINE` / `HERMES_TUI_NATIVE`) against the real
- * backend: the UI draws in the normal screen, finished rows go to the terminal's own scrollback
- * once each (a redraw never prints a row twice), the composer and status rule stay at the bottom,
- * native mode shows no intro and clears its frame at exit.
+ * Inline and native mode (main's `HERMES_TUI_INLINE` / `HERMES_TUI_NATIVE`) in the terminal UI
+ * against the real backend: the UI draws in the normal screen, finished messages go to the
+ * terminal's own scrollback once each (a redraw never prints a row twice), the composer and status
+ * line stay at the bottom, native mode clears the screen at exit.
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -29,6 +29,9 @@ async function waitFor(check: () => Promise<boolean>, what: string, timeout = 20
 const has = (pty: Pty, text: string) => async () => (await pty.everything()).lines.join('\n').includes(text)
 const count = (lines: readonly string[], text: string): number =>
   lines.filter(line => line.includes(text)).length
+/** Turns ended so far: each draws one `✓ 0.6s · …` row, printed into the scrollback once the turn settles. */
+const ended = (pty: Pty, n: number) => async () =>
+  (await pty.everything()).lines.filter(line => /^\s*✓ [0-9.]+s/.test(line)).length === n
 
 async function send(pty: Pty, text: string): Promise<void> {
   for (const char of `${text}\r`) {
@@ -48,14 +51,13 @@ describe('inline mode', () => {
       '',
     )
     worlds.push(world)
-    const pty = new Pty(launchFor('old', world, [], [80, 24], { HERMES_TUI_INLINE: '1' }))
+    const pty = new Pty(launchFor('new', world, [], [80, 24], { HERMES_TUI_INLINE: '1' }))
     ptys.push(pty)
-    await waitFor(has(pty, '/help for commands'), 'the intro')
+    await waitFor(has(pty, '● '), 'ready')
     for (const n of [1, 2, 3]) {
       await send(pty, `question number ${n}`)
-      await waitFor(has(pty, `Reply ${n} line 8 with`), `reply ${n}`)
+      await waitFor(ended(pty, n), `turn ${n} to end`)
     }
-    await waitFor(async () => (await pty.screen()).text.some(row => row.includes('─ ready')), 'idle')
     const { lines, alternate } = await pty.everything()
     expect(alternate).toBe(false)
     expect(lines.length).toBeGreaterThan(24) // the conversation went past the screen into scrollback
@@ -64,21 +66,20 @@ describe('inline mode', () => {
       expect(count(lines, `Reply ${n} line 1 with`)).toBe(1)
       expect(count(lines, `Reply ${n} line 8 with`)).toBe(1)
     }
-    expect(count(lines, 'Hermes Agent')).toBe(1) // the intro printed once
+    // The frame is the composer and the status line at the bottom of the screen.
     const screen = (await pty.screen()).text
-    const rule = screen.findIndex(row => row.includes('─ ready'))
-    expect(rule).toBeGreaterThan(screen.length - 6)
-    expect(screen[rule + 1]?.trimStart().startsWith('❯')).toBe(true)
+    expect(screen.at(-1)).toContain('● fake-model')
+    expect(screen.at(-2)?.trimStart().startsWith('❯')).toBe(true)
   }, 90_000)
 
   test('native mode: no intro, and the frame is cleared at exit', async () => {
     const world = await makeWorld('it-native', [{ text: 'Native answer.' }], '')
     worlds.push(world)
-    const pty = new Pty(launchFor('old', world, [], [80, 24], { HERMES_TUI_NATIVE: '1' }))
+    const pty = new Pty(launchFor('new', world, [], [80, 24], { HERMES_TUI_NATIVE: '1' }))
     ptys.push(pty)
-    await waitFor(async () => (await pty.screen()).text.some(row => row.includes('─ ready')), 'ready')
+    await waitFor(has(pty, '● '), 'ready')
     await send(pty, 'hello native')
-    await waitFor(has(pty, 'Native answer.'), 'the reply')
+    await waitFor(ended(pty, 1), 'the turn to end')
     const { lines, alternate } = await pty.everything()
     expect(alternate).toBe(false)
     expect(count(lines, 'Hermes Agent')).toBe(0)
