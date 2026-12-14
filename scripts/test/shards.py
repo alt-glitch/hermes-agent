@@ -9,8 +9,9 @@ with its own HERMES_HOME (BENCH_HOME for the wrapper), so shards share nothing b
 summary lists every FAILED and ERROR line, the totals, and why tests were skipped; logs stay in
 --homes for reading.
 
---main is the original's checkout (with `b.sh` and `baseline.env` beside it). About 1,300 tests
-compare against the original and skip silently without it, so a run without --main says so loudly.
+--main is the original's checkout (with `b.sh` and `baseline.env` beside it, as
+scripts/audit/main-setup.sh leaves them). About 1,300 tests compare against the original and skip
+silently without it, so a run without --main says so loudly.
 Exit status is 0 only when every shard passed.
 """
 
@@ -76,7 +77,8 @@ def main() -> int:
     parser.add_argument("--homes", type=Path, help="fresh results directory (default: a new temporary directory)")
     parser.add_argument("--timings", type=Path, help="previous run directory containing shard-*.xml")
     parser.add_argument("--timeout", type=int, default=3600)
-    parser.add_argument("--main", type=Path, help="the original's checkout; sets HERMES_MAIN and HERMES_BASELINE")
+    parser.add_argument("--main", type=Path,
+                        help="the original's checkout; sets HERMES_MAIN, HERMES_BASELINE and HERMES_MAIN_BSH/_BIN")
     parser.add_argument("paths", nargs="*", default=["tests", "plugins"])
     args = parser.parse_args()
 
@@ -119,7 +121,9 @@ def main() -> int:
                     if line.startswith("PYTHONPATH=") for part in line.split("=", 1)[1].split(":")
                     if part.endswith("site-packages"))
         python = Path(site).parents[2] / "bin" / "python"
-        main_env = [f"HERMES_MAIN={args.main}", f"HERMES_BASELINE={args.main.parent / 'b.sh'} {python}"]
+        bsh = args.main.parent / "b.sh"
+        main_env = [f"HERMES_MAIN={args.main}", f"HERMES_BASELINE={bsh} {python}",
+                    f"HERMES_MAIN_BSH={bsh}", f"HERMES_MAIN_BIN={python.parent / 'hermes'}"]
     started = time.monotonic()
     running = []
     for index, shard in enumerate(shards):
