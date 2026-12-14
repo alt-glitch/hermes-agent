@@ -15,8 +15,8 @@ export interface Settings {
   readonly theme: 'auto' | 'light' | 'dark'
   /** `voice.record_key`: what starts and ends a take in voice mode. */
   readonly recordKey: RecordKey
-  /** `display.busy_input_mode`: a message sent while a turn runs interrupts it (main's default), waits in the
-   * queue, or steers the running turn. */
+  /** `display.busy_input_mode`: a message sent while a turn runs waits in the queue (main's terminal-UI default
+   * when the profile does not set it), interrupts the turn, or steers it. */
   readonly busyMode: BusyMode
   /** `display.tui_status_indicator`: the busy indicator (main's default: kaomoji). */
   readonly indicator: IndicatorStyle
@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmDestructive: true,
   theme: 'auto',
   recordKey: DEFAULT_RECORD_KEY,
-  busyMode: 'interrupt',
+  busyMode: 'queue',
   indicator: 'kaomoji',
   reasoning: 'expanded',
   reasoningFull: false,
@@ -67,7 +67,9 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
     recordKey: recordKey(read.values['voice.record_key']),
-    busyMode: busyMode(read.values['display.busy_input_mode']),
+    busyMode: busyMode(
+      read.explicit.includes('display.busy_input_mode') ? read.values['display.busy_input_mode'] : null,
+    ),
     indicator:
       INDICATOR_STYLES.find(style => style === read.values['display.tui_status_indicator']) ?? 'kaomoji',
     reasoning: reasoning(read.values['display.sections'], read.values['display.show_reasoning']),
@@ -91,9 +93,15 @@ function reasoning(sections: Json | undefined, show: Json | undefined): Reasonin
   return show === false ? 'collapsed' : 'expanded'
 }
 
+/**
+ * main Ink's `normalizeBusyInputMode`: the profile's own word, else `queue`. config.get fills an unset key with the
+ * config table's `interrupt` (the CLI's and messaging's default), so only a key config.yaml sets counts: in a
+ * full-screen UI a person is usually writing the next prompt while the reply streams, and an unasked interrupt
+ * loses work (main useConfigSync.ts `TUI_BUSY_DEFAULT`, gateway 6000702214).
+ */
 function busyMode(raw: unknown): BusyMode {
   const word = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
-  return word === 'queue' || word === 'steer' ? word : 'interrupt'
+  return word === 'interrupt' || word === 'steer' ? word : 'queue'
 }
 
 /**

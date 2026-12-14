@@ -243,11 +243,34 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /❯ follow-up text/)
   }, 60_000)
 
-  test("a message sent while a turn runs interrupts it by default (main's busy_input_mode)", async () => {
-    const { pty, world } = await start('interrupt', [
-      { text: 'slow answer '.repeat(80), chunk_delay: 0.05 },
-      { text: 'Redirected answer.' },
+  // main Ink's TUI_BUSY_DEFAULT: with no display.busy_input_mode in config.yaml a message typed mid-turn waits; the
+  // running turn is not cut (config.get answers the table's `interrupt` for an unset key, so only `explicit` counts).
+  test('with no busy_input_mode in the profile a message sent while a turn runs queues and the turn runs to its end', async () => {
+    const { pty, world } = await start('busy-default', [
+      { text: 'slow answer '.repeat(60), chunk_delay: 0.05 },
+      { text: 'Queued answer.' },
     ])
+    await waitFor(pty, '● fake-model')
+    await type(pty, 'first\r')
+    await waitFor(pty, /❯ +enter queues/)
+    await type(pty, 'and then this\r')
+    await waitFor(pty, 'queued and then this')
+    await waitFor(pty, 'Queued answer.', 30_000)
+    // The queued message went out after the whole first answer: all 60 repeats, nothing cut.
+    const ask = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .find(line => line.includes('and then this'))
+    expect((ask ?? '').split('slow answer').length - 1).toBe(60)
+  }, 60_000)
+
+  test('busy_input_mode interrupt: a message sent while a turn runs interrupts it', async () => {
+    const { pty, world } = await start(
+      'interrupt',
+      [{ text: 'slow answer '.repeat(80), chunk_delay: 0.05 }, { text: 'Redirected answer.' }],
+      {},
+      [100, 30],
+      'display:\n  busy_input_mode: interrupt\n',
+    )
     await waitFor(pty, '● fake-model')
     await type(pty, 'first\r')
     await waitFor(pty, 'ctrl+c to interrupt')
@@ -829,8 +852,8 @@ test('/new asks first (the safe answer selected), a running turn is left running
   expect(await waitFor(pty, screen => !screen.includes('Start a new session?'))).toContain('First answer.')
   await type(pty, 'stream please\r')
   await waitFor(pty, 'A long')
-  // While the turn runs the composer says what Enter does (display.busy_input_mode, main's default interrupts).
-  await waitFor(pty, /❯ +enter interrupts/)
+  // While the turn runs the composer says what Enter does (display.busy_input_mode unset: main Ink queues).
+  await waitFor(pty, /❯ +enter queues/)
   await type(pty, '/new\r')
   const kept = await waitFor(pty, 'the previous one keeps running in the background')
   expect(kept).not.toContain('Start a new session?')
