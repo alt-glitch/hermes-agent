@@ -25,11 +25,14 @@ caller asks of one conversation: `root_of`, `members`, `activity`.
 import json
 import sqlite3
 import time
+from collections.abc import Iterable
 from typing import Final
 
 from hermes.core.ids import SessionId
 
-IN_WINDOW: Final = "BETWEEN 0.0 AND 4200000000.0"  # trusted epoch seconds: a garbage cell ranks nowhere
+WINDOW: Final = (0.0, 4200000000.0)
+"""Trusted epoch seconds: a garbage cell ranks nowhere."""
+IN_WINDOW: Final = f"BETWEEN {WINDOW[0]!r} AND {WINDOW[1]!r}"
 
 
 def _marker(alias: str, key: str) -> str:
@@ -168,6 +171,31 @@ def root_of(conn: sqlite3.Connection, session_id: SessionId) -> SessionId | None
     """The root of the conversation *session_id* belongs to; None when there is no such session."""
     row = conn.execute(_ROOT_OF, (session_id,)).fetchone()
     return None if row is None else SessionId(str(row[0]))  # the file is the authority for its ids
+
+
+# `root_of` for many sessions in one statement: each walk up keeps the session it started from.
+_ROOTS_OF: Final = f"""WITH RECURSIVE lineage_up(origin, id) AS (
+    SELECT s.id, s.id FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?1))
+    UNION
+    SELECT u.origin, p.id FROM lineage_up u JOIN sessions c ON c.id = u.id JOIN sessions p ON p.id = c.parent_session_id
+    WHERE {continues('c', 'p')})
+SELECT u.origin, u.id, {is_root('s')} FROM lineage_up u JOIN sessions s ON s.id = u.id"""
+
+
+def roots_of(conn: sqlite3.Connection, session_ids: Iterable[str]) -> dict[str, SessionId]:
+    """`root_of` of each of *session_ids* that exists, read in one statement (a list reads the roots of a
+    page's sessions at once, never one statement per row)."""
+    wanted = list(dict.fromkeys(session_ids))
+    if not wanted:
+        return {}
+    present: set[str] = set()
+    tops: dict[str, SessionId] = {}
+    for origin, ident, root in conn.execute(_ROOTS_OF, (json.dumps(wanted),)):
+        present.add(str(origin))
+        if root:
+            tops[str(origin)] = SessionId(str(ident))
+    # A walk that never reaches a root (a ring of parents) leaves the session its own root, as `root_of` does.
+    return {ident: tops.get(ident, SessionId(ident)) for ident in wanted if ident in present}
 
 
 def members(conn: sqlite3.Connection, root: SessionId) -> list[SessionId]:
