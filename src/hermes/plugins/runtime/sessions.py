@@ -25,6 +25,7 @@ from hermes.store.admissions import CRON_OWNER
 from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionFilter, SessionStore, TitleRefused, open_state, resolve_id
+from hermes.tools.scheduling.replies import silent
 
 AUTOMATED = ("cron", "webhook", "msgraph_webhook")  # the sources of runs nobody typed into (`main`'s list)
 
@@ -106,8 +107,6 @@ class StoredSessions:
     def silent_runs(self, *, limit: int = 1000) -> tuple[str, ...] | None:
         """The newest automated runs whose last conversation row is a reply Hermes did not deliver because it
         was a silence marker (`hermes.tools.scheduling.replies.silent`, the rule the cron and webhook lanes use)."""
-        from hermes.tools.scheduling.replies import silent
-
         if not self.db.is_file():
             return ()
         found = []
