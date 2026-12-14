@@ -11,6 +11,7 @@ stays pending and the next claim finds it.
 """
 
 import json
+import logging
 import math
 import sqlite3
 import time
@@ -26,6 +27,18 @@ from hermes.core.redact import Mode, Redactor
 from hermes.core.units import epoch_seconds
 from hermes.store import lineage
 from hermes.store.db import Database
+
+log = logging.getLogger(__name__)
+
+
+# A pending result older than this (its completion, else its dispatch) is dropped instead of replayed as a turn
+# nobody is waiting on any more (`main`'s DELEGATION_REPLAY_MAX_AGE_SECONDS).
+REPLAY_MAX_AGE_S = 48 * 3600.0
+# Claims a pending result may take without being delivered before it is dropped (`main`'s
+# DELEGATION_MAX_DELIVERY_ATTEMPTS): a delivery that keeps failing must not run on every open for ever.
+MAX_DELIVERY_ATTEMPTS = 8
+# A claim older than this no longer protects a result from being dropped (`main`'s DELEGATION_CLAIM_STALE_SECONDS).
+CLAIM_STALE_S = 300.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,10 +352,40 @@ class DelegationLedger:
             (now, now, delegation_id)).rowcount == 1)
 
     def release(self, delegation_id: str, claim: str) -> None:
-        """Nothing was stored: the result is pending again for the next claimant."""
+        """Nothing was stored: the result is pending again for the next claimant, or dropped once its claims are
+        spent (`main`'s release_delivery)."""
+        now = time.time()
         self.db.write(lambda conn: conn.execute(
-            "UPDATE async_delegations SET delivery_claim = NULL, delivery_claimed_at = NULL WHERE delegation_id = ?"
-            " AND delivery_state = 'pending' AND delivery_claim = ?", (delegation_id, claim)))
+            "UPDATE async_delegations SET delivery_state = CASE WHEN delivery_attempts >= ? THEN 'dropped'"
+            " ELSE delivery_state END, delivery_claim = NULL, delivery_claimed_at = NULL, updated_at = ?"
+            " WHERE delegation_id = ? AND delivery_state = 'pending' AND delivery_claim = ?",
+            (MAX_DELIVERY_ATTEMPTS, now, delegation_id, claim)))
+
+    def drop_unreplayable(self, origin_session: str, now: float | None = None) -> list[str]:
+        """Drop the pending results of *origin_session* no turn should replay any more: completed (else
+        dispatched) more than `REPLAY_MAX_AGE_S` ago, or claimed `MAX_DELIVERY_ATTEMPTS` times without being
+        delivered. They end `dropped` (`main`'s terminal delivery state); the result stays readable. Returns their
+        ids, oldest first."""
+        when = time.time() if now is None else now
+
+        def change(conn: sqlite3.Connection) -> list[str]:
+            rows = conn.execute(
+                "SELECT delegation_id FROM async_delegations WHERE origin_session = ? AND state <> 'running'"
+                " AND delivery_state = 'pending' AND (delivery_claim IS NULL OR delivery_claimed_at < ?)"
+                " AND (? - COALESCE(NULLIF(completed_at, 0), dispatched_at) > ? OR delivery_attempts >= ?)"
+                " ORDER BY completed_at, delegation_id",
+                (origin_session, when - CLAIM_STALE_S, when, REPLAY_MAX_AGE_S, MAX_DELIVERY_ATTEMPTS)).fetchall()
+            for (delegation_id,) in rows:
+                log.warning("background delegation %s: its pending result is older than %.0f h or was claimed %d"
+                            " times; dropped, not replayed as a turn (the result stays readable)", delegation_id,
+                            REPLAY_MAX_AGE_S / 3600, MAX_DELIVERY_ATTEMPTS)
+            conn.executemany("UPDATE async_delegations SET delivery_state = 'dropped', delivery_claim = NULL,"
+                             " delivery_claimed_at = NULL, updated_at = ? WHERE delegation_id = ?"
+                             " AND delivery_state = 'pending'",
+                             [(when, i) for (i,) in rows])
+            return [i for (i,) in rows]
+
+        return self.db.write(change)
 
     def claim_all(self, origin_session: str) -> list[Completion]:
         return [c for i in self.pending(origin_session) if (c := self.claim(i)) is not None]

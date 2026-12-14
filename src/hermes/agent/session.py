@@ -908,7 +908,9 @@ class Session:
     def results_waiting(self) -> bool:
         """Background delegation results recorded for this conversation and not yet in it (one indexed read; the
         delegation machinery stays unloaded): a host that just opened it runs them as turns of their own."""
-        return bool(DelegationLedger(self._setup.store.db).pending(self.id))
+        ledger = DelegationLedger(self._setup.store.db)
+        ledger.drop_unreplayable(self.id)
+        return bool(ledger.pending(self.id))
 
     def deliver(self, notice: Notice, on_event: EventSink | None = None, *, uid: str | None = None
                 ) -> TurnResult | None:

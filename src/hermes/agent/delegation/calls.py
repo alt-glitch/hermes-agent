@@ -462,6 +462,7 @@ class Delegations:
     def notices(self) -> list[Notice]:
         """Every recorded result of this conversation not yet delivered, oldest first; claims nothing
         (`Session.deliver` holds, stores and settles each one: exactly once)."""
+        self.ledger.drop_unreplayable(self.family.parent_id)
         return [frames.notice(c.delegation_id, c.result, c.completed_at)
                 for c in self.ledger.offer(self.family.parent_id)]
 
@@ -514,3 +515,4 @@ def _alive(pid: int, started: int | None) -> bool:
     if live is None:
         return False
     return started is None or live.start_ticks is None or abs(live.start_ticks - started) <= 2
+
