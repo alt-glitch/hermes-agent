@@ -63,11 +63,11 @@ def _run(main: bool, tmp: Path, vault: dict[str, object], args: list[str], steps
         if main:
             stop_daemons(side)
         block = (parse((home / "config.yaml").read_text()) or {}).get("secrets")
-        dotenv = EnvFile.parse((home / ".env").read_bytes()).raw
+        left = EnvFile.parse((home / ".env").read_bytes()).raw
         runs = sorted(set((tools / "runs.log").read_text().splitlines()))
     finally:
         side.rename(tmp / ("main" if main else "ours"))
-    return code, screen.replace(str(side), "<side>").rstrip(), block, dotenv, runs
+    return code, screen.replace(str(side), "<side>").rstrip(), block, left, runs
 
 
 def _answer(term: Terminal, prompt: str, text: str) -> None:
@@ -75,6 +75,13 @@ def _answer(term: Terminal, prompt: str, text: str) -> None:
     term.wait_idle(200)
     term.type(text)
     term.press("enter")
+
+
+def _answers(*pairs: tuple[str, str]) -> Steps:
+    def steps(term: Terminal) -> None:
+        for prompt, text in pairs:
+            _answer(term, prompt, text)
+    return steps
 
 
 def _token_region_project(region: str, project: str) -> Steps:
@@ -94,14 +101,11 @@ CASES: dict[str, tuple[dict[str, object], list[str], Steps]] = {
     "bw-self-hosted": ({"projects": PROJECTS, "bws": {}}, ["secrets", "bitwarden", "setup"],
                        _token_region_project("3", "1")),
     "bw-a-wrong-number-first": ({"projects": PROJECTS, "bws": {"A_KEY": "x"}}, ["secrets", "bw", "setup"],
-                                lambda term: (_answer(term, "Paste access token", TOKEN),
-                                              _answer(term, "Select region", "9"),
-                                              _answer(term, "Select region", "2"),
-                                              _answer(term, "Select project", "1"))),
+                                _answers(("Paste access token", TOKEN), ("Select region", "9"),
+                                         ("Select region", "2"), ("Select project", "1"))),
     "bw-token-flag-then-pick": ({"projects": PROJECTS, "bws": {}},
                                 ["secrets", "bitwarden", "setup", "--access-token", TOKEN],
-                                lambda term: (_answer(term, "Select region", "1"),
-                                              _answer(term, "Select project", "1"))),
+                                _answers(("Select region", "1"), ("Select project", "1"))),
 }
 
 
@@ -143,12 +147,12 @@ ONEPASSWORD = "  onepassword:\n    enabled: true\n    cache_ttl_seconds: 0\n"
 OLD = "BWS_ACCESS_TOKEN=0.old-token\n"
 TOKENS: dict[str, tuple[dict[str, object], list[str], Steps, str, str]] = {
     "bw-typed": ({"projects": PROJECTS}, ["secrets", "bitwarden", "token"],
-                 lambda term: _answer(term, "Paste new access token", TOKEN), BITWARDEN, OLD),
+                 _answers(("Paste new access token", TOKEN)), BITWARDEN, OLD),
     "bw-typo-erased": ({"projects": PROJECTS}, ["secrets", "bitwarden", "token"], _typo_then_fix, BITWARDEN, OLD),
-    "bw-empty": ({}, ["secrets", "bitwarden", "token"], lambda term: _answer(term, "Paste new access token", ""),
+    "bw-empty": ({}, ["secrets", "bitwarden", "token"], _answers(("Paste new access token", "")),
                  BITWARDEN, OLD),
     "op-typed": ({"whoami": "Email: ana@example.com"}, ["secrets", "onepassword", "token"],
-                 lambda term: _answer(term, "Paste new token", TOKEN), ONEPASSWORD, ""),
+                 _answers(("Paste new token", TOKEN)), ONEPASSWORD, ""),
 }
 
 
