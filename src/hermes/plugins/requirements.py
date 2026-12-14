@@ -108,6 +108,15 @@ def activate(manifest: Manifest, home: Home, environ: Mapping[str, str]) -> Side
     return side
 
 
+def import_path(manifest: Manifest, home: Home, environ: Mapping[str, str]) -> tuple[str, ...]:
+    """Where a child Python finds the plugin's prepared packages (empty when Hermes' own environment has them all
+    or the plugin pins none)."""
+    if not pins(manifest):
+        return ()
+    side = SideEnvironment.selected(_layout(home, environ), _environment(manifest))
+    return (str(side.site),) if side is not None and side.importable_here else ()
+
+
 def remove(home: Home, plugin: Path) -> None:
     """Delete the side environment of the plugin installed at *plugin* (`<profile>/plugins/<id>`) with it."""
     root = _layout(home, {}).side_family(_PREFIX + plugin.name)

@@ -6,7 +6,9 @@ globals, so one gateway process serving several profiles hands each its own hand
 
 import hashlib
 import logging
+import os
 import shutil
+import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import cached_property
 from pathlib import Path
@@ -14,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes_plugin import (
     Backends,
+    ChildPython,
     Completion,
     JsonValue,
     Manifest,
@@ -286,6 +289,21 @@ class PluginHandle:
             log.debug("pm has no %s for plugin %s", name, self.id, exc_info=True)
         found = shutil.which(name)
         return Path(found) if found else None
+
+    def python_child(self) -> ChildPython:
+        """Hermes' interpreter with the environment every child of Hermes gets (`child_environ`: credentials
+        only by name), the profile's HERMES_HOME, and the plugin's side environment on PYTHONPATH (`main` ran its
+        plugins' helpers with its own interpreter and PYTHONPATH the same way)."""
+        from hermes.plugins import requirements
+        from hermes.tools.exec.child_env import child_environ
+
+        environ = child_environ(self._environ)
+        environ["HERMES_HOME"] = str(self._home.path)
+        paths = [*requirements.import_path(self._manifest, self._home, self._environ),
+                 *(p for p in environ.get("PYTHONPATH", "").split(os.pathsep) if p)]
+        if paths:
+            environ["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(paths))
+        return ChildPython((sys.executable, "-P"), environ)
 
     def _chromium(self) -> Path | None:
         """The Chromium Hermes' own browser launches for this profile: `browser.executable_path`, pm's, the Docker

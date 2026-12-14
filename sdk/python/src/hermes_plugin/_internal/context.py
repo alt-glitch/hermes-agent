@@ -70,6 +70,17 @@ class UrlVerdict:
 
 
 @dataclass(frozen=True, slots=True)
+class ChildPython:
+    """(API 1.6) How to start a Python program of the plugin's own (`Plugin.python_child()`): `argv` runs Hermes'
+    interpreter (append `-c ...`, `-m ...` or a script); `environ` is the environment Hermes gives its children
+    (no provider credentials, the profile's `HERMES_HOME`) with the plugin's `[plugin] python` packages importable.
+    Pass a credential the program needs in `environ` yourself, by name."""
+
+    argv: tuple[str, ...]
+    environ: Mapping[str, str]
+
+
+@dataclass(frozen=True, slots=True)
 class SessionFacts:
     """What Hermes knows about a stored session, read-only. `parent` is the session it was continued or
     delegated from; `delegated` says the parent delegated it (a subagent); `client` names the program
@@ -340,6 +351,11 @@ class Plugin(Protocol):
         Hermes' Chromium, the Docker image's); a pinned path that is not a browser raises `PluginError`."""
         ...
 
+    def python_child(self) -> ChildPython:
+        """(API 1.6) How to start a Python child that imports the plugin's packages (a helper that outlives one
+        call: a bot, a server). The child is the plugin's to stop."""
+        ...
+
     @property
     def backends(self) -> Backends:
         """(API 1.6) Backend selection and the plugin's own backends' settings."""
@@ -460,3 +476,6 @@ class CliContext:
     new_worktree: Callable[[Path], Path] | None = None
     """Make an isolated checkout for a new chat, starting at the named folder's HEAD."""
     ui: CliUI | None = None
+    install_program: Callable[[str], Path] | None = None
+    """(API 1.6) Install a program Hermes provisions (`chromium`, `node`, `uv`, ...) now, as `hermes` itself would
+    on first use, and return its path; raises PluginError with the reason. For a setup command the person ran."""
