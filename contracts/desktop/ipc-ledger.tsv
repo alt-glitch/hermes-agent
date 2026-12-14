@@ -287,7 +287,7 @@ hermes:user-device:state	merged	wire:display.status	guess	As user-device:authori
 hermes:version	merged	boot:version	guess	The app version is a boot fact.
 hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	guess	Same.
 hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	guess	Same.
-hermes:wake-indicator:get	missing		-	main answers the wake cue's state to a window that just loaded; not traced yet.
+hermes:wake-indicator:get	merged	ipc:wake.state	read:main electron/main.ts:13566	A wake window that loads is sent the current state (main/windows/wake.ts did-finish-load), so it never asks.
 hermes:wake-indicator:set	kept	ipc:wake.set	guess	Same.
 hermes:wake-indicator:state	kept	ipc:wake.state	guess	Same.
 hermes:watchDirectory	merged	ipc:watch.start	guess	File watches are one channel.
