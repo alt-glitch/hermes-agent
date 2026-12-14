@@ -138,6 +138,25 @@ describe('settings store', () => {
     expect(settings.activeProfile.get()).toBe('work' as never)
   })
 
+  test("main's keep-awake offer flag survives a change of mode, and is set once the offer was made", async () => {
+    const dir = fresh()
+    writeFileSync(join(dir, 'keep-awake.json'), JSON.stringify({ mode: 'off', offered: true }))
+    const settings = new Settings(dir)
+    expect(settings.keepAwakeOffered).toBe(true)
+    await settings.set({ keepAwake: 'always' })
+    expect(JSON.parse(readFileSync(join(dir, 'keep-awake.json'), 'utf8'))).toEqual({
+      mode: 'always',
+      offered: true,
+    })
+
+    const other = fresh()
+    const first = new Settings(other)
+    expect(first.keepAwakeOffered).toBe(false)
+    await first.markKeepAwakeOffered()
+    expect(new Settings(other).keepAwakeOffered).toBe(true)
+    expect(new Settings(other).get().keepAwake).toBe('off')
+  })
+
   test('garbage files read as the defaults instead of failing the start', () => {
     const dir = fresh()
     for (const name of [

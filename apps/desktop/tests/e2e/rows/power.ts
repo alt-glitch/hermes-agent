@@ -23,4 +23,7 @@ export const powerRows = (d: () => Driver): Rows => ({
   'power.resumed': async () => {
     // Needs a suspend and resume of the machine.
   },
+  'power.keepAwakeOffer': async () => {
+    // Needs a real idle sleep: tests/property/sleep-offer.test.ts drives the rule.
+  },
 })

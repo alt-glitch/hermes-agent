@@ -40,6 +40,11 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 const ZOOM_LIMIT = 9
 const KEEP_AWAKE = ['off', 'while-working', 'always'] as const satisfies readonly KeepAwake[]
 
+interface KeepAwakeFile {
+  readonly mode: KeepAwake
+  readonly offered: boolean
+}
+
 const flag = (name: string, fallback: boolean) => ({
   decode: (raw: Raw): boolean => {
     const value = raw[name]
@@ -50,7 +55,7 @@ const flag = (name: string, fallback: boolean) => ({
 
 export class Settings {
   readonly #minimizeToTray: JsonFile<boolean>
-  readonly #keepAwake: JsonFile<KeepAwake>
+  readonly #keepAwake: JsonFile<KeepAwakeFile>
   readonly #zoom: JsonFile<number>
   readonly #prestage: JsonFile<boolean>
   readonly #disableF12: JsonFile<boolean>
@@ -63,12 +68,13 @@ export class Settings {
 
   constructor(userData: string) {
     this.#minimizeToTray = new JsonFile(join(userData, 'minimize-to-tray.json'), flag('enabled', false))
+    // `offered`: the one-time keep-awake offer was made on this computer (main writes it too).
     this.#keepAwake = new JsonFile(join(userData, 'keep-awake.json'), {
-      decode: (raw): KeepAwake => {
+      decode: (raw): KeepAwakeFile => {
         const mode = raw['mode']
-        return s.isOneOf(KEEP_AWAKE, mode) ? mode : 'off'
+        return { mode: s.isOneOf(KEEP_AWAKE, mode) ? mode : 'off', offered: raw['offered'] === true }
       },
-      encode: mode => ({ mode }),
+      encode: file => ({ ...file }),
     })
     this.#zoom = new JsonFile(join(userData, 'zoom-state.json'), {
       decode: raw =>
@@ -110,13 +116,22 @@ export class Settings {
   get(): DesktopSettings {
     return {
       minimizeToTray: this.#minimizeToTray.get(),
-      keepAwake: this.#keepAwake.get(),
+      keepAwake: this.#keepAwake.get().mode,
       zoomLevel: this.#zoom.get(),
       backgroundPrestage: this.#prestage.get(),
       disableF12: this.#disableF12.get(),
       projectDir: this.#projectDir.get(),
       dataUrlReadMaxMb: this.#dataUrlMax.get(),
     }
+  }
+
+  /** The one-time keep-awake offer was made on this computer. */
+  get keepAwakeOffered(): boolean {
+    return this.#keepAwake.get().offered
+  }
+
+  markKeepAwakeOffered(): Promise<unknown> {
+    return this.#keepAwake.update(file => ({ ...file, offered: true }))
   }
 
   /** Each named setting goes through its file's queue; unchanged values are not rewritten. */
@@ -126,7 +141,8 @@ export class Settings {
       if (value !== undefined) writes.push(file.update(() => value))
     }
     put(this.#minimizeToTray, change.minimizeToTray)
-    put(this.#keepAwake, change.keepAwake)
+    const keepAwake = change.keepAwake
+    if (keepAwake !== undefined) writes.push(this.#keepAwake.update(file => ({ ...file, mode: keepAwake })))
     put(
       this.#zoom,
       change.zoomLevel === undefined

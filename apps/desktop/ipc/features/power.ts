@@ -22,4 +22,9 @@ export const powerChannels = {
   'power.changed': push(out<PowerState>()),
   /** The machine woke from sleep or the screen was unlocked: re-check connections. */
   'power.resumed': push(out<{ readonly at: number }>()),
+  /**
+   * To the main window, once per computer: the idle timer put it to sleep mid-turn with keep-awake
+   * off; the window offers "Keep awake while working".
+   */
+  'power.keepAwakeOffer': push(out<null>()),
 } as const

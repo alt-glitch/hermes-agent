@@ -131,7 +131,7 @@ hermes:hud:set-bounds	merged	ipc:overlay.place	guess	Resize or place, answered w
 hermes:hud:windowing	merged	boot:window	guess	The HUD's windowing facts are its boot facts.
 hermes:hud:workspace-transfer	missing		-	main keeps the HUD across a macOS Space switch; not traced yet.
 hermes:keep-awake	merged	ipc:settings.set	guess	keepAwake is a desktop setting.
-hermes:keep-awake-offer	missing		-	main offers keep-awake once after a sleep interrupted a turn; not traced yet.
+hermes:keep-awake-offer	kept	ipc:power.keepAwakeOffer	test:apps/desktop/tests/property/sleep-offer.test.ts	Same: once per computer, after the idle timer slept the machine mid-turn with keep-awake off (main keep-awake-controller.ts:49); offered kept in keep-awake.json.
 hermes:local-backend:probe	merged	ipc:runtime.status	guess	Whether a first-run install is needed.
 hermes:logs:recent	missing		-	main reads recent desktop log lines for Settings; not traced yet.
 hermes:logs:renderer-error	merged	ipc:log.write	guess	A renderer error is a log line at level error.

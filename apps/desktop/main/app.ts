@@ -63,6 +63,7 @@ import { mechanismFor } from './updates/mechanism.ts'
 import { updatePlan } from './updates/plan.ts'
 import { Updater } from './updates/updater.ts'
 import { KeepAwakeBlocker } from './keep-awake.ts'
+import { SleepOffer } from './sleep-offer.ts'
 import { TrayMode } from './tray.ts'
 import { electronToast, notifyWindows } from './notify/electron.ts'
 import { Notifier } from './notify/notifier.ts'
@@ -563,12 +564,30 @@ export async function start(
   await app.whenReady()
   editing.seedLanguages()
   // powerMonitor exists only once the app is ready; handlers registered earlier read it lazily.
+  const sleepOffer = new SleepOffer({
+    offered: () => settings.keepAwakeOffered,
+    markOffered: () => void settings.markKeepAwakeOffered(),
+    offer: () => {
+      const main = windows.main
+      if (main === null || main.isDestroyed()) return false
+      windows.pushTo(main.id, 'power.keepAwakeOffer', null)
+      return true
+    },
+  })
+  powerMonitor.on('suspend', () =>
+    sleepOffer.suspended(
+      settings.get().keepAwake,
+      lifecycle.work.count > 0,
+      powerMonitor.getSystemIdleTime(),
+    ),
+  )
   power = new Power(
     powerMonitor,
     platform,
     state => windows.broadcast('power.changed', state),
     () => {
       windows.broadcast('power.resumed', { at: Date.now() })
+      sleepOffer.resumed()
       // A wake can leave the backend gone (a laptop's gateway killed, a tunnel dropped): check now.
       void backends.get(backends.primary).connect()
     },
