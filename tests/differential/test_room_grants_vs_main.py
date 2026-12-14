@@ -67,6 +67,14 @@ def _ops(rng: random.Random) -> list[list[Any]]:
         if op == "revoke":   # the grant it fences, and one issued after the fence
             ops.append(["revoked", asdict(scope), 0, clock])
             ops.append(["revoked", {**asdict(scope), "issued_at": clock + 1}, 0, clock + 1])
+    # A seat whose newer authority's reservation was revoked still outranks an older authority's claim.
+    seat = {"room_id": "room-9", "home_install_id": "install:home", "authority_gateway_id": "install:home",
+            "member_id": "m1", "target_install_id": "install:member", "target_profile": "default"}
+    clock += 10
+    ops += [["reserve", {**seat, "authority_epoch": 3, "issued_at": clock}, clock + 3600, clock],
+            ["revoke", {**seat, "authority_epoch": 3, "issued_at": clock}, clock + 3600, clock + 1],
+            ["reserve", {**seat, "authority_epoch": 2, "issued_at": clock}, clock + 3600, clock + 2],
+            ["current", {**seat, "authority_epoch": 2, "issued_at": clock}, 0, clock + 3]]
     return ops
 
 
