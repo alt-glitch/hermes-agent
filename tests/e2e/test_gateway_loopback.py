@@ -355,6 +355,25 @@ def test_a_restart_keeps_what_a_stop_held(gateway) -> None:
     assert first_held.endswith("first later") and second_held == "second later"   # (after the stopped message)
 
 
+def test_stop_ends_the_background_processes_this_chat_started(gateway, tmp_path: Path) -> None:
+    """`main`'s chat `/stop` (gateway/stop_processes.py) also ends the background processes the chat's
+    conversation started and says how many, even with no turn running."""
+    marker = tmp_path / "alive"
+    command = f"while true; do touch {marker}; sleep 0.2; done"
+    chat, log = gateway([{"tool_calls": [{"name": "terminal", "arguments": {"command": command, "background": True}}]},
+                         {"text": "started it"}])
+    chat.send("start a watcher")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "started it")
+    until(marker.exists, timeout=20, why="the background process never ran")
+    reply = _answered(chat, chat.send("/stop"))
+    assert reply["text"] == ("⚡ Stopped. You can continue this session.\n"
+                             "Also stopped 1 background process(es) this chat started.")
+    marker.unlink()
+    chat.drain(1.0)   # the loop touched it every 0.2 s while it ran
+    assert not marker.exists()
+    assert _answered(chat, chat.send("/stop"))["text"] == "No active task to stop."
+
+
 def test_tool_progress_lines_then_the_answer(gateway) -> None:
     """A platform of `main`'s high display tier shows each tool call as a progress line (one
     message, edited as calls accumulate), the terminal command as a code block, before the answer."""

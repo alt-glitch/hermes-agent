@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.background import ProcId
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.gateway.config import HomeChannel
 from hermes.gateway.inbound import slash_host
@@ -305,16 +306,29 @@ class Commands:
     # --- stop, queue and steer ------------------------------------------------------------------
 
     async def _stop(self, served: Platform, target: ReplyTarget, route: Route) -> None:
-        """Stop the running turn; what the chat queued is held, never run by itself, until `/queue` runs it or
-        `/queue clear` drops it (`main` cancelled it: REASONS.md); a new message goes first."""
-        rt, live = self.runtime, self.runtime.app.services.live
-        stopped = await asyncio.to_thread(live.interrupt, route.live_session, None, hold=True)
-        if stopped is None:
+        """Stop the running turn and the background processes this chat's conversation started (`main`'s
+        gateway/stop_processes.py: the set is taken before the stop, so a turn that starts after it keeps its
+        own); what the chat queued is held, never run by itself, until `/queue` runs it or `/queue clear` drops
+        it (`main` cancelled it: REASONS.md); a new message goes first."""
+        rt = self.runtime
+        services, key = rt.app.services, route.live_session
+
+        def stop() -> tuple[TurnId | None, list[ProcId]]:
+            running = [process.id for process in services.engine.processes(key) if not process.finished]
+            return services.live.interrupt(key, None, hold=True), running
+
+        stopped, running = await asyncio.to_thread(stop)
+        ended = [await asyncio.to_thread(services.engine.stop_process, key, process) for process in running]
+        killed = sum(1 for process in ended if process is not None and process.finished)
+        if stopped is None and not killed:
             await rt.say(route.session, target, rt.labels("gateway.stop.no_active"))
             return
-        self.stopping[route.session] = stopped
+        if stopped is not None:
+            self.stopping[route.session] = stopped
         said = rt.labels("gateway.stop.stopped")
-        held = sum(item.held for item in await asyncio.to_thread(live.queued, route.live_session))
+        if killed:
+            said += "\n" + rt.labels("gateway.stop.processes_stopped", count=killed)
+        held = sum(item.held for item in await asyncio.to_thread(services.live.queued, key))
         if held:
             prefix = served.adapter.caps.command_prefix
             said += "\n" + rt.labels("gateway.stop.held_one" if held == 1 else "gateway.stop.held_other",
