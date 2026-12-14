@@ -124,6 +124,7 @@ export class Conversation {
         this.activity.processes.set(event.process.id, event.process)
         break
       case 'config.changed':
+      case 'bot_relay.outbox.pending':
       case 'history.rewound':
       case 'process.output':
       case 'message.committed':
