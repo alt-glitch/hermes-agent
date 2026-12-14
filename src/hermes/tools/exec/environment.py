@@ -200,6 +200,18 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         return env
 
 
+def evict(state: ConversationState, env: Environment) -> None:
+    """Forget *env* after its backend failed (`BackendDegraded`), so the next command creates one from scratch: a
+    stopped or vanished VM or container is never kept answering for the conversation (`main` lifecycle evicts a
+    degraded environment). Its background processes stay tracked; their next look settles them."""
+    with _lock(state):
+        if state.extra.get(_ENV) is not env:
+            return
+        del state.extra[_ENV]
+        state.workdir = None
+    env.close()
+
+
 def grant(state: ConversationState, values: Mapping[str, str]) -> None:
     """Add settings after skill setup, including to sessions already running jobs.
 

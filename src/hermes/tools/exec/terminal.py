@@ -181,9 +181,17 @@ def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
             return _background(ctx, env, request, cwd, fallback, auto=auto, promoted=promoted)
         return _foreground(ctx, env, request, cwd, fallback)
     except BackendDegraded as exc:
+        environment.evict(ctx.state, env)   # the next call starts from scratch, as `main` never caches a failed one
         return _degraded(exc, pol)
     except BackendError as exc:
         return _error_json(f"Failed to execute command: {exc}", status="error")
+
+
+# `main`'s words (tools/terminal_tool_result.py `_ENV_RECREATED_NOTE`, a49a9d79b3, from lobehub#19329).
+RECREATED_NOTE = (
+    "The execution environment was recreated while running this command (the previous container/sandbox was gone). "
+    "Persistent files were restored where the backend supports it, but background processes and any files outside "
+    "persisted paths from earlier commands may be lost — verify state before relying on prior work.")
 
 
 def _degraded(exc: BackendDegraded, pol: TerminalPolicy) -> str:
@@ -240,15 +248,18 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
     approval = ctx.approval_note
     if approval and done.interrupted:
         approval = approval.rstrip(".") + ", then interrupted."
-    return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval))
+    return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval,
+                         recreated=done.recreated))
 
 
 def _result(command: str, cwd: str, code: int, seen: output.Shown, ended: str | None,
-            fallback: dict[str, str] | None, approval: str | None) -> dict[str, Any]:
+            fallback: dict[str, str] | None, approval: str | None, *, recreated: bool = False) -> dict[str, Any]:
     """output, exit_code, error, then the optional fields, in the order the model has always seen."""
     result: dict[str, Any] = {"output": seen.text, "exit_code": code, "error": None}
     if ended and os.path.realpath(ended) != os.path.realpath(cwd):
         result["cwd"] = ended
+    if recreated:
+        result["environment_recreated"] = RECREATED_NOTE
     if fallback:
         result["cwd_fallback"] = _fallback_note(fallback)
     if seen.spill_path:

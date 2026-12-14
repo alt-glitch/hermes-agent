@@ -169,3 +169,29 @@ def test_a_command_that_prints_the_daemons_words_runs_once(throwaway: ToolContex
     done = run(throwaway, command="echo x >> /root/count; echo 'Error: container abc is not running'; exit 1")
     assert done["exit_code"] == 1 and "is not running" in done["output"]
     assert run(throwaway, command="wc -l < /root/count")["output"].strip() == "1"
+
+
+@pytest.mark.parametrize("out_of_band", [["rm", "-f"], ["stop", "-t", "0"]], ids=["removed", "stopped"])
+def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tmp_path: Path,
+                                                                             out_of_band: list[str]) -> None:
+    """Harness items 58 and 59. A container removed or stopped outside Hermes (an idle reaper, `docker prune`, a
+    daemon restart) used to answer every later command `degraded ... is gone` for the rest of the conversation, or
+    was restarted without a word. As `main` (`_recreate_container`, a49a9d79b3), the next command runs in a
+    restarted or new container and its result carries `main`'s `environment_recreated` warning, once."""
+    from hermes.tools.exec.terminal import RECREATED_NOTE
+
+    profile = "r" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    try:
+        assert run(ctx, command="echo one")["output"] == "one"
+        (container,) = _containers(profile)
+        subprocess.run(["docker", *out_of_band, container], capture_output=True, check=True, timeout=60)
+        again = run(ctx, command="echo two")
+        assert (again["output"], again["exit_code"], again.get("environment_recreated")) == ("two", 0, RECREATED_NOTE)
+        assert list(again) == ["output", "exit_code", "error", "environment_recreated"]
+        after = run(ctx, command="echo three")
+        assert after["output"] == "three" and "environment_recreated" not in after
+    finally:
+        ctx.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
