@@ -514,9 +514,9 @@ def insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRe
         "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"
         " last_activity_at = ?, api_call_count = api_call_count + ?, input_tokens = input_tokens + ?,"
         " output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,"
-        " reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
+        " cache_write_tokens = cache_write_tokens + ?, reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
         (len(message.tool_calls), message.timestamp, usage.api_calls, usage.input_tokens, usage.output_tokens,
-         usage.cache_read_tokens, usage.reasoning_tokens, session_id))
+         usage.cache_read_tokens, usage.cache_write_tokens, usage.reasoning_tokens, session_id))
     return int(cursor.lastrowid or 0)
 
 

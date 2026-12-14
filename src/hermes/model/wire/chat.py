@@ -585,10 +585,20 @@ EMPTY_STREAM = ("Provider returned an empty stream with no finish_reason (possib
 
 
 def _usage(raw: Mapping[str, Any]) -> Usage:
+    """`main`'s chat usage shape (`_CHAT_USAGE_SHAPE`): the first non-zero of each bucket's names, OpenAI's
+    first, then the Anthropic-style names proxies routing Claude use, then DeepSeek's."""
     details = raw.get("prompt_tokens_details") or {}
     completion = raw.get("completion_tokens_details") or {}
-    return Usage(prompt_tokens=int(raw.get("prompt_tokens") or 0),
-                 completion_tokens=int(raw.get("completion_tokens") or 0),
+    details = details if isinstance(details, Mapping) else {}
+
+    def first(*found: Any) -> int:
+        return next((int(v) for v in found if isinstance(v, int | float) and v), 0)
+
+    return Usage(prompt_tokens=first(raw.get("prompt_tokens"), raw.get("input_tokens")),
+                 completion_tokens=first(raw.get("completion_tokens"), raw.get("output_tokens")),
                  total_tokens=int(raw.get("total_tokens") or 0),
-                 cache_read_tokens=int(details.get("cached_tokens") or raw.get("prompt_cache_hit_tokens") or 0),
+                 cache_read_tokens=first(details.get("cached_tokens"), raw.get("cache_read_input_tokens"),
+                                         raw.get("prompt_cache_hit_tokens"), raw.get("cached_tokens")),
+                 cache_write_tokens=first(details.get("cache_write_tokens"), details.get("cache_creation_input_tokens"),
+                                          raw.get("cache_creation_input_tokens"), raw.get("cache_write_tokens")),
                  reasoning_tokens=int(completion.get("reasoning_tokens") or 0))
