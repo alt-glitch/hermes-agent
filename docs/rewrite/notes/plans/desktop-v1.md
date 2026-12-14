@@ -14,8 +14,44 @@ Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
   list 1.9-2.4 / 0.9-1.7 s; open 0.53-0.78 / 0.25 s; thread wheel main 117 px slow 6-9 (stops at the top of what it
   drew: not equal work) / new 47.7k px slow 16-30, busy 0-0.18 s; sidebar wheel 24.0k px both, busy 4.2-5.2 s / 0-0.1
   s, slow 60 / 32-39; 200k-char stream 7.0-8.7 s off screen (main onScreen false), busy 14-19 s, slow 45-54 / 8.9-10.2
-  s on screen, busy 18-19 s, slow 85-98; nodes 4.8k / 1.3k; heap 113 / 34 MB. Streaming is not yet at main's wall
-  time (about 1.2x) and has more slow frames: open item.
+  s on screen, busy 18-19 s, slow 85-98; nodes 4.8k / 1.3k; heap 113 / 34 MB. Streaming was about 1.2x main's
+  wall time: ba8e727883 (content-visibility on a streaming reply's blocks) brings it to 8.7-9.3 s / busy 12.5-13.4 s
+  against main 8.0-9.8 s / 16.8-20.7 s (main off screen), slow frames ~50 % of frames in both (small seed, 2 pairs).
+  85b364bfd3 keeps the last four blocks laid out (the follower trailed the end by a line otherwise); re-measured
+  9.1-9.8 s / busy 13.7-14.2 s vs main 8.2-8.8 s / 17.6-17.9 s. E2E at 85b364bfd3: mp6e (flows conversation
+  markdown-table page-find) 34/1, the failure "older page read in by the wheel" passes alone 3/3 (older-1..3);
+  the streaming-scroll tests fail one at a time in whole-file runs under load with or without the change (mp6base
+  failed "scroll up while a reply streams" at base) and pass alone (sc-1, sc-2).
+- MP6 head now: d102fd3ba0 = f84f4a03ca (merge of integration e0b0476329; no apps/desktop or packages/wire change)
+  + 2462aa7beb/01acbd6db4 (a forwarded page's own 127.0.0.1:<local> address is never forwarded again; property red
+  without) + d102fd3ba0 (Stop before turn.started names the receipt's turn; queue E2E 3/3 lateR, the same test
+  failed 2/3 naming no turn before). Checks at f84f4a03ca: checks.sh all clean (ty, ruff, boundaries, patterns, slop
+  0 rose, type counts 0 over, just typecheck/lint/fmt-check 0; checks-mp6.log). At head: statics 0, renderer
+  property 389/0, workspace E2E 27/0 (ws1; mp6c's workspace failure does not reproduce), main-process connections +
+  browser 15/0 (conn2).
+  KNOWN FLAKE, windowing (decide before landing): whole-file flows runs fail one windowing/streaming-scroll test
+  each, pre- and post-merge and with the perf commits off: "older page read in by the wheel keeps the reader in
+  place" (reader at Question 57, expected 38) failed in mp6e, flows-off-1, flows-off-2, flows-pre (pre-merge
+  1e6b83a6ab: 4 fails incl. "page through the transcript"); "scroll up (a little) while a reply streams" failed in
+  mp6c, mp6d, mp6base. All pass alone (older-1..3, sc-1..2, and under CPU throttle 4x/8x: thr-4, thr-8); mp6a passed
+  the whole file once. Not reproduced alone: suspect a slow history page under host load (the backend, not the
+  renderer CPU) arriving while the list anchors. Next item.
+  Untested: a streaming reply's block that leaves the last four while the reader is scrolled away has no remembered
+  size (placeholder 1.5rem) and .thread-scroll has overflow-anchor:none: possible jump when scrolling back during a
+  stream.
+  E2E mp6f at d102fd3ba0 (rewind approval references completion terminal-reconnect sidebar-search session-order
+  pinned chat-tabs markdown-table history-reminder session-window artifacts desktop-tools gateways hud
+  session-import voice conversation page-find; flows' tests run again through imports): 158/1, the failure flows
+  "context meter ... keeps earlier messages after compaction" (0 of 16 earlier messages found) passes alone 2/2
+  (ctx-1..2) and failed in flows-pre too: same whole-file windowing flake family as above.
+  Judge mp6h at d102fd3ba0: 141 captures, match 6, structure-equal 46 (MP5 44, mp6b 45).
+  Stress mp6h.json at d102fd3ba0 (operator sizes, 3 pairs, load 20-25; main / new): list 1.84-1.87 / 0.83-0.96 s;
+  open 0.52-1.60 / 0.20-0.26 s; thread wheel main 117 px slow 7-8 (stops at the top of what it drew) / 47.7k px slow
+  12-19, busy 0-0.11 s; sidebar wheel 24.0k px both, busy 3.3-5.1 / 0 s, slow 59-61 / 21-30; 200k-char stream
+  7.0-8.8 s off screen, busy 13.9-18.8 s, slow 39-50 of 107 / 6.0-7.8 s on screen, busy 6.2-8.5 s, slow 85-94 of
+  206-219 (same share); heap 113 / 34 MB; nodes 4.8k / 1.3k. Before windowing (full2.json): new stream 160 s,
+  135k nodes, thread scroll 90 of 122 slow.
+  => MP6 RECORDED at d102fd3ba0, with the windowing whole-file flake above as its one open caveat.
 - (earlier) MP6 candidate: 1e6b83a6ab (rw/desktop-v1; contained integration ce4cc541d0).
   Desktop-only (no Python change since MP5's docstring; contract --check not needed: no wire change). Slices:
   transcript windowing on @tanstack/react-virtual (562ca71844..d3f482a9a3: turns windowed, newest first, anchorTo end,
@@ -128,6 +164,17 @@ stream 160 s, 135k nodes. After: scroll slow 27, 55, 22 (busy 0.15-0.8 s) vs mai
 its rendered window and stops at the top: no page loads); stream 9.5-14 s vs main 8.8-12 s, nodes 979 vs 4,300,
 heap 32 MB vs 108 MB. Profiles: _refs/tmp/desktop-v1/stress/prof (bin/prof.py).
 
+NEXT (2026-12-14 11:45, after MP6 d102fd3ba0):
+1. Windowing whole-file flake: "older page read in by the wheel keeps the reader in place" (reader jumps ~19 prompts
+   down), "page through the transcript", "context meter ... earlier messages", streaming-scroll pair. Reproduce in a
+   whole flows run with the list's scroll adjustments logged (suspect anchorTo:'end' plus item re-measure both
+   correcting when a page lands late); passes alone, also under 4x/8x CPU throttle.
+2. Streaming containment: check a block leaving the last four while the reader is scrolled away (no remembered size).
+3. Sidebar: main's section scroller (head and New chat stay put).
+4. Harness 34/40/44 when core's wire lands; 60's agent half is hermes.tools.browser (not desktop).
+5. Requests waiting in this file: codemode program tree under execute_code (From codemode), slash CommandPick
+   pickers (From slash), browser.real_profile row (From plugins 10:40), device.* executor (From plugins 08:30).
+
 Resume 2026-12-14 08:55 (power loss 08:21): worktree clean at d3f482a9a3 (the wip dae3ca1aab was already
 verified at 07:30). Stress r1 died in pair 3 (two pairs in stress/r1.log: main/new thread slow 7,6 / 50,59 at load;
 stream 10.7,10.3 / 8.7,12.5 s; nodes 4.8k / 1.26k; heap 112 / 32 MB). Found: the sidebar phase waited out 60 x 10 s
@@ -147,7 +194,7 @@ with 'input' removed. Stress rerun r1 (after the stream pace 8643dd4ee6): RUNNIN
 Old tool output: ToolLine shows title + duration only until opened (thread.tsx ToolLine) = the operator's end state.
 
 Work list after the lead's 23:45 / 00:05 notes (2026-12-14 resume):
-- [~] 1. transcript windowing (above). E2E win1 found the React Compiler memoising getVirtualItems (TurnList,
+- [x] (MP6 d102fd3ba0; flake caveat in NEXT 1) 1. transcript windowing (above). E2E win1 found the React Compiler memoising getVirtualItems (TurnList,
       rail, sidebar WindowedRows now 'use no memo': c2541938ae) and the list's own end-follow forcing a layout per
       delta (scrollEndThreshold -Infinity: 8718b583e8). Stress w5 (3 pairs, load 30-50, main/new): list 1.9-2.3 s /
       0.8-0.9 s; open 0.52-0.65 s / 0.25-0.27 s; thread scroll moved 117 px / 47,737 px (main's wheel stops at the
@@ -717,7 +764,7 @@ memory-provider message, SSH "Update all" + recovery journal, telemetry check). 
 
 The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
 
-- [x] (a39d741b19 + 1e6b83a6ab, queue E2E late-Stop 3/3, red without) **24** Making sure a late stop can't kill the next turn (partial): Stop sends the turn id it shows (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- [x] (a39d741b19 + 1e6b83a6ab + d102fd3ba0 receipt turn, queue E2E late-Stop 3/3, red without) **24** Making sure a late stop can't kill the next turn (partial): Stop sends the turn id it shows (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
 - Finding (10:00): in a chat the window learns a turn's id only from turn.started, which can arrive seconds after
   Send under load (the engine stores the user row first); a Stop clicked before that names no turn (stops what
   runs, as before). Seen in the late-Stop E2E (debug runs late1-late8).
@@ -729,7 +776,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **40** Showing the exact account and action being approved (partial): render ApprovalSubject (backend/host, cwd, profile, account, asking child) on approval cards (E item 40). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
 - [ ] **44** Recovering an answer interrupted by a page refresh (partial): a reload test with an open prompt; retry an unacknowledged answer with the same request id and show Answered/Closed (E item 44). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 44.
 - [ ] **50** Making sure the model edits files on the user's machine, not the inference host (missing): the device executor half of user-device execution (device.exec/read/write), already asked by plugins R7 (F item 50). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 50.
-- [~] (42d0eedd3c + 9dfcab786e: main/connections/loopback-reach.ts, SshTunnels.reach, browser.reach, browser/page.tsx; property red x2; connections E2E pending; renderer pane path not E2E-tested: World has no SSH remote) **60** Opening localhost in the browser that can actually reach it (partial): Port main's preview-reach.ts behind a typed LoopbackReach capability (ssh forwards; url/cloud explain); browser tools say when a loopback URL lives in an isolated sandbox. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 60.
+- [~] (42d0eedd3c + 9dfcab786e + 2462aa7beb; connections E2E 8/0 and red with forwarding off; main/connections/loopback-reach.ts, SshTunnels.reach, browser.reach, browser/page.tsx; property red x2; connections E2E pending; renderer pane path not E2E-tested: World has no SSH remote) **60** Opening localhost in the browser that can actually reach it (partial): Port main's preview-reach.ts behind a typed LoopbackReach capability (ssh forwards; url/cloud explain); browser tools say when a loopback URL lives in an isolated sandbox. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 60.
 
 ## From gateway (W5, 2026-12-14 ~23:00 UTC): `turn.send` while `hermes pause` holds new work
 Same as written in plans/terminal-v1.md under this date: a new prompt while paused is refused with `data.kind`
@@ -854,3 +901,29 @@ commit touching only those two files plus their tests; say here if you object or
 `packages/wire/src/activity.ts` places core's live output chunks onto the process value it publishes (tail, seen,
 kept, tail_cut), so your process views get live output with no change on your side. Your
 `activity.prop.test.ts` passes unchanged. Tell me here if you would rather it stay a terminal-UI-only merge.
+
+## From integration (W0, 2026-12-14 ~10:35 UTC): one Electron window for the integration E2E set, please
+Item 5 needs the whole desktop E2E set (main-process + renderer, ~40 min) at the integration head e0b0476329, alone.
+My waiter (tmp/w0/e2e-b8/wait-run.sh) starts when no Electron has run for 60 s. When your current Electron batch
+ends, please hold the next one until tmp/w0/e2e-b8/RUN shows "renderer rc=" (or ~45 min).
+
+## From slash (W1, 2026-12-14 ~10:45 UTC): `rollback.list` and `rollback.diff` exist on the server (rw/slash-next8 9be92d4e10)
+main's clients draw `/rollback` themselves from `rollback.list`/`diff`/`restore` (ui-tui slash/commands/ops.ts;
+desktop slash-session-commands.ts). The two read-only ones are built in main's shape, compared with main's server
+(tests/differential/test_slash_terminal_vs_main.py::test_rollback_list_and_diff_answer_as_mains_server):
+`rollback.list {session}` -> `{enabled, checkpoints: [{hash, timestamp, message}]}` (newest first; off -> enabled
+false), `rollback.diff {session, hash}` -> `{stat, diff}` (hash prefix or list number; diff cut at 4000). Until
+you draw /rollback, `commands.run` keeps answering "not in this build". `rollback.restore` follows; I write here.
+
+## From scale (2026-12-14 11:30 UTC): a long chat scrolled back keeps every row mounted; main bounds it
+Measured with the real app on the scale fixture (12,011 sessions, 975k messages; tmp/scale/runs/desk1/desktop.json,
+driver scripts/bench/scale/desktop.ts on rw/scale): scrolling the longest chat (3,597 rows) back to its first message
+took 73 pages / 34.8 s with ~3 s of backend SQL (the rest is outside the store), and left 6,613 thread elements,
+10,474 DOM nodes mounted. main bounds this: a transcript window of at most 1,200 messages in the store and DOM
+(hermes-baseline apps/desktop/src/app/chat/transcript-window.ts:29 TRANSCRIPT_WINDOW_BUDGET, the head row dropped as
+older pages arrive: thread/list.tsx:470) and `content-visibility:auto` on every turn row outside the live tail
+(thread/list.tsx:473-496, 1908). The rewrite has neither (no content-visibility in apps/desktop/src outside the
+catalog; apps/desktop/src/conversation/timeline.tsx windows only the rail). Also: paging the sidebar's chat list to its
+end took 850 "Show more"/"Load older" clicks and 193 s for 6,540 chats (33 rows mounted: the list itself is windowed).
+Rerun: `xvfb-run -a bun --no-install scripts/bench/scale/desktop.ts <fixture home> <out.json>` (fixture:
+scripts/bench/scale/fixture.py, ~15 min, 5.6 GB; or ask scale for tmp/scale/fx-3000b).

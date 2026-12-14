@@ -13,8 +13,9 @@ Left out: a profile whose own config says `gateway.standalone: true` (it may run
 and one parked by `hermes -p <name> gateway stop` (a `gateway.parked` file in its home). A profile
 whose home another live gateway holds is not served and is listed in `parked_profiles`. The set
 follows the root while the process runs: new, deleted, parked and unparked profiles every
-`MARKERS` seconds, a changed `config.yaml` or `.env` every `RESCAN` seconds (that profile alone
-is rebuilt). Two profiles configuring one bot token: the first served keeps it and the other's
+`MARKERS` seconds, a changed `config.yaml` or `.env` of a named profile every `RESCAN` seconds
+(that profile alone is rebuilt; the launch profile's is read again only by a restart, as in
+`main`). Two profiles configuring one bot token: the first served keeps it and the other's
 adapter is refused with `main`'s message, as `main` does once it multiplexes.
 """
 
@@ -232,6 +233,10 @@ class Host:
             if scope is None:
                 if name not in self.parked or force:
                     await self._serve(name)
+            elif name == self.launch.profile.name:
+                # It holds the process's lock, the listener and the route table: never rebuilt in place (`main`
+                # leaves the active profile out of its re-scan; a restart of the process reloads it).
+                continue
             elif _mtime(scope.home.path / RESTART) > scope.restart_seen:
                 await self._unserve(name, why="restarting")
                 await self._serve(name)

@@ -89,7 +89,7 @@ def repeat_view_stub(state: ConversationState, name: str, file_path: str | None,
     the file changing."""
     if payload.get("setup_needed") or payload.get("readiness_status") == "setup_needed":
         return None
-    seen: dict[tuple[str, str], str] = state.extra.setdefault(_DEDUP_KEY, {})
+    seen: dict[tuple[str, str], str] = state.served(_DEDUP_KEY, dict)
     resolved = str(payload.get("name") or name)
     key, digest = (resolved, file_path or ""), hashlib.sha256(result.encode("utf-8")).hexdigest()
     if seen.get(key) == digest:
@@ -101,8 +101,3 @@ def repeat_view_stub(state: ConversationState, name: str, file_path: str | None,
     while len(seen) > _DEDUP_CAP:
         del seen[next(iter(seen))]
     return None
-
-
-def forget_views(state: ConversationState) -> None:
-    """Compression replaces earlier results with markers, so a later view must return the content."""
-    state.extra.pop(_DEDUP_KEY, None)

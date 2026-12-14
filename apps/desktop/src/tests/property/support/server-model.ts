@@ -396,6 +396,7 @@ class Server {
       text: turn?.prompt ?? '',
       mode: 'queue',
       attachments: turn?.attach === true ? [attachmentOf(i)] : [],
+      held: false,
     }
   }
 
@@ -637,7 +638,13 @@ class TurnRun {
   private steer(): void {
     const { server } = this
     const request = ids.steer(this.i)
-    const queued: QueuedInput = { request, text: this.turn.prompt, mode: 'steer', attachments: [] }
+    const queued: QueuedInput = {
+      request,
+      text: this.turn.prompt,
+      mode: 'steer',
+      attachments: [],
+      held: false,
+    }
     server.admitted.set(
       request,
       server.emit({ kind: 'queue.changed', held: false, queue: [queued, ...server.state().queue] }),

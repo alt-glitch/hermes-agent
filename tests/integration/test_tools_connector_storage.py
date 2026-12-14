@@ -10,7 +10,7 @@ import pytest
 from tests.integration.test_tools_connectors import Script
 
 from hermes.core.media_delivery import Policy
-from hermes.model.cancel import Cancelled
+from hermes.model.cancel import Cancelled, Stop
 from hermes.tools.connectors import files
 from hermes.tools.connectors.gateway import Failure
 
@@ -60,7 +60,7 @@ def test_cancellation_never_publishes_a_partial_or_blocks_recovery(tmp_path: Pat
 
     def interrupt() -> None:
         if list((ctx.home / "downloads/connectors").glob(".partial-*")):
-            ctx.cancel.set("cancelled before publication")
+            ctx.cancel.set(Stop("cancelled before publication"))
         check()
 
     monkeypatch.setattr(ctx.cancel, "check", interrupt)

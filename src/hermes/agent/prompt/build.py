@@ -52,6 +52,7 @@ class Extras:
     plugin_skills: tuple[tuple[str, Path], ...] = ()
     preloaded_skills: str = ""
     explain_files: bool = False
+    bot_mode: str = ""                 # Bot Mode's teammate section: only in a profile's Bot Chat on a Bot Mode install
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
@@ -77,6 +78,7 @@ def _assemble(facts: Facts, extras: Extras, skills: str, files: list[ContextFile
     posture = coding.posture(facts)
     after_workspace = [("operator_instructions", posture.trailing),
                        ("toolchain", environment.toolchain(facts, extras.toolchain)),
+                       ("bot_mode", extras.bot_mode),
                        ("platform_hint", tail.platform_hint(facts))]
     stable = [("identity", soul or identity.DEFAULT),
               ("docs", identity.docs_paragraph(facts, skills)),
@@ -92,7 +94,7 @@ def _assemble(facts: Facts, extras: Extras, skills: str, files: list[ContextFile
     volatile = [("skills", skills), *memory.sections(facts), ("memory_provider", extras.memory_provider),
                 *extras.plugin_sections,
                 ("profile", tail.profile_line(facts)),
-                ("session", tail.session_block(facts)),
+                ("session", tail.session_block(facts, timeless=bool(extras.bot_mode))),
                 ("environment", environment.runtime_block(facts))]
     tiers = _said_once((("stable", stable), ("context", context), ("volatile", volatile)))
     return tuple(PromptSection(name, text.strip(), tier) for tier, rows in tiers for name, text in rows

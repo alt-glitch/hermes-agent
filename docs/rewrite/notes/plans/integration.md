@@ -3,6 +3,18 @@
 Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agent. Start HEAD 1c755887ac.
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
+## Merge points (integration landings; newest first)
+- **e0b0476329 (batch 9, 10:23 UTC 12-14, pushed)**: terminal-v1 MP9 0058a3806e (+MP8) + TUI test fix 47664e85e9.
+  checks.sh clean (ty, ruff, boundaries, patterns, slop 0, types 0, TS 0); just tui test 209/1 (/new TITLE race,
+  known); just desktop test 608/0; tern 25/0 + bundle --check; contract --check; formal 15/15 as expected.
+  Area 205 passed + REPL differential 26 ENV (main-store facts.json flapping; unverified on the merged tree).
+- **51fcf3f27c (batch 8, 09:49)**: shipping MP4 cand. 98937f0782, slash MP3 b2afa40e93, battery ruamel fix.
+  Area 304/0 (+30 skip, 10 xfail); tui 196/0; desktop 608/0; tern 25/0; formal 15/15.
+- **01cb94757f (batch 7, 09:25)**: panels MP3, core-v1 44d5ad56d6, codemode 3135a04f53, gateway MP4 cand. a282f6a112,
+  + PyYAML->ruamel, tern bundle + fixture, code-mode helper (Ran). Area 1150 passed, base rollback only.
+- Item 5 at e0b0476329 (in progress): formal [x]; checks.sh [x]; tui/desktop/tern [x] (209/1 race); full run 12
+  [queued], battery [running, battery.qOiC], Electron E2E [waiting for a window, e2e-b8].
+
 ## Checklist
 
 1. [x] Uncommitted drafts
@@ -669,3 +681,43 @@ its key printed on stderr), tests/differential/test_cli_file_log_vs_main.py. Not
   ENV: _refs/main-store/runtime/facts.json flaps (main's own processes churn the shared store); own_store reads it
   (FileNotFoundError, also alone). Sent to plugins-v1 (owner of own_store). desktop test 608/0.
 - 10:27 battery at 51fcf3f27c stopped (run 12 had not started): landing batch 9 and restarting the item-5 set there.
+- 10:23 LANDED batch 9: rewrite/first-principles = e0b0476329 (pushed, 35 commits): terminal-v1 MP9 0058a3806e
+  (+MP8) and 47664e85e9. Main checkout: just tui build done.
+- ITEM 5 SET now at e0b0476329: full run 12 (waiter from 09:50, not started; tests whatever the main checkout holds
+  when it starts = e0b0476329), battery tmp/w0/battery.qOiC, E2E waiter e2e-b8 (w0 = e0b0476329), formal below.
+- 10:27 formal at e0b0476329: all 15 models as expected (formal-e0b0.out).
+- 10:35 FOR THE LEAD: _refs/main-store/runtime/facts.json (main's store, baseline.env) disappeared repeatedly
+  10:16-10:26 (REPL differential 26 fails, any full run in that window too). Cause NOT proven: no wrapper points a
+  rewrite process at main-store; main's own processes reinstalled python/uv entries there at the same time; my
+  battery's main side also runs there. Stable since 10:26:17. A detached logger records the processes present at
+  the next disappearance (tmp/w0/facts-catcher.log, 90 min). Plugins asked to make own_store not depend on it.
+- Next landings stage in w0s2 and wait until the battery and E2E at e0b0476329 end (no ff before; check
+  tmp/w0/full12/RUN before any ff: once it exists the main checkout is frozen).
+- 10:45 git verify-pack of pack-7b49a220 (the one with the bad blob): rc 0, no errors reported (tmp/w0/verify-pack.txt); the loose copy of 2b73a3dc1f stays.
+- (cli, 11:00) Correction: since ddce2f8b02/7876b9e5c3 the CLI's log files are lazy (hermes.core.log setup
+  eager=False): logs/agent.log and errors.log appear with the first record, so a read-only command leaves a home
+  untouched (main leaves both, empty, in every home: REASONS row). Your battery's home comparisons: expect no logs/
+  where nothing was logged.
+- 11:05 REPL differential at e0b0476329 (facts.json stable now): 6 scenarios fail on 2 runs (paste-3-lines,
+  busy-interrupt, busy-steer, ctrl-d-exit, clarify-interrupted, secret). paste-3-lines passes at 51fcf3f27c and
+  01cb94757f -> batch 9 (terminal MP9). Rule above the prompt: main "alpha line", ours "Fake title". Sent to
+  terminal-v1 (fix as MP10, lands first next batch). Item 5 at e0b0476329 cannot be green on this file.
+- 11:12 facts.json CAUSE FOUND (catcher, 11:03:31): tests/differential/test_cli_tui_vs_main.py (terminal MP8, batch 9)
+  ran this build with HERMES_RUNTIME_DIR = main's shared store; the rewrite's pm take-over drops main's facts.json.
+  Fix staged in w0s2 (own_store moved to pty_pair.py; both differentials, both sides on a per-run store).
+  Also seen holding main-store at that moment: a gateway-v1-hooks process running main-store's python with
+  gateway-v1-hooks/src on sys.path (pid 3174282): told gateway-v1.
+- BATCH 10 STAGED in w0s2: 17ee25444c core-v1 MP1 candidate ab6735cace (clean). plugins-v1-mp3 c0a37acdcd NOT
+  taken (its own tree fails slop tools module_string 38>37; conflicts; trial resolution saved; told plugins).
+- 11:2x TUI differential with a5b245edb0: 17 passed, 2 xfailed (land/tui-diff-b10.log).
+- 11:3x BATCH 10 in w0s2: + ae0ed2f7b0 bots frozen candidate 16ed7f29c8 (REASONS both; contract regen; tern rebuilt;
+  merge commit recreated with commit-tree after a `git stash` I ran mid-merge cleared MERGE_HEAD: tree checked =
+  git's merge result + the 3 resolutions) + f-string fix (slop tests.differential 14>13). checks.sh clean after.
+  NOTE: manual differential runs need HERMES_BASELINE = "b.sh <main venv python>" (tmp/w0/main-env.sh), not a dir.
+- 11:3x batch 10 TS: just tui test 210/0, just desktop test 615/0, tern 25/0 + bundle --check ok (land/tui-b10.log, desk-b10.log). Area running (land/b10-area.out).
+- 11:5x BATTERY at e0b0476329 done (battery.qOiC): 693 ok of 700 (home-c 509/513, home-a 126/127, home-b 58/60);
+  same-as-main counts per command IDENTICAL to 2399f1111a. 3 tracebacks, all the known "Shared-metrics send pass
+  failed ... database is locked" (store/metrics.py:187) printed on the terminal because CLI processes install no
+  log setup (sent to cli-v1 on 12-13): `-z <turn>` home-b, `chat --resume` + `session_search` home-c. Not new code.
+- Batch 10 area (land/b10-area.out): 381 passed; 14 REPL = terminal MP9's title regression (reported); code-mode
+  stop e2e: 'failed' vs 'interrupted' once under load, passes alone 2/2 (told codemode). Landing batch 10 now.

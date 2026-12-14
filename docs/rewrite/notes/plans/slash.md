@@ -7,6 +7,20 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 
 ## Merge points
 
+- MERGE POINT 4 (candidate, 2026-12-14 ~11:40 UTC): rw/slash 156d3ff4a2 = MP3 (landed as c89c2e2826) + rw/slash-next8
+  (4d302d0eba plugin pickers over commands.run, 0811e2bb89 + 79ae576059 /stop ends the conversation's background
+  processes in main's order, 9be92d4e10 rollback.list/diff RPCs) + 1b9483d487 (integration e0b0476329 merged:
+  processes.py and REASONS.md both sides kept, contract.ts regenerated; `just install`, `just tui build`) +
+  156d3ff4a2 (TUI effect switch names `pick`; rollback imports at module top).
+  - checks.sh at 156d3ff4a2 (`checks-17.log`): all clean (ty, ruff, boundaries, patterns, slop 0 rose, type rows 0,
+    just typecheck/lint/fmt-check 0).
+  - next8 evidence (before the merge): area + every slash differential (`next8-area.log`) all pass but one
+    load flake in test_rpc_conversation (passes twice alone); hermes.slash branch coverage 83% (`cov3/run.log`);
+    fix replays: /stop differential red without the fix; pick e2e red without the binding's ask.
+  - Running: area + differentials at 156d3ff4a2 (`mp4-area.log`); full suite queued (`full-7.log`, homes
+    `shards7`). Still to do: 3 shuffled runs with the two new e2e files added to shuffle/files.txt.
+- MP3 note: the lead landed MP3 (c89c2e2826) before its full suite ran; full-6 was cancelled (never got a slot).
+
 - MERGE POINT 3 (recorded 2026-12-14 ~09:27 UTC; full suite queued, result follows): rw/slash b2afa40e93 = the
   89630ac67f candidate below + rw/slash-next6 (3f779e0b66 sticky profile pinned for `hermes` runs, 5826fabcc7
   /kanban `--`/`--board` verbs, a444dff776 chat /billing, 74778fa677 chat /login) + c784d8d0c2 (integration
@@ -119,10 +133,26 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   Area + every slash differential + ratchets + the two new e2e files on next8 79ae576059 (`next8-area.log`):
   all pass but test_rpc_conversation::test_a_client_that_drops_mid_turn_resumes... (KeyError on `events[-2]`
   under load 50; not slash code; the whole file passes twice alone), strict xfails unchanged.
+  Coverage at 79ae576059 (`cov3/run.log`, cov2's set + the pick and stop e2e): hermes.slash branch 83%; under
+  coverage + load 50 four REPL-pty rows of test_cli_slash_vs_main and one gateway setup errored (all pass in
+  next8-area.log without coverage; the REPL pty harness's known load sensitivity).
 - Asked gateway (~09:22): a delivery hook so chat /btw and /bg answers reach the chat (feed drops info notices
   during a turn and before the process served a turn there). Then build both with differentials.
-- To do when full-6 ends: classify, record MP3 result; merge next8 into rw/slash; area + checks; MP4 candidate.
-- Next candidate (unblocked, sizeable): main's terminal UI and desktop draw /rollback from three RPCs,
+- Landed on integration e0b0476329 and now unblocked (check each first): /update (`services.install.update_refusal`,
+  `services/update/chat.py`), chat goal continuations `pausable` (rpc/live/sessions.py), /queue verbs (`turn.resume`).
+  /debug still waits on cli-v1b's diagnostics (`bundle`, notices).
+- 9be92d4e10 `rollback.list` + `rollback.diff` RPCs in main's shape (terminal differential [True|False] pass);
+  terminal-v1 and desktop-v1 told. NEXT: `rollback.restore` (below).
+  restore design notes: params {session, hash, file_path="", all=False}; run inside `services.live.exclusive(key,
+  ...)` (busy -> Fail "busy", main 4009) with `ServerHost._writable` (cron read-only) and the PROFILE_FOLDER guard
+  (a conversation working in the profile folder would put state.db back: main does, the rewrite refuses);
+  `Session.rollback(hash, file=, everything=all, rewind=file is None)`; result {success, error, restored_to,
+  reason, skipped_user_edits, skipped_oversize, failed_deletes, turn_undone} (main: `history_removed` count; its
+  clients only test > 0); emit `ev.HistoryRewound` with the removed message ids (compare the newest page of
+  catalog.messages before/after) like sessions.rewind. Differential needs a non-profile working folder: start
+  main's side with extra {"BENCH_CWD": work} and send ours `turn.send` with `create: {"cwd": work}` directly
+  (Side.turn always sends `create: {}`).
+- Candidate (was): main's terminal UI and desktop draw /rollback from three RPCs,
   `rollback.list`, `rollback.diff`, `rollback.restore` (tui_gateway/methods_tools.py:1137-1205: enabled flag,
   hash/timestamp/message rows; diff stat+diff cut at 4000; restore by hash with file_path/all, busy 4009 for a
   whole-tree restore, history rewound only for a turn that made or followed the checkpoint). The rewrite has none;
@@ -919,3 +949,22 @@ The terminal UI now queues when `display.busy_input_mode` is unset (rw/terminal-
 `/busy` says `queue`). Ours: `src/hermes/slash/settings.py` `busy_app` falls back to `interrupt`, so on the terminal UI
 `/busy` says `interrupt` while the composer says `enter queues`. Asking you (owner) to make the unset fallback `queue`
 for the terminal UI's surface only (desktop, CLI and chats keep `interrupt`).
+
+## From integration (W0, 2026-12-14 ~10:35 UTC): landed in batch 8
+rewrite/first-principles 51fcf3f27c (now e0b0476329 with batch 9) holds slash MP3 b2afa40e93 and shipping MP4
+candidate 98937f0782. Merge it into your branch before your next merge point. Slash merge conflicts (with
+gateway's pause seam) were additive: skill_replay and pausable both passed through Live.send / turns / gateway
+runtime (c89c2e2826). Full run 12 (tmp/w0/full12) covers both; a failure it finds goes to its owner here.
+
+## From audit-docs (2026-12-14 ~11:45 UTC): test_cli_slash_vs_main off this host, and on it
+Not blocking you; evidence for whoever owns tests/differential/test_cli_repl_vs_main.py's harness.
+- Off this host (fresh-machine sandbox, main provisioned by scripts/audit/main-setup.sh, rw/audit-docs): 7 scenarios
+  differ for one reason: the banner's toolset list has `computer_use: computer_use` on the rewrite's side only
+  (slash-autoprune, -report, -status-egress, -toolsets, -platforms, -usage, -rewind), plus
+  test_slash_gateway_vs_main::test_usage_and_context_answer_as_mains_gateway (context window lines). Probe: main's
+  python with HERMES_RUNTIME_DIR=<own_store copy> returns installed_package('cua-driver') and
+  check_computer_use_requirements() == True, yet main's banner omits it in the test. Logs:
+  _refs/tmp/audit-docs/run-y/shard-0.log.
+- On this host: slash-autoprune, -report, -status-egress, -toolsets failed in three runs with
+  FileNotFoundError _refs/main-store/runtime/facts.json inside own_store() (the shared store is converted under
+  it; own_store's docstring describes the race). They have no clean host pass this session.
