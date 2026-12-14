@@ -3,8 +3,10 @@
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from itertools import islice
+from pathlib import Path
 from typing import Any
 
 from hermes.agent.checkpoints.maintenance import format_bytes
@@ -14,7 +16,6 @@ from hermes.core.config.views import CuratorSection, SkillsSection
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.services import maintenance
 from hermes.tools.knowledge.skills import (
-    ESSENTIAL_SKILLS,
     SkillSettings,
     curator,
     curator_backup,
@@ -25,51 +26,114 @@ from hermes.tools.knowledge.skills import (
 from hermes.tools.knowledge.skills import curator_library as library
 
 
-def _confirm(question: str) -> bool:
+def _confirm(prompt: str, cancel: str = "cancelled", eof_prefix: str = "\n") -> bool:
+    """Ask *prompt*; anything but y/yes prints *cancel* (after *eof_prefix* when the input ended)."""
     try:
-        return input(question + " [y/N] ").strip().lower() in ("yes", "y")
+        if input(prompt).strip().lower() in ("y", "yes"):
+            return True
     except (EOFError, KeyboardInterrupt):
-        return False
+        print(eof_prefix, end="")
+    print(cancel)
+    return False
 
 
-def _usage(ctx: Context, rows: list[dict[str, Any]]) -> None:
+# `curator.<key>` counts below 1 fall back to their default, as the curator itself reads them.
+_COUNT_DEFAULTS = {"interval_hours": 168, "stale_after_days": 14, "archive_after_days": 30}
+
+
+def _count(options: CuratorSection, key: str) -> int:
+    value = getattr(options, key)
+    return value if value >= 1 else _COUNT_DEFAULTS[key]
+
+
+def _usage(ctx: Context, skills: library.Library) -> None:
     args = ctx.args
+    rows = skills.usage()
     if args.provenance:
         rows = [row for row in rows if row["provenance"] == args.provenance]
-    rows.sort(key=lambda row: row["name"])
     if args.sort == "recent":
         rows.sort(key=lambda row: row["last_activity_at"] or "", reverse=True)
     elif args.sort == "activity":
         rows.sort(key=lambda row: row["activity_count"], reverse=True)
     if args.json:
-        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
         return
-    print(f"skills: {len(rows)} total")
-    print(f"  {'skill':40s}  {'origin':8s}   use  view  patch   act  last_activity")
+    if not rows:
+        print("curator: no skills found")
+        return
+    kinds = [row["provenance"] for row in rows]
+    print(f"skills: {len(rows)} total  (agent={kinds.count('agent')}  bundled={kinds.count('bundled')}  "
+          f"hub={kinds.count('hub')}  external={kinds.count('external')}  plugin={kinds.count('plugin')})\n")
+    print(f"  {'skill':40s}  {'origin':8s}  {'use':>4s}  {'view':>4s}  {'patch':>5s}  {'act':>4s}  last_activity")
     for row in rows:
-        print(f"  {row['name'][:40]:40s}  {row['provenance']:8s}  "
-              f"{row['use_count']:>4}  {row['view_count']:>4}  {row['patch_count']:>5}  "
-              f"{row['activity_count']:>4}  {row['last_activity_at'] or 'never'}")
+        print(f"  {row['name'][:40]:40s}  {row['provenance']:8s}  {row['use_count']:>4d}  {row['view_count']:>4d}  "
+              f"{row['patch_count']:>5d}  {row['activity_count']:>4d}  {_when(row['last_activity_at'])}")
 
 
-def _status(ctx: Context, options: CuratorSection, rows: list[dict[str, Any]]) -> None:
+def _rows(title: str, rows: list[dict[str, Any]]) -> None:
+    print(f"\n{title}:")
+    for row in rows:
+        print(f"  {row['name']:40s}  activity={row['activity_count']:3d}  use={row['use_count']:3d}  "
+              f"view={row['view_count']:3d}  patches={row['patch_count']:3d}  "
+              f"last_activity={_when(row['last_activity_at'])}")
+
+
+def _status(ctx: Context, options: CuratorSection, skills: library.Library) -> None:
     data = curator.state(ctx.home)
-    state = "disabled" if not options.enabled else "paused" if data.get("paused") else "active"
-    print(f"curator: {state} · every {options.interval_hours}h after {options.min_idle_hours}h idle")
-    print(f"  stale after {options.stale_after_days} days · archive after {options.archive_after_days} days")
-    print(f"  last run: {data.get('last_run_at') or 'never'}")
-    if data.get("last_run_summary"):
-        print(f"  {data['last_run_summary']}")
-    if data.get("last_report_path"):
-        print(f"  last report: {data['last_report_path']}/REPORT.md")
-    for key in ("pinned", "locked"):
-        names = sorted(row["name"] for row in rows if row.get(key))
-        if names:
-            print(f"{key} ({len(names)}): {', '.join(names)}")
-    for row in rows:
-        if row["provenance"] == "agent" or (row["provenance"] == "bundled" and options.prune_builtins):
-            status = row["state"] if library.managed(row) or row["provenance"] == "bundled" else "unmanaged"
-            print(f"  {row['name']:40s} {status}")
+    print(f"curator: {'PAUSED' if data.get('paused') else 'ENABLED' if options.enabled else 'DISABLED'}")
+    print(f"  runs:           {data.get('run_count', 0)}")
+    print(f"  last run:       {_when(data.get('last_run_at'))}")
+    first, *rest = str(data.get("last_run_summary") or "(none)").splitlines() or [""]
+    print(f"  last summary:   {first}")
+    for line in rest:
+        print(f"                  {line}")
+    if report := data.get("last_report_path"):
+        print(f"  last report:    {report}{'' if Path(report).exists() else ' (missing)'}")
+    hours = _count(options, "interval_hours")
+    print(f"  interval:       every {f'{hours // 24}d' if hours % 24 == 0 and hours >= 24 else f'{hours}h'}")
+    print(f"  stale after:    {_count(options, 'stale_after_days')}d unused")
+    print(f"  archive after:  {_count(options, 'archive_after_days')}d unused")
+    print(f"  consolidate:    {'on' if options.consolidate else 'off (prune-only; LLM merge pass opt-in)'}")
+    if locked := sorted(name for name, record in skills.records.items() if record.get("locked")):
+        print(f"\nlocked ({len(locked)}): {', '.join(locked)}  "
+              "(the agent cannot change these; `hermes curator unlock <skill>` lifts it)")
+    rows = skills.curated()
+    if not rows:
+        print("\nno curator-managed skills")
+        _unmanaged_summary(skills)
+        return
+    kinds = [row["provenance"] for row in rows]
+    print(f"\ncurator-managed skills: {len(rows)} total  "
+          f"(agent-created={kinds.count('agent')}  bundled={kinds.count('bundled')})")
+    for state in ("active", "stale", "archived"):
+        print(f"  {state:10s} {sum(1 for row in rows if row.get('state', 'active') == state)}")
+    if pinned := [row["name"] for row in rows if row.get("pinned")]:
+        print(f"\npinned ({len(pinned)}): {', '.join(pinned)}")
+    _unmanaged_summary(skills)
+    active = [row for row in rows if row.get("state", "active") == "active"]
+    if not active:
+        return
+    _rows("least recently active (top 5)",
+          sorted(active, key=lambda row: row["last_activity_at"] or row.get("created_at") or "")[:5])
+
+    def busy(row: dict[str, Any]) -> tuple[int, str]:
+        return row["activity_count"], row["last_activity_at"] or ""
+
+    most = sorted(active, key=busy, reverse=True)[:5]
+    if most[0]["activity_count"] > 0:
+        _rows("most active (top 5)", most)
+    _rows("least active (top 5)", sorted(active, key=busy)[:5])
+
+
+def _unmanaged_summary(skills: library.Library) -> None:
+    rows = skills.unmanaged()
+    if not rows:
+        return
+    legacy = sum(1 for row in rows if not row["has_provenance_key"])
+    print(f"\nunmanaged (no provenance marker): {len(rows)} total")
+    print(f"  pre-dates marker    {legacy}")
+    print(f"  foreground-created  {len(rows) - legacy}")
+    print("  never auto-staled or archived — `hermes curator adopt <name>` hands one over")
 
 
 def _run(ctx: Context, options: CuratorSection) -> int:
@@ -139,7 +203,7 @@ def _restore(ctx: Context, options: CuratorSection, owner: ProfileOwner, row: cu
     print("\nThis will replace the current ~/.hermes/skills/ tree (a safety snapshot of the current state is taken "
           "first so this is undoable). Cron jobs that still exist will have their skills/skill fields restored "
           "from the snapshot; all other cron fields are left alone.")
-    if not ctx.args.yes and not _confirm("Proceed?"):
+    if not ctx.args.yes and not _confirm("Proceed? [y/N] "):
         return 1
     try:
         report = curator_restore.restore(ctx.home, owner, options.backup, row)
@@ -203,7 +267,7 @@ def _undo(ctx: Context, config: Config) -> int:
         print(f"  {label + ':':7s} {entry.get(field, '?')}")
     try:
         print(f"  files:  {curator_ledger.touched(entry)}")
-        if not ctx.args.yes and not _confirm("Restore this mutation's before-state?"):
+        if not ctx.args.yes and not _confirm("Restore this mutation's before-state? [y/N] "):
             return 1
         if not config.view(SkillsSection).ledger:
             raise ValueError("pre-rollback safety capture failed (ledger disabled).")
@@ -237,7 +301,7 @@ def _purge(ctx: Context, options: CuratorSection, *, ledger: bool) -> int:
         return 0
     if not ledger:
         print("Warning: skills.ledger is disabled. No recovery copy will be saved.")
-    if not ctx.args.yes and not _confirm(f"Permanently delete {len(candidates)} archived skill(s)?"):
+    if not ctx.args.yes and not _confirm(f"Permanently delete {len(candidates)} archived skill(s)? [y/N] "):
         return 1
 
     def check() -> None:
@@ -276,66 +340,250 @@ def _command(ctx: Context) -> int:
         return _run(ctx, options)
     settings = SkillSettings.parse(ctx.home, config, ctx.environ)
     if action == "list-archived":
-        archived = list(library.archive_paths(settings.local))
-        print(f"archived skills: {len(archived)}")
-        for name, path in archived:
-            print(f"  {name}  {path}")
+        archive = settings.local / ".archive"
+        names = sorted(path.name for path in archive.iterdir() if path.is_dir()) if archive.is_dir() else []
+        print("\n".join(names) if names else "curator: no archived skills")
         return 0
+    skills = library.Library.read(settings, prune_builtins=options.prune_builtins)
+    ledger = config.view(SkillsSection).ledger
 
-    def change(name: str, operation: str) -> None:
-        library.change(ctx.home, settings, name, operation, ledger=config.view(SkillsSection).ledger,
-                       prune_builtins=options.prune_builtins)
-        print(f"curator: {operation} '{name}'")
+    def change(name: str, operation: str) -> Path | None:
+        return library.change(ctx.home, settings, name, operation, ledger=ledger,
+                              prune_builtins=options.prune_builtins)
 
-    if action in ("pin", "unpin", "lock", "unlock", "archive", "restore"):
-        change(args.skill, action)
-        return 0
-    rows = library.rows(settings)
-    if action == "usage":
-        _usage(ctx, rows)
-        return 0
-    if action == "status":
-        _status(ctx, options, rows)
-        return 0
-    candidates = [row for row in rows if row["name"] not in ESSENTIAL_SKILLS and row["provenance"] == "agent"]
-    if action in ("list-unmanaged", "adopt"):
-        unmanaged = {row["name"] for row in candidates if not library.managed(row)}
-        if action == "list-unmanaged":
-            print(f"unmanaged skills: {len(unmanaged)}")
-            for name in sorted(unmanaged):
-                print(f"  {name}")
-            return 0
-        if bool(args.skill) == args.all_unmanaged:
-            print("curator: specify skill names or --all-unmanaged", file=sys.stderr)
-            return 2
-        names = sorted(unmanaged) if args.all_unmanaged else args.skill
-        if args.all_unmanaged and names and not args.yes and not args.dry_run and not _confirm(
-                f"Give the curator control of {len(names)} unmanaged skills?"):
-            return 1
-    elif action == "prune":
-        days = options.archive_after_days if args.days is None else args.days
-        if days < 1:
-            print("curator: --days must be at least 1", file=sys.stderr)
-            return 2
-        now = datetime.now(UTC)
-        names = []
-        for row in candidates:
-            if not library.managed(row) or row.get("pinned") or row.get("locked") or row["state"] == "archived":
-                continue
-            last = library.activity(row) or library.date(row.get("created_at"))
-            if last and (now - last).days >= days:
-                names.append(row["name"])
-                print(f"  {row['name']} idle {(now - last).days}d")
-        if names and not args.yes and not args.dry_run and not _confirm(f"Archive {len(names)} skills?"):
-            return 1
-        action = "archive"
+    match action:
+        case "status":
+            _status(ctx, options, skills)
+        case "usage":
+            _usage(ctx, skills)
+        case "pin" | "unpin":
+            return _pin(skills, args.skill, action == "pin", change)
+        case "lock" | "unlock":
+            return _lock(skills, args.skill, action == "lock", change)
+        case "list-unmanaged":
+            _list_unmanaged(skills)
+        case "adopt":
+            return _adopt(ctx, skills, change)
+        case "archive":
+            return _archive(skills, args.skill, change)
+        case "restore":
+            return _restore_skill(skills, settings.local, args.skill, change)
+        case "prune":
+            return _prune(ctx, options, skills, change)
+        case _:
+            raise ValueError("Unknown curator operation")
+    return 0
+
+
+type _Change = Callable[[str, str], Path | None]
+
+# Pin and unpin, in `main`'s words: refused (not agent-made), refused (could not be recorded), recorded on a
+# skill the curator does not manage, done.
+_PIN_WORDS = {
+    True: ("cannot pin (only agent-created skills participate in curation)",
+           "could not pin '{skill}' — the skill is not curation-eligible (protected built-in or external), or "
+           "skills/.usage.json is damaged or not writable. `hermes curator list-unmanaged` shows which skills the "
+           "curator tracks.",
+           "pinned '{skill}' (recorded; this skill is unmanaged — auto-transitions never consider it. Run "
+           "`hermes curator adopt {skill}` to put it under curator management)",
+           "pinned '{skill}' (will bypass auto-transitions)"),
+    False: ("there's nothing to unpin (curator only tracks agent-created skills)",
+            "could not unpin '{skill}' — the skill is not curation-eligible (protected built-in or external), or "
+            "skills/.usage.json is damaged or not writable.",
+            "unpinned '{skill}' (recorded; this skill is unmanaged — it was never under auto-transitions to begin "
+            "with)",
+            "unpinned '{skill}'"),
+}
+
+
+def _pin(skills: library.Library, name: str, pinned: bool, change: _Change) -> int:
+    not_agent, not_eligible, unmanaged, done = (text.replace("{skill}", name) for text in _PIN_WORDS[pinned])
+    if not skills.agent_created(name):
+        print(f"curator: '{name}' is bundled or hub-installed — {not_agent}")
+        return 1
+    if not skills.eligible(name):
+        print(f"curator: {not_eligible}")
+        return 1
+    try:
+        change(name, "pin" if pinned else "unpin")
+    except (OSError, ValueError):
+        print(f"curator: {not_eligible}")
+        return 1
+    print(f"curator: {done if skills.managed(name) else unmanaged}")
+    return 0
+
+
+def _lock(skills: library.Library, name: str, locked: bool, change: _Change) -> int:
+    """Any skill of the profile can be locked; the lock is kept under its folder name, the name printed."""
+    verb = "lock" if locked else "unlock"
+    if (entry := skills.local.get(name)) is None:
+        print(f"curator: no skill named '{name}' in the active profile — nothing to {verb}. "
+              "`hermes skills list` shows the names.")
+        return 1
+    name = entry.skill_dir.name
+    try:
+        change(entry.name, verb)
+    except (OSError, ValueError):
+        print(f"curator: could not record the {verb} for '{name}': skills/.usage.json is damaged or not writable. "
+              "Repair it or move it aside.")
+        return 1
+    if locked:
+        print(f"curator: locked '{name}'. The agent can no longer change it: skill_manage, write_file, patch and "
+              "terminal refuse, in normal turns and the background passes alike, and the curator won't archive "
+              "it. It stays readable and auto-loadable, and you can still edit it yourself. Unlock with "
+              f"`hermes curator unlock {name}`.")
     else:
-        raise ValueError("Unknown curator operation")
+        print(f"curator: unlocked '{name}'. The agent may edit it again.")
+    return 0
+
+
+def _list_unmanaged(skills: library.Library) -> None:
+    rows = skills.unmanaged()
+    if not rows:
+        print("curator: no unmanaged skills — every eligible skill is managed")
+        return
+    print(f"unmanaged skills ({len(rows)}):")
+    for row in rows:
+        why = f"created_by:{row.get('created_by') or 'null'}" if row["has_provenance_key"] else "no marker"
+        print(f"  {row['name']:44s} activity={row['activity_count']:4d}  "
+              f"last_activity={_when(row['last_activity_at']):14s}  ({why})")
+    print("\nadopt one with `hermes curator adopt <name>`, or all with `hermes curator adopt --all-unmanaged`")
+
+
+def _adopt_one(skills: library.Library, name: str, change: _Change) -> tuple[bool, str]:
+    if name in skills.hub:
+        return False, f"'{name}' is hub-installed; its upstream owns it"
+    if name in skills.bundled:
+        return False, f"'{name}' is a bundled built-in — it is governed by curator.prune_builtins, not by adoption"
+    if name not in skills.local:
+        if skills.provenance.get(name) == "external":
+            return False, f"'{name}' lives in skills.external_dirs and is read-only to the curator"
+        return False, f"skill '{name}' not found"
+    if skills.managed(name):
+        return True, f"'{name}' is already curator-managed"
+    try:
+        change(name, "adopt")
+    except (OSError, ValueError):
+        return False, f"could not mark '{name}' as curator-managed"
+    return True, f"adopted '{name}' into curator management"
+
+
+def _adopt(ctx: Context, skills: library.Library, change: _Change) -> int:
+    args = ctx.args
+    names = list(args.skill)
+    if args.all_unmanaged:
+        if names:
+            print("curator: pass either skill names or --all-unmanaged, not both")
+            return 1
+        names = [row["name"] for row in skills.unmanaged()]
+        if not names:
+            print("curator: no unmanaged skills to adopt")
+            return 0
+    if not names:
+        print("curator: name a skill to adopt, or pass --all-unmanaged")
+        return 1
+    if args.dry_run:
+        print(f"curator: would adopt {len(names)} skill(s) (dry run):")
+        for name in names:
+            print(f"  + {name}")
+        return 0
+    if args.all_unmanaged and not args.yes:
+        print(f"curator: adopt {len(names)} unmanaged skill(s) into curator management?")
+        print("  they become eligible for automatic staleness + archival")
+        if not _confirm("  proceed? [y/N] ", "curator: aborted", eof_prefix=""):
+            return 1
+    failed = 0
     for name in names:
-        if args.dry_run:
-            print(f"dry run: {action} '{name}'")
-        else:
-            change(name, action)
+        ok, message = _adopt_one(skills, name, change)
+        print(f"curator: {message}")
+        failed += not ok
+    if len(names) > 1:
+        print(f"curator: adopted {len(names) - failed}/{len(names)}")
+    return 1 if failed else 0
+
+
+def _archive_one(skills: library.Library, name: str, change: _Change) -> tuple[bool, str]:
+    """Archive *name* by the person's hand: what `main`'s archive refuses, in its words, else where it went."""
+    if name not in skills.local and skills.provenance.get(name) == "external":
+        return False, (f"skill '{name}' lives in skills.external_dirs; external skills are read-only to the "
+                       "curator")
+    if not skills.eligible(name):
+        if name in skills.hub:
+            return False, f"skill '{name}' is hub-installed; never archive"
+        return False, f"skill '{name}' is a bundled built-in; enable curator.prune_builtins to allow pruning it"
+    if name not in skills.local:
+        return False, f"skill '{name}' not found"
+    try:
+        target = change(name, "archive")
+    except (OSError, ValueError) as error:
+        return False, str(error)
+    return True, f"archived to {target}"
+
+
+def _archive(skills: library.Library, name: str, change: _Change) -> int:
+    if skills.records.get(name, {}).get("pinned"):
+        print(f"curator: '{name}' is pinned — unpin first with `hermes curator unpin {name}`")
+        return 1
+    ok, message = _archive_one(skills, name, change)
+    print(f"curator: {message}")
+    return 0 if ok else 1
+
+
+def _restore_skill(skills: library.Library, local: Path, name: str, change: _Change) -> int:
+    if name in skills.hub:
+        message = f"skill '{name}' is now hub-installed; restore would shadow the upstream version"
+    elif name in skills.bundled and not skills.prune_builtins:
+        message = f"skill '{name}' is now bundled; restore would shadow the upstream version"
+    elif not (local / ".archive").exists():
+        message = "no archive directory"
+    elif not any(key == name for key, _path in library.archive_paths(local)):
+        message = f"skill '{name}' not found in archive"
+    elif (local / name).exists():
+        message = f"destination already exists: {local / name}"
+    else:
+        try:
+            print(f"curator: restored to {change(name, 'restore')}")
+            return 0
+        except (OSError, ValueError) as error:
+            message = str(error)
+    print(f"curator: {message}")
+    return 1
+
+
+def _prune(ctx: Context, options: CuratorSection, skills: library.Library, change: _Change) -> int:
+    args = ctx.args
+    days = _count(options, "archive_after_days") if args.days is None else args.days
+    if days < 1:
+        print(f"curator: --days must be >= 1 (got {days})", file=sys.stderr)
+        return 2
+    now = datetime.now(UTC)
+    found = []
+    for row in skills.curated():
+        last = library.date(row["last_activity_at"] or row.get("created_at"))
+        if row.get("pinned") or row.get("state") == "archived" or last is None:
+            continue
+        if (idle := max(0, (now - last).days)) >= days:
+            found.append((row["name"], idle))
+    if not found:
+        print(f"curator: nothing to prune (no unpinned skills idle >= {days}d)")
+        return 0
+    found.sort(key=lambda pair: -pair[1])
+    print(f"curator: {len(found)} skill(s) idle >= {days}d:")
+    for name, idle in found:
+        print(f"  {name:40s} idle {idle}d")
+    if args.dry_run:
+        print("\n(dry run — no changes made)")
+        return 0
+    if not args.yes and not _confirm(f"\nArchive {len(found)} skill(s)? [y/N] ", "curator: aborted"):
+        return 1
+    failures = [(name, message) for name, _idle in found
+                for ok, message in [_archive_one(skills, name, change)] if not ok]
+    print(f"\ncurator: archived {len(found) - len(failures)}/{len(found)}")
+    if failures:
+        print("failures:")
+        for name, message in failures:
+            print(f"  {name}: {message}")
+        return 1
     return 0
 
 

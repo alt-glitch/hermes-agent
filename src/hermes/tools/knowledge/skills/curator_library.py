@@ -1,9 +1,9 @@
 """Skill provenance, curator declarations and reversible library moves."""
 
 import os
-import time
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -130,6 +130,110 @@ def rows(settings: SkillSettings, *, platform: str | None = None) -> list[dict[s
     return list(result.values())
 
 
+def latest_activity(row: Mapping[str, Any]) -> str | None:
+    """The newest use, view or patch stamp as written (`created_at` left out, so a skill never used stays
+    "never")."""
+    stamps = [(stamp, str(row[field])) for field in ("last_used_at", "last_viewed_at", "last_patched_at")
+              if (stamp := date(row.get(field)))]
+    return max(stamps, key=lambda pair: pair[0])[1] if stamps else None
+
+
+def _total(value: object) -> int:
+    """A counter as written: a number or numeric text counts, anything else is 0."""
+    if not isinstance(value, (int, float, str)):
+        return 0
+    try:
+        return int(value or 0)
+    except (ValueError, OverflowError):
+        return 0
+
+
+@dataclass(frozen=True, slots=True)
+class Library:
+    """A profile's skills as the curator classifies them for the person (`main`'s tools/skill_usage.py
+    reports): who owns each one, which the curator manages, which it could, and one backfilled row each."""
+
+    records: Mapping[str, dict[str, Any]]  # .usage.json, values that are not objects dropped
+    local: Mapping[str, SkillEntry]        # the profile's own skills by name (external and plugin ones not)
+    provenance: Mapping[str, str]          # every listed skill: agent | bundled | hub | external | plugin
+    bundled: frozenset[str]
+    hub: frozenset[str]
+    prune_builtins: bool
+
+    @classmethod
+    def read(cls, settings: SkillSettings, *, prune_builtins: bool) -> Library:
+        """Read once. A damaged `.usage.json` reads as no records, as listings must still answer."""
+        local_dir = settings.local
+        try:
+            stats = records._read_usage(local_dir)
+        except ValueError:
+            stats = {}
+        installed, builtins = hub.installed(local_dir), builtin_names(local_dir)
+        own: dict[str, SkillEntry] = {}
+        kinds: dict[str, str] = {}
+        for entry in load_catalog(settings).entries:
+            name = entry.root.qualify(entry.name)
+            if name in kinds:
+                continue
+            kinds[name] = "plugin" if entry.root.plugin else origin(entry, builtins, installed)
+            if entry.root.tier == TIER_LOCAL:
+                own[name] = entry
+        hubbed = {name for name, kind in kinds.items() if kind == "hub"} | set(installed)
+        return cls({k: v for k, v in stats.items() if isinstance(v, dict)}, own, kinds, frozenset(builtins),
+                   frozenset(hubbed), prune_builtins)
+
+    def agent_created(self, name: str) -> bool:
+        """Neither bundled nor from the hub, and not only present in an external directory."""
+        return (name not in self.bundled and name not in self.hub
+                and (name in self.local or self.provenance.get(name) != "external"))
+
+    def eligible(self, name: str) -> bool:
+        """Whether the curator may ever act on *name*: never a hub skill, a bundled one only with
+        `curator.prune_builtins`, never one that lives only in an external directory."""
+        if name in self.hub:
+            return False
+        if name in self.bundled:
+            return self.prune_builtins
+        return name in self.local or self.provenance.get(name) != "external"
+
+    def managed(self, name: str) -> bool:
+        return managed(self.records.get(name, {}))
+
+    def row(self, name: str, **extra: object) -> dict[str, Any]:
+        """*name*'s record with every missing field at its default, then *extra*, the newest activity and the
+        activity count (the shape `hermes curator usage --json` prints)."""
+        raw = self.records.get(name)
+        fresh = usage._empty_record()
+        record = {**raw, **{k: v for k, v in fresh.items() if k not in raw}} if raw is not None else fresh
+        row = {"name": name, **record, **extra}
+        row.update(last_activity_at=latest_activity(row),
+                   activity_count=sum(_total(row.get(key)) for key in ("use_count", "view_count", "patch_count")))
+        return row
+
+    def curated(self) -> list[dict[str, Any]]:
+        """The skills the curator manages: marked ones (and bundled ones under `curator.prune_builtins`), plus a
+        pinned local skill it could manage, so a pin never vanishes from the status."""
+        names = {name for name in self.local if name not in self.hub
+                 and (self.prune_builtins if name in self.bundled else self.managed(name))}
+        names.update(name for name, record in self.records.items()
+                     if record.get("pinned") and name in self.local and self.eligible(name))
+        return [self.row(name, _persisted=name in self.records, provenance=self.provenance.get(name, "agent"))
+                for name in sorted(names)]
+
+    def unmanaged(self) -> list[dict[str, Any]]:
+        """Local skills the curator could manage but has no marker for (older records, or made by hand)."""
+        return [self.row(name, has_provenance_key="created_by" in self.records.get(name, {}),
+                         has_record=name in self.records)
+                for name in sorted(self.local) if name not in self.hub and name not in self.bundled
+                and not self.managed(name) and self.eligible(name)]
+
+    def usage(self) -> list[dict[str, Any]]:
+        """One row per skill in the profile's skills directory (bundled and hub ones too) and per enabled plugin
+        skill, by name. Skills of `skills.external_dirs` are not the profile's: they are left out."""
+        return [self.row(name, provenance=kind, _persisted=name in self.records)
+                for name, kind in sorted(self.provenance.items()) if name in self.local or kind == "plugin"]
+
+
 def _record(data: dict[str, Any], name: str) -> dict[str, Any]:
     if name not in data:
         data[name] = usage._empty_record()
@@ -172,14 +276,16 @@ class Changes:
         values = [*names, name] if archived else [line for line in names if line != name]
         fs.atomic_write(path, "".join(line + "\n" for line in values))
 
-    def move(self, name: str, source: Path, row: dict[str, Any], *, builtin: bool, archive: bool, actor: str) -> None:
+    def move(self, name: str, source: Path, row: dict[str, Any], *, builtin: bool, archive: bool, actor: str) -> Path:
+        """Move *source* into the archive (flat, under the skill's name; a second one gets its folder name and
+        the UTC second) or back out of it; return where it went."""
         local, home = self.settings.local, self.settings.home
         check_tree(source)
         target = contained(local, ".archive/" + name if archive else name)
         if target.exists():
             if not archive:
-                raise ValueError(f"Destination exists: {target}")
-            target = target.with_name(f"{name}-{time.time_ns()}")
+                raise ValueError(f"destination already exists: {target}")
+            target = target.with_name(f"{source.name}-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}")
         target.parent.mkdir(exist_ok=True)
         previous = records.snapshot(home, source) if self.ledger else []
         source.rename(target)
@@ -195,6 +301,7 @@ class Changes:
             reason = "inactive" if actor == "curator" else "manual"
             self.commit.callback(records.append_ledger, home, "archive" if archive else "restore", name,
                                  previous, records.snapshot(home, target), {"reason": reason}, actor=actor)
+        return target
 
 
 @contextmanager
@@ -207,10 +314,18 @@ def _locked(home: Home, settings: SkillSettings, name: str) -> Generator[edits.S
         yield skills
 
 
-def change(home: Home, settings: SkillSettings, name: str, action: str, *, ledger: bool, prune_builtins: bool) -> None:
+def change(home: Home, settings: SkillSettings, name: str, action: str, *, ledger: bool,
+           prune_builtins: bool) -> Path | None:
+    """The person's *action* on skill *name*; for a move, where the skill went. A pin of a name with no local
+    skill is recorded as asked (it applies once such a skill exists). A lock binds the skill's folder name.
+    Locks do not stop the person's own archive or restore: they stop the agent and the curator."""
     with _locked(home, settings, name) as skills:
         installed, builtins = hub.installed(settings.local), builtin_names(settings.local)
         move = Changes(settings, ledger=ledger)
+        moved: list[Path] = []
+        if action in ("pin", "unpin") and skills.find(name) is None:
+            move.apply(lambda data: _record(data, name).update(pinned=action == "pin"))
+            return None
         if action == "restore":
             if name in installed or skills.find(name) is not None:
                 raise ValueError(f"Skill already present: {name}")
@@ -246,12 +361,11 @@ def change(home: Home, settings: SkillSettings, name: str, action: str, *, ledge
                     _record(data, name)["created_by"] = "agent"
                 case "archive" | "restore":
                     row = _record(data, name)
-                    directory = data.get(source.name)
-                    if row.get("locked") or (isinstance(directory, dict) and directory.get("locked")):
-                        raise ValueError(f"{name} is locked")
                     if action == "archive" and row.get("pinned"):
                         raise ValueError(f"{name} is pinned")
-                    move.move(name, source, row, builtin=builtin, archive=action == "archive", actor="user")
+                    moved.append(move.move(name, source, row, builtin=builtin, archive=action == "archive",
+                                           actor="user"))
                 case _:
                     raise ValueError("Unknown skill operation")
         move.apply(apply)
+        return moved[0] if moved else None
