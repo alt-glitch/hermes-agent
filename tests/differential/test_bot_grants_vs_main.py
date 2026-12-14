@@ -232,7 +232,9 @@ def test_a_served_profile_s_policy_as_main() -> None:
                 config["agent"] = {"max_turns": turns}
             cases.append((rng.choice(["default", "scribe"]), config))
     main = run_baseline(MAIN_POLICY, cases)
-    assert [grants.policy_for(p, c, [t for t in m["enabled_toolsets"] if t != "bot_room"]).mapping()
+    assert [grants.policy_for(p, [t for t in m["enabled_toolsets"] if t != "bot_room"],
+                              approvals_mode=c.get("approvals", {}).get("mode"),
+                              max_turns=c.get("agent", {}).get("max_turns")).mapping()
             for (p, c), m in zip(cases, main, strict=True)] == main
     assert {m["approval_mode"] for m in main} == {"manual", "smart", "off"}
 

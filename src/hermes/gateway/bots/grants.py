@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 from urllib.parse import urlsplit
 
 from hermes.core.fs import FileLock, atomic_write
@@ -192,14 +192,13 @@ def turn_limit(raw: object) -> int:
     return MAX_POLICY_ITERATIONS if number <= 0 else min(number, MAX_POLICY_ITERATIONS)
 
 
-def policy_for(target_profile: str, config: Mapping[str, object], toolsets: Iterable[str]) -> ExecutionPolicy:
+def policy_for(target_profile: str, toolsets: Iterable[str], *, approvals_mode: object,
+               max_turns: object) -> ExecutionPolicy:
     """The policy a profile's own config gives a remote member turn (main's `execution_policy_mapping`): the API
-    server platform's toolsets (*toolsets*), its `approvals.mode` and its `agent.max_turns`."""
-    approvals = config.get("approvals")
-    agent = config.get("agent")
-    mode = parse_mode(approvals.get("mode", "manual") if isinstance(approvals, Mapping) else "manual")
-    return ExecutionPolicy.of(target_profile, toolsets, mode.value,
-                              turn_limit(agent.get("max_turns") if isinstance(agent, Mapping) else None))
+    server platform's *toolsets*, its `approvals.mode` and its `agent.max_turns` (the raw values, as the config's
+    `ApprovalsSection` and `AgentSection` read them)."""
+    mode = parse_mode("manual" if approvals_mode is None else approvals_mode)
+    return ExecutionPolicy.of(target_profile, toolsets, mode.value, turn_limit(max_turns))
 
 
 def link_url(value: object) -> tuple[str, Security]:
@@ -417,12 +416,10 @@ def decode(secret: bytes, token: object, permission: Permission, now: float) -> 
         raise GrantError("room grant fields are invalid")
     if not math.isfinite(now):
         raise GrantError("room grant clock is invalid")
-    try:
-        issued = float(claims["issued_at"])
-        expires = float(claims["expires_at"])
-        horizon = float(claims.get("status_expires_at", expires))
-    except (TypeError, ValueError) as error:
-        raise GrantError("room grant lifetime is invalid") from error
+    issued, expires = _seconds(claims["issued_at"]), _seconds(claims["expires_at"])
+    horizon = _seconds(claims.get("status_expires_at", claims["expires_at"]))
+    if issued is None or expires is None or horizon is None:
+        raise GrantError("room grant lifetime is invalid")
     if not (all(map(math.isfinite, (issued, expires, horizon))) and issued < expires <= horizon):
         raise GrantError("room grant lifetime is invalid")
     if now < issued - 30 or now >= (horizon if permission != "dispatch" else expires):
@@ -430,7 +427,17 @@ def decode(secret: bytes, token: object, permission: Permission, now: float) -> 
     allowed = claims.get("permissions")
     if not isinstance(allowed, list) or permission not in allowed:
         raise GrantError("room grant does not allow this operation")
-    return cast("JsonObject", claims)
+    return claims
+
+
+def _seconds(value: object) -> float | None:
+    """A claim's time as main's `float(...)` reads it: a number (a bool too) or numeric text; None for the rest."""
+    if not isinstance(value, int | float | str):
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
 
 
 def _unverified(token: str) -> JsonObject | None:
@@ -440,17 +447,16 @@ def _unverified(token: str) -> JsonObject | None:
         claims = json.loads(_claims_of(token)[0].decode("ascii"))
     except (ValueError, TypeError, AttributeError):
         return None
-    return cast("JsonObject", claims) if isinstance(claims, dict) else None
+    return claims if isinstance(claims, dict) else None
 
 
 def hard_expiry(token: str, now: float) -> float:
     """When the grant and every renewal of it are dead; an unreadable one counts as living the longest horizon."""
     claims = _unverified(token)
-    try:
-        return float(cast("float", claims.get("status_expires_at", claims["expires_at"]))) if claims else \
-            now + MAX_STATUS_GRANT_TTL
-    except (KeyError, TypeError, ValueError):
+    if claims is None or "expires_at" not in claims:
         return now + MAX_STATUS_GRANT_TTL
+    found = _seconds(claims.get("status_expires_at", claims["expires_at"]))
+    return now + MAX_STATUS_GRANT_TTL if found is None else found
 
 
 def matches_seat(token: str, *, room_id: str, member_id: str, home_install_id: str, authority_gateway_id: str,
@@ -466,10 +472,8 @@ def matches_seat(token: str, *, room_id: str, member_id: str, home_install_id: s
 def needs_refresh(token: str, now: float, leeway: float = 5 * 60) -> bool:
     """Whether a grant can no longer start a turn within *leeway* seconds (an unreadable one: yes)."""
     claims = _unverified(token)
-    try:
-        return claims is None or now + max(0.0, leeway) >= float(cast("float", claims["expires_at"]))
-    except (KeyError, TypeError, ValueError):
-        return True
+    expires = _seconds(claims.get("expires_at")) if claims is not None else None
+    return expires is None or now + max(0.0, leeway) >= expires
 
 
 def secret(root: Path, *, create: bool) -> bytes | None:
