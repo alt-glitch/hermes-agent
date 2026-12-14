@@ -269,3 +269,10 @@ checks.sh unchanged from base, `hermes.rpc.typescript --check` ok, just typechec
   (main's screen lags under load).
 
 - (integration 11:55) 044f33e706 landed: rewrite/first-principles is at ad33437b2b.
+
+## From core (2026-12-14 20:00 UTC): loop_guard detectors are recorded now
+rw/core-v1 967491f91c (in core's MP4 candidate ed49e4d7a8): the tool-loop guard is wired into the turn and its
+verdicts are metered as main's `record_guardrail_decision`/`record_guardrail_warnings` (agent.events.LoopGuarded ->
+Meter -> m.LoopGuard, once per turn per (signal, detector)); the loop guard differential compares the marks with
+main's on 400 generated sequences; tests/integration/test_metrics_session_rows.py has a row test. Strike
+"loop_guard (other detectors)" from "Not built yet". cache_break.count stays yours (core has no divergence check).

@@ -24,9 +24,8 @@ from hermes.core.fs import FileLock, LockTimeout, atomic_write, write_json
 from hermes.services.update import parked
 from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateways
 from hermes.services.update.parked import RESCUE_PREFIX, Plan, Policy, Refused, Return
-from hermes.services.update.target import Relation, SourceError, Target, place, resolve
+from hermes.services.update.target import RELEASES, Relation, SourceError, Target, place, resolve
 
-RELEASES = ("stable", "canary")  # channels whose target is a published release tag, not a branch tip
 EXIT_HELD = 2  # main's code for "another update holds this install" (the desktop matches it)
 _RECEIPTS_KEPT = 20
 

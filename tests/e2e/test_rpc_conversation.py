@@ -1048,7 +1048,9 @@ FAKE_AUDIO = Path(__file__).parent / "fake_audio"
 def test_voice_record_transcribes_one_take_and_stop_ends_a_long_one(world: Any, stdio: Any, monkeypatch: Any) -> None:
     """`voice.record` (`main`'s TUI push-to-talk): a take on this machine's microphone (a stand-in PortAudio)
     ends at silence and answers with what the profile's transcription provider heard; `stop` ends a take that
-    would go on; a second take while one runs is busy; silence answers `silent`; no provider fails in words."""
+    would go on; a second take while one runs is busy; silence answers `silent`; no provider fails in words.
+    The take's samples are numpy arrays (the audio-io extra); only PortAudio is the stand-in."""
+    pytest.importorskip("numpy", reason="the audio-io extra is not installed")
     home, _log = world([])
     (home / "words").write_text("turn on the lights")
     with (home / "config.yaml").open("a") as config:

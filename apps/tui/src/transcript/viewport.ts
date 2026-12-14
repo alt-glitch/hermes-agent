@@ -24,7 +24,10 @@ export type Anchor =
   | { readonly kind: 'at'; readonly id: MessageId; readonly row: number }
 
 export interface Window {
+  /** `height` rows: the transcript's, padded with empty rows at the top when it is shorter. */
   readonly rows: readonly Line[]
+  /** How many of `rows` are the transcript's (the rest are the padding). */
+  readonly content: number
   /** Rows of the transcript below the window (0 at the bottom). */
   readonly below: boolean
   /** The anchor is within a screen of the oldest loaded message and older ones exist. */
@@ -40,6 +43,9 @@ const CACHE = 400
 
 export class Viewport {
   anchor: Anchor = { kind: 'bottom' }
+  /** The oldest message the window shows: inline mode moves it past the rows already printed into the terminal's
+   * own scrollback (`run/inline.ts`). */
+  floor = 0
   private readonly cache = new Map<MessageId, Cached>()
   private readonly blocks = new BlockCache()
 
@@ -154,7 +160,7 @@ export class Viewport {
     if (this.anchor.kind === 'bottom') {
       const chunks: (readonly Line[])[] = []
       let filled = 0
-      for (let i = count - 1; i >= 0 && filled < height; i--) {
+      for (let i = count - 1; i >= this.floor && filled < height; i--) {
         const r = this.rowsOf(i, o, optionsKey)
         const part = r.slice(Math.max(0, r.length - (height - filled)))
         chunks.push(part)
@@ -164,7 +170,7 @@ export class Viewport {
       rows = chunks.toReversed().flat()
     } else {
       let i = this.store.indexOf(this.anchor.id)
-      if (i < 0) {
+      if (i < this.floor) {
         this.anchor = { kind: 'bottom' }
         return this.window(height, o, optionsKey)
       }
@@ -181,9 +187,11 @@ export class Viewport {
         return this.window(height, o, optionsKey)
       }
     }
+    const content = rows.length
     while (rows.length < height) rows.unshift([])
     return {
       rows,
+      content,
       below: this.anchor.kind !== 'bottom',
       wantsOlder: this.store.more && topIndex < 50,
     }

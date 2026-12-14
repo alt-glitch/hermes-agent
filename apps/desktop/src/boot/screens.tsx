@@ -1,6 +1,6 @@
 /** What the window shows while its backend is starting or after it would not start. */
 
-import type { BackendFailure, Bridge } from '@hermes/desktop-ipc'
+import type { BackendFailure, BackendStep, Bridge } from '@hermes/desktop-ipc'
 import { ExternalLink, FileText, Loader2, RefreshCw, Wrench } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
@@ -31,13 +31,23 @@ export const Surface = ({
   </div>
 )
 
-export const ConnectingScreen = ({ t }: { readonly t: Translator }) => (
+/** `upgrade`: the backend brings this profile's stored history up to this version first (once, minutes for a
+ * large history): the window says why it waits, so a long first start never reads as a stuck one. */
+export const ConnectingScreen = ({
+  t,
+  step,
+}: {
+  readonly t: Translator
+  readonly step: BackendStep | null
+}) => (
   <Surface>
     <div className="boot-connecting">
       <img alt="" className="boot-connecting-wing" src={wing} />
       <div className="boot-connecting-copy" role="status">
         <h1 className="boot-connecting-headline">{t.t('boot.loadingDesktopHeadline')}</h1>
-        <p className="boot-connecting-subtitle">{t.t('boot.loadingSubtitle')}</p>
+        <p className="boot-connecting-subtitle">
+          {t.t(step === 'upgrade' ? 'boot.upgradingSubtitle' : 'boot.loadingSubtitle')}
+        </p>
       </div>
     </div>
   </Surface>

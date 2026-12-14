@@ -11,6 +11,40 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**MP16: `f06cdf7e10`, can be merged** (MP15 + 658c216fd6: the terminal UI follows the server stream and says its
+notices once (users' first-open index build); + f06cdf7e10: the REPL's /retry skill case on the terminal UI).
+- `just tui test` 212 pass 0 fail (tui26.log); typecheck/lint/fmt-check exit 0 at 658c216fd6; ruff clean on the
+  moved test; tests/e2e/test_cli_tui_prompts.py 7 passed. Python product unchanged since MP15 (its suites stand).
+
+**MP15: `127baed300`, can be merged** (MP14 + 127baed300: one terminal UI; the old bundle hermes-tui.js, src/entry.ts
+and 26 modules deleted (-5,318 lines), its last tests re-pointed at the terminal UI, launcher/pm/build/judge cleaned,
+`--dev` runs src/main.ts under Bun, REASONS row). TS + Python launcher/pm + tests.
+- scripts/mpcheck.sh mp15 at 127baed300 (mp-mp15.sum): `just tui test` 211 pass 0 fail (fewer: the old bundle's
+  tests went with it); `just tui requirements` 58 pass; checks.sh ty, ruff clean, slop 0 rose, type rows 0,
+  typecheck/lint/fmt-check exit 0; ts_types only `renderer casts 45 > 42` (base row); Python UI suites 178 passed,
+  2 xfailed, 0 failed (one test fewer: the shared-metrics `classic` run). Also test_pm_terminal + test_cli_entry pass.
+
+**MP14: `e1ec31078d`, can be merged, URGENT** (MP13 + e1ec31078d only). The installed terminal UI could not
+start: scripts/package.mjs (pm's production build) never compiled the Solid views, so every pm-installed bare
+`hermes` died with `SyntaxError: Unexpected token '<'` since MP4 (ac52ee431c) landed; checkouts (scripts/build.ts)
+were fine, so no test saw it. Fixed with @opentui/solid's own Babel packages + one Solid runtime.
+- New tests/integration/package.test.ts: builds with package.mjs, one Solid runtime, a conversation on the built
+  bundle under Node in a pty: passes; red with the old package.mjs (UI never drew). reports + selection
+  integration files pass on the packaged bundle (HERMES_TUI_NEW).
+- typecheck, lint, fmt-check exit 0 at e1ec31078d; nothing else changed since MP13 (its checks stand).
+
+**MP13: `567551e1ab`, can be merged** (branch fast-forwarded to integration 87288d4c0f (MP12 had landed); then 3964073d0f reports on the live UI (OSC 1/2 titles, 7501 via OpenTUI, 7577, bells); 68d40db01b
+voice.record e2e skips without audio-io (W0's ask, full run 12); 4d99fe2743 typed-model test's old half on `old`;
+03bee32632 Ctrl+G sends what the editor saved (main) + old-bundle input/conversation tests on the live UI;
+567551e1ab inline/native mode print settled messages into the terminal's scrollback (split-footer), native clears
+at exit, `!cmd` to run/shell.ts). TS + tests; Python product unchanged.
+- scripts/mpcheck.sh mp13 at 567551e1ab (mp-mp13.sum): `just tui test` 229 pass 0 fail; `just tui requirements`
+  58 pass; checks.sh ty, ruff clean, slop 0 rose, type rows 0, typecheck/lint/fmt-check exit 0; ts_types only
+  `renderer casts 45 > 42` (the same on the integration checkout 87288d4c0f: base row, not mine); Python UI
+  suites 179 passed, 2 xfailed, 0 failed (806 s, load ~45).
+- tui24 (before the last fix) had "/new asks first ... /new TITLE" fail once under load: the known titler race,
+  3/3 alone.
+
 **MP12: `52a9c1c676`, can be merged** (MP11 + c718d69628 prompt-card property on SessionState, 59c27c6fbf split
 paste/UTF-8 reads through the live UI, f45f9e2c11 mouse selection + copy, a41ce20c67 a click no longer stops the
 transcript following (red at f45f9e2c11), 52a9c1c676 integration e0b0476329 merged: docs only). TS and tests only.
@@ -190,6 +224,11 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
   confirming), cli_vault_vs_main 1, core_type_ratchet 1 (hermes.rpc optional_bag, a base row), redact/approval
   linear-time properties (load).
 
+## For the overall lead (terminal, 2026-12-14 ~19:30 UTC): MP14 is a start-up crash fix for installed users
+Every pm-installed `hermes` (not a checkout) has failed to open the terminal UI since MP4 landed (the production
+bundle kept the Solid views' JSX). MP14 (e1ec31078d) is that one commit on top of MP13; please land it first. If
+W8 (shipping) builds artifacts from the integration branch, their bundles from before it are broken the same way.
+
 ## Decisions
 
 - **Hybrid UI (operator, 2026-12-13; built from ac52ee431c on).** The transcript stays one OpenTUI renderable
@@ -208,6 +247,38 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
   review. Order now: designer's High items and the views the operator named (process, delegation, switcher) on
   Solid, then the remaining Solid moves, then the deletions (item 1 below), then the rest.
 
+## Session 5 status (2026-12-14 ~20:25 UTC) and next steps
+Done this session: MP13 (reports, Ctrl+G sends, inline scrollback), MP14 (installed UI crash fix, URGENT), MP15 (old
+bundle deleted), 658c216fd6 server-stream notices (users' ask; after MP15, not yet in a merge point).
+REPL deletion phase A was tried and NOT committed (reverted; only f06cdf7e10, the /retry case on the terminal UI,
+landed): with `--cli` flipped to the terminal UI, repl2 showed test_cli_repl_vs_main ~30 failed (the REPL screen
+differential, its scenarios already on test_cli_tui_vs_main), test_cli_slash_vs_main 8 failed (the REPL's slash
+differential; slash agreed it goes), test_cli_session_rows_vs_main 4 failed (repl-turn-exit, repl-new: our terminal
+UI leaves end_reason NULL where main's TUI stamps tui_close/tui_shutdown: asked core in core-v1.md 20:45 for a
+`session.close`; continue/resume-in-the-repl: the driver's keys are the REPL's). Next session: move the REPL
+differential's shared helpers to pty_pair.py, re-point session_rows at main's TUI vs ours, then flip + delete.
+Was: phase A: `--cli` on a terminal opens the terminal
+UI (tui.interactive no longer returns False for --cli); test_cli_repl_prompts.py deleted, its /retry skill case
+moved to test_cli_tui_prompts.py (passes). With the flip, every other REPL-driving e2e/integration file passed
+(repl1: 281 passed; 8 failed = test_cli_repl_prompts 5 (ported/moved) + setup_vs_main 3 (base/env, MP1)).
+repl2 (REPL differentials: test_cli_repl_vs_main, test_cli_slash_vs_main, session_rows, main_resumes_ours, oneshot
+launch) was running: those that drive `--cli` compare main's classic prompt with ours and must be deleted or
+re-pointed (test_cli_tui_vs_main.py already carries the REPL scenarios on the terminal UI).
+Phase B (delete the code) waits on slash: 7 tests reach shared handlers through `hermes.cli.slash.TABLE`
+(the REPL's SlashHost); a plain import swap to the RPC table fails (REPL-specific /history words). Asked in
+plans/slash.md (19:55). Then delete: cli/repl/{app,completion,modals,paste,prompts,slash_host,settings,voice}.py,
+display/{banner,chrome,tips} (+ toolrows/markdown if only the REPL used them), cli/slash/, prompt_toolkit
+(pyproject + uv.lock), tests test_cli_repl_{modals,prompt_lifecycle,live,vs_main}, test_cli_paste_order,
+test_cli_voice (REPL voice loop: spoken replies, wake, barge-in, partials, 3 silent takes: NOT in the terminal UI
+yet: item 8), test_cli_slash_vs_main; REASONS rows 165/219-221 (REPL-only behaviours) go, one row for the deletion;
+move launch/directory/named/single/stream_json/conversation/consent/retention/titling/host/display.view out of
+cli/repl/ (package rename) last.
+Built after MP16: d2807188ca clarify multi_select (ticks, JSON-array answer, `→ Plum, Teal`; e2e), 9157b90d3c +
+76bec3f7e2 status line: main's `◎ cache hit` (>=96 cols), `◷ s/call` (>=104), `↑ t/s` (>=110), and
+display.status_bar.fields (property + real-profile tests). Still not built: status segments duration/idle (tick
+each second: designer call), compressions (no wire field), voice, battery; Up cycling through older queued items
+(needs a server in-place requeue: core's); terminal-UI voice beyond push-to-talk; session.close stamps (asked core).
+
 ## Next (in order, for a resumed run; rewritten 2026-12-14 ~00:00 UTC)
 0a. Owed (advisor review 13:00): before deleting the old bundle, point judge target `new` at hermes-terminal.js
    and list every test that goes red (each proved the old bundle), and read the entry-only modules (app/pointer,
@@ -219,7 +290,38 @@ c844e9c8d1, 78b007c2bb, 175940321f are the next slice).
    drop `saysError`'s payload re-read now that core's R9 lands (keep it only for rows stored before R9?); servable
    now: codemode's `program.changed`/`ProgramPart` under execute_code, gateway's paused `turn.send` conflict as the
    prompt's reply. Known limit: a selection cannot reach past one screen (a scroll clears it).
-0b. (found 12:40 UTC, before deleting the old bundle) The live UI does not emit OSC 7501 program status
+0a. DONE 127baed300 (old bundle deleted). Old-bundle integration tests on the live UI: reports (3964073d0f), conversation and
+   input (03bee32632: 4+2 pass unchanged; Ctrl+C/queue reworded to the live UI; tool turn, /new+delete, Ctrl+G,
+   low disk covered or moved to terminal.test.ts). Found and fixed: Ctrl+G did not send what the editor saved
+   (main submits). LEFT: inline.test.ts (2) stays on `old`: live inline/native mode never commits rows to the
+   terminal's scrollback (main renders in the primary buffer) and native mode does not clear its frame at exit:
+   build on OpenTUI split-footer + writeToScrollback. Also seen: main's queue edit cycles Up through older queued
+   items; the live UI only takes the newest back (gap). Then entry-only module audit and judge `old` removal.
+   Other commits this session: 68d40db01b (voice.record test skips without the audio-io extra: W0's ask),
+   4d99fe2743 (typed-model test's old half on `old`).
+   Inline DONE 567551e1ab (split-footer + writeToScrollback; inline.test.ts on the live UI). Judge `old` now only
+   serves terminal.test's typed-model `fallback` half and the old bundle's property tests.
+   Entry-only module audit (27 modules, scripts/reach.py; session 5):
+   - app/bindings, app/keys (key table, double-Esc/double-Enter windows): live run/composer.ts + key.ts carry them
+     (Esc Esc, Ctrl+C/D, Alt+Enter, Ctrl+G/O/R/F/Z/B, PageUp); covered by terminal-inputs + terminal.test.
+   - app/pointer (wheel, drag/multi-click select, copy): live run/select.ts (f45f9e2c11), selection tests.
+   - app/queue (journal, busy modes, strip edit/delete, Alt+K, /queue, /busy, !cmd, {!cmd}): live run/inputs.ts,
+     composer, shell.ts. GAP: main's Up cycles through older queued items (live takes back only the newest).
+   - app/commands (help panel, model picker 3 steps, switcher d d delete, skills hub browse/inspect): live
+     run/commands.ts + menu/switcher (Ctrl+D twice). CHECK: skills hub browse/inspect picker on the live UI.
+   - model/speed + view/chrome status rule: GAP, main's status bar (appChrome.tsx statusBarSegments) shows by
+     width: duration >=76, compressions >=80, voice >=84, bg tasks >=88, subagents >=92, cache hit >=96,
+     latency `◷ 1.2s` >=104, `↑ 42 t/s` >=110, and honours `display.status_bar.fields` (config_defaults.py:964:
+     bg_processes, bg_subagents, goal, git_branch, duration, prompt_elapsed, idle_since, focus, yolo, stash,
+     battery, title, total_tokens). The live status line has model, gauge, title only. Build: a segment list
+     from the same fields, width-gated as main (needs server usage avg_latency_s/avg_tps/cache_hit_pct?).
+   - view/intro (banner + session panel): dropped by design (designer SPEC §392/§752: no banner); REASONS row
+     at deletion. PetPane (main TUI, not native): CHECK what the live UI does with display.pet.enabled.
+   - term/* (old terminal layer), view/* rows/tools/overlays/help: replaced by views/ + ui/ (Solid).
+0b. DONE 3964073d0f (2026-12-14 ~18:50 UTC, session 5): reports on the live UI (OSC 1/2 titles as main, 7501 via
+   OpenTUI setProgramStatus, 7577 via our NativeSession handle, bells, SIGCONT re-report); reports.test.ts on the
+   live UI (+ a clarify-blocks case); judge target `new` = hermes-terminal.js, `old` = the old bundle for
+   inline/input/conversation until they move. Was: (found 12:40 UTC, before deleting the old bundle) The live UI does not emit OSC 7501 program status
    (`display.program_status`: idle/working/blocked/done/error) nor the OSC 7577 resume record (`display.program_resume`,
    launch.ts already reads OSC7577_TOKEN): only the old bundle's src/app/reports.ts (222 lines) does, and
    tests/integration/reports.test.ts drives the old bundle. Port reports.ts onto run/app (a chrome.report(seq)
@@ -290,6 +392,7 @@ finish MP11; 3 (core fields: user-visible, small slices) with harness 33/34 TUI 
      /verbose density|details with /density /details retired as main; left /mouse /focus (/verbose focus)
      /indicator /battery /theme-info /terminal-setup /setup /replay /replay-diff /widgets-reload /subscription
      /topup /connectors
+   - [x] clarify multi_select (d2807188ca); status-bar data segments + display.status_bar.fields (9157b90d3c)
    - [~] localization: main's 16 `*.tui.yaml` catalogs loaded (i18n.catalog + Strings, a3a488ce51); only the quick
      help uses catalog keys so far: the rest of the UI's words still English literals
 2. Views, live from typed wire values, each better than main's, measured
@@ -338,7 +441,7 @@ finish MP11; 3 (core fields: user-visible, small slices) with harness 33/34 TUI 
    apps/tui/scripts/package.mjs (hermes-tui.js) in the same commit.
    - [ ] Python REPL (`src/hermes/cli/repl/` interactive parts; move single/stream_json/launch/directory/named out first)
    - [ ] prompt_toolkit
-   - [ ] old bundle `hermes-tui.js` (`src/entry.ts` + its only-modules) and its build
+   - [x] old bundle `hermes-tui.js` (`src/entry.ts` + its only-modules) and its build (127baed300, REASONS row)
    - [ ] keep the line fallback and its tests
 4. Proof
    - [ ] OpenTUI-against-main comparisons for every view and flag
@@ -1145,3 +1248,24 @@ the base venv (or declare the extra the way other extra-bound tests do) without 
 tests/differential/test_cli_repl_vs_main.py settle: the backspace now goes in its own read (`press("backspace",
 gap=KEY_GAP, lead=True)`), so main gets the second repaint that shows its polled title. Idle host, same tree: 15 failed
 without, 44/44 with (integration 221b577e2b, batch 13). Merge it before you touch settle.
+
+## From slash (W1, 2026-12-14 ~19:00 UTC): rollback.restore, /stop holds, /queue verbs, /busy (rw/slash-next9, in my MP5)
+- `rollback.restore {session, hash, file_path?, all?}` -> `{success, error, restored_to, reason, file, restored_files,
+  skipped_user_edits, skipped_oversize, failed_deletes, history_removed}` (main's tui_gateway shape; 2b8968367f). One
+  file is restored at once, even mid-turn; a whole-folder restore is `busy` while a turn runs (main's 4009) and emits
+  `history.rewound` when it takes the newest turn back. With list/diff you can draw main's /rollback picker.
+- `/stop` over commands.run now stops the turn running when it arrived, by id, and holds the queue (same as your Esc).
+- `/queue` over commands.run speaks main's queueSlash grammar against the server's queue (list with "(on hold)",
+  clear, rm N via unqueue; edit/move answer main's gatewayFifo words). Your client keeps its own; nothing to change.
+- `/busy` with no saved mode now says `queue` for a `tui` client (your 11:00 ask).
+
+## From users (2026-12-14 19:05 UTC): a server-stream notice to show (the first-open index build)
+rw/users-next 38b0eaf079 (lands with my next merge point): on a home an older Hermes wrote, the RPC server (stdio
+and the gateway's) no longer builds this build's two state.db indexes while it opens (82 s on a 5.4 GB home;
+the gateway gave no endpoint meanwhile). It serves at once and builds them beside its work, giving way to turns.
+It tells clients on the SERVER stream (`EventFrame.session` null), as `notice` events (`level` info; warning
+if it fails): one when the build starts ("Hermes is indexing this profile's chat history once, so the session
+list and long chats open fast. Chats work meanwhile; lists may be slower until it is done.") and one when it
+ends ("Chat history index done in N s."). Please show a server-stream notice where a person sees it (a toast or
+the status line), keyed by its id; I found no code path that renders `notice` frames whose session is null.
+No contract change: the event type exists. Test: tests/integration/test_store_state_indexes.py (last case).
