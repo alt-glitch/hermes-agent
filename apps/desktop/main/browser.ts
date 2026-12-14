@@ -15,8 +15,8 @@
 
 import { app, BrowserWindow, webContents } from 'electron'
 import type { MouseInputEvent, NativeImage, WebContents, WebPreferences } from 'electron'
-import { admittedMedia, BROWSER_PARTITION, PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
-import type { BrowserDirection, browserChannels, HandlersOf } from '@hermes/desktop-ipc'
+import { admittedMedia, BROWSER_PARTITION, DEFAULT_PROFILE, PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
+import type { BrowserDirection, browserChannels, HandlersOf, ProfileId } from '@hermes/desktop-ipc'
 import { GUEST_OPEN } from '../preload/guest-channel.ts'
 import { openExternal } from './handlers.ts'
 import type { Logger } from './log.ts'
@@ -30,6 +30,8 @@ export interface BrowserDeps {
   readonly log: Logger
   /** The bundled guest preload (`dist/guest.cjs`). */
   readonly guestPreload: string
+  /** A URL as this machine can load it (an SSH host's loopback through a forward). */
+  readonly reach: (profile: ProfileId, url: string) => Promise<string>
 }
 
 export interface BrowserFeature {
@@ -209,6 +211,7 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
 
   return {
     handlers: {
+      'browser.reach': ({ url, profile }) => deps.reach(profile ?? DEFAULT_PROFILE, url),
       'browser.capture': async ({ guest: id, rect }, caller) => {
         const guest = webContents.fromId(id)
         const host = windows.window(caller.windowId)?.webContents

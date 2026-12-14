@@ -1,31 +1,40 @@
-"""`Plugin.sessions`: read-only facts about the profile's stored sessions, for plugin code.
+"""`Plugin.sessions`: read-only facts about the profile's stored sessions, for plugin code, and one write.
 
 Every read opens `state.db` read-only and answers None or empty when the database is missing, locked or of
 another schema, so a plugin's read can never stop a launch or a tool call (hermes-tern's rule). A
 conversation's lineage is the store's own rule (`hermes.store.lineage`).
+
+(API 1.6) `record` files a delivery the plugin made (main's mobile connector stored each push or cron delivery as
+a session of one assistant row so the phone could open the whole text: push/adapter.py `_store_delivery`).
 """
 
 import contextlib
 import json
 import sqlite3
+import time
 from collections.abc import Generator, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hermes_plugin import SessionFacts
+from hermes_plugin import PluginError, SessionFacts
 
-from hermes.core import worktrees
+from hermes.core import ids, worktrees
 from hermes.store import lineage
 from hermes.store.admissions import CRON_OWNER
 from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
-from hermes.store.sessions import SessionFilter, resolve_id
+from hermes.store.records import MessageRecord, SessionRecord
+from hermes.store.sessions import SessionFilter, SessionStore, TitleRefused, open_state, resolve_id
 
 AUTOMATED = ("cron", "webhook", "msgraph_webhook")  # the sources of runs nobody typed into (`main`'s list)
 
 
 class StoredSessions:
-    def __init__(self, home_path: Path) -> None:
+    def __init__(self, home_path: Path, *, profile: str = "default", sources: tuple[str, ...] = ()) -> None:
+        self.home_path = home_path
         self.db = home_path / "state.db"
+        self.profile = profile
+        self.sources = sources   # what `record` may file a session as: "cron" and the plugin's platform names
 
     @contextlib.contextmanager
     def _conn(self) -> Generator[sqlite3.Connection]:
@@ -115,6 +124,9 @@ class StoredSessions:
             return None
         return tuple(found)
 
+    def record(self, source: str, title: str, text: str) -> str:
+        return _record(self, source, title, text)
+
     def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None,
                resumable: bool = False) -> str | None:
         """Surface and visibility are independent. Only interactive resume needs a listable chat."""
@@ -159,3 +171,35 @@ def _json(raw: Any) -> dict[str, Any]:
             value = json.loads(raw)
             return value if isinstance(value, dict) else {}
     return {}
+
+
+def _default_title(source: str) -> str:
+    return "Scheduled delivery" if source == "cron" else "Push delivery"   # main's words
+
+
+def _record(sessions: StoredSessions, source: str, title: str, text: str) -> str:
+    """A new stored session of *source* holding *text* as one assistant row, titled *title* (main's default
+    words when empty; untitled when the store refuses the title, as main: a title never costs the delivery)."""
+    if source not in sessions.sources:
+        allowed = ", ".join(sessions.sources) or "none"
+        raise PluginError(f"sessions.record: source {source!r} is not one this plugin may file (use one of: "
+                          f"{allowed})")
+    now = time.time()
+    session_id = ids.new_session_id(datetime.fromtimestamp(now))
+    row = SessionRecord(id=session_id, source=source, model="", started_at=now, cwd=None,
+                        profile_name=sessions.profile, user_id=None, system_prompt="", tool_surface="",
+                        billing_provider="", billing_base_url="")
+    try:
+        db = open_state(sessions.home_path)
+    except (OSError, sqlite3.Error) as failed:
+        raise PluginError(f"sessions.record: the session store cannot be opened ({failed})") from None
+    try:
+        store = SessionStore(db)
+        store.create(row, MessageRecord(role="assistant", content=text, timestamp=now))
+        with contextlib.suppress(TitleRefused):   # a title the store refuses (taken, unprintable) leaves it untitled
+            store.rename(session_id, title.strip() or _default_title(source))
+    except sqlite3.Error as failed:
+        raise PluginError(f"sessions.record: the session could not be stored ({failed})") from None
+    finally:
+        db.close()
+    return session_id

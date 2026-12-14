@@ -9,6 +9,7 @@ import math
 import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -592,13 +593,43 @@ def _resumed_line(host: Host, session_id: str) -> str:
 
 
 def stop(call: Call[Host]) -> Reply:
-    """Stop the running turn (as Ctrl+C does), then the background work: this build runs no
-    background processes or delegations, so there is never any to stop."""
+    """Stop the running turn (as Ctrl+C does), then the background work: a host that cannot reach the
+    conversation's background work (the classic REPL) has none to stop."""
     t = call.host.strings
     none = indent(t("cli.commands.stop.none_running"))
     if call.host.busy:
         return Reply((indent(t("cli.tui.interrupting")), none), Effect.INTERRUPT)
     return Reply((none,))
+
+
+@dataclass(frozen=True, slots=True)
+class Stopped:
+    turn: bool          # a running turn was asked to stop
+    running: int        # background processes running when the stop came
+    processes: int      # of those, how many it stopped
+
+
+class StopsWork(Host, Protocol):
+    def stop_work(self) -> Stopped:
+        """`main`'s interrupt-then-dispatch order: take the conversation's running background processes as they
+        are now, stop the running turn, then stop those processes (an explicit user stop); never another
+        conversation's, and never a process a later turn starts."""
+        ...
+
+
+def stop_app(call: Call[StopsWork]) -> Reply:
+    """`/stop` in the terminal UI and the desktop: the running turn, then the background processes the
+    conversation started, in the words of `main`'s `_stop_background_work` (main's terminal UI kills them on its
+    server, `_mirror_stop`, though its slash worker cannot see them and says none run)."""
+    t = call.host.strings
+    done = call.host.stop_work()
+    lines = [indent(t("cli.tui.interrupting"))] if done.turn else []
+    if done.running:
+        lines += [indent(t("cli.commands.stop.stopping", count=done.running)),
+                  indent(t("cli.commands.stop.stopped", count=done.processes))]
+    else:
+        lines.append(indent(t("cli.commands.stop.none_running")))
+    return Reply(tuple(lines))
 
 
 def autoprune(call: Call[Host]) -> Reply:

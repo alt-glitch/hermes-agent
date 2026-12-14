@@ -22,13 +22,18 @@ export interface ComposerHost {
   stored(): boolean
   /** Esc Esc on an empty composer: the last message back to edit. */
   takeBackLast(): void
-  note(text: string): void
 }
+
+/** Two Esc presses this close together are one double Esc. */
+const DOUBLE_ESC_MS = 800
 
 export class ComposerKeys {
   /** The highlighted row of the completion list. */
   completion = 0
   private lastEsc = 0
+  /** What a second Esc would do, said while it can (`DOUBLE_ESC_MS`); null once it acted or the window lapsed. */
+  armed: string | null = null
+  private lapse: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly host: ComposerHost) {}
 
@@ -121,19 +126,33 @@ export class ComposerKeys {
     }
   }
 
+  /** No double-Esc hint (another conversation, or the UI stopping). */
+  disarm(): void {
+    clearTimeout(this.lapse)
+    this.armed = null
+  }
+
   /** Esc Esc: interrupt a running turn, or put the draft away (Up recalls it), or take the last message back. */
   escape(busy: boolean): void {
     const now = Date.now()
-    const twice = now - this.lastEsc < 800
+    const twice = now - this.lastEsc < DOUBLE_ESC_MS
     const draft = this.draft
+    const arm = (text: string) => {
+      this.armed = text
+      this.lapse = setTimeout(() => {
+        this.armed = null
+        this.host.render()
+      }, DOUBLE_ESC_MS)
+    }
+    this.disarm()
     if (busy && twice) this.host.interrupt()
-    else if (busy && draft.empty) this.host.note('esc again to interrupt')
+    else if (busy && draft.empty) arm('esc again to interrupt')
     else if (!draft.empty && twice) {
       this.host.history().add(draft.text())
       draft.clear()
     } else if (!busy && draft.empty && this.host.stored()) {
       if (twice) this.host.takeBackLast()
-      else this.host.note('esc again to edit your last message')
+      else arm('esc again to edit your last message')
     }
     this.lastEsc = twice ? 0 : now
   }

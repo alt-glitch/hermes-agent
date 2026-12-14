@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import hermes.plugins as plugins
 from hermes.core import fs
 from hermes.core.json import JsonValue
 from hermes.services import install
@@ -25,6 +26,8 @@ def main(ctx: Context) -> int:
     from hermes.services import update as service
 
     args, home, environ = ctx.args, ctx.home, ctx.environ
+    if getattr(args, "prepare_plugins", False):
+        return plugins.prepare_every_profile(home, environ, lambda line: print(line, flush=True))
     root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
     if getattr(args, "install_id", False):

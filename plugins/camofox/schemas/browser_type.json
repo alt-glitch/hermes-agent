@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "The element reference from the snapshot (e.g., '@e3')"
+    },
+    "text": {
+      "type": "string",
+      "description": "The text to type into the field"
+    }
+  },
+  "required": [
+    "ref",
+    "text"
+  ]
+}

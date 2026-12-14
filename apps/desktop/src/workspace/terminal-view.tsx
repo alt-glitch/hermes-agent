@@ -1,4 +1,5 @@
 import { FitAddon } from '@xterm/addon-fit'
+import { SerializeAddon } from '@xterm/addon-serialize'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -11,6 +12,7 @@ import { terminalDrop } from './terminal-drop'
 import { terminalIntent, terminalLink, type TerminalIntent } from './terminal-input'
 import { useEffect, useRef, useState } from 'react'
 import { readLines, type TerminalTab } from './terminals'
+import { bootGapFilter, REVIVE_SCROLLBACK, snapshotPersister } from './terminal-revive'
 import { useServices, type Look } from '../app/services'
 import { useConfigValue } from '../settings/fields'
 import { useStore } from '../core/react'
@@ -40,7 +42,7 @@ const colors = ({ theme, palette, terminal }: Look) => {
 type Status = { kind: 'starting' } | { kind: 'live'; id: string } | { kind: 'stopped'; reason: string }
 
 export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; readonly visible: boolean }) => {
-  const { bridge, t, look, translator, toasts, route, workspace, settings, backends } = useServices()
+  const { bridge, t, look, translator, toasts, route, workspace, settings, backends, clock } = useServices()
   const local = backends.connection === 'local'
   const ssh = backends.terminal?.ssh === true
   const family = terminalFont(useConfigValue('terminal.font_family', tab.profile).value)
@@ -54,6 +56,13 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
   const [selected, setSelected] = useState(false)
   const afterMenu = useRef<TerminalIntent | null>(null)
   const act = useRef<(intent: TerminalIntent) => void>(() => undefined)
+  // Relaunch restore (main's revive buffer): the history this tab showed last time, read once per
+  // mount; whether the user put anything into the shell since (keys, typing, paste, drop: never
+  // xterm's own replies to a shell's queries); and what serializes the screens to save.
+  const loaded = useRef(tab.process ? '' : tab.revive.get())
+  const touchedByUser = useRef(false)
+  const replaying = useRef(false)
+  const serializer = useRef<SerializeAddon | null>(null)
   useEffect(() => {
     const element = host.current
     if (!element) return undefined
@@ -90,6 +99,9 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     }
     const fit = new FitAddon()
     term.loadAddon(fit)
+    const serialize = new SerializeAddon()
+    term.loadAddon(serialize)
+    serializer.current = serialize
     term.loadAddon(new Unicode11Addon())
     term.unicode.activeVersion = '11'
     // URLs xterm's web-links addon finds in the buffer and OSC 8 hyperlinks both go through the
@@ -123,6 +135,19 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     // Xterm clears the helper on blur, including when the context menu
     // temporarily owns the keyboard.
     term.textarea?.addEventListener('focus', mirrorSelection)
+    const touched = () => {
+      if (!replaying.current) touchedByUser.current = true
+    }
+    for (const kind of ['keydown', 'input', 'compositionend', 'paste'] as const)
+      term.textarea?.addEventListener(kind, touched)
+    // The saved history goes above the fresh shell; replies the replayed bytes provoke are not input.
+    if (loaded.current) {
+      replaying.current = true
+      term.write(loaded.current)
+      term.write('\r\n', () => {
+        replaying.current = false
+      })
+    }
     term.attachCustomKeyEventHandler(event => {
       const intent = terminalIntent(event, term.hasSelection(), bridge.boot.platform)
       if (!intent) return true
@@ -146,6 +171,9 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       refit.current = () => undefined
       selection.dispose()
       term.textarea?.removeEventListener('focus', mirrorSelection)
+      for (const kind of ['keydown', 'input', 'compositionend', 'paste'] as const)
+        term.textarea?.removeEventListener(kind, touched)
+      serializer.current = null
       delete tab.read
       delete tab.focus
       terminal.current = null
@@ -168,6 +196,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     act.current = intent => {
       if (intent === 'paste') {
         if (!id) return
+        touchedByUser.current = true
         const shell = id
         void bridge
           .invoke('clipboard.readText')
@@ -195,9 +224,26 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     // A shell can print arbitrary OSC sequences, so don't use the paths it
     // emits to choose the next shell's launch directory.
     let probe: ReturnType<typeof setTimeout> | undefined
+    // A fresh shell's first prompt sits right under the replayed history, and the screens are saved
+    // on a throttle after output (user shells only; a job monitor shows another program's output).
+    const gap = bootGapFilter()
+    const snapshots = tab.process
+      ? null
+      : snapshotPersister({
+          loaded: loaded.current,
+          active: () => touchedByUser.current,
+          serialize: () => serializer.current?.serialize({ scrollback: REVIVE_SCROLLBACK }) ?? '',
+          save: text => tab.revive.set(text),
+          now: clock,
+          later: (run, ms) => {
+            const timer = setTimeout(run, ms)
+            return () => clearTimeout(timer)
+          },
+        })
     const output = bridge.on('terminal.output', e => {
       if (e.id !== id) return
-      term.write(e.data)
+      const text = gap(e.data)
+      if (text !== null) term.write(text, snapshots?.schedule)
       if (!local || probe !== undefined || bridge.boot.platform === 'win32') return
       const active = id
       probe = setTimeout(
@@ -274,13 +320,14 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       clearTimeout(probe)
       delete tab.shortcut
       act.current = () => undefined
+      snapshots?.cancel()
       output()
       exited()
       input.dispose()
       resize.dispose()
       if (id) bridge.send('terminal.dispose', { id })
     }
-  }, [bridge, tab, attempt, toasts, translator, route, workspace, backends, local, ssh])
+  }, [bridge, tab, attempt, toasts, translator, route, workspace, backends, local, ssh, clock])
   useEffect(() => {
     const term = terminal.current
     if (!term || term.options.fontFamily === family) return
@@ -343,6 +390,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
               .join(' '),
           })
         if (!text) return
+        touchedByUser.current = true
         term.paste(text)
         term.focus()
       }}

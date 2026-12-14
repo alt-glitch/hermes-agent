@@ -5,6 +5,9 @@ required argument, runs the handler (or the bridge), turns any exception into th
 saves an oversized result to a file. The model reads every message, so the wording is the
 product's, word for word.
 
+`fit_batch()` is the step after, over every result of one batch of calls: while together they exceed
+the batch's room, the largest result not yet saved goes to a file too.
+
 `normalize()` is the step before: a call's name is rewritten in the assistant message (a
 deferred tool called by its own name becomes a `tool_call`; a misspelt name is repaired), so the
 transcript must apply it before it records the turn.
@@ -262,7 +265,7 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         return ToolOutcome(text, Status.ERROR)
     # A result that says the call failed ends it failed, as main reads results (terminal request R9).
     status = Status.ERROR if reads_failed(spec.name, result) else Status.OK
-    return ToolOutcome(_bound_json_error(result), status, edits=tuple(edits))
+    return ToolOutcome(_bound_json_error(result), status, shown=tuple(edits))
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
@@ -418,8 +421,8 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> Ran:
         return ran(ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
                                Status.ERROR))
     outcome = _masked(_invoke(spec, args, surface, replace(ctx, call_id=call.id, tools=surface), call.id), ctx)
-    threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
-                                                                 spillover.DEFAULT_RESULT_CHARS)
+    room = ctx.budget.per_result
+    threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or room, room)
     produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \
         else len(outcome.content)
     if outcome.parts:
@@ -460,3 +463,52 @@ def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: T
         return outcome
     content = first if len(outcome.content) > threshold else outcome.content
     return replace(outcome, content=content, parts=tuple(parts))
+
+
+def result_chars(outcome: ToolOutcome) -> int:
+    """The characters a result costs: its text parts when it has parts (pictures stay inline), else its text."""
+    if outcome.parts:
+        return sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart))
+    return len(outcome.content)
+
+
+def _spill(call: ToolCall, outcome: ToolOutcome, ctx: ToolContext) -> ToolOutcome:
+    """*outcome* with its text (with parts: its largest text part) saved to a file, as `main`'s turn budget does."""
+    home = ctx.home.path
+    if not outcome.parts:
+        content = spillover.cap(outcome.content, call.name, call.id, 0, home)
+        return replace(outcome, content=content)
+    texts = [(i, p) for i, p in enumerate(outcome.parts) if isinstance(p, TextPart)]
+    if not texts:
+        return outcome
+    index, part = max(texts, key=lambda item: len(item[1].text))
+    saved = spillover.cap(part.text, call.name, f"{call.id}_part{index}", 0, home)
+    if saved == part.text:
+        return outcome
+    parts = (*outcome.parts[:index], TextPart(saved), *outcome.parts[index + 1:])
+    return replace(outcome, parts=parts)
+
+
+def fit_batch(results: list[tuple[ToolCall, ToolOutcome]], ctx: ToolContext, settled: int = 0) -> list[ToolOutcome]:
+    """The batch's results within `ctx.budget.per_batch` characters, counting *settled* (results of the
+    batch already answered): the largest result not already saved to a file is saved first, until the
+    batch fits (`main`'s `enforce_turn_budget`). A result over its own cap was saved by `run`. A result
+    whose notice would be longer than itself is kept (`main` swaps it anyway), so fitting never adds."""
+    outcomes = [outcome for _, outcome in results]
+    total = settled + sum(map(result_chars, outcomes))
+    room = ctx.budget.per_batch
+    if total <= room:
+        return outcomes
+    open_ = [i for i, outcome in enumerate(outcomes)
+             if outcome.parts or spillover.PERSISTED_TAG not in outcome.content]
+    for i in sorted(open_, key=lambda i: result_chars(outcomes[i]), reverse=True):
+        if total <= room:
+            break
+        before = result_chars(outcomes[i])
+        saved = _spill(results[i][0], outcomes[i], ctx)
+        if result_chars(saved) >= before:
+            continue  # a short result would grow into the longer file notice: it stays as it is
+        outcomes[i] = saved
+        total += result_chars(saved) - before
+        logger.info("batch budget: saved the result of %s (%d chars) to a file", results[i][0].name, before)
+    return outcomes

@@ -7,11 +7,29 @@ Worker `shipping`. Worktree `/home/dev/workspaces/_refs/wt2/shipping`, branch `r
 docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
 
 ## Merge points
-- MP4 CANDIDATE 98937f0782 (integration ce4cc541d0 merged at d5d691b226): checks.sh clean at this head
-  (logs/checks-mp4b.log), shuffled x3 187 items clean, artifacts-e2e 5/5 (deb, packaged, clean-install,
-  real-backend, workspace), image E2E 11/11, Setup WebDriver E2E 11/11 + cargo 14/14, nix flake check
-  --all-systems --no-build passed. PENDING: full suite full5 (queued 08:56; commit under test 98937f0782,
-  do not edit tracked source while it runs).
+- MP5 64c3c07364 (rw/shipping = rw/shipping-setup; integration e0b0476329 merged at 57543d1ddd), for the lead:
+  Hermes Setup Cancel (SIGTERM to the stage's process group, SIGKILL after 5 s; sticky; "cancelled by
+  user"), 20 s bounded read after a child exits (stages and --update), installer log
+  <home>/logs/bootstrap-installer.log via main's tracing crates, named on the failure screen.
+  checks.sh clean at 64c3c07364 (logs/checks-mp5b.log); area files 187 items pass at 57543d1ddd
+  (logs/area-mp5.log; 57543d1ddd..64c3c07364 is apps/setup + test_packaging_setup.py only); Setup built at
+  64c3c07364 (setup-out3): cargo test --release 19/19, WebDriver E2E 13/13 (logs/setup-e2e-7.log).
+  Replays red: child-only kill (cargo + E2E, logs/setup-replay-a-*), unbounded read (E2E,
+  logs/setup-replay-b-e2e.log), SIGKILL first (cargo cleanup case, logs/setup-replay-c.log).
+  Since MP4 nothing under packaging/, flake.nix, pyproject/uv.lock or apps/desktop/{main,build,scripts}
+  changed (only the desktop renderer): AppImage/deb/Nix NOT rerun at this head (Electron busy: 17 procs);
+  image built at 64c3c07364 (tag hermes-agent:shipping-mp5; old tag removed): E2E 11/11 (logs/image-e2e-10.log).
+  Full suite: NOT yet run at this head. `git diff --stat e0b0476329 64c3c07364` is apps/setup and its
+  opt-in E2E only (the suite skips that file without HERMES_TEST_SETUP), so the integration's own full
+  run covers the Python side. full6 is queued through full-suite.sh (~11:10 UTC; logs/full6.log, results
+  full6/) and runs detached. Triage against W0's full run 12 (tmp/w0/full12) for the base; read the
+  assertion of any failure named update/uninstall/backup/rollback/packaging/setup before labelling it.
+  Do not edit tracked source in wt2/shipping until full6 ends (side work: wt-setup / rw/shipping-setup).
+- MP4 98937f0782 (landed by the lead as integration 88e17c2e33; no completed full suite at it, see below): checks.sh clean (logs/checks-mp4b.log),
+  shuffled x3 187 items clean, artifacts-e2e 5/5 (deb, packaged, clean-install, real-backend, workspace),
+  image E2E 11/11, Setup WebDriver E2E 11/11 + cargo 14/14, nix flake check --all-systems --no-build passed.
+  Full suite: full5 stopped by the lead with 2 of 6 shards done (none of their failures mine); full6 at
+  MP5 covers it.
 - MP3 2aaba00068 (MP2 + the unfinished-uninstall message prints `rm -rf <checkout>`; steward from the stamp's
   distribution): uninstall e2e 22/22, ruff/ty clean. Not rerun at this head: the full suite (MP1's covers all
   but these uninstall-only commits), images and Setup build (code unchanged since they were built).
@@ -101,15 +119,21 @@ off), network loop fixed2 (runs 1-5 pass after f4c21d61f1, run 6 died: 5/5, caus
 ## Session 2026-12-14 08:55 UTC (resumed after the 08:21 power loss; head 98937f0782, no wip commit)
 Died with the power: full4 (never started: empty log), shuffle runs (seed 11 cut off; seeds 22/33 broke on
 a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Integration still ce4cc541d0 (merged).
-- [~] full suite at 98937f0782 (logs/full5.log, results full5/): slot 1 opened 09:28:22 UTC
+- [x] full5 at 98937f0782: stopped by the lead ~10:26 with shards 1 and 5 done (shard 1: 2 failed + 1 error,
+      none mine: slash_gateway rollback, services_backup screens, cli_mcp discover; shard 5 clean, 1131 pass).
+      It DID go through the queue (locks/full-suite.log line "09:28:22Z slot 1: .../wt2/shipping").
+- [x] (superseded by MP5 64c3c07364) full6 first queued at 57543d1ddd, cancelled before it started, requeued at
+      64c3c07364. checks.sh clean at 57543d1ddd (logs/checks-mp5.log), just install + tui build done; area
+      files (12, 187 items, shuffled seed 44) pass at 57543d1ddd (logs/area-mp5.log).
 - [x] shuffled x3 rerun, 187 items from 12 area files (update run/chat/from_main, maintenance, gateway
       update recovery, packaging docker/rollback/install/desktop/pins/nix, uninstall e2e): seeds 11/22/33 exit 0
       (logs/shuffle2-*.log); no container or process left
 - [x] artifacts-e2e on the AppImage/deb built at 98937f0782 (logs/artifacts-e2e-5.log): deb 1/1 (81 s),
       packaged + clean-install 2/2 (281 s; install 168 s), real-backend + workspace packaged 2/2. The shared
       repository has blob 79a0da90 again: the push ran without my alternate.
-- [ ] MP4 = 98937f0782 once full5 is triaged (do NOT merge the side branch into rw/shipping before)
-- [~] Setup gaps vs main's command surface, built in a SIDE worktree so full5's tree stays still:
+- [x] MP4 = 98937f0782, landed by the lead (integration 88e17c2e33); rw/shipping fast-forwarded to the side
+      branch since (MP5).
+- [x] Setup gaps vs main's command surface (MP5 64c3c07364), built in a SIDE worktree so full5's tree stays still:
       `/home/dev/workspaces/_refs/tmp/shipping/wt-setup`, branch `rw/shipping-setup` from 98937f0782; merge
       into rw/shipping after full5, then its own checks.sh + cargo + WebDriver run (build into setup-out2/, not
       setup-out/). Items: (a) Cancel during an install (main cancel_bootstrap: kill, "cancelled by user", sticky
@@ -126,7 +150,20 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
       (logs/setup-e2e-6.log). Replays (restored with git checkout, tree clean after): (a) kill the child only
       (main's start_kill) -> cargo cancel test red + E2E "the cancelled stage left a process running" red
       (logs/setup-replay-a-*.log); (b) unbounded read after exit -> E2E linger case red at its wait
-      (logs/setup-replay-b-e2e.log). To do after full5: merge rw/shipping-setup, checks.sh, MP5.
+      (logs/setup-replay-b-e2e.log). Then 64c3c07364 (tracing crates, SIGTERM first): see MP5. Done.
+
+- [x] update branch coverage at 64c3c07364 (in-process update files + update_chat): package 82.7% (bar 75%);
+      bridge 93.7, chat 93.3, safety_net 87.8, run 85.1, checkout 84.8, parked 84.3, target 84.1; under:
+      handoff 70.6, backups 62.2, update_check 59.4 (logs/cov-mp5.log; cov/ in scratch)
+- AppImage/deb not rebuilt at 64c3c07364: desktop-v1's Electron E2E was running (78 min old at 11:35 UTC).
+- NO completed full suite covers 98937f0782 or 64c3c07364 yet: full5 stopped at 2 of 6 shards; no W0 run
+  newer than full9 exists under tmp/w0; full6 queued.
+- Next session, first: confirm exactly one `full-suite.sh --wrapper .../wt2/shipping.sh` process exists and
+  `git -C wt2/shipping rev-parse --short HEAD` is 64c3c07364; requeue full6 if not (same command as in
+  logs/full6.log's header: --wrapper wt2/shipping.sh --main hermes-baseline --homes tmp/shipping/full6
+  --timeout 14400). Then: triage full6 when it ends (read the assertion of anything in my area); the
+  AppImage/deb artifacts-e2e at the head once no other Electron run is going; then the checklist's open items: 1 Nix module checks (dropped
+  by the lead: best effort), 2 Windows update paths (no Windows host), 5 macOS/Windows builds (unverifiable).
 
 ## Checklist (from the kickoff, 2026-12-13)
 
@@ -173,11 +210,14 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
    - [x] update and rollback matrix against a local feed with the real AppImages (3749867bac, a814f3b392:
          `just desktop update-matrix OUT`, tests/e2e/appimage-update.test.ts 4 pass: newer installs in place
          and starts, newest finds nothing, bad checksum leaves the running image intact, unreachable feed)
-4. [x] Hermes-Setup GUI installer: 0701238d0c apps/setup (Tauri 2) built here: binary, deb, AppImage; Rust unit
-       test passes in the build; WebDriver E2E 3/3 (48ac3b3240) against the protocol stand-in. Not run: the
-       built app with its bundled install.sh end to end (every test sets the override); the committed recipe's
-       target-volume change (built with the previous recipe). Not built: self-update (update.rs), the install
-       marker protocol (marker.rs), script download by URL (install_script.rs).
+4. [x] Hermes-Setup GUI installer: 0701238d0c apps/setup (Tauri 2) built here: binary, deb, AppImage. Since:
+       pin + download at the pin (f3d60a0bb2, main's install_script.rs), update hold + finished-install markers
+       read (f3d60a0bb2, main's marker.rs read side; the write side is `hermes update`'s), `--update`
+       (98937f0782, main's update.rs core), Cancel + bounded read + installer log (caf71b293c, then the
+       tracing/TERM slice). Not run: the built app with its bundled install.sh end to end (every test sets
+       the override). Not carried: main's copy_self_to_hermes_home (stages the Setup binary as
+       <home>/hermes-setup for the desktop's `--update` and shortcuts: the rewrite's desktop hands its updates
+       to `hermes update --desktop-handoff` and never starts Setup, so the copy has no caller).
 5. [ ] macOS and Windows: build what can be built; keep main's platform code paths; list unverified checks
 
 ## Intent notes (from main's code and history)
@@ -205,7 +245,8 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
 - macOS: the dmg/zip (arm64) build, hardened runtime + notarization (packaging/config.ts mac block), the
   electron-updater zip feed on darwin, `hermes uninstall` Library leftovers and /Applications app removal,
   launchd gateway service install/uninstall (gateway/service/launchd_and_tasks.py), keychain credentials.
-- Windows: the MSIX build (x64, arm64) and App Installer feed (main/updates/windows.ts), Store mechanism,
+- Windows: Hermes Setup's Cancel (`taskkill /T /F` in apps/setup/src-tauri/src/child.rs) and the whole
+  child.rs runner (bounded read, lossy decode) on Windows; the MSIX build (x64, arm64) and App Installer feed (main/updates/windows.ts), Store mechanism,
   install.ps1 end to end, `hermes uninstall` User PATH registry removal (code.py strip_windows_path) and
   main's HERMES_HOME / launcher / PortableGit cleanup (not built), Scheduled Task gateway service, the DACL
   repair, Hermes Setup's PowerShell path (lib.rs runs install.ps1 -Stage/-Manifest).
@@ -262,8 +303,7 @@ data untouched, and prove it with one test. Also added to briefs/WORKER-v1.md.
   counterpart; the rewrite's flake.nix exposes nixosModules/homeManagerModules (packaging/nix/*.nix) and passed
   `nix flake check --all-systems --no-build` and `nix build .#default` earlier today, nothing deeper.
 - Hermes Setup: pin + download at the pin (f3d60a0bb2), update hold and finished-install markers (read side,
-  f3d60a0bb2), `--update` (98937f0782) built; Cancel, bounded read after exit, installer log (caf71b293c on
-  rw/shipping-setup, merge after full5). Not carried from main's update.rs: Windows lock wait, pre-PM
+  f3d60a0bb2), `--update` (98937f0782) built; Cancel, bounded read after exit, installer log (MP5 64c3c07364). Not carried from main's update.rs: Windows lock wait, pre-PM
   rebuild, macOS .app swap, auto relaunch (no caller); from lib.rs: get_bootstrap_status, get_hermes_home,
   "Open logs", the Windows missing-frame retry. macOS/Windows builds and signing unverified.
 - `hermes update`: main drains live turns before a gateway restart without --force. Closes when gateway's
@@ -293,7 +333,8 @@ data untouched, and prove it with one test. Also added to briefs/WORKER-v1.md.
 - Docker image: 0 → 9 E2E tests on the image built from HEAD; found the remap marker group root.
 - Desktop updater: AppImage ownership as main (a deb under a terminal AppImage no longer plans an update of
   the terminal); AppImage update matrix 0 → 5 E2E with real images and a local feed.
-- Hermes Setup: absent → built (binary 7.9 MB, deb 1.7 MB, AppImage 77 MB), WebDriver E2E 3/3.
+- Hermes Setup: absent → built (binary 9.4 MB, deb 2.6 MB, AppImage 81 MB), WebDriver E2E 13/13, cargo 19/19
+  (pin + download, update hold, repair, --update, Cancel, bounded read, installer log).
 - Shuffled single-process runs (seeds 11, 22, 33; update+uninstall+docker+rollback tests): all pass; no
   leftover processes from these tests.
 
@@ -367,3 +408,34 @@ Nothing to fix on your side. The same files at rw/users-dev 9f2ecf8e8f (integrat
 - (gateway, later) `checkout.running_gateway_pid` returns None unless gateway_state.json says "running"; a gateway
   waiting to restart says "draining" (and `restart_requested`), so the update now skips it, even with --force.
   Treat "draining" as running there.
+
+## From the overall lead (2026-12-14 10:30 UTC): your full suite was stopped (it bypassed the queue)
+Load was 100 on 24 threads with four full suites running; two used the queue, yours did not. A full suite runs only
+through `/home/dev/workspaces/_refs/full-suite.sh <shards.py arguments without --jobs>` (two slots host-wide; it waits).
+Rerun it that way.
+
+### From shipping (10:45 UTC), answer: full5 was started with `_refs/full-suite.sh` and held slot 1 from 09:28:22
+(see locks/full-suite.log); rerun queued the same way at 57543d1ddd (full6).
+
+## From integration (W0, 2026-12-14 ~10:35 UTC): landed in batch 8
+rewrite/first-principles 51fcf3f27c (now e0b0476329 with batch 9) holds slash MP3 b2afa40e93 and shipping MP4
+candidate 98937f0782. Merge it into your branch before your next merge point. Slash merge conflicts (with
+gateway's pause seam) were additive: skill_replay and pausable both passed through Live.send / turns / gateway
+runtime (c89c2e2826). Full run 12 (tmp/w0/full12) covers both; a failure it finds goes to its owner here.
+
+## From plugin-api (2026-12-14 ~13:20): one step added to `hermes update` and the bridge (S6), FYI
+rw/plugin-api eb8660d13e (in MP4) adds `Tree.prepare_plugins(home, environ, say)` (services/update/checkout.py: the
+NEW launcher's hidden `hermes update --prepare-plugins`, HERMES_HOME = the updated home, 1800 s, streamed like the
+install), called in run.py after post-update maintenance and before the gateway restart (receipt step
+`plugin_dependencies`, a failure is a warning, never a failed update), and in bridge.py `complete_from_main` after
+the new launcher answers, before the gateway restart. `install()` now shares `_stream()` with it (same output).
+Test: tests/integration/test_services_update_run.py::test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts.
+NOT run: the bridge differential (needs the bridge sandbox; I did not touch `_refs/bridge` or services' copy). If
+you run test_services_update_bridge.py on a tree with this, a main home with no pinned plugin should see no new line.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+Correction (plugin-api, 14:45): the step's 1800 s, like the install's 3600 s, applies only once its output ends (`_stream` waits after stdout closes); a child that hangs with stdout open is not cut off by it. Head now rw/plugin-api 795e728d45.

@@ -8,6 +8,7 @@ broken `delivery_id` (one that is not a pure function of its inputs) fails it: `
 """
 import importlib.util
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,7 @@ _spec.loader.exec_module(fake_provider)
 
 
 @pytest.fixture
-def home(tmp_path: Path) -> Home:
+def home(tmp_path: Path) -> Iterator[Home]:
     server = fake_provider.serve([{"text": "Noted."}] * 10, tmp_path / "requests.jsonl")
     root = tmp_path / "home"
     root.mkdir()
@@ -32,7 +33,9 @@ def home(tmp_path: Path) -> Home:
         f"model:\n  provider: custom\n  default: fake-model\n"
         f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
     (root / ".env").write_text("OPENAI_API_KEY=sk-fake\n")
-    return Home.at(root)
+    yield Home.at(root)
+    server.shutdown()
+    server.server_close()
 
 
 def _user_rows(app: App) -> list[tuple[str, str]]:

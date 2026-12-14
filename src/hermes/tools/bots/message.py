@@ -17,15 +17,18 @@ peers to pick from when the target was the problem.
 import hashlib
 import json
 import re
+import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol
 
-from hermes.core.json import JsonMapping, JsonObject, JsonValue
+from hermes.core.json import JsonObject, JsonValue
 from hermes.store.sessions import SessionStore, open_state_reader
-from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster, alias_forms
+from hermes.tools.bots import relay
+from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster
+from hermes.tools.bots.terms import alias_forms, reason
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import ToolContext, ToolSpec
 
@@ -34,24 +37,6 @@ FAN_OUT_MAX = 8
 SCHEMA: JsonObject = json.loads((Path(__file__).parent / "message_agent.json").read_text(encoding="utf-8"))
 _PEER_TARGET = re.compile(r"^([a-z0-9][a-z0-9_-]{0,63})/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})$")
 _LOCAL_TARGET = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
-_STATUS = r"(?:error code:?\s*|status(?:\s*code)?:?\s*|http\s*)"
-_REASONS: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p, re.IGNORECASE), code) for p, code in (
-    (r"could not read this profile's [^(]+\(an internal profile-scoping bug"
-     r"|served_profile_child_env\(inherit_credentials=true\)", "target_scope_unresolved"),
-    (rf"authentication_error|invalid api key|{_STATUS}(?:401|403)\b", "provider_auth_or_access"),
-    (rf"{_STATUS}402\b|out of funds|quota|balance", "provider_quota_limit"),
-    (rf"{_STATUS}429\b|rate.?limit", "provider_rate_limit"),
-    (rf"{_STATUS}5\d{{2}}\b|server[ _]?error|overloaded", "provider_server_error"),
-    (r"context length|context_overflow|maximum context", "context_overflow"),
-    (r"no llm provider configured|missing config|no access token", "missing_config"),
-    (r"model .*(not found|does not exist)|model_not_found", "model_unavailable")))
-
-
-def reason(text: str) -> str:
-    """The closed reason code for an error text (`unknown` when nothing matches): main's classify_agent_error."""
-    return next((code for pattern, code in _REASONS if text.strip() and pattern.search(text)), "unknown")
-
-
 def refused(message: str, *, teammates: list[str] | None = None, peers: list[str] | None = None) -> str:
     out: JsonObject = {"error": message, "reason": reason(message)}
     if teammates is not None:
@@ -78,6 +63,8 @@ class Sender:
 
     roster: Roster
     peers: list[str]
+    remote: list[relay.Agent] = field(default_factory=list)
+    """The agents on the desktop's other connections (its relay roster)."""
 
     @property
     def me(self) -> str:
@@ -125,8 +112,26 @@ class Sender:
         if peer or name.lower() in self.peers:
             peer_name, profile = peer.groups() if peer else (name.lower(), "")
             return "peer", f"{peer_name}/{profile}".lower()
+        if "@" in name:
+            return "relay", name.lower()
         local = self.local(name)
         return ("local", local) if local is not None else ("unresolved", name.lower())
+
+    def relayed(self, raw_target: str) -> Route | str | None:
+        """The relay route *raw_target* names on another connection, its refusal, or None (main's
+        `_try_relay_delivery` resolution)."""
+        if not self.remote:
+            return None
+        match = relay.resolve(raw_target, self.remote)
+        if match is None:
+            return None
+        if match == "ambiguous":
+            want = raw_target.strip().lstrip("@").partition("@")[0].lower()
+            named = zip(self.remote, relay.forms(self.remote, self.roster.taken()), strict=True)
+            options = ", ".join(form for row, form in named if want in relay.resolve_forms(row))
+            return refused(f"'{raw_target}' exists on several connected machines — disambiguate with one of: "
+                           f"{options}.")
+        return Route("relay", f"{match.connection_id}/{match.profile}", match.label)
 
     def targets(self, raw_target: str) -> list[str]:
         raw = str(raw_target or "").strip().lstrip("@")
@@ -144,7 +149,7 @@ class Sender:
 class Route:
     """Where one target's message goes: a local teammate's Bot Chat or a peer gateway's agent."""
 
-    kind: str                          # "local" or "peer"
+    kind: str                          # "local", "peer" (a registered peer gateway) or "relay" (another connection)
     recipient: str                     # the folder id, or `<peer>` / `<peer>/<agent>`
     label: str                         # how acks name it: "@scribe", "@researcher on peer 'spark'"
 
@@ -167,9 +172,16 @@ def route(sender: Sender, raw_target: str) -> Route | str:
                 f"Use '{peer_name}/<agent>' for the peer, or {local} to reach it on this install.")
         return Route("peer", f"{peer_name}/{profile}" if profile else peer_name,
                      f"@{profile or peer_name} on peer '{peer_name}'")
+    # A connection-qualified target ('hermes@mini') names a relay row outright (the form the relay hands out for a
+    # colliding row); an '@' name no connection answers to still resolves locally.
+    if "@" in raw_target.strip().lstrip("@") and (relayed := sender.relayed(raw_target)) is not None:
+        return relayed
     resolved = sender.local(raw_target)
     if resolved is None and not _LOCAL_TARGET.match(raw_target) and "@" not in raw_target:
         return sender.refused(f"Invalid target: {raw_target!r}.")
+    if (resolved is None or resolved == sender.me) and (relayed := sender.relayed(raw_target)) is not None:
+        # Unknown here, or the same name on another connection (this gateway's default messaging the cloud's).
+        return relayed
     if resolved == sender.me:
         return refused("You can't message yourself. Pick a teammate from the roster.")
     if resolved is None:
@@ -182,10 +194,24 @@ Deliver = Callable[[Route, str, bool], JsonObject]
 """Send one signed message along a route (wake: whether a reply is wanted); the ack as main shapes it."""
 
 
+@dataclass(frozen=True, slots=True)
+class Gate:
+    """The runtime's verdict on one call before anything is signed or sent (main's bot_chain.admit_send)."""
+
+    refusal: str | None = None
+    """Refuses the whole call."""
+    refused: dict[str, str] = field(default_factory=dict)
+    """A route's recipient -> why that one is not sent."""
+    notify_only: frozenset[str] = frozenset()
+    """Recipients whose message is a reply that needs no answer."""
+
+
 class BotDoor(Protocol):
     """The live owner of the install's Bot Chats (the gateway serving every profile): it admits a message into a
     teammate's Bot Chat or hands it to a peer, and carries the reply back to the sender as its wake-up. The tool
     and the Bot Chat prompt section are offered only where a door exists."""
+
+    def gate(self, routes: list[Route], body: str) -> Gate: ...
 
     def deliver(self, route: Route, text: str, reply: bool) -> JsonObject: ...
 
@@ -202,7 +228,8 @@ def no_owner(route: Route, text: str, _reply: bool) -> JsonObject:
     return {"reason": "runtime_unavailable", "delivery_id": digest, "error": UNAVAILABLE}
 
 
-def message_agent(sender: Sender, args: JsonMapping, deliver: Deliver) -> str:
+def message_agent(sender: Sender, args: JsonObject, deliver: Deliver,
+                  gate: Callable[[list[Route], str], Gate] | None = None) -> str:
     """The tool's answer for one call: an ack (one target) or `{status, fan_out: [...]}` (several), or a refusal."""
     if not str(args.get("message") or "").strip():
         return refused("message is required — compose what you want to say to that agent.")
@@ -216,12 +243,26 @@ def message_agent(sender: Sender, args: JsonMapping, deliver: Deliver) -> str:
     if len(targets) > FAN_OUT_MAX:
         return refused(f"Too many targets ({len(targets)} > {FAN_OUT_MAX}); message the ones the task needs.")
     reply = wants_reply(args.get("expects_reply", True))
-    text = sender.signature(reply) + body
     routes = [route(sender, target) for target in targets]
+    valid = [r for r in routes if isinstance(r, Route)]
+    verdict = gate(valid, body) if gate is not None and valid else Gate()
+    if verdict.refusal is not None:
+        return refused(verdict.refusal)
+
+    def send(found: Route) -> JsonObject:
+        if found.recipient in verdict.refused:
+            return json.loads(refused(verdict.refused[found.recipient])) | {"to": found.label}
+        wants = reply and found.recipient not in verdict.notify_only
+        return deliver(found, sender.signature(wants) + body, wants)
+
     if len(routes) == 1:
         found = routes[0]
-        return found if isinstance(found, str) else json.dumps(deliver(found, text, reply))
-    acks = [json.loads(r) | {"to": f"@{t}"} if isinstance(r, str) else deliver(r, text, reply)
+        if isinstance(found, str):
+            return found
+        if found.recipient in verdict.refused:
+            return refused(verdict.refused[found.recipient])
+        return json.dumps(send(found))
+    acks = [json.loads(r) | {"to": f"@{t}"} if isinstance(r, str) else send(r)
             for t, r in zip(targets, routes, strict=True)]
     return json.dumps({"status": "queued", "fan_out": acks})
 
@@ -231,7 +272,7 @@ NOT_BOT_CHAT = ("message_agent is only available in a Bot Mode 'Bot Chat' sessio
 NOT_MANAGED = "This install is not Bot-Mode-managed (no bot roster); message_agent is unavailable. Do not retry."
 
 
-def tool(args: JsonMapping, ctx: ToolContext) -> str:
+def tool(args: JsonObject, ctx: ToolContext) -> str:
     """The `message_agent` handler: the gate again (a forged call outside a Bot Chat is refused), then the call."""
     db = open_state_reader(ctx.home.path)
     try:
@@ -249,7 +290,8 @@ def tool(args: JsonMapping, ctx: ToolContext) -> str:
         return refused(UNAVAILABLE)
     if str(args.get("cancel") or "").strip():
         return json.dumps(door.cancel(str(args["cancel"]).strip(), str(args.get("target") or "")))
-    return message_agent(Sender(roster, roster.peers()), args, door.deliver)
+    remote = relay.live_roster(ctx.home.path, time.time())
+    return message_agent(Sender(roster, roster.peers(), remote), args, door.deliver, door.gate)
 
 
 def with_message_agent(surface: ToolSurface) -> ToolSurface:

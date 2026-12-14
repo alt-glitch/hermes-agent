@@ -12,9 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from hermes.model import Cancel
+from hermes.model.cancel import Stop, StopIssuer
+from hermes.tools.registry.spillover import Budget
 from pm import InstallError
 
 if TYPE_CHECKING:
+    from hermes_plugin.terminal import TerminalSetup
+
     from hermes.core.background import OutputChunk, Process
     from hermes.core.config.store import Config
     from hermes.core.delegation import Delegation
@@ -24,6 +28,7 @@ if TYPE_CHECKING:
     from hermes.core.program import Program
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.device.route import DeviceCall, DeviceRoute
+    from hermes.tools.exec.backends import Backend
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
     from hermes.tools.registry.surface import ToolSurface
@@ -104,6 +109,62 @@ class DelegationSchema:
     description: str = ""
 
 
+class PluginTerminal(Protocol):
+    """An enabled plugin's terminal backend (`[[backend]] family = "terminal"`), as `hermes.plugins` binds it: every
+    call into the plugin goes through its call boundary there."""
+
+    name: str
+    label: str
+
+    def unavailable(self) -> str | None:
+        """Why it cannot run here, or None (the plugin's `check`, bounded)."""
+        ...
+
+    def create(self, setup: TerminalSetup) -> Backend:
+        """One backend for a conversation (raises `BackendError` with the reason it cannot be made)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PluginTerminals:
+    """The terminal backends enabled plugins provide, beside the built-in table (`hermes.tools.exec.policy.BACKENDS`);
+    `refused` names, for a backend an installed plugin declares but cannot serve now (disabled, not enabled, the
+    previous plugin API), the sentence that says so and what to do."""
+
+    rows: tuple[PluginTerminal, ...] = ()
+    refused: Mapping[str, str] = field(default_factory=dict)
+
+    def get(self, name: str) -> PluginTerminal | None:
+        return next((row for row in self.rows if row.name == name), None)
+
+
+class PluginPage(Protocol):
+    """An enabled plugin's browser that holds its own pages (`[[backend]] family = "browser_page"`), bound to one
+    conversation by `hermes.plugins`: both calls go through the plugin's call boundary there."""
+
+    name: str
+    label: str
+
+    def has_page(self) -> bool:
+        """It holds a live page for the conversation (False on any failure of the plugin's)."""
+        ...
+
+    def evaluate(self, expression: str, *, secret: bool) -> object:
+        """The expression's value on that page; raises `RuntimeError` with the reason (empty when *secret*)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PluginPages:
+    """The enabled plugins' page-holding browsers for one conversation, which browser_vault asks before CDP."""
+
+    rows: tuple[PluginPage, ...] = ()
+
+    def holding(self) -> PluginPage | None:
+        """The browser holding the conversation's live page, if one does."""
+        return next((row for row in self.rows if row.has_page()), None)
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceContext:
     """What a surface build may look at. Parsed once by the caller; renders and availability
@@ -125,6 +186,7 @@ class SurfaceContext:
     plugin_providers: frozenset[str] = frozenset()
     active_session: bool = True  # offline diagnostics can simulate a platform without joining a session
     delegation: DelegationSchema = DelegationSchema()
+    terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,7 +272,17 @@ class ToolOutcome:
         return any(isinstance(part, ImagePart) for part in self.parts)
     denied_by: DeniedBy | None = None  # who refused it, for a DENIED call (None for every other status)
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
-    edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
+    shown: tuple[FileEdit, ...] | Program = ()
+    """Display only, never sent: a write's file edits (excluding unchanged and refused writes), or the calls a
+    code-mode program made (`execute_code`). One or the other: a call is a write or a program."""
+
+    @property
+    def edits(self) -> tuple[FileEdit, ...]:
+        return self.shown if isinstance(self.shown, tuple) else ()
+
+    @property
+    def program(self) -> Program | None:
+        return None if isinstance(self.shown, tuple) else self.shown
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,6 +369,24 @@ class ConversationState:
     approved_job_revisions: tuple[str, ...] | None = None
     curator_merges: list[SkillMerge] = field(default_factory=list)
     """Local receipts for the report. Never include job details in model-facing tool results."""
+
+    epoch: int = 0
+    """Which stretch of the conversation the model sees: it goes up each time tool results leave it (a compaction
+    summarized them, a rewind took them back; `results_left`). What a tool served in an earlier epoch is no longer in
+    front of the model, so a repeat must serve the content again (main `_reset_read_dedup_caches`, #32106)."""
+    _served: dict[str, tuple[int, Any]] = field(default_factory=dict, repr=False)
+
+    def served[T](self, key: str, fresh: Callable[[], T]) -> T:
+        """The record a tool keeps under *key* of what it already put in front of the model (read dedup, skill views,
+        the last screenshot), for this epoch only: a new epoch starts it again from *fresh*."""
+        found = self._served.get(key)
+        if found is None or found[0] != self.epoch:
+            found = self._served[key] = (self.epoch, fresh())
+        return found[1]
+
+    def results_left(self) -> None:
+        """Tool results left the conversation the model sees (a compaction or a rewind committed)."""
+        self.epoch += 1
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)
@@ -421,6 +511,9 @@ class ToolContext:
     # (None: a conversation of the user's)
     delegated_for: str | None = None
     tools: ToolSurface | None = None    # the conversation's tools, set by `dispatch.run` for the call it runs
+    budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
+    terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
+    pages: PluginPages = PluginPages()   # enabled plugins' page-holding browsers (browser_vault fills there)
 
     @property
     def delegated(self) -> bool:
@@ -436,7 +529,7 @@ class ToolContext:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""
         owner = self.state.profile_owner
         if owner is not None and (problem := owner.problem()):
-            self.cancel.set(problem)
+            self.cancel.set(Stop.by(StopIssuer.PROFILE, problem))
             self.cancel.check()
 
 

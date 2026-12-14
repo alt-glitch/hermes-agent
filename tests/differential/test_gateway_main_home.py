@@ -47,7 +47,13 @@ sys.path.insert(0, str(REPO / "tests" / "integration"))
 import matrix_standin  # noqa: E402
 import slack_standin  # noqa: E402
 
-pytestmark = [requires_baseline, pytest.mark.platforms("posix")]
+# main_home.py drives main's Slack and Teams adapters with SDKs read from sites built on the work machine.
+_SITES = [Path(os.environ.get("HERMES_MAIN") or "/home/dev/workspaces/_refs/hermes-baseline").parent / site
+          for site in ("tmp/platforms/slack/site", "tmp/platforms/teams/site")]
+pytestmark = [requires_baseline, pytest.mark.platforms("posix"),
+              pytest.mark.skipif(not os.environ.get("HERMES_MAIN_HOME") and not all(s.is_dir() for s in _SITES),
+                                 reason="building main's home needs its Slack and Teams SDK sites, as main_home.py's "
+                                        "SHARED_SITES (or HERMES_MAIN_HOME naming a built one)")]
 
 TELEGRAM_BOT = {"id": 999, "is_bot": True, "first_name": "Hermes", "username": "hermes_test_bot"}  # the stand-in's
 READY = "Press Ctrl+C to stop"

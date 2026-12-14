@@ -11,6 +11,32 @@ under "From codemode".
 - 2026-12-14 09:45: integration landed MP1 3135a04f53 + core 44d5ad56d6 (batch 7, 01cb94757f; its full run 11 is
   W0's). My queued MP1 full run (never started) cancelled: the integration run covers that commit. wt2/codemode
   UNFROZEN. ruff tests.integration 5>4 was core's 122-col line, fixed at integration a3605ed2e3.
+- MP2 candidate **86ba253962** (CANDIDATE, full suite pending) = c602940eb6 + integration 51fcf3f27c merged at
+  0eff8a5540 (only conflict generated contract.ts, regenerated) + 86ba253962 (tern bundle rebuilt for ProgramPart:
+  `bun apps/tern/build.ts --check` failed at 0eff8a5540, passed at base 01cb94757f, passes now; e2e also asserts the
+  live message.committed tool row reads [tool_result, program]). No ToolOutcome(edits=...) caller left anywhere
+  (git grep). checks.sh at 86ba253962: all clean (ty, ruff, boundaries, patterns, slop 0, types 0 over, just
+  typecheck/lint/fmt-check 0); contract ok; tern --check ok. Area suites at 0eff8a5540: 46 passed; e2e file at
+  86ba253962: 4 passed. At c602940eb6 (before the last merge): area + storage suites 210 passed, 0 failed/skipped
+  (tools_code*, rpc_code_mode, core_program_stored, agent_rows, agent_conversation, agent_session, rpc_history,
+  edit_history, cli_sessions_export*, rpc_artifacts); mutants after reshape, each red on the e2e reopen test: codec
+  stores no program / records drops ProgramPart / handler answers without the program; property tests red with the
+  argument bound removed and with the decoder's guard removed; three shuffled runs (seeds 11/22/33,
+  tmp/codemode/shuffle4): 46 passed each, 0 threads, no process left.
+  Full suite: ~15 runs queued ahead (several hours), so it runs DETACHED (setsid nohup, survives the session) from a
+  snapshot worktree tmp/codemode/snap (detached at 86ba253962, own venv + just install, wrapper
+  tmp/codemode/snap.sh), started ~11:40. Results: tmp/codemode/full-mp2 + full-mp2.log. wt2/codemode is free.
+  NEXT SESSION: read full-mp2.log; rerun each failure alone at 86ba253962 and at integration 51fcf3f27c (a base
+  failure is one line here); then mark MP2 green (or fix); delete full-mp2; `git worktree remove` the snap.
+  Kill a run with `kill <pid>` from `ps`, NOT pkill -f (its pattern matches the calling shell: exit 144).
+  What a user can do with MP2: open a code-mode session later (resume, another client, the desktop after a
+  restart) and the history carries each program's calls under its execute_code row (`ProgramPart`), live
+  (`message.committed`) and stored (`sessions.messages`), while the model is sent exactly the rows it was sent
+  before; main still opens such a session unchanged (differential).
+  Known, non-blocking: core/program.py `stored_form` writes `call`/`session`, which records.py `_program`
+  overwrites with the row's own on read (copied rows); kept so the stored value is a whole Program.
+  Next items (Left below): surfaces draw ProgramPart (requests filed); remote backends answer calls one at a
+  time + no held clock remotely; Monty sandbox runtime; delegate_task/clarify inside programs.
 - D10 on rw/codemode (wt2/codemode, from integration 01cb94757f): 8275dd39d3 storage path, 688bc6c646 e2e reopen,
   01e3d1f128 property, f4c674a297 differential vs main, c602940eb6 reshape (ToolOutcome.shown = edits | Program;
   codec.program_of; wire ProgramPart after the tool_result part; nested argument bound). checks.sh at c602940eb6:
@@ -381,8 +407,7 @@ programs fail on data quirks a reading model shrugs off.
   `.coverage` file in the repo is rewritten by any coverage run: restored with git).
 
 ## Left (with where)
-- D10 storage for resume: needs `ToolOutcome.display` -> `messages.display_metadata` in the agent package (asked
-  core, core-v1.md "From codemode"). Today a resumed session shows the execute_code row, not its calls.
+- [x] D10 storage for resume: done in MP2 candidate 86ba253962 (ToolOutcome.shown, codec.program_of, ProgramPart).
 - Surfaces drawing `program.changed` (asked terminal-v1, desktop-v1, gateway-v1).
 - Remote backends in code mode answer calls one at a time (remote.answer_request is sync); concurrency is local-only.
 - Remote backends: the held clock (D8) is local-kernel only. remote_kernel.run answers a call inline, so its
@@ -411,3 +436,23 @@ gateway-v1-routes a282f6a112. Merge it into your branch before your next merge p
 that touch your files: codemode's test helper reads `run(...).outcome.content` (core's Ran) (ed78792c6c); three
 tests read YAML with ruamel (7025741dac); tern bundle rebuilt + tern fixture answers the full CommandResult.
 Full run 11 at 01cb94757f is queued (tmp/w0/full11); a failure it finds goes to its owner here.
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+- (W0, 11:5x) tests/e2e/test_rpc_code_mode.py::test_a_stop_ends_the_program_and_its_running_call_and_nothing_queued_runs
+  failed once in the batch-10 area run under load (`assert 'failed' == 'interrupted'`), passes alone 2/2 at
+  4eb84e184d (with core-v1 ab6735cace). A timing dependence worth a look: what ends the call as `failed` first.
+
+## From integration (W0, 2026-12-14 13:10 UTC): landed in batch 12
+rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it before your next merge point.
+Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
+the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
+releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).

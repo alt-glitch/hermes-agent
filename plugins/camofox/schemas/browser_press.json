@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Key to press (e.g., 'Enter', 'Tab', 'Escape', 'ArrowDown')"
+    }
+  },
+  "required": [
+    "key"
+  ]
+}

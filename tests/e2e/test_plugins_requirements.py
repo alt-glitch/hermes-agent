@@ -74,13 +74,13 @@ def wheel(name: str, version: str, module: str, requires: tuple[str, ...] = ()) 
 def index(tmp_path: Path) -> Iterator[str]:
     """`/simple/<project>/` pages linking wheels under `/files/`, as any PEP 503 index serves them."""
     root = tmp_path / "index"
-    # The index also serves a psutil (a dependency of Hermes itself) that is not the version Hermes runs with:
-    # resolved alone, the greedy plugin's requirement would be satisfied by it; resolved against Hermes'
+    # The index also serves a Markdown (a base dependency of every install) that is not the version Hermes runs
+    # with: resolved alone, the greedy plugin's requirement would be satisfied by it; resolved against Hermes'
     # versions, it cannot be.
-    assert metadata.version("psutil") != "1.0.0"
+    assert metadata.version("Markdown") != "1.0.0"
     wheels = [("hermes-test-dep", "1.0.0", "hermes_test_dep", ()),
-              ("psutil", "1.0.0", "psutil_stand_in", ()),
-              ("hermes-test-greedy", "1.0.0", "hermes_test_greedy", ("psutil==1.0.0",))]
+              ("markdown", "1.0.0", "markdown_stand_in", ()),
+              ("hermes-test-greedy", "1.0.0", "hermes_test_greedy", ("markdown==1.0.0",))]
     for name, version, module, requires in wheels:
         filename, data = wheel(name, version, module, requires)
         (root / "files").mkdir(parents=True, exist_ok=True)
@@ -168,3 +168,34 @@ def test_a_pin_that_would_change_a_package_hermes_uses_is_refused(tmp_path: Path
     assert "not enabled" in listed.stdout.split("packaged", 1)[1].splitlines()[0]
     command = run(home, index, "packaged")
     assert command.returncode != 0 and "value=" not in command.stdout
+
+
+CHILD = """\
+import subprocess
+
+
+def run(args, ctx) -> int:
+    child = ctx.plugin.python_child()
+    code = "import os, hermes_test_dep; print(hermes_test_dep.VALUE, os.environ.get('OPENAI_API_KEY', '-'), " \\
+           "os.environ['HERMES_HOME'])"
+    done = subprocess.run([*child.argv, "-c", code], env=dict(child.environ), capture_output=True, text=True)
+    print(done.stdout.strip() or done.stderr.strip())
+    return done.returncode
+"""
+
+
+def test_a_child_python_imports_the_plugins_packages_and_gets_no_credentials(tmp_path: Path, index: str,
+                                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    """(1.6) `python_child()`: a helper the plugin starts (google-meet's bot) imports the plugin's side environment
+    with Hermes' interpreter; a provider key Hermes holds is not passed on (`main`'s served_profile_child_env)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    source = plugin(tmp_path, "hermes-test-dep==1.0.0")
+    (source / "plugin.toml").write_text((source / "plugin.toml").read_text().replace("api = 1", 'api = "1.6"'))
+    (source / "cli.py").write_text(CHILD)
+    installed = run(home, index, "plugins", "install", str(source), "--yes-deps", "--enable")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-should-not-reach-the-child")   # Hermes' own environment has it
+    used = run(home, index, "packaged")
+    assert used.returncode == 0, used.stdout + used.stderr
+    assert used.stdout.strip() == f"hermes-test-dep-1.0.0 - {home}"

@@ -30,14 +30,12 @@ export async function saveTarget(
   return saveTarget(resolve(dirname(path), await readlink(path)), home, hops + 1)
 }
 
-async function writeRange(handle: FileHandle, data: Buffer, start: number, end: number) {
-  let offset = start
-  while (offset < end) {
-    // oxlint-disable-next-line no-await-in-loop -- advance by the count actually written
-    const { bytesWritten } = await handle.write(data, offset, end - offset, offset)
-    if (!bytesWritten) throw new Error('No bytes written.')
-    offset += bytesWritten
-  }
+/** Write `data[start, end)` at the same offsets, advancing by the count actually written. */
+async function writeRange(handle: FileHandle, data: Buffer, start: number, end: number): Promise<void> {
+  if (start >= end) return
+  const { bytesWritten } = await handle.write(data, start, end - start, start)
+  if (!bytesWritten) throw new Error('No bytes written.')
+  return writeRange(handle, data, start + bytesWritten, end)
 }
 
 /** False means the original changed. On a late failure preserve the complete

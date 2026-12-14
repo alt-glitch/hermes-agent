@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -193,6 +194,16 @@ def _clamp(value: Any) -> int:
 def redactor(ctx: ToolContext, state: BrowserState) -> Redactor:
     enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
     return Redactor(RedactPolicy(enabled=enabled), sorted(state.secrets))
+
+
+def masker(ctx: ToolContext) -> Callable[[str], str]:
+    """What a browser result passes through before the model reads it: secrets force-masked, and every value
+    browser_vault filled in this conversation (read at each call, so a fill made after this was built counts)."""
+
+    def mask(text: str) -> str:
+        return str(redactor(ctx, _state.of(ctx.state)).redact(text, Mode(force=True))) if text else text
+
+    return mask
 
 
 def _verdict(code: str, gate: Gate, settings: Settings) -> tuple[str | None, bool]:

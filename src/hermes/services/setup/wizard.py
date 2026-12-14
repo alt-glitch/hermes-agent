@@ -8,14 +8,16 @@ writes through `files.apply` at the points where `main` saves, so the files come
 import enum
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
 from hermes.agent.census import provider_metric
 from hermes.core.config import layers
 from hermes.core.endpoint import provider_id
+from hermes.core.home import Home
 from hermes.core.metrics import NO_THANKS, OFFER_CHOICES, OFFER_TEXT, OFFER_TITLE, REASK_NOTE, Consent, SetupCompleted
+from hermes.plugins import Plugins, terminal_choices
 from hermes.services.setup import current, model_setup
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
 from hermes.services.setup.files import Files
@@ -340,20 +342,36 @@ _BACKENDS = (
 )
 
 
+def _plugin_backends(files: Files, environ: Mapping[str, str]) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+    """Enabled plugins' terminal backends: `(name, picker label, lines to print after the pick)` (main listed each
+    registered provider by its display name and printed its `setup_instructions`)."""
+    plugins = Plugins.open(Home.at(files.home), environ)
+    try:
+        return terminal_choices(plugins)
+    finally:
+        plugins.close()
+
+
 def terminal_section(ctx: Ctx, files: Files) -> Flow[None]:
     ctx.header("Terminal Backend")
     ctx.info("Choose where Hermes runs shell commands and code.",
              "This affects tool execution, file access, and isolation.",
              f"   Guide: {DOCS}/user-guide/configuration#terminal-backend-configuration", None)
     present = current.read(files.store, ctx.environ).terminal
-    options = (*(label for _key, label in _BACKENDS), f"Keep current ({present})")
-    pick = yield from choice(ctx, "Select terminal backend:", options, len(_BACKENDS), "terminal.backend")
-    if pick == len(_BACKENDS):
+    plugged = _plugin_backends(files, ctx.environ)
+    rows = (*_BACKENDS, *((name, label) for name, label, _lines in plugged))
+    options = (*(label for _key, label in rows), f"Keep current ({present})")
+    pick = yield from choice(ctx, "Select terminal backend:", options, len(rows), "terminal.backend")
+    if pick == len(rows):
         ctx.info(f"Keeping current backend: {present}")
         return
-    backend = _BACKENDS[pick][0]
+    backend = rows[pick][0]
     changes: list[SetValue] = [SetValue(("terminal", "backend"), backend)]
-    if backend == "local":
+    if pick >= len(_BACKENDS):
+        _name, label, lines = plugged[pick - len(_BACKENDS)]
+        ctx.success(f"Terminal backend: {label.split(' - ')[0]}")
+        ctx.info(*lines)
+    elif backend == "local":
         ctx.success("Terminal backend: Local")
         ctx.info("Commands run directly on this machine.")
     elif backend == "docker":

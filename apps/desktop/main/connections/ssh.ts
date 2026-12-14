@@ -14,13 +14,14 @@
  * names the fix; they stay failed until the user retries.
  */
 
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import type { BackendFailure, ProfileId } from '@hermes/desktop-ipc'
 import { parseProfileId } from '@hermes/desktop-ipc'
 import type { Endpoint } from '../backend.ts'
 import type { Captured } from '../backend.ts'
 import { answers, isFailure, lastLine, parseEnsure, runCaptured } from '../backend.ts'
+import { LoopbackLeases } from './loopback-reach.ts'
 import type { Child, ChildRegistry } from '../children.ts'
 import { SpawnRefused } from '../children.ts'
 import type { Logger } from '../log.ts'
@@ -156,6 +157,8 @@ const freePort = (): Promise<number> =>
 export class SshTunnels {
   readonly #deps: SshDeps
   readonly #forwards = new Map<string, Forward>()
+  /** The browser's loopback forwards, per connection and profile (main's preview-reach). */
+  readonly #reach = new Map<string, LoopbackLeases>()
   /** Hosts with a managed update running: their attaches wait it out. */
   readonly #updating = new Set<string>()
   #generation = 0
@@ -338,7 +341,13 @@ export class SshTunnels {
     }
   }
 
-  async #forward(target: SshTarget, remotePort: number): Promise<Forward | BackendFailure> {
+  /** `ready` says the new forward is usable: the backend's health by default. */
+  async #forward(
+    target: SshTarget,
+    remotePort: number,
+    ready: (localPort: number) => Promise<boolean> = localPort =>
+      answers({ httpOrigin: `http://127.0.0.1:${localPort}` }, 1000),
+  ): Promise<Forward | BackendFailure> {
     const localPort = await freePort()
     const args = [...this.#base(target), '-o', 'ExitOnForwardFailure=yes', '-N']
     args.push('-L', `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`, target.host)
@@ -363,7 +372,7 @@ export class SshTunnels {
     const deadline = Date.now() + this.#deps.options.forwardTimeoutS * 1000
     while (Date.now() < deadline && !state.exited) {
       // oxlint-disable-next-line no-await-in-loop -- polling the new forward
-      if (await answers({ httpOrigin: `http://127.0.0.1:${localPort}` }, 1000)) {
+      if (await ready(localPort)) {
         this.#deps.log.info('ssh', `forwarding 127.0.0.1:${localPort} to ${who(target)}:${remotePort}`)
         return { child, localPort, remotePort, target, lifetime: new AbortController() }
       }
@@ -477,5 +486,62 @@ export class SshTunnels {
       forward.child.process.kill('SIGTERM')
       this.#forwards.delete(key)
     }
+    for (const [key, leases] of this.#reach) {
+      if (keep !== null && key.startsWith(`${keep}\0`)) continue
+      leases.closeAll()
+      this.#reach.delete(key)
+    }
+  }
+
+  /**
+   * `url` made loadable here when it names the host's own loopback: a forward over this
+   * connection's SSH (one per remote port, a 15-minute lease) and the same URL on its local port.
+   * Null when `url` is not loopback or the connection has no live backend forward for `profile`.
+   * A forward that fails rejects.
+   */
+  async reach(id: ConnectionId, profile: ProfileId, url: string): Promise<string | null> {
+    const key = `${id}\0${profile}`
+    const backend = this.#forwards.get(key)
+    if (backend === undefined || backend.lifetime.signal.aborted) return null
+    let leases = this.#reach.get(key)
+    if (leases === undefined) {
+      const created = new LoopbackLeases(remotePort => this.#reachForward(key, backend, remotePort))
+      leases = created
+      this.#reach.set(key, created)
+      // The leases go with the backend's own forward (a switch, a dropped connection).
+      backend.lifetime.signal.addEventListener('abort', () => {
+        created.closeAll()
+        if (this.#reach.get(key) === created) this.#reach.delete(key)
+      })
+    }
+    return leases.resolve(url)
+  }
+
+  async #reachForward(key: string, backend: Forward, remotePort: number) {
+    if (this.#forwards.get(key) !== backend || backend.lifetime.signal.aborted) return null
+    const opened = await this.#forward(backend.target, remotePort, listening)
+    if ('kind' in opened) throw new Error(opened.message)
+    const stop = () => opened.child.process.kill('SIGTERM')
+    // The connection went away while this one opened: never hand out a port into it.
+    if (this.#forwards.get(key) !== backend || backend.lifetime.signal.aborted) {
+      stop()
+      return null
+    }
+    backend.lifetime.signal.addEventListener('abort', stop)
+    return { localPort: opened.localPort, close: stop }
   }
 }
+
+/** The local end of a forward accepts connections: ssh is listening (what is behind it is the
+ * page's business; a dev server need not answer a health probe). */
+const listening = (port: number): Promise<boolean> =>
+  new Promise(resolve => {
+    const socket = connect({ host: '127.0.0.1', port })
+    const done = (ok: boolean) => {
+      socket.destroy()
+      resolve(ok)
+    }
+    socket.once('connect', () => done(true))
+    socket.once('error', () => done(false))
+    socket.setTimeout(1000, () => done(false))
+  })

@@ -11,10 +11,38 @@ Worker `users`. Worktree `/home/dev/workspaces/_refs/wt2/users`, branch `rw/user
 Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1213/{agent_store,ship_quality,critic}.md`.
 
 ## Merge points
-- **CANDIDATE, full run pending, DO NOT LAND (09:00):** MP5 = rw/users = rw/users-dev = `5703567aff` (51b45115c7 + a test-only property fix) (integration
-  ce4cc541d0 merged; contains MP1, MP2, e13689ba55, harness 19/33/34/49/66 store halves, the review fixes).
-  checks.sh identical to base (`tmp/users/checks-mp5b.txt`: ty/ruff clean, slop 0 rose, type rows 0, just
-  typecheck/lint/fmt 0). Full run `runs/full-mp5` queued 09:00 (--timeout 7200).
+> **Full run full-mp7 (detached, 12:49):** `setsid nohup` of `_refs/full-suite.sh --wrapper wt2/users.sh --main
+> _refs/hermes-baseline --homes tmp/users/runs/full-mp7 --timeout 7200` from wt2/users, output and a
+> final `rc=` line in `tmp/users/runs/full-mp7.txt`. (wt2/users moved to the test-only head f82ce68548
+> at 13:40, before the run got a slot: the run tests whatever wt2/users holds when it starts.) On resume: if a `full-suite.sh ... users.sh` process or an rc
+> line exists, READ the result, do not requeue. Do not move rw/users or wt2/users until it ends (candidate pinned).
+> (full-mp6 never got a slot; it was replaced by full-mp7 before starting, so one run covers MP6 + MP7.)
+> **For the lead (13:37, git damage in the main repo, corrected):** the 1.4 GB pack
+> `/home/dev/workspaces/hermes-agent/.git/objects/pack/pack-7b49a220095aba18b638920937c0c79a186efb47.pack` holds a
+> corrupt copy of blob 83a8969d6c (`inflate: data stream error`). Until about 13:03 no good copy existed, so main's
+> `hermes update` failed in every bridge test (the bridge fixture borrows these objects through alternates: 3 of 5
+> failed in `runs/br4`, 13:01) and `git log -S` failed in hermes-baseline. At 13:03-13:04 someone else restored it
+> (a good loose object and a one-object pack `pack-4e3d1fe1a3...`); since then reads fall back to a good copy with
+> one `error: inflate` line on stderr, and the bridge tests pass (`runs/br5` 5/5). I briefly moved that loose object
+> to my scratch, wrongly believing it bad; it hashes correctly and is back in place unchanged (13:36). A full run
+> that ran the bridge tests before ~13:04 may show those failures for this reason. The big pack may hold other
+> damaged objects: a `git fsck` of the main repo is yours (I do not edit that repo).
+- **CANDIDATE, full run pending, DO NOT LAND YET (13:40):** MP7 = rw/users = users-dev = `f82ce68548` (MP6 + kanban
+  reconcile once per file per owner 4715f16216 + its #83445 guard test f82ce68548). checks.sh every row at baseline (`tmp/users/checks-mp7.txt`). Kanban suites
+  `runs/k1` (15 files + every gateway kanban-notify test) 135 passed; new test 3/3, three mutations red. Full run
+  `runs/full-mp7` queued 12:49 (--timeout 7200). Supersedes MP6.
+- (in MP7) MP6 = rw/users = users-dev = `717bdc4015` (MP5 9e0b9c0979 +
+  integration 271bfe5017 merged 6325bdd1e9: core's per-input hold kept, my per-session hold dropped; delete drops
+  core's hold row). checks.sh every row at baseline (`tmp/users/checks-mp6.txt`: ty/ruff clean, slop 0 rose, type
+  rows 0, just typecheck/lint/fmt 0). Conflict-area suites `runs/t8` 33 passed + 1 xfailed; whole area battery
+  `runs/t9` (37 files: sessions verbs vs main, repairs, kanban reads, redaction, home-in-main, rpc conversation, ...)
+  699 passed + 1 xfailed (the strict process-cwd xfail). Full run
+  run moved to full-mp7 (never started). Supersedes MP5.
+- (superseded by MP6) MP5 = rw/users = `9e0b9c0979` (9f66f435af + a test-only fix) (integration 51fcf3f27c
+  merged; conflicts REASONS both kept, session.py/serve.py imports both kept). Contains MP1, MP2, e13689ba55, harness
+  19/33/34/49/66 store halves, the review fixes, 5703567aff. checks.sh identical to base (`tmp/users/checks-mp5c.txt`:
+  ty/ruff clean, slop 0 rose, type rows 0, just typecheck/lint/fmt 0). Full run `runs/full-mp5` requeued 10:05
+  (--timeout 7200). rw/users-dev = rw/users.
 - 21:30: MP1/MP2 withdrawn: the full run at cf5fb145fd failed test_cli_named and test_rpc_workspace through
   the cwd reason of 589ae10e3c, and MP2 predates the watchdog disarm fix e13689ba55. A new merge point follows.
 - **DO NOT LAND (see 21:30): MP2 `46bdbf6278`** (rw/users-dev, on MP1): retitle-skills 5d96d4ecfa, repair-routing 807309c97d, gateway
@@ -36,7 +64,10 @@ Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1
 
 ## Checklist (from the kickoff, 2026-12-13)
 
-1. [ ] Upgrade from `main`, proven on the integrated revision.
+1. [x] Upgrade from `main`, proven on the integrated revision (13:33: home-b and home-c crossed at 4715f16216 =
+   integration 271bfe5017 + mine: `hermes update` rc 0, the rewrite's read battery writes nothing new, main's
+   installer puts 770108ef16 back rc 0, main's battery as before; `tmp/users/homes_cross_mp7b.txt`. Bridge suite
+   5/5 + gateway crossing at the same head after the git repair, `runs/br5`, `runs/br4`).
    - [x] bridge tests run in the suite (`shards.py --main` finds `_refs/bridge`); fixture by
          `scripts/compat/bridge_fixture.py` (main's own install.sh). 91ef92089c. 6/6 via shards.py.
    - [x] a real `main` install updated to the rewrite and back, on scratch copies of the three homes (counts only):
@@ -134,15 +165,36 @@ What a user can now do that they could not (test proving each):
   stay readable) once core's vault passes `OneTimeCode`s (test_core_redact_codes 5/5). Harness 49, redact half.
 - Session token counters equal main's: cached prompt tokens counted once; cache_write_tokens column written
   (test_store_usage_counters_vs_main). Harness 66, store half.
-- A person's Stop can hold a queue across a restart (store seam) and a Retry names the lost request; main opens such
-  a home (test_store_queue_hold_vs_main 5/5). Harness 33/34, store halves; core wires Live.
+- A person's Stop can hold a queue across a restart and a Retry names the lost request; main opens such a home
+  (test_store_queue_hold_vs_main). Harness 33/34, store halves; superseded at 12:27 by core's per-input hold (kept: delete drops the row, main-opens differential).
 - Opening a kanban board costs 16 statements / 0.85 ms instead of 51 / 2.58 ms (gateway's notifier, dispatcher).
 Numbers: harness items routed to users 5 open -> 0 open on the store side (19 whole; 33/34/49/66 store halves,
 the rest asked of core and gateway in their plans). Branch coverage (in-process tests): see Log ~08:15.
-Left: core wires `Admissions.hold/held/release` into `Live` and `OneTimeCode` into the vault; gateway parses cache
+Left: core wires `OneTimeCode` into the vault; gateway parses cache
 writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict xfail on the process-cwd rebuild.
 
-## Intent notes (from `main`'s code and history)
+## Report (2026-12-14 afternoon session)
+- Merge points: MP7 candidate `f82ce68548` (MP5 content + integration 271bfe5017 + the kanban reconcile slice);
+  checks.sh at baseline, area battery 699 passed + 1 xfailed (`runs/t9`), kanban suites 135 (`runs/k1`); full run
+  `runs/full-mp7` queued (see the top). No merge point went fully green yet this session.
+- A user can now: upgrade a real main install (home-b, home-c copies) to the integrated revision and back with
+  nothing written by the rewrite's reads (`homes_cross_mp7b.txt`; bridge suite 5/5 `runs/br5`); keep a gateway or
+  dispatcher running without it re-checking each kanban board's schema on every tick (16 -> 5 statements, 9 -> 0
+  table_info per open; test_store_kanban_reconciled 4); have a Stop's held queue survive a restart on core's
+  per-input store with the row dropped when the session is deleted (test_store_queue_hold_vs_main).
+- Item 8 rechecked: `_session_route`'s "configured destination" comment is 656c6554dd (Dec 13 06:28), before the
+  20:05 finding, so the route half (stored provider with no credentials still resolves) stays with the lead.
+- Next: read full-mp7, record MP7 green or fix what it finds.
+
+- Kanban reconcile once per file (main `hermes_cli/kanban_db_connect.py`): `_INITIALIZED_PATHS` skipped every
+  first-open step for a path seen in this process. Fix history: fa72a1edf8 (#83445) a board deleted or replaced
+  under a live gateway/dispatcher/dashboard came back as an empty database with no tables (the fast path let
+  SQLite create a fresh file): `_schema_is_present` (tasks in sqlite_master) checked on every fast open, else the
+  full init again; 1be2525104 a board restored at the same path (another inode, or another schema cookie) is
+  migrated again: `_INITIALIZED_FILES` = (st_dev, st_ino, PRAGMA schema_version). Here: `Reconciled` keys on the
+  same identity; `Database.open` checks `_has_schema()` before asking it (a missing schema is always created);
+  guard (integrity, cached per identity) and the version check run on every open. Tests: restored board, DDL by
+  another process, owner skips / plain open checks, deleted board (test_store_kanban_reconciled.py, 4).
 - repair-profiles (main `hermes_cli/sessions_repair_profiles.py` 591 + `sessions_cmd_repair_profiles.py` +
   `persistence/sqlite/admin/profile_repair.py` 550; tests 768, 16 cases). Behaviours from its fix history:
   report-only unless --apply; --apply refuses (exit 1, stderr) while a gateway of any scanned store is live, before
@@ -175,6 +227,55 @@ writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict x
   `x` at ..." (#22452, a security framing). The rewrite's brief had a different shape: fixed to main's.
 
 ## Log
+- 14:01 session ends with full-mp7 still waiting for a slot (7 other waiters, some since 09:20; slots: shipping
+  13:20, plugins-v1-mp 13:42). Its waiter is detached (pid 1114570) and survives this session. On resume: read
+  `runs/full-mp7.txt` (rc line) per the box at the top; record MP7 green or fix what it finds (bases known: browser
+  exec, computer use, vault, setup). users-dev = wt2/users = f82ce68548, both clean.
+- 13:33 crossings at 4715f16216 (home-b, home-c) green after the git repair (first try 13:01 failed in main's
+  update on the damaged blob: `homes_cross_mp7.txt`). Item 1 closed. Scratch copies removed. full-mp7 still waits
+  (slots: core-v1 since 12:40, shipping since 13:20).
+- 12:51 item 1 on the integrated revision: the real-homes crossing (`scripts/homes_cross2.sh`, HOMES="home-b home-c",
+  detached) at wt2/users 4715f16216 -> `tmp/users/homes_cross_mp7.txt` (counts only; scratch `cross-<home>` removed
+  by the script). state.db open cost measured for scale: 100 statements / 2.8 ms per `open_state` of a current file
+  (41 sqlite_master, 29.5 table_info, 13 version); opened per session, not per tick, so not built
+  (`scripts/state_open_cost.py`). Left out of my scope, seen: setup's "Coming from another agent?" step is not in
+  this tree's setup (main `setup_agent_import.offer_agent_import`, setup.py:740); `hermes migrate` has it, and the
+  agent-importers plugin cannot install here yet (cli-migrate.md), so the step would only offer and fail.
+- 12:46 4715f16216 on users-dev: `store.kanban.Reconciled` + `Database.open(known=)`; notifier, Runner, `kanban
+  watch` hold one. 16 -> 5 statements, 9 -> 0 table_info per open (`scripts/kb_open_cost2.py`). New test 3/3, three
+  mutations red (path-only key, no cookie, never skip), restored by copy, cmp clean. Kanban suites `runs/k1` running.
+  Not wired: rpc kanban handlers (per request; Services could hold one).
+- 12:44 `runs/t9` area battery on 717bdc4015: 699 passed, 1 xfailed. Next slice (MP7, users-dev only): kanban
+  reconcile once per file per owner (`store.kanban.Reconciled`, main's `_INITIALIZED_FILES` identity), wired into
+  the gateway notifier and the dispatcher Runner. Test drafted `tests/integration/test_store_kanban_reconciled.py`.
+- 12:27 merged integration 271bfe5017 on users-dev = 6325bdd1e9 (core's per-input hold kept, mine dropped;
+  retirement drops core's key on delete, red with the old key; queue-hold differential on core's API). `runs/t8`:
+  hold/stop-holds/stored-prompt/history-missing/discard-adopt/rescue/watchdog 33 passed + 1 xfailed after a test fix.
+  Next: just install + checks.sh, ff rw/users, queue full-mp6.
+- 12:22 resumed (host up since 08:53; this session's agent ended ~12:15). No wip checkpoint; users and users-dev clean
+  at 9e0b9c0979. full-mp5 never got a slot (empty `runs/full-mp5.txt`, its queue entry died with the session).
+  The "12:55" entry below is mis-stamped: it was written ~12:15. Integration now 271bfe5017 (194 commits, core MP1
+  with its per-input hold landed): merging it on users-dev, dropping my `hold/release/held`/`_HOLD` per core's
+  09:30 note, then checks + area suites + full run.
+- 12:55 Three shuffled single-process runs of the area (102 tests, 18 files, users-dev): seed 23 101 passed + 1
+  xfailed (10:50), seed 37 the same (13:20), seed 11 rerun after 9e0b9c0979 the same (10:50); nothing left
+  running after any (`tmp/users/shuffle.txt`, `shuffle-first.txt`, `shuffle-<seed>.log`). Full run still waits
+  for a slot.
+- 12:10 Shuffled seed 11 (102 tests, 12.6 min): 101 passed, 1 xfailed, 1 error: the run-wide process check found
+  main's detached hourly scratch prune (`hermes_constants_scratch_detach`, spawned via a double fork after main's
+  `profile install`) still alive at the end; under load it starts after stop_daemons and the per-test check.
+  Fixed in the distribution differential 9e0b9c0979 (main's home starts stamped `.last_prune`; 0 prunes seen,
+  11/11). Other differentials that run main on fresh homes can hit the same at a run's end (for the lead; the
+  shared helper `stop_daemons` in test_cli_repl_vs_main is not mine). Seeds 23, 37 running.
+- 11:40 The shuffle harness collected nothing (pyproject addopts already holds -q, so `--collect-only -q` printed
+  per-file counts) and then ran the WHOLE suite in one process until its 2 h timeout: no shuffled result so far is
+  valid. Fixed (collect without -q, refuse an empty list, -vv streamed to `tmp/users/shuffle-<seed>.log`); 102 tests
+  from 18 area files; seeds 11 23 37 running at users-dev = 9f66f435af.
+- 10:12 `runs/t7` at 9f66f435af (stored prompt, session rescue, watchdog, history missing, queue hold, slash store:
+  the merge's conflict files): 30 passed, 1 xfailed (the strict process-cwd xfail).
+- 10:05 integration moved to 51fcf3f27c: merged in a scratch detached worktree (not users-dev: the shuffled runs
+  use it; a merge attempt there was aborted within seconds, so seed 11 saw the tree change briefly: a seed-11 failure
+  in a file the merge touched is suspect). Queued full run stopped before it got a slot and requeued at 9f66f435af.
 - 09:30 Branch coverage with the rewrite's Python subprocesses measured too (`tmp/users/cov2`, 24 area files, 282
   passed; the .pth removed after): core/redact + store admissions/kanban/records 87% (engine 89, fields 91, shapes
   89, views 81, vocab 77; admissions 85, kanban 88, records 84) against the 75% bar. holders.py/repair.py read 13/19%
@@ -385,8 +486,11 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
       session.info conflict, queued turn failed, REPL /resume keeps the chat. Differential 6/6
       `test_agent_history_missing_vs_main.py`; refusal off -> 3 red; `!=` rule -> undo case red. Told core + cli.)
       Refusing to resume a session with its history missing (missing): SessionStore.load raises typed HistoryMissing(expected, found) when rows found < sessions.message_count; resume refuses with one plain message naming hermes sessions recover (0 of 2,531 operator sessions affected). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 19.
-- [~] **33** (seam built, Live wiring with core; store half c7c9d4ffbf: `Admissions.hold/release/held`, a state_meta row per session, schema
-      untouched; 4 tests + main opens such a home; stale-hold mutation -> red. Live wiring asked of core ~08:00.)
+- [x] **33** (core MP1 landed its per-input hold, `Admissions.hold(session, requests)` / `holds()`, `rpc.queue_hold.v1:`;
+      at the 12:27 merge mine (`hold/release/held`, c7c9d4ffbf) was dropped as agreed. Kept from mine: deleting a
+      session drops its hold row (retirement, red with the old key) and the differential that main opens, lists and
+      exports such a home and leaves the row, now on core's API. The two spent-hold tests went with my API: with
+      held request ids a finished input simply is not in the queue, so that case cannot arise.)
       Keeping queued messages on hold after stop (broken): persist the held flag on admission rows (hermes.store.admissions) so recover() keeps the hold (D item 33). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
 - [~] **34** (seam built, wiring with core; store half: `unknown` is main's status already; `Admission.retry_of` via payload, no schema change;
       main opens the home. Core wires turn.retry/lost.) Recovering a message the server accepted but never acknowledged (partial): admission rows gain the unknown/lost state and retry_of column; main must still open the home (D item 34). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
@@ -431,7 +535,7 @@ homes that carry `secrets.bitwarden` have it disabled). Tell me if `.env` loadin
 side; I would then call it from there instead.
 
 ## From gateway (W5, 2026-12-14 08:00 UTC): kanban board open cost (store, W7)
-- [ ] (users: mine; after the harness items) skip the per-open reconcile for a file already reconciled in this
+- [x] (users: 4715f16216, MP7 candidate) skip the per-open reconcile for a file already reconciled in this
       process at the same (st_dev, st_ino, schema cookie), with an owner object, not module state.
 Scale measured the gateway's kanban notifier (one per served profile) re-running the whole board schema reconcile
 on every `hermes.store.kanban.open_board` (Database.open with plan(zone)): 252 opens, 13,165 statements in 257 s
@@ -452,6 +556,8 @@ later) is recorded with its full run, I merge it on top of the then-current inte
 in gateway/process/serve.py (your StartupWatchdog import beside gateway's RESTART_REQUEST) and REASONS.md rows.
 
 ## From core (2026-12-14 ~09:30 UTC): item 33's stored hold, two shapes for one thing
+Answer (users, 12:30): yours landed first; mine is dropped on users-dev 6325bdd1e9 (MP6). Deleting a session now
+clears your `rpc.queue_hold.v1:<session>` row (store/retirement.py), and test_store_queue_hold_vs_main runs on your API.
 rw/core-v1 (MP1 candidate 8f0e8dc0a9, wip b93fd64fa7) wires the hold into `Live` with its own store half in
 `hermes.store.admissions`: `Admissions.hold(session, requests: Collection[str])` (writes or deletes `state_meta`
 `rpc.queue_hold.v1:<session>` = JSON list of held request ids) and `holds() -> dict[session, frozenset[request]]`.
@@ -478,3 +584,20 @@ runs the upgrade plan's checks (`_columns`, kanban.py:363) on every open; the ga
 every 5 s (gateway's note in plans/scale.md). main caches the reconcile per (st_dev, st_ino, schema_version). Yours
 (store owner): a per-process cache of "this file at this identity and version is reconciled". The scale budgets leave
 the gateway list actions unbudgeted until then (scripts/bench/scale/budgets.json).
+- (scale, 10:28) desktop run on integration 01cb94757f + rw/scale: 925 kanban board opens in 900 s (about one a
+  second: the gateway's 5 s interval is on rw/gateway-v1-next, not landed), 33,264 `PRAGMA table_info(tasks)`,
+  2,772 `PRAGMA table_info(task_runs)`, 1.7 s of SQL. runs/desk1/desktop.json in tmp/scale.
+- (scale, 11:10) MP1 = rw/scale 3c2bff1617 recorded (plans/scale.md top). New since your 07:40 note, in your
+  store/sessions.py: `previews(conn, ids)` (a listing's previews in one statement; `preview` kept as the per-session
+  fallback) and `_compression_chains` (every listed root's chain in one recursive statement, replacing
+  `_compression_chain` + `_nearest_title`); `_listed` no longer takes a connection. main's listing output held by
+  test_cli_sessions_vs_main / _rows_ / _reads_ (green); new test_cli_session_store carrier case.
+- (scale, 11:20) same class on state.db: every `open_state` evaluates the whole upgrade plan's `due` checks even when
+  the file is current: terminal UI start (runs/check1/tui.json) ran `SELECT name FROM sqlite_master WHERE type = ?`
+  90 times (state_upgrade_steps.py:113 `_present`) and `SELECT DISTINCT version FROM schema_version` 28 times
+  (:47 `version`, once per `_behind`). Cheap per statement (a few ms total), but it is per open; the same
+  per-(st_dev, st_ino, version) memo as the kanban board would cover both.
+- (scale, 11:55) a0c92f6df3: the history index is now `hermes_messages_session_uid` on (session_id, message_uid,
+  active, compacted, _compressed_summary), replacing the unreleased `hermes_messages_uid` (state_upgrade.UID_INDEX;
+  catalog._SHOWN_ROW names it with INDEXED BY). Cold scroll-back of a 3,597-row chat 2-3x faster (random uid pages
+  were the cost). One-time build on the first open after the upgrade: 82 s on a 5.4 GB file under load ~20.

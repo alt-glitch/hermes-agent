@@ -15,6 +15,10 @@ import { toolLine, turnErrorRows } from '../src/views/states'
 import { conversationRows } from '../src/views/switcher'
 import type { Theme } from '../src/view/theme'
 import type { Delegation, Process, ProcessState } from '@hermes/wire'
+import { measureWith } from '../src/text/width'
+import { rendererMeasure } from '../src/ui/measure'
+
+measureWith(rendererMeasure)
 
 const out = process.argv[2] ?? 'gallery'
 mkdirSync(out, { recursive: true })

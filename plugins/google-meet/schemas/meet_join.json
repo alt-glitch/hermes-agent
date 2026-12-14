@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Full https://meet.google.com/... URL. Required."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "transcribe",
+        "realtime"
+      ],
+      "description": "transcribe (default): listen-only, scrape captions. realtime: also enable agent speech via meet_say (requires OpenAI Realtime key + platform audio bridge)."
+    },
+    "guest_name": {
+      "type": "string",
+      "description": "Display name to use when joining as guest. Defaults to 'Hermes Agent'."
+    },
+    "duration": {
+      "type": "string",
+      "description": "Optional max duration before auto-leave (e.g. '30m', '2h', '90s'). Omit to stay until meet_leave is called."
+    },
+    "headed": {
+      "type": "boolean",
+      "description": "Run Chromium headed instead of headless (debug only). Default false."
+    },
+    "use_saved_auth": {
+      "type": "boolean",
+      "description": "Opt in to join locally using the Google session saved by `hermes meet auth` (default false: join as a guest with `guest_name`). When true, the bot appears as the user's Google account instead of `guest_name`; fails if no saved auth file exists or when `node` is set (remote nodes are not supported yet)."
+    },
+    "node": {
+      "type": "string",
+      "description": "Name of a registered remote node to run the bot on (useful when the gateway runs on a headless Linux box but the user's Chrome with a signed-in Google profile lives on their Mac). Pass 'auto' to use the single registered node. Default: run locally. Nodes are approved via `hermes meet node approve`."
+    }
+  },
+  "required": [
+    "url"
+  ],
+  "additionalProperties": false
+}

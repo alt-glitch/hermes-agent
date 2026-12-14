@@ -1,7 +1,16 @@
-import { parseId, type Group, type GroupLog, type ResolveGroupPause, type RoomId } from '@hermes/wire'
+import {
+  parseId,
+  type Group,
+  type GroupActivity,
+  type GroupApproval,
+  type GroupLog,
+  type ResolveGroupPause,
+  type RoomId,
+} from '@hermes/wire'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
+import type { Translator } from '../i18n/load'
 import { useServices } from '../app/services'
 import { saveFile, saveWithFeedback } from '../artifacts/download'
 import { composing } from '../core/ime'
@@ -52,6 +61,8 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   const [deleting, setDeleting] = useState<Group | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [rename, setRename] = useState<string | null>(null)
+  const [discarding, setDiscarding] = useState<GroupActivity | null>(null)
+  const [discardError, setDiscardError] = useState('')
   const failed = useRef(false)
   const [refresh, setRefresh] = useState(0)
   const latest = useRef<GroupLog | null>(null)
@@ -94,6 +105,8 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   const stale = !!readError || behind(log)
   const delivery = useGroupRecovery(room, log, pending || stale)
   const { draft, change } = delivery
+  const picker = useRef<HTMLInputElement>(null)
+  const sendable = !!draft.trim() || delivery.files.length > 0
   const act = async (group: Group, kind: 'post' | 'retry' | 'rename' | 'stop' | ResolveGroupPause) => {
     if (pending || (stale && kind !== 'stop')) return
     setPending(true)
@@ -125,6 +138,55 @@ const Room = ({ room }: { readonly room: RoomId }) => {
     } finally {
       setPending(false)
       reload()
+    }
+  }
+  /** Retry or Discard the exact held attempt the page showed: a stale one is refused by the gateway. */
+  const decide = async (held: GroupActivity, method: 'groups.retry' | 'groups.discard') => {
+    const client = await backends.client()
+    await client.call(method, { room_id: room, task: held.task, attempt: held.attempt })
+  }
+  const retryHeld = async (held: GroupActivity) => {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      await decide(held, 'groups.retry')
+    } catch (reason) {
+      setError(describe(reason))
+    } finally {
+      setPending(false)
+      reload()
+    }
+  }
+  const approve = async (activity: GroupActivity, approval: GroupApproval, decision: 'once' | 'deny') => {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      const client = await backends.client()
+      await client.call('groups.approve', {
+        room_id: room,
+        task: activity.task,
+        attempt: activity.attempt,
+        prompt: approval.prompt,
+        decision,
+      })
+    } catch (reason) {
+      setError(describe(reason))
+    } finally {
+      setPending(false)
+      reload()
+    }
+  }
+  const discardHeld = async () => {
+    if (!discarding) return
+    try {
+      await decide(discarding, 'groups.discard')
+      reload()
+    } catch (reason) {
+      setDiscardError(describe(reason))
+      reload()
+      throw reason
     }
   }
   const disband = async () => {
@@ -298,13 +360,53 @@ const Room = ({ room }: { readonly room: RoomId }) => {
             resolve={decision => void act(group, decision)}
           />
           {error && <p role="alert">{error}</p>}
-          {log.pending.length > 0 && (
-            <div className="group-working" role="status">
-              Waiting for replies…
-              <button type="button" disabled={pending} onClick={() => void act(group, 'stop')}>
-                Stop
-              </button>
-            </div>
+          {log.activity?.held ? (
+            <HeldTurn
+              activity={log.activity}
+              group={group}
+              busy={pending || stale}
+              retry={held => void retryHeld(held)}
+              stop={() => void act(group, 'stop')}
+              discard={held => {
+                setDiscardError('')
+                setDiscarding(held)
+              }}
+            />
+          ) : (
+            log.pending.length > 0 && (
+              <>
+                {log.activity && (
+                  <Approvals
+                    activity={log.activity}
+                    group={group}
+                    busy={pending || stale}
+                    decide={(activity, approval, decision) => void approve(activity, approval, decision)}
+                  />
+                )}
+                <div className="group-working" role="status">
+                  {working(t, group, log.activity)}
+                  <button type="button" disabled={pending} onClick={() => void act(group, 'stop')}>
+                    Stop
+                  </button>
+                </div>
+              </>
+            )
+          )}
+          {discarding && (
+            <ConfirmDialog
+              open
+              onOpenChange={open => {
+                if (!open) setDiscarding(null)
+              }}
+              title={t.t('plugins.hermesBots.canonical.pendingDiscard', {
+                name: memberName(group, discarding.member),
+              })}
+              description={t.t('plugins.hermesBots.canonical.discardWarning')}
+              confirmLabel={t.t('plugins.hermesBots.canonical.confirmDiscard')}
+              busyLabel={t.t('plugins.hermesBots.canonical.confirmDiscard')}
+              failedLabel={discardError}
+              onConfirm={discardHeld}
+            />
           )}
           {delivery.recovery(() => void act(group, 'retry'))}
           {!group.local ? (
@@ -315,7 +417,8 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                 className="group-compose"
                 onSubmit={e => {
                   e.preventDefault()
-                  if (!pending && !stale && !delivery.pending && draft.trim()) void act(group, 'post')
+                  if (!pending && !stale && !delivery.pending && !delivery.uploading && sendable)
+                    void act(group, 'post')
                 }}
               >
                 <textarea
@@ -336,10 +439,57 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                 <button
                   className="group-primary"
                   type="submit"
-                  disabled={pending || stale || delivery.pending || !draft.trim()}
+                  disabled={pending || stale || delivery.pending || delivery.uploading || !sendable}
                   aria-label="Send group message"
                 >
                   <Codicon name="send" />
+                </button>
+                {/* After Send: tests and keyboard users reach Send first, as before files existed. */}
+                {delivery.files.length > 0 && (
+                  <ul className="group-files" aria-label={t.t('plugins.hermesBots.canonical.attachFiles')}>
+                    {delivery.files.map(file => (
+                      <li key={file.attachment_id}>
+                        <bdi>{file.name}</bdi>
+                        <button
+                          type="button"
+                          aria-label={t.t('plugins.hermesBots.group.removeAttachment') + ' ' + file.name}
+                          disabled={pending}
+                          onClick={() => delivery.detach(file)}
+                        >
+                          <Codicon name="close" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  className="group-file-input"
+                  onChange={e => {
+                    const chosen = [...(e.currentTarget.files ?? [])]
+                    e.currentTarget.value = ''
+                    void (async () => {
+                      const client = await backends.client()
+                      // One at a time, so the files keep the order they were picked in.
+                      await chosen.reduce<Promise<void>>(
+                        (previous, file) => previous.then(() => delivery.attach(client, file)),
+                        Promise.resolve(),
+                      )
+                    })()
+                  }}
+                />
+                <button
+                  type="button"
+                  className="group-attach"
+                  aria-label={t.t('plugins.hermesBots.canonical.attachFiles')}
+                  title={t.t('plugins.hermesBots.group.attachHint')}
+                  disabled={pending || stale || delivery.pending || delivery.files.length >= 8}
+                  onClick={() => picker.current?.click()}
+                >
+                  <Codicon name="attach" />
                 </button>
               </form>
             )
@@ -347,6 +497,108 @@ const Room = ({ room }: { readonly room: RoomId }) => {
         </>
       )}
     </>
+  )
+}
+
+const memberName = (group: Group, profile: string | null) => {
+  const member = group.members.find(m => m.profile === profile)
+  return member ? member.display_name || '@' + member.handle : (profile ?? '')
+}
+
+/** Who answers now, as main's typing line; before any member has started, the group as a whole. */
+const working = (t: Translator, group: Group, activity: GroupActivity | null) => {
+  if (!activity?.member || !activity.answering) return 'Waiting for replies…'
+  const name = memberName(group, activity.member)
+  return activity.answering.tool
+    ? t.t('plugins.hermesBots.canonical.typingTool', { name, tool: activity.answering.tool })
+    : t.t('plugins.hermesBots.canonical.typing', { name })
+}
+
+/** A member's tool calls waiting for permission: main offers Allow once and Deny, never a lasting grant. */
+const Approvals = ({
+  activity,
+  group,
+  busy,
+  decide,
+}: {
+  readonly activity: GroupActivity
+  readonly group: Group
+  readonly busy: boolean
+  readonly decide: (activity: GroupActivity, approval: GroupApproval, decision: 'once' | 'deny') => void
+}) => {
+  const { t } = useServices()
+  return (activity.answering?.approvals ?? []).map(approval => (
+    <div
+      className="group-held group-approval"
+      role="alert"
+      key={approval.prompt}
+      data-prompt={approval.prompt}
+    >
+      {activity.member && <AgentOrb className="group-orb" profile={activity.member} />}
+      <div>
+        <p>
+          {t.t('plugins.hermesBots.canonical.pendingApproval', { name: memberName(group, activity.member) })}
+        </p>
+        <strong>{approval.title}</strong>
+        {approval.detail && <pre dir="auto">{approval.detail}</pre>}
+      </div>
+      {approval.choices.includes('once') && (
+        <Button size="xs" type="button" disabled={busy} onClick={() => decide(activity, approval, 'once')}>
+          {t.t('plugins.hermesBots.canonical.allowOnce')}
+        </Button>
+      )}
+      {approval.choices.includes('deny') && (
+        <Button
+          size="xs"
+          variant="secondary"
+          type="button"
+          disabled={busy}
+          onClick={() => decide(activity, approval, 'deny')}
+        >
+          {t.t('plugins.hermesBots.canonical.deny')}
+        </Button>
+      )}
+    </div>
+  ))
+}
+
+/** A turn whose member's process ended before it answered: nothing runs until the user decides. */
+const HeldTurn = ({
+  activity,
+  group,
+  busy,
+  retry,
+  discard,
+  stop,
+}: {
+  readonly activity: GroupActivity
+  readonly group: Group
+  readonly busy: boolean
+  readonly retry: (held: GroupActivity) => void
+  readonly discard: (held: GroupActivity) => void
+  /** main's Stop also ends a deferred turn, with the rest of its discussion. */
+  readonly stop: () => void
+}) => {
+  const { t } = useServices()
+  return (
+    <div className="group-held" role="status" data-task-id={activity.task} data-attempt={activity.attempt}>
+      {activity.member && <AgentOrb className="group-orb" profile={activity.member} />}
+      <p>
+        {t.t('plugins.hermesBots.canonical.pendingRetry', {
+          // A held routing turn belongs to the group's automatic router, not a member.
+          name: activity.member ? memberName(group, activity.member) : group.name,
+        })}
+      </p>
+      <Button size="xs" variant="secondary" type="button" disabled={busy} onClick={() => retry(activity)}>
+        {t.t('common.retry')}
+      </Button>
+      <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={() => discard(activity)}>
+        {t.t('plugins.hermesBots.canonical.discardUnknown')}
+      </Button>
+      <Button size="xs" variant="ghost" type="button" disabled={busy} onClick={stop}>
+        {t.t('statusStack.stop')}
+      </Button>
+    </div>
   )
 }
 
@@ -435,6 +687,7 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
         if (
           event.kind === 'turn.failed' ||
           event.kind === 'turn.cancelled' ||
+          event.kind === 'turn.deferred' ||
           event.kind === 'room.members_changed' ||
           event.kind === 'room.context_set'
         )
