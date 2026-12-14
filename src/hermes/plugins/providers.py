@@ -237,21 +237,15 @@ def _credential(rows: Iterable[Any], row_id: str) -> Credential | None:
 
 
 def _store_back(row: dict[str, object], fields: Mapping[str, object], credential: Credential) -> None:
-    """Write a refreshed credential's *fields* (`signin.row_fields`) into its pool *row* in place, in the row's own
-    shape: a row this build wrote keeps the plugin's fields under `plugin_extra`; a row the previous Hermes' plugin
-    wrote keeps them at the top level, with `expires_at_ms`, so the previous Hermes still reads it. The row's
-    `source` (how it was signed in) stays unless the plugin names another."""
+    """Write a refreshed credential's *fields* (`signin.row_fields`: the previous Hermes' row shape) into its pool
+    *row* in place. A row an earlier build wrote (every plugin field under `plugin_extra`, an ISO `expires_at`) is
+    rewritten in that shape too. The row's `source` (how it was signed in) stays unless the plugin names another."""
     if "source" not in credential.extra and row.get("source"):
         fields = {k: v for k, v in fields.items() if k != "source"}
-    if "plugin_extra" in row or ("expires_at_ms" not in row and not set(row) - signin.HERMES_ROW_FIELDS):
-        row.update(fields)
-        return
-    row.update({k: v for k, v in fields.items() if k != "plugin_extra"})
-    extra = fields.get("plugin_extra")
-    if isinstance(extra, Mapping):   # never over Hermes' own fields (id, priority, status, the token)
-        row.update({k: v for k, v in extra.items() if k not in signin.HERMES_ROW_FIELDS})
-    if credential.expires_at is not None:
-        row["expires_at_ms"] = int(credential.expires_at * 1000)
+    row.update(fields)
+    row.pop("plugin_extra", None)
+    if "expires_at_ms" in fields:
+        row.pop("expires_at", None)
 
 
 def _due(credential: Credential) -> bool:

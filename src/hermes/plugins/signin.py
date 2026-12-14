@@ -13,7 +13,7 @@ refresh hands it.
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from hermes_plugin.ids import Seconds
@@ -156,8 +156,9 @@ def credential_of(row: Mapping[str, Any]) -> Credential | None:
     if when is None and isinstance(millis, (int, float)) and not isinstance(millis, bool):
         when = millis / 1000
     extra = row.get("plugin_extra")
-    own = extra if isinstance(extra, Mapping) else {
-        key: value for key, value in row.items() if key not in HERMES_ROW_FIELDS and value is not None}
+    own = {key: value for key, value in row.items() if key not in HERMES_ROW_FIELDS and value is not None}
+    if isinstance(extra, Mapping):   # an earlier build's rows kept every plugin field there
+        own.update(extra)
     return Credential(kind=str(row.get("auth_type") or "oauth"), secret=secret, label=str(row.get("label") or ""),
                       expires_at=when, extra={**own, "source": str(row.get("source") or "")},
                       id=str(row.get("id") or ""))
@@ -206,7 +207,10 @@ def flow(found: Found) -> SignInFlow:
 
 
 def row_fields(found: Found, credential: Credential, label: str) -> dict[str, Any]:
-    """The pool row a credential is stored as (`auth.json` v1 `credential_pool.<provider>[]`)."""
+    """The pool row a credential is stored as (`auth.json` v1 `credential_pool.<provider>[]`), in the shape the
+    previous Hermes' `PooledCredential` reads (its plugin's own fields at the top level, `expires_at_ms`), so a
+    home this build signed in keeps working there. A plugin field named like one of Hermes' own (`priority`,
+    `id`, ...) is not stored: it would overwrite Hermes' bookkeeping, as it would in the previous Hermes."""
 
     fields: dict[str, Any] = {
         "label": label or credential.label or found.declared.id,
@@ -215,8 +219,7 @@ def row_fields(found: Found, credential: Credential, label: str) -> dict[str, An
         "access_token": credential.secret,
     }
     if credential.expires_at is not None:
-        fields["expires_at"] = datetime.fromtimestamp(credential.expires_at, UTC).isoformat()
+        fields["expires_at_ms"] = int(credential.expires_at * 1000)
     extra = {k: v for k, v in credential.extra.items() if k != "source"}
-    if extra:
-        fields["plugin_extra"] = extra
+    fields.update({k: v for k, v in extra.items() if k not in HERMES_ROW_FIELDS})
     return fields
