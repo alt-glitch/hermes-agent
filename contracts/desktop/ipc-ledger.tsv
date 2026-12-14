@@ -1,308 +1,308 @@
-main_channel	verdict	target	reason
-hermes:active-work	kept	ipc:app.activeWork	The renderer reports running turns and unsaved files; main uses it for keep-awake and the quit prompt.
-hermes:agents:roster	missing		main unions the agent roster across every saved connection (main.ts:14264); not found in the rewrite yet.
-hermes:ambient:claim	missing		main lets one window own an ambient cue (ownsAmbientCue, main.ts:15418) so two windows do not both play it; not found yet.
-hermes:api	merged	wire:sessions.list	main proxied the dashboard REST API through main; the rewrite renderer speaks the typed wire to the backend directly (backend.connect gives the socket).
-hermes:app:relaunch	kept	ipc:app.relaunch	Same: relaunch the app.
-hermes:backend-exit	kept	ipc:backend.exited	Same: the backend stopped answering.
-hermes:backend:recycle	kept	ipc:backend.recycle	Same: Restart Hermes.
-hermes:boot-progress	merged	ipc:backend.changed ipc:runtime.changed	Boot steps travel in BackendStatus.step and the installer's status.
-hermes:boot-progress:get	merged	ipc:backend.status ipc:runtime.status	The current boot step is read with the backend's status.
-hermes:bootstrap:cancel	kept	ipc:runtime.cancel	Same: cancel the first-run install.
-hermes:bootstrap:continue-local	missing		main lets a user on the remote-or-local choice continue with a local install; not traced yet.
-hermes:bootstrap:event	merged	ipc:runtime.line ipc:runtime.changed	Installer output lines and stage changes are two pushes.
-hermes:bootstrap:get	kept	ipc:runtime.status	Same: the installer's state after a reload.
-hermes:bootstrap:repair	kept	ipc:runtime.repair	Same: repair the install.
-hermes:bootstrap:reset	missing		main resets the bootstrap state to start over; not traced yet.
-hermes:browser-popout:closed	kept	ipc:window.browserClosed	Same: a browser pop-out closed, the tab docks again.
-hermes:capturePreview	kept	ipc:browser.capture	Same: capture the preview page.
-hermes:close-preview-requested	missing		main asks the renderer to close the preview (a shortcut caught in main); not traced yet.
-hermes:cloud-signin:done	merged	ipc:cloud.signIn	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
-hermes:cloud-signin:request	merged	ipc:cloud.signIn	As cloud-signin:done.
-hermes:cloud-signin:signed-in	merged	ipc:connections.changed	Every window hears the signed-in state through the connections view.
-hermes:cloud-signin:start	merged	ipc:cloud.signIn	As cloud-signin:done.
-hermes:cloud-signin:take	merged	ipc:cloud.signIn	As cloud-signin:done.
-hermes:cloud:agent-sign-in	merged	ipc:connections.signIn	Signing in to one cloud machine is a connection sign-in.
-hermes:cloud:discover	kept	ipc:cloud.discover	Same.
-hermes:cloud:login	kept	ipc:cloud.signIn	Same: sign in to Hermes Cloud.
-hermes:cloud:login-cancel	missing		main cancels a cloud login in progress; not traced yet.
-hermes:cloud:login-url	missing		main hands the renderer the login URL to copy; not traced yet.
-hermes:cloud:logout	kept	ipc:cloud.signOut	Same.
-hermes:cloud:status	merged	ipc:connections.list	The Hermes Cloud sign-in state is part of ConnectionsView.
-hermes:connection	merged	ipc:backend.connect	One call returns how to reach the profile's backend.
-hermes:connection-config:apply	merged	ipc:connections.select	The single remote config of main became the saved connections list.
-hermes:connection-config:get	merged	ipc:connections.list	As connection-config:apply.
-hermes:connection-config:oauth-login	merged	ipc:connections.signIn	As connection-config:apply.
-hermes:connection-config:oauth-logout	merged	ipc:connections.signOut	As connection-config:apply.
-hermes:connection-config:probe	merged	ipc:connections.test	As connection-config:apply.
-hermes:connection-config:save	merged	ipc:connections.save	As connection-config:apply.
-hermes:connection-config:test	merged	ipc:connections.test	As connection-config:apply.
-hermes:connection:active-route	missing		main records which connection each window is on (recordWindowConnectionRoute); not traced yet.
-hermes:connection:applied	merged	ipc:connections.changed ipc:backend.changed	A switch of connection reaches every window as the new view and backend status.
-hermes:connection:for	merged	ipc:backend.connect	As hermes:connection.
-hermes:connection:revalidate	missing		main revalidates cached remote descriptors after wake or an auth failure; not traced yet.
-hermes:connections:changed	kept	ipc:connections.changed	Same.
-hermes:connections:list	kept	ipc:connections.list	Same.
-hermes:connections:remove	kept	ipc:connections.remove	Same.
-hermes:connections:save	kept	ipc:connections.save	Same.
-hermes:connections:set-last-used	merged	ipc:connections.select	Choosing a connection records it as last used.
-hermes:connections:set-launch-mode	kept	ipc:connections.launchMode	Same.
-hermes:connections:set-primary	kept	ipc:connections.setPrimary	Same.
-hermes:connections:test	kept	ipc:connections.test	Same.
-hermes:connections:update-all	missing		main's Update all fan-out across managed hosts; desktop-v1 lists it as left (plans/desktop-v1.md SSH item).
-hermes:connections:update-managed	kept	ipc:connections.updateManaged	Same.
-hermes:context-menu-spellcheck	kept	ipc:edit.spelling	Same: the misspelling under the pointer.
-hermes:context-menu:copy-image	merged	ipc:edit.run	Copy image is an edit action.
-hermes:context-menu:edit	kept	ipc:edit.run	Same.
-hermes:context-menu:guest-add-word	missing		main adds a word to the dictionary from a guest page's menu; not traced yet.
-hermes:context-menu:spellcheck	kept	ipc:edit.spell	Same.
-hermes:data-url-read-max:get	merged	ipc:settings.get	dataUrlReadMaxMb is a desktop setting.
-hermes:data-url-read-max:set	merged	ipc:settings.set	As data-url-read-max:get.
-hermes:deep-link	kept	ipc:app.deepLink	Same.
-hermes:deep-link-ready	kept	ipc:app.deepLinkReady	Same.
-hermes:desktop-metrics:crash:ack	kept	ipc:telemetry.crash.ack	Same.
-hermes:desktop-metrics:crash:take	kept	ipc:telemetry.crash.take	Same.
-hermes:desktop-metrics:set-enabled	kept	ipc:telemetry.setEnabled	Same.
-hermes:devtools:disable-f12	merged	ipc:settings.set	disableF12 is a desktop setting.
-hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	The media origin is a shared constant (MEDIA_ORIGIN), not a question to main.
-hermes:external-open-failed	merged	ipc:shell.openExternal	shell.openExternal answers false when the OS refused.
-hermes:f12-shortcut	missing		main forwards F12 to the page when DevTools is off; not traced yet.
-hermes:f12ShortcutActive	missing		main lets a page claim F12; not traced yet.
-hermes:feature-flags	merged	boot:flags	Launch flags are boot facts.
-hermes:fetchLinkTitle	merged	wire:links.preview	The backend reads a link's title.
-hermes:find-in-page	kept	ipc:window.find	Same.
-hermes:focus-session	merged	ipc:notify.clicked	A notification click names the session to focus.
-hermes:found-in-page	kept	ipc:window.found	Same.
-hermes:freeTierChallenge:run	missing		main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
-hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	The desktop plugins folder is a boot fact.
-hermes:fs:gitRoot	kept	ipc:fs.gitRoot	Same.
-hermes:fs:logsRoot	missing		main shows the logs folder path; not traced yet.
-hermes:fs:openDir	merged	ipc:shell.reveal	Opening a folder in the file manager.
-hermes:fs:readDir	kept	ipc:fs.list	Same.
-hermes:fs:reconcileDesktopPlugins	missing		main reconciles installed desktop plugins with the folder; not traced yet.
-hermes:fs:rename	kept	ipc:fs.rename	Same.
-hermes:fs:reveal	kept	ipc:shell.reveal	Same.
-hermes:fs:trash	kept	ipc:fs.trash	Same.
-hermes:fs:writeText	kept	ipc:fs.writeText	Same.
-hermes:gateway-service:changed	kept	ipc:gatewayService.changed	Same.
-hermes:gateway-service:get	kept	ipc:gatewayService.status	Same.
-hermes:gateway-service:set	kept	ipc:gatewayService.set	Same.
-hermes:gateway:ws-url-for	merged	ipc:backend.connect	As hermes:connection.
-hermes:get-remote-display-reason	missing		main tells the renderer why it runs on a remote display (software rendering); not traced yet.
-hermes:git:baseBranchList	merged	ipc:git.branches	Branch lists are one call.
-hermes:git:branchList	kept	ipc:git.branches	Same.
-hermes:git:branchSwitch	kept	ipc:git.switch	Same.
-hermes:git:fileDiff	merged	ipc:git.diff	One diff call.
-hermes:git:repoStatus	kept	ipc:git.status	Same.
-hermes:git:review:commit	kept	ipc:git.commit	Same.
-hermes:git:review:commitContext	kept	ipc:git.commitContext	Same.
-hermes:git:review:createPr	kept	ipc:git.createPr	Same.
-hermes:git:review:diff	kept	ipc:git.diff	Same.
-hermes:git:review:list	kept	ipc:git.changes	Same.
-hermes:git:review:prList	kept	ipc:git.prs	Same.
-hermes:git:review:push	kept	ipc:git.push	Same.
-hermes:git:review:revParse	kept	ipc:git.revParse	Same.
-hermes:git:review:revert	kept	ipc:git.revert	Same.
-hermes:git:review:shipInfo	missing		main's ship info (upstream, ahead/behind, PR) for the review pane; not traced yet.
-hermes:git:review:stage	kept	ipc:git.stage	Same.
-hermes:git:review:unstage	kept	ipc:git.unstage	Same.
-hermes:git:scanRepos	kept	ipc:git.scan	Same.
-hermes:git:worktreeAdd	kept	ipc:git.worktreeAdd	Same.
-hermes:git:worktreeList	kept	ipc:git.worktrees	Same.
-hermes:git:worktreeRemove	kept	ipc:git.worktreeRemove	Same.
-hermes:hud-modifier:permission	missing		main's HUD modifier key tap (hud-modifier.ts); audit row 44.
-hermes:hud-modifier:settings:get	missing		As hud-modifier:permission.
-hermes:hud-modifier:settings:set	missing		As hud-modifier:permission.
-hermes:hud-modifier:status	missing		As hud-modifier:permission.
-hermes:hud:begin-move	merged	ipc:overlay.move	A drag is one channel with phases.
-hermes:hud:changed	kept	ipc:hud.changed	Same.
-hermes:hud:close	kept	ipc:hud.close	Same.
-hermes:hud:cursor	kept	ipc:hud.cursor	Same.
-hermes:hud:end-move	merged	ipc:overlay.move	As hud:begin-move.
-hermes:hud:frost	merged	ipc:overlay.surface	The HUD band's frost is a surface state.
-hermes:hud:game-overlay	missing		main watches for a fullscreen app under the HUD; not traced yet.
-hermes:hud:goto	kept	ipc:hud.goto	Same.
-hermes:hud:ignore-mouse	merged	ipc:overlay.surface	Click-through is a surface state.
-hermes:hud:move-by	merged	ipc:overlay.move	As hud:begin-move.
-hermes:hud:open	kept	ipc:hud.open	Same.
-hermes:hud:reset-layout	kept	ipc:hud.reset	Same.
-hermes:hud:session	kept	ipc:hud.session	Same.
-hermes:hud:set-bounds	merged	ipc:overlay.place	Resize or place, answered with where it went.
-hermes:hud:windowing	merged	boot:window	The HUD's windowing facts are its boot facts.
-hermes:hud:workspace-transfer	missing		main keeps the HUD across a macOS Space switch; not traced yet.
-hermes:keep-awake	merged	ipc:settings.set	keepAwake is a desktop setting.
-hermes:keep-awake-offer	missing		main offers keep-awake once after a sleep interrupted a turn; not traced yet.
-hermes:local-backend:probe	merged	ipc:runtime.status	Whether a first-run install is needed.
-hermes:logs:recent	missing		main reads recent desktop log lines for Settings; not traced yet.
-hermes:logs:renderer-error	merged	ipc:log.write	A renderer error is a log line at level error.
-hermes:logs:renderer-line	kept	ipc:log.write	Same.
-hermes:logs:reveal	kept	ipc:log.reveal	Same.
-hermes:machine:profile	merged	wire:local_models.hardware	The hardware probe runs in the backend.
-hermes:mcp-oauth:cancel	missing		main's loopback callback for MCP OAuth against a remote backend (mcp-oauth-callback-ipc.ts).
-hermes:mcp-oauth:listen	missing		As mcp-oauth:cancel.
-hermes:mcp-oauth:wait	missing		As mcp-oauth:cancel.
-hermes:minimize-to-tray:changed	kept	ipc:tray.changed	Same.
-hermes:minimize-to-tray:get	kept	ipc:tray.status	Same.
-hermes:minimize-to-tray:set	kept	ipc:tray.set	Same.
-hermes:native-theme	merged	ipc:window.setAppearance	Theme and title bar colours are one call.
-hermes:normalizePreviewTarget	missing		main normalises a preview target (path or URL) against a base folder; not traced yet.
-hermes:notification-action	missing		main routes a notification's action button; not traced yet.
-hermes:notification-activate	merged	ipc:notify.clicked	A notification click.
-hermes:notify	kept	ipc:notify.show	Same.
-hermes:notify:supported	missing		main tells Settings whether OS notifications work here; not traced yet.
-hermes:open-find-bar	merged	ipc:app.command	The menu's Find is an app command.
-hermes:open-folder-requested	merged	ipc:app.command	The menu's Open Folder is an app command.
-hermes:open-updates	merged	ipc:app.command	The menu's Check for Updates is an app command.
-hermes:openExternal	kept	ipc:shell.openExternal	Same.
-hermes:openPreviewInBrowser	merged	ipc:shell.openExternal	Opening the preview's URL in the browser.
-hermes:pet-overlay:close	kept	ipc:pet.close	Same.
-hermes:pet-overlay:control	merged	ipc:pet.request ipc:pet.requested	Overlay to main window requests.
-hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	Click-through is a surface state.
-hermes:pet-overlay:open	kept	ipc:pet.open	Same.
-hermes:pet-overlay:set-bounds	merged	ipc:overlay.place	As hud:set-bounds.
-hermes:pet-overlay:set-focusable	merged	ipc:overlay.surface	Focusable is a surface state.
-hermes:pet-overlay:state	merged	ipc:window.publish ipc:window.published	Main keeps the latest state and replays it.
-hermes:plugin-profile-routes	missing		main resolves each profile's backend route for desktop plugins; not traced yet.
-hermes:plugin:installDesktop	missing		main installs a desktop plugin from a repo; not traced yet.
-hermes:plugin:probe	missing		main probes a plugin repo before install; not traced yet.
-hermes:plugin:removeDesktop	kept	ipc:desktopPlugins.remove	Same.
-hermes:plugin:ws-url	missing		main mints a one-use local plugin socket URL; not traced yet.
-hermes:pluginFiles:changed	missing		main's plugin SDK folder-scoped file door (plugin-files-ipc.ts).
-hermes:pluginFiles:grants	missing		As pluginFiles:changed.
-hermes:pluginFiles:op	missing		As pluginFiles:changed.
-hermes:pluginFiles:request	missing		As pluginFiles:changed.
-hermes:pluginFiles:revoke	missing		As pluginFiles:changed.
-hermes:power-battery	merged	ipc:power.changed	Battery is part of the power state.
-hermes:power-battery:get	merged	ipc:power.state	As power-battery.
-hermes:power-resume	kept	ipc:power.resumed	Same.
-hermes:prepared-submissions:compare-and-set	missing		main's prepared submissions store (prepared-submissions.ts); not traced yet.
-hermes:prepared-submissions:read	missing		As prepared-submissions:compare-and-set.
-hermes:prepared-submissions:update	missing		As prepared-submissions:compare-and-set.
-hermes:presence	merged	ipc:power.changed	Idle seconds and lock state are part of the power state.
-hermes:presence:get	merged	ipc:power.state	As presence.
-hermes:preview-file-changed	merged	ipc:watch.changed	File watches are one channel.
-hermes:preview-guest-activity:begin	missing		main lets the agent drive the preview guest page (preview-guest-ipc.ts); not traced yet.
-hermes:preview-guest-activity:end	missing		As preview-guest-activity:begin.
-hermes:preview-guest-activity:script	missing		As preview-guest-activity:begin.
-hermes:preview-guest-hidden	missing		main pauses a hidden preview guest; not traced yet.
-hermes:preview-nav	kept	ipc:browser.navigate	Same: main tells the pane to navigate.
-hermes:preview-signins:profile-deleted	missing		main signs the browser tab in with the real browser profile (preview-signins.ts); not traced yet.
-hermes:preview-signins:profile-renamed	missing		As preview-signins:profile-deleted.
-hermes:preview-signins:sync	missing		As preview-signins:profile-deleted.
-hermes:preview:reach	kept	ipc:browser.reach	Same.
-hermes:previewShortcutActive	missing		main lets the preview claim shortcuts; not traced yet.
-hermes:profile-backend:clear	missing		main routes a profile to a saved connection (profile-backend-ipc.ts); not traced yet.
-hermes:profile-backend:confirm-clear	missing		As profile-backend:clear.
-hermes:profile-backend:confirm-set	missing		As profile-backend:clear.
-hermes:profile-backend:set	missing		As profile-backend:clear.
-hermes:profile:connections:import	missing		main imports a profile's connections; not traced yet.
-hermes:profile:connections:remember	missing		main remembers a profile's connection; not traced yet.
-hermes:profile:default:changed	kept	ipc:profile.defaultChanged	Same.
-hermes:profile:default:get	kept	ipc:profile.readDefault	Same.
-hermes:profile:default:set	kept	ipc:profile.changeDefault	Same.
-hermes:profile:get	merged	ipc:profile.readDefault	The profile the desktop opens with.
-hermes:profile:remember	merged	ipc:profile.changeDefault	Recording the last used profile.
-hermes:profile:set	merged	ipc:profile.changeDefault ipc:backend.connect	Switching profile is choosing it and connecting.
-hermes:quick-entry:ack	kept	ipc:quickEntry.ack	Same.
-hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	Same.
-hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	Same.
-hermes:quick-entry:settings:get	kept	ipc:quickEntry.settings	Same.
-hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	Same.
-hermes:quick-entry:shown	missing		main tells the quick-entry window it was shown (focus, reset); not traced yet.
-hermes:quick-entry:state	merged	ipc:window.publish ipc:window.published	Main keeps the latest state and replays it.
-hermes:quick-entry:submit	merged	ipc:quickEntry.submit ipc:quickEntry.submitted	Invoke from the quick-entry window, push to the main window.
-hermes:readClipboard	kept	ipc:clipboard.readText	Same.
-hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	Same.
-hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	One read with the Settings limit.
-hermes:readFileText	kept	ipc:fs.readText	Same.
-hermes:readPluginSource	missing		main reads a plugin's source file for the plugin view; not traced yet.
-hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	Same.
-hermes:resolveFavicon	missing		main resolves a site's favicon; not traced yet.
-hermes:saveClipboardImage	missing		main saves a pasted image to a file; not traced yet.
-hermes:saveGatewayFile	kept	ipc:file.save	Same: save a file the gateway delivered.
-hermes:saveImageBuffer	missing		main saves image bytes with a dialog; not traced yet.
-hermes:saveImageFromUrl	kept	ipc:image.save	Same.
-hermes:savePastedText	missing		main saves long pasted text as a file attachment; not traced yet.
-hermes:saveTextFileAs	merged	ipc:dialog.save ipc:file.write	Choose the place, then write.
-hermes:screenshot:capture	missing		main's macOS command-screenshot gesture (command-screenshot.ts); audit row 44.
-hermes:screenshot:permission	missing		As screenshot:capture.
-hermes:screenshot:settings:get	missing		As screenshot:capture.
-hermes:screenshot:settings:set	missing		As screenshot:capture.
-hermes:screenshot:status	missing		As screenshot:capture.
-hermes:screenshot:subscribe	missing		As screenshot:capture.
-hermes:secret-storage:get	missing		main's keychain encryption setting for stored secrets; audit row 44.
-hermes:secret-storage:set	missing		As secret-storage:get.
-hermes:selectPaths	kept	ipc:dialog.open	Same.
-hermes:selectSavePath	kept	ipc:dialog.save	Same.
-hermes:setting:defaultProjectDir:get	merged	ipc:settings.get	projectDir is a desktop setting.
-hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open ipc:settings.set	Pick a folder, then store it.
-hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	As defaultProjectDir:get.
-hermes:skin:local	missing		main hands the first paint the local skin before the gateway answers; not traced yet.
-hermes:spellcheck:dictionary	missing		main lists the custom dictionary; not traced yet.
-hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	Same.
-hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	Same.
-hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	Same.
-hermes:stop-find-in-page	kept	ipc:window.stopFind	Same.
-hermes:stopPreviewFileWatch	merged	ipc:watch.stop	File watches are one channel.
-hermes:stream-work-ready	missing		main's functional wake for a hidden window that streams (stream-work-clock.ts); not traced yet.
-hermes:stream-work-wake	missing		As stream-work-ready.
-hermes:terminal:attach	kept	ipc:terminal.attach	Same.
-hermes:terminal:cwd	kept	ipc:terminal.cwd	Same.
-hermes:terminal:dispose	kept	ipc:terminal.dispose	Same.
-hermes:terminal:resize	kept	ipc:terminal.resize	Same.
-hermes:terminal:start	kept	ipc:terminal.start	Same.
-hermes:terminal:write	kept	ipc:terminal.write	Same.
-hermes:titlebar-theme	merged	ipc:window.setAppearance	As native-theme.
-hermes:translucency	kept	ipc:appearance.translucency	Same.
-hermes:translucency:support	merged	boot:translucency	What the OS can back is a boot fact.
-hermes:ui-preferences:changed	kept	ipc:prefs.changed	Same.
-hermes:ui-preferences:read	kept	ipc:prefs.read	Same.
-hermes:ui-preferences:snapshot	missing		main reads the preferences before the first paint (sendSync); not traced yet.
-hermes:ui-preferences:write	kept	ipc:prefs.write	Same.
-hermes:uninstall:openAppsSettings	missing		main's desktop uninstaller (desktop-uninstall.ts); audit row 44.
-hermes:uninstall:run	missing		As uninstall:openAppsSettings.
-hermes:uninstall:summary	missing		As uninstall:openAppsSettings.
-hermes:update-hold:quit	merged	ipc:app.quit	Quit from the hold screen.
-hermes:update-hold:recheck	merged	ipc:backend.status	The hold screen reads the status again.
-hermes:update-hold:start-anyway	kept	ipc:backend.startAnyway	Same.
-hermes:updates:apply	kept	ipc:updates.apply	Same.
-hermes:updates:channel:set	missing		main switches the update channel; not traced yet.
-hermes:updates:check	kept	ipc:updates.check	Same.
-hermes:updates:metric:ack	missing		main's update-run metric (update-metrics.ts), telemetry as main (SPEC 6.2); not traced yet.
-hermes:updates:metric:pending	missing		As updates:metric:ack.
-hermes:updates:metric:take	missing		As updates:metric:ack.
-hermes:updates:prestage:get	merged	ipc:settings.get	backgroundPrestage is a desktop setting.
-hermes:updates:prestage:set	merged	ipc:settings.set	As updates:prestage:get.
-hermes:updates:progress	merged	ipc:updates.changed	Download progress is UpdateStatus downloading.percent.
-hermes:updates:status	kept	ipc:updates.changed	Same.
-hermes:user-device:authorize	merged	wire:display.lease.acquire	Computer use moved to the backend's display.* verbs (audit: a different design).
-hermes:user-device:cancel	merged	wire:display.lease.release	As user-device:authorize.
-hermes:user-device:changed	merged	wire:display.status	As user-device:authorize.
-hermes:user-device:exec	merged	wire:display.input	As user-device:authorize.
-hermes:user-device:forget-agent	missing		main forgets an agent's device grant; not traced in display.* yet.
-hermes:user-device:grant	merged	wire:display.lease.acquire	As user-device:authorize.
-hermes:user-device:release	merged	wire:display.lease.release	As user-device:authorize.
-hermes:user-device:set-mode	missing		main sets the device mode; not traced in display.* yet.
-hermes:user-device:state	merged	wire:display.status	As user-device:authorize.
-hermes:version	merged	boot:version	The app version is a boot fact.
-hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	Same.
-hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	Same.
-hermes:wake-indicator:get	missing		main answers the wake cue's state to a window that just loaded; not traced yet.
-hermes:wake-indicator:set	kept	ipc:wake.set	Same.
-hermes:wake-indicator:state	kept	ipc:wake.state	Same.
-hermes:watchDirectory	merged	ipc:watch.start	File watches are one channel.
-hermes:watchPreviewFile	merged	ipc:watch.start	File watches are one channel.
-hermes:window-control	kept	ipc:window.control	Same.
-hermes:window-state-changed	kept	ipc:window.changed	Same.
-hermes:window:openBrowser	kept	ipc:window.openBrowser	Same.
-hermes:window:openInTerminal	kept	ipc:window.openInTerminal	Same.
-hermes:window:openInstance	kept	ipc:window.openInstance	Same.
-hermes:window:openSession	kept	ipc:window.openSession	Same.
-hermes:window:readBelow	missing		main reads what is below a window (for the HUD); not traced yet.
-hermes:window:relay	kept	ipc:window.relay ipc:window.relayed	Same.
-hermes:window:size	missing		main grows the window for chat onboarding (window-growth.ts); not traced yet.
-hermes:workspace:sanitize	missing		main sanitises a workspace cwd; not traced yet.
-hermes:writeClipboard	kept	ipc:clipboard.writeText	Same.
-hermes:zoom:changed	merged	ipc:settings.changed	zoomLevel is a desktop setting.
-hermes:zoom:get	merged	ipc:settings.get	As zoom:changed.
-hermes:zoom:set-percent	merged	ipc:settings.set	As zoom:changed.
+main_channel	verdict	target	basis	reason
+hermes:active-work	kept	ipc:app.activeWork	guess	The renderer reports running turns and unsaved files; main uses it for keep-awake and the quit prompt.
+hermes:agents:roster	missing		-	main unions the agent roster across every saved connection (main.ts:14264); not found in the rewrite yet.
+hermes:ambient:claim	missing		-	main lets one window own an ambient cue (ownsAmbientCue, main.ts:15418) so two windows do not both play it; not found yet.
+hermes:api	merged	file:packages/wire/src/contract.ts	guess	main proxied the dashboard REST API through main; the rewrite renderer speaks the typed wire to the backend directly (backend.connect gives the socket).
+hermes:app:relaunch	kept	ipc:app.relaunch	guess	Same: relaunch the app.
+hermes:backend-exit	kept	ipc:backend.exited	guess	Same: the backend stopped answering.
+hermes:backend:recycle	kept	ipc:backend.recycle	guess	Same: Restart Hermes.
+hermes:boot-progress	merged	ipc:backend.changed;ipc:runtime.changed	guess	Boot steps travel in BackendStatus.step and the installer's status.
+hermes:boot-progress:get	merged	ipc:backend.status;ipc:runtime.status	guess	The current boot step is read with the backend's status.
+hermes:bootstrap:cancel	kept	ipc:runtime.cancel	guess	Same: cancel the first-run install.
+hermes:bootstrap:continue-local	missing		-	main lets a user on the remote-or-local choice continue with a local install; not traced yet.
+hermes:bootstrap:event	merged	ipc:runtime.line;ipc:runtime.changed	guess	Installer output lines and stage changes are two pushes.
+hermes:bootstrap:get	kept	ipc:runtime.status	guess	Same: the installer's state after a reload.
+hermes:bootstrap:repair	kept	ipc:runtime.repair	guess	Same: repair the install.
+hermes:bootstrap:reset	missing		-	main resets the bootstrap state to start over; not traced yet.
+hermes:browser-popout:closed	kept	ipc:window.browserClosed	guess	Same: a browser pop-out closed, the tab docks again.
+hermes:capturePreview	kept	ipc:browser.capture	guess	Same: capture the preview page.
+hermes:close-preview-requested	missing		-	main asks the renderer to close the preview (a shortcut caught in main); not traced yet.
+hermes:cloud-signin:done	merged	ipc:cloud.signIn	guess	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
+hermes:cloud-signin:request	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
+hermes:cloud-signin:signed-in	merged	ipc:connections.changed	guess	Every window hears the signed-in state through the connections view.
+hermes:cloud-signin:start	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
+hermes:cloud-signin:take	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
+hermes:cloud:agent-sign-in	merged	ipc:connections.signIn	guess	Signing in to one cloud machine is a connection sign-in.
+hermes:cloud:discover	kept	ipc:cloud.discover	guess	Same.
+hermes:cloud:login	kept	ipc:cloud.signIn	guess	Same: sign in to Hermes Cloud.
+hermes:cloud:login-cancel	missing		-	main cancels a cloud login in progress; not traced yet.
+hermes:cloud:login-url	missing		-	main hands the renderer the login URL to copy; not traced yet.
+hermes:cloud:logout	kept	ipc:cloud.signOut	guess	Same.
+hermes:cloud:status	merged	ipc:connections.list	guess	The Hermes Cloud sign-in state is part of ConnectionsView.
+hermes:connection	merged	ipc:backend.connect	guess	One call returns how to reach the profile's backend.
+hermes:connection-config:apply	merged	ipc:connections.select	guess	The single remote config of main became the saved connections list.
+hermes:connection-config:get	merged	ipc:connections.list	guess	As connection-config:apply.
+hermes:connection-config:oauth-login	merged	ipc:connections.signIn	guess	As connection-config:apply.
+hermes:connection-config:oauth-logout	merged	ipc:connections.signOut	guess	As connection-config:apply.
+hermes:connection-config:probe	merged	ipc:connections.test	guess	As connection-config:apply.
+hermes:connection-config:save	merged	ipc:connections.save	guess	As connection-config:apply.
+hermes:connection-config:test	merged	ipc:connections.test	guess	As connection-config:apply.
+hermes:connection:active-route	missing		-	main records which connection each window is on (recordWindowConnectionRoute); not traced yet.
+hermes:connection:applied	merged	ipc:connections.changed;ipc:backend.changed	guess	A switch of connection reaches every window as the new view and backend status.
+hermes:connection:for	merged	ipc:backend.connect	guess	As hermes:connection.
+hermes:connection:revalidate	missing		-	main revalidates cached remote descriptors after wake or an auth failure; not traced yet.
+hermes:connections:changed	kept	ipc:connections.changed	guess	Same.
+hermes:connections:list	kept	ipc:connections.list	guess	Same.
+hermes:connections:remove	kept	ipc:connections.remove	guess	Same.
+hermes:connections:save	kept	ipc:connections.save	guess	Same.
+hermes:connections:set-last-used	merged	ipc:connections.select	guess	Choosing a connection records it as last used.
+hermes:connections:set-launch-mode	kept	ipc:connections.launchMode	guess	Same.
+hermes:connections:set-primary	kept	ipc:connections.setPrimary	guess	Same.
+hermes:connections:test	kept	ipc:connections.test	guess	Same.
+hermes:connections:update-all	missing		-	main's Update all fan-out across managed hosts; desktop-v1 lists it as left (plans/desktop-v1.md SSH item).
+hermes:connections:update-managed	kept	ipc:connections.updateManaged	guess	Same.
+hermes:context-menu-spellcheck	kept	ipc:edit.spelling	guess	Same: the misspelling under the pointer.
+hermes:context-menu:copy-image	merged	ipc:edit.run	guess	Copy image is an edit action.
+hermes:context-menu:edit	kept	ipc:edit.run	guess	Same.
+hermes:context-menu:guest-add-word	missing		-	main adds a word to the dictionary from a guest page's menu; not traced yet.
+hermes:context-menu:spellcheck	kept	ipc:edit.spell	guess	Same.
+hermes:data-url-read-max:get	merged	ipc:settings.get	guess	dataUrlReadMaxMb is a desktop setting.
+hermes:data-url-read-max:set	merged	ipc:settings.set	guess	As data-url-read-max:get.
+hermes:deep-link	kept	ipc:app.deepLink	guess	Same.
+hermes:deep-link-ready	kept	ipc:app.deepLinkReady	guess	Same.
+hermes:desktop-metrics:crash:ack	kept	ipc:telemetry.crash.ack	guess	Same.
+hermes:desktop-metrics:crash:take	kept	ipc:telemetry.crash.take	guess	Same.
+hermes:desktop-metrics:set-enabled	kept	ipc:telemetry.setEnabled	guess	Same.
+hermes:devtools:disable-f12	merged	ipc:settings.set	guess	disableF12 is a desktop setting.
+hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	guess	The media origin is a shared constant (MEDIA_ORIGIN), not a question to main.
+hermes:external-open-failed	merged	ipc:shell.openExternal	guess	shell.openExternal answers false when the OS refused.
+hermes:f12-shortcut	missing		-	main forwards F12 to the page when DevTools is off; not traced yet.
+hermes:f12ShortcutActive	missing		-	main lets a page claim F12; not traced yet.
+hermes:feature-flags	merged	boot:flags	guess	Launch flags are boot facts.
+hermes:fetchLinkTitle	merged	wire:links.preview	guess	The backend reads a link's title.
+hermes:find-in-page	kept	ipc:window.find	guess	Same.
+hermes:focus-session	merged	ipc:notify.clicked	guess	A notification click names the session to focus.
+hermes:found-in-page	kept	ipc:window.found	guess	Same.
+hermes:freeTierChallenge:run	missing		-	main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
+hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	guess	The desktop plugins folder is a boot fact.
+hermes:fs:gitRoot	kept	ipc:fs.gitRoot	guess	Same.
+hermes:fs:logsRoot	missing		-	main shows the logs folder path; not traced yet.
+hermes:fs:openDir	merged	ipc:shell.reveal	guess	Opening a folder in the file manager.
+hermes:fs:readDir	kept	ipc:fs.list	guess	Same.
+hermes:fs:reconcileDesktopPlugins	missing		-	main reconciles installed desktop plugins with the folder; not traced yet.
+hermes:fs:rename	kept	ipc:fs.rename	guess	Same.
+hermes:fs:reveal	kept	ipc:shell.reveal	guess	Same.
+hermes:fs:trash	kept	ipc:fs.trash	guess	Same.
+hermes:fs:writeText	kept	ipc:fs.writeText	guess	Same.
+hermes:gateway-service:changed	kept	ipc:gatewayService.changed	guess	Same.
+hermes:gateway-service:get	kept	ipc:gatewayService.status	guess	Same.
+hermes:gateway-service:set	kept	ipc:gatewayService.set	guess	Same.
+hermes:gateway:ws-url-for	merged	ipc:backend.connect	guess	As hermes:connection.
+hermes:get-remote-display-reason	missing		-	main tells the renderer why it runs on a remote display (software rendering); not traced yet.
+hermes:git:baseBranchList	merged	ipc:git.branches	guess	Branch lists are one call.
+hermes:git:branchList	kept	ipc:git.branches	guess	Same.
+hermes:git:branchSwitch	kept	ipc:git.switch	guess	Same.
+hermes:git:fileDiff	merged	ipc:git.diff	guess	One diff call.
+hermes:git:repoStatus	kept	ipc:git.status	guess	Same.
+hermes:git:review:commit	kept	ipc:git.commit	guess	Same.
+hermes:git:review:commitContext	kept	ipc:git.commitContext	guess	Same.
+hermes:git:review:createPr	kept	ipc:git.createPr	guess	Same.
+hermes:git:review:diff	kept	ipc:git.diff	guess	Same.
+hermes:git:review:list	kept	ipc:git.changes	guess	Same.
+hermes:git:review:prList	kept	ipc:git.prs	guess	Same.
+hermes:git:review:push	kept	ipc:git.push	guess	Same.
+hermes:git:review:revParse	kept	ipc:git.revParse	guess	Same.
+hermes:git:review:revert	kept	ipc:git.revert	guess	Same.
+hermes:git:review:shipInfo	missing		-	main's ship info (upstream, ahead/behind, PR) for the review pane; not traced yet.
+hermes:git:review:stage	kept	ipc:git.stage	guess	Same.
+hermes:git:review:unstage	kept	ipc:git.unstage	guess	Same.
+hermes:git:scanRepos	kept	ipc:git.scan	guess	Same.
+hermes:git:worktreeAdd	kept	ipc:git.worktreeAdd	guess	Same.
+hermes:git:worktreeList	kept	ipc:git.worktrees	guess	Same.
+hermes:git:worktreeRemove	kept	ipc:git.worktreeRemove	guess	Same.
+hermes:hud-modifier:permission	missing		-	main's HUD modifier key tap (hud-modifier.ts); audit row 44.
+hermes:hud-modifier:settings:get	missing		-	As hud-modifier:permission.
+hermes:hud-modifier:settings:set	missing		-	As hud-modifier:permission.
+hermes:hud-modifier:status	missing		-	As hud-modifier:permission.
+hermes:hud:begin-move	merged	ipc:overlay.move	guess	A drag is one channel with phases.
+hermes:hud:changed	kept	ipc:hud.changed	guess	Same.
+hermes:hud:close	kept	ipc:hud.close	guess	Same.
+hermes:hud:cursor	kept	ipc:hud.cursor	guess	Same.
+hermes:hud:end-move	merged	ipc:overlay.move	guess	As hud:begin-move.
+hermes:hud:frost	merged	ipc:overlay.surface	guess	The HUD band's frost is a surface state.
+hermes:hud:game-overlay	missing		-	main watches for a fullscreen app under the HUD; not traced yet.
+hermes:hud:goto	kept	ipc:hud.goto	guess	Same.
+hermes:hud:ignore-mouse	merged	ipc:overlay.surface	guess	Click-through is a surface state.
+hermes:hud:move-by	merged	ipc:overlay.move	guess	As hud:begin-move.
+hermes:hud:open	kept	ipc:hud.open	guess	Same.
+hermes:hud:reset-layout	kept	ipc:hud.reset	guess	Same.
+hermes:hud:session	kept	ipc:hud.session	guess	Same.
+hermes:hud:set-bounds	merged	ipc:overlay.place	guess	Resize or place, answered with where it went.
+hermes:hud:windowing	merged	boot:window	guess	The HUD's windowing facts are its boot facts.
+hermes:hud:workspace-transfer	missing		-	main keeps the HUD across a macOS Space switch; not traced yet.
+hermes:keep-awake	merged	ipc:settings.set	guess	keepAwake is a desktop setting.
+hermes:keep-awake-offer	missing		-	main offers keep-awake once after a sleep interrupted a turn; not traced yet.
+hermes:local-backend:probe	merged	ipc:runtime.status	guess	Whether a first-run install is needed.
+hermes:logs:recent	missing		-	main reads recent desktop log lines for Settings; not traced yet.
+hermes:logs:renderer-error	merged	ipc:log.write	guess	A renderer error is a log line at level error.
+hermes:logs:renderer-line	kept	ipc:log.write	guess	Same.
+hermes:logs:reveal	kept	ipc:log.reveal	guess	Same.
+hermes:machine:profile	merged	wire:local_models.hardware	guess	The hardware probe runs in the backend.
+hermes:mcp-oauth:cancel	missing		-	main's loopback callback for MCP OAuth against a remote backend (mcp-oauth-callback-ipc.ts).
+hermes:mcp-oauth:listen	missing		-	As mcp-oauth:cancel.
+hermes:mcp-oauth:wait	missing		-	As mcp-oauth:cancel.
+hermes:minimize-to-tray:changed	kept	ipc:tray.changed	guess	Same.
+hermes:minimize-to-tray:get	kept	ipc:tray.status	guess	Same.
+hermes:minimize-to-tray:set	kept	ipc:tray.set	guess	Same.
+hermes:native-theme	merged	ipc:window.setAppearance	guess	Theme and title bar colours are one call.
+hermes:normalizePreviewTarget	missing		-	main normalises a preview target (path or URL) against a base folder; not traced yet.
+hermes:notification-action	missing		-	main routes a notification button (approval Approve/Reject) to the source window (notification-ipc.ts:123, fixes a245d9aaa4 7107458d96).
+hermes:notification-activate	merged	ipc:notify.clicked	guess	A notification click.
+hermes:notify	missing		-	The rewrite notify.show lacks main's action buttons, icon, kind/tag dedupe across peer windows and routing back to the source window (main notification-ipc.ts:73).
+hermes:notify:supported	missing		-	main answers whether it can show an OS notification, on Linux by asking the session bus for org.freedesktop.Notifications (notification-ipc.ts:179, fixes 310ec6c31e af6bb72497).
+hermes:open-find-bar	merged	ipc:app.command	guess	The menu's Find is an app command.
+hermes:open-folder-requested	merged	ipc:app.command	guess	The menu's Open Folder is an app command.
+hermes:open-updates	merged	ipc:app.command	guess	The menu's Check for Updates is an app command.
+hermes:openExternal	kept	ipc:shell.openExternal	guess	Same.
+hermes:openPreviewInBrowser	merged	ipc:shell.openExternal	guess	Opening the preview's URL in the browser.
+hermes:pet-overlay:close	kept	ipc:pet.close	guess	Same.
+hermes:pet-overlay:control	merged	ipc:pet.request;ipc:pet.requested	guess	Overlay to main window requests.
+hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	guess	Click-through is a surface state.
+hermes:pet-overlay:open	kept	ipc:pet.open	guess	Same.
+hermes:pet-overlay:set-bounds	merged	ipc:overlay.place	guess	As hud:set-bounds.
+hermes:pet-overlay:set-focusable	merged	ipc:overlay.surface	guess	Focusable is a surface state.
+hermes:pet-overlay:state	merged	ipc:window.publish;ipc:window.published	guess	Main keeps the latest state and replays it.
+hermes:plugin-profile-routes	missing		-	main resolves each profile's backend route for desktop plugins; not traced yet.
+hermes:plugin:installDesktop	missing		-	main installs a desktop plugin from a repo; not traced yet.
+hermes:plugin:probe	missing		-	main probes a plugin repo before install; not traced yet.
+hermes:plugin:removeDesktop	kept	ipc:desktopPlugins.remove	guess	Same.
+hermes:plugin:ws-url	missing		-	main mints a one-use local plugin socket URL; not traced yet.
+hermes:pluginFiles:changed	missing		-	main's plugin SDK folder-scoped file door (plugin-files-ipc.ts).
+hermes:pluginFiles:grants	missing		-	As pluginFiles:changed.
+hermes:pluginFiles:op	missing		-	As pluginFiles:changed.
+hermes:pluginFiles:request	missing		-	As pluginFiles:changed.
+hermes:pluginFiles:revoke	missing		-	As pluginFiles:changed.
+hermes:power-battery	merged	ipc:power.changed	guess	Battery is part of the power state.
+hermes:power-battery:get	merged	ipc:power.state	guess	As power-battery.
+hermes:power-resume	kept	ipc:power.resumed	guess	Same.
+hermes:prepared-submissions:compare-and-set	missing		-	main's prepared submissions store (prepared-submissions.ts); not traced yet.
+hermes:prepared-submissions:read	missing		-	As prepared-submissions:compare-and-set.
+hermes:prepared-submissions:update	missing		-	As prepared-submissions:compare-and-set.
+hermes:presence	merged	ipc:power.changed	guess	Idle seconds and lock state are part of the power state.
+hermes:presence:get	merged	ipc:power.state	guess	As presence.
+hermes:preview-file-changed	merged	ipc:watch.changed	guess	File watches are one channel.
+hermes:preview-guest-activity:begin	missing		-	main lets the agent drive the preview guest page (preview-guest-ipc.ts); not traced yet.
+hermes:preview-guest-activity:end	missing		-	As preview-guest-activity:begin.
+hermes:preview-guest-activity:script	missing		-	As preview-guest-activity:begin.
+hermes:preview-guest-hidden	missing		-	main pauses a hidden preview guest; not traced yet.
+hermes:preview-nav	kept	ipc:browser.navigate	guess	Same: main tells the pane to navigate.
+hermes:preview-signins:profile-deleted	missing		-	main signs the browser tab in with the real browser profile (preview-signins.ts); not traced yet.
+hermes:preview-signins:profile-renamed	missing		-	As preview-signins:profile-deleted.
+hermes:preview-signins:sync	missing		-	As preview-signins:profile-deleted.
+hermes:preview:reach	kept	ipc:browser.reach	guess	Same.
+hermes:previewShortcutActive	missing		-	main lets the preview claim shortcuts; not traced yet.
+hermes:profile-backend:clear	missing		-	main routes a profile to a saved connection (profile-backend-ipc.ts); not traced yet.
+hermes:profile-backend:confirm-clear	missing		-	As profile-backend:clear.
+hermes:profile-backend:confirm-set	missing		-	As profile-backend:clear.
+hermes:profile-backend:set	missing		-	As profile-backend:clear.
+hermes:profile:connections:import	missing		-	main imports a profile's connections; not traced yet.
+hermes:profile:connections:remember	missing		-	main remembers a profile's connection; not traced yet.
+hermes:profile:default:changed	kept	ipc:profile.defaultChanged	guess	Same.
+hermes:profile:default:get	kept	ipc:profile.readDefault	guess	Same.
+hermes:profile:default:set	kept	ipc:profile.changeDefault	guess	Same.
+hermes:profile:get	merged	ipc:profile.readDefault	guess	The profile the desktop opens with.
+hermes:profile:remember	merged	ipc:profile.changeDefault	guess	Recording the last used profile.
+hermes:profile:set	merged	ipc:profile.changeDefault;ipc:backend.connect	guess	Switching profile is choosing it and connecting.
+hermes:quick-entry:ack	kept	ipc:quickEntry.ack	guess	Same.
+hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	guess	Same.
+hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	guess	Same.
+hermes:quick-entry:settings:get	kept	ipc:quickEntry.settings	guess	Same.
+hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	guess	Same.
+hermes:quick-entry:shown	missing		-	main tells the quick-entry window it was shown (focus, reset); not traced yet.
+hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	guess	Main keeps the latest state and replays it.
+hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	guess	Invoke from the quick-entry window, push to the main window.
+hermes:readClipboard	kept	ipc:clipboard.readText	guess	Same.
+hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	guess	Same.
+hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	guess	One read with the Settings limit.
+hermes:readFileText	kept	ipc:fs.readText	guess	Same.
+hermes:readPluginSource	missing		-	main reads a plugin's source file for the plugin view; not traced yet.
+hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	guess	Same.
+hermes:resolveFavicon	missing		-	main resolves a site's favicon; not traced yet.
+hermes:saveClipboardImage	missing		-	main saves a pasted image to a file; not traced yet.
+hermes:saveGatewayFile	kept	ipc:file.save	guess	Same: save a file the gateway delivered.
+hermes:saveImageBuffer	missing		-	main saves image bytes with a dialog; not traced yet.
+hermes:saveImageFromUrl	kept	ipc:image.save	guess	Same.
+hermes:savePastedText	missing		-	main saves long pasted text as a file attachment; not traced yet.
+hermes:saveTextFileAs	merged	ipc:dialog.save;ipc:file.write	guess	Choose the place, then write.
+hermes:screenshot:capture	missing		-	main's macOS command-screenshot gesture (command-screenshot.ts); audit row 44.
+hermes:screenshot:permission	missing		-	As screenshot:capture.
+hermes:screenshot:settings:get	missing		-	As screenshot:capture.
+hermes:screenshot:settings:set	missing		-	As screenshot:capture.
+hermes:screenshot:status	missing		-	As screenshot:capture.
+hermes:screenshot:subscribe	missing		-	As screenshot:capture.
+hermes:secret-storage:get	missing		-	main's keychain encryption setting for stored secrets; audit row 44.
+hermes:secret-storage:set	missing		-	As secret-storage:get.
+hermes:selectPaths	kept	ipc:dialog.open	guess	Same.
+hermes:selectSavePath	kept	ipc:dialog.save	guess	Same.
+hermes:setting:defaultProjectDir:get	merged	ipc:settings.get	guess	projectDir is a desktop setting.
+hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open;ipc:settings.set	guess	Pick a folder, then store it.
+hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	guess	As defaultProjectDir:get.
+hermes:skin:local	missing		-	main hands the first paint the local skin before the gateway answers; not traced yet.
+hermes:spellcheck:dictionary	missing		-	main lists the custom dictionary; not traced yet.
+hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	guess	Same.
+hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	guess	Same.
+hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	guess	Same.
+hermes:stop-find-in-page	kept	ipc:window.stopFind	guess	Same.
+hermes:stopPreviewFileWatch	merged	ipc:watch.stop	guess	File watches are one channel.
+hermes:stream-work-ready	missing		-	main's functional wake for a hidden window that streams (stream-work-clock.ts); not traced yet.
+hermes:stream-work-wake	missing		-	As stream-work-ready.
+hermes:terminal:attach	kept	ipc:terminal.attach	guess	Same.
+hermes:terminal:cwd	kept	ipc:terminal.cwd	guess	Same.
+hermes:terminal:dispose	kept	ipc:terminal.dispose	guess	Same.
+hermes:terminal:resize	kept	ipc:terminal.resize	guess	Same.
+hermes:terminal:start	kept	ipc:terminal.start	guess	Same.
+hermes:terminal:write	kept	ipc:terminal.write	guess	Same.
+hermes:titlebar-theme	merged	ipc:window.setAppearance	guess	As native-theme.
+hermes:translucency	kept	ipc:appearance.translucency	guess	Same.
+hermes:translucency:support	merged	boot:translucency	guess	What the OS can back is a boot fact.
+hermes:ui-preferences:changed	kept	ipc:prefs.changed	guess	Same.
+hermes:ui-preferences:read	kept	ipc:prefs.read	guess	Same.
+hermes:ui-preferences:snapshot	missing		-	main reads the preferences before the first paint (sendSync); not traced yet.
+hermes:ui-preferences:write	kept	ipc:prefs.write	guess	Same.
+hermes:uninstall:openAppsSettings	missing		-	main's desktop uninstaller (desktop-uninstall.ts); audit row 44.
+hermes:uninstall:run	missing		-	As uninstall:openAppsSettings.
+hermes:uninstall:summary	missing		-	As uninstall:openAppsSettings.
+hermes:update-hold:quit	merged	ipc:app.quit	guess	Quit from the hold screen.
+hermes:update-hold:recheck	merged	ipc:backend.status	guess	The hold screen reads the status again.
+hermes:update-hold:start-anyway	kept	ipc:backend.startAnyway	guess	Same.
+hermes:updates:apply	kept	ipc:updates.apply	guess	Same.
+hermes:updates:channel:set	missing		-	main switches the update channel; not traced yet.
+hermes:updates:check	kept	ipc:updates.check	guess	Same.
+hermes:updates:metric:ack	missing		-	main's update-run metric (update-metrics.ts), telemetry as main (SPEC 6.2); not traced yet.
+hermes:updates:metric:pending	missing		-	As updates:metric:ack.
+hermes:updates:metric:take	missing		-	As updates:metric:ack.
+hermes:updates:prestage:get	merged	ipc:settings.get	guess	backgroundPrestage is a desktop setting.
+hermes:updates:prestage:set	merged	ipc:settings.set	guess	As updates:prestage:get.
+hermes:updates:progress	merged	ipc:updates.changed	guess	Download progress is UpdateStatus downloading.percent.
+hermes:updates:status	kept	ipc:updates.changed	guess	Same.
+hermes:user-device:authorize	merged	wire:display.lease.acquire	guess	Computer use moved to the backend's display.* verbs (audit: a different design).
+hermes:user-device:cancel	merged	wire:display.lease.release	guess	As user-device:authorize.
+hermes:user-device:changed	merged	wire:display.status	guess	As user-device:authorize.
+hermes:user-device:exec	merged	wire:display.input	guess	As user-device:authorize.
+hermes:user-device:forget-agent	missing		-	main forgets an agent's device grant; not traced in display.* yet.
+hermes:user-device:grant	merged	wire:display.lease.acquire	guess	As user-device:authorize.
+hermes:user-device:release	merged	wire:display.lease.release	guess	As user-device:authorize.
+hermes:user-device:set-mode	missing		-	main sets the device mode; not traced in display.* yet.
+hermes:user-device:state	merged	wire:display.status	guess	As user-device:authorize.
+hermes:version	merged	boot:version	guess	The app version is a boot fact.
+hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	guess	Same.
+hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	guess	Same.
+hermes:wake-indicator:get	missing		-	main answers the wake cue's state to a window that just loaded; not traced yet.
+hermes:wake-indicator:set	kept	ipc:wake.set	guess	Same.
+hermes:wake-indicator:state	kept	ipc:wake.state	guess	Same.
+hermes:watchDirectory	merged	ipc:watch.start	guess	File watches are one channel.
+hermes:watchPreviewFile	merged	ipc:watch.start	guess	File watches are one channel.
+hermes:window-control	kept	ipc:window.control	guess	Same.
+hermes:window-state-changed	kept	ipc:window.changed	guess	Same.
+hermes:window:openBrowser	kept	ipc:window.openBrowser	guess	Same.
+hermes:window:openInTerminal	kept	ipc:window.openInTerminal	guess	Same.
+hermes:window:openInstance	kept	ipc:window.openInstance	guess	Same.
+hermes:window:openSession	kept	ipc:window.openSession	guess	Same.
+hermes:window:readBelow	missing		-	main reads what is below a window (for the HUD); not traced yet.
+hermes:window:relay	kept	ipc:window.relay;ipc:window.relayed	guess	Same.
+hermes:window:size	missing		-	main grows the window for chat onboarding (window-growth.ts); not traced yet.
+hermes:workspace:sanitize	missing		-	main sanitises a workspace cwd; not traced yet.
+hermes:writeClipboard	kept	ipc:clipboard.writeText	guess	Same.
+hermes:zoom:changed	merged	ipc:settings.changed	guess	zoomLevel is a desktop setting.
+hermes:zoom:get	merged	ipc:settings.get	guess	As zoom:changed.
+hermes:zoom:set-percent	merged	ipc:settings.set	guess	As zoom:changed.

@@ -8,10 +8,15 @@
  * - `merged`: folded into another channel, a boot fact, a wire verb or a shared constant;
  * - `not-needed`: gone on purpose, which only an operator decision (`spec:6.N`) or a REASONS row
  *   (`reasons:<words of the row>`) can say;
- * - `missing`: not built yet. The set can only shrink (`MISSING_AT_MOST` goes down, never up).
+ * - `missing`: not built yet (basis `-`).
  *
- * A target names something that must exist: `ipc:<channel>` in the channel table, `wire:<method>` in
- * the generated wire contract, `boot:<fact>` a boot fact, `file:<path>` a file of this repository.
+ * Targets are `;`-separated and each names something that must exist: `ipc:<channel>` in the channel
+ * table, `wire:<method>` in the generated wire contract, `boot:<fact>` a boot fact, `file:<path>` a file
+ * of this repository.
+ *
+ * `basis` says how a kept or merged row is known: `guess` (matched by name and purpose), `read:<where>`
+ * (both sides' handlers read; `main`'s file and line) or `test:<path>` (a test of this tree shows it).
+ * Guesses and missing rows together can only shrink: `UNPROVEN_AT_MOST` goes down, never up.
  */
 
 import { describe, expect, test } from 'bun:test'
@@ -21,8 +26,8 @@ import { channels } from '@hermes/desktop-ipc'
 import type { BootFacts } from '@hermes/desktop-ipc'
 
 const ROOT = join(import.meta.dir, '../../../..')
-/** Lowered each time a missing row is built; raising it is a scope cut and is not allowed. */
-const MISSING_AT_MOST = 90
+/** Guessed plus missing rows. Lowered as rows are read, tested or built; never raised. */
+const UNPROVEN_AT_MOST = 307
 
 const bootKeys = {
   window: true,
@@ -46,6 +51,7 @@ interface Row {
   readonly channel: string
   readonly verdict: Verdict
   readonly targets: readonly string[]
+  readonly basis: string
   readonly reason: string
 }
 
@@ -55,14 +61,15 @@ function readLedger(): Row[] {
   const [header, ...lines] = readFileSync(join(ROOT, 'contracts/desktop/ipc-ledger.tsv'), 'utf8')
     .trimEnd()
     .split('\n')
-  expect(header).toBe('main_channel\tverdict\ttarget\treason')
+  expect(header).toBe('main_channel\tverdict\ttarget\tbasis\treason')
   return lines.map((text, index) => {
     const cells = text.split('\t')
-    expect(cells, `ledger line ${index + 2}`).toHaveLength(4)
-    const [channel = '', verdict = '', target = '', reason = ''] = cells
+    expect(cells, `ledger line ${index + 2}`).toHaveLength(5)
+    const [channel = '', verdict = '', target = '', basis = '', reason = ''] = cells
     if (!isVerdict(verdict))
       throw new Error(`ledger line ${index + 2}: unknown verdict ${JSON.stringify(verdict)}`)
-    return { line: index + 2, channel, verdict, targets: target.split(' ').filter(Boolean), reason }
+    const targets = target.split(';').filter(Boolean)
+    return { line: index + 2, channel, verdict, targets, basis, reason }
   })
 }
 
@@ -150,8 +157,19 @@ describe('the IPC ledger of main’s 307 preload channels', () => {
     expect(bad.map(row => `line ${row.line} ${row.channel}`)).toEqual([])
   })
 
-  test('the missing set only shrinks', () => {
-    const missing = rows.filter(row => row.verdict === 'missing')
-    expect(missing.length).toBeLessThanOrEqual(MISSING_AT_MOST)
+  test('each row says how it is known', () => {
+    const bad = rows.filter(row =>
+      row.verdict === 'missing'
+        ? row.basis !== '-'
+        : !(row.basis === 'guess' || /^read:\S/.test(row.basis) || /^test:\S/.test(row.basis)),
+    )
+    expect(bad.map(row => `line ${row.line} ${row.channel}: ${row.basis}`)).toEqual([])
+    const tests = rows.flatMap(row => (row.basis.startsWith('test:') ? [row.basis.slice(5)] : []))
+    expect(tests.filter(path => !existsSync(join(ROOT, path)))).toEqual([])
+  })
+
+  test('the unproven set (guessed or missing) only shrinks', () => {
+    const unproven = rows.filter(row => row.verdict === 'missing' || row.basis === 'guess')
+    expect(unproven.length).toBeLessThanOrEqual(UNPROVEN_AT_MOST)
   })
 })
