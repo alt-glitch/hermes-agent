@@ -11,6 +11,7 @@ import type { PluginInfo, PluginOffer, WireClient } from '@hermes/wire'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 
 import { useServices } from '../../app/services'
+import { BuiltInFeatures } from '../../plugins/built-in-features'
 import { DesktopInventory } from '../../plugins/inventory'
 import { Button } from '../../ui/button'
 import {
@@ -258,6 +259,7 @@ export const PluginsMarket = ({
             {feed.message}
           </CatalogAlert>
         )}
+        <BuiltInFeatures needle={query.trim().toLowerCase()} />
         <DesktopInventory needle={query.trim().toLowerCase()} />
         <div className="min-h-0 flex-1">
           {installed === null && feed.status === 'loading' ? (

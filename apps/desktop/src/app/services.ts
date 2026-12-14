@@ -35,6 +35,7 @@ import { createPlayback, type Playback } from '../voice/playback'
 import { chime, completionSound } from '../notify/sounds'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createDesktopPlugins, type DesktopPlugins } from '../plugins/runtime'
+import { createFeatureSwitches, type FeatureSwitches } from '../plugins/decisions'
 import { watchMcpHealth } from '../capabilities/mcp-health'
 import type { IncomingInstall } from './deep-links'
 import { createBackends, type Backends, type Dial } from './backends'
@@ -154,6 +155,8 @@ export interface Services extends WindowBasics {
   readonly skillDraft: Store<{ readonly profile: string; readonly command: string } | null>
   readonly incomingInstall: Store<IncomingInstall | null>
   readonly desktopPlugins: DesktopPlugins
+  /** The built-in features main shipped as desktop plugins (Agents, Kanban, Radio): on or off on this machine. */
+  readonly features: FeatureSwitches
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
   readonly markdown: MarkdownKit
 }
@@ -471,6 +474,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     incomingInstall: createStore<IncomingInstall | null>(null),
     desktopPlugins: createDesktopPlugins(window, backends.connected),
+    features: createFeatureSwitches(window.kv),
     markdown: createMarkdownKit(),
   }
   desktop?.attach(services)
