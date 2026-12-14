@@ -9,7 +9,6 @@ onepassword_secrets_cli.py.
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +24,6 @@ pytestmark = [requires_main, pytest.mark.platforms("posix")]
 NEW = Path(sys.executable).parent / "hermes"
 PROJECT = "0d5b2bd6-1c2f-4d73-9b1e-3a4c5d6e7f80"
 TERMINAL = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb"}
-_BINARY_ROW = re.compile(r"(│   (?:bws|op) binary +)(?:<side>|/)\S*")
 BWS = """#!/usr/bin/env python3
 import json, os, sys
 root = os.path.dirname(os.path.abspath(__file__))
@@ -71,7 +69,19 @@ ONEPASSWORD = "  onepassword:\n    enabled: true\n    cache_ttl_seconds: 0\n"
 
 def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: str,
          args: list[str], *, fresh: bool = True) -> tuple[int, str, str, list[str]]:
-    side = tmp / ("main" if main else "ours")  # the same length: Rich truncates the binary path alike
+    """One side's run, left in `<tmp>/main` or `<tmp>/ours`. Both run at the same path (`<tmp>/side`, renamed after
+    the run): Rich wraps and cuts a long path where the column falls, so only an equal path prints alike."""
+    kept, side = tmp / ("main" if main else "ours"), tmp / "side"
+    if kept.exists():
+        kept.rename(side)
+    try:
+        return _run_at(main, side, vault, config, dotenv, args, fresh=fresh)
+    finally:
+        side.rename(kept)
+
+
+def _run_at(main: bool, side: Path, vault: dict[str, object], config: str, dotenv: str,
+            args: list[str], *, fresh: bool) -> tuple[int, str, str, list[str]]:
     home, tools = side / "home", side / "tools"
     home.mkdir(parents=True, exist_ok=not fresh)
     tools.mkdir()
@@ -95,10 +105,7 @@ def _run(main: bool, tmp: Path, vault: dict[str, object], config: str, dotenv: s
     if main:
         stop_daemons(side)  # main may start its default-plugin installer in the background
     runs = sorted(set((tools / "runs.log").read_text().splitlines()))
-    # The panel cuts the helper's path (and its version after it) to the column: the cut falls at a place that
-    # depends on where pytest put the run, so that one row is compared up to the path.
-    stdout = _BINARY_ROW.sub(r"\g<1><path>", done.stdout.replace(str(side), "<side>"))
-    return done.returncode, stdout, done.stderr.replace(str(side), "<side>"), runs
+    return done.returncode, done.stdout, done.stderr, runs
 
 
 TOKEN = "BWS_ACCESS_TOKEN=0.machine-token\n"
