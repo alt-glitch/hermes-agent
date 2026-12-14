@@ -5,68 +5,13 @@
 Only a manifest and explicit enablement can authorize code. Old packages are listed for migration.
 """
 
-import enum
-from collections.abc import Mapping
-from contextlib import closing
-from dataclasses import dataclass
 from pathlib import Path
 
-from hermes.core.config.store import Config
-from hermes.core.home import Home
-from hermes.core.profiles.ownership import marker
-from hermes.plugins import Plugins, bind_memory, memory_sources
-from hermes.services.memory.settings import ProviderName
+from hermes.plugins import MemoryBackend as ProviderPlugin
+from hermes.plugins import MemoryState as State
+from hermes.plugins import memory_backends as backends
 
-
-class State(enum.Enum):
-    LEGACY = "not loaded by this build"
-    INACTIVE = "not selected"
-    DISABLED = "disabled"
-    REMOTE = "runs elsewhere"
-    FAILED = "could not load"
-    AVAILABLE = "available"
-    UNAVAILABLE = "not available"
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderPlugin:
-    name: ProviderName
-    folder: Path
-    state: State = State.LEGACY
-    hint: str = ""
-
-
-def backends(home: Home, environ: Mapping[str, str], cwd: Path, config: Config, selected: str) -> list[ProviderPlugin]:
-    """Inspect manifests. Only the selected backend is initialized, then closed before returning."""
-    found: list[ProviderPlugin] = []
-    with closing(Plugins.open(home, environ, cwd=cwd)) as plugins:
-        sources = memory_sources(plugins)
-        for source in sources:
-            entry, backend = source.plugin, source.backend
-            name = ProviderName(backend.name)
-            hint = "no setup needed"
-            if entry.manifest:
-                if entry.manifest.secrets:
-                    hint = "requires API key"
-                elif entry.manifest.settings:
-                    hint = "local"
-            if not entry.usable:
-                state = State.DISABLED
-                hint = f"enable with hermes plugins enable {entry.id}"
-            elif marker(home):
-                state = State.REMOTE
-            elif name != selected:
-                state = State.INACTIVE
-            else:
-                own = config.get(("memory", name))
-                binding = bind_memory(plugins, name, own if isinstance(own, dict) else {}, probe=True)
-                if binding is None:
-                    state = State.FAILED
-                else:
-                    with closing(binding):
-                        state = State.AVAILABLE if binding.available() else State.UNAVAILABLE
-            found.append(ProviderPlugin(name, entry.path, state, hint))
-    return found
+__all__ = ["ProviderPlugin", "State", "backends", "installed"]
 
 
 def installed(roots: list[Path]) -> list[ProviderPlugin]:
@@ -78,7 +23,7 @@ def installed(roots: list[Path]) -> list[ProviderPlugin]:
         except OSError:
             continue
         found += [
-            ProviderPlugin(ProviderName(c.name), c)
+            ProviderPlugin(c.name, c)
             for c in children
             if c.is_dir() and not (c / "plugin.toml").exists() and not c.name.startswith(("_", ".")) and _is_provider(c)
         ]

@@ -15,6 +15,9 @@ accepted resource whose `clientState` matches (constant time) becomes one messag
 redelivery is the same message), handed to the sink before the answer: 202 when anything was taken,
 403 when every item failed `clientState`, 400 otherwise (malformed, unknown resource); a request from
 outside the allowed CIDRs is 403 before its body is read. Out: answers are written to the log only.
+A profile that enabled `main`'s Teams meeting pipeline plugin (left out of this version) has its genuine
+notifications acknowledged (202) and dropped instead (`PlatformSettings.drop_inbound`), as `main` did when the
+pipeline could not run, so Graph neither retries nor feeds the agent a meeting's every change.
 """
 
 import asyncio
@@ -153,6 +156,7 @@ class MSGraphWebhookAdapter:
         self.max_body = max_body
         self.template = template
         self.accepted = 0
+        self.drop = ""     # why genuine notifications are acknowledged and dropped ("": they reach the agent)
         self._closed = asyncio.Event()
 
     async def connect(self) -> Identity:
@@ -212,6 +216,10 @@ class MSGraphWebhookAdapter:
                 continue
             if not genuine(item, self.client_state):
                 forged += 1
+                continue
+            if self.drop:   # its consumer is not in this version: acknowledged, so Graph does not retry
+                log.debug("[msgraph_webhook] Dropping notification %s: %s", item.get("id"), self.drop)
+                taken += 1
                 continue
             try:
                 await sink(inbound(item, self.template))
@@ -283,4 +291,5 @@ def create(settings: PlatformSettings, home: Home) -> MSGraphWebhookAdapter:
         client_state=state, resources=[r for r in resources if r], allowed=allowed,
         max_body=max(1, parse_int(extra.get("max_body_bytes"), 1 << 20)), template=str(extra.get("prompt") or ""))
     adapter.listener = settings.listener
+    adapter.drop = settings.drop_inbound
     return adapter

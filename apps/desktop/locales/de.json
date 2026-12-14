@@ -2082,6 +2082,7 @@
         "providerDesc": "{name} ergänzt jede Sitzung um eigene Erinnerungen, zusätzlich zur integrierten Ebene.",
         "providerNotReadyDesc": "{name} ist der gespeicherte Anbieter, liefert aber erst Erinnerungen, wenn er bereit ist. Die integrierte Ebene funktioniert so oder so.",
         "providerUnknownDesc": "{name} ist der gespeicherte Anbieter; Hermes konnte nicht lesen, ob er bereit ist.",
+        "notInVersionDesc": "{name} ist in dieser Hermes-Version nicht verfügbar. Stattdessen wird der integrierte Speicher verwendet; deine {name}-Einstellungen bleiben erhalten.",
         "statusUnavailable": "Speicherstatus nicht verfügbar",
         "statusUnavailableDesc": "Konnte nicht lesen, welcher Speicheranbieter aktiv ist und ob er bereit ist.",
         "retry": "Erneut versuchen",
@@ -2089,7 +2090,11 @@
           "ready": "bereit",
           "needs_config": "Einrichtung nötig",
           "unavailable": "nicht verfügbar",
-          "missing": "nicht installiert"
+          "missing": "nicht installiert",
+          "installed": "installiert",
+          "disabled": "ausgeschaltet",
+          "remote": "läuft anderswo",
+          "not_in_version": "nicht in dieser Version"
         },
         "builtinLayer": "Integrierte Ebene",
         "onByDefault": "Standardmäßig an",
