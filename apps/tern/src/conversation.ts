@@ -118,6 +118,8 @@ export class Conversation {
       case 'delegation.changed':
         this.activity.delegations.set(event.delegation.id, event.delegation)
         break
+      case 'program.changed':
+        break
       case 'process.changed':
         this.activity.processes.set(event.process.id, event.process)
         break

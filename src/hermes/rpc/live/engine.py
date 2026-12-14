@@ -72,6 +72,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
+from hermes.core.program import Program
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
@@ -159,10 +160,11 @@ class AgentEngine:
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
     metrics: Recorder = DISCARD
     """Where the conversations' shared metrics go (the profile's recorder)."""
-    background: Callable[[SessionId, Process | OutputChunk | Delegation], None] | None = None
+    background: Callable[[SessionId, Process | OutputChunk | Delegation | Program], None] | None = None
     """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
-    `process.changed`), what a process printed (`process.output`) or a delegation (a child started, began a tool,
-    ended: `delegation.changed`)."""
+    `process.changed`), what a process printed (`process.output`), a delegation (a child started, began a tool,
+    ended: `delegation.changed`) or a code-mode program (a call started or ended, the program ended:
+    `program.changed`)."""
     completions: Callable[[SessionId], None] = lambda _key: None
     """Told when an open conversation has a notification to run as a turn of its own between the user's (a
     background delegation's result, a background process's completion or watch match): the registry queues it
@@ -530,6 +532,7 @@ class AgentEngine:
             opened.session.tool_state.observe_process = lambda value: background(key, value)
             opened.session.tool_state.observe_output = lambda chunk: background(key, chunk)
             opened.session.tool_state.observe_delegation = lambda value: background(key, value)
+            opened.session.tool_state.observe_program = lambda value: background(key, value)
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)

@@ -20,6 +20,7 @@ from typing import Literal
 
 from hermes.core.background import OutputChunk, Process
 from hermes.core.delegation import Delegation
+from hermes.core.program import Program
 from hermes.model.errors import Reason
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
@@ -297,6 +298,16 @@ class DelegationChanged:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProgramChanged:
+    """A code-mode program (an `execute_code` call with `code_execution.code_mode` on) changed: one of its tool calls
+    started or ended, or the program ended (exactly once: `succeeded`, `failed` or `interrupted`). The whole value
+    each time; a surface draws it under the `execute_code` call it names."""
+
+    kind: Literal["program.changed"] = "program.changed"
+    program: Program
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class HistoryRewound:
     """The end of the stored transcript was taken back (`sessions.rewind`, `/undo`, `/retry`): the
     messages in `removed` left the conversation; `last_message` is now the newest stored one."""
@@ -338,7 +349,7 @@ type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
     | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged | PluginEvent
-    | ProcessChanged | ProcessOutput | DelegationChanged
+    | ProcessChanged | ProcessOutput | DelegationChanged | ProgramChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,

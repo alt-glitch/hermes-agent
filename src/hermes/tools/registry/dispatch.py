@@ -409,7 +409,7 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> Ran:
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
         return ran(ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
                                Status.ERROR))
-    outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id), call.id)
+    outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id, tools=surface), call.id)
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
     produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \

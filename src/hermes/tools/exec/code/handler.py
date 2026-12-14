@@ -18,14 +18,16 @@ from pathlib import Path
 from hermes.core.config.store import Config
 from hermes.core.config.views import CodeExecutionSection
 from hermes.core.json import JsonObject, to_json
+from hermes.core.scalars import parse_bool
 from hermes.core.units import Seconds, seconds
 from hermes.tools.approval import Kind, Request
 from hermes.tools.exec import PolicyError, TerminalPolicy, child_environ, environment, isolated, policy
 from hermes.tools.exec.backends import BackendError
 from hermes.tools.exec.code import calls as _calls
 from hermes.tools.exec.code import kernel as _kernel
-from hermes.tools.exec.code import output, remote, remote_kernel
+from hermes.tools.exec.code import output, remote, remote_kernel, signatures
 from hermes.tools.exec.code.capacity import Capacity, Limits, Owner
+from hermes.tools.exec.code.program import ProgramRun, default_surface
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 
@@ -47,6 +49,7 @@ class Settings:
     max_tool_calls: int
     mode: str
     limits: Limits
+    code_mode: bool = False            # programs call every tool of the conversation (`hermes.tools.exec.code.program`)
 
     @classmethod
     def parse(cls, config: Config) -> Settings:
@@ -63,7 +66,8 @@ class Settings:
         mode = section.mode.strip().lower()
         return cls(timeout=seconds(number("timeout", 300)), max_tool_calls=int(number("max_tool_calls", 50)),
                    mode=mode if mode in _MODES else "project",
-                   limits=Limits(max(1, section.max_session_kernels), seconds(max(1, section.kernel_idle_timeout))))
+                   limits=Limits(max(1, section.max_session_kernels), seconds(max(1, section.kernel_idle_timeout))),
+                   code_mode=parse_bool(section.unknown.get("code_mode")))
 
 
 def guard(args: Mapping[str, object], ctx: ToolContext) -> Request | None:
@@ -93,11 +97,38 @@ def execute_code(args: Mapping[str, object], ctx: ToolContext) -> str:
         return tool_error(f"execute_code refused: {exc} (profile terminal policy unresolved; fix the profile's "
                           "config.yaml / .env and retry)")
     settings = Settings.parse(ctx.config)
-    calls = _calls.Calls(ctx, _calls.sandbox_tools(ctx), settings.max_tool_calls)
     reset = bool(args.get("reset", False))
+    if settings.code_mode:
+        return _run_program(code, ctx, terminal, settings, reset=reset)
+    calls = _calls.Calls(ctx, _calls.sandbox_tools(ctx), settings.max_tool_calls)
     if terminal.backend != "local":
         return _run_remote(code, ctx, terminal, settings, calls, reset=reset)
     return json.dumps(_run_local(code, ctx, settings, calls, reset=reset), ensure_ascii=False)
+
+
+def _run_program(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, *, reset: bool) -> str:
+    """Code mode: the program's calls go through `ProgramRun` (every tool of the conversation, typed failures,
+    concurrent reads, a published `Program`); where the program runs is execute_code's, unchanged."""
+    surface = ctx.tools or default_surface()
+    program = ProgramRun(ctx, surface, settings.max_tool_calls)
+    stubs = (signatures.stub(name, surface.served(name) or spec.schema) for name in sorted(program.tools)
+             if (spec := surface.lookup(name)) is not None)
+    functions = "".join(signatures.function(stub) for stub in stubs if stub is not None)
+    with program.attached():
+        if terminal.backend != "local":
+            result = json.loads(_run_remote(code, ctx, terminal, settings, program, reset=reset, functions=functions))
+        else:
+            result = _run_local(code, ctx, settings, program, reset=reset, functions=functions)
+        match result.get("status"):
+            case "success":
+                program.end("success")
+            case "timeout":
+                program.end("timeout")
+            case "interrupted":
+                program.end("interrupted")
+            case _:
+                program.end("error", str(result.get("error") or "")[:300])
+    return json.dumps(result, ensure_ascii=False)
 
 
 # --- the local session kernel --------------------------------------------------------------------
@@ -154,11 +185,12 @@ def _kernel_for(ctx: ToolContext, spec: _kernel.Spec, owner: Owner[_kernel.Kerne
     return kernel, False, state_reset
 
 
-def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Calls, *, reset: bool) -> JsonObject:
+def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Calls | ProgramRun, *, reset: bool,
+               functions: str | None = None) -> JsonObject:
     started = time.monotonic()
     mode = settings.mode
     cwd, missing = _directory(ctx, mode)
-    spec = _kernel.Spec(_python(mode, ctx.environ), cwd, mode, calls.tools)
+    spec = _kernel.Spec(_python(mode, ctx.environ), cwd, mode, calls.tools, functions)
     candidate = Owner[_kernel.Kernel](ctx.home.key, ctx.delegated)
     owner: Owner[_kernel.Kernel] = ctx.state.extra.setdefault(_KERNEL, candidate)
     if owner is candidate:
@@ -188,8 +220,8 @@ def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Ca
     return result
 
 
-def _cell_result(ctx: ToolContext, settled: _kernel.Settled, settings: Settings, calls: _calls.Calls, started: float,
-                 kernel: JsonObject) -> JsonObject:
+def _cell_result(ctx: ToolContext, settled: _kernel.Settled, settings: Settings, calls: _calls.Calls | ProgramRun,
+                 started: float, kernel: JsonObject) -> JsonObject:
     clean = output.redactor(ctx)
     payload = settled.payload
     if warning := output.stale_warning(payload.get("stale_modules"), clean):
@@ -230,8 +262,8 @@ def _cell_result(ctx: ToolContext, settled: _kernel.Settled, settings: Settings,
 # --- other backends ------------------------------------------------------------------------------
 
 
-def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, calls: _calls.Calls,
-                *, reset: bool) -> str:
+def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings,
+                calls: _calls.Calls | ProgramRun, *, reset: bool, functions: str | None = None) -> str:
 
     started = time.monotonic()
     try:
@@ -246,7 +278,7 @@ def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings:
                 ctx.state.extra["code.remote"] = session
                 env.on_close(session.close)
             cwd = env.cwd or env.default_cwd
-        spec = remote_kernel.Spec(cwd, calls.tools, settings.limits.idle)
+        spec = remote_kernel.Spec(cwd, calls.tools, settings.limits.idle, functions)
         cell = session.execute(spec, code, timeout=settings.timeout, reset=reset, limits=settings.limits,
                                cancelled=lambda: ctx.cancel.is_set, dispatch=calls)
         if cell is not None:
@@ -256,7 +288,7 @@ def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings:
         if ctx.cancel.is_set:
             return _failure("Interrupted before the remote session could start.")
         ran = remote.run(env.backend, code, calls.tools, calls, timeout=settings.timeout,
-                         cwd=cwd, cancelled=lambda: ctx.cancel.is_set)
+                         cwd=cwd, cancelled=lambda: ctx.cancel.is_set, functions=functions)
     except (BackendError, ImportError, OSError) as exc:
         return _failure(output.redactor(ctx)(str(exc)), made=calls.made, duration=round(time.monotonic() - started, 2))
     status = {124: "timeout", 130: "interrupted"}.get(ran.exit_code, "success")

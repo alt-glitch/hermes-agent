@@ -21,8 +21,10 @@ if TYPE_CHECKING:
     from hermes.core.edits import FileEdit
     from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
+    from hermes.core.program import Program
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
+    from hermes.tools.registry.surface import ToolSurface
     from hermes.tools.shell_hooks import Live
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
@@ -277,6 +279,9 @@ class ConversationState:
     """The newest value of each delegation this conversation made (`hermes.agent.delegation.tree`)."""
     observe_delegation: Callable[[Delegation], None] | None = None
     """Told a delegation's whole value each time one of its children starts, changes tool or ends."""
+    observe_program: Callable[[Program], None] | None = None
+    """Told a code-mode program's whole value each time one of its calls starts or ends, and when it ends
+    (`hermes.tools.exec.code.program`); None: nobody is watching."""
 
     profile_owner: ProfileOwner | None = None
     """The profile directory attached to this conversation before its first turn."""
@@ -409,6 +414,7 @@ class ToolContext:
     # a delegated child: the platform of the conversation it works for, whose approval settings it is judged under
     # (None: a conversation of the user's)
     delegated_for: str | None = None
+    tools: ToolSurface | None = None    # the conversation's tools, set by `dispatch.run` for the call it runs
 
     @property
     def delegated(self) -> bool:

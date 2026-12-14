@@ -19,6 +19,7 @@ from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.core.program import Program
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.handlers import config_files
@@ -172,7 +173,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
-    def background(key: SessionId, value: Process | OutputChunk | Delegation) -> None:
+    def background(key: SessionId, value: Process | OutputChunk | Delegation | Program) -> None:
         match value:
             case Process():
                 streams.emit(key, ev.ProcessChanged(process=value))
@@ -180,6 +181,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 streams.emit(key, ev.ProcessOutput(chunk=value))
             case Delegation():
                 streams.emit(key, ev.DelegationChanged(delegation=value))
+            case Program():
+                streams.emit(key, ev.ProgramChanged(program=value))
 
     metrics = recorder(home, config_files.environ(home))
     def completion(key: SessionId) -> None:   # `live` is bound below, before any session opens
@@ -217,7 +220,7 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 background: Callable[[SessionId, Process | OutputChunk | Delegation], None] | None = None,
+                 background: Callable[[SessionId, Process | OutputChunk | Delegation | Program], None] | None = None,
                  metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None,
                  completions: Callable[[SessionId], None] = lambda _key: None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of

@@ -6,6 +6,7 @@ the result carries one) is reported in the execute_code result."""
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
@@ -18,25 +19,23 @@ from hermes.tools.registry.types import ToolContext
 logger = logging.getLogger(__name__)
 
 SANDBOX_TOOLS = frozenset({"web_search", "web_extract", "read_file", "write_file", "search_files", "patch", "terminal"})
-SURFACE_KEY = "tools.surface"          # where the conversation's owner keeps its pinned ToolSurface
 # Terminal options that need a session the script does not have.
 _FOREGROUND_ONLY = ("background", "pty", "notify", "notify_on_complete", "watch_patterns", "heartbeat",
                     "persist_on_release")
 
 
 def sandbox_tools(ctx: ToolContext) -> frozenset[str]:
-    """The sandbox tools this conversation offers; every one when no surface is known."""
-    surface = ctx.state.extra.get(SURFACE_KEY)
-    if surface is None:
+    """The sandbox tools this conversation offers (a disabled toolset's tools are not among them: main
+    f75b1d21b4, 812b6f0f40); every one when no surface is known (a host that calls the handler directly)."""
+    if ctx.tools is None:
         return SANDBOX_TOOLS
-    offered = set(getattr(surface, "names", ())) | set(getattr(surface, "deferred", ()))
-    return SANDBOX_TOOLS & frozenset(offered)
+    return SANDBOX_TOOLS & (ctx.tools.names | ctx.tools.deferred)
 
 
 def _surface(ctx: ToolContext, tools: frozenset[str]) -> ToolSurface:
     """The conversation's surface, or one holding just the sandbox tools when the host keeps none."""
-    if (surface := ctx.state.extra.get(SURFACE_KEY)) is not None:
-        return surface
+    if ctx.tools is not None:
+        return ctx.tools
     table = registry.load()
     specs = {name: table[name] for name in sorted(tools) if name in table}
     definitions = tuple({"type": "function", "function": {**spec.schema, "name": name}} for name, spec in specs.items())
@@ -79,6 +78,17 @@ class Calls:
         if (error := _error_of(result)) and len(self.errors) < 5:
             self.errors.append({"tool": tool, "error": error})
         return result
+
+    def submit(self, tool: str, args: object, reply: Callable[[str], None]) -> None:
+        """The kernel's interface: answered inline, one call at a time, as main's execute_code does."""
+        reply(self(tool, args))
+
+    def waited(self) -> float:
+        """Never: a call answered inline holds the kernel's loop, so the deadline is not read while it runs."""
+        return 0.0
+
+    def expired(self) -> None:
+        """Nothing to stop: an inline call has ended before the deadline is read."""
 
     def _run(self, tool: str, args: object) -> str:
         try:
