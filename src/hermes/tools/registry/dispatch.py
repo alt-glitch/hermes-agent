@@ -29,6 +29,7 @@ from hermes.model import ToolCall
 from hermes.tools import registry, shell_hooks
 from hermes.tools.connectors import bridge, gateway
 from hermes.tools.device.descriptor import DEVICE_TOOL_NAMES
+from hermes.tools.device.routing import route_call
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
@@ -309,8 +310,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
                 outcome = _handler_result(spec, args, target)
         except DisplayError as error:
             outcome = ToolOutcome(tool_error(str(error)), Status.DENIED, denied_by="policy")
-    elif "device" in args and spec.name in DEVICE_TOOL_NAMES and ctx.device_dispatch is not None:
-        outcome = ctx.device_dispatch(spec.name, args, ctx, lambda rest, on: _handler_result(spec, dict(rest), on))
+    elif "device" in args and spec.name in DEVICE_TOOL_NAMES:
+        outcome = route_call(spec.name, args, ctx, lambda rest, on: _handler_result(spec, dict(rest), on))
     else:
         outcome = _handler_result(spec, args, ctx)
     if scripts is not None:

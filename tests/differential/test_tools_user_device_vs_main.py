@@ -13,8 +13,9 @@ from dataclasses import replace
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.tools.device.descriptor import UserDevice, agent_host_summary
-from hermes.tools.device.dispatch import NOT_CONNECTED_ERROR, WITHDRAWN_ERROR, describe
+from hermes.tools.device.dispatch import describe
 from hermes.tools.device.prompt import block
+from hermes.tools.device.routing import NOT_CONNECTED_ERROR, WITHDRAWN_ERROR
 from hermes.tools.device.schema import device_property
 
 pytestmark = requires_baseline

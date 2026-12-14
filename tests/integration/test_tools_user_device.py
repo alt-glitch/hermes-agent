@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +22,9 @@ from hermes.core.home import Home
 from hermes.model import Cancel, ToolCall
 from hermes.tools import ConversationState, SurfaceContext, ToolContext, build_surface
 from hermes.tools.device.descriptor import UserDevice, agent_host_summary
-from hermes.tools.device.dispatch import NOT_CONNECTED_ERROR, WITHDRAWN_ERROR
-from hermes.tools.device.dispatch import dispatch as device_dispatch
+from hermes.tools.device.dispatch import run_on_device
 from hermes.tools.device.route import DeviceRequestError, GrantBook
+from hermes.tools.device.routing import NOT_CONNECTED_ERROR, WITHDRAWN_ERROR
 from hermes.tools.device.schema import device_property, offered
 from hermes.tools.exec.environment import close
 from hermes.tools.registry import dispatch
@@ -100,7 +101,7 @@ def _context(tmp_path: Path, computer: Computer | None, **environ: str) -> ToolC
     host.mkdir()
     env = {"HOME": str(host), "PATH": os.environ["PATH"], **environ}
     return ToolContext(Home.at(host / ".hermes"), host, env, Config({}), "s", "desktop", ConversationState(),
-                       user_device=computer, device_dispatch=device_dispatch)
+                       user_device=computer, device_dispatch=run_on_device)
 
 
 def _surface(ctx: ToolContext, device: UserDevice | None) -> ToolSurface:
@@ -225,7 +226,7 @@ def test_an_interrupted_call_never_sends_its_command(tmp_path: Path, computer: C
     cancel = Cancel()
     ctx = _context(tmp_path, computer)
     ctx = ToolContext(ctx.home, ctx.cwd, ctx.environ, ctx.config, ctx.session_id, ctx.platform, ctx.state,
-                      cancel=cancel, user_device=computer, device_dispatch=device_dispatch)
+                      cancel=cancel, user_device=computer, device_dispatch=run_on_device)
 
     def authorize(params: Mapping[str, Any]) -> Mapping[str, Any]:
         cancel.set()  # the person stopped the turn while the card was up, then allowed it
@@ -236,6 +237,21 @@ def test_an_interrupted_call_never_sends_its_command(tmp_path: Path, computer: C
     dispatch.run(ToolCall("1", "terminal", json.dumps({"command": "touch late", "device": "user"})),
                  _surface(ctx, computer.device), ctx)
     assert "device.exec" not in computer.methods() and not (computer.root / "late").exists()
+    close(ctx.state)
+
+
+def test_without_a_device_dispatcher_a_user_call_is_refused_and_an_agent_call_runs_here(
+        tmp_path: Path, computer: Computer) -> None:
+    """A context the conversation's assembly did not build (no `device_dispatch`) never runs a device="user" call on
+    this host; device="agent" runs here with the argument dropped, as `main`'s dispatch strips it."""
+    ctx = replace(_context(tmp_path, computer), device_dispatch=None)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    refused = call("write_file", path="notes.txt", content="hello\n", device="user")
+    assert refused == {"error": "device=\"user\" is not available for write_file in this session: no computer of "
+                                "the user's is connected to it. Use device=\"agent\"."}
+    assert computer.sent == [] and not (ctx.cwd / "notes.txt").exists() and not (computer.root / "notes.txt").exists()
+    assert call("write_file", path="here.txt", content="hi\n", device="agent")["bytes_written"] == 3
+    assert (ctx.cwd / "here.txt").read_text() == "hi\n" and computer.sent == []
     close(ctx.state)
 
 
@@ -275,7 +291,7 @@ def test_a_sandboxed_agent_still_asks_before_a_dangerous_command_on_the_users_co
     (computer.root / "keep").mkdir()
     ctx = _context(tmp_path, computer, TERMINAL_ENV="docker")
     ctx = ToolContext(ctx.home, ctx.cwd, ctx.environ, ctx.config, ctx.session_id, ctx.platform, ctx.state,
-                      oneshot=True, user_device=computer, device_dispatch=device_dispatch)
+                      oneshot=True, user_device=computer, device_dispatch=run_on_device)
     result = _caller(ctx, _surface(ctx, computer.device))("terminal", command=f"rm -rf {computer.root}/keep",
                                                           device="user")
     assert "device.exec" not in computer.methods() and (computer.root / "keep").is_dir()

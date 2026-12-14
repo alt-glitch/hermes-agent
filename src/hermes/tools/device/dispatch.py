@@ -1,7 +1,7 @@
 """One `device="user"` tool call on the user's computer: the dispatch seam around a device-capable handler.
 
-A call without `device` (or with `device="agent"`) runs as before. A `device="user"` call: finds the conversation's
-route; answers `main`'s turned-off or not-connected sentence when it cannot reach the computer; asks
+`routing.route_call` has already kept a call without `device="user"` here and refused one the conversation's route
+cannot take now (`main`'s turned-off and not-connected sentences). This part asks
 `device.authorize` (reusing the chat's live session grant) and answers the declined sentence on a no; then runs the
 SAME handler with the call bound to the device (`ToolContext.device_call`), whose environment is the `device`
 backend in its own slot (its own shell state and cwd; the agent's terminal is untouched), so the terminal and every
@@ -17,18 +17,11 @@ from dataclasses import replace
 from hermes.core.json import JsonObject
 from hermes.core.units import seconds
 from hermes.tools.device.route import CallGrant, DeviceCall, DeviceRequestError, DeviceRoute
+from hermes.tools.device.routing import NOT_CONNECTED_ERROR, failure
 from hermes.tools.exec.environment import device_backend, existing_processes
 from hermes.tools.files.patch import is_v4a
-from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
+from hermes.tools.registry.types import BoundHandler, Status, ToolContext, ToolOutcome
 
-NOT_CONNECTED_ERROR = (
-    "The user's computer is not connected right now: the Hermes Desktop app with \"Execution on this "
-    "computer\" turned on must be open and connected to this chat. Ask the user to open it, or use "
-    "device=\"agent\".")
-WITHDRAWN_ERROR = (
-    "The user turned off \"Execution on this computer\" for you in the Hermes Desktop app, so nothing can run on "
-    "their computer right now. Tell them they can turn it back on in your agent settings (Safety ▸ Your "
-    "computer), or use device=\"agent\".")
 _AUTHORIZE_TIMEOUT_S = seconds(600)  # an Ask-every-time card waits for the person
 _RELEASE_TIMEOUT_S = seconds(10)
 _DETAIL_MAX = 1_000_000       # the consent card scrolls; the contract's cap
@@ -72,14 +65,6 @@ def describe(name: str, args: Mapping[str, object]) -> tuple[str, str]:
     return _clip(summary, _SUMMARY_MAX), _clip(detail, _DETAIL_MAX)
 
 
-def _failure(message: str) -> str:
-    return json.dumps({"success": False, "error": message}, ensure_ascii=False)
-
-
-def _tool_error(message: str) -> str:
-    return json.dumps({"error": message}, ensure_ascii=False)
-
-
 class _Refused(Exception):
     def __init__(self, result: str) -> None:
         super().__init__(result)
@@ -99,14 +84,14 @@ def _authorize(route: DeviceRoute, name: str, args: Mapping[str, object], ctx: T
         answer = route.request("device.authorize", params, timeout=_AUTHORIZE_TIMEOUT_S, cancelled=cancelled)
     except DeviceRequestError as exc:
         if exc.code == 0 and not route.connected():
-            raise _Refused(_failure(NOT_CONNECTED_ERROR)) from exc
-        raise _Refused(_failure(f"The user's computer did not allow this action ({exc.message}).")) from exc
+            raise _Refused(failure(NOT_CONNECTED_ERROR)) from exc
+        raise _Refused(failure(f"The user's computer did not allow this action ({exc.message}).")) from exc
     grant = answer.get("grant")
     if not isinstance(grant, str) or not grant or answer.get("denied"):
         reason = answer.get("reason")
         why = (" because \"Execution on this computer\" is turned off for you in the Hermes Desktop app"
                if reason == "off" else f" ({reason})" if reason else "")
-        raise _Refused(_failure(
+        raise _Refused(failure(
             f"The user declined to let you {summary[:1].lower()}{summary[1:]} on their computer{why}. "
             "Do not retry the same action there unless the user asks; ask them, or use device=\"agent\"."))
     if answer.get("scope") == "session":
@@ -120,25 +105,10 @@ def _running(ctx: ToolContext) -> set[str]:
     return {proc.id for proc in procs.all() if proc.running and proc.backend == "device"} if procs else set()
 
 
-def dispatch(name: str, args: Mapping[str, object], ctx: ToolContext,
-             call: Callable[[Mapping[str, object], ToolContext], ToolOutcome]) -> ToolOutcome:
-    """Run `call(args, ctx)` (the handler) where *args*' `device` says."""
-    if "device" not in args:
-        return call(args, ctx)
-    rest = {key: value for key, value in args.items() if key != "device"}
-    device = args["device"]
-    if device in (None, "", "agent"):
-        return call(rest, ctx)
-    if device != "user":
-        return ToolOutcome(_tool_error(f"device must be \"agent\" or \"user\", not {device!r}."), Status.INVALID)
-    route = ctx.user_device
-    if route is None or name not in route.device.tool_names:
-        return ToolOutcome(_tool_error(f"device=\"user\" is not available for {name} in this session: no computer of "
-                                       "the user's is connected to it. Use device=\"agent\"."), Status.INVALID)
-    if route.withdrawn:  # Off: answered here, before any request reaches the app
-        return ToolOutcome(_failure(WITHDRAWN_ERROR), Status.DENIED)
-    if not route.connected():
-        return ToolOutcome(_failure(NOT_CONNECTED_ERROR), Status.ERROR)
+def run_on_device(name: str, rest: Mapping[str, object], route: DeviceRoute, ctx: ToolContext,
+                  call: BoundHandler) -> ToolOutcome:
+    """Ask consent for a `device="user"` call *route* can take now (`routing.route_call` checked it), then run
+    `call(rest, ...)` with the call bound to the user's computer."""
 
     def stopped() -> bool:
         return ctx.cancel.is_set

@@ -19,7 +19,7 @@ from tests.e2e import test_rpc_conversation as conversation
 from websockets.sync.client import connect
 from websockets.typing import Subprotocol
 
-from hermes.tools.device.dispatch import WITHDRAWN_ERROR
+from hermes.tools.device.routing import WITHDRAWN_ERROR
 
 world = conversation.world  # the conversation tests' fixture, shared
 DEVICE_METHODS = ["device.authorize", "device.exec", "device.cancel", "device.release"]

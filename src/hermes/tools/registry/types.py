@@ -413,10 +413,10 @@ auxiliary `mcp` model on behalf of an MCP server (`sampling/createMessage`). Rai
 
 type BoundHandler = Callable[[Mapping[str, object], ToolContext], ToolOutcome]
 """`(args, ctx) -> outcome`: one tool's handler, bound to its spec."""
-type DeviceDispatch = Callable[[str, Mapping[str, object], ToolContext, BoundHandler], ToolOutcome]
-"""`(tool name, args, ctx, handler) -> outcome`: where a device-capable tool's call runs, by its `device`
-argument (`hermes.tools.device.dispatch.dispatch`). The conversation's assembly supplies it, so building a
-tool surface loads no handler."""
+type DeviceDispatch = Callable[[str, Mapping[str, object], DeviceRoute, ToolContext, BoundHandler], ToolOutcome]
+"""`(tool name, args without device, route, ctx, handler) -> outcome`: a `device="user"` call the route can take
+now, run on the user's computer after consent (`hermes.tools.device.dispatch.run_on_device`). The conversation's
+assembly supplies it, so building a tool surface loads no handler; without it such a call is refused."""
 
 
 Desktop = Callable[[str, Mapping[str, Any]], Any]
@@ -508,7 +508,7 @@ class ToolContext:
     user_device: DeviceRoute | None = None  # the user's own computer, declared by the Desktop; None: none here
     exact_secrets: tuple[tuple[str, str], ...] = ()  # (value, placeholder) a secret source applied: masked in results
     device_call: DeviceCall | None = None   # set inside a `device="user"` call: its commands run on that computer
-    device_dispatch: DeviceDispatch | None = None  # routes a call by its `device` argument; None: no conversation
+    device_dispatch: DeviceDispatch | None = None  # runs a `device="user"` call; None: refused here
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     edited: Callable[[FileEdit], None] | None = None  # per call, after publication
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
@@ -523,11 +523,6 @@ class ToolContext:
     budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
     terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
     pages: PluginPages = PluginPages()   # enabled plugins' page-holding browsers (browser_vault fills there)
-
-    def __post_init__(self) -> None:
-        # A route with nothing to send calls down it would run a `device="user"` call on this host.
-        if self.user_device is not None and self.device_dispatch is None:
-            raise ValueError("a ToolContext with a user_device needs its device_dispatch")
 
     @property
     def delegated(self) -> bool:
