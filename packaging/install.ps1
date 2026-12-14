@@ -265,8 +265,8 @@ function Invoke-Pm([string[]]$Arguments) {
 }
 
 # git -C <checkout>: Invoke-Git streams and answers success; Get-GitText returns the output.
-function Invoke-Git { & (Get-Git) -C $InstallDir @args | Out-Host; return $LASTEXITCODE -eq 0 }
-function Get-GitText { $text = & (Get-Git) -C $InstallDir @args 2>$null; if ($LASTEXITCODE -eq 0) { "$text".Trim() } else { '' } }
+function Invoke-Git { & (Get-Git) -c gc.autoDetach=false -c maintenance.auto=false -C $InstallDir @args | Out-Host; return $LASTEXITCODE -eq 0 }
+function Get-GitText { $text = & (Get-Git) -c gc.autoDetach=false -c maintenance.auto=false -C $InstallDir @args 2>$null; if ($LASTEXITCODE -eq 0) { "$text".Trim() } else { '' } }
 
 function Test-OfficialRepo([string]$Url) {
     $Url -match '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)nousresearch/hermes-agent(\.git)?/?$'
@@ -317,7 +317,7 @@ function New-Checkout {
     $cloned = $false
     foreach ($attempt in 1..3) {
         Say "Cloning $RepoUrl ($Branch)"
-        & $git clone -q -c core.longpaths=true --filter=blob:none --no-checkout --branch $Branch $RepoUrl $tree | Out-Host
+        & $git -c gc.autoDetach=false -c maintenance.auto=false clone -q -c core.longpaths=true --filter=blob:none --no-checkout --branch $Branch $RepoUrl $tree | Out-Host
         if ($LASTEXITCODE -eq 0) { $cloned = $true; break }
         if ([IO.Directory]::Exists($tree)) { [IO.Directory]::Delete($tree, $true) }
         Start-Sleep -Seconds (5 * $attempt)
@@ -326,16 +326,16 @@ function New-Checkout {
         if (-not $cloned) { Fail "git clone of $RepoUrl failed" }
         $checkout = @('reset', '-q', '--hard', 'HEAD')
         if ($Commit) {
-            & $git -C $tree merge-base --is-ancestor $Commit "origin/$Branch"
+            & $git -c gc.autoDetach=false -c maintenance.auto=false -C $tree merge-base --is-ancestor $Commit "origin/$Branch"
             if ($LASTEXITCODE -ne 0) { Fail "commit $Commit is not on branch $Branch" }
             $checkout = @('checkout', '-q', '--detach', $Commit)
         } elseif ($release) {
-            & $git -C $tree fetch -q origin "+refs/tags/${release}:refs/tags/$release" | Out-Host
+            & $git -c gc.autoDetach=false -c maintenance.auto=false -C $tree fetch -q origin "+refs/tags/${release}:refs/tags/$release" | Out-Host
             if ($LASTEXITCODE -ne 0) { Fail "could not fetch $release" }
             Say "Installing the latest stable release ($release); -Channel main follows every commit"
             $checkout = @('checkout', '-q', '--detach', $release)
         }
-        & $git -C $tree @checkout | Out-Host
+        & $git -c gc.autoDetach=false -c maintenance.auto=false -C $tree @checkout | Out-Host
         if ($LASTEXITCODE -ne 0) { Fail "could not check out the clone" }
         [IO.Directory]::Move($tree, $InstallDir)
     } finally {
@@ -584,6 +584,8 @@ function Stage-complete {
         if ($LASTEXITCODE -ne 0) { Warn "could not save the $Channel update channel" }
     }
     Done 'Hermes Agent is installed. Open a new terminal and run: hermes'
+    # `hermes update` follows main (as main's does): an install of another branch is told how to stay on it.
+    if ($Branch -cne 'main') { Say "This is a trial install of branch ${Branch}: update it with hermes update --branch $Branch" }
 }
 
 function Invoke-Stage([string]$Name) {
