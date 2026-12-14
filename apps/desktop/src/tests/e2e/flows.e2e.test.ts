@@ -32,6 +32,27 @@ afterEach(() => {
 
 const has = (text: string): string => `document.body.innerText.includes(${JSON.stringify(text)})`
 
+/**
+ * Every prompt the open thread holds, in order, read as a reader would: the thread is windowed (only
+ * the turns near the viewport are drawn), so scroll it from its top to its end half a view at a time
+ * and collect the prompts each view draws, by their stored id. Leaves the thread scrolled to its end.
+ */
+const allPrompts = (window: AppWindow): Promise<string[]> =>
+  window.eval<string[]>(`(async () => {
+    const view = document.querySelector('.thread-scroll')
+    const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const seen = new Map()
+    view.scrollTop = 0
+    for (let step = 0; step < 400; step++) {
+      await settle()
+      for (const row of view.querySelectorAll('.prompt-row'))
+        if (!seen.has(row.dataset.messageId)) seen.set(row.dataset.messageId, row.querySelector('.prompt-text')?.innerText ?? '')
+      if (view.scrollTop + view.clientHeight >= view.scrollHeight - 1) break
+      view.scrollTop += Math.max(100, view.clientHeight / 2)
+    }
+    return [...seen.values()]
+  })()`)
+
 /** Click the list row whose title is `title`. */
 const openRow = async (window: AppWindow, title: string): Promise<void> => {
   await window.waitFor(
@@ -205,13 +226,15 @@ test('portal: context meter confirms once, refreshes and keeps earlier messages 
   const resumed = await w.launch()
   await guard(w, resumed, 'context-resumed', async () => {
     await openRow(resumed, 'Earliest question')
-    const prompts = "[...document.querySelectorAll('.prompt-text')].map(e => e.innerText)"
-    await resumed.waitFor(`${prompts}.length === 25`, 'recent questions')
+    await resumed.waitFor(has('Question 62'), 'recent questions')
+    expect(await allPrompts(resumed)).toEqual(Array.from({ length: 25 }, (_, n) => 'Question ' + (n + 38)))
     await resumed.click('.timeline-tick[aria-label="Show earlier messages"]')
-    await resumed.waitFor(`${prompts}.length === 50`, 'previous page')
+    await resumed.waitFor(has('Question 13'), 'previous page')
+    expect(await allPrompts(resumed)).toHaveLength(50)
+    await resumed.eval("document.querySelector('.thread-scroll').scrollTop = 0")
     await resumed.click('.thread-earlier button')
     await resumed.waitFor(`!document.querySelector('.thread-earlier')`, 'oldest page')
-    expect(await resumed.eval<string[]>(prompts)).toEqual([
+    expect(await allPrompts(resumed)).toEqual([
       'Earliest question',
       ...Array.from({ length: 62 }, (_, n) => 'Question ' + (n + 1)),
     ])
@@ -263,6 +286,26 @@ run(
     await window.waitFor(has('para149'), 'the reply to finish')
     await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
     expect(await window.eval<number>(`document.querySelector('.thread-scroll').scrollTop`)).toBeLessThan(40)
+  },
+)
+
+// A short scroll up, still inside the reply that streams: the windowed list must not follow the
+// reply's growth either (it sits a line from the end, not at it).
+run(
+  'scroll up a little while a reply streams and stay there',
+  [{ text: TALL, chunk_delay: 0.03 }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Write a tall answer')
+    await window.waitFor(has('para100'), 'the reply to fill the view')
+    expect(await window.eval<number>(fromEnd)).toBeLessThan(8)
+    const top = await window.eval<number>(
+      `(() => { const s = document.querySelector('.thread-scroll'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true })); s.scrollTop -= 40; return s.scrollTop })()`,
+    )
+    await window.waitFor(has('para149'), 'the reply to finish')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    expect(
+      Math.abs((await window.eval<number>(`document.querySelector('.thread-scroll').scrollTop`)) - top),
+    ).toBeLessThan(2)
   },
 )
 
@@ -1007,18 +1050,17 @@ run(
   async (_w, window) => {
     await openRow(window, 'Earliest question')
     const viewport = "document.querySelector('.thread-scroll')"
-    const prompts = "[...document.querySelectorAll('.prompt-text')].map(e => e.innerText)"
     const earlier = '.timeline-tick[aria-label="Show earlier messages"]'
-    await window.waitFor(`${prompts}.length === 25 && ${viewport}.scrollTop > 200`, 'the latest page')
-    expect(await window.eval<string[]>(prompts)).not.toContain('Earliest question')
+    await window.waitFor(`${has('Question 62')} && ${viewport}.scrollTop > 200`, 'the latest page')
+    expect(await allPrompts(window)).toEqual(Array.from({ length: 25 }, (_, n) => 'Question ' + (n + 38)))
     await window.click(earlier)
-    await window.waitFor(`${prompts}.length === 50 && ${viewport}.scrollTop < 1`, 'the previous page')
+    // The earlier page shows from its start: its first prompt is at the top of the view.
+    await window.waitFor(`${has('Question 13')} && ${viewport}.scrollTop < 1`, 'the previous page')
+    expect(await allPrompts(window)).toHaveLength(50)
+    await window.eval(`${viewport}.scrollTop = 0`)
     await window.click('.thread-earlier button')
-    await window.waitFor(
-      `${prompts}.length === 63 && !document.querySelector('.thread-earlier')`,
-      'all three pages',
-    )
-    expect(await window.eval<string[]>(prompts)).toEqual([
+    await window.waitFor(`!document.querySelector('.thread-earlier')`, 'all three pages')
+    expect(await allPrompts(window)).toEqual([
       'Earliest question',
       ...Array.from({ length: 62 }, (_, n) => 'Question ' + (n + 1)),
     ])
@@ -1043,6 +1085,37 @@ run(
       `${viewport}.scrollHeight - ${viewport}.clientHeight - ${viewport}.scrollTop < 2 && !document.querySelector('.thread-jump-bottom')`,
       'following the newest reply again',
     )
+  },
+  seedTimeline,
+)
+
+// Wheeling into the top of the thread reads the previous page in above the reader; what they were
+// reading stays where it was on the screen (main keeps it with native anchoring; the windowed list
+// anchors at its end).
+run(
+  'an older page read in by the wheel keeps the reader in place',
+  [{ text: 'The first reply.' }],
+  async (_w, window) => {
+    await openRow(window, 'Earliest question')
+    const viewport = "document.querySelector('.thread-scroll')"
+    await window.waitFor(`${has('Question 62')} && ${viewport}.scrollTop > 200`, 'the latest page')
+    // The prompt nearest the top of the view, and how far below the top it is.
+    const reading = `(() => {
+      const view = ${viewport}
+      const top = view.getBoundingClientRect().top
+      const rows = [...view.querySelectorAll('.prompt-row')].filter(r => r.getBoundingClientRect().bottom > top)
+      const row = rows[0]
+      return row ? [row.querySelector('.prompt-text').innerText, Math.round(row.getBoundingClientRect().top - top)] : null
+    })()`
+    await window.eval(`${viewport}.scrollTop = 20`)
+    await window.waitFor(`${reading} !== null`, 'a prompt in view')
+    const before = await window.eval<[string, number]>(reading)
+    expect(before[0]).toBe('Question 38')
+    await window.eval(`${viewport}.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))`)
+    await window.waitFor(`${viewport}.scrollTop > 600`, 'the previous page above the reader')
+    const after = await window.eval<[string, number]>(reading)
+    expect(after[0]).toBe(before[0])
+    expect(Math.abs(after[1] - before[1])).toBeLessThan(3)
   },
   seedTimeline,
 )
@@ -1076,7 +1149,79 @@ run(
         'jump to ' + text,
       )
     }
-    expect(await window.eval<number>("document.querySelectorAll('.prompt-row').length")).toBe(50)
+    // Each jump read only as far back as its hit: two pages of the three.
+    expect(await allPrompts(window)).toHaveLength(50)
   },
   seedTimeline,
+)
+
+// Find in the open chat reads the document, and the thread draws only the turns near its viewport:
+// a match in a loaded turn far above must still count and be reached (main's find sees every turn it
+// has drawn).
+run(
+  'find in the chat reaches a match in a turn scrolled far away',
+  [{ text: 'The first reply.' }],
+  async (_w, window) => {
+    await openRow(window, 'Earliest question')
+    const viewport = "document.querySelector('.thread-scroll')"
+    await window.waitFor(`${has('Question 62')} && ${viewport}.scrollTop > 200`, 'the latest page')
+    // Reply 39 sits near the top of the page read in, well out of view from the end.
+    expect(await window.eval<boolean>(has('Reply 39'))).toBe(false)
+    const key = { key: 'f', code: 'KeyF', modifiers: 2, windowsVirtualKeyCode: 70 }
+    await window.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+    await window.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+    await window.waitFor(
+      "document.querySelector('.page-find input')===document.activeElement",
+      'the find input',
+    )
+    await window.type('Reply 39')
+    const count = "document.querySelector('.page-find output')?.textContent"
+    await window.waitFor(`${count}==='1/1'`, 'the far match counted')
+    await window.press('Enter')
+    await window.waitFor(
+      `(() => {
+        const match = [...CSS.highlights.get('page-find-active') ?? []][0]
+        if (!match) return false
+        const box = match.getBoundingClientRect()
+        const view = ${viewport}.getBoundingClientRect()
+        return String(match) === 'Reply 39' && box.top >= view.top && box.bottom <= view.bottom
+      })()`,
+      'the far match in view',
+    )
+  },
+  seedTimeline,
+)
+
+/** Whether the element `selector` names lies inside the thread's viewport. */
+const inView = (selector: string) => `(() => {
+  const item = document.querySelector(${JSON.stringify(selector)})
+  if (!item) return false
+  const box = item.getBoundingClientRect()
+  const view = document.querySelector('.thread-scroll').getBoundingClientRect()
+  return box.top >= view.top && box.bottom <= view.bottom
+})()`
+
+// GFM footnotes as main draws them (remark-gfm through streamdown): the reference jumps to its note
+// inside the reply and back, and never changes the app's route (which lives in the location hash).
+run(
+  'a footnote moves within the reply and leaves the route alone',
+  [{ text: `A claim worth checking.[^1]\n\n${TALL}\n\n[^1]: The source of the claim.` }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Cite it')
+    await window.waitFor(
+      `${has('The source of the claim.')} && !document.querySelector('[aria-label="Stop"]')`,
+      'the reply',
+    )
+    const route = await window.eval<string>('location.hash')
+    await window.eval("document.querySelector('.thread-scroll').scrollTop = 0")
+    await window.waitFor("!!document.querySelector('a[data-footnote-ref]')", 'the reference')
+    await window.eval("document.querySelector('a[data-footnote-ref]').click()")
+    await window.waitFor(inView('a[data-footnote-backref]'), 'the note in view')
+    expect(await window.eval<string>("document.querySelector('a[data-footnote-backref]').ariaLabel")).toBe(
+      'Back to reference 1',
+    )
+    await window.eval("document.querySelector('a[data-footnote-backref]').click()")
+    await window.waitFor(inView('a[data-footnote-ref]'), 'back at the reference')
+    expect(await window.eval<string>('location.hash')).toBe(route)
+  },
 )

@@ -40,17 +40,20 @@ export async function recoveryCopy(root: string, path: string, original: BigIntS
   const prefix = identity(path, original)
   try {
     if (!(await trusted(dir))) return
-    let newest: { path: string; modified: number; text: string } | undefined
-    for (const name of await readdir(dir)) {
-      if (!name.startsWith(prefix) || !/^[a-f0-9]{64}-[a-f0-9-]{36}\.tmp$/.test(name.slice(prefix.length)))
-        continue
-      // oxlint-disable-next-line no-await-in-loop -- only open one recovery file at a time
+    const names = (await readdir(dir)).filter(
+      name => name.startsWith(prefix) && /^[a-f0-9]{64}-[a-f0-9-]{36}\.tmp$/.test(name.slice(prefix.length)),
+    )
+    // Only one recovery file is open at a time.
+    type Copy = { path: string; modified: number; text: string }
+    const newest = async (rest: readonly string[], best: Copy | undefined): Promise<Copy | undefined> => {
+      const [name, ...others] = rest
+      if (name === undefined) return best
       const copy = await readCopy(join(dir, name), name.slice(prefix.length, prefix.length + 64)).catch(
         () => undefined,
       )
-      if (copy && (!newest || copy.modified > newest.modified)) newest = copy
+      return newest(others, copy && (!best || copy.modified > best.modified) ? copy : best)
     }
-    return newest
+    return await newest(names, undefined)
   } catch {
     // A missing or inaccessible recovery folder must never block a preview.
     return

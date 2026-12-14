@@ -347,6 +347,13 @@ test('portal: a project with the largest stored history mounts only the chats ne
       `new Promise(done => { const at = []; const step = n => { at.push(${scroller}.scrollTop); n ? requestAnimationFrame(() => step(n - 1)) : done(at) }; step(30) })`,
     )) as number[]
     expect(new Set(settled.slice(5)).size).toBe(1)
+    // A person's wheel (not a script setting scrollTop) moves the long list back up.
+    const end = await app.eval<number>(`${scroller}.scrollTop`)
+    const box = await app.eval<{ x: number; y: number }>(
+      `(() => { const r = ${scroller}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`,
+    )
+    await app.page.call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...box, deltaX: 0, deltaY: -1200 })
+    await app.waitFor(`${scroller}.scrollTop < ${end - 200}`, 'the wheel scrolls the chat list')
   })
 }, 180_000)
 

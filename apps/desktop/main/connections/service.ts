@@ -167,6 +167,25 @@ export class Connections {
     return this.#requests.signal
   }
 
+  /**
+   * `url` as this machine can load it (main's `reachablePreviewUrl`): an SSH host's loopback
+   * address through a forward over that connection; anything else, or a forward that fails,
+   * unchanged (the browser pane explains a remote loopback address it still cannot load).
+   */
+  async reach(profile: ProfileId, url: string): Promise<string> {
+    const target = this.#current()
+    if (target.kind !== 'ssh') return url
+    try {
+      return (await this.#deps.ssh.reach(target.id, profile, url)) ?? url
+    } catch (error) {
+      this.#deps.log.warn(
+        'ssh',
+        `browser reach failed for ${url}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      return url
+    }
+  }
+
   /** A stale window must not direct its next keystrokes or working directory to another host. */
   terminal(owner: TerminalOwner | undefined, cwd: string | undefined): TerminalTarget | null {
     const target = this.#current()

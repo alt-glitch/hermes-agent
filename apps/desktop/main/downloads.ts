@@ -49,17 +49,17 @@ async function copyDevice(input: string, home: string, target: FileHandle, signa
   const source = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
   try {
     verify(await source.stat({ bigint: true }))
-    let remaining = Number(before.size)
-    const block = Buffer.alloc(Math.min(BLOCK, remaining))
-    while (remaining > 0) {
+    const block = Buffer.alloc(Math.min(BLOCK, Number(before.size)))
+    // One reusable buffer bounds memory, and each block is published before the next is read.
+    const copy = async (remaining: number): Promise<void> => {
+      if (remaining <= 0) return
       signal.throwIfAborted()
-      // oxlint-disable-next-line no-await-in-loop -- a single reusable buffer bounds memory
       const { bytesRead } = await source.read(block, 0, Math.min(block.length, remaining))
       if (!bytesRead) throw new Error('The file ended early.')
-      remaining -= bytesRead
-      // oxlint-disable-next-line no-await-in-loop -- publish the blocks in order
       await target.writeFile(block.subarray(0, bytesRead))
+      return copy(remaining - bytesRead)
     }
+    await copy(Number(before.size))
     verify(await source.stat({ bigint: true }))
     verify(await stat(path, { bigint: true }))
   } finally {
@@ -89,12 +89,11 @@ async function copyRemote(
   request: (message: PayloadOf<'file.next'>) => void,
   signal: AbortSignal,
 ) {
-  let offset = 0
-  let size: number | undefined
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- the next block depends on this response
+  // The next block depends on this response, and is asked for only after this one is written
+  // (backpressure).
+  const next = async (offset: number, known: number | undefined): Promise<void> => {
     const part = await requestPart(active, signal, () => request({ id: active.id, offset }))
-    size ??= part.size
+    const size = known ?? part.size
     const bytes = Buffer.from(part.data, 'base64')
     if (
       size > LIMIT ||
@@ -105,10 +104,10 @@ async function copyRemote(
     )
       throw new Error('Invalid or incomplete download.')
     signal.throwIfAborted()
-    // oxlint-disable-next-line no-await-in-loop -- backpressure: only ask for bytes after writing
     await file.writeFile(bytes)
-    offset += bytes.length
-  } while (offset < size)
+    if (offset + bytes.length < size) return next(offset + bytes.length, size)
+  }
+  await next(0, undefined)
 }
 
 export class Downloads {
