@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.core.ids import SessionId
+from hermes.core.ids import SessionId, stored_session_id
 from hermes.slash.reply import (
     Call,
     Choice,
@@ -556,7 +556,8 @@ def resume(call: Call[Host]) -> Reply:
                               t("cli.commands.resume.not_found_hint"))
     if found == host.session_id:
         return Reply.indented(t("cli.commands.resume.already_on"))
-    if (missing := _history_missing(host, SessionId(found))) is not None:  # this chat stays: the other cannot continue
+    # This chat stays when the other cannot continue (its messages are missing from state.db).
+    if (missing := _history_missing(host, stored_session_id(found))) is not None:
         return Reply.indented(missing)
     host.set_setting("pending_title", None)
     return Reply((indent(_resumed_line(host, found)),), Effect.RESUME, found)
