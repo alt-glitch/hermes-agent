@@ -29,7 +29,7 @@ from hermes.core.background import Process
 from hermes.core.ids import SessionId
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
-from hermes.gateway.delivery import render
+from hermes.gateway.delivery import images, render
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.voice import TurnSpeech
 from hermes.gateway.delivery.writes import Lane, Reply
@@ -46,6 +46,7 @@ from hermes.gateway.types import (
     PlatformMessageId,
     ReplyTarget,
     Sender,
+    SendResult,
 )
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
@@ -319,6 +320,7 @@ class Feed:
         if "MEDIA:" in text or "[[" in text:
             files, text = await asyncio.to_thread(media.directives, text, home=self.runtime.home,
                                                   policy=self.runtime.settings.media)
+        linked, text = images.extract(text)
         caps = served.lane.caps
         if text and len(served.lane.pieces(text)) > caps.max_parts and MediaKind.DOCUMENT in caps.files:
             path = await asyncio.to_thread(media.long_reply, self.runtime.home.path, text)
@@ -333,11 +335,24 @@ class Feed:
                     served.speech.reply = text
             elif reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
+        for image in linked:
+            if await images.send(image, served.target, served.lane.caps, self._writer(served), self._fetcher()):
+                served.shown = True
         for directive in files:
             served.speech.sent.add(directive.path)
             caption = media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
             if await self._send_file(served, directive, caption):
                 served.shown = True
+
+    @staticmethod
+    def _writer(served: Served) -> images.Write:
+        async def write(out: Outbound) -> SendResult:
+            return await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
+        return write
+
+    def _fetcher(self) -> images.Fetcher:
+        runtime = self.runtime
+        return images.Fetcher.of(runtime.home.path, runtime.tree, runtime.environ)
 
     async def _send_file(self, served: Served, directive: media.Directive, caption: str | None) -> bool:
         """One file as the platform sends that kind (a document where it has no such kind)."""
@@ -512,7 +527,10 @@ class Feed:
             if not served.buffers or now - served.flushed_at < self.streaming.edit_interval:
                 continue
             served.flushed_at = now
-            for message, text in list(served.buffers.items()):
+            for message, raw in list(served.buffers.items()):
+                text = images.hide(raw)
+                if images.pending(text):
+                    continue
                 if len(text.strip()) < self.streaming.buffer_threshold and message not in served.replies:
                     continue
                 if await self._draft(served, message, text):

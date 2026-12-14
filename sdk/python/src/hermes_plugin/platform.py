@@ -183,6 +183,29 @@ class OutFile:
 
 
 @dataclass(frozen=True, slots=True)
+class OutImage:
+    """A picture the reply links (`![alt](https://...)` or `<img src=...>`), for an adapter whose
+    platform fetches a picture from its URL (`ImageLinks.NATIVE`). `animated`: the URL names a GIF,
+    sent as the platform's animation where it has one."""
+
+    url: str
+    alt: str = ""
+    animated: bool = False
+
+
+class ImageLinks(enum.StrEnum):
+    """How the pictures a reply links reach this platform. `TEXT`: a message with the alt text and the
+    URL (the platform previews it, if it does). `FILE`: the gateway downloads the picture (guarded as
+    every model-chosen URL is) and sends it as an image file. `NATIVE`: the adapter gets
+    `Outbound.image` and sends the URL itself; when that write is refused the gateway falls back to
+    `FILE` where the platform takes images, then to `TEXT`."""
+
+    TEXT = "text"
+    FILE = "file"
+    NATIVE = "native"
+
+
+@dataclass(frozen=True, slots=True)
 class Outbound:
     """One platform message to send or edit into. `text` is Markdown as the model wrote it,
     already cut to fit (`AdapterCaps.max_len` after the adapter's rendering); the adapter renders
@@ -195,6 +218,7 @@ class Outbound:
     buttons: Buttons = ()
     file: OutFile | None = None
     silent: bool = False
+    image: OutImage | None = None
 
 
 class Outcome(enum.StrEnum):
@@ -315,7 +339,8 @@ class AdapterCaps:
     once). `drafts`: a reply can stream as a draft the user sees typing (`Adapter.draft`) before
     its final send. `command_prefix`: how users start a chat command here (`!` where `/` belongs to
     the platform). `inline_text_files`: a small text document's content goes into the model's text
-    (`main`'s Telegram did; elsewhere the model is told where the file is).
+    (`main`'s Telegram did; elsewhere the model is told where the file is). `image_links`: how
+    pictures the reply links are sent here (`ImageLinks`; `main`'s base adapter posted the URL as text).
     """
 
     max_len: int
@@ -334,6 +359,7 @@ class AdapterCaps:
     drafts: bool = False
     command_prefix: str = "/"
     inline_text_files: bool = False
+    image_links: ImageLinks = ImageLinks.TEXT
 
     def __post_init__(self) -> None:
         if self.max_len < 16:
