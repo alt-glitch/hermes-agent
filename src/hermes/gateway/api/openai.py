@@ -28,6 +28,7 @@ from hermes.core import ids
 from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
+from hermes.gateway.api.jobs import Jobs
 from hermes.gateway.api.responses import Items
 from hermes.gateway.inbound.ledger import KEEP_DAYS
 from hermes.gateway.listener.server import Request, Response, Stream
@@ -120,6 +121,7 @@ class Api:
         self.active = 0
         self.runs = Runs(self)
         self.sessions = Sessions(self)
+        self.jobs = Jobs(runtime)
 
     async def handle(self, request: Request) -> Response | Stream:
         path = request.path
@@ -162,6 +164,9 @@ class Api:
                 return self.runs.record(path.removeprefix("/v1/runs/"))
             case _, _ if path == "/api/sessions" or path.startswith("/api/sessions/"):
                 return await self.sessions.handle(request, path)
+            case _, _ if (path == "/api/jobs" or path.startswith("/api/jobs/")) and (
+                    answer := await asyncio.to_thread(self.jobs.handle, request, path)) is not None:
+                return _json(*answer)
             case "DELETE", _ if path.startswith("/v1/responses/"):
                 response_id = path.removeprefix("/v1/responses/")
                 if not self.runtime.ledger.drop_response(response_id):
