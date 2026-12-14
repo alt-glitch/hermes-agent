@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 from main_tree import launcher, requires_main, venv
-from tests.integration.standin_http import Reply, StandIn
+from tests.integration.standin_http import Recorded, Reply, StandIn
 
 from hermes.tools.knowledge.skills import hub_index
 from hermes.tools.net import Endpoints, UrlPolicy
@@ -85,15 +85,48 @@ OPTIONAL = {
                            "    tags: [pdf, documents]\n---\n\n# PDF reader\n",
     "productivity/notes": "---\nname: notes\ndescription: Keep notes\n---\n\n# Notes\n",
 }
+# The registries the index lags: asked when it has nothing for the words, or when --source names one.
+SKILLS_SH = {"skills": [{"id": "acme/zoo/zebra-care", "name": "zebra-care", "installs": 1234},
+                        {"source": "anthropics/skills", "skillId": "zebra-docs", "name": "zebra-docs"},
+                        {"id": "too/short"}]}
+CLAW_PAGES = {"": {"items": [{"slug": "zebra-stripes", "displayName": "Zebra Stripes", "summary": "Paint stripes",
+                              "owner": {"handle": "zed"}, "tags": {"latest": "1.0.0", "art": "x"}},
+                             {"slug": "horse-care", "displayName": "Horse care", "summary": "Not a zebra at all"}],
+                   "nextCursor": "p2"},
+              "p2": {"items": [{"slug": "zebra-run", "name": "zebra-run", "description": "Run like a zebra"},
+                               {"slug": "kitchen", "displayName": "Kitchen"}], "nextCursor": None}}
+CLAW_SKILLS = {"zebra-stripes": {"skill": {"slug": "zebra-stripes", "displayName": "Zebra Stripes",
+                                           "summary": "Paint stripes"}, "owner": {"handle": "zed"}}}
+LOBEHUB = {"agents": [{"identifier": "zebra-guide", "meta": {"title": "Zebra Guide", "description": "All about zebras",
+                                                             "tags": ["animals"]}},
+                      {"identifier": "chef", "meta": {"title": "Chef", "description": "Cooks", "tags": ["food"]}}]}
+
+
+def _clawhub(request: Recorded) -> Reply | None:
+    path = request.vendor_path
+    if path == "/api/v1/skills" and "search" not in request.query:
+        return Reply(CLAW_PAGES[request.query.get("cursor", [""])[0]])
+    if path == "/api/v1/skills":
+        return Reply({"items": []})
+    slug = path.removeprefix("/api/v1/skills/")
+    return Reply(CLAW_SKILLS[slug]) if slug in CLAW_SKILLS else Reply({"error": "not found"}, 404)
+
+
+def _fallback(request: Recorded) -> Reply | None:
+    return _clawhub(request) if request.host == "clawhub.ai" else None
+
+
 ROUTES = {
     "/hermes-agent.nousresearch.com/docs/api/skills-index.json": Reply(INDEX),
     "/browse.sh/api/skills": Reply(BROWSE),
+    "/skills.sh/api/search": Reply(SKILLS_SH),
+    "/chat-agents.lobehub.com/index.json": Reply(LOBEHUB),
 }
 
 
 @pytest.fixture
 def stand() -> Iterator[StandIn]:
-    with StandIn(ROUTES) as server:
+    with StandIn(ROUTES, fallback=_fallback) as server:
         yield server
 
 
@@ -143,6 +176,11 @@ CASES = {
     "exact-name-first-within-the-index": ("compress", "all", 50),
     "a-provider-word": ("openai", "all", 50),
     "cut-to-the-limit-keeps-the-higher-trust": ("pdf", "all", 3),
+    "index-miss-asks-the-registries": ("zebra", "all", 50),
+    "two-words-that-spell-a-clawhub-slug": ("zebra stripes", "all", 50),
+    "source-clawhub": ("zebra", "clawhub", 50),
+    "source-lobehub": ("zebra", "lobehub", 50),
+    "source-skills-sh": ("zebra", "skills-sh", 50),
 }
 
 

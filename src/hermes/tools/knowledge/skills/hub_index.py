@@ -8,13 +8,14 @@ import json
 import time
 import zipfile
 from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write, write_json
-from hermes.tools.knowledge.skills import hub_registries
+from hermes.tools.knowledge.skills import hub_registries, hub_search
 from hermes.tools.knowledge.skills.hub_sources import (
     TRUSTED_REPOS,
     Offer,
@@ -286,11 +287,31 @@ def merged(found: Iterable[Offer], limit: int | None) -> tuple[Offer, ...]:
     return tuple(rows if limit is None else rows[:max(limit, 0)])
 
 
+_LIVE = ("skills-sh", "clawhub", "lobehub")   # `main`'s _INDEX_MISS_FALLBACK_IDS less well-known (URLs only)
+_OVERALL = 30.0     # `main`'s overall_timeout
+FALLBACK = 8.0      # `main`'s _INDEX_MISS_FALLBACK_BUDGET
+
+
+def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: Endpoints,
+          budget: hub_search.Budget) -> list[Offer]:
+    """The registries in *ids* searched at once; each stops when *budget* runs out, so this returns by then."""
+    cache = contained(local, ".hub/index-cache")
+    asks: dict[str, Callable[[], list[Offer]]] = {
+        "skills-sh": lambda: hub_search.skills_sh(text, _EACH, http, endpoints, budget),
+        "clawhub": lambda: hub_search.clawhub(text, _EACH, http, endpoints, budget, cache / "clawhub_catalog_v1.json"),
+        "lobehub": lambda: hub_search.lobehub(text, _EACH, http, endpoints, budget, cache / "lobehub_index.json"),
+    }
+    chosen = [asks[i] for i in ids]
+    with ThreadPoolExecutor(max_workers=len(chosen), thread_name_prefix="skills-search") as pool:
+        return [row for rows in pool.map(lambda ask: ask(), chosen) for row in rows]
+
+
 def search(local: Path, environ: Mapping[str, str], query: str, *, source: str = "all", limit: int | None = None,
-           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT) -> Results:
+           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT, fallback: float = FALLBACK) -> Results:
     """The Skills Hub's search (`main`'s unified_search). With the Skills index answering: the optional skills, the
-    index and browse.sh's live catalog; the registries the index covers are not asked. Without it: the optional
-    skills, browse.sh and the taps. *limit* None keeps every row (a caller pages them)."""
+    index and browse.sh's live catalog; the registries the index covers are asked only when it has nothing for a
+    query (within *fallback* seconds). Without it: those registries, browse.sh and the taps. *limit* None keeps
+    every row (a caller pages them)."""
     text = query.lower()
     optional = optional_skills_dir(environ)
     if source in ("all", "well-known") and (index := well_known_index(query)) is not None:
@@ -318,11 +339,20 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         except ValueError as error:
             issues.append(str(error))
         if source == "all":
-            found += _indexed(index_rows, text, shipped)
-        else:
+            indexed = _indexed(index_rows, text, shipped)
+            found += indexed
+        elif source not in _LIVE:
             found += _remote(index_rows, source, text.strip())
         if source in ("all", "browse-sh"):
             found += _browse_sh(local, text, http, endpoints)
+        # The registries' own search: one a --source names; all of them when there is no index; or, within a
+        # short budget, when the index (which lags them) has nothing for the words asked.
+        if source in _LIVE:
+            found += _live((source,), local, text, http, endpoints, hub_search.Budget(_OVERALL))
+        elif source == "all" and not index_rows:
+            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(_OVERALL))
+        elif source == "all" and text.strip() and not indexed:
+            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(fallback))
         if source == "github" or (source == "all" and not index_rows):
             for tap in taps(local):
                 try:
