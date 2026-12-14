@@ -36,7 +36,6 @@ from hermes.tools.registry.types import Part, Ran, Status, TextPart, ToolContext
 from hermes.tools.registry.verdict import reads_failed
 
 logger = logging.getLogger(__name__)
-_DEVICE_DISPATCH = "hermes.tools.device.dispatch:dispatch"
 
 _MAX_ERROR_CHARS = 2048
 _OPEN_ROOT = ("anyOf", "oneOf", "allOf", "$ref", "patternProperties")
@@ -310,10 +309,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
                 outcome = _handler_result(spec, args, target)
         except DisplayError as error:
             outcome = ToolOutcome(tool_error(str(error)), Status.DENIED, denied_by="policy")
-    elif "device" in args and spec.name in DEVICE_TOOL_NAMES:
-        # Loaded on the first device call, as handlers are: building a surface imports no handler.
-        outcome = resolve_ref(_DEVICE_DISPATCH)(spec.name, args, ctx,
-                                                lambda rest, on: _handler_result(spec, dict(rest), on))
+    elif "device" in args and spec.name in DEVICE_TOOL_NAMES and ctx.device_dispatch is not None:
+        outcome = ctx.device_dispatch(spec.name, args, ctx, lambda rest, on: _handler_result(spec, dict(rest), on))
     else:
         outcome = _handler_result(spec, args, ctx)
     if scripts is not None:

@@ -85,6 +85,7 @@ from hermes.tools import (
 )
 from hermes.tools.bots.message import with_message_agent
 from hermes.tools.bots.roster import BOT_CHAT_TITLE, Roster
+from hermes.tools.device.dispatch import dispatch as device_dispatch
 from hermes.tools.exec import PolicyError
 from hermes.tools.exec import policy as terminal_policy
 from hermes.tools.knowledge.skills import preload
@@ -632,7 +633,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                            setup.home, setup.config, setup.environ, cwd,
                            accept=options.accept_hooks, delegated=options.child is not None),
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
-                       bots=options.bot_door, exact_secrets=setup.source_secrets,
+                       bots=options.bot_door, exact_secrets=setup.source_secrets, device_dispatch=device_dispatch,
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
 
