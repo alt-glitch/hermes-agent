@@ -30,7 +30,8 @@ TIMEOUT = 40   # approvals.timeout: a side that asks instead of refusing answers
 def _tool_results(request: dict[str, Any]) -> list[str]:
     out = []
     for message in request.get("messages") or request.get("input") or []:
-        if isinstance(message, dict) and (message.get("role") == "tool" or message.get("type") == "function_call_output"):
+        if isinstance(message, dict) and (message.get("role") == "tool"
+                                          or message.get("type") == "function_call_output"):
             out.append(str(message.get("content") or message.get("output") or ""))
     return out
 
