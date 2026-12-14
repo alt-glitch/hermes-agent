@@ -511,8 +511,8 @@ def setup(home: Home, files: Sequence[LogFile], formatter: logging.Formatter, *,
     *formatter*, *opener* and *root_level* (the root logger's floor) count from that call only.
     A later call adds the files in *files* not yet written (gateway.log after the CLI's setup) and
     opens *home*'s files, undoing a `release()`. Raises FileNotFoundError when the first home is a
-    named profile that is not live (or, not *eager*, any home that is not). Not *eager* (the first call only):
-    nothing is made until a record is written, so a command that logs nothing leaves no files."""
+    named profile that is not live (or, not *eager*, any home that is not). Not *eager*: *home*'s `logs/` and
+    files are made by the first record written there, so a command that logs nothing leaves no files."""
     global _installed
     line_buffer_stdout()
     with _lock:
@@ -520,7 +520,7 @@ def setup(home: Home, files: Sequence[LogFile], formatter: logging.Formatter, *,
         if installed is not None:
             router = installed.router
             if not is_set_up(home) or {spec.name for spec in files} - {spec.name for spec in router.files}:
-                _on_listener(installed, lambda: router.adopt(home, files)).value()
+                _on_listener(installed, lambda: router.adopt(home, files, eager=eager)).value()
                 installed.handler.setLevel(min(spec.level for spec in router.files))
             return home.path / LOGS_DIR
         router = _Router(home, files, formatter, opener)
