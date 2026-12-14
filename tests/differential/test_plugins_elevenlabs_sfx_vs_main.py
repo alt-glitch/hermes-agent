@@ -18,7 +18,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from tests.differential import oneshot
+from tests.differential import mains_gateway, oneshot
 from tests.integration.elevenlabs_standin import ElevenLabsStandIn, mp3, opus, wav
 
 OFFICIAL = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins"))
@@ -74,6 +74,8 @@ def _run(tmp_path: Path, side: str, steps: list[dict], replies: list[tuple], aud
                                               _settings_block(base_url or standin.url, output_format), prepare)
     finally:
         standin.close()
+        if side == "main":
+            mains_gateway.stop(tmp_path / side / "home")
     assert code == 0, side
     home = tmp_path / side / "home"
     # The plugin's tool is loaded on demand on both sides: the model finds it in tool_search's catalog.
