@@ -78,7 +78,7 @@ def test_a_sandboxed_backend_refuses_a_host_path_before_sending(tmp_path: Path) 
         ctx, surface = _ctx(tmp_path, "terminal:\n  backend: docker\n")
         call = ToolCall("c", "tool_call", json.dumps({"calls": [{"name": "image_generate", "arguments": {
             "prompt": "x", "image_url": str(secret)}}]}))
-        out = run_tool(call, surface, ctx).content
+        out = run_tool(call, surface, ctx).outcome.content
     assert "is not reachable inside the sandbox" in out and stand.requests == []
 
 

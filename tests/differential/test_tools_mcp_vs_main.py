@@ -113,7 +113,7 @@ def _ours(root: Path, url: str | None = None, calls: list[Any] = CALLS) -> dict[
         defs = [dict(surface.served(n) or {}) for n in sorted(surface.deferred) if n.startswith("mcp__")]
         ctx = ToolContext(home=Home.at(home), cwd=root, environ=environ, config=config, session_id="s",
                           platform="cli", state=ConversationState())
-        results = [dispatch.run(ToolCall(f"c{i}", name, json.dumps(args)), surface, ctx).content
+        results = [dispatch.run(ToolCall(f"c{i}", name, json.dumps(args)), surface, ctx).outcome.content
                    for i, (name, args) in enumerate(calls)]
     finally:
         hub.close()

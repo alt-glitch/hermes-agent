@@ -104,12 +104,15 @@ def test_a_background_result_reenters_as_mains_frame_exactly_once(tmp_path: Path
             (payload,) = tool_results(session)
             wait_for(ready)
             frames = [render(n) for n in session.notices()]
+            (tree,) = session.tool_state.delegations.values()
             (offered,) = session.notices()   # an offer claims nothing
             second = session.deliver(offered)
             again = session.notices()
             assert second is not None and session.deliver(offered) is None   # already in the conversation
             last_request = [json.loads(line)["body"] for line in log.read_text().splitlines()][-1]
     assert first.reason is EndReason.ANSWER and second.text == "The subagent says 3 lines."
+    # Its two model calls' usage, summed (terminal request R4: tokens per child); the provider reports 10 each.
+    assert tree.children[0].tokens.calls == 2 and tree.children[0].tokens.input == 20
     assert list(payload) == ["status", "mode", "count", "delegation_id", "goals", "note", "subagent_ids",
                              "control_hint", "live_transcripts", "live_transcripts_hint"]
     assert payload["status"] == "dispatched" and payload["note"] == MAIN_DISPATCH_NOTE
@@ -146,6 +149,8 @@ def test_stopping_a_child_still_delivers_its_partial_result(tmp_path: Path) -> N
         with closing(open_state(home.path)) as store:
             (tree,) = DelegationLedger(store).history(session.id)
             assert tree == live and tree.children[0].state.kind == "interrupted"
+            assert tree.children[0].state.by == "parent"   # the parent agent asked (R3); the ledger keeps it
+            assert tree.children[0].tokens.calls == 1
     assert stopped == {
         "action": "stop", "subagent_id": dispatched["subagent_ids"][0], "status": "interrupt_requested",
         "note": "The subagent stops at its next iteration boundary (in-flight tool calls are asked to cancel). Its "
@@ -176,10 +181,12 @@ def test_closing_the_parent_interrupts_its_children_and_records_their_result(tmp
         started = time.monotonic()
         session.close()
         closed_in = time.monotonic() - started
+        (live,) = session.tool_state.delegations.values()
         with Session.resume(home, session.id, environ=environ) as again:
             (notice,) = again.notices()
             frame = render(notice)
     assert closed_in < 15
+    assert live.children[0].state.kind == "interrupted" and live.children[0].state.by == "session_close"
     assert "(status=interrupted" in frame and "Partial output:\nStarted the slow part." in frame
 
 

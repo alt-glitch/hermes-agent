@@ -64,7 +64,7 @@ def test_discord_tools_require_explicit_scope_and_token(tmp_path: Path) -> None:
         assert not tools.intersection(_surface(ctx, platform=client).specs)
         assert not tools.intersection(_surface(ctx, platform=client, enabled=("all",)).specs)
     refused = run_tool(ToolCall("one", "discord", '{"action":"delete_message","message_id":"1","channel_id":"1"}'),
-                       _surface(ctx), ctx)
+                       _surface(ctx), ctx).outcome
     assert refused.status == Status.INVALID and "arguments.action (enum)" in refused.content
 
 
@@ -79,8 +79,8 @@ def test_saved_allowlist_revokes_pinned_action(tmp_path: Path) -> None:
     assert schema and schema["parameters"]["properties"]["action"]["enum"] == ["list_guilds", "delete_message"]
     config.write_text(platform + "discord:\n  server_actions: list_guilds\n")
     call = ToolCall("one", "discord_admin", '{"action":"delete_message","message_id":"1","channel_id":"1"}')
-    result = run_tool(call, surface, ctx)
+    result = run_tool(call, surface, ctx).outcome
     assert result.status == Status.ERROR and "disabled by config" in result.content
     config.write_text(platform + "discord: [\n")
-    result = run_tool(call, surface, ctx)
+    result = run_tool(call, surface, ctx).outcome
     assert result.status == Status.ERROR and "Cannot check discord.server_actions" in result.content

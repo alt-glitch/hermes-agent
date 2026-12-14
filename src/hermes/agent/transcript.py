@@ -19,6 +19,7 @@ from hermes.agent.conversation.parts import (
     AssistantMessage,
     AssistantPart,
     Call,
+    Ending,
     Message,
     Output,
     Said,
@@ -301,7 +302,7 @@ class Transcript:
         assert self._round is not None
         self._round.state[call_id] = CallState.STARTED
 
-    def add_result(self, call_id: str, outcome: ToolOutcome) -> bool:
+    def add_result(self, call_id: str, outcome: ToolOutcome, *, took: float | None = None) -> bool:
         """Answer an open call. False (and nothing appended) when the call is already answered
         or not in the open round: a late result replaces nothing. An outcome with *parts* (the
         caller kept them for a route that takes pictures) goes as that part list; the store keeps
@@ -319,7 +320,7 @@ class Transcript:
         else:
             row = {"role": "tool", "content": content, "tool_call_id": call_id}
         result = ToolResult(call_id, call.name, Output(content if isinstance(content, str) else tuple(content)),
-                            outcome.status, outcome.edits)
+                            Ending(outcome.status, outcome.denied_by, took), outcome.edits)
         self._append(row, RowMeta(message=result), result)
         if not self._round.open_ids():
             self._round = None

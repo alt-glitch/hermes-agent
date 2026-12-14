@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from hermes.agent import failures
+from hermes.agent import call_ids, failures
 from hermes.agent.conversation.parts import Bare, UserMessage
 from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
@@ -57,7 +57,7 @@ from hermes.model import (
     Waiting,
     repetition,
 )
-from hermes.tools import TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.tools import Ran, TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
 
 class Phase(enum.Enum):
@@ -317,7 +317,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
             turn.surface = surface
             return Restart(classified.reason.value, 0.0)
         return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",
-                          failure=classified,
+                          failure=classified, failed_on=error.route or turn.caller.route, attempts=error.attempts,
                           notice=failures.model_error(classified, error.route or turn.caller.route,
                                                       attempts=error.attempts, partial=_acted(turn, state),
                                                       home=_shown_home(turn)))
@@ -491,7 +491,9 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
                           notice=failures.truncated(turn.caller.route, partial=_acted(turn, state)))
     # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
     # before the reply enters the transcript, never after.
-    calls = tuple(normalize(call, turn.surface) for call in reply.tool_calls)
+    taken = (str(call.get("id") or "") for row in turn.transcript.messages if row.get("role") == "assistant"
+             for call in row.get("tool_calls") or ())
+    calls = tuple(normalize(call, turn.surface) for call in call_ids.settle(reply.tool_calls, taken))
     # The transcript keeps the model's own argument text (requests send the canonical form); the
     # handler reads it as written (key order is content: an output_schema is quoted back to a child).
     state.sent = {call.id: call.arguments for call in calls}
@@ -584,7 +586,7 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
     return Continue(Phase.REQUEST)
 
 
-def _run(turn: Turn, state: _State, call: ToolCall) -> ToolOutcome:
+def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
     return run_tool(written, turn.surface, _context(turn, call))
 
@@ -595,9 +597,10 @@ def _context(turn: Turn, call: ToolCall) -> ToolContext:
     return replace(turn.tools, ask=asker, progress=lambda text: turn.emit(ToolProgress(call, text)))
 
 
-def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> None:
+def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
     """The result is stored as sent: neutralised (outside text never passes for a notice), and the
     budget notice joins it before it is stored, never after."""
+    outcome = ran.outcome
     limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
     if outcome.parts:
         outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
@@ -608,7 +611,7 @@ def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> 
         notice = render(Note(Kind.BUDGET, BUDGET_WARNING.format(used=state.api_calls, maximum=limit)))
         sent = replace(sent, content=f"{sent.content}\n\n{notice}",
                        parts=(*sent.parts, TextPart(notice)) if sent.parts else ())
-    if turn.transcript.add_result(call.id, sent):
+    if turn.transcript.add_result(call.id, sent, took=ran.took):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)
-        turn.emit(ToolFinished(call, outcome.status, outcome.content, outcome.produced, outcome.capped))
+        turn.emit(ToolFinished(call, outcome.status, outcome.content, ran.produced, ran.capped, outcome.denied_by))

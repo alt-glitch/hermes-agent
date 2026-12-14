@@ -25,6 +25,8 @@ from hermes.core import ids
 from hermes.gateway.api.client_ids import agent_error
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
+from hermes.rpc.methods import Send
+from hermes.rpc.types import RequestId
 
 if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api, Turn
@@ -164,6 +166,35 @@ class Runs:
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
                             ("X-Accel-Buffering", "no")), frames())
 
+    async def steer(self, run_id: str, request: Request) -> Response:
+        """`main`'s `POST /v1/runs/{id}/steer` (`api_server_runs._handle_steer_run`): guidance for the running
+        turn, which reads it at its next step (`input`, `message` or `text`). A run that is not running is
+        409; empty text 400; accepted: `run.steered` on the run's events."""
+        from hermes.gateway.api.openai import _error, _input_text, _json
+
+        run = self.runs.get(run_id)
+        if run is None:
+            return _missing(run_id)
+        if run.done or run.stopping or run.turn is None:
+            return _refused(run_id)
+        try:
+            body = json.loads(request.body or b"{}")
+        except (ValueError, UnicodeDecodeError):
+            return _json(400, _error("Invalid JSON in request body", "invalid_request_error", None))
+        raw = (body.get("input") or body.get("message") or body.get("text") or "") if isinstance(body, dict) else ""
+        text = _input_text(raw).strip()
+        if not text:
+            return _json(400, _error("Missing non-empty steer text; expected 'input', 'message', or 'text'.",
+                                     "invalid_request_error", "invalid_steer_input"))
+        live, catalog = self.api.runtime.app.services.live, self.api.runtime.app.services.catalog
+        send = Send(session=run.turn.session, request=RequestId(uuid.uuid4().hex), text=text, mode="steer")
+        receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
+        if receipt.status != "steered":
+            return _json(409, _error(f"Run did not accept steer text: {run_id}", "invalid_request_error",
+                                     "steer_not_accepted"))
+        run.emit("run.steered", accepted=True)
+        return _json(200, {"object": "hermes.run.steer", "run_id": run.id, "accepted": True})
+
     async def stop(self, run_id: str) -> Response:
         from hermes.gateway.api.openai import _json
 
@@ -177,6 +208,13 @@ class Runs:
                 await asyncio.to_thread(live.cancel_request, run.turn.session, run.turn.request)
         return _json(200, {"run_id": run.id, "status": "stopping" if not run.done else run.status,
                            "admission_id": run.request})
+
+
+def _refused(run_id: str) -> Response:
+    from hermes.gateway.api.openai import _error, _json
+
+    return _json(409, _error(f"Run is not currently accepting steer input: {run_id}", "invalid_request_error",
+                             "run_not_accepting_steer"))
 
 
 def _missing(run_id: str) -> Response:
