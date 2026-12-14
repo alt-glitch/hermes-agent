@@ -158,6 +158,8 @@ class Api:
                 return await self.runs.steer(path.removeprefix("/v1/runs/").removesuffix("/steer"), request)
             case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/approval"):
                 return await self.runs.approval(path.removeprefix("/v1/runs/").removesuffix("/approval"), request)
+            case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/clarify"):
+                return await self.runs.clarify(path.removeprefix("/v1/runs/").removesuffix("/clarify"), request)
             case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/stop"):
                 return await self.runs.stop(path.removeprefix("/v1/runs/").removesuffix("/stop"))
             case "GET", _ if path.startswith("/v1/runs/") and path.count("/") == 3:
