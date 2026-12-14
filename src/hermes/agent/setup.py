@@ -693,8 +693,10 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
 def _delta(usage: Usage | None) -> UsageDelta | None:
     if usage is None:
         return None
-    return UsageDelta(api_calls=1, input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
-                      cache_read_tokens=usage.cache_read_tokens, reasoning_tokens=usage.reasoning_tokens)
+    # `main`'s input tokens leave out what the cache served (`usage_pricing.normalize_usage`); reports add it back.
+    return UsageDelta(api_calls=1, input_tokens=max(0, usage.prompt_tokens - usage.cache_read_tokens),
+                      output_tokens=usage.completion_tokens, cache_read_tokens=usage.cache_read_tokens,
+                      reasoning_tokens=usage.reasoning_tokens)
 
 
 class Sink:
