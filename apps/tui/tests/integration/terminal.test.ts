@@ -150,7 +150,7 @@ describe('the new terminal UI against the real backend', () => {
     pty.write('\x1b')
     await Bun.sleep(80)
     pty.write('\x1b')
-    await waitFor(pty, /stopped|✗|◼/)
+    await waitFor(pty, '■ stopped by you') // the turn's end row
   }, 60_000)
 
   test('the switcher finds a session by a word inside it and opens it', async () => {

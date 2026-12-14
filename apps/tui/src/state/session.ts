@@ -180,8 +180,9 @@ export class SessionState {
     const finished = { at: now, outcome, error, took, tools, output }
     // A failure is said by its error block, a turn lost with the backend by its notice: no second row.
     const last = this.store.idAt(this.store.count - 1)
-    if (last !== undefined && error === null && outcome !== 'failed' && outcome !== 'lost')
-      this.ends.set(last, finished)
+    // (A stop carries its own words in `error`, `interrupted`: its row says who stopped it.)
+    const failed = outcome === 'failed' || outcome === 'lost' || (outcome === 'answered' && error !== null)
+    if (last !== undefined && !failed) this.ends.set(last, finished)
     return finished
   }
 
