@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
+from ruamel.yaml import YAML
 from tests.differential import oneshot
 from tests.differential.test_agent_delegation_routing_vs_main import _requests
 from tests.differential.test_agent_delegation_vs_main import _stop_owners
@@ -184,7 +184,7 @@ def test_show_and_presets_print_and_write_like_main(tmp_path: Path) -> None:
         seen[side] = []
         for command in COMMANDS:
             code, out, err = _hermes(side, home, *command)
-            config = yaml.safe_load((home / "config.yaml").read_text())
+            config = YAML(typ="safe").load((home / "config.yaml").read_text())
             seen[side].append((code, out, err.strip().splitlines()[-1:] if code else [], config["delegation"]))
         seen[side].append((0, "comment kept" if "# keep me" in (home / "config.yaml").read_text() else "", [], None))
     for command, main, ours in zip(COMMANDS, seen["main"], seen["ours"], strict=False):
