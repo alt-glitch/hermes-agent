@@ -730,3 +730,36 @@ def test_stop_ends_the_conversations_background_processes_as_mains_terminal_ui(s
     assert theirs == ("  No running background processes.", None, None)
     assert ours == ("  Stopping 1 background process(es)...\n  ✅ Stopped 1 process(es).", None, None)
     assert ours_again == theirs_again == ("  No running background processes.", None, None)
+
+
+
+def _workspace_files(stat: str) -> list[str]:
+    """A diff stat's file rows, without the server's own files: the conversation works in the profile folder here,
+    whose database and desktop state each side writes in its own way."""
+    rows = [line.split("|")[0].strip() for line in stat.splitlines() if "|" in line]
+    return [row for row in rows if not row.startswith(("state.db", "desktop/", "logs/", "sessions/"))]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_rollback_list_and_diff_answer_as_mains_server(sides: Any, enabled: bool) -> None:
+    """`rollback.list` and `rollback.diff`, the methods main's terminal UI and desktop draw `/rollback` from: the
+    same checkpoint (its reason, a full hash, an ISO time) after a turn that wrote a file, the same changed files
+    since it, and with checkpoints off main's `enabled: false` and no rows."""
+    script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "second\n"}}]},
+              {"text": "Wrote it."}, {"text": TITLE}]
+    found = {}
+    for main in (True, False):
+        side, home, _log = sides(main, script, "checkpoints:\n  enabled: true\n" if enabled else "")
+        (home / "notes.txt").write_text("first\n")
+        side.turn("rewrite the note")
+        side.settled()
+        key = {"session_id": side.session} if main else {"session": side.session}
+        listed = side.server.call("rollback.list", key)["result"]
+        rows = listed["checkpoints"]
+        diffed = side.server.call("rollback.diff", {**key, "hash": rows[0]["hash"]})["result"] if rows else None
+        found[main] = (listed["enabled"], [(row["message"], bool(re.fullmatch(r"[0-9a-f]{40}", row["hash"])),
+                                            bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d",
+                                                              row["timestamp"]))) for row in rows],
+                       None if diffed is None else _workspace_files(diffed["stat"]))
+    assert found[False] == found[True]
+    assert found[True][0] is enabled and (found[True][1] == [("before write_file", True, True)]) is enabled

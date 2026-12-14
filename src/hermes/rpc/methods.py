@@ -550,11 +550,46 @@ class Export:
     content: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RollbackCheckpoint:
+    hash: str
+    timestamp: str
+    """ISO 8601, the snapshot's time."""
+    message: str
+    """Why it was taken (the tool call that was about to change files)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RollbackList:
+    enabled: bool
+    """Checkpoints are on for this conversation (`checkpoints.enabled`); off, `checkpoints` is empty."""
+    checkpoints: tuple[RollbackCheckpoint, ...] = ()
+    """The snapshots of the conversation's folder, newest first."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RollbackDiffRequest:
+    session: SessionId
+    hash: str
+    """A checkpoint's hash (a prefix is enough) or its number in `rollback.list` (1 = newest)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RollbackDiff:
+    stat: str
+    """`git diff --stat` from the snapshot to the folder now."""
+    diff: str
+    """The diff itself, cut at 4000 characters (main's `rollback.diff`)."""
+
 SESSIONS_PRUNE_ADVICE = Method("sessions.prune_advice", Empty, PruneAdvice,
                                "Check for a low-disk reminder for this profile.")
 SESSIONS_PRUNE_DECIDE = Method("sessions.prune_decide", PruneDecision, Ok,
                                "Answer an outstanding low-disk reminder.", Lane.WRITE, (ev.ConfigChanged,))
 SESSIONS_LIST = Method("sessions.list", ListSessions, SessionPage, "A page of the session list.")
+ROLLBACK_LIST = Method("rollback.list", SessionRef, RollbackList,
+                       "The checkpoints of a conversation's folder (`/rollback`), newest first.")
+ROLLBACK_DIFF = Method("rollback.diff", RollbackDiffRequest, RollbackDiff,
+                       "What changed in the conversation's folder since a checkpoint (`/rollback diff`).")
 PROCESSES_LIST = Method("processes.list", SessionRef, ProcessList,
                         "The session's background processes as values (state, output tail, watch).")
 PROCESSES_STOP = Method("processes.stop", StopProcess, Process,
