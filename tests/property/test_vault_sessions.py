@@ -9,7 +9,7 @@ test_vault_unlock_tokens.py), over generated runs of unlocks, locks, uses and id
 
 from collections.abc import Callable
 
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.tools.browser.vault.sources import Manager, Sessions
@@ -26,14 +26,15 @@ class Clock:
 
 
 class Timers:
-    """Timers started by the store, fired by the test when the clock passes them."""
+    """Timers started by the store (a delay from now), fired by the test once the clock reaches their time."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Clock | None = None) -> None:
+        self.clock = clock or Clock()
         self.armed: list[tuple[float, Callable[[], None], "Timer"]] = []
 
     def start(self, delay: float, run: Callable[[], None]) -> "Timer":
         timer = Timer()
-        self.armed.append((delay, run, timer))
+        self.armed.append((self.clock.now + delay, run, timer))
         return timer
 
 
@@ -55,8 +56,12 @@ step = st.one_of(
 
 
 @given(st.lists(step, max_size=30))
+# A use moves expiry later, so the first timer fires early, finds nothing idle and arms again for the rest.
+@example([("unlock", Manager.BITWARDEN), ("wait", 50.0), ("use", Manager.BITWARDEN), ("wait", 60.0),
+          ("read", Manager.BITWARDEN), ("wait", 45.0), ("read", Manager.BITWARDEN)])
 def test_a_token_lives_exactly_until_idle_or_lock(steps: list[tuple[str, object]]) -> None:
-    clock, timers = Clock(), Timers()
+    clock = Clock()
+    timers = Timers(clock)
     sessions = Sessions(idle=IDLE, clock=clock, start_timer=timers.start)
     # The model: when each manager was last used, if unlocked.
     used: dict[Manager, float] = {}
