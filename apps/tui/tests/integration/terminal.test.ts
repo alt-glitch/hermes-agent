@@ -824,6 +824,21 @@ test('/setup hands the terminal to `hermes setup` and comes back to a new conver
   rmSync(root, { recursive: true, force: true })
 }, 60_000)
 
+test("display.status_bar.fields from the profile picks the status line's segments (main's key)", async () => {
+  const { pty } = await start(
+    'status-fields',
+    [{ text: 'Counted.' }],
+    {},
+    [120, 30],
+    'display:\n  status_bar:\n    fields: [title]\n',
+  )
+  await waitFor(pty, '● ')
+  await type(pty, 'count me\r')
+  await waitFor(pty, 'Counted.')
+  const status = (await text(pty)).split('\n').findLast(row => row.includes('● ')) ?? ''
+  expect(status).not.toMatch(/\d+%/) // the context gauge is not listed
+}, 60_000)
+
 test('/mouse off is kept for the next launch (main saves display.mouse_tracking)', async () => {
   const first = await start('mouse-kept', [])
   await waitFor(first.pty, '● ')
