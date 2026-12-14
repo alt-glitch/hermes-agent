@@ -93,6 +93,17 @@ export class SessionState {
   private forest = new Forest([])
   private readonly local = new Set<MessageId>()
 
+  /** What background work runs now: a delegated agent running or waiting to, a process running. */
+  live(): { readonly agents: boolean; readonly processes: boolean } {
+    const { processes, delegations } = this.activity
+    return {
+      agents: delegations.some(d =>
+        d.children.some(c => c.state.kind === 'running' || c.state.kind === 'queued'),
+      ),
+      processes: processes.some(p => p.state.kind === 'running'),
+    }
+  }
+
   /** When this UI last saw each process's output grow (Unix seconds): the panel says how fresh a tail is. */
   readonly outputAt = new Map<string, number>()
 

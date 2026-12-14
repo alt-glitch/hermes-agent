@@ -5,6 +5,7 @@
  * without one, as main's REPL footer is only in the scrollback that printed it.
  */
 
+import type { Event } from '@hermes/wire'
 import type { Finished } from '../state/session'
 import type { Line, Span, Style } from '../text/styled'
 import type { Theme } from '../view/theme'
@@ -63,4 +64,17 @@ export function ended(f: Finished, t: Theme): Line {
       return _exhaustive
     }
   }
+}
+
+/** What the terminal's title and a desktop notification say when *e* happens in the conversation called *name*. */
+export function signalOf(e: Event, name: string): { readonly title?: string; readonly notify?: string } {
+  if (e.kind === 'turn.started') return { title: `⏳ ${name}` }
+  if (e.kind === 'prompt.opened') return { title: `⚠ ${name}`, notify: 'Hermes is waiting for your answer' }
+  if (e.kind !== 'turn.finished') return {}
+  const notify = byPerson(e.outcome, e.error)
+    ? 'Hermes stopped'
+    : e.error === null && e.outcome === 'answered'
+      ? 'Hermes finished'
+      : 'Hermes stopped with an error'
+  return { title: `✓ ${name}`, notify }
 }
