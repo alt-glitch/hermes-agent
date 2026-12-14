@@ -566,8 +566,9 @@ export class TerminalApp {
   private async interrupt(): Promise<void> {
     const turn = this.session.turn
     if (turn.kind !== 'running') return
+    // A person's stop holds what they queued: nothing they typed starts by itself after it (harness 33).
     await this.backend.client
-      .call('turn.interrupt', { session: this.session.id, turn: turn.id })
+      .call('turn.interrupt', { session: this.session.id, turn: turn.id, hold: true })
       .catch(() => null)
   }
 
@@ -576,6 +577,11 @@ export class TerminalApp {
     const text = this.draft.text()
     const shell = text.startsWith('!') ? text.slice(1).trim() : ''
     const here = text.startsWith('/') || shell !== '' // answered without the conversation's stream
+    // Enter on an empty line runs the queue a stop held, oldest first (`turn.resume`).
+    if (text.trim() === '' && this.session.held && this.session.turn.kind === 'idle') {
+      await this.backend.client.call('turn.resume', { session: this.session.id }).catch(() => null)
+      return
+    }
     if (text.trim() === '' || (this.stream.problem && !here)) return
     const pending = this.stream.pending
     if (pending && !here) {

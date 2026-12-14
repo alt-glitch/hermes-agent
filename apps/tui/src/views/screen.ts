@@ -334,12 +334,25 @@ export function screen(input: ScreenInput): Screen {
   const prompt = input.session.prompts[0]
   const card: Line[] =
     prompt === undefined ? [] : Array.from({ length: cardHeight(prompt, input.rows) }, (): Line => [])
-  const queue: Line[] = input.session.queue
-    .slice(0, 3)
-    .map((q, i) => [
-      sp(i === 0 ? '  queued ' : '         ', { fg: t.muted }),
-      sp(truncate(q.text.replace(/\s+/g, ' '), width - 10), { fg: t.muted }),
-    ])
+  // After a person's Stop the queue waits for them (harness 33): it says so, and how to run it.
+  const held = input.session.held && input.session.queue.length > 0
+  const queue: Line[] = [
+    ...input.session.queue
+      .slice(0, 3)
+      .map((q, i): Line => [
+        sp(i === 0 ? (held ? ' on hold ' : '  queued ') : '         ', { fg: held ? t.warn : t.muted }),
+        sp(truncate(q.text.replace(/\s+/g, ' '), width - 10), { fg: t.muted }),
+      ]),
+    ...(held && input.session.turn.kind !== 'running'
+      ? [
+          [
+            sp(truncate('         stopped: enter on an empty line runs them · ↑ edits', width), {
+              fg: t.muted,
+            }),
+          ],
+        ]
+      : []),
+  ]
   const act = activity(input)
   const notes: Line[] = []
   // A failed turn's words are said once: a line the newest stored message already says is not repeated.

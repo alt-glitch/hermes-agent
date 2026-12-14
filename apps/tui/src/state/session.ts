@@ -81,6 +81,8 @@ export class SessionState {
   info: Session | null = null
   prompts: Prompt[] = []
   queue: readonly QueuedInput[] = []
+  /** A person's Stop holds the queue: nothing in it starts until new input or `turn.resume` (harness 33). */
+  held = false
   notices: NoticeRow[] = []
   usage: Usage | null = null
   private readonly tools = new Map<ToolCallId, Tool>()
@@ -212,6 +214,7 @@ export class SessionState {
         const s = event.state
         this.prompts = s === null ? [] : s.prompts.filter(p => !this.closed.has(p.id))
         this.queue = s?.queue ?? []
+        this.held = s?.held ?? false
         const turn = s?.turn ?? null
         if (turn === null) {
           if (this.turn.kind === 'running') this.turn = { kind: 'idle', finished: null }
@@ -357,6 +360,7 @@ export class SessionState {
         return
       case 'queue.changed':
         this.queue = event.queue
+        this.held = event.held
         return
       case 'session.updated':
         this.info = event.session

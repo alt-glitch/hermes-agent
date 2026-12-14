@@ -285,6 +285,26 @@ describe('the new terminal UI against the real backend', () => {
     expect(before).toBeLessThan(80)
   }, 60_000)
 
+  test("a person's stop holds the queue on the real server; Enter on an empty line runs it (harness 33)", async () => {
+    const { pty } = await start('stop-holds', [
+      { text: 'slow answer '.repeat(200), chunk_delay: 0.05 },
+      { text: 'Deployed after all.' },
+    ])
+    await waitFor(pty, '● fake-model')
+    await type(pty, 'first\r')
+    await waitFor(pty, 'ctrl+c to interrupt')
+    await type(pty, 'and then deploy it\r')
+    await waitFor(pty, 'queued and then deploy it')
+    pty.write('\x03') // Ctrl+C: the person's stop
+    await waitFor(pty, 'on hold and then deploy it')
+    await waitFor(pty, 'stopped: enter on an empty line runs them')
+    // Nothing starts by itself.
+    await Bun.sleep(1500)
+    expect(await text(pty)).not.toContain('Deployed after all.')
+    pty.write('\r')
+    await waitFor(pty, 'Deployed after all.', 30_000)
+  }, 60_000)
+
   test('a long paste becomes one chip in the draft and is sent whole', async () => {
     const { world, pty } = await start('paste', [{ text: 'got it' }])
     await waitFor(pty, '● ')
