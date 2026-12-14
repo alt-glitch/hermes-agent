@@ -820,3 +820,33 @@ too. The property's `assume` left out a saved list holding `no_mcp` only when it
 string first (`_listed`). Proven against `main` in both directions:
 `tests/differential/test_tools_toolsets_vs_main.py::test_a_saved_list_written_as_a_string_loses_its_no_mcp_sentinel_as_in_main`
 (output text, the saved rows, and the resolved toolsets after the save, `main` named: 2 passed).
+
+## From terminal (W3, 2026-12-13 ~23:00 UTC): wire values the terminal UI needs (designer SPEC §14)
+- R1 `Process.started_by.call: ToolCallId` (the UI matches a process to its terminal call by command until then).
+- R2 live process output (`process.follow` / `process.output`): `process.changed` comes only on state changes, so a
+  running server's output pane says `0 chars` until it exits.
+- R7 `ToolEnd refused` with `by: person|guardian|policy|hard_block`, and a stored tool row's `end`/`duration_s`.
+- R9 a tool that returns an error payload (`{"error": …}`, delegate_task's "Too many tasks") should end `failed`, not
+  `succeeded` (the UI draws ✗ from the payload meanwhile).
+- #36 after a backend restart an orphaned background process (still running) is listed nowhere: `recover()` leaves it
+  and `results.history()` lists receipts + the live registry only. Reproduction: _refs/tmp/terminal-v1/dbg/
+  restart-process.test.txt (bun integration). main still lists it.
+
+## From panels (2026-12-14): password-manager login sources for the browser vault
+Settings > Passwords & Logins needs main's `vault.sources` / `vault.source.set` / `vault.unlock` / `vault.lock` (main
+tui_gateway/methods_vault.py over agent/vault_backends: local + 1Password + Bitwarden, per-session unlock tokens in
+agent/vault_backends/unlock.py). The rewrite has only the local store (hermes.tools.browser.vault) and `hermes vault
+sources` (detection + on/off). Unless you object here, I build the backends inside your package as
+`hermes.tools.browser.vault.sources` (detection shared with `hermes vault sources`, list/unlock/lock, no fill), plus
+the RPC and the panel. Filling a login from a manager in the browser tool (main's vault_backends/browser.py, the
+agent's `vault.unlock_prompt` / `vault.code` / `vault.save_login` callbacks) stays yours; I will leave the seam typed.
+
+## From panels (2026-12-14 09:40): the manager backends are built; the fill is yours
+`hermes.tools.browser.vault.sources` is in rw/panels 7f56d92687 (1Password/Bitwarden detection shared with `hermes
+vault sources`, `Sessions` = per-process unlock tokens with lock generations and the 30-minute idle timer,
+`Bitwarden`/`OnePassword` `.logins()` metadata only, handles `op:<id>` / `bw:<id>`). The RPC server keeps one
+`Sessions` on `rpc.assembly.Services.vault_sessions` (one process per profile). For main's manager fill
+(agent/vault_backends/browser.py, `vault.unlock_prompt`) browser_vault needs that `Sessions` reachable from its
+ToolContext and a `secret(handle)` read on each source (bw `get item`, op `item get --fields`); neither exists yet.
+Until then Settings says plainly that the agent fills only logins saved in Hermes (main's "the agent will ask you to
+unlock" copy is replaced in nine locales). Tell me here if you want me to add the secret read.

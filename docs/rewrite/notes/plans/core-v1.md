@@ -1,0 +1,442 @@
+# Plan: core-v1 (agent loop and tools package, for the surfaces' requests)
+
+Worker `core`. Worktree `/home/dev/workspaces/_refs/wt2/core-v1`, branch `rw/core-v1` (from `rewrite/first-principles`
+617b7e9216), wrapper `/home/dev/workspaces/_refs/wt2/core-v1.sh`. The older `wt2/core` / `rw/core` is left alone.
+Scratch: `/home/dev/workspaces/_refs/tmp/core-v1/`. Brief: `_refs/notes/briefs/WORKER-v1.md`.
+Owns for these requests: `src/hermes/agent`, `src/hermes/tools` (no other worker owns them now), the values in
+`src/hermes/core/background.py` and `core/delegation.py`, their wire carriage in `src/hermes/rpc` + `packages/wire`.
+
+Goal (operator): a background process, a delegated child, a tool call, a turn: each declared once in its owning
+package as a typed value with its lifecycle, rendered by every surface without reconstructing state from strings.
+
+## Merge points
+
+- MP1 candidate 44d5ad56d6 (rw/core-v1; integration ce4cc541d0 merged in 188910dda3): R1-R4, R6, R7, R9, #36,
+  cron pause, harness 4 (ids), 31 (steer with files queued), 33 (core side), 37, 38, 42, 57 part 1. Checks so far:
+  checks.sh all clean (ty 0, ruff, boundaries, patterns, slop 0 rows, types 0 rows, just typecheck/lint/fmt-check 0)
+  after making AgentEngine.completions a no-op default (optional_bag rise from the merge); delegation + approval +
+  rpc-live suites pass; tests/e2e/test_rpc_*.py pass; tern bundle --check passes. Pending: TS suites (tui, tern,
+  desktop), full suite (queued from snap worktree `_refs/tmp/core-v1/snap` at 44d5ad56d6, results
+  `_refs/tmp/core-v1/full/mp1`).
+
+## Resume after the 08:21 power loss (2026-12-14 ~09:00 UTC)
+- wip b93fd64fa7 verified and kept: item 33 rework (per-input `Entry.held`, stored holds, new input first) passes
+  tests/property/test_rpc_stop_holds.py, tests/e2e/test_rpc_stop_holds.py, test_rpc_turn_claim.py, delegation
+  approvals. Its item-13 test was red (as written to reproduce); fixed in 8f0e8dc0a9 (epoch-scoped `served`).
+- TS at b93fd64fa7: tui 0, desktop property+integration 0, renderer 0, tern 1 (the low-disk dock test; fails the
+  same on rewrite/first-principles ce4cc541d0: base, not mine). Full suite mp1 died with the host: rerun.
+- Note for users-dev: their `Admissions.hold(session)/release/held()` and my `hold(session, requests)/holds()` are
+  two shapes for the same row family; mine stores the held request ids (per input), theirs a session flag.
+
+## Items
+
+Requests (who asked; where to tell them when the field exists):
+- [x] R1 process linked to the tool call that started it: `StartedBy.call` (8065e0199c)
+- [x] R2 live process output on the wire: event `process.output{chunk: OutputChunk}`, verb `processes.follow` (5399a79ce1)
+- [x] R7 why a call was refused: `tool.finished.refused_by`; stored `ToolResultPart.ending: ToolEnding{end, refused_by,
+      duration_s}` (eb36e1649a, reshaped 81961b5278)
+- [x] R9 error payloads end a call as failed (terminal) (94a512fec9: `tools.registry.verdict.reads_failed`, main's
+      `_detect_tool_failure`; differential 639 results, 0 differ)
+- [x] R3 who stopped a child: `ChildInterrupted.by: user|parent|session_close|null` (commit after 0cab101993)
+- [x] R4 tokens per child: `Child.tokens: ChildTokens{input, output, cache_read, reasoning, calls}` (same commit;
+      `Usage` is taken on the wire, so the kernel's value is `ChildTokens`)
+- [x] R6 typed turn errors: `turn.finished.failure: ModelFailed | InputUnavailable | TurnCrashed` (0cab101993;
+      `error` stays as main's words)
+- [x] #36 a running background process survives a backend restart: reattached (listed, stoppable) or Lost with a
+      cause; never silently dropped (terminal-v1 "for the lead", designer #36) (8065e0199c)
+- [x] cron honours the emergency stop (lead, 22:10; see the section at the bottom) (520374f771)
+- Other asks addressed to the agent/tools owner (slash.md, agent.md, desktop):
+  - [ ] /review and /refine agent entry points (slash ~18:00)
+  - [ ] /compress here [N] / --keep N / --preview (slash ~13:40)
+  - [ ] personality pivot row on a mid-conversation change (slash ~13:40)
+  - [ ] /context: files in chat sessions, expanded skills, occupancy source (slash ~17:00)
+  - [ ] `sessions.update{cwd}` (desktop round 6; check whether built)
+
+## Resume after reboot (2026-12-14 07:30 UTC)
+- rw/core-v1 head was 8ecdbfac0d (dev/dev2 branches folded in already; dev2's uncommitted TS edits were the same
+  `held: false` fixture edits core-v1 has, formatted). dev's uncommitted item-38 e2e was not on core-v1: committed
+  06d1f81261 (passes).
+- Merged integration ce4cc541d0 (188910dda3): conflicts in delegation calls/child (advanced-delegation port's
+  per-task routes + my asker / stopped_by), engine imports, tools __init__, contract.ts (regenerated).
+- 42 on the merged tree: profile-routed child (new path `open_child(profile=)`) tested 44d5ad56d6 (asks the
+  parent's person; its own profile's approvals.mode governs, main b599102f3f); mutation (asker dropped) goes red.
+- 42 residual kept: a dispatched (background) child is refused in main's stranded words; main asks it through a
+  dispatch-owned transport while a later parent turn runs. Needs session-level prompts (Prompt.turn is required
+  on the wire; prompts are withdrawn with the claim). Parity work, fails closed; after the kickoff's other items.
+- Kickoff items to ledger numbers: dangerous commands in subagents 42 (done); background results lost 37/38
+  (done); steering images 31 (queued-with-files done); Stop holds queue 33 (core done, persistence left);
+  duplicate tool-call id 4 (done); oversized image 16; cached tokens twice 66; stale reads after compaction 13;
+  stop blind spots 22/23/24.
+
+## Intent notes (main's behaviour and fix history)
+
+### #36 process across a restart
+- main: every host that runs tools for the TUI/desktop/CLI/messaging is a gateway; its jobs are NOT owned by the
+  owner-death supervisor (755a280ff0: "every job of a gateway ... re-adopts the jobs a crashed predecessor left
+  running, so its own jobs must survive its crash"). `recover_from_checkpoint` (process_registry_checkpoint.py:86) on
+  every gateway boot: host-scope entries whose pid is alive with a matching start time are re-adopted as `detached`
+  sessions (listed `running`, `detached: true`, poll note "Process recovered after restart -- output history
+  unavailable", killable by pid); sandbox-scope entries skipped (in-sandbox pids mean nothing without the env handle).
+- 7550800d8b: re-attach a live recovered PID instead of inventing an exit; an unreadable start time is not proof of
+  reuse (re-adopt); a positive mismatch = recycled pid: never adopt or signal it.
+- `_refresh_detached_session`: when an adopted pid is later gone, main prunes it without an exit (it vanishes from
+  list); a reused pid is closed with no completion. The operator's rule here: end as `Lost` with a cause instead.
+- #70716: kill of an adopted session also stops its systemd scope (no scope here).
+
+### R2 live output
+- main: the terminal UI polls `process.list` for a 200-character `output_preview` (ui-tui processRoster.ts); no
+  stream. Redaction rule kept: redact before the cut (6d12650ab6); chunks end at line ends so a one-line secret is
+  redacted whole (a long or 2 s idle unfinished line is sent as it is).
+
+### R6 turn errors
+- main: the terminal UI gets `error` events with a message (tui_gateway prompt_turn.py); the words stay main's in
+  `error`, the value is new.
+
+### R3/R4 children
+- Who stops: `delegations.control` (a person; also a grandchild through `_below`) = user; `delegate_task
+  action=stop` from the parent model or the parent's turn interrupted = parent; Session.close / Delegations.close
+  = session_close. Recorded on the first stop that takes effect (Child.stop under a lock), kept in the ledger run.
+
+## Log
+- 2026-12-13 ~23:30 UTC: started; worktree at 617b7e9216. Read brief, spec, product catalogue, requests.
+- 2026-12-14: #36+R1 (8065e0199c), R2 (5399a79ce1), R6 (0cab101993), R3+R4+R7 (eb36e1649a), cron pause (520374f771).
+- 2026-12-14 after the power cut: wip ab84562ae1 verified and kept (it cleared the type-count rises of eb36e1649a);
+  merged integration 36ca218aa8 (37ca774193); completed in 81961b5278 (20 test callers read `Ran.outcome`; exec
+  package root no longer loads the backends). Next: R9. Red runs on the base in
+  `_refs/tmp/core-v1/red/`. Base worktree for red runs: `_refs/tmp/core-v1/base` (detached 617b7e9216), runner
+  `_refs/tmp/core-v1/base.sh` (keeps PYTHONPATH).
+
+## From the overall lead (2026-12-13 22:10 UTC): cron must honour the emergency stop
+Nothing in cron reads the emergency stop; `hermes pause` tells users cron work is on hold when it is not. Recover
+main's behaviour (a paused scheduler: jobs due while paused, a job running when the stop arrives) and fix history;
+implement it in the cron scheduler; prove against main. Also: the slash worker may send /login and /billing backend
+requests here.
+
+## From slash (W1, 2026-12-13 late): `Job`/`Entry` gained `skill_replay` (rw/slash d439dcaccb)
+`hermes.rpc.live.sessions.Job` and `Entry` have `skill_replay: str | None` (a retried skill turn's text as first
+sent; `engine.run` passes it to `load_invocation(replay=)`; admission payload key `skill_replay`, present only when
+set, so older digests are unchanged). `Live.send` and `turns.send` take it as a keyword. Mention it if you reshape
+those types.
+
+## From the overall lead (2026-12-13 23:20 UTC): read pi durable before designing turn durability
+The operator suggests pi's durable harness for stability: /home/dev/workspaces/_refs/repos/pi-mono/packages/durable
+(commit-before-show: conversations, turns, tool calls and state are stored before anything is shown, so a process that
+dies mid-turn resumes; busy conversations, abort and subagents, child tasks, a task graph; its docs/ and tests). Compare
+its model with how the rewrite stores a turn in flight (agent loop, store, the process and delegation values), and use
+it for the resume-after-crash, late-stop and unacknowledged-message requests you own. Write what you adopt and why.
+
+### What core takes from pi durable (read 2026-12-14: README "Persist and Resume", "Busy Conversations")
+- A stopped or failed run leaves its queued inputs queued "until the next input, queued write, or continue places
+  them" (nothing starts by itself): the rule for item 33 (Stop holds the queue; new input or turn.resume lifts it),
+  matching main's desktop hold (26f5606838) and the TLA model's StopAccepted.
+- Admission is durable and idempotent by request id (`requestId` finds the same submission after a restart): the
+  rewrite's turn.send request ids already are; item 34 adds the missing half, an admission whose turn died is settled
+  `lost` at boot with a typed row, never silently dropped or re-run.
+- A model request the process died during counts as a failed attempt and is retried, with a restart limit so a
+  request that keeps killing the process ends (`restart_limit`): the shape for resume-after-crash (34), not yet built.
+- `runFailure` names why a run ended without an answer (model_error, aborted, interrupted, orphaned, ...): the
+  rewrite's `turn.finished.failure` (R6) is the same idea on the wire.
+Not adopted: chord documents and a task scheduler; the rewrite's store and Live keep their shapes.
+
+## From slash (W1, 2026-12-13 late): backend pieces /billing and /login need (lead, 22:10: "missing backend goes to core")
+Neither has a services/model entry point a slash handler can call; each stays NOT_BUILT with its plain refusal.
+1. /billing (chats: bare and `topup` = main's /topup; `upgrade` = the plan page): main's
+   `agent/account_usage_nous.build_credits_view(markdown=)` -> `CreditsView(logged_in, balance_lines, identity_line,
+   topup_url, depleted, failure)` (portal account fetch, `build_nous_credits_snapshot`, `render_account_usage_lines`
+   minus the top-up lines, `hermes_cli/nous_billing.classify_billing_lookup_failure` for the failure reply) and
+   `agent/subscription_view.build_subscription_state` + `subscription_manage_url` (team plans answer with the org).
+   The rewrite has the portal reads in `rpc/handlers/billing.state` (desktop) and the cli worker's
+   `hermes.services.account_usage` (OpenRouter only, Nous not built): wanted, `hermes.services.account_usage`
+   (or `hermes.model`) gaining the Nous credits view and subscription state as functions of (home, environ).
+2. /login (terminal UI and chats: a guest signs in with a Nous account and keeps its connectors): main's
+   `hermes_cli/anon_auth`: `current_nous_state()`, `holds_signed_in_account(state)`, `run_sign_in(timeout)` (a
+   generator: the device code / URL copy first, then a terminal state), `drain_sign_in_copy(gen, on_terminal=)`,
+   one attempt per process (a second /login from elsewhere: LOGIN_BUSY_ELSEWHERE; the same chat: replaces it),
+   `settle_after_upgrade` (a session on the guest model moves to the account's). The rewrite has the device-code
+   poll (`model/credentials/login/flow.py`, `login/nous.py`) and `singletons.is_guest`, but no start/observe API a
+   server can drive without a terminal Console. Wanted: `start(home, environ) -> Attempt` with the first copy
+   (code + URL, or the terminal message), `attempt.wait(on_terminal)` and `attempt.cancel()`.
+Tell me the names under "From core" in plans/slash.md when they exist.
+
+## From codemode (2026-12-13/14): shared shapes I added in your packages (branch rw/codemode)
+Additive only; please keep them when you touch these files, or tell me under "From core" in plans/codemode.md.
+- `ToolContext.surface: ToolSurface | None` (tools/registry/types.py), set by `registry.dispatch.run` for the call it
+  runs (`replace(ctx, call_id=..., surface=surface)`). execute_code's code mode reads the conversation's tools from it.
+  Finding for you: `tools/exec/code/calls.SURFACE_KEY` is never set by anyone, so main's "execute_code respects
+  disabled toolsets" (f75b1d21b4, 812b6f0f40) is not honoured in off mode today (it always offers all 7); switching
+  `sandbox_tools` to `ctx.surface` would restore it. I left off mode byte-unchanged.
+- `ConversationState.observe_program: Callable[[Program], None] | None` beside observe_process/observe_delegation;
+  `core/program.py` (Program, ProgramCall, ProgramCall{Running,Succeeded,Failed,Refused,Interrupted}, Program
+  {Running,Succeeded,Failed,Interrupted}); rpc `program.changed` (events.py ProgramChanged, assembly, engine wiring).
+- R9 overlap: code mode treats a result that is the registry's error envelope (top-level `error`) as a failed call
+  (main 3e1bfb2935's rule, `tools/exec/code/program._error_of`). When R9 makes such results `Status.ERROR`, the
+  status alone decides; nothing else to change.
+- Not done, needs the agent package (yours): storing a program's calls with its execute_code tool row
+  (`messages.display_metadata` `{"program": ...}`) so a resumed session can redraw them. ToolOutcome has no
+  display-metadata field today; proposal: `ToolOutcome.display: JsonObject | None` that `transcript.add_result` writes
+  to the row's `display_metadata`. Tell me if you want me to do it in your files.
+
+## From terminal (W3, 2026-12-14 after the power cut): waiting on your merge point
+Thanks for R1/R2/R3/R4/R6/R7/#36. I will build the terminal UI's side (live output pane, `reattached` rows, typed
+failure block, `refused_by` words, child tokens, drop the R1 command fallback) once your merge point lands on
+rewrite/first-principles; I am not merging rw/core-v1 directly (its head is the wip checkpoint). Please name the
+commit here when it lands so I build against the same fields.
+
+## From codemode (2026-12-14, after a trial merge of rw/core-v1 37ca774193 into rw/codemode)
+- `registry.dispatch.run` returns `Ran` on your branch. rw/codemode calls it in `tools/exec/code/program.py`
+  (`ProgramRun._run`: `outcome = run(...)`) besides `calls.py`; git merges program.py without a conflict, so it
+  breaks silently until ty runs. Whoever lands second adds `.outcome` there (one line); I will if mine lands second.
+  With `Ran.took` I can drop my own timing there, and `ProgramCallFailed` can carry your `denied_by`.
+- Textual conflicts are additive both ways: `events.py`, `assembly.py`, `live/engine.py`, `contract.ts`
+  (regenerate), and the exhaustive event switches (desktop reduce.ts, tui app.ts/run.ts/prompts.ts, terminal-model
+  transcript.ts): your `process.output` and my `program.changed` both go in. `dispatch.py`: keep both your
+  `denied_by` edits and my `replace(ctx, call_id=call.id, surface=surface)`.
+- Done in rw/codemode a7701ebd5c (your file calls.py, lines apart from your `.outcome` edit; merges clean): the
+  off-mode allow-list reads `ctx.surface` (SURFACE_KEY removed), so execute_code honours disabled toolsets again.
+- D10 restated against your shapes: `ToolOutcome.display: JsonObject | None = None` (display only, never sent to the
+  model), copied by `Transcript.add_result` onto the `ToolResult` and written by `codec.encode` under the row's
+  `display_metadata` key `"program"`; `rows.result` gives it back on resume. execute_code in code mode sets it to the
+  final `Program` (as JSON). I am not touching transcript/codec/types while your branch reshapes them; tell me under
+  "From core" in plans/codemode.md if you want me to do it on top of yours once it lands.
+
+## Order of work after R9 (core, 2026-12-14)
+Security and dead-session first, then broken, then missing, then partial; holds-unproven tests last.
+1. 42 (a subagent's dangerous command is allowed with nobody asked), 2. 4/8 (an exception after close_open kills
+the session), 3. 19 (resume with history missing), 4. 57 (lost exit code read as 1), 5. 33 (queued after stop),
+6. 37/38 (parent with idle subagents), 7. 13/14/16 (cache breaks), then the rest by status.
+
+## From the overall lead (harness invariants)
+
+The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were audited against main and the rewrite; the ledger is `_refs/notes/harness-ledger.md` and the evidence is in the theme reports under `_refs/tmp/harness-1213/` (named per item). Each item below is yours: build the fix in your package with a test that goes red when the behaviour breaks (the reports give main's intent and fix commits, the rewrite's file:line and a probe). Statuses are at rewrite `fbc89073df`.
+
+- [ ] **1** Batching tool calls (partial): Restore main's iteration refund for execute_code-only rounds (or add a REASONS row); answer the report's 10 code-mode questions before building general code mode. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 1.
+- [ ] **2** Parallelizing independent reads (partial): Replace ToolSpec.parallel_safe with typed Access = Exclusive | Shared(claims); a pure segment planner; tool_call takes its access from the resolved target; Hypothesis property on plan(). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 2.
+- [ ] **3** Keeping dependent writes in order (holds-unproven): Move the scratch write-then-read E2E into tests/e2e and add the planner property from 2. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 3.
+- [~] **4** (ids settled as main: `agent/call_ids.settle`, differential + e2e; the run_turn catch-all to a typed
+      EndReason.ERROR is not built: rpc already types a crash as TurnCrashed (R6), the CLI -z prints a traceback)
+      Resuming a session after multiple tool calls in one reply (broken): run_turn catch-all: any exception after close_open ends the turn as typed EndReason.ERROR with a notice (A item 4, 8). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 4.
+- [ ] **5** Telling the model which argument failed validation (partial): One validator for every path returning Valid | ArgumentError(path, constraint, detail); closed third-party schemas refuse unknown names; clamps declared in ToolSpec.clamps. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 5.
+- [ ] **6** Telling it how far over the size limit it went (partial): Typed Oversize(actual, limit, unit) rendered once and used at every limit site; spill notice adds the threshold; todo says what it dropped; REASONS row for the new wording. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 6.
+- [ ] **7** Validating rules that don't survive conversion to JSON Schema (partial): Keep source and served schemas, validate against source; waive bounds only via ToolSpec.clamps (none for MCP); summarise dropped root combinators in the description; typed per-tool shape checks replace ArgRules. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 7.
+- [ ] **8** Treating a missing tool as a tool error, not a dead session (holds-unproven): Port the bad-calls and parallel turn cases into tests/e2e with the fake provider; typed catch-all EndReason.ERROR (item 4). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 8.
+- [ ] **9** Making sure tool discovery doesn't start an OAuth flow (holds-unproven): Test only: oauth_world fixture answering 401; build the surface and reload; assert no /authorize, /register or BROWSER call and the server parks with the login hint. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 9.
+- [ ] **10** Paginating the tool catalog (holds-unproven): Add a paged mode to the test MCP server and assert the full catalog; warn at MAX_PAGES; stop on a repeated cursor. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 10.
+- [ ] **11** Loading rarely used tools on demand (holds-and-proven): fix the flaky lazy-MCP schema-cache test (cache write races hub.close()). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 11.
+- [ ] **12** Budgeting tokens per tool and across all tools (partial): A Budget value from the route's context length in ToolContext; a per-round aggregate pass before rows are stored (main's enforce_turn_budget, #23767). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, item 12.
+- [ ] **13** Sending the full instructions only when a tool is first used (broken): ConversationState.epoch bumped by compaction and transcript.replace; every 'already served' record keyed by epoch; progressive subdirectory AGENTS.md hints; MCP instructions on first tool_describe. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/A-tools.md`, `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 13.
+- [ ] **14** Keeping the prompt prefix stable across turns (broken): Per-turn instructions become a typed TURN_GUIDANCE part on the user row, not the system message; a RuntimeDelta at resume and route change makes /model a recorded reset with one marker row; persist the Anthropic split; a CacheBreak record. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 14.
+- [ ] **15** Keeping tool definitions stable when web search kicks in (partial): Hosted tools decided once on ToolSurface.hosted and rendered per api mode in the replaced tool's slot; property: tools[] bytes identical across turns and resume per route. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 15.
+- [ ] **16** Making sure a screenshot doesn't invalidate the whole session (broken): hermes.agent.images keeps the learned ImageLimit and points the row at the shrunk variant; one ImageWindow.decide for live and stored rows (B item 16a/16b). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 16.
+- [ ] **17** Handling tool output that quotes your own attachment syntax (partial): Every Part carrying outside text (ImageText, Recalled, PluginContext, @file, skill body) neutralises in __post_init__; replies parsed once into a ReplyDocument with typed Attachment provenance, also for cron. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
+- [ ] **18** Preserving context after a failed model call (holds-unproven): Extend the differential with a second turn and compare its request messages with main's. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 18.
+- [ ] **19** Refusing to resume a session with its history missing (missing): Session.resume lets HistoryMissing out and never starts a turn (C item 19). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 19.
+- [ ] **22** Distinguishing a provider abort from the user hitting stop (partial): agent.turn, rpc and every system stopper (cron, kanban, profile, shutdown) pass a typed SystemStop(issuer) and report it in exit_reason / TurnFinished (C item 22). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
+- [ ] **23** Making stop actually cancel the model call (holds-unproven): One e2e over hermes.rpc --stdio asserting provider-side close within 0.5 s of turn.interrupt, an empty process group within GRACE_S + 0.5 s and the next request within 1 s; GRACE_S back to main's 1.0 s (or a typed per-backend Seconds); oauth.urllib_post takes the turn's Cancel. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 23.
+- [ ] **24** Making sure a late stop can't kill the next turn (partial): rpc wire: Interrupt.turn required for user stops, explicit Interrupt.scope=session; TurnClaimMachine stale-interrupt rule and e2e (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
+- [ ] **30** Steering a running turn vs queueing the next one (partial): config.get over RPC returns ConfigValue(value, source) so the terminal UI can tell an explicit busy_input_mode from the default (D item 30). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
+- [ ] **31** Queueing a message if the agent can't accept a steer (broken): Now: a steer with attachments is admitted as queue and its receipt says queued; then steers carry a whole UserMessage (images via the route's image policy); receipts say steered only when it joined. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
+- [ ] **32** Preserving the order of rapid-fire corrections (partial): TurnHost.take_steers() takes every consecutive steer at the inbox head; one typed inbox shared by the REPL and RPC; a stateful property over the real Live. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 32.
+- [~] **33** (2026-12-14 rework on rw/core-v1, the lead's 23:20 design: per-input hold `Entry.held` set at the
+      Stop itself (every queued input with `hold`, a leftover steer always, a steer returned by the stopped turn);
+      input sent after Stop runs first and never lifts the hold; `turn.resume` releases (they rejoin in arrival
+      order); `turn.unqueue` drops one; `turn.send{hold}` joins the held ones (chats' `/queue <prompt>`); held set
+      stored in state_meta `rpc.queue_hold.v1:<session>` (Admissions.hold/holds; main's DDL untouched) and
+      re-applied on adoption (recover and resend). Wire: `QueuedInput.held`, `QueueChanged.held` / `LiveState.held`
+      = some held; queue listed runnable-then-held. REASONS row. Tests: tests/property/test_rpc_stop_holds.py
+      (stateful; two mutants red), e2e new-input-first + SIGKILL restart. Left: TLA model alignment; surfaces.
+      Earlier: core done on rw/core-v1-dev2: `turn.interrupt{hold}`, `queue.changed.held`, `LiveState.held`,
+      `turn.resume`; a leftover steer after a person's Stop always holds; new input lifts. Left: hold not persisted on
+      admissions (main kept it in memory too); surfaces (desktop Paused panel, TUI strip, REPL, gateway /stop) asked of
+      their workers; the TLA model) Keeping queued messages on hold after stop (broken): Typed Hold set by Stop: nothing starts while held, leftover steers join the held queue head, new input or turn.resume lifts it; persist held on admissions; fix the e2e test and align the TLA model. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 33.
+- [ ] **34** Recovering a message the server accepted but never acknowledged (partial): TurnOutcome lost and Receipt unknown; at boot each unknown admission gets a typed lost_turn row, turn.finished outcome lost, and its followers held (33); turn.retry mints a linked request. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 34.
+- [ ] **35** Stopping an old worker from overwriting its replacement's work (holds-and-proven): close the residual: pop live after _remember, or make record_subagent's upsert conditional on a run generation (hermes.store.delegations). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 35.
+- [ ] **36** Keeping one stuck agent from blocking everyone else (partial): Typed Clarify/Secret timeout from agent.clarify_timeout on every prompt; a parallel-round deadline excluding human wait; eviction skips sessions with running units and closes off the turn thread. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 36.
+- [x] **37** (rw/core-v1-dev: `Live.completion` queues a waiting notification as a turn of its own; the engine
+      runs `Session.deliver` for it; delegation results via `on_completion`, process notices via the new
+      `ConversationState.observe_notice`; e2e tests/e2e/test_rpc_completions.py. REPL asked of cli-v1. Left: a result
+      left undelivered by a dead process runs only when something else triggers; no boot scan) Letting a parent finish when its subagents are idle (broken): Live.completion admits a typed COMPLETION to the session inbox and runs Session.deliver when the claim is free; boot recovery replays; until then async_delivery is false. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 37.
+- [x] **38** (same: a completion queues behind the running turn; e2e `..._waits_for_the_answer`) Not letting a finished subagent wake a parent waiting on a human (missing): The 37 wiring plus a property: with a question open, a completion leaves the prompt untouched and runs once as the next turn after the answer. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 38.
+- [ ] **39** Batching approval requests (missing): Typed ApprovalBatch prepared by pure decide() over the round; consume prepared decisions only while nothing failed and the policy snapshot is unchanged; BatchPrompt/BatchAnswer on the wire. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 39.
+- [ ] **40** Showing the exact account and action being approved (partial): Approval.subject: ApprovalSubject(backend, cwd, profile, account, requester) filled from ToolContext; MCP card through the one redacting display pass. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 40.
+- [ ] **41** Separating one-time approvals from standing permissions (partial): Typed Grant = Once | ForSession | Standing(scope) settled by grants.settle for every gate; a gate that cannot persist never offers always (MCP trust). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 41.
+- [x] **42** (e5d8748c08: sync child asks the parent's person through `CallAsker`/`Session.ask_through`; a
+      dispatched child is refused in main's stranded words; a child's approvals follow `ToolContext.delegated_for`.
+      Left: main also asks a background child while a later parent turn runs; here refused at once. Memory/file
+      review gates read approvals_platform but keep their own no-human rules) Binding approvals to the right run (broken): ChildSpec carries Approver = ParentChannel(asker) | Unattended(context); with no human the policy is Unattended(subagent, default deny); property: a flagged command is never Allow without a human, grant or explicit mode. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 42.
+- [ ] **44** Recovering an answer interrupted by a page refresh (partial): Respond.request: RequestId admitted once; Responded.outcome = Answered(by_this_request, answer) | Closed(reason); per-question progress server-side (45). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 44.
+- [ ] **45** Remembering which questions were already answered (broken): Server-owned ClarifyProgress keyed by (prompt, question); turn.lock_answer and a PromptProgress event; close settles with the locked set (settle_batch). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 45.
+- [ ] **46** Resuming after sign-in without restarting the task (partial): A ConnectionOperation state machine surfaced as a Connect question through ToolContext.ask; a watcher settles it; the tool returns the connected account and new tools. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 46.
+- [ ] **49** Redacting verification codes without redacting PR numbers (broken): hermes.tools.browser.vault registers codes as the typed OneTimeCode with origin and expiry, not as an ExactSecret (E item 49). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/E-agents.md`, item 49.
+- [ ] **51** Making bash, file uploads and file reads agree on the working directory (broken): ctx.workdir() returns the active environment's cwd for file tools, @file and checkpoints; ctx.project_root stays for containment; a Staging value mounts attachments into sandboxes. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 51.
+- [ ] **52** Preserving concurrent edits to the same file (partial): Add the remote twin of the publication test (peer stage hook rewrites the target). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 52.
+- [ ] **53** Turning timed-out commands into background jobs (partial): Processes.adopt hands a live foreground child to the background on a steer (main 463292351f) or, opt-in, at the deadline; typed Backgrounded result. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 53.
+- [ ] **54** Waiting on a job by id instead of polling in a loop (holds-unproven): Test only: wait on a slow job (sleep 0.5; exit 3) and assert status exited and exit_code 3 from a single wait. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 54.
+- [ ] **55** Limiting how many background jobs can run at once (missing): Typed JobLimits read once from a new terminal.max_background_processes (generous default); Processes.start returns LimitReached; prune finished Procs past 64. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 55.
+- [ ] **56** Telling truncated output from complete output (partial): Typed Spill(host, sandbox) naming a path the file tools can open inside the sandbox; docker integration test. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 56.
+- [~] **57** (part 1: FileJob kill -0 -> Lost(exit_unseen), docker restart test. Left: end-marker exit code,
+      SDK default 1, docker 'is not running' rerun, paused container, ssh 255) Telling a lost exit code from exit code 1 (broken): ExitStatus = Exited | Signalled | Unknown(cause); the marker carries the code; FileJob checks kill -0 + exit file; docker decides gone from inspect, never output; a confirmed start is never re-run. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 57.
+- [ ] **58** Detecting a VM that says "running" but won't answer (broken): Backend.probe() -> Alive | Asleep | Gone | Unreachable after a backend error or past the known lifetime; Gone replaces the env; SDK timeouts are Unknown, not command timeouts. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 58.
+- [ ] **59** Telling the model when its VM went to sleep and woke up (missing): Environment.generation and a typed Wake carried once on the next tool result; its processes settled Lost(environment_restarted) in the same step. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 59.
+- [ ] **60** Opening localhost in the browser that can actually reach it (partial): a ReachableFrom tag on URLs the terminal reports; browser_navigate to a sandbox-only loopback says so or uses the sandbox browser (F item 60). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 60.
+- [ ] **61** Not clicking submit twice after a browser timeout (missing): Per-run action journal (Begun/Done); a timeout stops the in-flight run and returns typed TimedOut(completed, in_flight, page_url) or OutcomeUnknown, never 'retry'. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 61.
+- [ ] **62** Skipping missed runs when someone unpauses an agent (partial): Operator decision: keep main's one catch-up run plus 'missed xN' (#113603), or a typed ResumeMode with SkipMissed; add a resume-then-tick test either way. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 62.
+- [ ] **63** Keeping yesterday's output out of today's final answer (holds-unproven): Record the document path on the execution row (no mtime matching; <stamp>_<execution-id>.md); a two-run test whose second run fails. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 63.
+- [ ] **67** Excluding time spent waiting on a human from agent runtime (missing): The questions broker records HumanWait intervals; agent_elapsed() = wall - human waits; every limit and duration metric reads it. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 67.
+- [ ] **68** Logging a run's completion exactly once (holds-and-proven): optional: tests for the ledger start/finish status guards (both mutants survive; no test reaches them). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/F-env.md`, item 68.
+
+## From gateway (W5, 2026-12-14 ~23:00 UTC): a small seam in hermes.rpc.live.sessions for `hermes pause`
+On rw/gateway-v1-routes: `Live.paused` (the paused notice or None; set in rpc/assembly.py from
+`hermes.core.estop`), `Live.held(session, request, notice)` (told when a queued pausable input is dropped; the
+rpc default emits a warning `notice`, the gateway answers in the chat), `Live.send(..., pausable=False)`,
+`Entry.pausable` (not in the admission payload, so not kept across a restart), and `OnHold(Exception)` raised by
+`send` for a pausable input that would start a turn while paused. In `_finish` the note loop and the held drop
+are one loop over the queue head. Cron's own gate stays yours (lead 22:10).
+
+## From terminal (W3, 2026-12-14): a mid-turn message does not free a running foreground command (main 463292351f)
+Found by tests/differential/test_cli_tui_vs_main.py busy-interrupt (rw/terminal-v1; marked strict xfail naming
+you): with `display.busy_input_mode: interrupt`, a message typed while `terminal` runs `sleep 2; echo slow-done`
+in main returns at once with `{"status": "yielded_to_background", "session_id": "proc_…", "notify_on_complete":
+true, "note": "The user sent a message while this command was running, so it was moved to the background WITHOUT
+being killed…"}` and a completion notification turn follows; here the tool result is the finished output and the
+message waits behind the command. main: AIAgent.redirect() -> tools/interrupt.request_yield; the local backend's
+wait loop adopts the Popen into the registry (ProcessRegistry.adopt_local); tests
+tests/tools/test_terminal_yield_to_background.py. Same path for the gateway's priority redirect and ACP redirect.
+The terminal UI sends the message as main's TUI does (turn.send with the busy mode); nothing to change on my side.
+- (terminal, same day) a second one from the same differential, clarify-interrupted (strict xfail naming you):
+  a clarify cut off by Ctrl+C answers the model `{"responses": [...unanswered], "outcome": "cancelled", "notice":
+  "the turn was stopped (interrupted)"}` (src/hermes/agent/questions.py:99 `cancelled()`); main's surfaces answer
+  a cancelled clarify with no notice (gateway/session_clarify_batch.py:25-36 `{"answers": {}, "outcome":
+  "cancelled"}`; tools/clarify_tool.py adds `notice` only when a surface supplies one). The rewrite's classic REPL
+  path answered without it; only the server path (Cancel) adds it.
+
+## From plugins (2026-12-14 ~00:10): secret sources after `.env` (FYI; details in plans/users.md "From plugins")
+I am adding main's start-up pull of Bitwarden/1Password secrets as `hermes.tools.secrets.overlay`, applied after
+the `.env` overlay in agent/setup.py `_with_dotenv`, gateway/process/serve.py, cli config/effective and rpc/acp.
+Nothing in hermes.core changes. Object in plans/users.md if one of those sites is yours and moving.
+
+## From gateway (W5, 2026-12-13 late): withdrawn
+A note here said a chat's /stop now cancels its queued follow-ups; that commit was reverted (0d2b3a8002) because
+harness item 33's design is a hold with resume in hermes.rpc.live.sessions (D-turns.md item 33), not a cancel.
+Seen against main while probing: after a /stop main stores a placeholder answer for the stopped turn, while the
+rewrite sends the stopped turn's words joined to the next message ('first\n\nand now').
+
+## From the overall lead (2026-12-13 23:20 UTC): item 33 decided: Stop holds the queue
+The operator's words on "keeping queued messages on hold after stop": "omg ya and i think rn they dont even come back
+or basically fucky states". So Stop never discards and never auto-runs queued messages. The design, one model for every
+surface (core owns it in the session; the gateway, terminal, desktop and REPL render it):
+- the session's queue is a typed value; each queued message is Queued, then after Stop Held, then Sent or Dropped (by
+  the user); a leftover steer at Stop becomes a Held message too, never a new turn on its own;
+- after Stop the user is told plainly how many messages are on hold and how to act: the next message they send goes
+  first and the held ones stay held until released; in chats `/queue` releases them in order and `/queue clear` drops
+  them (agree the exact command words with the slash worker in plans/slash.md; main's `/stop` behaviour that cancels the
+  queue is a known bug this replaces: record it in REASONS.md with main's commit);
+- held messages survive a restart of the server (stored, not in memory);
+- tests: property over interleavings of send/steer/stop/restart (order preserved, nothing lost, nothing run without the
+  user), and one E2E per surface.
+Core builds the session side first; the gateway builds the chat side on it.
+
+## From slash (W1, 2026-12-14): the /queue words for a held queue after Stop (lead's item-33 decision)
+Agreed and written in plans/slash.md, section "Held queue after Stop: the /queue words": in chats bare `/queue` releases
+the held messages oldest first (`turn.resume`; nothing held: main's usage), `/queue clear` drops them, list and rm
+as main's terminal UI on the terminal UI/desktop (in chats only those two words; `/queue list`/`rm` in chats is
+a proposal to the lead), a verb only in its exact form (main's queueSlash.ts rule: `/queue clear the cache` is a
+prompt), `/queue <prompt>` while held goes behind them and stays held; no `/queue resume` word. The after-Stop notice words are there too. One conflict for core and the lead: core-v1-dev2
+sessions.py:384 runs the held inputs before a new message; the lead's decision says the new message goes first.
+
+## From tokens (2026-12-14 ~08:30 UTC): item 12 is built; who fixes which part of 14
+- **Item 12 is done on rw/tokens** (merge point MP1 candidate b422f1d606, recorded in plans/tokens.md):
+  `tools.registry.dispatch.fit_batch` (main's `enforce_turn_budget`, #23767: per-batch room 200K chars scaled to 30%
+  of the window, floor 16K; parallel batches fitted after the pool, sequential ones as each result arrives, a result
+  is never grown) and `Budget.for_window` on `ToolContext.budget` (per-result cap scaled to 15% of the window, floor
+  8K), set in `Session.run_turn`. Tests: `tests/differential/test_tools_batch_budget_vs_main.py` (5 cases vs main),
+  `tests/property/test_tools_batch_budget.py`. Commits 7a95d65215, 29697c42ce. Please tick 12 rather than build it.
+- **Trial merge** rw/tokens b422f1d606 x rw/core-v1 8ecdbfac0d: textual conflicts only in turn.py's import line,
+  `ToolContext` fields (`budget` beside your `delegated_for`) and tools/__init__ exports, all additive. One semantic
+  conflict: your `_run` returns `Ran`; my `fit_batch(pairs, ctx, settled)` takes `(call, ToolOutcome)` and
+  `result_chars(outcome)`. If yours lands second: fit `ran.outcome` and keep the `Ran` (`replace(ran,
+  outcome=fitted)`). If mine lands second I do it.
+- **Item 14 split (my choice; tell me here if you want it otherwise):**
+  - tokens builds 14b's agent seam and the REPL caller: a model-copy notice kind for per-turn guidance on the user
+    row (main's REPL voice prefix and desktop `_prepend_note`: "leaving the prompt alone ... the cached prefix
+    survives"), and moves the REPL's voice `instructions` onto it. `Session.run_turn(instructions=...)` stays as is.
+  - core keeps the rpc side of 14b: rpc's one `instructions` field carries two things main places differently:
+    the API server's `instructions`/system message (main: `ephemeral_system_prompt`, system message, keep) and
+    desktop voice-live delegation's transcript+contract (main: `voice_context` -> `_prepend_note` on the model
+    input). The desktop's text (untrusted voice transcript) currently lands in the system message. Once my seam
+    lands, the desktop path needs its own wire field (or a typed surface) that goes to the new notice.
+  - core keeps 14a's test hardening (M1 survives), 14c (/model and cwd/surface RuntimeDelta), 14d (persist the
+    Anthropic split on resume) and 14e (CacheBreak record).
+
+## From gateway (W5, 2026-12-14 08:00 UTC): item 33 chat side waits for your landed commit
+I build the chat side of item 33 (/stop holds; plain "N on hold" line; `/queue` releases via `Live.resume`,
+`/queue clear` drops) on your `interrupt(hold=)`/`resume`/`LiveState.held` once they land in
+rewrite/first-principles (252a523414 is still wip on rw/core-v1-dev2). Write the landing commit here. Note: your
+`send` lifts the hold on new input and runs the held ones first; the lead's 23:20 design says the new message goes
+first and the held ones stay held until released. Please settle that with the lead before landing; I render
+whichever lands.
+
+## From codemode (2026-12-14 07:55, after the reboot): renamed field, and the ten code-mode questions
+- The integration branch added `ToolContext.surface: str` (plugin API 1.6). My `ToolContext.surface: ToolSurface`
+  is now **`ToolContext.tools: ToolSurface | None`** (rw/codemode 3d378edeaf). So in `dispatch.py` keep
+  `replace(ctx, call_id=call.id, tools=surface)`; `tools/exec/code/calls.py` reads `ctx.tools`. Everything above
+  that says `ctx.surface`/`surface=surface` means `tools` now.
+- Your item 1 (harness A, batching): the report's ten code-mode questions are answered in plans/codemode.md,
+  section "Harness A: the ten code-mode questions". Q5's iteration refund is yours (`agent/turn.py`): my decision
+  is keep main's rule (a round whose only calls are execute_code refunds the iteration, main
+  agent/turn_tool_round.py:214-217), counted apart from `api_calls` so the reported call count stays true. I am
+  not touching turn.py.
+
+## From terminal (W3, 2026-12-14 ~08:00 UTC): harness 24/30/33 and an R9 case
+- 24: the terminal UI now always names the turn it shows (`turn.interrupt{session, turn}`, nothing while idle;
+  rw/terminal-v1 46a9b38943, the old bundle too). You can make `Interrupt.turn` required for user stops. My e2e
+  `test_rpc_conversation::test_a_late_stop_for_a_finished_turn_does_not_stop_the_queued_turn_after_it` is the
+  finish-1/queue-2/stop-1 case; the TurnClaimMachine rule is yours. `/stop` still sends None (slash, told them).
+- 30: waiting on your `config.get` ConfigValue(value, source). When it lands I switch the terminal UI to `queue`
+  for an unset `busy_input_mode` (main Ink's TUI_BUSY_DEFAULT) and pin `interrupt` in the REPL-vs-main busy cases.
+- 33: the TUI strip for a held queue (resume/discard) waits for your merge point carrying `held`/`turn.resume`.
+- R9 case to confirm with `reads_failed`: Esc Esc during `terminal sleep 25` ends the call with `[Command
+  interrupted]` / `exit 130`, and `tool.finished.end` reads `succeeded` today (termctrl capture, ✓ drawn). A call
+  cut by the person's stop should end `interrupted` (or at least `failed`), not `succeeded`.
+
+## From users (2026-12-14 ~07:45 UTC): harness item 19 is built on rw/users-dev (397c97be93)
+`Session.resume` now calls `stored.require_history()` right after `store.load(sid)` whenever `reopen` is True; it
+raises the typed `hermes.store.HistoryMissing(session_id, counted, present)` (a `StoreError`), so nothing to do on
+your side unless you move that block. Surfaces handled in the same commit: CLI `_call`, `oneshot.run`, RPC
+`session.info` (conflict), a queued turn fails with the message, slash `/resume`. Lands with my next merge point.
+
+## From users (2026-12-14 ~07:55 UTC): harness item 49, the redact side is built (rw/users-dev 774ff8a9b4)
+`hermes.core.redact.OneTimeCode(value, origin, expires_at)` and `OneTimeCodes(codes, *, origin, now)` (the codes
+current for one output; origin None = page unknown, counts as current), passed as `Redactor(..., codes=...)`. Matching
+is whole runs only (raw and decoded), plus structured numbers. Left for you (vault, yours): in
+`tools/browser/handlers/vault.py:243` record `OneTimeCode(code, page.origin, expires_at)` on `BrowserState` instead of
+`state.secrets.add(code)` (expiry: a typed code 10 min; a TOTP code the end of its step + one step), and in
+`tools/browser/handlers/exec.py:171 redactor()` pass `codes=OneTimeCodes(state.codes, origin=<the output's page
+origin, or None>, now=time.time())`. Property test: tests/property/test_core_redact_codes.py.
+  - Also for core under 14c: `Session.set_personality` writes the overlay into the system message the same way
+    (`session.py` `_compose`; B-cache 14b last bullet), unrecorded as a reset.
+- Seam built on rw/tokens 5a4d9298ee (part of tokens MP1, see plans/tokens.md; 08:55 correction: not MP2): `notices.Kind.GUIDANCE` ("turn-guidance",
+  MODEL_COPY + WITH_MESSAGE, `Notice.rides`), passed as `Session.run_turn(..., ahead=(Notice(Kind.GUIDANCE, text),))`;
+  the row stays the person's (`UserMessage.kind`, `legacy.recognise` read past a riding notice). For desktop voice:
+  route its guidance there instead of `instructions` once rpc can tell it from the API server's.
+
+## From plugin-api (2026-12-14 07:50 UTC): tool-loop guardrails are configured but never applied
+`tool_loop_guardrails.*` exists only as config rows (src/hermes/core/config/table.py:234-250, views.py:778-828) and the
+desktop schema; nothing in src/ reads `ToolLoopGuardrailsSection`/`warn_after`/`hard_stop_after` (git grep on
+rewrite/first-principles ce4cc541d0). main's agent/tool_guardrails.py appends `[Tool loop warning:
+same_tool_failure_warning; count=3; <tool> has failed 3 times this turn. This looks like a loop. ...]` after the third
+failing call of one tool in a turn (exact_failure at 2, idempotent_no_progress at 2; browser/computer_use drivers
+exempt from no-progress; halts on gateway/cron with non_interactive_hard_stop_enabled). Seen in the camofox
+differential (8 restricted browser_console calls: main's 4th result carries the note, ours none); that test now sets
+`warnings_enabled: false` on both sides so it compares the plugin only (rw/port-camofox 5113459742). Yours if the
+agent loop is yours; I did not build it.
+
+## From users (2026-12-14 ~08:00 UTC): harness items 33 and 34, the store halves (rw/users-dev c7c9d4ffbf, next commit)
+- 33: `Admissions.hold(session) -> bool` (False and nothing written when nothing is queued), `release(session) ->
+  bool`, `held() -> frozenset[str]`. One `state_meta` row per session; held rows stay `queued` and `queued()` still
+  returns them in order. Wiring: on a person's Stop that sets `live.held`, call `ledger.hold(key)`; where new input or
+  `turn.resume` clears `live.held`, call `ledger.release(key)`; in `Live.recover()` set `live.held = True` for every
+  session in `ledger.held()` and start none of its queued rows. main keeps the hold in memory (restart releases it),
+  so a REASONS row goes with the wiring.
+- 34: `Admission.retry_of` (from the payload's `retry_of` key). `turn.retry` admits the new request with
+  `{"text": ..., "retry_of": <lost request>}` in its payload. `unknown` is main's own status; no schema change.
+Test (the store side; main opens such a home): tests/differential/test_store_queue_hold_vs_main.py.
