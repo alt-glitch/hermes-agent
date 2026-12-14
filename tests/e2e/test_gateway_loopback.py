@@ -360,7 +360,7 @@ def test_stop_ends_the_background_processes_this_chat_started(gateway, tmp_path:
     conversation started and says how many, even with no turn running."""
     marker = tmp_path / "alive"
     command = f"while true; do touch {marker}; sleep 0.2; done"
-    chat, log = gateway([{"tool_calls": [{"name": "terminal", "arguments": {"command": command, "background": True}}]},
+    chat, _log = gateway([{"tool_calls": [{"name": "terminal", "arguments": {"command": command, "background": True}}]},
                          {"text": "started it"}])
     chat.send("start a watcher")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "started it")
