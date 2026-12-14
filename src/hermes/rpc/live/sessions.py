@@ -669,6 +669,18 @@ class Live:
                                                    reason=None if accepted else "late"))
             return accepted
 
+    def withdraw(self, key: SessionId, prompt: PromptId) -> bool:
+        """The person moved on without answering (a chat's message that is no answer): the question closes
+        unanswered, as when its asker stops waiting. False when it was already closed."""
+        live = self.session(key)
+        with live.lock:
+            pending = live.prompts.pop(prompt, None)
+            if pending is None:
+                return False
+            pending.close("withdrawn")
+            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="withdrawn", reason="cancelled"))
+            return True
+
     def _idle_lease(self, key: SessionId, live: SessionLive) -> Held | None:
         if live.claim is not None or live.runnable() is not None or live.compacting is not None:
             raise Busy(key)

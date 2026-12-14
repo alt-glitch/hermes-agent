@@ -27,7 +27,9 @@ from hermes.gateway.delivery.feed import Feed, Retarget, Say
 from hermes.gateway.delivery.voice import ChatVoice
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.hooks import Hooks
+from hermes.gateway.inbound import answers
 from hermes.gateway.inbound.access import Access, Verdict
+from hermes.gateway.inbound.answers import Answered
 from hermes.gateway.inbound.burst import Burst, Bursts
 from hermes.gateway.inbound.chat_commands import Commands, is_command
 from hermes.gateway.inbound.ledger import Ledger
@@ -419,13 +421,15 @@ class Runtime:
             await self.bursts.release(route.session)
             await self.commands.handle(served, inbound, target, request, text)
             return
-        if not events and not self.bursts.holding(route.session) and \
-                await self._answer_prompt(route.session, served, inbound, target, text):
+        answered = Answered.NO
+        if not events and not self.bursts.holding(route.session):
+            answered = await self._answer_prompt(route.session, served, inbound, target, text)
+        if answered is Answered.YES:
             self.ledger.bind([request], route.session, None)
             return
         if await self.held(route, target, [request]):
             return
-        await self._text(served, route, inbound, target, request, text)
+        await self._text(served, route, inbound, target, request, text, takeover=answered is Answered.MOVED_ON)
 
     async def held(self, route: Route, target: ReplyTarget, requests: list[str]) -> bool:
         """`hermes pause` (`main` `_hm_estop_gate`): a message that would start a new turn is answered with
@@ -442,10 +446,15 @@ class Runtime:
         return True
 
     async def _text(self, served: Platform, route: Route, inbound: Inbound, target: ReplyTarget, request: str,
-                    text: str) -> None:
+                    text: str, *, takeover: bool = False) -> None:
         """What the model is to receive (`inbound.media.prepare`); sent now, or held to join what the same
-        sender sends next (`inbound.burst`)."""
+        sender sends next (`inbound.burst`). *takeover*: it withdrew the question the turn was waiting on, so it
+        cuts into that turn whatever the busy mode says (`main`'s `_clarify_superseded`)."""
         text, attachments = await self.prepared(served, inbound, text)
+        if takeover:
+            await self.bursts.release(route.session)
+            await self._send(route, inbound, target, [request], text, "interrupt", attachments)
+            return
         settle = served.adapter.caps.settle
         running = self.app.services.live.running(route.live_session) is not None
         busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
@@ -649,17 +658,17 @@ class Runtime:
                 == address(inbound.chat, inbound.sender, self.router.policy))
 
     async def _answer_prompt(self, session: SessionId, served: Platform, inbound: Inbound, target: ReplyTarget,
-                             text: str, *, prompt: str | None = None) -> bool:
+                             text: str, *, prompt: str | None = None) -> Answered:
         feed = self.feeds.get(session)
         if feed is None or not feed.prompts:
-            return False
+            return Answered.NO
         if prompt is not None and prompt not in feed.prompts:
-            return False
+            return Answered.NO
         prompt_id = prompt if prompt is not None else next(iter(feed.prompts))
         question, origin, requester = feed.prompts[prompt_id]
         if not self.same_chat(served, origin.chat, inbound):
             await self.say(session, target, texts.APPROVAL_EXPIRED)
-            return True
+            return Answered.YES
         word = text.strip().lower()
         live = self._app().services.live
         if isinstance(question, ApprovalPrompt):
@@ -668,24 +677,57 @@ class Runtime:
                 else "always" if word in texts.ALWAYS_WORDS else "session" if word in texts.SESSION_WORDS else None
             )
             if decision is None:
-                return False
+                return Answered.NO
             if decision not in question.choices:
                 await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
-                return True
+                return Answered.YES
             answer: ApprovalAnswer | ClarifyAnswer = ApprovalAnswer(decision=decision)
             command = "deny" if decision == "deny" else "approve"
         elif isinstance(question, ClarifyPrompt):
-            answers = {q.id: (None if word == "skip" else _choice(text, q.choices)) for q in question.questions}
-            answer = ClarifyAnswer(answers=answers)
-            command = ""
+            return await self._clarified(session, served, inbound, target, feed, question, text)
         else:
-            return False
+            return Answered.NO
         rule = policy(served.settings.extra, origin.chat.chat_type)
         if refusal := self.settings.approvals.refusal(rule, inbound.sender, requester, command, self.labels):
             await self.say(session, target, refusal)
-            return True
+            return Answered.YES
         await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt_id), answer)
-        return True
+        return Answered.YES
+
+    async def _clarified(self, session: SessionId, served: Platform, inbound: Inbound, target: ReplyTarget,
+                         feed: Feed, prompt: ClarifyPrompt, text: str) -> Answered:
+        """*text* against the question on screen (the first one not answered yet), as `main` reads a typed reply
+        (`hermes.gateway.inbound.answers`): an answer puts the next question, or, after the last, answers
+        the prompt; a selection that picks nothing waits for another try; prose is no answer: the question is
+        withdrawn (what was answered stands) and the message takes over the turn, as `main`'s does."""
+        given = feed.clarified.setdefault(prompt.id, {})
+        question = next(q for q in prompt.questions if q.id not in given)
+        rule = policy(served.settings.extra, feed.prompts[prompt.id][1].chat.chat_type)
+        if refusal := self.settings.approvals.refusal(rule, inbound.sender, feed.prompts[prompt.id][2], "",
+                                                      self.labels):
+            await self.say(session, target, refusal)
+            return Answered.YES
+        live = self._app().services.live
+        match answers.read(question, text):
+            case answers.Retry():
+                return Answered.YES
+            case answers.Prose():
+                if given:
+                    await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt.id),
+                                            ClarifyAnswer(answers=dict(given)))
+                else:
+                    await asyncio.to_thread(live.withdraw, live_session(session), PromptId(prompt.id))
+                return Answered.MOVED_ON
+            case answers.Picked(value=value):
+                given[question.id] = value
+        following = next((q for q in prompt.questions if q.id not in given), None)
+        if following is not None:
+            await self.say(session, feed.prompts[prompt.id][1], texts.clarify_card(following.question,
+                                                                                   following.choices))
+            return Answered.YES
+        await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt.id),
+                                ClarifyAnswer(answers=dict(given)))
+        return Answered.YES
 
     # --- buttons -------------------------------------------------------------------------------
 
@@ -713,11 +755,6 @@ class Runtime:
         return self.app
 
 
-def _choice(text: str, choices: tuple[str, ...]) -> str:
-    stripped = text.strip()
-    if stripped.isdigit() and 1 <= int(stripped) <= len(choices):
-        return choices[int(stripped) - 1]
-    return stripped
 
 
 def _pressed(text: str) -> tuple[str, str, str] | None:

@@ -137,6 +137,8 @@ class Feed:
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
         self.prompts: dict[str, tuple[Prompt, ReplyTarget, Sender | None]] = {}
+        # a clarify's answers so far, by prompt: its questions are put one at a time, as `main` does in chats
+        self.clarified: dict[str, dict[str, str | tuple[str, ...] | None]] = {}
         self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
         self.reacting: set[asyncio.Task[None]] = set()
@@ -227,6 +229,7 @@ class Feed:
                 await self._prompt(prompt)
             case ev.PromptClosed(prompt=prompt):
                 self.prompts.pop(prompt, None)
+                self.clarified.pop(prompt, None)
             case ev.TurnStopping(turn=turn):
                 self._fence(turn)
             case ev.TurnFinished(turn=turn, request=request, outcome=outcome, error=error):
@@ -365,8 +368,9 @@ class Feed:
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
                 await self._say(served, card)
             case ClarifyPrompt():
-                for question in prompt.questions:
-                    await self._say(served, texts.clarify_card(question.question, question.choices))
+                self.clarified[prompt.id] = {}
+                first = prompt.questions[0]
+                await self._say(served, texts.clarify_card(first.question, first.choices))
             case SecretPrompt():
                 await self._say(served, texts.SECRET_UNAVAILABLE)
 

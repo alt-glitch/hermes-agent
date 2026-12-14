@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.gateway.config import HomeChannel
 from hermes.gateway.inbound import slash_host
+from hermes.gateway.inbound.answers import Answered
 from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
 from hermes.rpc.types import TurnId
@@ -127,7 +128,7 @@ class Commands:
                 word = "approve" if name == "approve" else "deny"
                 if rest.lower() in ("session", "always") and name == "approve":
                     word = rest.lower()
-                if not await rt._answer_prompt(session, served, inbound, target, word):
+                if await rt._answer_prompt(session, served, inbound, target, word) is not Answered.YES:
                     key = "gateway.approve.no_pending" if name == "approve" else "gateway.deny.no_pending"
                     await rt.say(session, target, rt.labels(key))
             case "voice" if served.voice is not None:
