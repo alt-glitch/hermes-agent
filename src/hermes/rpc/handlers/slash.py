@@ -146,11 +146,14 @@ class ServerHost:
         return Stopped(turn, len(running), sum(1 for value in ended if value is not None and value.finished))
 
     def activity(self) -> Activity:
-        """`/agents`: the conversations of this server with a turn running or about to, the background processes
+        """`/agents`: the conversations of this server with a turn running (starting: claimed, not yet announced;
+        the row names the conversation by its id, where `main` prints the chat's route key), the background processes
         and delegations of the conversations it holds open, and its running side jobs (`/btw`, `/bg`)."""
         services, now = self._services, time.time()
         running = []
         for key in services.live.working():
+            if services.live.running(key) is None:
+                continue   # only inputs waiting (a queue a person's Stop holds, say): no agent at work
             turn = services.live.streams.state(key).turn
             opened = services.engine.peek(key)
             running.append(Running(str(key), seconds(now - turn.started_at if turn else 0), "",
