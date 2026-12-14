@@ -7,18 +7,18 @@ named `hermes`), a named one to its folder id, and either also to the slug forms
 name. Nothing here raises: an unreadable file is a profile without those facts.
 """
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from ruamel.yaml import YAML, YAMLError
 
 from hermes.core.home import Home
+from hermes.tools.bots import relay
+from hermes.tools.bots.terms import alias_forms
 
 PROTOCOL_HEADING = "## Messaging other agents"
 BOT_CHAT_TITLE = "Bot Chat"
 NO_REPLY_MARKER = "[no reply needed]"
-RESERVED_ALIASES = frozenset({"all", "everyone", "user", "default", "hermes"})
 
 
 def _yaml(path: Path, needle: str | None = None) -> dict[str, object]:
@@ -41,16 +41,6 @@ def _bots_meta(data: dict[str, object]) -> dict[str, object] | None:
     ui_meta = data.get("ui_meta")
     bots = ui_meta.get("hermes-bots") if isinstance(ui_meta, dict) else None
     return bots if isinstance(bots, dict) else None
-
-
-def alias_forms(value: str) -> set[str]:
-    """Lower-cased mention forms of a friendly name, as the Desktop's mention parser makes them: slugified
-    (`"Dr. Foo"` -> `dr-foo`) and collapsed (`drfoo`); reserved tokens and empty forms dropped."""
-    name = str(value or "").strip().lower()
-    slug = re.sub(r"[^a-z0-9_-]+", "-", name).strip("-")
-    collapsed = re.sub(r"[^a-z0-9_-]+", "", name)
-    return {f for f in (slug, collapsed)
-            if f and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", f) and f not in RESERVED_ALIASES}
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,8 +177,6 @@ class Roster:
     def _relay_paragraph(self) -> str:
         """The agents on the desktop's other connections, each under the one form that reaches it (main's
         `_remote_paragraph`); "" while the relay roster is empty."""
-        from hermes.tools.bots import relay
-
         me = self.member(self.me)
         rows = relay.roster(me.path) if me else []
         if not rows:

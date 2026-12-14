@@ -272,19 +272,11 @@ class PluginEvent:
     payload: Json
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class RelayOutboxPending:
-    """Server stream: an agent queued a message for an agent on another connection; the desktop drains this
-    profile's relay outbox now instead of at its next poll (main's `bot_relay.outbox.pending`)."""
-
-    kind: Literal["bot_relay.outbox.pending"] = "bot_relay.outbox.pending"
-
-
 type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
     | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged | PluginEvent
-    | ProcessChanged | DelegationChanged | RelayOutboxPending
+    | ProcessChanged | DelegationChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,

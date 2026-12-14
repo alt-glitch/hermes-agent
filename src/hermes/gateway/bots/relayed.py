@@ -48,10 +48,11 @@ class Envelope:
 class Receipt:
     status: RelayStatus
     delivery_id: str
-    reply: str | None = None
-    error: str | None = None
-    reason: str | None = None
-    refused: bool | None = None
+    reply: str = ""
+    error: str = ""
+    reason: str = ""
+    refused: bool = False
+    admitted: bool = False
 
 
 def author(envelope: Envelope) -> str | None:
@@ -109,11 +110,11 @@ def deliver(peers: Peers, envelope: Envelope, cwd: Path, serving: Path) -> Recei
     if status in ("settled", "failed"):
         db.write(lambda conn: conn.execute("DELETE FROM state_meta WHERE key = ?", (AUTHOR + request,)))
     return Receipt(status, envelope.id, reply=_text(found.get("reply")), error=_text(found.get("error")),
-                   reason=_text(found.get("reason")))
+                   reason=_text(found.get("reason")), admitted=True)
 
 
 _STATUS: dict[str, RelayStatus] = {s: s for s in ("queued", "claimed", "settled", "failed", "ambiguous")}
 
 
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""

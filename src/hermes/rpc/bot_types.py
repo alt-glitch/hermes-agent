@@ -30,9 +30,9 @@ class TeammateDelivery:
     """The message without its signature, at most 140 characters."""
     waiting_on: WaitingOn | None = None
     """Set when `state` is `waiting_on_you`: the kind of its open prompt, `approval` first when both are (main)."""
-    reason: str | None = None
+    reason: str = ""
     """Set when `state` is `failed`: main's failure reason codes, `unknown_outcome` when the teammate may have acted."""
-    error: str | None = None
+    error: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -113,12 +113,15 @@ class RelayReceipt:
 
     status: RelayStatus
     delivery_id: str
-    admission_id: str | None = None
-    refused: bool | None = None
+    admission_id: str = ""
+    """The id the message was admitted under on this gateway; "" when it was refused."""
+    refused: bool = False
     """True: nothing was admitted (a terminal `failed`)."""
-    reply: str | None = None
-    error: str | None = None
-    reason: str | None = None
+    reply: str = ""
+    """`settled`: the agent's answer."""
+    error: str = ""
+    reason: str = ""
+    """`failed`: main's reason code (bots/failure_reasons.py)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -25,13 +25,13 @@ export const visibleDeliveries = (
 /** Plain words for a failed row's reason. A code this build has no words for (or `unknown`) shows the teammate's
  * own error line instead, never the raw code. */
 export const failureReason = (
-  reason: string | null,
-  error: string | null,
+  reason: string,
+  error: string,
   reasons: Readonly<Record<keyof Reasons, string>>,
 ): string => {
   if (reason && reason !== 'unknown' && Object.hasOwn(reasons, reason))
     return reasons[reason as keyof Reasons]
-  return error?.trim() || reasons.unknown
+  return error.trim() || reasons.unknown
 }
 
 /** main's `coarseElapsed`, first letter of the unit: `42s`, `3m`, `2h`, `1d`. */

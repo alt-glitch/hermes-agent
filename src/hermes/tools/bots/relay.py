@@ -20,7 +20,8 @@ from typing import Literal
 
 from hermes.core import fs
 from hermes.core.json import JsonObject
-from hermes.tools.bots.roster import alias_forms
+from hermes.tools.bots.terms import alias_forms
+from hermes.tools.bots.terms import reason as classify
 
 RELAY_DIR = "bot_relay"
 ROSTER, OUTBOX, CLAIMED, REPLIES = "roster.json", "outbox", "claimed", "replies"
@@ -311,8 +312,6 @@ def write_reply(home: Path, ident: str, *, reply: str = "", error: str = "", rea
     if path.exists():
         return
     if not reason and error:
-        from hermes.tools.bots.message import reason as classify
-
         reason = classify(error)
     _write(path, {"id": ident, "at": int(time.time()), "reply": reply, "error": error, "reason": reason})
 

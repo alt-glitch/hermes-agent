@@ -25,8 +25,8 @@ const row = fc.record({
   since: fc.nat(),
   preview: fc.string(),
   waiting_on: fc.constant(null),
-  reason: fc.constant(null),
-  error: fc.constant(null),
+  reason: fc.constant(''),
+  error: fc.constant(''),
 }) satisfies fc.Arbitrary<TeammateDelivery>
 
 test('only a failure can be dismissed; a live wait never hides', () => {
@@ -64,15 +64,9 @@ test('a failure reads in plain words in every locale, never as the raw reason co
   expect(bundles.length).toBeGreaterThan(5)
   for (const reasons of bundles) {
     const words = reasons as Parameters<typeof failureReason>[2]
-    for (const code of [
-      'provider_auth_or_access',
-      'runtime_offline',
-      'some_future_code',
-      'constructor',
-      null,
-    ])
-      expect(failureReason(code, null, words)).not.toMatch(/_/)
-    expect(failureReason('some_future_code', null, words)).toBe(words.unknown)
+    for (const code of ['provider_auth_or_access', 'runtime_offline', 'some_future_code', 'constructor', ''])
+      expect(failureReason(code, '', words)).not.toMatch(/_/)
+    expect(failureReason('some_future_code', '', words)).toBe(words.unknown)
     // An unclassified failure shows what the teammate actually saw.
     expect(failureReason('unknown', 'Connection error.', words)).toBe('Connection error.')
     expect(failureReason('provider_auth_or_access', 'HTTP 401', words)).toBe(words.provider_auth_or_access)

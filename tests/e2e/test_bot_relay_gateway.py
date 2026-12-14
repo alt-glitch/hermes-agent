@@ -134,9 +134,9 @@ def test_a_message_to_an_agent_on_another_connection_is_carried_once_and_its_ans
 
     _until(answered, 90)
     assert {r["status"] for r in receipts} <= {"queued", "claimed", "settled"}
-    assert receipts[-1] | {"admission_id": None} == {
-        "status": "settled", "delivery_id": envelope["id"], "admission_id": None, "refused": None,
-        "reply": "Title: Green Shoots", "error": None, "reason": None}
+    assert receipts[-1] == {
+        "status": "settled", "delivery_id": envelope["id"], "admission_id": "relay:" + envelope["id"],
+        "refused": False, "reply": "Title: Green Shoots", "error": "", "reason": ""}
     # Delivered as often as the desktop asked, admitted once; the sender is named as B can answer it (#103731).
     assert [text for role, text in _bot_chat(b / "profiles" / "scribe") if role == "user"] == [
         "Message from 🤖 Chief (@chief): Title for the spring plan?"]

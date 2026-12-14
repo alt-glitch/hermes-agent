@@ -2,4 +2,4 @@
 tool that messages them."""
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ = ["message", "roster"]
+__all__ = ["message", "relay", "roster"]

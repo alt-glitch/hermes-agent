@@ -109,6 +109,6 @@ def test_the_asking_bot_sees_its_request_on_the_wire_until_the_answer_wakes_it(t
         (row,) = _call(root, "bots.deliveries")["deliveries"]
         assert {k: row[k] for k in ("target", "target_handle", "state", "preview", "waiting_on", "reason")} == {
             "target": "scribe", "target_handle": "scribe", "state": "working",
-            "preview": "Title for the spring plan?", "waiting_on": None, "reason": None}
+            "preview": "Title for the spring plan?", "waiting_on": None, "reason": ""}
         _until(lambda: ("assistant", "Scribe suggests Green Shoots.") in _bot_chat(root), 90)
         assert _call(root, "bots.deliveries")["deliveries"] == []

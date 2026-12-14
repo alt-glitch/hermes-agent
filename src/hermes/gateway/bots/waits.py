@@ -72,7 +72,8 @@ class Waits:
             envelope.id, envelope.profile, envelope.message, envelope.from_profile, envelope.from_handle,
             envelope.from_connection), self.cwd, self.app.services.home.path)
         return RelayReceipt(status=receipt.status, delivery_id=receipt.delivery_id,
-                            admission_id=RELAYED + receipt.delivery_id, refused=receipt.refused, reply=receipt.reply,
+                            admission_id=RELAYED + receipt.delivery_id if receipt.admitted else "",
+                            refused=receipt.refused, reply=receipt.reply,
                             error=receipt.error, reason=receipt.reason)
 
     def deliveries(self, now: float) -> tuple[TeammateDelivery, ...]:
@@ -111,11 +112,11 @@ class Waits:
             delivery_id=receipt.id, target=receipt.target, target_handle=receipt.label.removeprefix("@"),
             state=state, since=receipt.created_at, preview=receipt.preview,
             waiting_on=waiting_on if state == "waiting_on_you" else None,
-            reason=failure_reason("failed", "", admission) if state == "failed" else None)
+            reason=failure_reason("failed", "", admission) if state == "failed" else "")
 
     def _failed(self, failure: Failure) -> TeammateDelivery:
         receipt = failure.delivery
         return TeammateDelivery(
             delivery_id=receipt.id, target=receipt.target, target_handle=receipt.label.removeprefix("@"),
             state="failed", since=failure.at, preview=receipt.preview,
-            reason=failure_reason(failure.status, failure.reason, None), error=failure.error[:500] or None)
+            reason=failure_reason(failure.status, failure.reason, None), error=failure.error[:500])

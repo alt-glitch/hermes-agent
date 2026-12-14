@@ -26,7 +26,8 @@ from typing import Protocol
 from hermes.core.json import JsonObject, JsonValue
 from hermes.store.sessions import SessionStore, open_state_reader
 from hermes.tools.bots import relay
-from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster, alias_forms
+from hermes.tools.bots.roster import BOT_CHAT_TITLE, NO_REPLY_MARKER, Roster
+from hermes.tools.bots.terms import alias_forms, reason
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import ToolContext, ToolSpec
 
@@ -35,24 +36,6 @@ FAN_OUT_MAX = 8
 SCHEMA: JsonObject = json.loads((Path(__file__).parent / "message_agent.json").read_text(encoding="utf-8"))
 _PEER_TARGET = re.compile(r"^([a-z0-9][a-z0-9_-]{0,63})/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})$")
 _LOCAL_TARGET = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
-_STATUS = r"(?:error code:?\s*|status(?:\s*code)?:?\s*|http\s*)"
-_REASONS: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p, re.IGNORECASE), code) for p, code in (
-    (r"could not read this profile's [^(]+\(an internal profile-scoping bug"
-     r"|served_profile_child_env\(inherit_credentials=true\)", "target_scope_unresolved"),
-    (rf"authentication_error|invalid api key|{_STATUS}(?:401|403)\b", "provider_auth_or_access"),
-    (rf"{_STATUS}402\b|out of funds|quota|balance", "provider_quota_limit"),
-    (rf"{_STATUS}429\b|rate.?limit", "provider_rate_limit"),
-    (rf"{_STATUS}5\d{{2}}\b|server[ _]?error|overloaded", "provider_server_error"),
-    (r"context length|context_overflow|maximum context", "context_overflow"),
-    (r"no llm provider configured|missing config|no access token", "missing_config"),
-    (r"model .*(not found|does not exist)|model_not_found", "model_unavailable")))
-
-
-def reason(text: str) -> str:
-    """The closed reason code for an error text (`unknown` when nothing matches): main's classify_agent_error."""
-    return next((code for pattern, code in _REASONS if text.strip() and pattern.search(text)), "unknown")
-
-
 def refused(message: str, *, teammates: list[str] | None = None, peers: list[str] | None = None) -> str:
     out: JsonObject = {"error": message, "reason": reason(message)}
     if teammates is not None:
