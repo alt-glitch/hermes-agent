@@ -51,6 +51,7 @@ class Kind(enum.StrEnum):
     MEMORY = "memory-recall"
     CRON = "cron-run"
     GUIDANCE = "turn-guidance"
+    MODEL_SWITCH = "model-switch"
 
 
 class Intent(enum.StrEnum):
@@ -140,6 +141,10 @@ def _spec(kind: Kind) -> Spec:
             # How to answer this one message (a voice turn's), on the model's copy of it: `main` prefixes
             # such a note onto the model input and leaves the prompt alone, so the cached prefix survives
             # (`tui_gateway/session_notifications._prepend_note`, the CLI's voice prefix).
+            return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
+        case Kind.MODEL_SWITCH:
+            # `/model` moved the conversation: the next message's model copy says so, as `main` prepends its note
+            # to the next user message only (cli_model_switch_mixin.py, gateway slash_commands_model.py).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
         case _:
             assert_never(kind)
@@ -277,3 +282,23 @@ def coalesce(notices: Iterable[Notice]) -> list[Notice]:
             out.append(notice)
     flush()
     return out
+
+
+# Opaque proxy model ids (Palantir Foundry) are noise to a reader; stripped for display only (`main`'s
+# format_model_for_display).
+_OPAQUE_MODEL_PREFIXES = ("ri.language-model-service..language-model.",)
+
+
+def _model_shown(model: str) -> str:
+    for prefix in _OPAQUE_MODEL_PREFIXES:
+        if model.startswith(prefix):
+            return model[len(prefix):] or model
+    return model
+
+
+def model_switched(old: str, new: str, via: str, *, once: bool = False) -> Notice:
+    """What the model is told on the first message after a `/model` switch, in `main`'s words."""
+    return Notice(Kind.MODEL_SWITCH, f"[Note: model was just switched from {_model_shown(old)} to "
+                                     f"{_model_shown(new)} via {via}. "
+                                     f"{'This override applies to the next turn only. ' if once else ''}"
+                                     "Adjust your self-identification accordingly.]")

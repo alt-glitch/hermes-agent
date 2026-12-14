@@ -256,6 +256,9 @@ class _Engine:
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
 
+    def model_switched(self, key: SessionId, old: str, new: str, provider: str) -> None:
+        self._loaded().model_switched(key, old, new, provider)
+
     def use[T](self, key: SessionId, act: Callable[[Conversation], T]) -> T:
         return self._loaded().use(key, act)
 

@@ -67,6 +67,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
+from hermes.agent.notices import Kind, Notice, model_switched
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
@@ -76,6 +77,7 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.program import Program
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.model.cancel import Stop
+from hermes.model.credentials.providers import display_name
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
@@ -178,6 +180,7 @@ class AgentEngine:
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
+    _ahead: dict[SessionId, list[Notice]] = field(default_factory=dict)   # for the next message (`model_switched`)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -193,6 +196,13 @@ class AgentEngine:
             with self._lock:
                 self._running.discard(key)
             self._evict()
+
+    def model_switched(self, key: SessionId, old: str, new: str, provider: str) -> None:
+        """The conversation was moved to another model: its next message tells the model so, in `main`'s words
+        (main keeps the note in memory for the next message too; a newer switch before it replaces it)."""
+        note = model_switched(old, new, display_name(provider))
+        with self._lock:
+            self._ahead[key] = [n for n in self._ahead.get(key, ()) if n.kind is not Kind.MODEL_SWITCH] + [note]
 
     def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
         """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
@@ -252,7 +262,9 @@ class AgentEngine:
                 with job.cancel.on_cancel(stop):
                     desktop = (job.desktop.bind(job.session, job.cancel, cwd=opened.session.cwd)
                                if job.desktop else None)
-                    result = opened.session.run_turn(message, relay, uid=job.request,
+                    with self._lock:
+                        ahead = tuple(self._ahead.pop(job.session, ()))
+                    result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead,
                                                      images=self._pictures(job.attachments),
                                                      instructions=job.instructions, desktop=desktop)
             finally:
