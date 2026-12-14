@@ -185,7 +185,11 @@ class ProgramRun:
         return answers[0]
 
     def end(self, ending: Ending, error: str = "") -> Program | None:
-        """The program settled: stop what it started, wait for running calls, publish its end."""
+        """The program settled: stop what it started, wait for running calls, publish its end. A program that failed
+        once its turn was stopped ended because of the Stop (its next call was refused, or it raised): interrupted,
+        whichever of the two the kernel saw first."""
+        if ending == "error" and self._turn.is_set:
+            ending = "interrupted"
         if ending == "timeout":
             self._halt(_TIMED_OUT)
         elif ending == "interrupted":
