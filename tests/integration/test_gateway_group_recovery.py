@@ -17,8 +17,9 @@ from hermes.gateway.bots.rooms import LocalGroups
 from hermes.rpc.group_types import GroupActivity
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import App, Ended, Host, Job, start
-from hermes.rpc.methods import Send
+from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import Message, MessageId, PromptId, RequestId, SessionId, TextPart
+from hermes.store.admissions import Status
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.room_sessions import member_session
 from hermes.store.rooms import Discussion, GroupMember, Refused, RoomBook, RoomId
@@ -451,3 +452,46 @@ def test_a_disbanded_rooms_files_go_after_their_grace_and_a_shared_blob_stays(tm
 def kept_event(book: RoomBook, room: RoomId) -> str:
     _, events, _ = book.history(room, 0, 1)
     return next(e.event_id for e in events if e.kind == "message.user")
+
+
+def test_a_member_input_a_stopped_gateway_queued_runs_after_the_restart_and_answers(tmp_path: Path) -> None:
+    """1eb1cf6065, main's driver recovery (tui_gateway/hosted_room_driver.py: queued tasks are requeued, only
+    started ones become indeterminate): the gateway stopped while the member's conversation was busy, so the group
+    input was admitted but never started. The next gateway's driver must wait for its recovery to run it, not
+    publish "could not reply" while the input is still queued."""
+    async def run() -> None:
+        home = Home.at(tmp_path)
+        hung = Hung(tmp_path)
+        with closing(hung.db), closing(start(home, engine=hung)) as first:
+            book = RoomBook(first.services.state, "uid:8", "install:" + "a" * 32)
+            group = book.create(ROOM, "Garden", TEAM)
+            book.post(ROOM, group.epoch, group.revision, "ask", "@dawn what next?")
+            turn = book.next_turn(ROOM)
+            assert isinstance(turn, Discussion) and turn.member == TEAM[0]
+            session = session_ref(member_session(first.services.state, group, host="default", profile="default"))
+            first.services.live.send(Send(session=session, request=RequestId("busy"), text="busy", mode="queue",
+                                          create=NewSession(source="bot_room", cwd=str(tmp_path))),
+                                     lambda key: first.services.catalog.get(key) is not None)
+            assert await asyncio.to_thread(hung.started.wait, 5)
+            discussion._start(first, session, turn, str(tmp_path))
+            queued = first.services.live.ledger.find(session, turn.run_request)
+            assert queued is not None and queued.status is Status.QUEUED
+            first.services.live.close()   # the gateway stops: the queued input stays in the ledger
+            hung.release.set()
+            await asyncio.to_thread(first.services.live.join, 5)
+        engine = Agent(tmp_path)
+        peer = Home.of(tmp_path, ProfileId.parse("eve"))
+        peer.path.mkdir(parents=True)
+        other = Agent(peer.path)
+        with closing(engine.db), closing(start(home, engine=engine, recover=False)) as app, \
+                closing(other.db), closing(start(peer, engine=other)) as eve:
+            book = RoomBook(app.services.state, book.owner, book.authority)
+            apps = {"default": app, "eve": eve}
+            groups = LocalGroups(home, app.services.state, apps.get, {}, book.limits)
+            driving = asyncio.create_task(discussion._discuss(groups, book, ROOM, str(tmp_path)))
+            await _until(lambda: ROOM in groups.runs or driving.done())   # it watches the still-queued input
+            assert not driving.done()
+            await asyncio.to_thread(app.services.live.recover)
+            await asyncio.wait_for(driving, 10)
+            assert _log(book) == [("message.member", "default", "ok"), ("turn.settled", book.authority, "")]
+    asyncio.run(run())
