@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.differential import oneshot
+from tests.differential import mains_gateway, oneshot
 from tests.integration.camofox_standin import Camofox
 
 OFFICIAL = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins"))
@@ -60,6 +60,8 @@ def _run(tmp_path: Path, side: str, steps: list[dict], monkeypatch: pytest.Monke
                                               f"plugins:\n  enabled: [{PLUGIN}]\n{config}", prepare)
     finally:
         server.close()
+        if side == "main":
+            mains_gateway.stop(tmp_path / side / "home")
     assert code == 0, (side, out[-3000:])
     results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
     side_requests = [r for r in requests if not r.get("tools")]
