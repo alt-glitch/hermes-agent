@@ -24,6 +24,7 @@ from hermes.core.config import layers
 from hermes.core.config.views import HostedRoomsDiscussionSection, HostedRoomsSection
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.platform import system_tool
+from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt
 from hermes.store.rooms import (
     MAX_TEXT_BYTES,
     DiscussionLimits,
@@ -171,8 +172,6 @@ class LocalGroups:
     def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
                 decision: ApprovalDecision) -> bool:
         """Answer the member's own approval prompt: only one this attempt opened and still waits on."""
-        from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt
-
         run = self._run(room, task, attempt)
         if run is None:
             return False
