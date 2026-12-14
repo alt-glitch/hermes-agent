@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound
+from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound, linked
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.photon import PhotonAdapter, create
@@ -38,6 +38,7 @@ SECRETS = {"PHOTON_PROJECT_ID": "proj-1", "PHOTON_PROJECT_SECRET": "secret-1", "
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

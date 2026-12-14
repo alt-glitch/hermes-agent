@@ -24,7 +24,7 @@ from typing import Any
 from PIL import Image
 from tests.integration.simplex_standin import ALICE, StandIn
 
-from capabilities.harness import FILES, Rig, Step, file, inbound
+from capabilities.harness import FILES, Rig, Step, file, inbound, linked
 from hermes.gateway import (
     ChatRef,
     ChatType,
@@ -54,6 +54,7 @@ def listening_file(kind: str, name: str) -> Step:
 
 CASES = {
     "outbound:image": listening_file("image", PICTURE),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:voice": listening_file("voice", "voice.ogg"),
     "outbound:video": listening_file("video", "clip.mp4"),
     "outbound:document": listening_file("document", "report.pdf"),

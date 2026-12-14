@@ -34,7 +34,7 @@ from typing import Any
 
 from tests.integration.whatsapp_standin import SCRIPT, StandIn, free_port, recorded
 
-from capabilities.harness import FILES, TYPING, Rig, Step, digest, file, inbound
+from capabilities.harness import FILES, TYPING, Rig, Step, digest, file, inbound, linked
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.whatsapp import WhatsAppAdapter, create
@@ -48,6 +48,7 @@ PROGRESS = Step("edit", {"text": "⚕ Hermes Agent ───", "edit": '⚕ Herm
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

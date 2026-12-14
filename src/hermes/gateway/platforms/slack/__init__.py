@@ -49,6 +49,7 @@ from hermes.gateway.types import (
     Buttons,
     ChatRef,
     Identity,
+    ImageLinks,
     Inbound,
     Length,
     MediaKind,
@@ -82,7 +83,7 @@ CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.CHARS, edit=True, delete=True,
                    reactions=True, threads=True, buttons=True, max_parts=20, command_prefix="!",
                    inline_text_files=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
-                                    MediaKind.VIDEO}))
+                                    MediaKind.VIDEO}), image_links=ImageLinks.FILE)
 
 
 class SlackAdapter:

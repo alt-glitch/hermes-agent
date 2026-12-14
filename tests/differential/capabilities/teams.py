@@ -21,7 +21,7 @@ from typing import Any
 from tests.integration.teams_standin import APP_ID, SECRET, TENANT, StandIn, activity, deliver
 from tests.integration.waiting import until_async
 
-from capabilities.harness import FILES, TYPING, Rig, Step, file, inbound
+from capabilities.harness import FILES, TYPING, Rig, Step, file, inbound, linked
 from hermes.core.home import Home
 from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget, texts
 from hermes.gateway.platforms.teams import TeamsAdapter, create
@@ -35,6 +35,7 @@ APPROVAL = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ A
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

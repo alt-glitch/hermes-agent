@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.integration.signal_standin import StandIn
 
-from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound
+from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound, linked
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.signal import SignalAdapter, create
 from hermes.gateway.platforms.signal.inbound import translate
@@ -23,6 +23,7 @@ ALICE_UUID = "8f7e6d5c-0000-4000-8000-000000000001"
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

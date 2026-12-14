@@ -41,6 +41,7 @@ from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
     Identity,
+    ImageLinks,
     Length,
     MediaKind,
     MediaRef,
@@ -63,7 +64,7 @@ RATE_LIMITED = -5          # signal-cli's JSON-RPC code for Signal's rate limit
 DEFAULT_WAIT = Wait(4.0)   # one attachment token, when signal-cli names no wait
 CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.UTF16, typing=True, typing_every=2.0, reactions=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.VIDEO,
-                                    MediaKind.DOCUMENT}))
+                                    MediaKind.DOCUMENT}), image_links=ImageLinks.FILE)
 _RETRY_AFTER = re.compile(r"Retry after (\d+(?:\.\d+)?)\s*second", re.IGNORECASE)
 _GONE = ("unregistered user", "not a member", "group not found", "invalid group id")
 

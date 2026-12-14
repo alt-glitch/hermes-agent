@@ -32,7 +32,7 @@ from typing import Any
 
 from tests.integration.slack_standin import TEAM, StandIn
 
-from capabilities.harness import DELETE, EDIT, FILES, REACT, Rig, Step, digest, file, inbound
+from capabilities.harness import DELETE, EDIT, FILES, REACT, Rig, Step, digest, file, inbound, linked
 from hermes.core.home import Home
 from hermes.core.secret import Secret
 from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget, texts
@@ -52,6 +52,7 @@ _FIELDS = ("channel", "channel_id", "thread_ts", "ts", "text", "blocks", "name",
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

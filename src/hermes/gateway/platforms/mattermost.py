@@ -40,6 +40,7 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     MediaKind,
     MediaRef,
@@ -63,7 +64,7 @@ _CHAT_TYPES = {"D": ChatType.DM, "G": ChatType.GROUP, "P": ChatType.GROUP, "O": 
 _IMAGE_LINK = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 CAPS = AdapterCaps(max_len=MAX_POST, edit=True, typing=True, typing_every=5.0, threads=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
-                                    MediaKind.VIDEO}))
+                                    MediaKind.VIDEO}), image_links=ImageLinks.FILE)
 TOKEN_REJECTED = ("Mattermost rejected the token ({detail}). The bot token is invalid, revoked, or lacks permission — "
                   "check MATTERMOST_TOKEN and the bot account in the System Console.")
 

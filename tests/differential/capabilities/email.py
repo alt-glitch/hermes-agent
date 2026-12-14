@@ -16,7 +16,7 @@ from typing import Any
 
 from tests.integration.email_standin import StandIn, mail
 
-from capabilities.harness import FILES, Rig, Step, digest, file, inbound
+from capabilities.harness import FILES, Rig, Step, digest, file, inbound, linked
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.email import EmailAdapter, create
 from hermes.gateway.types import ids
@@ -27,6 +27,7 @@ EXTRA = {"imap_security": "plain", "smtp_security": "plain"}
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:document": file("document", "report.pdf"),
     "inbound:image": inbound("image/png", "photo.png", "a picture"),
     "inbound:document": inbound("application/pdf", "report.pdf", "the report"),
