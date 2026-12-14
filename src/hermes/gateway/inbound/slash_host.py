@@ -6,10 +6,13 @@ The reply is plain text with markdown, as `main` sends it; on Telegram every `/c
 spelled as Telegram can send it back (`/foo-bar` -> `/foo_bar`).
 """
 
+import json
 import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.config.views import KanbanSection
 from hermes.gateway.inbound.routing import live_session
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
@@ -26,6 +29,7 @@ _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
 _INVALID = re.compile(r"[^a-z0-9_]")
 _UNDERSCORES = re.compile(r"_{2,}")
 _PAGE = {"telegram": 15}
+LOGIN_BLOCKED = frozenset({"ntfy", "raft", "a2a"})   # `main`'s `_LOGIN_BLOCKED_PLATFORMS`
 
 
 class GatewayHost(ServerHost):
@@ -34,15 +38,16 @@ class GatewayHost(ServerHost):
     rule. A chat is busy while its turn runs and until `/stop` has been answered (`chat_commands`)."""
 
     def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool,
-                 admin: bool = False) -> None:
+                 admin: bool = False, inbound: Inbound | None = None) -> None:
         from hermes.core.i18n import Strings
 
         environ = _environ(runtime)
         super().__init__(runtime.app.services, live_session(session), environ, runtime.tree,
                          Strings.for_profile(runtime.home.path, runtime.tree, environ), Surface.GATEWAY,
-                         runtime.home.path)
+                         Path(runtime.cwd) if runtime.cwd else runtime.home.path)   # where its turns run (engine rule)
         self._running = running
         self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
+        self.inbound = inbound
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
@@ -50,15 +55,45 @@ class GatewayHost(ServerHost):
     def busy(self) -> bool:
         return self._running
 
+    def direct_message(self) -> bool:
+        """`main`'s paired-DM rule for /login: a private chat with an id, not on ntfy, raft or a2a."""
+        if self.inbound is None:
+            return False
+        chat = self.inbound.chat
+        return chat.chat_type.value == "dm" and bool(chat.chat_id) and chat.platform not in LOGIN_BLOCKED
+
+    def subscribe(self, task: str, board: str | None) -> bool:
+        """`main`'s gateway `_kanban_auto_subscribe`: this chat follows a card created from it (notify and wake),
+        unless `kanban.auto_subscribe_on_create` is off; a subscription it already has keeps its delivery mode."""
+        if self.inbound is None or not KanbanSection.of(self.config).auto_subscribe_on_create:
+            return False
+        chat, sender = self.inbound.chat, self.inbound.sender
+        on_board = ("--board", board) if board else ()
+        status, listed = self.hermes("kanban", *on_board, "notify-list", task, "--json")
+        try:
+            rows = json.loads(listed) if status == 0 else []
+        except ValueError:
+            rows = []
+        if any(row.get("platform") == chat.platform and row.get("chat_id") == chat.chat_id
+               and (row.get("thread_id") or "") == (chat.thread_id or "") for row in rows):
+            return True
+        kind = chat.chat_type.value if chat.chat_type.value in {"dm", "group", "channel", "thread"} else "group"
+        options = [("--thread-id", chat.thread_id), ("--user-id", sender.id if sender else None),
+                   ("--parent-chat-id", chat.parent_id)]
+        return self.hermes("kanban", *on_board, "notify-subscribe", task, "--platform", chat.platform,
+                           "--chat-id", chat.chat_id, "--chat-type", kind, "--delivery-mode", "notify+wake",
+                           *(word for flag, value in options if value for word in (flag, value)))[0] == 0
+
 
 # What `inbound.chat_commands` answers itself, before this table: the chat's own lifecycle and settings.
 CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "busy", "sethome", "status", "platforms",
                   "restart", "whoami"})
 
-TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.REVIEW, groups.CHAT_REWIND,
+TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, groups.REVIEW, groups.CHAT_REWIND,
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
                                 groups.CHAT_PERSONALITY, groups.CHAT_INFO,
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_DIFF, groups.CHAT_PAUSE, groups.CHAT_INIT,
+                                groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 elsewhere=CHAT,
                                 # A background run's answer needs the gateway to deliver turns it did not
                                 # start (asked in plans/gateway-v1.md); built for the terminal UI.
@@ -83,7 +118,7 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
 
     runtime.app.services.engine.modules.load()
     chat = inbound.chat
-    host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin)
+    host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin, inbound=inbound)
     host.environ = {
         **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
         "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",

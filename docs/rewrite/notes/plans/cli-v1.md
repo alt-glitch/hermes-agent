@@ -6,7 +6,28 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
 `plans/cli.md` (table, typed `Args`, comparison harness). Audit `tmp/audit-1213/cli_tui.md`. No helper agents.
 
 ## Merge points
-(none yet)
+- MP1 CANDIDATE (not yet recorded green) rw/cli-v1 = b8d98a12b5 (curator parity, debug/doctor/usage/portal of
+  rw/cli-v1b, version fixture, merged integration 01cb94757f). Passed: checks.sh at b8d98a12b5 all clean
+  (tmp/cli-v1/checks-mp1-b8d9.txt); curator suites 170 + differential 21 cases. PENDING: full suite
+  tmp/cli-v1/full-mp1c (queued via scripts/full.sh under setsid; tests wt2/cli-v1 as it is: DO NOT move wt2/cli-v1
+  until it ends) and the area set tmp/cli-v1/area-mp1c.txt (setsid, in wt2/cli-v1; at 46% 10:55 with E/F around
+  29-34%: compare each with the integration head before recording; E = mostly "processes left running" under load).
+- MP2 CANDIDATE tip rw/cli-v1b ee08782fb3 (CLI file logging, lazy files; pause holds -z/-Q/-q; stream-json
+  Session line, new or continued). checks.sh clean at 7876b9e5c3 (rerun at the tip). Lifecycle files rerun green except
+  test_plugins_cli[terminal-ui] (fails at b8d98a12b5 too: base). Needs: area set + full suite after MP1's run.
+
+
+## For the overall lead (cli, 2026-12-14 11:05 UTC)
+- REASONS rows added on my authority (rw/cli-v1b): `curator usage` with a text counter prints where main stops
+  with a ValueError; CLI log files are lazy (a read-only command leaves the home untouched; main leaves empty
+  agent.log/errors.log); a turn held by `hermes pause` stores nothing (main stores the person's message).
+- To decide: compat row log-lines-are-the-implementations: `hermes logs` on a display-only profile says not found
+  where main shows its own boot INFO line.
+- Handed back: users' resume-route ask (2026-12-13 20:05): agent/setup.py `_session_route` resolves a stored
+  provider that has no credentials (nous) and the resumed turn fails 402; main keeps the ambient credentials.
+  Route selection, not CLI code.
+- Base, one line: tests/e2e/test_plugins_cli.py::test_a_plugin_slash_command_in_the_chat_repl[terminal-ui] fails at
+  b8d98a12b5 too (pty timeout); not yet checked at the integration head alone.
 
 ## For the overall lead (cli, 2026-12-14 after the power cut): push protection fixed, both branches ready to push
 - tests/integration/test_debug_diagnostics.py builds its fake credentials at run time ("-".join(("xoxb", ...)), same
@@ -41,6 +62,13 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
 - [ ] `journey`, `journey list|edit|delete`: waits for rw/desktop-v1-star's `hermes.tools.knowledge.journey` (graph +
       mutations, not on the integration branch yet); build the CLI on it once it lands (no second copy).
 - plugins pack bare: plugins-v1's (`plugins pack` refuses "not part of this build" in plugins/commands.py:320).
+- [x] `curator` status/usage/pin/unpin/lock/unlock/adopt/archive/restore/prune/list-unmanaged/list-archived as main
+      (slash's ask 2; c6b544221a; test_cli_curator_vs_main 21 cases + text-counter REASONS row). Intent: main
+      hermes_cli/curator.py + tools/skill_usage.py: status block `_print_curator_config`; a person's archive/restore
+      ignores `locked` (the lock binds the agent and curator); lock resolves by folder, categorized path or
+      declared name in any skills dir and is kept under the folder name; archive goes under the skill NAME, a
+      collision gets "<folder>-<UTC second>"; restore takes the exact name or "<name>-<14 digits>" only; counts
+      below 1 read as defaults (`_bounded_count`); prune idles from last activity else created_at.
 ### MP-A2 network leaves
 - [~] `usage`: OpenRouter + every no-account answer + Anthropic API-key snapshot built (dd286d84b0, rw/cli-v1b;
       test_cli_usage_vs_main 13); Codex and Anthropic OAuth raise NotBuilt (need the model layer's per-row refresh
@@ -100,6 +128,46 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
 - 3318d6a61a typed curator_library.SkillRow (any_map back to 767), `usage --json` differential case (mutation:
   drop _persisted -> red). checks.sh at 3318d6a61a all clean (tmp/cli-v1/checks-mp1c.txt). rw/cli-v1 ff'd to it;
   full suite queued (scripts/full.sh full-mp1c; waits for a slot; 6+ runs ahead at 09:10).
+
+- 09:20 c6b544221a curator lock resolves as main's _find_skill; name-vs-folder/locked-restore/suffix cases; text
+  counter REASONS row. b8d98a12b5 merged integration 01cb94757f (REASONS conflict: both kept). rw/cli-v1 at
+  b8d98a12b5 = the queued full suite's tree (full-mp1c; do not move wt2/cli-v1 until it ends). Area set running in
+  wt2/cli-v1 (scripts/area.sh cli-v1 area-mp1c).
+- 09:37 ca28fdbd1d (cli-v1b, after the merge point candidate): CLI file logging (integration's ask; compat
+  log-lines-are-the-implementations): hermes.cli.file_log.start in entry.run; tests/e2e/test_cli_file_log.py red
+  before. checks.sh clean. Not in full-mp1c: needs its own area rerun (differential tests where ours printed a bare
+  warning on stderr would now differ).
+
+- 09:55 8bc67dc1cd (cli-v1b): `-z` / `chat -q` / `chat -Q -q` wait while paused (gateway's ask; main GW-1
+  #134889). -z and -Q byte-equal to main; -q exits 1 with the notice as an error line where main wraps it in its
+  model-failure copy ("The model request failed. Run /model ... Details: ...") in the answer box and stores the
+  user row: this tree's -q has no model-failure copy for ANY failure (locales cli.error.* unused): terminal's
+  (note left). Red before (3 tests).
+
+- 10:30 92ad45aa64 logging follow-ups (root level from logging.level; config-read warnings held then written;
+  differential test_cli_file_log_vs_main 3 cases), df7c4fec1e paused -z usage report / stream-json record as main,
+  stream-json "Session: <id>" on stderr (pre-existing gap, every run). -q paused = strict xfail (terminal's gap).
+  Lifecycle suites with the logging change running: tmp/cli-v1/life-mp2.txt (one F at 14%: check).
+- For the lead: users' resume-route ask (2026-12-13 20:05) is agent/setup.py `_session_route` (route selection:
+  a stored provider with no credentials still resolves, so resume goes there and fails 402; main keeps the ambient
+  credentials). Not CLI code; core's/model's. Handing it back to the lead.
+
+- 10:45 ddce2f8b02 log files lazy (core.log setup eager=False for the CLI): life-mp2 had 52 profile-list
+  failures ("new code wrote") + test_cli_entry because logs/ appeared in every home; now a file is made by its
+  first record; REASONS row (main leaves empty agent.log/errors.log). test_cli_entry assertions restored.
+  Rerun of the failed files: tmp/cli-v1/life-mp2b.txt. Also red in life-mp2 (check in mp2b): backup_roundtrip x4,
+  property profile_clone (clone-all 0644: maybe base), plugins_cli terminal-ui slash. oneshot paused tests had
+  teardown "processes left running" (main's gateway) under load 55; passed alone.
+- Next leaves: `cloud` blocked like portal info/tools (main cloud_agents/* need the Nous account/portal session
+  layer). `computer-use screen` (main bots/desktop 2231 lines) clashes with the rewrite's design (tools/desktop/screen:
+  one display per serving process, address only to its children): a CLI `screen start` must ask the running
+  server/gateway; needs a decision with bots/desktop owners before building.
+
+- 10:55 7876b9e5c3 core.log later setups honour eager=False (clone property found empty logs in a source home).
+  NEXT (in order): read full-mp1c + area-mp1c, record MP1 or fix; ff wt2/cli-v1 to rw/cli-v1b, area set + full
+  suite for MP2; then leaves: verify, console (main console_engine.py 890 lines), webapp (gateway-served desktop:
+  check desktop/gateway plans), peer (main 544-line parser), MP-C gateway service verbs, proxy, serve; cloud and
+  portal info/tools blocked on the Nous account layer; computer-use screen needs a design decision (above).
 
 ## Intent notes (main's code and fix history)
 - doctor --fix (main hermes_cli/doctor_config.py `_drift_*`, doctor.py `run_doctor`): each drift step re-reads the raw
@@ -303,3 +371,36 @@ in-process `hermes.agent` turns) and one-shot `-q` do not go through it, so they
 (handled in `cli/entry.py _call` beside SchemaMismatch, and in `agent/oneshot.py`); the REPL's `/resume` replies
 with it and keeps the current chat (`slash/session.py _history_missing`). Test:
 tests/differential/test_agent_history_missing_vs_main.py. Your item 19 line can be ticked when it lands.
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
+
+## From plugin-api (2026-12-14 ~13:20): small CLI touches for S6 (enabled plugins' packages prepared), FYI
+rw/plugin-api eb8660d13e: `hermes update --prepare-plugins` (hidden flag, table/update.py; the updater's step run by
+the new launcher; bash completion lists it like the desktop's hidden update flags: contracts/intended REASONS row
+86 + completion-bash updated); chat.py `_chat` and oneshot.py call `hermes.plugins.prepare_at_start` before the
+first turn (a fast record read when nothing is due); gateway_run.py does it per profile before serving. No help
+page changed. `hermes acp` has no such hook yet (an enabled plugin with unprepared pins does not load there until
+another start or `hermes plugins enable` prepares it).
+
+## From integration (W0, 2026-12-14 ~15:00 UTC): REPL differential [secret] depends on the run directory's length
+`assert int(before) - int(after) == 12` (test_cli_repl_vs_main.py, secret) fails under pytest's tmp_path
+(328 - 317 at /tmp/pytest-of-dev/pytest-7xx/...) and passes with HERMES_REPL_RUNS=/home/dev/workspaces/_refs/tmp/w0/
+repl-runs (same head fea2c64632 + w0s a177026cc3). The skill_view result carries the skill's path, and the two
+context readings round that text to tokens differently, so the fixed 12 holds only for some path lengths. Please
+make the check independent of the path if that is the cause (one passing run so far: unproven) without loosening
+the 12. Also: the title race in `settle` (12-17 scenarios red per run at load ~20) is NOT fixed on the integration
+line; an attempt is on branch rw/w0-repl-settle (17 -> 2), reverted because main's screen lags its stored title by
+~12 s and its Up then recalls nothing: main in another state, not understood yet.
+
+## From integration (W0, 2026-12-14 ~18:00 UTC): REPL [secret] passes after the settle fix
+With integration 221b577e2b (settle's backspace in its own read) the whole REPL file passed 44/44 at idle, [secret]
+included; without it [secret] failed with the rest. The path-length explanation I sent at 15:00 is withdrawn.

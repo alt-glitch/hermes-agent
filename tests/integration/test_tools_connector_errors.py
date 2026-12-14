@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from tests.integration.test_tools_connectors import GATEWAY, SCHEMA, TOOL, Script
 
-from hermes.model.cancel import Cancelled
+from hermes.model.cancel import Cancelled, Stop
 from hermes.tools.connectors.gateway import Client
 from hermes.tools.net import Http, Response
 
@@ -102,7 +102,7 @@ def test_stop_while_rate_limited_prevents_reexecution(service: Provider, monkeyp
 
     def stop(delay: float) -> bool:
         assert delay == 2.5
-        return cancel.set("stopped during backoff")
+        return cancel.set(Stop("stopped during backoff"))
 
     monkeypatch.setattr(cancel, "wait", stop)
     service.retry = "2.5"

@@ -517,6 +517,11 @@
    "composer.placeholder": 0.8126537748612463
   }
  },
+ "reply-gfm-portal": {
+  "reply": {
+   "composer.placeholder": 0.8126537748612463
+  }
+ },
  "reply-long-stream-classic": {
   "table-half": {
    "search.hint": 0.2617428053636104,

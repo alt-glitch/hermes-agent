@@ -11,6 +11,8 @@ is sent as a turn under the command's own request id (so a retried command sends
 
 import hashlib
 import sqlite3
+import subprocess
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -29,17 +31,22 @@ from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
+from hermes.core.units import epoch_seconds, seconds
 from hermes.model import ModelError, RouteError, context_window
+from hermes.model.credentials import AuthStore
+from hermes.model.credentials.login import free_tier
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import turns
+from hermes.rpc.handlers import maintenance, turns
 from hermes.rpc.handlers.records import message_ref
 from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
 from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, SessionId
-from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry
+from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry, subcommands
 from hermes.slash.goals import GoalManager, goal_budget
+from hermes.slash.reply import Choice, SkillLine
 from hermes.slash.reports import Facts
+from hermes.slash.session import Stopped
 from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
@@ -57,6 +64,7 @@ if TYPE_CHECKING:
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
 PROFILE_FOLDER = ("Not restored: this conversation works in {cwd}, which holds the Hermes profile, and a restore "
                   "there could overwrite the running server's own files. Nothing was changed.")
+SUBCOMMAND_TIMEOUT = seconds(1800)   # `/curator run` waits for its review pass, as `main`'s did (it had no limit)
 # Commands `capabilities.commands_run` answers before the table, because they change what this server
 # publishes: /title and /branch (sessions.changed), /model.
 OWN = frozenset({"title", "branch", "model"})
@@ -119,6 +127,19 @@ class ServerHost:
 
     def _stored(self) -> bool:
         return self._session is not None and self._services.catalog.get(self._session) is not None
+
+    def stop_work(self) -> Stopped:
+        """The running processes are taken first, so a turn that starts after the stop keeps its own; then the
+        running turn is stopped (the one interrupt `/stop` sends), then those processes, as a person's stop. Only
+        what this server has open: a conversation it has not opened runs nothing here."""
+        key = self._session
+        if key is None:
+            return Stopped(False, 0, 0)
+        services = self._services
+        running = [process.id for process in services.engine.processes(key) if not process.finished]
+        turn = services.live.running(key) is not None and services.live.interrupt(key, None) is not None
+        ended = [services.engine.stop_process(key, process) for process in running]
+        return Stopped(turn, len(running), sum(1 for value in ended if value is not None and value.finished))
 
     def facts(self) -> Facts:
         """The open session's route; a conversation this server has not opened is described from what is
@@ -360,6 +381,31 @@ class ServerHost:
         return build(SurfaceContext(platform="cli", model=str(model.default or ""), provider=str(model.provider or ""),
                                     oneshot=False, config=Config(dict(self.config)), environ=self.environ))
 
+    def hermes(self, *argv: str) -> tuple[int, str]:
+        """`hermes <argv>` for this profile, as the desktop's maintenance verbs run it (`/curator`, `/kanban`):
+        no input, so a question it asks reads as declined, as in `main`'s gateway. The conversation's
+        `HERMES_SESSION_*` values go with it (a chat's own platform and chat for `kanban notify-subscribe`)."""
+        if (refused := subcommands.profile_refusal(argv)) is not None:
+            return subcommands.USAGE_ERROR, refused
+        session = {key: value for key, value in self.environ.items() if key.startswith("HERMES_SESSION_")}
+        try:
+            done = maintenance.perform(self.home, *argv, timeout=SUBCOMMAND_TIMEOUT, session=session)
+        except subprocess.TimeoutExpired:
+            return 124, f"hermes {argv[0]} did not finish within {SUBCOMMAND_TIMEOUT:.0f} seconds; it was stopped."
+        return done.returncode, done.stdout
+
+    def nous_signed_in(self) -> bool:
+        snapshot = AuthStore.at(self.home.path).read()
+        login = None if snapshot.corrupt else snapshot.provider_state("nous")
+        token = login.get("access_token") if login else None
+        return isinstance(token, str) and bool(token.strip())
+
+    def nous_account_signed_in(self) -> bool:
+        snapshot = AuthStore.at(self.home.path).read()
+        if snapshot.corrupt:
+            return False
+        return free_tier.signed_in_account(snapshot.provider_state("nous"), epoch_seconds(time.time()))
+
     def platform_homes(self) -> dict[str, str | None]:
         messaging = self._services.messaging
         if messaging is None:
@@ -406,12 +452,13 @@ class RpcHost(ServerHost):
         super().__init__(services, session, environ, config, strings, Surface.CLI, Path.cwd())
 
 
-TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.TERMINAL, groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS,
-                             groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
+TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.TERMINAL, groups.REVIEW,
+                             groups.TOOLSETS, groups.PLATFORMS, groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
-                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS,
+                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
+                             groups.CRON, groups.BACKUP,
                              elsewhere=CLIENT | OWN)
 
 
@@ -422,8 +469,8 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
     if call.connection.client == "tui" or (call.connection.authenticated_socket and
                                            call.connection.client in ("desktop", "web")):
         host.set_setting("platform", call.connection.client)
-    reply = dispatch(params.line, host, TABLE)
-    if params.answer is not None and reply.confirm is not None:
+    reply = dispatch(params.line, host, TABLE, picked=params.picked if params.pickers else None)
+    if params.answer and reply.confirm is not None:
         reply = answer(reply.confirm, params.answer, host, TABLE)
     return _applied(call, params, reply)
 
@@ -436,7 +483,7 @@ _CLIENT_EFFECTS: dict[Effect, Literal["exit", "new_session", "clear", "redraw", 
 
 def _typed(reply: Reply, session: SessionId | None = None, output: str | None = None) -> m.CommandResult:
     """*reply* on the wire: its text, its lines with their tones, and what the client applies."""
-    confirm = reply.confirm
+    confirm, pick = reply.confirm, reply.pick
     lines = list(reply.lines)
     while lines and not "".join(span.text for span in lines[-1]).strip():   # `main` strips each answer's end
         lines.pop()
@@ -448,16 +495,20 @@ def _typed(reply: Reply, session: SessionId | None = None, output: str | None = 
         output=text, session=session,
         lines=tuple(tuple(m.CommandSpan(text=span.text, tone=span.tone.value) for span in line) for line in lines),
         effect=m.CommandConfirm(command=confirm.command, title=confirm.title, detail=confirm.detail,
-                                choices=tuple(m.CommandChoice(key=c.key, label=c.label, detail=c.detail)
-                                              for c in confirm.choices)) if confirm
+                                choices=_choices(confirm.choices)) if confirm
+        else m.CommandPick(title=pick.title, choices=_choices(pick.choices), picked=pick.picked) if pick
         else m.CommandEffect(kind=kind, value=reply.payload) if kind else None)
+
+
+def _choices(choices: tuple[Choice, ...]) -> tuple[m.CommandChoice, ...]:
+    return tuple(m.CommandChoice(key=c.key, label=c.label, detail=c.detail) for c in choices)
 
 
 def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.CommandResult:
     match reply.effect:
         case Effect.SKILL:
             key = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
-            create = None if params.session else m.NewSession()
+            create = params.create or (None if params.session else m.NewSession())
             turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, skill=True, create=create))
             return _typed(reply, key if create else None, f"Invoked {reply.payload.split()[0]}.")
         case Effect.RESUME:
@@ -466,11 +517,18 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
             call.services.live.interrupt(params.session, None)
         case Effect.SUBMIT if params.session is None and reply.payload:
             key = SessionId("setup_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
-            turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, create=m.NewSession()))
+            turns.send(call, m.Send(session=key, request=params.request, text=reply.payload,
+                                    create=params.create or m.NewSession()))
             return _typed(reply, key)
+        case Effect.SUBMIT if params.session is not None and isinstance(reply.payload, SkillLine):
+            # A retried skill turn: the text it was first sent with, checked against the revision it was reviewed at.
+            turns.send(call, m.Send(session=params.session, request=params.request, text=str(reply.payload),
+                                    skill=True), skill_revision=reply.payload.revision,
+                       skill_replay=reply.payload.replay)
         case Effect.SUBMIT | Effect.QUEUE | Effect.STEER if params.session is not None and reply.payload:
             mode = "steer" if reply.effect is Effect.STEER else "queue"
-            turns.send(call, m.Send(session=params.session, request=params.request, text=reply.payload, mode=mode))
+            turns.send(call, m.Send(session=params.session, request=params.request, text=reply.payload, mode=mode,
+                                    create=params.create if reply.effect is Effect.SUBMIT else None))
         case _:
             pass
     return _typed(reply)

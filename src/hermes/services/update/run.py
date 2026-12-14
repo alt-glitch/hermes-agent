@@ -3,7 +3,8 @@
     lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> (current: done) ->
     park local edits -> move the checkout ->
     the new tree's own `pm install` -> its launcher answers -> restore local edits -> the profiles'
-    post-update migrations -> restart a running gateway -> receipt
+    post-update migrations -> the new tree prepares enabled plugins' packages -> restart a running gateway ->
+    receipt
 
 The checkout moves only forward and only by fast-forward. pm builds the new environment beside the
 old one and switches the selection whole, and the old generation stays until `pm gc`, so a failed
@@ -40,6 +41,7 @@ class Phase(Enum):
     VERIFY = "verify"
     RESTORE_EDITS = "restore_edits"
     MAINTENANCE = "post_update_maintenance"
+    PLUGINS = "plugin_dependencies"
     RESTART = "restart"
     ROLLBACK = "rollback"
 
@@ -90,7 +92,8 @@ class Receipt:
     def step(self, phase: Phase, outcome: Outcome) -> Outcome:
         steps = self.data["steps"]
         assert isinstance(steps, list)
-        steps.append({"name": phase.value, "ok": outcome.ok, "detail": outcome.detail, "at": _now()})
+        step = {"name": phase.value, "ok": outcome.ok, "detail": outcome.detail, "at": _now()}
+        steps.append({**step, "pending": True} if outcome.pending else step)
         return outcome
 
     def finish(self, outcome: str, code: int) -> int:
@@ -228,10 +231,13 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
         except (OSError, ValueError) as error:  # a profile's files that cannot be read or written
             receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
             say(f"  ⚠ Post-update migration failed: {error}")
+    prepared = receipt.step(Phase.PLUGINS, tree.prepare_plugins(run.home, run.environ, say))
+    if not prepared.ok:
+        say(f"  ⚠ {prepared.detail}")
     if run.restart_gateway:
         for name, restarted in restart_gateways(tree.launcher, run.root, run.environ, interrupt=run.interrupt):
             receipt.step(Phase.RESTART, restarted._replace(detail=f"{name}: {restarted.detail}"))
-            say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail + ("" if name == "default" else f" ({name})"))
+            say(f"  {restarted.mark} " + restarted.detail + ("" if name == "default" else f" ({name})"))
     say("")
     if not settled:
         say(f"⚠ Updated ({before_label} → {run.label()}), but your local changes are still parked (see above).")

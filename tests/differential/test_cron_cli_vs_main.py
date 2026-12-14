@@ -28,7 +28,8 @@ LIVE_ONLY = ("hermes cron doctor",)
 _MASK = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?[+-]\d{2}:\d{2}|\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
                    r"|\b[0-9a-f]{32}\b|\b[0-9a-f]{12}\b")
 pytestmark = [pytest.mark.platforms("posix"),
-              pytest.mark.skipif(not os.environ.get("HERMES_MAIN") or not REFS.is_dir(), reason="needs main")]
+              pytest.mark.skipif(not os.environ.get("HERMES_MAIN") or not REFS.is_dir(),
+                                 reason=f"needs HERMES_MAIN and main's homes and transcripts captured at {REFS}")]
 
 
 def _blocks(text: str) -> list[tuple[str, list[str]]]:

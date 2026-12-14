@@ -1,0 +1,115 @@
+# Google Meet under plugin API 1.6 (port of hermes-official-plugins@b108680 google-meet 0.4.1, core
+# `plugins/google_meet` before that). Tool names, descriptions and schemas are the ones the model saw (schemas/ is
+# byte-equal with main's). Data stays where the previous Hermes kept it: <profile>/workspace/meetings/.
+
+[plugin]
+id = "google-meet"
+name = "Google Meet"
+version = "0.4.1"
+api = "1.6"
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/google-meet"
+description = """\
+Join a Google Meet call, transcribe live captions, optionally speak in it, and follow up afterwards. \
+Transcribe-only is the default; mode='realtime' adds speech out (text to OpenAI Realtime, the returned audio played \
+into the call through BlackHole/PulseAudio; meeting audio is never sent anywhere); a remote node host runs a \
+transcribe-only bot on a different machine than the gateway. Explicit by design: only joins meet.google.com URLs \
+passed in, with no calendar scanning and no auto-dial. Formerly built into Hermes core as google_meet."""
+tags = ["meetings", "google-meet"]
+python = ["playwright==1.64.0", "websockets==15.0.1"]
+secrets = [
+  { name = "HERMES_MEET_REALTIME_KEY", required = false, description = "OpenAI key for realtime speech in a meeting (else OPENAI_API_KEY)" },
+  { name = "OPENAI_API_KEY", required = false, description = "Used for realtime speech when HERMES_MEET_REALTIME_KEY is not set" },
+]
+
+[settings.caption_language]
+type = "string"
+default = ""
+label = "Caption language"
+description = "Exact language name in Meet's English caption settings. Blank uses Meet's default."
+
+# What the previous plugin read from the profile's environment; still read from there when unset here.
+[settings.realtime_model]
+type = "string"
+default = ""
+env = "HERMES_MEET_REALTIME_MODEL"
+label = "Realtime model"
+description = "OpenAI Realtime model for meet_say (blank: gpt-realtime)."
+
+[settings.realtime_voice]
+type = "string"
+default = ""
+env = "HERMES_MEET_REALTIME_VOICE"
+label = "Realtime voice"
+description = "Voice for meet_say (blank: alloy)."
+
+[settings.realtime_instructions]
+type = "string"
+default = ""
+env = "HERMES_MEET_REALTIME_INSTRUCTIONS"
+label = "Realtime instructions"
+description = "Extra instructions for the realtime voice session."
+
+[settings.lobby_timeout]
+type = "string"
+default = ""
+env = "HERMES_MEET_LOBBY_TIMEOUT"
+label = "Lobby timeout (seconds)"
+description = "How long the bot waits to be admitted before leaving (blank: 300)."
+
+[[tool]]
+name = "meet_join"
+toolset = "google_meet"
+emoji = "📞"
+description = "Join a Google Meet call and start scraping live captions into a transcript file. Only meet.google.com URLs are accepted; no calendar scanning, no auto-dial. Spawns a headless Chromium subprocess that runs in parallel with the agent loop — returns immediately. Poll with meet_status and read captions with meet_transcript. Reminder to the agent: you should announce yourself in the meeting (there is no automatic consent announcement)."
+parameters = "schemas/meet_join.json"
+handler = "tools:join"
+available = "tools:available"
+
+[[tool]]
+name = "meet_status"
+toolset = "google_meet"
+emoji = "🟢"
+description = "Report the current Meet session state — whether the bot is alive, has joined, is sitting in the lobby, number of transcript lines captured, and last-caption timestamp."
+parameters = "schemas/meet_status.json"
+handler = "tools:status"
+available = "tools:available"
+
+[[tool]]
+name = "meet_transcript"
+toolset = "google_meet"
+emoji = "📝"
+description = "Read the scraped transcript for the active Meet session. Returns full transcript unless 'last' is set, in which case returns the last N lines only."
+parameters = "schemas/meet_transcript.json"
+handler = "tools:transcript"
+available = "tools:available"
+
+[[tool]]
+name = "meet_leave"
+toolset = "google_meet"
+emoji = "👋"
+description = "Leave the active Meet call cleanly, stop caption scraping, and finalize the transcript file. Safe to call when no meeting is active — returns ok=false with a reason."
+parameters = "schemas/meet_leave.json"
+handler = "tools:leave"
+available = "tools:available"
+
+[[tool]]
+name = "meet_say"
+toolset = "google_meet"
+emoji = "🗣️"
+description = "Speak text into the active Meet call. Requires the active meeting to have been joined with mode='realtime'. The text is queued to the bot's OpenAI Realtime session; the generated audio is streamed into Chrome's fake microphone via a virtual audio device (PulseAudio null-sink on Linux, BlackHole on macOS). Returns immediately — the actual speech lags by a couple of seconds."
+parameters = "schemas/meet_say.json"
+handler = "tools:say"
+available = "tools:available"
+
+[[hook]]
+event = "session.end"
+handler = "hooks:session_ended"
+
+[[cli]]
+name = "meet"
+help = "Google Meet bot (join, transcribe, follow up)"
+description = "Let the hermes agent join a Google Meet call and scrape live captions into a transcript. See: hermes meet setup"
+arguments = "cli:arguments"
+handler = "cli:run"

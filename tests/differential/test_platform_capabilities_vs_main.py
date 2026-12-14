@@ -44,6 +44,12 @@ MODULES = (signal, bluebubbles, buzz, email, line, mattermost, photon, simplex, 
 RIGS: tuple[Rig, ...] = tuple(m.RIG for m in MODULES if m.RIG is not None)
 BY_PLATFORM = {rig.platform: rig for rig in RIGS}
 ROWS = [f"{rig.platform}:{capability}" for rig in RIGS for capability in rig.cases]
+# `main`'s side of these platforms imports SDKs `main` installs on demand, from sites built on the work machine
+# (each platform module's docstring says how); where a site is missing, that platform's rows skip and name it.
+MAIN_SITES = {"discord": Path(discord.SITE), "google_chat": google_chat.MAIN_SITE,
+              "slack": Path("/home/dev/workspaces/_refs/tmp/platforms/slack/site"),
+              "telegram": Path("/home/dev/workspaces/_refs/tmp/gateway/mainhome/site"),
+              "matrix": Path("/home/dev/workspaces/_refs/tmp/gateway/mainhome/site")}
 
 
 class MainRuns:
@@ -85,6 +91,9 @@ def main_runs(files: Path) -> MainRuns:
 @pytest.mark.parametrize("row", ROWS)
 def test_capability(row: str, main_runs: MainRuns, files: Path) -> None:
     platform, _, capability = row.partition(":")
+    site = MAIN_SITES.get(platform)
+    if site is not None and not site.is_dir():
+        pytest.skip(f"main's {platform} SDK site is not on this machine: {site}")
     rig = BY_PLATFORM[platform]
     step = rig.cases[capability]
     theirs, theirs_received = main_runs.of(rig)[capability]

@@ -34,8 +34,10 @@ MAIN_HERMES = (
     REFS / "baseline-home/installs/d556304942465951/environments/7157f3a74a714911bda81c415b8b479c/venv/bin/hermes"
 )
 REPO = Path(__file__).resolve().parents[2]
+# main's records were captured on the work machine, from this install, and show its paths on screen.
 pytestmark = pytest.mark.skipif(
-    not os.environ.get("HERMES_MAIN") or shutil.which("unshare") is None, reason="HERMES_MAIN not set"
+    not os.environ.get("HERMES_MAIN") or shutil.which("unshare") is None or not MAIN_HERMES.is_file(),
+    reason=f"needs HERMES_MAIN and the work machine's main at {MAIN_HERMES} (the records show its paths)",
 )
 
 Step = tuple[str, object]

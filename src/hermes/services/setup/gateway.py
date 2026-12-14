@@ -33,7 +33,8 @@ def _ready(spec: PlatformSpec, values: Mapping[str, str], provided: set[str]) ->
     keys = platform_fields.keys(spec)
     present = provided | {key for key in (*keys, *spec.env) if values.get(key, "").strip()}
     return (all(key in present for key in keys if platform_fields.field(spec, key, values, {}).required)
-            and (not spec.env or bool(present.intersection(spec.env))))
+            and (not spec.env or bool(present.intersection(spec.env))
+                 or (spec.switched_on is not None and spec.switched_on())))
 
 
 def _selected(spec: PlatformSpec, user: Mapping[str, object], values: Mapping[str, str]) -> bool:

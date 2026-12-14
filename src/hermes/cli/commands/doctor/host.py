@@ -15,6 +15,8 @@ from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
+from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
+from hermes.tools.exec import BACKENDS
 from pm import InstallError, Layout, ensure_tool, find_tool
 
 if TYPE_CHECKING:
@@ -68,7 +70,7 @@ def refuse_unbuilt(f: Facts) -> None:
     if is_container():
         raise NotBuilt("hermes doctor (in a container: the image's install rows)")
     backend = terminal_backend(f)
-    if backend not in ("local", "docker", "modal", "managed_modal"):
+    if backend not in ("local", "docker", "modal", "managed_modal") and not _serves_terminal(f):
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
     if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
         raise NotBuilt("hermes doctor (with browser.engine: lightpanda: its engine rows)")
@@ -83,6 +85,33 @@ def terminal_backend(f: Facts) -> str:
     written = f.written.get("terminal")
     chosen = written.get("backend") if isinstance(written, Mapping) else None
     return str(chosen or f.env_value("TERMINAL_ENV") or f.section("terminal").get("backend") or "").strip() or "local"
+
+
+def _plugin_terminal_rows(r: Report, f: Facts) -> None:
+    """main's `_check_plugin_backend`: the selected plugin backend's own doctor rows."""
+    if terminal_backend(f) in BACKENDS or terminal_backend(f) == "managed_modal":
+        return
+    plugins = Plugins.open(f.home, f.env)
+    try:
+        row = plugin_terminals(plugins).get(terminal_backend(f))
+        lines = row.doctor() if isinstance(row, BoundTerminal) else ()
+        label = row.label if row is not None else ""
+    finally:
+        plugins.close()
+    for line in lines:
+        if line.ok:
+            r.ok(line.label, line.detail)
+        else:
+            r.fail(line.label, line.detail, issue=line.detail.strip("()") or f"Fix the {label} terminal backend")
+
+
+def _serves_terminal(f: Facts) -> bool:
+    """An enabled plugin provides the configured terminal backend (its doctor rows are shown, not refused)."""
+    plugins = Plugins.open(f.home, f.env)
+    try:
+        return plugin_terminals(plugins).get(terminal_backend(f)) is not None
+    finally:
+        plugins.close()
 
 
 def _wal_reset_vulnerable(info: tuple[int, ...]) -> bool:
@@ -397,6 +426,7 @@ def external_tools(r: Report, f: Facts) -> None:
         installer = "pkg" if _termux(f) else "sudo apt"
         r.info(f"Install for faster search: {installer} install ripgrep")
     _docker(r, f, search)
+    _plugin_terminal_rows(r, f)
     if _pm_tool(f, "node"):
         r.ok("Node.js")
     elif _termux(f):

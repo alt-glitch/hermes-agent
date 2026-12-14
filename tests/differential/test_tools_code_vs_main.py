@@ -121,7 +121,7 @@ def _ours(root: Path) -> list[str]:
     out = []
     try:
         for _label, args, interrupt in STEPS:
-            timer = threading.Timer(interrupt, ctx.cancel.set, args=("interrupted",)) if interrupt else None
+            timer = threading.Timer(interrupt, ctx.cancel.set) if interrupt else None  # a person's Stop
             if timer:
                 timer.start()
             out.append(execute_code(dict(args), ctx))

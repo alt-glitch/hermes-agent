@@ -20,6 +20,7 @@ from hermes.agent.prompt import guidance as guidance
 from hermes.agent.prompt import identity as identity
 from hermes.agent.prompt import memory as memory
 from hermes.agent.prompt import tail as tail
+from hermes.agent.prompt import texts as texts
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import ContextFile, PromptInputs, PromptSection, PromptSnapshot
 from hermes.core.clock import Instant
@@ -51,6 +52,7 @@ class Extras:
     plugin_skills: tuple[tuple[str, Path], ...] = ()
     preloaded_skills: str = ""
     explain_files: bool = False
+    bot_mode: str = ""                 # Bot Mode's teammate section: only in a profile's Bot Chat on a Bot Mode install
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
@@ -76,6 +78,7 @@ def _assemble(facts: Facts, extras: Extras, skills: str, files: list[ContextFile
     posture = coding.posture(facts)
     after_workspace = [("operator_instructions", posture.trailing),
                        ("toolchain", environment.toolchain(facts, extras.toolchain)),
+                       ("bot_mode", extras.bot_mode),
                        ("platform_hint", tail.platform_hint(facts))]
     stable = [("identity", soul or identity.DEFAULT),
               ("docs", identity.docs_paragraph(facts, skills)),
@@ -91,11 +94,28 @@ def _assemble(facts: Facts, extras: Extras, skills: str, files: list[ContextFile
     volatile = [("skills", skills), *memory.sections(facts), ("memory_provider", extras.memory_provider),
                 *extras.plugin_sections,
                 ("profile", tail.profile_line(facts)),
-                ("session", tail.session_block(facts)),
+                ("session", tail.session_block(facts, timeless=bool(extras.bot_mode))),
                 ("environment", environment.runtime_block(facts))]
-    tiers = (("stable", stable), ("context", context), ("volatile", volatile))
+    tiers = _said_once((("stable", stable), ("context", context), ("volatile", volatile)))
     return tuple(PromptSection(name, text.strip(), tier) for tier, rows in tiers for name, text in rows
                  if text and text.strip())
+
+
+Tiers = tuple[tuple[str, list[tuple[str, str]]], ...]
+
+
+def _said_once(tiers: Tiers) -> Tiers:
+    """Each line of `texts.SAID_ELSEWHERE` left out of its section where the section that also says it is present."""
+    present = {name for _, rows in tiers for name, text in rows if text and text.strip()}
+    cuts = [(section, line) for section, line, by in texts.SAID_ELSEWHERE if by in present]
+    return tuple((tier, [(name, _without(text, [line for section, line in cuts if section == name]))
+                         for name, text in rows]) for tier, rows in tiers)
+
+
+def _without(text: str, lines: list[str]) -> str:
+    for line in lines:
+        text = text.replace(line, "", 1)
+    return text
 
 
 def _skills_index(facts: Facts, extras: Extras) -> SkillIndex | None:

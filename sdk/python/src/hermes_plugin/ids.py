@@ -73,3 +73,25 @@ __all__ = [
     "thread_id",
     "user_id",
 ]
+
+
+Workdir = NewType("Workdir", str)
+"""(1.6) A directory where a terminal backend runs a command, as the environment names it (a host path for a backend
+on this machine, a path inside a container or a remote host otherwise): never mixed up with a host file path."""
+Seconds = NewType("Seconds", float)
+"""(1.6) A duration in seconds (a command's deadline)."""
+
+
+def workdir(raw: str) -> Workdir:
+    """*raw* as a working directory: an absolute path (a terminal backend hands back the one Hermes gave it, or its
+    own start directory). Raises `ValueError` otherwise."""
+    if not isinstance(raw, str) or not raw.startswith("/"):
+        raise ValueError(f"a working directory is an absolute path, not {raw!r}")
+    return Workdir(raw)
+
+
+def seconds(raw: float) -> Seconds:
+    """*raw* as a duration: a finite, non-negative number of seconds. Raises `ValueError` otherwise."""
+    if isinstance(raw, bool) or not isinstance(raw, int | float) or not 0 <= raw < float("inf"):
+        raise ValueError(f"a duration is a non-negative number of seconds, not {raw!r}")
+    return Seconds(float(raw))

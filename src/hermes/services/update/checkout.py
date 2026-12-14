@@ -12,6 +12,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from hermes.core.units import Seconds, seconds
+
 Say = Callable[[str], None]
 
 #: Present in every launcher this tree's pm writes, absent from `main`'s: how a launcher is told apart.
@@ -23,6 +25,19 @@ _FOREIGN = ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "PYTHONSTARTUP", "__PYVEN
 class Outcome(NamedTuple):
     ok: bool
     detail: str
+    #: Done, but later: a gateway busy with live work restarts on the new code once it is idle.
+    pending: bool = False
+
+    @property
+    def mark(self) -> str:
+        return "↻" if self.pending else "✓" if self.ok else "⚠"
+
+
+#: git's automatic housekeeping runs in the foreground of the call that triggers it, or not at all.
+# The new build preparing every profile's plugin packages (a playwright is large): applied, as the install's own,
+# once the step's output has ended.
+_PLUGINS_TIMEOUT = seconds(1800)
+_NO_DETACH = ("-c", "gc.autoDetach=false", "-c", "maintenance.auto=false")
 
 
 class Tree(NamedTuple):
@@ -37,9 +52,11 @@ class Tree(NamedTuple):
     def git(
         self, *args: str, timeout: float = 120, env: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """git in this checkout, in this process's environment or, given `env`, in that one whole."""
+        """git in this checkout, in this process's environment or, given `env`, in that one whole. It never
+        forks a detached gc or maintenance child (`main` ea665a911d): one would keep writing into `.git`
+        after the update ends, under the next update or an uninstall removing the checkout."""
         return subprocess.run(
-            ["git", "-c", "core.hooksPath=", *args],
+            ["git", "-c", "core.hooksPath=", *_NO_DETACH, *args],
             cwd=self.root,
             capture_output=True,
             text=True,
@@ -71,7 +88,32 @@ class Tree(NamedTuple):
         """Run this tree's own `pm install` (tools, the Python environment, the launcher), the step a
         fresh install runs, streaming its output. `python` is any CPython that can run pm (stdlib)."""
         code = "import sys; sys.path.insert(0, sys.argv[1]); from pm.cli import main; sys.exit(main(['install']))"
-        command = [python, "-I", "-c", code, str(self.root / "src")]
+        ran = self._stream([python, "-I", "-c", code, str(self.root / "src")], environ, say, seconds(timeout))
+        if isinstance(ran, str):
+            return Outcome(False, f"could not run the new version's installer: {ran}")
+        code_, lines = ran
+        if code_ != 0:
+            said = [line.strip() for line in lines if line.strip()]
+            last = next((line for line in reversed(said) if line.startswith("error")), said[-1] if said else "")
+            return Outcome(False, f"the new version's installer exited {code_}" + (f": {last}" if last else ""))
+        return Outcome(True, "installed")
+
+    def prepare_plugins(self, home: Path, environ: Mapping[str, str], say: Say) -> Outcome:
+        """The new version prepares the enabled plugins' Python packages it has not prepared, in every profile of
+        *home*'s data root (`hermes update --prepare-plugins`), so no gateway or chat start has to. Never fails an
+        update (`main`'s rule: a plugin that cannot be prepared stays off with its reason)."""
+        ran = self._stream([str(self.launcher), "update", "--prepare-plugins"],
+                           {**environ, "HERMES_HOME": str(home)}, say, _PLUGINS_TIMEOUT)
+        if isinstance(ran, str):
+            return Outcome(False, f"plugin packages not prepared: {ran}")
+        if ran[0] != 0:
+            return Outcome(False, f"plugin packages not prepared: `hermes update --prepare-plugins` exited {ran[0]}")
+        return Outcome(True, "plugin packages prepared")
+
+    def _stream(self, command: list[str], environ: Mapping[str, str], say: Say,
+                timeout: Seconds) -> tuple[int, list[str]] | str:
+        """Run *command* in this checkout, each output line said indented as it comes: (exit code, lines), or
+        why it could not run."""
         lines: list[str] = []
         try:
             with subprocess.Popen(
@@ -88,14 +130,9 @@ class Tree(NamedTuple):
                 for line in process.stdout:
                     lines.append(line.rstrip("\n"))
                     say("  " + line.rstrip("\n"))
-                code_ = process.wait(timeout=timeout)
+                return process.wait(timeout=timeout), lines
         except (OSError, subprocess.SubprocessError) as error:
-            return Outcome(False, f"could not run the new version's installer: {error}")
-        if code_ != 0:
-            said = [line.strip() for line in lines if line.strip()]
-            last = next((line for line in reversed(said) if line.startswith("error")), said[-1] if said else "")
-            return Outcome(False, f"the new version's installer exited {code_}" + (f": {last}" if last else ""))
-        return Outcome(True, "installed")
+            return str(error)
 
     def answers(self, environ: Mapping[str, str], timeout: float = 120) -> Outcome:
         """The installed launcher starts and runs a command that loads the CLI and reads the home."""
@@ -128,14 +165,17 @@ def current_python() -> str:
 
 
 def running_gateway_pid(home: Path) -> int | None:
-    """The pid of a gateway this home runs (`gateway_state.json` says running and the process exists)."""
+    """The pid of a gateway this home runs (`gateway_state.json` says running, or draining toward a restart
+    or stop it has not reached yet, and the process exists)."""
 
     try:
         state = json.loads((home / "gateway_state.json").read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
     pid = state.get("pid") if isinstance(state, dict) else None
-    if not isinstance(state, dict) or state.get("gateway_state") != "running" or not isinstance(pid, int):
+    if not isinstance(state, dict) or not isinstance(pid, int):
+        return None
+    if state.get("gateway_state") not in ("running", "draining"):
         return None
     try:
         os.kill(pid, 0)
@@ -144,6 +184,11 @@ def running_gateway_pid(home: Path) -> int | None:
     except PermissionError:
         pass  # alive under another user
     return pid
+
+
+#: `hermes gateway restart`'s EX_TEMPFAIL: the gateway's live work outlasted the command's wait; it keeps
+#: serving and starts its own successor once idle (`main`'s restart left pending, never stopped).
+_RESTARTS_WHEN_IDLE = 75
 
 
 def restart_gateway(
@@ -169,6 +214,9 @@ def restart_gateway(
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return Outcome(False, f"The gateway did not restart ({error}); run `hermes gateway restart`.")
+    if done.returncode == _RESTARTS_WHEN_IDLE:
+        return Outcome(True, "Gateway still running live work — left running; it restarts itself on the new code "
+                             "once idle. `hermes update --force` stops it now.", pending=True)
     if done.returncode != 0:
         return Outcome(False, "The gateway did not restart; run `hermes gateway restart`.")
     return Outcome(True, "Gateway restarted on the new version")

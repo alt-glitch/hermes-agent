@@ -13,14 +13,14 @@
 """
 
 from hermes.tools.browser.handlers.cdp import browser_cdp, browser_dialog
-from hermes.tools.browser.handlers.exec import browser_exec
+from hermes.tools.browser.handlers.exec import browser_exec, masker
 from hermes.tools.browser.handlers.vault import browser_vault
 from hermes.tools.browser.local import LaunchError, launch_check
 from hermes.tools.browser.session import connect, disconnect, live_endpoint
 from hermes.tools.browser.settings import read as read_settings
 
 __all__ = ["LaunchError", "browser_cdp", "browser_dialog", "browser_exec", "browser_vault", "connect", "disconnect",
-           "launch_check", "live_endpoint", "read_settings"]
+           "launch_check", "live_endpoint", "masker", "read_settings"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["handlers", "harness", "vault"]
+__all__ += ["handlers", "harness", "urls", "vault"]

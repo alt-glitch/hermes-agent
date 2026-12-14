@@ -55,8 +55,10 @@ import slack_standin  # noqa: E402
 import teams_standin  # noqa: E402
 import telegram_standin  # noqa: E402
 
-REFS = Path("/home/dev/workspaces/_refs")
-MAIN = REFS / "hermes-baseline"
+# `main`'s checkout (HERMES_MAIN) and the directory holding it, its `baseline.env` and `b.sh`: this machine's
+# reference tree, or the directory scripts/audit/main-setup.sh prepared on another one.
+MAIN = Path(os.environ.get("HERMES_MAIN") or "/home/dev/workspaces/_refs/hermes-baseline")
+REFS = MAIN.parent
 BASELINE_ENV = REFS / "baseline.env"
 # SDKs `main`'s adapters import that its venv lacks, at `main`'s pins (pyproject.toml extras).
 OWN_SITE = REFS / "tmp/gateway/mainhome/site"
