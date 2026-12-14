@@ -177,3 +177,28 @@ def test_a_value_a_source_applied_is_masked_in_a_tool_result_as_main(tmp_path: P
     theirs, ours = shown(True), shown(False)
     assert ours == theirs, (theirs, ours)
     assert not ours["SERVICE_TOKEN"] and not ours["DB_PASSWORD"] and ours["AWS_REGION"] and ours["BUILD_ID"]
+
+
+@pytest.mark.parametrize("granted", [False, True])
+def test_a_sources_bootstrap_token_never_reaches_a_command_as_main(tmp_path: Path, granted: bool) -> None:
+    """main's Tier-1 scrub (terminal_backends/local_env_policy._secret_source_bootstrap_env): the token that unlocks
+    every other secret never reaches a spawned command, a renamed one included; the source hands it to its own CLI."""
+    names = ["BWS_ACCESS_TOKEN", "VAULT_MACHINE_TOKEN"]
+    printed = " ; ".join(f'printf "%s=%s\\n" {name} "${{{name}:-unset}}"' for name in names)
+    script = [{"tool_calls": [{"name": "terminal", "arguments": {"command": printed}}]}, {"text": "answered"}]
+    grant = f"terminal:\n  env_passthrough: [{', '.join(names)}]\n" if granted else ""
+    config = grant + "secrets:\n" + BITWARDEN + "  onepassword:\n    enabled: true\n    cache_ttl_seconds: 0\n" \
+        "    service_account_token_env: VAULT_MACHINE_TOKEN\n    env:\n      OPENAI_API_KEY: op://ai/openai/key\n"
+    dotenv = "BWS_ACCESS_TOKEN=0.machine-token\nVAULT_MACHINE_TOKEN=ops_machine-token\n"
+    vault = {"bws": {}, "op": {"op://ai/openai/key": "sk-mapped"}}
+
+    def shown(main: bool) -> str:
+        sent, done = _session(main, tmp_path, _machine(tmp_path / ("m" if main else "n"), vault), config, dotenv,
+                              script=script)
+        results = [m for r in sent for m in r["body"]["messages"] if m.get("role") == "tool"]
+        assert results, (done.stdout, done.stderr)
+        return json.loads(results[-1]["content"])["output"]
+
+    theirs, ours = shown(True), shown(False)
+    assert ours == theirs, (theirs, ours)
+    assert "machine-token" not in ours
