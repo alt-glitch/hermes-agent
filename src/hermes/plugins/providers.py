@@ -23,6 +23,7 @@ from hermes.core.endpoint import Endpoint
 from hermes.core.json import JsonObject, parse_json, to_json
 from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason
 from hermes.model.provider_table import WIRES
+from hermes.plugins import signin
 from hermes.plugins.runtime import discover
 from hermes.plugins.runtime.call import MAX_STUCK, Failed, call, call_in_worker, describe
 from hermes.plugins.runtime.host import Lists, State, state_of
@@ -59,7 +60,8 @@ def catalog(plugins: Plugins | None, base: Catalog | None = None) -> tuple[Catal
     if plugins is None:
         return table, ()
     rows = provider_rows(plugins)
-    return table.with_rows(rows) if rows else (table, ())
+    names = {declared.id: declared.names for _, declared in plugins.each_enabled(lambda m: m.providers)}
+    return table.with_rows(rows, names) if rows else (table, ())
 
 
 def _row(plugins: Plugins, entry: Entry, declared: ModelProvider) -> Provider:
@@ -196,15 +198,13 @@ class PluginTransport:
         return self._refresh(store, row_id) or stored
 
     def _refresh(self, store: Any, row_id: str) -> Credential | None:
-        from hermes.plugins import signin
-
         found = signin.Found(self.plugins, self.plugin_id, self.declared)
         fresh: list[Credential] = []
 
         def change(document: dict[str, Any]) -> None:
             rows = document.get("credential_pool", {}).get(self.declared.id, [])
             row = next((r for r in rows if isinstance(r, dict) and r.get("id") == row_id), None)
-            current = _credential_of(row) if row is not None else None
+            current = signin.credential_of(row) if row is not None else None
             if current is None or not _due(current):
                 fresh.extend([current] if current else [])
                 return
@@ -228,50 +228,12 @@ class PluginTransport:
         return child_environ(base, self.declared.env)
 
 
-# A pool row's fields that are Hermes' own: `main`'s `PooledCredential` (agent/credential_pool.py:213-241) and this
-# build's bookkeeping. Anything else at the top level of a row is its plugin's: `main`'s plugins stored their own
-# fields there (google-ai-ultra: google_sub, email, client_id, granted_scopes, storage_backend, refresh_token).
-# `refresh_token` is not counted as Hermes': no plugin row of Hermes' ever used it, a previous plugin's did.
-HERMES_ROW_FIELDS = frozenset({
-    "id", "label", "auth_type", "priority", "source", "access_token", "last_status", "last_status_at",
-    "last_error_code", "last_error_reason", "last_error_message", "last_error_reset_at", "status_cleared_at",
-    "base_url", "expires_at", "expires_at_ms", "last_refresh", "inference_base_url", "agent_key",
-    "agent_key_expires_at", "request_count", "model_cooldowns", "model_cooldown_kinds", "secret_fingerprint",
-    "plugin_extra",
-})
-
-
 REFRESH_MARGIN = 120.0  # seconds before `expires_at` a stored plugin credential is refreshed
 
 
 def _credential(rows: Iterable[Any], row_id: str) -> Credential | None:
     row = next((r for r in rows if r.id == row_id), None)
-    return _credential_of(dict(row.raw)) if row is not None else None
-
-
-def _credential_of(row: Mapping[str, Any]) -> Credential | None:
-    """A pool row as the plugin stored it (`signin.row_fields`), or as the previous Hermes' plugin did (`main`'s
-    `PooledCredential.to_dict`: `expires_at_ms` without `expires_at`, the plugin's own fields at the top level);
-    None without a secret."""
-    from datetime import datetime
-
-    from hermes_plugin.provider import Credential
-
-    secret = row.get("access_token")
-    if not isinstance(secret, str) or not secret:
-        return None
-    expires, millis = row.get("expires_at"), row.get("expires_at_ms")
-    try:
-        when = datetime.fromisoformat(expires).timestamp() if isinstance(expires, str) else None
-    except ValueError:
-        when = None
-    if when is None and isinstance(millis, (int, float)) and not isinstance(millis, bool):
-        when = millis / 1000
-    extra = row.get("plugin_extra")
-    own = extra if isinstance(extra, Mapping) else {
-        key: value for key, value in row.items() if key not in HERMES_ROW_FIELDS and value is not None}
-    return Credential(kind=str(row.get("auth_type") or "oauth"), secret=secret, label=str(row.get("label") or ""),
-                      expires_at=when, extra={**own, "source": str(row.get("source") or "")})
+    return signin.credential_of(dict(row.raw)) if row is not None else None
 
 
 def _store_back(row: dict[str, object], fields: Mapping[str, object], credential: Credential) -> None:
@@ -281,13 +243,13 @@ def _store_back(row: dict[str, object], fields: Mapping[str, object], credential
     `source` (how it was signed in) stays unless the plugin names another."""
     if "source" not in credential.extra and row.get("source"):
         fields = {k: v for k, v in fields.items() if k != "source"}
-    if "plugin_extra" in row or ("expires_at_ms" not in row and not set(row) - HERMES_ROW_FIELDS):
+    if "plugin_extra" in row or ("expires_at_ms" not in row and not set(row) - signin.HERMES_ROW_FIELDS):
         row.update(fields)
         return
     row.update({k: v for k, v in fields.items() if k != "plugin_extra"})
     extra = fields.get("plugin_extra")
     if isinstance(extra, Mapping):   # never over Hermes' own fields (id, priority, status, the token)
-        row.update({k: v for k, v in extra.items() if k not in HERMES_ROW_FIELDS})
+        row.update({k: v for k, v in extra.items() if k not in signin.HERMES_ROW_FIELDS})
     if credential.expires_at is not None:
         row["expires_at_ms"] = int(credential.expires_at * 1000)
 

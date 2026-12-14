@@ -208,7 +208,9 @@ class ModelProvider:
     """A model provider: an endpoint speaking one of Hermes' wires (`wire`, `base_url`, keyed by `key_env`),
     or, from API 1.1, the plugin's own `transport(call) -> chunks` (`hermes_plugin.provider`). `aliases` maps
     a name users type to the id sent; `env` names variables a transport may pass to programs it starts;
-    `sign_in` and `refresh` are its sign-in flow and token refresh (the credential is kept by Hermes)."""
+    `sign_in` and `refresh` are its sign-in flow and token refresh (the credential is kept by Hermes).
+    (1.6) `names`: other spellings of the provider's id, read wherever Hermes reads a provider name
+    (`model.provider`, `hermes auth`); `status` and `sign_out` word `hermes auth status|logout|disconnect`."""
 
     id: str
     label: str
@@ -225,6 +227,14 @@ class ModelProvider:
     sign_in: Ref | None = None
     refresh: Ref | None = None
     prepare_messages: Ref | None = None
+    names: tuple[str, ...] = ()
+    status: Ref | None = None
+    sign_out: Ref | None = None
+
+    @property
+    def uses_newer_keys(self) -> bool:
+        """Whether it sets a key added in 1.6."""
+        return bool(self.names) or self.status is not None or self.sign_out is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -636,14 +646,19 @@ class _Reader:
         if api is not None and api < ApiVersion(1, 5) and fields["http"]:
             self.problem("http", 'requires api = "1.5" or later')
         if api is not None:
-            self.newer(api, fields["settings"], fields["backends"], fields["tasks"], fields["platforms"])
+            self.newer(api, fields["settings"], fields["backends"], fields["tasks"], fields["platforms"],
+                       fields["providers"])
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
 
     def newer(self, api: ApiVersion, settings: tuple[Setting, ...], backends: tuple[Backend, ...],
-              tasks: tuple[Task, ...], platforms: tuple[Platform, ...]) -> None:
+              tasks: tuple[Task, ...], platforms: tuple[Platform, ...],
+              providers: tuple[ModelProvider, ...] = ()) -> None:
         """What a manifest uses from a later API than it declares (1.6 on)."""
+        for index, provider in enumerate(providers):
+            if api < ApiVersion(1, 6) and provider.uses_newer_keys:
+                self.problem(f"provider[{index}]", 'names, status and sign_out require api = "1.6" or later')
         for index, platform in enumerate(platforms):
             if api < ApiVersion(1, 6) and platform.uses_newer_keys:
                 self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
@@ -833,7 +848,9 @@ class _Reader:
                              t.text("key_env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.texts("models"),
                              t.text("default_model"), transport, aliases, t.text("aux_model"), window,
                              t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.ref("sign_in"),
-                             t.ref("refresh"), prepare) if ident else None
+                             t.ref("refresh"), prepare,
+                             t.texts("names", pattern=_ID, rule="lowercase letters, digits, '-' and '_'"),
+                             t.ref("status"), t.ref("sign_out")) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         family = t.text("family", required=True)

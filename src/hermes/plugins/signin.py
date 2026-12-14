@@ -11,18 +11,17 @@ A plugin never reads or writes `auth.json`: it sees only the credential of its o
 refresh hands it.
 """
 
-import contextlib
-import getpass
-import sys
-import webbrowser
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from hermes_plugin.provider import Credential, ProviderStatus, SignedOut
+
+from hermes.plugins.runtime.call import Failed
+
 if TYPE_CHECKING:
     from hermes_plugin import ModelProvider
-    from hermes_plugin.provider import Credential
 
     from hermes.core.home import Home
     from hermes.model import SignInFlow
@@ -54,40 +53,14 @@ def provider(home: Home, environ: Mapping[str, str], provider_id: str) -> Found 
 
     plugins = Plugins.open(home, environ)
     for entry, declared in plugins.each_enabled(lambda m: m.providers):
-        if declared.id == provider_id:
+        if provider_id == declared.id or provider_id in declared.names:
             return Found(plugins, entry.id, declared)
     return None
-
-
-class TerminalSignIn:
-    """`hermes_plugin.provider.SignIn` on a terminal."""
-
-    def show(self, text: str) -> None:
-        print(text)
-
-    def open(self, url: str, code: str = "") -> None:
-        print(f"Open this address to sign in: {url}")
-        if code:
-            print(f"Then enter this code: {code}")
-        with contextlib.suppress(webbrowser.Error):
-            webbrowser.open(url)
-
-    def ask(self, prompt: str, *, secret: bool = False) -> str:
-        if secret and sys.stdin.isatty():
-            return getpass.getpass(prompt)
-        try:
-            return input(prompt)
-        except EOFError:
-            raise KeyboardInterrupt from None
 
 
 def sign_in(found: Found, ui: Any) -> Credential:
     """The credential the plugin's sign-in produced. Raises `SignInError` (no `sign_in`, or it failed: a
     `SystemExit` with words is the plugin telling the person why) or KeyboardInterrupt."""
-    from hermes_plugin.provider import Credential
-
-    from hermes.plugins.runtime.call import Failed
-
     if found.declared.sign_in is None:
         raise SignInError(f"{found.declared.label} has no sign-in of its own; set it up as its plugin's README says.")
     answer = found.plugins.call(found.plugin_id, found.declared.sign_in, ui)
@@ -105,10 +78,6 @@ def sign_in(found: Found, ui: Any) -> Credential:
 def refreshed(found: Found, credential: Credential) -> Credential:
     """The plugin's fresh credential for *credential*. Raises `SignInError` when it has no `refresh` or it failed
     (the stored one is then left as it is: the next request finds it expired and the person signs in again)."""
-    from hermes_plugin.provider import Credential
-
-    from hermes.plugins.runtime.call import Failed
-
     if found.declared.refresh is None:
         raise SignInError(f"{found.declared.label} cannot refresh a sign-in; sign in again")
     handle = found.plugins.activation(found.plugin_id).handle
@@ -117,6 +86,74 @@ def refreshed(found: Found, credential: Credential) -> Credential:
     if isinstance(answer, Failed) or not isinstance(answer, Credential) or not answer.secret:
         reason = answer.reason if isinstance(answer, Failed) else "no credential returned"
         raise SignInError(f"plugin {found.plugin_id}: refresh failed ({reason})")
+    return answer
+
+
+# A pool row's fields that are Hermes' own: `main`'s `PooledCredential` (agent/credential_pool.py:213-241) and this
+# build's bookkeeping. Anything else at the top level of a row is its plugin's: `main`'s plugins stored their own
+# fields there (google-ai-ultra: google_sub, email, client_id, granted_scopes, storage_backend, refresh_token).
+# `refresh_token` is not counted as Hermes': no plugin row of Hermes' ever used it, a previous plugin's did.
+HERMES_ROW_FIELDS = frozenset({
+    "id", "label", "auth_type", "priority", "source", "access_token", "last_status", "last_status_at",
+    "last_error_code", "last_error_reason", "last_error_message", "last_error_reset_at", "status_cleared_at",
+    "base_url", "expires_at", "expires_at_ms", "last_refresh", "inference_base_url", "agent_key",
+    "agent_key_expires_at", "request_count", "model_cooldowns", "model_cooldown_kinds", "secret_fingerprint",
+    "plugin_extra",
+})
+
+
+def credential_of(row: Mapping[str, Any]) -> Credential | None:
+    """A pool row as the plugin stored it (`signin.row_fields`), or as the previous Hermes' plugin did (`main`'s
+    `PooledCredential.to_dict`: `expires_at_ms` without `expires_at`, the plugin's own fields at the top level);
+    None without a secret."""
+    secret = row.get("access_token")
+    if not isinstance(secret, str) or not secret:
+        return None
+    expires, millis = row.get("expires_at"), row.get("expires_at_ms")
+    try:
+        when = datetime.fromisoformat(expires).timestamp() if isinstance(expires, str) else None
+    except ValueError:
+        when = None
+    if when is None and isinstance(millis, (int, float)) and not isinstance(millis, bool):
+        when = millis / 1000
+    extra = row.get("plugin_extra")
+    own = extra if isinstance(extra, Mapping) else {
+        key: value for key, value in row.items() if key not in HERMES_ROW_FIELDS and value is not None}
+    return Credential(kind=str(row.get("auth_type") or "oauth"), secret=secret, label=str(row.get("label") or ""),
+                      expires_at=when, extra={**own, "source": str(row.get("source") or "")},
+                      id=str(row.get("id") or ""))
+
+
+def credentials(rows: Iterable[Mapping[str, object]]) -> tuple[Credential, ...]:
+    """The stored pool rows of a plugin provider as its plugin sees them (with their ids)."""
+    return tuple(c for c in (credential_of(row) for row in rows) if c is not None)
+
+
+def status(found: Found, stored: Sequence[Credential]) -> ProviderStatus | None:
+    """The plugin's own account status (`[[provider]] status`), or None when it declares none. Raises
+    `SignInError` when it failed."""
+    if found.declared.status is None:
+        return None
+    handle = found.plugins.activation(found.plugin_id).handle
+    answer = found.plugins.call(found.plugin_id, found.declared.status, tuple(stored), handle,
+                                deadline=REFRESH_DEADLINE)
+    if isinstance(answer, Failed) or not isinstance(answer, ProviderStatus):
+        reason = answer.reason if isinstance(answer, Failed) else "it returned no status"
+        raise SignInError(f"plugin {found.plugin_id}: status failed ({reason})")
+    return answer
+
+
+def sign_out(found: Found, stored: Sequence[Credential], *, revoke: bool, account: str) -> SignedOut | None:
+    """The plugin's own sign-out (`[[provider]] sign_out`; *revoke* for `disconnect`), or None when it declares
+    none. The caller removes the rows it names. Raises `SignInError` when it failed."""
+    if found.declared.sign_out is None:
+        return None
+    handle = found.plugins.activation(found.plugin_id).handle
+    answer = found.plugins.call(found.plugin_id, found.declared.sign_out, tuple(stored), handle,
+                                deadline=REFRESH_DEADLINE, keywords={"revoke": revoke, "account": account})
+    if isinstance(answer, Failed) or not isinstance(answer, SignedOut):
+        reason = answer.reason if isinstance(answer, Failed) else "it returned no answer"
+        raise SignInError(f"plugin {found.plugin_id}: sign-out failed ({reason})")
     return answer
 
 

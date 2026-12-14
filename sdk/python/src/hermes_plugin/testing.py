@@ -86,6 +86,7 @@ class FakePlugin:
     root: Path
     data_dir: Path
     home: Path = Path(".")
+    root_home: Path = Path(".")
     version: str = "0"
     profile: str = "default"
     settings: Mapping[str, Any] = field(default_factory=dict)

@@ -22,6 +22,13 @@ and `refresh = "module:function"` when the stored credential is near its `expire
 
     def refresh(credential: Credential, plugin: Plugin) -> Credential
 
+(1.6) `status = "module:function"` words `hermes auth status <provider>` and the desktop's account card, and
+`sign_out = "module:function"` runs `hermes auth logout|disconnect <provider>` (a provider whose sign-in keeps
+state of its own beside the credential, such as a device key, removes it there):
+
+    def status(credentials: Sequence[Credential], plugin: Plugin) -> ProviderStatus
+    def sign_out(credentials: Sequence[Credential], plugin: Plugin, *, revoke: bool, account: str) -> SignedOut
+
 Hermes keeps the credential (in the profile's `auth.json`, beside every other provider's sign-in),
 refreshes it once even when several processes need it, and hands the current one to the transport as
 `call.credential`. A plugin never reads or writes `auth.json` itself.
@@ -31,6 +38,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes_plugin.ids import Seconds, seconds
+
 if TYPE_CHECKING:
     from hermes_plugin._internal.context import Plugin
 
@@ -38,6 +47,9 @@ REASONS = ("auth", "auth_permanent", "billing", "rate_limit", "overloaded", "ser
            "context_overflow", "payload_too_large", "model_not_found", "format_error", "content_filter",
            "unknown")
 """Why a request failed, in Hermes' own words for it (its recovery acts on these)."""
+
+SIGN_IN_TIMEOUT = seconds(600.0)
+"""How long `SignIn.redirect` waits for the browser by default (`main`'s plugin PKCE login: 10 minutes)."""
 
 
 class ProviderError(Exception):
@@ -78,6 +90,27 @@ class Credential:
     label: str = ""
     expires_at: float | None = None
     extra: Mapping[str, Any] = field(default_factory=dict)
+    id: str = ""
+    """(1.6) The stored row's id when Hermes hands a stored credential over ("" for a new one)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderStatus:
+    """(1.6) What `hermes auth status <provider>` prints (`lines`, as they are) and the desktop's account card
+    shows (`logged_in`, `label`: the account's name or email)."""
+
+    logged_in: bool
+    label: str = ""
+    lines: Sequence[str] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SignedOut:
+    """(1.6) The answer of `sign_out`: the ids of the stored credentials Hermes removes (`Credential.id`) and the
+    words the person reads."""
+
+    removed: Sequence[str] = ()
+    message: str = ""
 
 
 class SignIn(Protocol):
@@ -94,6 +127,18 @@ class SignIn(Protocol):
 
     def ask(self, prompt: str, *, secret: bool = False) -> str:
         """Ask for one line; *secret* hides what is typed. Raises KeyboardInterrupt when the person cancels."""
+        ...
+
+    def redirect(self, authorize: Callable[[str], str], *, callback: str = "/callback", port: int = 0,
+                 timeout: Seconds = SIGN_IN_TIMEOUT, label: str = "") -> Mapping[str, str]:
+        """(1.6) A browser sign-in that comes back to this machine (OAuth's loopback redirect, RFC 8252).
+
+        Hermes listens on `http://127.0.0.1:<port><callback>` (*port* 0: a free one), calls `authorize(redirect_uri)`
+        for the address to open, opens or shows it, and returns the query the browser came back with (`code`,
+        `state`, `error`, `error_description`, whichever were sent). On a terminal the person may instead paste
+        the address the browser ended on (a Hermes reached over SSH), read the same way. *label* names what the
+        person authorizes ("Open this URL to authorize Hermes with <label>"). Comparing `state` is the plugin's.
+        Raises TimeoutError after *timeout* seconds, KeyboardInterrupt when the person cancels."""
         ...
 
 
