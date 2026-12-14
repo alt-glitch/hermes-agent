@@ -21,6 +21,9 @@ STEPS = [
                      "arguments": {"path": "f.txt", "old_string": "IN_SUB", "new_string": "PATCHED"}}]},
     {"tool_calls": [{"name": "search_files", "arguments": {"pattern": "PATCHED", "path": "."}}]},
     {"tool_calls": [{"name": "read_file", "arguments": {"path": "../top.txt"}}]},
+    {"tool_calls": [{"name": "write_file", "arguments": {"path": "../outside.txt", "content": "out\n"}}]},
+    {"tool_calls": [{"name": "patch",
+                     "arguments": {"path": "../outside.txt", "old_string": "out", "new_string": "OUT"}}]},
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "cd .. && pwd"}}]},
     {"tool_calls": [{"name": "read_file", "arguments": {"path": "top.txt"}}]},
     {"text": "done"},
@@ -46,8 +49,9 @@ def test_file_tools_follow_the_terminals_directory_as_main(tmp_path: Path) -> No
     ours = oneshot.invoke("ours", tmp_path, "go", STEPS, config, prepare)
     assert ours[0] == main[0] == 0, (main, ours)
     mine, theirs = results(ours[2]), results(main[2])
-    assert len(mine) == len(theirs) == 8
-    assert "1|IN_SUB" in theirs[1] and "1|TOP" in theirs[5] and '"dedup": true' in theirs[7], theirs
+    assert len(mine) == len(theirs) == 10
+    assert "1|IN_SUB" in theirs[1] and "1|TOP" in theirs[5] and '"dedup": true' in theirs[9], theirs
+    assert "OUTSIDE the active workspace" in theirs[6] and "OUTSIDE the active workspace" in theirs[7], theirs
     assert mine == theirs
     assert files(tmp_path / "ours" / "work") == files(tmp_path / "main" / "work") == {
-        "sub/f.txt": "PATCHED\n", "sub/g.txt": "written\n", "top.txt": "TOP\n"}
+        "outside.txt": "OUT\n", "sub/f.txt": "PATCHED\n", "sub/g.txt": "written\n", "top.txt": "TOP\n"}

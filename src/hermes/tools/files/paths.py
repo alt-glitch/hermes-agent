@@ -67,6 +67,21 @@ def resolve(raw: str, ctx: ToolContext) -> Path:
     return anchored(raw, ctx.workdir, ctx.environ)
 
 
+def outside_warning(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
+    """The warning for a relative path that resolved outside the terminal's directory (`../x`, a link out): the edit
+    lands somewhere other than where the terminal works (`main` terminal_backends/workspace_paths.py
+    `_path_resolution_warning`, the worktree-cwd bug)."""
+    if Path(expand(raw, ctx)).is_absolute():
+        return None
+    root = ctx.workdir.resolve()
+    if resolved.is_relative_to(root):
+        return None
+    return (f"Relative path {raw!r} resolved to {str(resolved)!r}, which is OUTSIDE the active workspace "
+            f"({str(root)!r}). The edit will land in a different directory than the terminal's cwd. If this is not "
+            "intended (e.g. a git-worktree session writing into the main checkout), pass an absolute path under the "
+            "workspace instead.")
+
+
 def before_write(tool: str, raw: object, ctx: ToolContext) -> None:
     """Tell the conversation's watch (checkpoints) that *tool* may write *raw*: before any refusal,
     as `main` snapshots before the call runs. A device-namespace path is never resolved."""

@@ -21,6 +21,7 @@ from hermes.tools.files.paths import (
     dumps,
     error,
     nt_namespace_error,
+    outside_warning,
     read_block_error,
     resolve,
     write_block_error,
@@ -272,7 +273,8 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
 
 
 def _apply(raw: str, resolved: str, old: str, new: str, replace_all: bool, ctx: ToolContext) -> dict[str, Any]:
-    warning, known = ledger.stale_reason(ctx, resolved), ledger.baseline_sha(ctx, resolved)
+    warning = ledger.stale_reason(ctx, resolved) or outside_warning(raw, Path(resolved), ctx)
+    known = ledger.baseline_sha(ctx, resolved)
     source = ledger.source(Path(resolved))
     if source is None:
         out: dict[str, Any] = {"success": False, "error": f"Failed to read file: {resolved}"}
