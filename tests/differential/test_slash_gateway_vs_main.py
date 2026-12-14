@@ -319,7 +319,8 @@ def test_version_in_a_chat_is_the_version_label(reports: dict[bool, list[list[st
 @pytest.fixture(scope="module")
 def rollback(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
     """With checkpoints on, a turn that writes a file leaves a snapshot; then `/rollback`, a number past the list,
-    `/diff session` (the folder against that snapshot), `/rollback 1`. The directory, hashes and times differ per
+    `/diff session` (the folder against that snapshot), `/rollback 1`; then a hand edit, the list again and
+    `/rollback 2 --all` (main's full restore over hand edits). The directory, hashes and times differ per
     side and are masked."""
     root = tmp_path_factory.mktemp("slash-gateway-rollback")
     script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "hello\n"}}]},
@@ -335,6 +336,8 @@ def rollback(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
             answers = [chat.say("write a note", 1)]
             chat.idle()
             answers += [chat.say(text) for text in ("/rollback", "/rollback 9", "/diff session", "/rollback 1")]
+            (work / "notes.txt").write_text("edited by hand\n")
+            answers += [chat.say(text) for text in ("/rollback", "/rollback 2 --all")]
             shown[main] = [_rollback_masked(text.replace(str(work), "$DIR")) for step in answers for text in step]
     return shown
 
@@ -346,6 +349,7 @@ def test_rollback_answers_as_mains_gateway(rollback: dict[bool, list[str]]) -> N
     assert rollback[True][2] == "Invalid checkpoint number. Use 1-1."
     assert "notes.txt" in rollback[True][3]
     assert rollback[True][4].startswith("✅ Restored to checkpoint $HASH: before write_file\n")
+    assert rollback[True][6].startswith("✅ Restored to checkpoint $HASH")
     assert rollback[False] == rollback[True]
 
 
