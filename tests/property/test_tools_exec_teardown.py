@@ -144,3 +144,16 @@ class Trees(RuleBasedStateMachine):
 TestTrees = Trees.TestCase
 TestTrees.settings = settings(max_examples=8, stateful_step_count=5, deadline=None,
                               suppress_health_check=[HealthCheck.too_slow])
+
+
+def test_a_stop_gives_a_term_ignoring_command_main_s_one_second_before_kill() -> None:
+    """A command that ignores TERM is KILLed after `main`'s grace (terminal_backends/local.py
+    `_finish_posix_group_kills(term_grace_s=1.0)`), not later: a person's Stop frees the turn within about a
+    second (harness 23 measured 2.03-2.05 s here against main's 1.05 s)."""
+    child = _spawn_tree(Node(False, "ignore", ()))
+    started = time.monotonic()
+    assert child.kill()
+    took = time.monotonic() - started
+    assert _tagged(child.tag) == set()
+    child.close()
+    assert 0.9 <= took < 1.6, took

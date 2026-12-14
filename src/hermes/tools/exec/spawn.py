@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from hermes.core.proc import START_TOLERANCE_TICKS, TICKS_PER_SECOND, ProcessId, send_signal
 
 TAG_VAR = "HERMES_EXEC_TAG"
-GRACE_S = 2.0
+GRACE_S = 1.0   # TERM, then KILL after this: main's term_grace_s (terminal_backends/local.py)
 _LINGER_S = 0.3   # a background child (`server &`) may hold the pipe open past the shell's exit
 _TICK_S = 0.05
 _STDERR_KEEP = 64 * 1024
