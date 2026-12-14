@@ -11,9 +11,9 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
-from hermes.tools.exec.spawn import Finished
+from hermes.tools.exec.spawn import Finished, Tree
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
 
@@ -47,6 +47,15 @@ class Capabilities:
     stdin: bool                 # a background process can be written to
 
 
+@dataclass(frozen=True, slots=True)
+class ExitUnseen:
+    """A job's process ended where nobody could collect its exit status (it was reattached after the program that
+    started it died, so it is not this program's child)."""
+
+
+EXIT_UNSEEN: Final = ExitUnseen()
+
+
 class Job(Protocol):
     """A background process. `read` and `poll` never block."""
 
@@ -54,13 +63,22 @@ class Job(Protocol):
     stdin: str | None           # "pty", "pipe" or None (no input channel)
     interval: float             # how often the monitor reads it when it has no descriptor
 
+    @property
+    def tree(self) -> Tree | None:
+        """The process tree on this host, for a job whose processes run here (what a later program needs to find
+        and end it again); None for one inside a sandbox."""
+        ...
+
     def fileno(self) -> int | None: ...
 
     def read(self) -> bytes | None:
         """Output that arrived since the last read (b"" when none); None once it is all read."""
         ...
 
-    def poll(self) -> int | None: ...
+    def poll(self) -> int | ExitUnseen | None:
+        """The exit status once it has ended (`EXIT_UNSEEN` when it ended but the status cannot be had); None while
+        it runs."""
+        ...
 
     def kill(self, grace: float) -> bool:
         """End the process tree; True when it is proven gone."""
@@ -99,9 +117,11 @@ class FileJob:
 
     stdin = None
     interval = 2.0
+    tree = None
 
     def __init__(self, backend: Backend, script: str, cwd: str) -> None:
-        self._backend, self._offset, self._code, self._eof, self._misses = backend, 0, None, False, 0
+        self._backend, self._offset, self._eof, self._misses = backend, 0, False, 0
+        self._code: int | ExitUnseen | None = None
         base = shlex.quote(f"{backend.scratch}/hermes_bg_{uuid.uuid4().hex}")
         self._log, self._pidf, self._exitf = base + ".log", base + ".pid", base + ".exit"
         body = f"bash -c {shlex.quote(script)} > {self._log} 2>&1; echo $? > {self._exitf}"
@@ -119,13 +139,19 @@ class FileJob:
         return None
 
     def read(self) -> bytes | None:
+        """What the job printed since the last read. Whether its process lives is asked first, then its exit file
+        read: the wrapper writes that file before it exits, so a process found gone with no file was killed (its
+        environment stopped or restarted, an OOM kill) and its exit status is unknown, never exit 1 or "running"."""
         if self._eof:
             return None
-        sep = b"\0HERMES-EXIT:"
-        done = self._backend.run(f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
-                                 f"cat {self._exitf} 2>/dev/null", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
-        out, found, status = done.output.rpartition(sep)
-        if not found:
+        sep, alive = b"\0HERMES-EXIT:", b"\0HERMES-ALIVE:"
+        done = self._backend.run(f"if kill -0 {self.pid} 2>/dev/null; then a=1; else a=0; fi; "
+                                 f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
+                                 f"cat {self._exitf} 2>/dev/null; printf '\\0HERMES-ALIVE:%s' \"$a\"",
+                                 cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        out, found, rest = done.output.rpartition(sep)
+        status, marked, living = rest.partition(alive)
+        if not found or not marked:
             self._misses += 1
             if self._misses >= 3:
                 raise BackendError("the environment no longer answers")
@@ -134,11 +160,13 @@ class FileJob:
         self._offset += len(out)
         if status.strip().lstrip(b"-").isdigit():
             self._code = int(status.strip())
-            if not out:
-                self._eof = True
+        elif living.strip() == b"0":
+            self._code = EXIT_UNSEEN
+        if self._code is not None and not out:
+            self._eof = True
         return out
 
-    def poll(self) -> int | None:
+    def poll(self) -> int | ExitUnseen | None:
         return self._code
 
     def kill(self, grace: float) -> bool:

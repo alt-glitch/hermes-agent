@@ -45,6 +45,35 @@ NIX_UPDATE_MESSAGE = (
     "(e.g. nix profile upgrade, or update your flake input and rebuild with nixos-rebuild or home-manager switch)"
 )
 _UPDATE_COMMANDS = {"docker": "docker pull nousresearch/hermes-agent:latest", "apt": "pkg upgrade hermes-agent"}
+#: `main`'s text for `hermes update` inside the published image (hermes_cli/config.py), carried as is.
+DOCKER_MESSAGE = """\
+✗ ``hermes update`` doesn't apply inside the Docker container.
+
+Hermes Agent runs as a published image (nousresearch/hermes-agent), not a
+git checkout — the container has no working tree to pull into.  Update by
+pulling a fresh image and restarting your container instead:
+
+  docker pull nousresearch/hermes-agent:latest
+  # then restart whatever started the container, e.g.:
+  docker compose up -d --force-recreate hermes-agent
+  # or, for ad-hoc runs, exit the current container and `docker run` again
+
+Verify the new version after restart:
+  docker run --rm nousresearch/hermes-agent:latest --version
+
+Notes:
+  • If you pinned a specific tag (e.g. ``:v0.14.0``) the ``:latest`` tag
+    won't move your container — pull the newer tag you actually want, or
+    switch to ``:latest`` / ``:main`` for rolling updates.  See available
+    tags at https://hub.docker.com/r/nousresearch/hermes-agent/tags
+  • On a ``-desktop`` tag (the one carrying Bot Screen)?  Keep the suffix:
+    the unsuffixed image has no Xvnc/Xfce and no sudo to add them, so
+    pulling it stops the bots' screens from starting.
+  • Your config and session history live under ``$HERMES_HOME`` (``/opt/data``
+    in the container, typically bind-mounted from the host) and persist
+    across image upgrades — re-pulling doesn't lose any state.
+  • Running a fork?  Build your own image with this repo's ``Dockerfile``
+    and replace the ``docker pull`` step with your build/push pipeline."""
 _METHODS = frozenset({"apt", "docker", "nix", "nixos", "home-manager", "git", "unknown"})
 _DESKTOP_MECHANISMS = ("electron-updater", "app-installer", "microsoft-store")
 _CHECK_TTL, _FAILED_CHECK_TTL = 24 * 3600, 3600
@@ -453,6 +482,26 @@ def update_command(install: Install, home: Home, environ: Mapping[str, str]) -> 
     if method == "runtime":
         return "Replace this package with a newer release from the same source."
     return _UPDATE_COMMANDS.get(method, "hermes update")
+
+
+def update_refusal(install: Install, home: Home, environ: Mapping[str, str]) -> str | None:
+    """Why `hermes update` does not apply to this install and what updates it instead; None for a git
+    checkout, which it updates. The command line prints it, and a chat's `/update` answers with it. `main`'s
+    order and texts: a managed install (format_managed_message), the image, a steward's own command, else a
+    tree that is no git checkout is reinstalled (update_cmd._prepare_git_command)."""
+    managed = managed_system(home, environ)
+    if managed is not None:
+        return (f"Cannot update Hermes Agent: this Hermes installation is managed by {managed}.\n"
+                "Use your package manager to upgrade or reinstall Hermes.")
+    if install.method == "docker":
+        return DOCKER_MESSAGE
+    if install.method == "git" and install.root_is_checkout:
+        return None
+    command = update_command(install, home, environ)
+    if command != "hermes update":
+        return f"✗ `hermes update` does not apply to this install ({install.method}). Update it with:\n  {command}"
+    return ("✗ Not a git repository. Please reinstall:\n"
+            "  curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash")
 
 
 def _load(root: str, home: Home, environ: Mapping[str, str], force: bool) -> tuple[Install, Stamp]:

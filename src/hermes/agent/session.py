@@ -67,6 +67,7 @@ from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.agent.turn import Turn, run_turn
 from hermes.core import ids, units
+from hermes.core.background import Process
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
 from hermes.core.delegation import ChildAction
@@ -83,6 +84,7 @@ from hermes.store import (
     SessionRecord,
     SessionStore,
     StoredSession,
+    lineage,
     open_state,
     prompt_refresh,
 )
@@ -92,6 +94,7 @@ from hermes.tools import ConversationState, Provisioner, ToolSurface, restore_to
 from hermes.tools import packages as tool_packages
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
+from hermes.tools.exec.environment import reattach
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
@@ -215,6 +218,7 @@ class Session:
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
+        self._channel: Asking | None = None   # a delegated child's: the asker of the turn it works for
         self._question_ids = itertools.count(1)
         self._listener: Callable[[CompletionReady], None] | None = None
         self._fired = Fired.of(setup.plugins, session_id)
@@ -365,6 +369,8 @@ class Session:
             elif reopen:
                 setup.store.reopen(sid, bind=record if setup.route.provider == "custom" else None)
             restore_todos(transcript.messages, session._tools.state)
+            if reopen or adopt is not None:
+                session.reattach_processes()
             if unchanged:
                 setup.store.track_usage(sid, sent)
             session._sink = _open.Sink(setup.store, record, created=True, stored=session._stored,
@@ -419,7 +425,8 @@ class Session:
         try:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
             live = self._live = Live(cancel)
-            asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
+            asking = (replace(self._channel, cancel=cancel) if self._channel is not None
+                      else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
                       if self._ask is not None else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
@@ -679,6 +686,20 @@ class Session:
         require_local(self._setup.owner)
         return _open.skill_context(self._setup, self.id, self.cwd)
 
+    def reattach_processes(self) -> tuple[Process, ...]:
+        """Take over the background processes a dead program (a killed backend, a crashed gateway) left running
+        in this conversation, any of its segments: they join its processes, listed and stoppable, and reach their
+        one end. Done when the conversation is resumed; a host calls it again when it finds more
+        (`hermes.tools.exec.orphaned`). Returns what was taken over."""
+        owners = set(self._setup.store.db.read(lambda conn: lineage.conversation(conn, self.id)))
+        return reattach(self._tools, owners)
+
+    def ask_through(self, channel: Asking | None) -> None:
+        """A delegated child's questions go to *channel*, the asker of the parent's turn it works for (None: nobody
+        can answer them). Each of its turns asks through it bound to that turn's stop, so stopping the child
+        withdraws its open question; the question shows where the parent's turn shows its own."""
+        self._channel = channel
+
     @property
     def tool_state(self) -> ConversationState:
         """What the conversation's tools share (its background processes among it): a host reads processes and
@@ -845,13 +866,14 @@ class Session:
         self._waiting += coalesce(_process_notice(event) for event in process_events(self._tools.state))
         return [*self._delegations.notices(), *self._waiting]
 
-    def deliver(self, notice: Notice, on_event: EventSink | None = None) -> TurnResult | None:
+    def deliver(self, notice: Notice, on_event: EventSink | None = None, *, uid: str | None = None
+                ) -> TurnResult | None:
         """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
         (`POLICY[kind].display_kind`). A delegation result is delivered exactly once, also against
         another process on this profile and across a crash: None when it is already in the
         conversation or another live process is delivering it. Raises `SessionBusy` as `run_turn`."""
         def run(held: Notice) -> TurnResult:
-            return self.run_turn(held, on_event)
+            return self.run_turn(held, on_event, uid=uid)
         if notice.kind is not Kind.DELEGATION:
             if notice in self._waiting:   # a process event lives in this process only: handed over once
                 self._waiting.remove(notice)
@@ -915,6 +937,8 @@ class Session:
         """Interrupts the running turn and every background delegation (each still records its
         interrupted result), then closes the store. A conversation no surface ended reports its
         shared metrics here."""
+        if self._built is not None:
+            self._built.closing_now()
         self.interrupt("the session was closed")
         self._meter.end()
         self._review.cancel("session ended")

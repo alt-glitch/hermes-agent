@@ -31,7 +31,7 @@ class Agent:
         self.surface = build_surface(SurfaceContext("cli", "model", "custom", False, config, env, ("kanban",)))
 
     def call(self, name: str, **args: Any) -> dict[str, Any]:
-        outcome = run_tool(ToolCall("call", f"kanban_{name}", json.dumps(args)), self.surface, self.ctx)
+        outcome = run_tool(ToolCall("call", f"kanban_{name}", json.dumps(args)), self.surface, self.ctx).outcome
         return json.loads(outcome.content)
 
     def ok(self, name: str, **args: Any) -> dict[str, Any]:

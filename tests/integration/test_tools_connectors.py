@@ -62,7 +62,7 @@ class Script:
         ctx = self.ctx
         surface = build_surface(SurfaceContext("cli", "fake-model", "custom", False, ctx.config, ctx.environ,
                                                enabled_toolsets=self.toolsets, assume_available=True))
-        outcome = dispatch.run(ToolCall("tool-1", name, json.dumps(args)), surface, ctx)
+        outcome = dispatch.run(ToolCall("tool-1", name, json.dumps(args)), surface, ctx).outcome
         assert self.bearer not in outcome.content
         self.outcome = outcome
         return json.loads(outcome.content)

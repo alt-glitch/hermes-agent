@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from hermes.agent.prompt import personality
 from hermes.core.config.store import Config
-from hermes.core.config.views import ApprovalsSection
+from hermes.core.config.views import ApprovalsSection, DisplayRuntimeFooterSection
 from hermes.slash.config import current, save
 from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Effect, Host, Line, Reply, Span, Tone, indent
@@ -129,6 +129,26 @@ def timestamps(call: Call[Host]) -> Reply:
         return Reply.indented(t("cli.commands.toggle.save_failed", setting="timestamps"))
     line = (Span(f"  {label}: "), Span(state[wanted], Tone.OK if wanted else Tone.DIM))
     return Reply((line,), Effect.SETTING, "timestamps")
+
+
+def footer(call: Call[Host]) -> Reply:
+    """`/footer [on|off|status]`: the runtime footer chats show under a reply (`display.runtime_footer.enabled`),
+    as `main`'s classic CLI toggles it (its terminal UI ran the CLI's handler); status names its fields."""
+    t, arg = call.host.strings, call.args.lower()
+    section = DisplayRuntimeFooterSection.of(call.host.config)
+    current = bool(section.enabled)
+    label = t("cli.commands.footer.label")
+    state = {True: t("cli.commands.shared.state_on"), False: t("cli.commands.shared.state_off")}
+    if arg in ("status", "?"):
+        fields = ", ".join(str(field) for field in section.fields or ("model", "context_pct", "cwd"))
+        return Reply(((Span("  "), Span(f"{label}:", Tone.BOLD), Span(f" {state[current]}")),
+                      (Span(f"  {t('cli.commands.footer.fields', fields=fields)}"),)))
+    wanted = True if arg in _ON else False if arg in _OFF else (not current) if arg == "" else None
+    if wanted is None:
+        return Reply.indented(t("cli.commands.shared.usage", usage=t("cli.commands.footer.usage")))
+    if not save(call.host, ("display", "runtime_footer", "enabled"), wanted):
+        return Reply.indented(t("cli.commands.toggle.save_failed", setting="runtime_footer"))
+    return Reply(((Span(f"  {label}: "), Span(state[wanted], Tone.OK if wanted else Tone.DIM)),))
 
 
 def _display(call: Call[Host]) -> Mapping[str, Any]:

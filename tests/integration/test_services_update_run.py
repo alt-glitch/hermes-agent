@@ -33,8 +33,11 @@ def main(argv):
     launcher.parent.mkdir(parents=True, exist_ok=True)
     code = 1 if mode == "fail-verify" else 0
     calls = root / ".hermes" / "calls"
+    # gateway-busy: `gateway restart` answers 75, the gateway's live work outlasted the command's wait
+    busy = "[ \\"$1\\" = gateway ] && exit 75\\n" if mode == "gateway-busy" else ""
     launcher.write_text(
-        f"#!/bin/sh\\n# pm.environments.boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\necho {mode}\\nexit {code}\\n"
+        f"#!/bin/sh\\n# pm.environments.boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\n"
+        f"{busy}echo {mode}\\nexit {code}\\n"
     )
     launcher.chmod(0o755)
     print("✓ venv")
@@ -151,6 +154,33 @@ def test_a_running_gateway_is_restarted_on_the_new_code(setup: tuple[Path, Path,
     _commit(work, "ok", "third")
     code, out = _update(tree, home)  # its pid is gone: nothing to restart
     assert code == 0 and "gateway restart" not in (tree.root / ".hermes" / "calls").read_text()
+
+
+@pytest.mark.parametrize("state", ["running", "draining"])
+def test_a_gateway_busy_with_live_work_restarts_once_idle_and_the_update_succeeds(
+    setup: tuple[Path, Path, Tree], state: str
+) -> None:
+    """The gateway asked to restart while turns run says so with exit 75 and restarts itself once idle: `main`'s
+    restart left pending (f7cd1f45b2), never "did not restart" and never a failed update. A gateway already
+    draining toward a restart is still a running one, asked the same way."""
+    work, home, tree = setup
+    gateway = subprocess.Popen(["sleep", "30"])
+    try:
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "{state}", "pid": {gateway.pid}}}')
+        _commit(work, "gateway-busy", "second")
+        code, out = _update(tree, home)
+        assert code == 0, out
+        calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+        assert calls.count(f"{home} gateway restart --detach") == 1, calls
+        assert ("  ↻ Gateway still running live work — left running; it restarts itself on the new code once idle. "
+                "`hermes update --force` stops it now.") in out.splitlines(), out
+        assert "did not restart" not in out and "✓ Update complete!" in out
+        receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
+        assert receipt["steps"][-1]["name"] == "restart" and receipt["steps"][-1]["ok"] is True
+        assert receipt["steps"][-1]["pending"] is True  # restarts later: not done, not failed
+    finally:
+        gateway.kill()
+        gateway.wait()
 
 
 def test_local_edits_ride_along_or_stay_in_the_stash(setup: tuple[Path, Path, Tree]) -> None:
@@ -390,6 +420,8 @@ def test_unmerged_commits_stay_on_their_branch_and_the_checkout_switches(setup: 
     assert code == 0, out
     assert "parked on 'feature' with 1 commit(s) not merged into origin/main" in out
     assert "your commit(s) are safe on 'feature'" in out and "git checkout feature" in out
+    assert ("To keep following 'feature' (a trial install of that branch), update with: "
+            "hermes update --branch feature") in out
     assert _git(tree.root, "branch", "--show-current") == "main" and tree.head() == target
     assert _git(tree.root, "rev-parse", "feature") == mine  # never merged into, never moved
 
@@ -440,6 +472,7 @@ def test_a_parked_branch_that_is_not_safe_to_switch_is_left_alone(setup: tuple[P
                 else "the working tree has uncommitted changes")
     assert expected in out
     assert "1 commit(s) BEHIND origin/main" in out
+    assert "update with: hermes update --branch wip" in out
     assert out.splitlines()[-1].startswith("⚠ Update finished — code update SKIPPED [wip @ ")
     assert _git(tree.root, "branch", "--show-current") == "wip" and tree.head() == before
     if why == "dirty":
@@ -603,3 +636,12 @@ def test_every_running_gateway_under_the_root_is_restarted_once(setup: tuple[Pat
         for process in (default, own):
             process.kill()
             process.wait()
+
+
+def test_git_never_forks_a_detached_gc_or_maintenance(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` ea665a911d: a detached `gc --auto` the update's fetch started kept writing into `.git` while
+    `hermes uninstall` removed the checkout ("Directory not empty"). git reports the configuration each call
+    of the updater's runner starts with."""
+    _work, _home, tree = setup
+    for key in ("gc.autoDetach", "maintenance.auto"):
+        assert tree.git("config", "--get", key).stdout.strip() == "false", key

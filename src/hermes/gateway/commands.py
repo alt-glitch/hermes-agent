@@ -479,13 +479,14 @@ def restart(ctx: Invocation) -> int:
     from hermes.gateway.ondemand import StartOutcome, legacy_holder, restart_running
 
     if getattr(ctx.args, "detach", False):   # in the background; a gateway `main` started is replaced too
-        done = restart_running(ctx.home, ctx.environ)
+        done = restart_running(ctx.home, ctx.environ, interrupt=bool(getattr(ctx.args, "interrupt", False)))
         if done.outcome is StartOutcome.NOT_RUNNING:
             from hermes.rpc.commands import gateway_ensure
 
             return gateway_ensure(ctx)
         print("\n".join(done.lines))
-        return 0 if done.running else 1
+        # 75 (EX_TEMPFAIL): arranged, not yet done; the gateway restarts once its live work finishes
+        return 0 if done.running else 75 if done.outcome is StartOutcome.PENDING else 1
     if running(ctx.home) is not None:
         stop(ctx)
     if legacy_holder(ctx.home) is not None:

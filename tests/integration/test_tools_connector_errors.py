@@ -55,7 +55,7 @@ def test_account_choice_and_selection_travel_as_arguments(service: Provider, cod
 @pytest.mark.parametrize("code", ("CONNECTION_REQUIRED", "CONNECTION_EXPIRED"))
 def test_link_only_for_main_agent(service: Provider, code: str) -> None:
     for delegated in (False, True):
-        service.ctx = replace(service.ctx, delegated=delegated)
+        service.ctx = replace(service.ctx, delegated_for="cli" if delegated else None)
         service.queue(GATEWAY + "/schemas", SCHEMAS)
         service.queue(GATEWAY + "/execute", {"code": code, "message": "Authorization needed.",
                                              "connectUrl": URL, "connectionId": "doc-1"}, status=409)

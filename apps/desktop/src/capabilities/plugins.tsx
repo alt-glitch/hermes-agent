@@ -5,39 +5,43 @@ import { useCallback, useState } from 'react'
 
 import { useInstallLink } from '../app/deep-link-relay'
 import type { PluginDraft } from '../app/deep-links'
-import { DesktopInventory } from '../plugins/inventory'
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '../ui/dialog'
-import { Codicon } from '../ui/icon'
 import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
 import { useInventory, type Inventory } from './inventory'
-import { PluginCatalog, PluginSource } from './plugin-catalog'
+import { PluginSource } from './plugin-catalog'
 import { PluginOptions, type Options } from './plugin-options'
 
-type Panel =
-  | { kind: 'install'; browse?: boolean; draft?: PluginDraft }
+export type PluginPanel =
+  | { kind: 'install'; draft?: PluginDraft; offer?: PluginOffer }
   | { kind: 'enable' | 'remove' | 'options' | 'about'; plugin: PluginInfo }
 
-interface Props {
-  readonly profile: string
-  readonly catalog: Inventory<readonly PluginInfo[]>
-  readonly needle: string
-  readonly changed: () => void
+type Panel = PluginPanel
+
+/** The plugin dialogs (install review, enable, about, options, uninstall) for one agent's list.
+ *  `useInstallLink` opens the install review a `hermes://` link asked for. */
+export const usePluginPanel = (profile: string) => {
+  const link = useInstallLink(profile, 'plugins')
+  return useState<Panel | null>(link?.tab === 'plugins' ? { kind: 'install', draft: link.plugin } : null)
 }
 
-export const Plugins = ({ profile, catalog, needle, changed }: Props) => {
+export const PluginDialog = ({
+  profile,
+  catalog,
+  panel,
+  show,
+  changed,
+}: {
+  readonly profile: string
+  readonly catalog: Inventory<readonly PluginInfo[]>
+  readonly panel: Panel
+  readonly show: (panel: Panel | null) => void
+  readonly changed: () => void
+}) => {
   const { t } = useServices()
-  const link = useInstallLink(profile, 'plugins')
-  const [panel, show] = useState<Panel | null>(
-    link?.tab === 'plugins' ? { kind: 'install', draft: link.plugin } : null,
-  )
-  const rows = catalog.value
-  if (rows === null) return null
-  const shown = rows.filter(row =>
-    [row.id, row.name, row.description, ...row.tools].some(term => term.toLowerCase().includes(needle)),
-  )
+  const rows = catalog.value ?? []
   const write = async (operation: (client: WireClient) => Promise<unknown>) => {
     if (await catalog.write(operation)) {
       show(null)
@@ -45,96 +49,39 @@ export const Plugins = ({ profile, catalog, needle, changed }: Props) => {
     }
   }
   return (
-    <>
-      <div className="cap-filters">
-        <span className="me-auto">{t.t('skills.plugins.agentBlurb')}</span>
-        <Button
-          variant="outline"
-          disabled={catalog.disabled}
-          onClick={() => show({ kind: 'install', browse: true })}
-        >
-          <Codicon name="search" />
-          {t.t('catalog.explorePlugins')}
-        </Button>
-        <Button disabled={catalog.disabled} onClick={() => show({ kind: 'install' })}>
-          <Codicon name="add" />
-          {t.t('settings.plugins.installModal.title')}
-        </Button>
-      </div>
-      <DesktopInventory needle={needle} />
-      {!shown.length && <p>{t.t(rows.length ? 'catalog.noResults' : 'skills.plugins.empty')}</p>}
-      <div className="cap-grid">
-        {shown.map(plugin => (
-          <article key={plugin.id} className="cap-card" data-plugin={plugin.id}>
-            <button type="button" className="cap-open" onClick={() => show({ kind: 'about', plugin })}>
-              <span>
-                {plugin.id} {plugin.version}
-              </span>
-              <strong>{plugin.name}</strong>
-              <span>{plugin.description}</span>
-              {plugin.problems.length > 0 && (
-                <span className="text-destructive">{plugin.problems.join(' · ')}</span>
-              )}
-            </button>
-            <div className="cap-actions">
-              <small>{plugin.state}</small>
-              <Switch
-                aria-label={plugin.name}
-                size="xs"
-                checked={plugin.enabled}
-                disabled={catalog.disabled || (!plugin.enabled && !plugin.compatible)}
-                onCheckedChange={enabled => {
-                  if (enabled) show({ kind: 'enable', plugin })
-                  else
-                    void write(client =>
-                      client.call('plugins.enable', {
-                        plugin: plugin.id,
-                        revision: plugin.revision,
-                        enabled,
-                      }),
-                    )
-                }}
-              />
-            </div>
-          </article>
-        ))}
-      </div>
-      {panel && (
-        <Dialog
-          open
-          onOpenChange={open => {
-            if (!open) show(null)
-          }}
-        >
-          <DialogContent closeLabel={t.t('common.close')} className="max-w-[min(92vw,36rem)]">
-            {panel.kind === 'install' ? (
-              <InstallRequest
-                profile={profile}
-                draft={panel.draft}
-                disabled={catalog.disabled}
-                write={write}
-                browse={!!panel.browse}
-                installed={rows}
-              />
-            ) : (
-              <PluginDetail
-                key={panel.kind}
-                panel={panel}
-                profile={profile}
-                disabled={catalog.disabled}
-                write={write}
-                show={show}
-              />
-            )}
-            {catalog.error && (
-              <p role="alert" className="cap-error">
-                {catalog.error}
-              </p>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+    <Dialog
+      open
+      onOpenChange={open => {
+        if (!open) show(null)
+      }}
+    >
+      <DialogContent closeLabel={t.t('common.close')} className="max-w-[min(92vw,36rem)]">
+        {panel.kind === 'install' ? (
+          <InstallRequest
+            profile={profile}
+            draft={panel.draft}
+            disabled={catalog.disabled}
+            write={write}
+            installed={rows}
+            initial={panel.offer}
+          />
+        ) : (
+          <PluginDetail
+            key={panel.kind}
+            panel={panel}
+            profile={profile}
+            disabled={catalog.disabled}
+            write={write}
+            show={show}
+          />
+        )}
+        {catalog.error && (
+          <p role="alert" className="cap-error">
+            {catalog.error}
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -180,9 +127,9 @@ const Review = ({ info }: { readonly info: PluginInfo }) => {
 }
 
 interface InstallProps extends ActionProps {
-  readonly browse: boolean
   readonly installed: readonly PluginInfo[]
   readonly draft: PluginDraft | undefined
+  readonly initial?: PluginOffer | undefined
 }
 
 const InstallRequest = (props: InstallProps) =>
@@ -216,19 +163,11 @@ const LinkedCatalog = ({ id, ...props }: InstallProps & { readonly id: string })
   )
 }
 
-const Install = ({
-  profile,
-  disabled,
-  write,
-  browse,
-  installed,
-  initial,
-  draft,
-}: InstallProps & { initial?: PluginOffer }) => {
+const Install = ({ profile, disabled, write, initial, draft }: InstallProps) => {
   const { backends, t } = useServices()
   const [source, setSource] = useState(draft && 'repo' in draft ? draft.repo : '')
   const [ref, setRef] = useState(draft && 'repo' in draft ? draft.ref : '')
-  const [offer, select] = useState<PluginOffer | null>(initial ?? null)
+  const offer = initial ?? null
   const target = offer
     ? { source: 'catalog:' + offer.id, ref: offer.ref }
     : { source: source.trim(), ref: ref.trim() }
@@ -253,17 +192,10 @@ const Install = ({
   }
   return (
     <>
-      <DialogTitle>
-        {t.t(browse && !offer ? 'catalog.explorePlugins' : 'settings.plugins.installModal.title')}
-      </DialogTitle>
+      <DialogTitle>{t.t('settings.plugins.installModal.title')}</DialogTitle>
       <DialogDescription>
         {t.t('settings.plugins.installModal.agentTargetRemote', { profile })} · {backends.connection}
       </DialogDescription>
-      {browse && (
-        <div hidden={!!offer}>
-          <PluginCatalog profile={profile} installed={installed} select={select} />
-        </div>
-      )}
       {error !== null && (
         <p className="cap-error" role="alert">
           {error}
@@ -273,25 +205,13 @@ const Install = ({
         <>
           <PluginSource offer={offer} />
           <DialogFooter>
-            {browse && (
-              <Button
-                variant="outline"
-                disabled={pending}
-                onClick={() => {
-                  select(null)
-                  setError(null)
-                }}
-              >
-                {t.t('catalog.back')}
-              </Button>
-            )}
             <Button disabled={pending} loading={pending} onClick={() => void inspect()}>
               {t.t('settings.plugins.installModal.reviewRepository')}
             </Button>
           </DialogFooter>
         </>
       )}
-      {!review && !offer && !browse && (
+      {!review && !offer && (
         <form
           className="grid gap-3 text-xs"
           onSubmit={event => {
