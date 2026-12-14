@@ -20,7 +20,8 @@ session only ever sees one chat's messages and a profile only its own chats; not
 stores after its stop (the scripted agent stores `partial:<text>`, as the real one stores what it
 had streamed) reaches the chat; an answer is shown at most once and only for a turn that answered;
 at rest every message sent has run exactly once and every answer given while its process was up is
-shown exactly once. Queued messages merge as `main` merges them: in queue mode the messages of a
+shown exactly once. A `/stop` holds what its chat queued (the operator's item 33): nothing it held runs until the
+chat sends a bare `/queue`, which the teardown sends to every chat before it checks "at rest". Queued messages merge as `main` merges them: in queue mode the messages of a
 burst that arrive while the chat's turn runs become one turn (their texts joined by newlines, in
 order); in steer and interrupt modes, and outside a burst, every message is its own turn.
 
@@ -345,7 +346,9 @@ class GatewaySessions(RuleBasedStateMachine):
         if not hasattr(self, "loop"):
             return
         try:
-            for profile in self.profiles.values():
+            for name, profile in self.profiles.items():
+                for chat in CHATS:   # run what a /stop held (the chat's own release word)
+                    self._deliver(profile, _inbound(name, chat, str(next(self.ids)), "/queue"))
                 self._drain(profile)
             for name, profile in self.profiles.items():
                 ran = Counter(part for _session, text in profile.world.started for part in parts(text))
