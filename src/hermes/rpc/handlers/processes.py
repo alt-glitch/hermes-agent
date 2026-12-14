@@ -48,8 +48,13 @@ def stop(call: Call[Services], params: m.StopProcess) -> Process:
 
 
 def _stored(call: Call[Services], session: SessionId) -> None:
-    if call.services.catalog.get(session) is None:
+    """A conversation these methods may open: stored, and not a cron run (opening one would adopt it; main's
+    methods need a live session, which a scheduled run never is on its server)."""
+    row = call.services.catalog.get(session)
+    if row is None:
         raise Fail("not_found", "This conversation is unavailable.")
+    if row.source == "cron":
+        raise Fail("conflict", "This scheduled run is read-only.")
 
 
 def rollback_list(call: Call[Services], params: m.SessionRef) -> m.RollbackList:

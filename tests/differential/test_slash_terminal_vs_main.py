@@ -741,25 +741,41 @@ def _workspace_files(stat: str) -> list[str]:
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_rollback_list_and_diff_answer_as_mains_server(sides: Any, enabled: bool) -> None:
-    """`rollback.list` and `rollback.diff`, the methods main's terminal UI and desktop draw `/rollback` from: the
-    same checkpoint (its reason, a full hash, an ISO time) after a turn that wrote a file, the same changed files
-    since it, and with checkpoints off main's `enabled: false` and no rows."""
-    script = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "notes.txt", "content": "second\n"}}]},
-              {"text": "Wrote it."}, {"text": TITLE}]
+def test_rollback_list_and_diff_answer_as_mains_server(sides: Any, tmp_path: Path, enabled: bool) -> None:
+    """`rollback.list` and `rollback.diff`, the methods main's terminal UI and desktop draw `/rollback` from: in a
+    project folder (not the profile's) holding a file, after a turn that wrote a new one, the same checkpoint (its
+    reason, a full hash, an ISO time) and the same changed file since it; with checkpoints off main's
+    `enabled: false` and no rows."""
     found = {}
     for main in (True, False):
-        side, home, _log = sides(main, script, "checkpoints:\n  enabled: true\n" if enabled else "")
-        (home / "notes.txt").write_text("first\n")
-        side.turn("rewrite the note")
+        work = tmp_path / ("main" if main else "new")
+        work.mkdir()
+        (work / "notes.txt").write_text("first\n")
+        script = [{"tool_calls": [{"name": "write_file",
+                                   "arguments": {"path": str(work / "added.txt"), "content": "second\n"}}]},
+                  {"text": "Wrote it."}, {"text": TITLE}]
+        side, _home, log = sides(main, script, "checkpoints:\n  enabled: true\n" if enabled else "",
+                                  {"BENCH_CWD": str(work)} if main else None)
+        if main:
+            side.turn("rewrite the note")
+        else:   # the rewrite's conversation is created in the project folder (main's: its process's folder)
+            side.count += 1
+            side.server.send("turn.send", {"session": side.session, "request": "t1", "text": "rewrite the note",
+                                           "create": {"cwd": str(work)}})
+            side.server.wait("turn.finished")
         side.settled()
         key = {"session_id": side.session} if main else {"session": side.session}
         listed = side.server.call("rollback.list", key)["result"]
         rows = listed["checkpoints"]
         diffed = side.server.call("rollback.diff", {**key, "hash": rows[0]["hash"]})["result"] if rows else None
+        tool = [m for line in log.read_text().splitlines() for m in json.loads(line)["body"].get("messages", [])
+                if m.get("role") == "tool"]
+        assert (work / "added.txt").read_text() == "second\n", tool
         found[main] = (listed["enabled"], [(row["message"], bool(re.fullmatch(r"[0-9a-f]{40}", row["hash"])),
                                             bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d",
                                                               row["timestamp"]))) for row in rows],
-                       None if diffed is None else _workspace_files(diffed["stat"]))
+                       None if diffed is None else _workspace_files(diffed["stat"]),
+                       None if diffed is None else "+second" in diffed["diff"])
     assert found[False] == found[True]
     assert found[True][0] is enabled and (found[True][1] == [("before write_file", True, True)]) is enabled
+    assert found[True][2:] == ((["added.txt"], True) if enabled else (None, None))
