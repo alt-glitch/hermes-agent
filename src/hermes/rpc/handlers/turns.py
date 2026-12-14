@@ -11,7 +11,7 @@ from hermes.model import RouteError
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import effort
 from hermes.rpc.handlers.projects import directory, require_project
-from hermes.rpc.live.sessions import Busy, BusyElsewhere, DecisionNotOffered
+from hermes.rpc.live.sessions import Busy, BusyElsewhere, DecisionNotOffered, OnHold
 from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.types import SessionId, SessionInfo
 from hermes.store import inbox
@@ -92,8 +92,13 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
         return revision
 
     try:
+        # A person's prompt waits while `hermes pause` holds new work, as `main` holds every interactive
+        # turn (GW-1, #134889); a completion notice is not new work.
         return services.live.send(params, lambda session: services.catalog.get(session) is not None,
-                                  desktop=call.connection.desktop, resolve_skill=resolve_skill)
+                                  desktop=call.connection.desktop, resolve_skill=resolve_skill,
+                                  pausable=not params.notice)
+    except OnHold as held:
+        raise Fail("conflict", held.notice, paused=True) from None
     except KeyError:
         raise Fail("not_found", f"no session {params.session}; pass `create` to start one") from None
     except (Busy, BusyElsewhere) as busy:
