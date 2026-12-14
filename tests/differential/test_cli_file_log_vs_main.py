@@ -41,6 +41,12 @@ def _side(tmp_path: Path, side: str, config: str, argv: list[str]) -> tuple[obje
     return ran, files, records
 
 
+def _intended(text: str) -> str:
+    """main's unset-ref warning names `~/.hermes/.env` for every profile; this tree says `.env` (the profile's
+    own, the rule tests/differential/test_cli_config_vs_main.py `intended` holds)."""
+    return text.replace("(check ~/.hermes/.env)", "(check .env)")
+
+
 @pytest.mark.parametrize("case", list(CASES))
 def test_log_files_match_main(tmp_path: Path, case: str) -> None:
     config, argv = CASES[case]
@@ -48,7 +54,7 @@ def test_log_files_match_main(tmp_path: Path, case: str) -> None:
     new_ran, new_files, new_records = _side(tmp_path, "new", config, argv)
     # A file is made by its first record here; main leaves both, empty, in every home (REASONS.md).
     assert main_files == ["agent.log", "errors.log"] and new_files == (main_files if main_records else [])
-    assert new_records == main_records
+    assert new_records == [(level, _intended(message)) for level, message in main_records]
     assert new_ran.code == main_ran.code and new_ran.out == main_ran.out
     # main reads config.yaml twice before its handler exists and says each warning twice; this tree once.
-    assert sorted(set(new_ran.err.splitlines())) == sorted(set(main_ran.err.splitlines()))
+    assert sorted(set(new_ran.err.splitlines())) == sorted(set(_intended(main_ran.err).splitlines()))
