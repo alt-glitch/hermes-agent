@@ -73,6 +73,22 @@ class Saved:
     archive: Path | None
 
 
+@dataclass(slots=True)
+class PreUpdate:
+    """One update's backup: taken before any code moves (`take`), kept for the checks after it (`saved`)."""
+
+    root: Path
+    home: Path
+    mode: Mode
+    keep: int
+    environ: Mapping[str, str]
+    saved: Saved | None = None
+
+    def take(self, say: Callable[[str], None]) -> str | None:
+        self.saved = save(self.root, self.home, self.mode, self.keep, say, self.environ)
+        return self.saved.snapshot
+
+
 def siblings(root: Path, invoking: Path) -> list[tuple[str, Path]]:
     """(name, home) of every other profile of the install: the root (`default`) and each `profiles/<name>`."""
     found: list[tuple[str, Path]] = []
@@ -162,4 +178,4 @@ def _prune(folder: Path, keep: int) -> None:
         old.unlink(missing_ok=True)
 
 
-__all__ = ["DEFAULT_KEEP", "Mode", "Saved", "mode_of", "save", "siblings"]
+__all__ = ["DEFAULT_KEEP", "Mode", "PreUpdate", "Saved", "mode_of", "save", "siblings"]
