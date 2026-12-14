@@ -186,3 +186,13 @@ def test_running_process_manager_masks_new_skill_grants(ctx: ToolContext) -> Non
     grant(ctx.state, {"DEMO_SECRET": "synthetic-private"})
     assert event()["output"] == "«redacted-secret»\n"
     assert "synthetic-private" not in repr(ctx.state)
+
+
+def test_one_wait_on_a_slow_job_returns_its_end_and_exit_code(ctx: ToolContext) -> None:
+    """Waiting on a job by id instead of polling in a loop (harness 54): a single `wait` on a job still running
+    blocks until it ends and answers its status and exit code (main's process(action="wait"),
+    tools/process_registry wait)."""
+    sid = run(ctx, command="sleep 0.5; exit 3", background=True)["session_id"]
+    assert manage(ctx, action="poll", session_id=sid)["status"] == "running"
+    ended = manage(ctx, action="wait", session_id=sid, timeout=30)
+    assert (ended["status"], ended["exit_code"]) == ("exited", 3)
