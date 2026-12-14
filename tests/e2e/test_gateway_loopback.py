@@ -34,6 +34,9 @@ HERMES = str(Path(sys.executable).parent / "hermes")
 pytestmark = pytest.mark.platforms("posix")
 
 
+SEEN = "onboarding:\n  seen:\n    busy_input_prompt: true\n"   # main's one-time /busy tip already shown
+
+
 class Chat:
     """The platform side of the loopback socket: sends messages, reads what the bot writes."""
 
@@ -183,7 +186,7 @@ def test_interrupt_mode_redirects_the_running_turn_to_the_new_message(gateway) -
     """`main`'s interrupt mode while the model is answering: the request in flight is cut and the same
     turn asks again with the new message as the user's correction (`Session.redirect`), acknowledged
     with "↪ Redirected current run"; the cut answer is never sent."""
-    chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
+    chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}], SEEN)
     chat.send("first")
     until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     chat.send("actually, this")
@@ -222,7 +225,7 @@ def test_queue_mode_merges_a_burst_sent_while_busy_into_one_turn(gateway) -> Non
 def test_steer_reaches_the_running_turn_after_its_tool_call(gateway) -> None:
     steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo done"}}]},
              {"text": "steered answer"}]
-    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n")
+    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n" + SEEN)
     chat.send("run the thing")
     until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     time.sleep(0.3)

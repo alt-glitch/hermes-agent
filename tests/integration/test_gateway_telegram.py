@@ -191,6 +191,7 @@ PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
 
 
 NO_GRACE = "TELEGRAM_ALLOWED_USERS=111\nHERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS=0"
+SEEN = "onboarding:\n  seen:\n    busy_input_prompt: true\n"   # main's busy tip already shown
 
 
 def _admitted(home: Path, text: str) -> bool:
@@ -246,7 +247,8 @@ def test_a_text_sent_while_a_turn_runs_redirects_it_and_the_answer_quotes_it(wor
     """`main`'s interrupt mode for plain text: the running turn takes the new message as a correction
     ("↪ Redirected current run..."), and its answer replies to the new message (#115001). The follow-up
     grace is off here, as `main`'s own busy-mode tests turn it off."""
-    standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}], allow=NO_GRACE)
+    standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}], allow=NO_GRACE,
+                               config=SEEN)   # the one-time /busy tip has its own differential
     _connected(home)
     standin.user_says("first")
     _calls_reach(log, 1)
