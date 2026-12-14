@@ -6,10 +6,10 @@
 #
 # Runs, in order: ty, ruff (the gating selection, then the project's full selection as a count), the import
 # boundaries, the agent patterns, the slop and type-count ratchets, the generated wire contract and config views,
-# the TypeScript type check, lint and format check, and every formal model (formal/run.sh). Prints every count that
-# rose, untruncated. Exits non-zero when any check fails or could not run. Logs stay in $AUDIT_LOGS (default: a new
-# temporary directory) for reading. Uses only the checkout's own .venv and node_modules: run `uv sync --frozen
-# --all-extras --group dev` and `just install` first.
+# the contract check against main's captured outputs (reported only), the TypeScript type check, lint and format
+# check, and every formal model (formal/run.sh). Prints every count that rose, untruncated. Exits non-zero when any
+# check fails or could not run. Logs stay in $AUDIT_LOGS (default: a new temporary directory) for reading. Uses only
+# the checkout's own .venv and node_modules: run `uv sync --frozen --all-extras --group dev` and `just install` first.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 2
@@ -61,6 +61,11 @@ else
     env PYTHONPATH=src:sdk/python/src "$V/python" scripts/lint/py_types.py --check
   check wire-contract 'tail -2 "$f"' "$V/python" -m hermes.rpc.typescript --check
   check config-views 'tail -2 "$f"' "$V/python" scripts/core/config_views.py --check
+  # The black-box contract check against main's captured outputs (contracts/): reported, not gated, because
+  # files still differ at this revision; the log lists each difference.
+  "$V/python" scripts/contracts/capture.py check --hermes "$V/hermes" > "$logs/contracts.log" 2>&1
+  printf 'info  %-14s %s (not gated; differences: %s)\n' contracts \
+    "$(grep -E '^(MATCH|FAIL):' "$logs/contracts.log" | tr '\n' ' ')" "$logs/contracts.log"
   for name in slop py-types; do   # every count that rose, never truncated
     grep " > baseline " "$logs/$name.log" 2>/dev/null | sed 's/^/      /'
   done
