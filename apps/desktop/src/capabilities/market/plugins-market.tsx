@@ -11,7 +11,8 @@ import type { PluginInfo, PluginOffer, WireClient } from '@hermes/wire'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 
 import { useServices } from '../../app/services'
-import { BuiltInFeatures } from '../../plugins/built-in-features'
+import { useStore } from '../../core/react'
+import { SHOWN_FEATURES, type BuiltInFeature } from '../../plugins/decisions'
 import { DesktopInventory } from '../../plugins/inventory'
 import { Button } from '../../ui/button'
 import {
@@ -30,6 +31,7 @@ import { CatalogDiscovery } from './catalog-discovery'
 import { CatalogAlert, CatalogToolbar, NO_FACETS, type CatalogFacets } from './catalog-toolbar'
 import {
   matches,
+  isInstalled,
   mergeEntries,
   pluginTier,
   sortEntries,
@@ -124,7 +126,8 @@ export const PluginsMarket = ({
   readonly catalog: Inventory<readonly PluginInfo[]>
   readonly changed: () => void
 }) => {
-  const { t } = useServices()
+  const { t, features } = useServices()
+  const switches = useStore(features.state)
   const [panel, show] = usePluginPanel(profile)
   const [query, setQuery] = useState('')
   const { feed, retry } = useCatalogFeed(profile)
@@ -132,8 +135,13 @@ export const PluginsMarket = ({
   const [sortChoice, setSortChoice] = useState<CatalogSort | null>(null)
   const installed = catalog.value
   const entries = useMemo(
-    () => mergeEntries(installed ?? [], feed.status === 'ready' ? feed.offers : []),
-    [installed, feed],
+    () =>
+      mergeEntries(
+        installed ?? [],
+        feed.status === 'ready' ? feed.offers : [],
+        SHOWN_FEATURES.map((id): readonly [BuiltInFeature, boolean] => [id, switches[id]]),
+      ),
+    [installed, feed, switches],
   )
   const options = sortOptions(query)
   const sort = sortChoice !== null && options.includes(sortChoice) ? sortChoice : (options[0] ?? 'discover')
@@ -141,7 +149,7 @@ export const PluginsMarket = ({
     entries.filter(
       entry =>
         matches(entry, query) &&
-        (!facets.installedOnly || entry.installed !== null) &&
+        (!facets.installedOnly || isInstalled(entry)) &&
         (facets.tiers.length === 0 || facets.tiers.includes(pluginTier(entry))) &&
         (facets.categories.length === 0 || facets.categories.includes(entry.category)),
     ),
@@ -172,7 +180,13 @@ export const PluginsMarket = ({
       .then(done => done && changed())
   }
   const action = (entry: CatalogEntry, labeled: boolean) =>
-    entry.installed ? (
+    entry.feature ? (
+      <CatalogSwitch
+        aria-label={entry.name}
+        checked={entry.feature.on}
+        onCheckedChange={on => entry.feature && features.set(entry.feature.id, on)}
+      />
+    ) : entry.installed ? (
       <CatalogSwitch
         aria-label={entry.name}
         checked={entry.installed.enabled}
@@ -235,7 +249,7 @@ export const PluginsMarket = ({
           <CatalogToolbar
             categories={categories}
             facets={facets}
-            installedCount={entries.filter(entry => entry.installed !== null).length}
+            installedCount={entries.filter(isInstalled).length}
             kind="plugins"
             onClear={clear}
             onFacets={setFacets}
@@ -259,7 +273,6 @@ export const PluginsMarket = ({
             {feed.message}
           </CatalogAlert>
         )}
-        <BuiltInFeatures needle={query.trim().toLowerCase()} />
         <DesktopInventory needle={query.trim().toLowerCase()} />
         <div className="min-h-0 flex-1">
           {installed === null && feed.status === 'loading' ? (

@@ -36,6 +36,9 @@ export const BUILT_IN_FEATURES = {
 
 export type BuiltInFeature = keyof typeof BUILT_IN_FEATURES
 
+/** The features the Market lists. Radio has no build in this version yet; its stored choice is kept for it. */
+export const SHOWN_FEATURES: readonly BuiltInFeature[] = ['hermes-bots', 'kanban']
+
 const parse = (raw: string): unknown => {
   try {
     return JSON.parse(raw)
