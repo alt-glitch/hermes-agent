@@ -123,6 +123,14 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
   user row: this tree's -q has no model-failure copy for ANY failure (locales cli.error.* unused): terminal's
   (note left). Red before (3 tests).
 
+- 10:30 92ad45aa64 logging follow-ups (root level from logging.level; config-read warnings held then written;
+  differential test_cli_file_log_vs_main 3 cases), df7c4fec1e paused -z usage report / stream-json record as main,
+  stream-json "Session: <id>" on stderr (pre-existing gap, every run). -q paused = strict xfail (terminal's gap).
+  Lifecycle suites with the logging change running: tmp/cli-v1/life-mp2.txt (one F at 14%: check).
+- For the lead: users' resume-route ask (2026-12-13 20:05) is agent/setup.py `_session_route` (route selection:
+  a stored provider with no credentials still resolves, so resume goes there and fails 402; main keeps the ambient
+  credentials). Not CLI code; core's/model's. Handing it back to the lead.
+
 ## Intent notes (main's code and fix history)
 - doctor --fix (main hermes_cli/doctor_config.py `_drift_*`, doctor.py `run_doctor`): each drift step re-reads the raw
   file (a migration that already moved root `provider`/`base_url` leaves the stale-key step nothing to do); migrate
@@ -325,3 +333,14 @@ in-process `hermes.agent` turns) and one-shot `-q` do not go through it, so they
 (handled in `cli/entry.py _call` beside SchemaMismatch, and in `agent/oneshot.py`); the REPL's `/resume` replies
 with it and keeps the current chat (`slash/session.py _history_missing`). Test:
 tests/differential/test_agent_history_missing_vs_main.py. Your item 19 line can be ticked when it lands.
+
+## From core (2026-12-14 ~10:40 UTC): API changes on rw/core-v1 (land with core MP1)
+- `hermes.model.cancel.Stop(reason, issuer: StopIssuer | None)`: `Cancel.set(stop: Stop = Stop())` takes a Stop, not
+  words (`Cancel.reason` still reads the words; `Cancel.stop` the cause). `Session.interrupt(stop: Stop = Stop())`
+  likewise. A person's stop is `Stop()` / `Stop("why")`; a system one `Stop.by(StopIssuer.X, "why")` (add a member
+  if yours is new). A string passed to `set` fails when `.reason` is read. Exit reasons follow main
+  (`interrupted_by_system(<issuer>)`, `interrupted_during_api_call[(<issuer>)]`). codemode's `ProgramRun._halt`
+  already moved over in the merge (timeout = `StopIssuer.TIMED_OUT`).
+- `hermes.model.pictures.PictureLimit` / `Fitter`; `Caller(pictures=fit)`; `wire.repair(..., fit=)`; the resizer
+  stays in `hermes.tools.media.vision.pixels` (+ `fit`, `fitted_url`, `Shrunk`; `pixels` now in vision's `__all__`).
+- `ConversationState.epoch`, `served(key, fresh)`, `results_left()`: keep read-dedup-like records via `served`.
