@@ -7,6 +7,7 @@ import type { Theme } from '../view/theme'
 import { skinnedWith } from '../view/skin'
 import { DAY, NIGHT } from '../views/palette'
 import { DEFAULT_RECORD_KEY, recordKey, type RecordKey } from './voice'
+import type { ReportConfig } from './reports'
 
 export interface Settings {
   /** `approvals.destructive_slash_confirm`: `/new` and `/clear` ask first (main's default: on). */
@@ -29,6 +30,9 @@ export interface Settings {
   /** `display.tui_compact` (main's `/density`) and `display.focus_view` (`/verbose focus`). */
   readonly compact: boolean
   readonly focus: boolean
+  /** `display.program_status`, `display.program_resume` (main: on), `display.bell_on_complete`,
+   * `display.bell_on_prompt` (off); null until a config read succeeds, so nothing is reported before. */
+  readonly reports: ReportConfig | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mouse: true,
   compact: false,
   focus: false,
+  reports: null,
 }
 
 const KEYS = [
@@ -57,6 +62,10 @@ const KEYS = [
   'display.tui_mouse',
   'display.tui_compact',
   'display.focus_view',
+  'display.program_status',
+  'display.program_resume',
+  'display.bell_on_complete',
+  'display.bell_on_prompt',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -77,6 +86,12 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     mouse: mouseOn(read.values['display.mouse_tracking'] ?? read.values['display.tui_mouse']),
     compact: read.values['display.tui_compact'] === true,
     focus: read.values['display.focus_view'] === true,
+    reports: {
+      programStatus: read.values['display.program_status'] !== false,
+      programResume: read.values['display.program_resume'] !== false,
+      bellOnComplete: read.values['display.bell_on_complete'] === true,
+      bellOnPrompt: read.values['display.bell_on_prompt'] === true,
+    },
   }
 }
 

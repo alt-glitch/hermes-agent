@@ -1,7 +1,8 @@
 /**
- * The two programs the judge drives. `main`: `hermes --tui` from the frozen baseline, with its
- * TUI built from a copy (COMMON.md, "Running main's TypeScript apps"). `new`: this tree's terminal
- * UI on this tree's backend, launched the way `hermes --tui` will launch it (see the plan).
+ * The programs the judge drives. `main`: `hermes --tui` from the frozen baseline, with its TUI built
+ * from a copy (COMMON.md, "Running main's TypeScript apps"). `new`: this tree's terminal UI
+ * (`hermes-terminal.js`, OpenTUI under Node with FFI) on this tree's backend, as bare `hermes` starts
+ * it.
  */
 
 import { join } from 'node:path'
@@ -9,6 +10,9 @@ import type { Launch } from './terminal'
 import { REPO, type World } from './world'
 
 export type TargetName = 'main' | 'new'
+
+/** The terminal UI's bundle, as `hermes` starts it. */
+export const TERMINAL_BUNDLE = join(REPO, 'apps', 'tui', 'dist', 'hermes-terminal.js')
 
 const MAIN_WRAPPER = process.env['HERMES_MAIN_WRAPPER'] ?? '/home/dev/workspaces/_refs/b.sh'
 const MAIN_HERMES =
@@ -48,7 +52,9 @@ export function launchFor(
   }
   const command = process.env['HERMES_TUI_NEW']?.split(' ') ?? [
     'node',
-    join(REPO, 'apps', 'tui', 'dist', 'hermes-tui.js'),
+    '--experimental-ffi',
+    '--no-warnings',
+    TERMINAL_BUNDLE,
   ]
   return {
     argv: [...command, ...args],

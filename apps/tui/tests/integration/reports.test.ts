@@ -1,8 +1,9 @@
 /**
- * What the real UI tells the terminal besides the screen, against the real backend with the fake
- * model: the tab and window titles (`✓`/`⏳` markers, the session's title, the model, the cwd), the
- * OSC 7501 program status through a turn, and the OSC 7577 resume record, signed with the pane's
- * token, naming the stored session and cleared when the user quits.
+ * What the terminal UI (`hermes-terminal.js`) tells the terminal besides the screen, against the
+ * real backend with the fake model, as main's Ink TUI does: the tab and window titles (`✓`/`⏳`/`⚠`
+ * markers, the session's title, the model, the cwd), the OSC 7501 program status through a turn and
+ * a question, and the OSC 7577 resume record, signed with the pane's token, naming the stored
+ * session and cleared when the user quits.
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -11,7 +12,7 @@ import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
 import { makeWorld, type World } from '../../judge/world'
 
-const READY = '· /help for commands'
+const READY = '● '
 const TOKEN = 'pane-token-for-the-integration-test'
 const worlds: World[] = []
 const ptys: Pty[] = []
@@ -34,8 +35,11 @@ async function waitFor(
 }
 
 const screenHas = (pty: Pty, text: string) => async () => (await pty.screen()).text.join('\n').includes(text)
+/** The status reports written (not the terminal's `?` query at start). */
+const statusReports = (pty: Pty): string[] =>
+  pty.oscs.filter(o => o.code === 7501 && o.data !== '?').map(o => o.data)
 const statusStates = (pty: Pty): string[] =>
-  pty.oscs.filter(o => o.code === 7501).map(o => /state=(\w+)/.exec(o.data)?.[1] ?? '')
+  statusReports(pty).map(data => /state=(\w+)/.exec(data)?.[1] ?? '')
 
 function decoded(data: string): { body: string; argv: string[]; mac: string } {
   const mac = /:mac=([0-9a-f]+)$/.exec(data)?.[1] ?? ''
@@ -71,6 +75,41 @@ describe('terminal reports', () => {
       'the titled window title',
     )
     expect(statusStates(pty).every(s => ['idle', 'working', 'done'].includes(s))).toBe(true)
+  }, 60_000)
+
+  test('a question blocks the program status with its words and marks the title', async () => {
+    const world = await makeWorld(
+      'it-reports-ask',
+      [
+        {
+          tool_calls: [
+            {
+              name: 'clarify',
+              arguments: { questions: [{ question: 'Which colour?', choices: ['red', 'blue'] }] },
+            },
+          ],
+        },
+        { text: 'Blue it is.' },
+      ],
+      '',
+    )
+    worlds.push(world)
+    const pty = new Pty(launchFor('new', world, [], [100, 30]))
+    ptys.push(pty)
+    await waitFor(screenHas(pty, READY), 'ready')
+    for (const char of 'pick one\r') pty.write(char)
+    await waitFor(screenHas(pty, 'Which colour?'), 'the question')
+    await waitFor(() => statusStates(pty).at(-1) === 'blocked', 'program status blocked')
+    const blocked = statusReports(pty).at(-1) ?? ''
+    expect(blocked).toContain('kind=question')
+    expect(blocked).toContain('app=hermes')
+    expect(Buffer.from(/msg=([^:]*)/.exec(blocked)?.[1] ?? '', 'base64').toString('utf8')).toBe(
+      'Which colour?',
+    )
+    expect(pty.oscs.some(o => o.code === 1 && o.data === '⚠')).toBe(true)
+    pty.write('2')
+    await waitFor(screenHas(pty, 'Blue it is.'), 'the reply')
+    await waitFor(() => statusStates(pty).at(-1) === 'done', 'program status done')
   }, 60_000)
 
   test('the resume record names the stored session and is cleared when the user quits', async () => {
