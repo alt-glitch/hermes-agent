@@ -52,9 +52,6 @@ class Step:
     # A chunked step does a bounded part of its work per transaction and runs again while it is
     # still needed, so a large file never holds the write lock for one long rewrite.
     chunked: bool = False
-    # Whether the file is copied before it runs. A step that changes no row (an index made from the rows)
-    # has nothing to undo: copying a large file for it would cost the user a long first start for nothing.
-    copy: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +67,6 @@ class Ledger:
 class NoBackup(enum.Enum):
     NOT_REQUESTED = enum.auto()
     NO_ROOM = enum.auto()
-    NOT_NEEDED = enum.auto()     # every step that ran changes no row (`Step.copy`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,10 +165,9 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
     if not due(conn, plan.steps):
         return UpgradeReport(path, (), NoBackup.NOT_REQUESTED, start, start)
     label = "upgrade" if start is None else f"upgrade-from-{start}"
-    wanted = backup_dir is not None and _copy_due(conn, plan.steps)
-    copy = backup(path, conn, backup_dir, label) if backup_dir is not None and wanted else None
+    copy = backup(path, conn, backup_dir, label) if backup_dir is not None else None
     applied = _apply(conn, plan, start, copy)
-    skipped = NoBackup.NOT_REQUESTED if backup_dir is None else NoBackup.NO_ROOM if wanted else NoBackup.NOT_NEEDED
+    skipped = NoBackup.NOT_REQUESTED if backup_dir is None else NoBackup.NO_ROOM
     return UpgradeReport(path, applied, copy or skipped, start, plan.version(conn))
 
 
@@ -201,20 +196,6 @@ def _apply(conn: sqlite3.Connection, plan: Plan, start: int | None, copy: Path |
     finally:
         conn.execute(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}")
     return tuple(applied)
-
-
-def _copy_due(conn: sqlite3.Connection, steps: Sequence[Step]) -> bool:
-    """Whether a step that changes rows is due. A probe can read what an earlier step adds: one that cannot
-    run yet counts as due (a copy too many is harmless; one too few is not)."""
-    for step in steps:
-        if not step.copy:
-            continue
-        try:
-            if step.needed(conn):
-                return True
-        except sqlite3.Error:
-            return True
-    return False
 
 
 def _run_step(conn: sqlite3.Connection, plan: Plan, step: Step, start: int | None, copy: Path | None) -> bool:

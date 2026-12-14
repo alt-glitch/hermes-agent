@@ -1,0 +1,214 @@
+"""This build's two `state.db` indexes on a file `main` (or an earlier build) wrote: opening the file never builds
+them (on the scale fixture the build took 82 s, and the gateway gave no endpoint for 60 s while it ran), readers
+answer without them, and the server that owns the build adds them beside its work, gives way to its own writers
+and turns, stops when it stops, and says what it is doing.
+
+The home is written through the store's own write path; a file `main` wrote is this file without the two indexes
+(`main`'s schema has neither: `hermes.store.state_indexes`)."""
+
+import sqlite3
+import threading
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from hermes.core.fs import FileLock
+from hermes.core.home import Home
+from hermes.core.ids import SessionId
+from hermes.core.units import seconds
+from hermes.rpc import assembly
+from hermes.rpc import events as ev
+from hermes.rpc.types import SessionId as WireSessionId
+from hermes.store.catalog import Catalog
+from hermes.store.db import Database
+from hermes.store.queries import SessionQuery, query
+from hermes.store.records import MessageRecord, SessionRecord
+from hermes.store.sessions import insert_message, insert_session, inspect_history, open_state, open_state_reader
+from hermes.store.state_indexes import INDEXES, IndexBuild, IndexProgress, Phase, missing
+
+ALL = tuple(name for name, _statement in INDEXES)
+SESSIONS = 30
+ROWS = 2000         # per session: 60,000 messages, so a build runs long enough to be asked to give way
+WAIT = seconds(60)
+
+
+def _record(ident: str, at: float) -> SessionRecord:
+    return SessionRecord(ident, "cli", "model-a", at, "/work", "default", None, "system prompt", "[]", "custom",
+                         "http://127.0.0.1:1/v1")
+
+
+def _write(conn: sqlite3.Connection) -> None:
+    for s in range(SESSIONS):
+        ident, at = f"s{s:03d}", 1_760_000_000.0 + s * 86400
+        insert_session(conn, _record(ident, at))
+        for n in range(ROWS):
+            insert_message(conn, ident, MessageRecord(("user", "assistant")[n % 2], f"{ident} turn {n}", at + n), None)
+
+
+@pytest.fixture(scope="module")
+def written(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A home whose state.db holds 60,000 messages and lacks both indexes, as one `main` wrote."""
+    home = tmp_path_factory.mktemp("main-home")
+    db = open_state(home)
+    db.write(_write)
+    db.close()
+    with closing(sqlite3.connect(home / "state.db", isolation_level=None)) as conn:
+        for name in ALL:
+            conn.execute(f"DROP INDEX {name}")
+    return home
+
+
+@pytest.fixture
+def home(written: Path, tmp_path: Path) -> Path:
+    with closing(sqlite3.connect(written / "state.db")) as source, \
+            closing(sqlite3.connect(tmp_path / "state.db")) as copy:
+        source.backup(copy)
+    return tmp_path
+
+
+def _missing(home: Path) -> tuple[str, ...]:
+    with closing(sqlite3.connect(home / "state.db")) as conn:
+        return missing(conn)
+
+
+def _held_for_writing(path: Path) -> bool:
+    """Whether another connection holds the file's write lock now."""
+    with closing(sqlite3.connect(path, timeout=0, isolation_level=None)) as probe:
+        try:
+            probe.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError:
+            return True
+        probe.execute("ROLLBACK")
+        return False
+
+
+def _reads(db: Database) -> tuple[object, ...]:
+    catalog = Catalog(db)
+    page = db.read(lambda conn: query(conn, SessionQuery(limit=10)))
+    return tuple(row.session.id for row in page.rows), catalog.messages(SessionId("s007"), before=None, limit=50)
+
+
+def test_opening_a_file_main_wrote_does_not_build_the_indexes(home: Path) -> None:
+    db = open_state(home)
+    db.close()
+    assert _missing(home) == ALL
+    reader = open_state_reader(home)
+    assert reader is not None
+    reader.close()
+    with inspect_history(home) as history:
+        assert history is not None
+    assert _missing(home) == ALL
+
+
+def test_a_writer_keeps_writing_after_another_connection_changes_the_schema(home: Path) -> None:
+    """The build (or another process's upgrade) changes the schema under a server's open connections; on SQLite
+    3.53 the next insert into `messages` on a connection that had read but not yet written failed once with "no such
+    table: messages"."""
+    db = open_state(home)
+    assert _reads(db)[0]
+    with closing(sqlite3.connect(home / "state.db", isolation_level=None)) as other:
+        other.execute(INDEXES[0][1])
+    db.write(lambda conn: insert_message(conn, "s002", MessageRecord("user", "after the change", 2.0), None))
+    db.close()
+
+
+def test_a_build_beside_an_idle_server_adds_both_and_reads_answer_the_same(home: Path) -> None:
+    db = open_state(home)
+    before = _reads(db)
+    said: list[IndexProgress] = []
+    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    try:
+        assert build.start()
+        assert build.wait(WAIT)
+    finally:
+        build.close()
+    assert _missing(home) == ()
+    assert _reads(db) == before
+    db.close()
+    assert said[0].phase is Phase.STARTED and said[-1].phase is Phase.DONE
+    assert (said[-1].step, said[-1].steps) == (2, 2)
+    with closing(sqlite3.connect(home / "state.db")) as conn:
+        assert conn.execute("SELECT 1 FROM state_meta WHERE key = 'hermes.upgrade.hermes.indexes'").fetchone()
+    again = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    assert not again.start()                    # nothing left to build: no thread, nothing said
+    again.close()
+
+
+def test_a_build_gives_way_to_its_servers_writer_and_finishes_when_idle(home: Path) -> None:
+    db = open_state(home)
+    held, asked = threading.Event(), threading.Event()
+    path = home / "state.db"
+
+    def busy() -> bool:   # the first time the build holds the file, the server's writer asks for it
+        if not held.is_set() and _held_for_writing(path):
+            held.set()
+            asked.wait(WAIT)
+        return False
+
+    said: list[IndexProgress] = []
+    build = IndexBuild(path, busy=busy, report=said.append)
+    db.before_write = lambda: (build.wanted(), asked.set())
+    try:
+        assert build.start()
+        assert held.wait(WAIT)
+        db.write(lambda conn: insert_message(conn, "s001", MessageRecord("user", "sent mid-build", 1.0), None))
+        assert build.wait(WAIT)
+    finally:
+        build.close()
+        db.close()
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM messages WHERE content = 'sent mid-build'").fetchone() == (1,)
+    assert [p.phase for p in said].count(Phase.PAUSED) == 1
+    assert said[-1].phase is Phase.DONE
+    assert _missing(home) == ()
+
+
+def test_a_busy_server_never_builds_and_closing_stops_the_wait(home: Path) -> None:
+    said: list[IndexProgress] = []
+    build = IndexBuild(home / "state.db", busy=lambda: True, report=said.append)
+    assert build.start()
+    build.close()
+    assert build.wait(seconds(0))
+    assert said == []
+    assert _missing(home) == ALL
+
+
+def test_one_process_builds_a_file_at_a_time(home: Path) -> None:
+    said: list[IndexProgress] = []
+    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    with FileLock(f"{home / 'state.db'}.indexes.lock", timeout=0):
+        started = build.start()
+        assert build.wait(WAIT)
+    build.close()
+    assert started and said == []
+    assert _missing(home) == ALL
+
+
+@pytest.fixture
+def server(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[assembly.App, list[ev.Event]]]:
+    for key in ("HOME", "USERPROFILE", "HERMES_HOME"):
+        monkeypatch.setenv(key, str(home))
+    seen: list[ev.Event] = []
+
+    def observer(key: WireSessionId | None, _seq: int, event: ev.Event) -> None:
+        if key is None:
+            seen.append(event)
+
+    app = assembly.start(Home.at(home), observer=observer)
+    try:
+        yield app, seen
+    finally:
+        app.close()
+
+
+def test_a_server_on_such_a_home_answers_at_once_builds_beside_and_says_so(
+        server: tuple[assembly.App, list[ev.Event]], home: Path) -> None:
+    app, seen = server
+    assert _reads(app.services.state)[0]        # the list answers whether or not the build has run yet
+    assert app.services.indexes.wait(WAIT)
+    assert _missing(home) == ()
+    notices = [event.text for event in seen if isinstance(event, ev.Notice)]
+    assert len(notices) == 2, notices
+    assert "chats work" in notices[0].lower() and "done" in notices[1].lower()

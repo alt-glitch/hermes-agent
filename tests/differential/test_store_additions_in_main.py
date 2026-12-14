@@ -20,7 +20,7 @@ import pytest
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.store.sessions import open_state
-from hermes.store.state_upgrade import TIMESTAMP_INDEX, UID_INDEX
+from hermes.store.state_indexes import TIMESTAMP_INDEX, UID_INDEX
 
 ADDITIONS = {
     "nothing": None,

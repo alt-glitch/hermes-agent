@@ -1,0 +1,216 @@
+"""This build's two indexes on `state.db`, built beside a running server instead of while the file opens.
+
+Both are additions to `main`'s schema on `main`'s own columns (`notes/plans/core.md` "R4 item 4"): `main` ignores
+them and keeps them through its writes. A file this build creates has them from the start (`add`). A file `main` or an
+earlier build wrote gets them from `IndexBuild`, owned by one long-lived server (`hermes.rpc.assembly`), because
+building them reads every message: 82 s on a 5.4 GB home under load (the scale fixture), and SQLite builds an index
+in one write transaction. Opening the file therefore never builds them, so a start, a command or a sign-in is never
+held up by them, and every reader answers without them, more slowly (`hermes.store.queries._freshest_first`,
+`hermes.store.catalog._newest_shown`).
+
+While a build runs no other connection can write the file. The build therefore runs only while its server has no
+turn running or waiting, and gives way as soon as one of the server's writers asks for the lock or a turn arrives: the
+statement is interrupted (SQLite rolls it back) and started again once the server is idle. One process builds a
+file at a time (`<state.db>.indexes.lock`, never waited for: another server already building it is left to it).
+A writer in another process waits for the build like for any other writer, within its retry budget
+(`hermes.store.db.Database.write`).
+"""
+
+import enum
+import logging
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from hermes.core.fs import FileLock, LockTimeout
+from hermes.core.units import Seconds
+from hermes.store.state_upgrade import LEDGER
+
+TIMESTAMP_INDEX = "hermes_messages_timestamp"
+"""`messages(timestamp, session_id)`: a list reads conversations freshest first from it instead of computing every
+conversation's activity (`hermes.store.queries._freshest_first`). `session_id` makes the read index-only: a page below
+a cursor meets the older messages of every conversation already listed, and a table lookup per message made a cold
+page 0.5 s on 975k messages (0.07 s with it)."""
+UID_INDEX = "hermes_messages_session_uid"
+"""`messages(session_id, message_uid, active, compacted, _compressed_summary)`: where history shows a message (its
+first row) and whether any of its rows is shown, asked of each row of a page instead of grouping the whole
+conversation (`hermes.store.catalog._SHOWN_ROW`). Keyed by session first, a page's lookups stay inside its own
+conversation's part of the index, and the shown test reads no table row: scrolling the scale fixture's 3,597-row
+chat back cold took 0.4-0.6 s with it, 1.0-1.3 s keyed by `message_uid` alone (random pages of a 975k-row index)."""
+INDEXES: tuple[tuple[str, str], ...] = (
+    (TIMESTAMP_INDEX, f"CREATE INDEX IF NOT EXISTS {TIMESTAMP_INDEX} ON messages(timestamp, session_id)"),
+    (UID_INDEX, f"CREATE INDEX IF NOT EXISTS {UID_INDEX}"
+                " ON messages(session_id, message_uid, active, compacted, _compressed_summary)"),
+)
+LEDGER_STEP = "hermes.indexes"   # the ledger row an index build writes (as the upgrade step that built them did)
+
+TICK_OPS = 100_000               # SQLite VM instructions between two looks at the server (about 10 ms of a build)
+REPORT_EVERY = Seconds(10.0)     # how often a running build says how long it has run
+IDLE_LOOK = Seconds(1.0)         # how long the server must be quiet before a build (again)
+
+log = logging.getLogger("hermes.store")
+
+
+def add(conn: sqlite3.Connection) -> None:
+    """Both indexes on a file being created (no rows yet: instant)."""
+    for _name, statement in INDEXES:
+        conn.execute(statement)
+
+
+def missing(conn: sqlite3.Connection) -> tuple[str, ...]:
+    """The indexes the file lacks, in build order."""
+    found = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (?, ?)",
+                                            (TIMESTAMP_INDEX, UID_INDEX))}
+    return tuple(name for name, _statement in INDEXES if name not in found)
+
+
+class Phase(enum.Enum):
+    STARTED = "started"       # the first index's build began
+    BUILDING = "building"     # still building (every `REPORT_EVERY`)
+    PAUSED = "paused"         # gave way to the server's work; starts again when it is idle
+    DONE = "done"             # every index is there
+    FAILED = "failed"         # SQLite refused (a full disk, a damaged file): the readers keep working without
+
+
+@dataclass(frozen=True, slots=True)
+class IndexProgress:
+    phase: Phase
+    index: str                # the index being built (the last one, once done)
+    step: int                 # 1-based, of `steps`
+    steps: int
+    elapsed: Seconds          # since the build began, pauses included
+    detail: str = ""          # why it failed
+
+
+class IndexBuild:
+    """The build of one file's missing indexes, owned by one server: `start` once it serves, `wanted` from its
+    writers before they take the write lock, `close` when it stops (the build is interrupted and joined).
+
+    *busy*: whether the server has work a build would hold up (a turn running or waiting). *report*: each phase,
+    from the build's thread."""
+
+    def __init__(self, path: Path, *, busy: Callable[[], bool], report: Callable[[IndexProgress], None]) -> None:
+        self.path = path
+        self._busy = busy
+        self._report = report
+        self._stop = threading.Event()
+        self._wanted = threading.Event()
+        self._finished = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._began: float | None = None   # when the first statement began
+        self._last_report = 0.0
+        self._current = ("", 0, 0)
+
+    def start(self) -> bool:
+        """Begin building when the file lacks an index; False (nothing started) when it has both, is not a file,
+        or another process holds its build."""
+        pending = self._pending()
+        if not pending:
+            self._finished.set()
+            return False
+        self._thread = threading.Thread(target=self._run, args=(pending,), name="hermes-state-indexes", daemon=True)
+        self._thread.start()
+        return True
+
+    def wanted(self) -> None:
+        """A writer of this server is about to take the write lock: a running build gives way."""
+        self._wanted.set()
+
+    def wait(self, timeout: Seconds | None = None) -> bool:
+        """Whether the build ended (built, failed, closed, or nothing to build) within *timeout*."""
+        return self._finished.wait(timeout)
+
+    def close(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
+
+    def _pending(self) -> tuple[str, ...]:
+        if not self.path.is_file():
+            return ()
+        try:
+            with sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, isolation_level=None) as conn:
+                return missing(conn)
+        except sqlite3.Error as error:
+            log.warning("%s: cannot read which indexes it has (%s); readers work without them", self.path, error)
+            return ()
+
+    def _run(self, pending: tuple[str, ...]) -> None:
+        try:
+            with FileLock(f"{self.path}.indexes.lock", timeout=0):
+                self._build(pending)
+        except LockTimeout:
+            log.info("%s: another Hermes process is building its indexes", self.path)
+        finally:
+            self._finished.set()
+
+    def _build(self, pending: tuple[str, ...]) -> None:
+        statements = dict(INDEXES)
+        conn = sqlite3.connect(self.path, timeout=5, isolation_level=None, check_same_thread=False)
+        try:
+            conn.set_progress_handler(self._tick, TICK_OPS)
+            for step, name in enumerate(pending, 1):
+                self._current = (name, step, len(pending))
+                if not self._until_built(conn, statements[name]):
+                    return
+            self._say(Phase.DONE)
+        except sqlite3.Error as error:
+            self._say(Phase.FAILED, str(error))
+        finally:
+            conn.close()
+
+    def _until_built(self, conn: sqlite3.Connection, statement: str) -> bool:
+        """Build one index, starting again after each time it gave way; False when the server stopped first."""
+        while True:
+            if self._busy() or self._wanted.is_set():
+                # Wait until the server has been quiet for a moment: a writer that made the build give way gets
+                # the file first, and a turn that is starting is not met by a build that started again.
+                self._wanted.clear()
+                if self._stop.wait(IDLE_LOOK):
+                    return False
+                continue
+            if self._stop.is_set():
+                return False
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as error:
+                if error.sqlite_errorcode not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_INTERRUPT):
+                    raise
+                continue    # another writer holds the file: look again
+            if self._began is None:
+                self._began = time.monotonic()
+                self._say(Phase.STARTED)
+            try:
+                conn.execute(statement)
+                LEDGER.record(conn, LEDGER_STEP, time.strftime("%Y-%m-%dT%H:%M:%S%z") + " built beside a server")
+                conn.execute("COMMIT")
+                return True
+            except sqlite3.OperationalError as error:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
+                    raise
+                if self._stop.is_set():
+                    return False
+                self._say(Phase.PAUSED)
+
+    def _tick(self) -> int:
+        """SQLite's progress handler: nonzero interrupts the statement."""
+        if self._stop.is_set() or self._wanted.is_set() or self._busy():
+            return 1
+        now = time.monotonic()
+        if now - self._last_report >= REPORT_EVERY:
+            self._say(Phase.BUILDING)
+        return 0
+
+    def _say(self, phase: Phase, detail: str = "") -> None:
+        name, step, steps = self._current
+        self._last_report = time.monotonic()
+        began = self._last_report if self._began is None else self._began
+        progress = IndexProgress(phase, name, step, steps, Seconds(self._last_report - began), detail)
+        log.info("%s: index %s (%d of %d) %s after %.0f s%s", self.path, name, step, steps, phase.value,
+                 progress.elapsed, f": {detail}" if detail else "")
+        self._report(progress)

@@ -122,6 +122,9 @@ class Database:
         self._conn = conn
         self._lock = threading.Lock()
         self.upgraded = upgraded  # what opening changed in an existing file (None: nothing)
+        self.before_write: Callable[[], None] = _nothing
+        """Told before each write takes the lock: a long write of the same process that would hold the writer
+        up gives way (`hermes.store.state_indexes.IndexBuild.wanted`)."""
         self._identity = _identity(path) if str(path) != ":memory:" else None
 
     def replaced(self) -> bool:
@@ -174,6 +177,7 @@ class Database:
 
     def write(self, change: Callable[[sqlite3.Connection], T]) -> T:
         """Run *change* in one immediate transaction; retry the lock a bounded number of times."""
+        self.before_write()
         with self._lock:
             for attempt in range(WRITE_ATTEMPTS):
                 try:
@@ -183,6 +187,11 @@ class Database:
                         raise
                     time.sleep(random.uniform(0.05, 0.2) * (attempt + 1))
                     continue
+                # After another connection changed the schema (an index built beside a server, another process's
+                # upgrade), SQLite 3.53 fails the first re-prepared insert into `messages` (its triggers write the
+                # full-text tables, whose content is a view of `messages`) with "no such table: messages". A plain
+                # statement first loads the new schema, so the change's own statements are prepared against it.
+                self._conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
                 # SQLite can reject COMMIT itself, for example a deferred foreign key.
                 # The connection context rolls back on either that or a failed change.
                 with self._conn:
@@ -196,6 +205,10 @@ class Database:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+
+def _nothing() -> None:
+    pass
 
 
 def upgrade_existing(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir: Path | None) -> UpgradeReport | None:
