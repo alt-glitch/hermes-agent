@@ -26,6 +26,7 @@ from hermes.core.config.views import SecretsSection
 from hermes.core.config.yaml import Document
 from hermes.core.profiles.ownership import marker
 from hermes.secrets import bitwarden as bws
+from hermes.secrets import sealed
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -394,7 +395,7 @@ _OP_DOCS = "https://developer.1password.com/docs/cli/get-started/"
 
 
 def _rotate(ctx: Context[object], console: Console, given: str | None, token_env: str, *, flag: str, intro: str,
-            verify: Callable[[str], bool] | None, cache: str, disabled_note: str | None) -> int:
+            verify: Callable[[str], bool] | None, caches: tuple[str, ...], disabled_note: str | None) -> int:
     """Ask for the token (or take *given*), check it unless *verify* is None, and only then store it in `.env` and
     forget the old token's cached pulls: a bad paste never replaces a working token."""
     token = (given or "").strip()
@@ -412,7 +413,8 @@ def _rotate(ctx: Context[object], console: Console, given: str | None, token_env
         return 1
     store = ConfigStore(ctx.home.path)
     store.set_secret(token_env, token)
-    sources.CACHE.clear(ctx.home.path, cache)
+    for cache in caches:   # memory and disk, plain and sealed (main's clear_caches)
+        sources.CACHE.clear(ctx.home.path, cache)
     console.print(f"[green]✓[/green] stored in {store.env_path} as {token_env}.  Takes effect on the next Hermes "
                   "invocation.")
     if disabled_note:
@@ -456,7 +458,7 @@ def bitwarden_token(ctx: Context[BwToken]) -> int:
     return _rotate(ctx, console, ctx.args.access_token, token_env, flag="--access-token",
                    intro="Create a new token in the Bitwarden web app:\n  Secrets Manager → Machine accounts → "
                          "[your account] → Access tokens → Create access token\n",
-                   verify=verify, cache="bws_cache.json",
+                   verify=verify, caches=(sealed.PLAIN, sealed.BASENAME),
                    disabled_note=None if section.enabled else (
                        "[yellow]Note: the Bitwarden integration is currently disabled — run `hermes secrets "
                        "bitwarden setup` (or set secrets.bitwarden.enabled: true) to turn it on.[/yellow]"))
@@ -491,7 +493,7 @@ def onepassword_token(ctx: Context[OpToken]) -> int:
     return _rotate(ctx, console, ctx.args.token, token_env, flag="--token",
                    intro="Create a new service-account token at https://my.1password.com → Developer → Service "
                          "Accounts.\n",
-                   verify=None if ctx.args.no_verify else verify, cache="op_cache.json",
+                   verify=None if ctx.args.no_verify else verify, caches=("op_cache.json",),
                    disabled_note=None if section.enabled else (
                        "[yellow]Note: the 1Password integration is currently disabled — run `hermes secrets "
                        "onepassword setup` to turn it on.[/yellow]"))

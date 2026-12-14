@@ -196,12 +196,12 @@ def test_token_rotation_reads_and_stores_as_mains(tmp_path: Path, case: str) -> 
     vault, config, dotenv, args = TOKENS[case]
     for side in ("main", "ours"):
         (tmp_path / side / "home").mkdir(parents=True)
-        for cache in ("bws_cache.json", "op_cache.json"):
+        for cache in ("bws_cache.json", "bws_cache.enc.json", "op_cache.json"):
             (tmp_path / side / "home" / cache).write_text("{}")
     theirs, ours = (_run(main, tmp_path, vault, config, dotenv, args, fresh=False) for main in (True, False))
     assert ours == theirs, (theirs, ours)
     assert _env_values(tmp_path, "ours") == _env_values(tmp_path, "main")
-    caches = [sorted(p.name for p in (tmp_path / side / "home").glob("*_cache.json")) for side in ("main", "ours")]
+    caches = [sorted(p.name for p in (tmp_path / side / "home").glob("*_cache*.json")) for side in ("main", "ours")]
     assert caches[0] == caches[1], caches
 
 
