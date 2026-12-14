@@ -103,6 +103,32 @@ def test_a_refused_codex_login_is_refreshed_once_and_the_request_sent_again(tmp_
     assert held["access_token"] == sent[1]["key"] and held["refresh_token"] == "rt-2"
 
 
+def test_a_resend_after_a_503_carries_the_same_affinity_as_the_first_send(tmp_path: Path) -> None:
+    """Harness 27: no inference wire takes an idempotency key (`main` sends none, its SDK retries are off), so
+    what a resend must keep is the conversation's affinity: a Codex request sent again after a 503 carries the
+    same `session_id`, `x-client-request-id` and `prompt_cache_key` as the first, from `ChatRequest.session_id`."""
+    (tmp_path / "auth.json").write_text(json.dumps({"version": 1, "providers": {"openai-codex": {
+        "tokens": {"access_token": jwt(time.time() + 3600, "a1"), "refresh_token": "rt-1"},
+        "auth_mode": "chatgpt"}}}))
+    log = tmp_path / "requests.jsonl"
+    provider = failing_provider.serve([{"status": 503, "body": {"error": {"message": "The server is overloaded"}}},
+                                       {"text": "here now"}], log)
+    environ = {"HERMES_CODEX_BASE_URL": f"http://127.0.0.1:{provider.server_address[1]}/backend-api/codex"}
+    try:
+        store = AuthStore.at(tmp_path)
+        route = resolve(RouteRequest(provider="openai-codex", model="gpt-5.5"), environ, auth=store.read())
+        caller = Caller(route, environ, store=store, wait=lambda _c, _d: False)
+        reply = caller.complete(ChatRequest(MESSAGES, TOOLS, session_id="conv-1"))
+    finally:
+        provider.shutdown()
+    sent = [r for r in failing_provider.requests(log) if r["method"] == "POST" and r["turn"]]
+    assert reply.text == "here now"
+    assert [r["status"] for r in sent] == [503, 200]
+    first, second = (r["affinity"] for r in sent)
+    assert first and set(first) >= {"session_id", "prompt_cache_key"}, first
+    assert second == first
+
+
 FAILURE = st.sampled_from([
     {"status": 429, "body": {"error": {"message": "Rate limit reached"}}},
     {"status": 402, "body": {"error": {"message": "Insufficient balance"}}},
