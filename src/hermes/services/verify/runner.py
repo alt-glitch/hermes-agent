@@ -15,11 +15,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.core.units import Seconds, seconds
 from hermes.services.verify.recipes import PHASES, Recipe
 from hermes.tools.exec import spawn
 
-PHASE_TIMEOUT = 600.0
-READY_TIMEOUT = 60.0
+PHASE_TIMEOUT = seconds(600)
+READY_TIMEOUT = seconds(60)
 _TAIL = 2000
 _POLL_EVERY = 1.0
 _SHELL = "/bin/sh"
@@ -84,7 +85,7 @@ def _text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def _phase(phase: str, command: str, root: Path, environ: Mapping[str, str], timeout: float) -> PhaseResult:
+def _phase(phase: str, command: str, root: Path, environ: Mapping[str, str], timeout: Seconds) -> PhaseResult:
     started = time.monotonic()
     done = spawn.run([_SHELL, "-c", command], cwd=str(root), env=environ, timeout=timeout)
     duration = time.monotonic() - started
@@ -108,7 +109,7 @@ def _drain(child: spawn.Child, out: bytearray) -> None:
         out += chunk
 
 
-def _start(recipe: Recipe, root: Path, environ: Mapping[str, str], ready_timeout: float,
+def _start(recipe: Recipe, root: Path, environ: Mapping[str, str], ready_timeout: Seconds,
            port: int | None) -> Readiness:
     assert recipe.start is not None
     url = f"http://127.0.0.1:{port or recipe.port or 8000}{recipe.readiness_path}"
@@ -153,7 +154,7 @@ def _compose_running(root: Path) -> str | None:
 
 
 def run(root: Path, recipe: Recipe, environ: Mapping[str, str], *, phases: tuple[str, ...] = (),
-        phase_timeout: float = PHASE_TIMEOUT, ready_timeout: float = READY_TIMEOUT, skip_start: bool = False,
+        phase_timeout: Seconds = PHASE_TIMEOUT, ready_timeout: Seconds = READY_TIMEOUT, skip_start: bool = False,
         port: int | None = None) -> VerifyResult:
     """The chosen phases (all four when none), stopping at the first failure; then, unless skipped or a phase
     failed, the app started and polled until it answers or *ready_timeout* passes."""

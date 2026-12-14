@@ -5,6 +5,8 @@ from hermes.cli.spec import SUPPRESS, A, C, S, handlers
 _gateway = handlers('hermes.gateway.commands')
 _gateway_run = handlers('hermes.cli.commands.gateway_run')
 
+_rpc = handlers('hermes.rpc.commands')
+
 NODES = (
     C(('gateway',),
       handler=_gateway_run('run'),
@@ -30,7 +32,7 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('gateway', 'ensure'),
-      handler='hermes.rpc.commands:gateway_ensure',
+      handler=_rpc('gateway_ensure'),
       help='Ensure a local runtime without installing or replacing a service',
       epilog='Exit codes: 0 ready; 2 invalid invocation; 3 incompatible; 4 authorization/profile mismatch; 5 deadline; 6 draining/update-paused; 7 inaccessible/conflicting supervisor. Pending startup is not readiness.',
       arguments=(
@@ -38,7 +40,7 @@ NODES = (
         A('--timeout', default='60', help='Total startup deadline in seconds (default: 60)'),
     )),
     C(('gateway', 'attach'),
-      handler='hermes.rpc.commands:gateway_attach',
+      handler=_rpc('gateway_attach'),
       help="Attach a local client: the gateway's WebSocket URL and a single-use session ticket",
       description='Print the WebSocket URL of the gateway serving this profile and one single-use session ticket for it, for a local client that dials /api/ws itself. The ticket is a credential: it is printed for the calling process only, never logged, and expires 30 seconds after it is minted.',
       epilog='Exit codes: 0 attached; 2 invalid invocation; otherwise the exit code `hermes gateway ensure` gives the same verdict.',

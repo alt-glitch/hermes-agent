@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.agent.prompt.coding import verify_commands
+from hermes.core.units import seconds
 from hermes.services.verify import recipes, runner
 
 if TYPE_CHECKING:
@@ -74,8 +75,9 @@ def main(ctx: Context[Verify]) -> int:
     if args.detect_only:
         print(json.dumps({"source": source, "recipe": recipe.json()}, indent=None if args.json else 2))
         return 0
-    result = runner.run(root, recipe, ctx.environ, phases=tuple(args.phase or ()), phase_timeout=args.timeout,
-                        ready_timeout=args.ready_timeout, skip_start=args.skip_start, port=args.port)
+    result = runner.run(root, recipe, ctx.environ, phases=tuple(args.phase or ()),
+                        phase_timeout=seconds(args.timeout), ready_timeout=seconds(args.ready_timeout),
+                        skip_start=args.skip_start, port=args.port)
     if args.json:
         print(json.dumps({**result.json(), "source": source}))
         return 0 if result.ok else 1
