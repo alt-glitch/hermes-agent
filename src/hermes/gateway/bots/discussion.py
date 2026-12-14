@@ -195,12 +195,16 @@ async def _guarded(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
 async def drive(host: LocalGroups, cwd: str) -> None:
     """At most one consumer per room. The gateway's task group owns shutdown."""
     workers: dict[RoomId, asyncio.Task[None]] = {}
+    swept = False
     async with asyncio.TaskGroup() as tasks:
         while True:
             host.wake.clear()
             workers = {room: task for room, task in workers.items() if not task.done()}
             book = await asyncio.to_thread(host.book)
             if book is not None:
+                if not swept:   # once per gateway run: files a disbanded room or an abandoned upload left
+                    await asyncio.to_thread(book.sweep)
+                    swept = True
                 for room in await asyncio.to_thread(book.active):
                     if room not in workers:
                         workers[room] = tasks.create_task(_guarded(host, book, room, cwd))

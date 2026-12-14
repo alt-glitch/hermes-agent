@@ -751,10 +751,14 @@ class RoomBook:
             return append(conn, room, self.authority, event, "message.user", actor, compact(body), now)
         return self.db.write(write)
 
+    def sweep(self) -> None:
+        """Drop the files whose time is over (abandoned uploads, disbanded rooms after their grace), as main prunes
+        at its first use in a process and before every upload."""
+        room_files.unlink(self.db.path.parent, self.db.write(lambda conn: room_files.expire(conn, time.time())))
+
     def upload(self, room: RoomId, upload: str, name: str, mime: str, data: bytes) -> GroupAttachment:
         """Keep one composer file for the next post (an hour, as main)."""
-        home = self.db.path.parent
-        room_files.unlink(home, self.db.write(lambda conn: room_files.expire(conn, time.time())))
+        self.sweep()
 
         def write(conn: sqlite3.Connection) -> GroupAttachment:
             if not _group(self._read(conn, room)).local:

@@ -100,6 +100,8 @@ def published(conn: sqlite3.Connection, home: Path, room: str, event: str, ident
 # members who were in the room then.
 
 UNCOMMITTED_TTL = 60 * 60
+DISBANDED_GRACE = 15 * 60
+"""main's DISBANDED_GRACE_SECONDS: a disbanded room's files stay downloadable this long, then go."""
 MAX_ROOM_BYTES = 512 * 1024 * 1024
 MAX_ROOM_UNCOMMITTED_BYTES, MAX_ROOM_UNCOMMITTED_COUNT = 100 * 1024 * 1024, 64
 MAX_GATEWAY_BLOB_BYTES = 2 * 1024 * 1024 * 1024
@@ -219,12 +221,19 @@ def stage(conn: sqlite3.Connection, home: Path, room: str, upload: str, name: st
 
 
 def expire(conn: sqlite3.Connection, now: float) -> list[str]:
-    """Abandoned uploads stop counting once their hour is over (main's `_prune`): their rows and references go;
-    the blobs no file names any more are returned, for `unlink` once this transaction has committed."""
+    """main's `_prune`: a disbanded room's files get their grace period; every file whose time is over (an
+    abandoned upload's hour, a disbanded room's grace) loses its row and its blob reference. The blobs no file names
+    any more are returned, for `unlink` once this transaction has committed."""
     for statement in _SCHEMA:
         conn.execute(statement)
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_rooms'").fetchone():
+        conn.execute("UPDATE hosted_room_attachments SET state='disbanded', updated_at=?, expires_at=(SELECT"
+                     " room.disbanded_at + ? FROM hosted_rooms AS room WHERE room.room_id ="
+                     " hosted_room_attachments.room_id) WHERE state='committed' AND EXISTS (SELECT 1 FROM hosted_rooms"
+                     " AS room WHERE room.room_id = hosted_room_attachments.room_id AND room.disbanded_at IS NOT NULL)",
+                     (now, DISBANDED_GRACE))
     released = []
-    gone = conn.execute("SELECT attachment_id, blob_id FROM hosted_room_attachments WHERE state='uploaded'"
+    gone = conn.execute("SELECT attachment_id, blob_id FROM hosted_room_attachments WHERE expires_at IS NOT NULL"
                         " AND expires_at <= ?", (now,)).fetchall()
     for ident, blob in gone:
         conn.execute("DELETE FROM hosted_room_attachments WHERE attachment_id=?", (ident,))

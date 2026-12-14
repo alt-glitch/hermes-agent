@@ -410,3 +410,44 @@ def test_an_abandoned_upload_gives_its_room_and_bytes_back_after_its_hour(tmp_pa
         assert len(list(blobs.iterdir())) == 2     # "only here" removed, "shared" kept for u3, "new" added
         with pytest.raises(Refused):
             book.post(ROOM, 1, 1, "late", "", (lone.attachment_id,))
+
+
+def test_a_disbanded_rooms_files_go_after_their_grace_and_a_shared_blob_stays(tmp_path: Path) -> None:
+    """main's `_prune` (DISBANDED_GRACE_SECONDS, 15 min): a disbanded room's committed files are kept for the grace
+    period, then their rows and blob references go and a blob no other file names is removed. Runs before an upload
+    and once when the gateway's room driver starts."""
+    engine = Agent(tmp_path)
+    with closing(engine.db), closing(start(Home.at(tmp_path), engine=engine)) as app:
+        book = RoomBook(app.services.state, "uid:8", "install:" + "a" * 32)
+        other = RoomId("shed")
+        kept = book.create(other, "Shed", TEAM)
+        shared = book.upload(other, "s1", "plan.txt", "text/plain", b"shared plan")
+        book.post(other, kept.epoch, kept.revision, "keep", "the plan", (shared.attachment_id,))
+        group = book.create(ROOM, "Garden", TEAM)
+        files = [book.upload(ROOM, "g1", "plan.txt", "text/plain", b"shared plan"),
+                 book.upload(ROOM, "g2", "seeds.txt", "text/plain", b"only the garden")]
+        book.post(ROOM, group.epoch, group.revision, "post", "files", tuple(f.attachment_id for f in files))
+        turn = book.next_turn(ROOM)
+        assert isinstance(turn, Discussion) and book.finish(turn, cancelled=True)
+        book.disband(next(g for g in book.groups() if g.room_id == ROOM).version)
+        blobs = tmp_path / "hosted-room-attachments" / "blobs"
+
+        def garden() -> list[str]:
+            return [r[0] for r in app.services.state.read(lambda conn: conn.execute(
+                "SELECT state FROM hosted_room_attachments WHERE room_id = ?", (ROOM,)).fetchall())]
+
+        book.sweep()
+        assert garden() == ["disbanded", "disbanded"]   # within the grace period
+        assert len(list(blobs.iterdir())) == 2
+        app.services.state.write(lambda conn: conn.executescript(   # sixteen minutes pass
+            "UPDATE hosted_rooms SET disbanded_at = disbanded_at - 960 WHERE room_id = 'garden';"
+            "UPDATE hosted_room_attachments SET expires_at = expires_at - 960 WHERE room_id = 'garden';"))
+        book.sweep()
+        assert garden() == []
+        assert len(list(blobs.iterdir())) == 1   # "only the garden" removed; "shared plan" kept for the shed
+        assert book.file(other, kept_event(book, other), shared.attachment_id, "default") == b"shared plan"
+
+
+def kept_event(book: RoomBook, room: RoomId) -> str:
+    _, events, _ = book.history(room, 0, 1)
+    return next(e.event_id for e in events if e.kind == "message.user")
