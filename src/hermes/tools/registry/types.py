@@ -210,6 +210,7 @@ class ToolOutcome:
     denied_by: DeniedBy | None = None  # who refused it, for a DENIED call (None for every other status)
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
     edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
+    stopped: bool = False             # the handler returned because its turn was stopped (status stays main's reading)
 
 
 @dataclass(frozen=True, slots=True)

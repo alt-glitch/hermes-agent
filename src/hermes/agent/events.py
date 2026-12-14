@@ -72,6 +72,7 @@ class ToolFinished:
     produced: int | None = None        # characters the tool produced before the result cap (None: not run)
     capped: bool = False               # the cap replaced the result with a summary and a saved file
     denied_by: DeniedBy | None = None  # who refused a DENIED call
+    stopped: bool = False              # it returned because the turn was stopped (the wire shows it interrupted)
 
 
 @dataclass(frozen=True, slots=True)

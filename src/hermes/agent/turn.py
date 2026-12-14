@@ -627,4 +627,5 @@ def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
     if turn.transcript.add_result(call.id, sent, took=ran.took):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)
-        turn.emit(ToolFinished(call, outcome.status, outcome.content, ran.produced, ran.capped, outcome.denied_by))
+        turn.emit(ToolFinished(call, outcome.status, outcome.content, ran.produced, ran.capped, outcome.denied_by,
+                               outcome.stopped))

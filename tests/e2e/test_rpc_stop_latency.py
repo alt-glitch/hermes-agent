@@ -59,6 +59,8 @@ def test_a_stop_ends_a_command_that_ignores_term_within_main_s_grace(stdio: Any,
     started = time.monotonic()
     peer.call("turn.interrupt", {"session": "stop-cmd", "turn": first["turn"]})
     assert peer.until("turn.finished")["event"]["outcome"] == "interrupted"
+    [ended] = [e["event"] for e in peer.events if e["event"]["kind"] == "tool.finished"]
+    assert ended["end"] == "interrupted"   # it returned because of the Stop (terminal W3's R9 case)
     until(lambda: not _sleepers(str(marker)), timeout=10, interval=0.01)
     assert time.monotonic() - started < 3.0   # one second of grace, then KILL (the grace: test_tools_exec_teardown)
 

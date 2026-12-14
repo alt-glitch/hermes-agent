@@ -630,10 +630,10 @@ class _Relay:
                                                                                                     call.arguments))
             case ToolProgress(call, text):
                 self.host.tool_progress(ToolCallId(call.id), text)
-            case ToolFinished(call, status, _content, denied_by=denied_by):
+            case ToolFinished(call, status, _content, denied_by=denied_by, stopped=stopped):
                 result = self.results.get(call.id)
                 if result is not None:
-                    self.host.tool_finished(ToolCallId(call.id), tool_end(status), result,
+                    self.host.tool_finished(ToolCallId(call.id), tool_end(status, stopped=stopped), result,
                                             refused_by(status, denied_by))
                 self._push_steer()
             case QuestionOpened(question):
