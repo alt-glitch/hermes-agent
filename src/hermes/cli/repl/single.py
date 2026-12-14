@@ -45,6 +45,8 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
         return 1
     if stream:
         stream.session = host.session.id
+        if not conversation.resumed:   # `main` names a new session on stderr as its gateway creates it
+            print(f"Session: {host.session.id}", file=sys.stderr, flush=True)
     if (held := paused_reply(Estop.of(conversation.home))) is not None:
         return _held(host, conversation, quiet, stream, held)
     if conversation.resumed and (line := conversation.resumed_line()):
@@ -90,7 +92,7 @@ def _held(host: Host, conversation: Conversation, quiet: bool, stream: Stream | 
     host.session.close()
     conversation.close()
     if stream:
-        stream.error = notice
+        stream.text = stream.error = notice   # `main`'s result record carries it as both
     elif quiet:
         print(strings("gateway.model.error_prefix", error=notice), file=sys.stderr)
         print(f"\nsession_id: {host.session.id}", file=sys.stderr)
