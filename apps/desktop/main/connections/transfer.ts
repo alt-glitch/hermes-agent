@@ -80,17 +80,16 @@ async function upload(
     if (!start.isFile() || start.nlink !== 1 || start.size === 0)
       throw new Refusal('Expected a private backup archive.')
     const chunk = Buffer.allocUnsafe(Math.min(PART, start.size))
-    let uploadId: string | null = null
-    let offset = 0
-    let retries = 0
-    while (offset < start.size) {
+    // One chunk at a time: the next is read only after the target acknowledged the previous offset
+    // (it assigns the upload id and confirms each write), and a failed write backs off before it is
+    // sent again; the sixth failure ends the transfer.
+    const send = async (offset: number, uploadId: string | null, retries: number): Promise<string | null> => {
+      if (offset >= start.size) return uploadId
       signal.throwIfAborted()
-      // oxlint-disable-next-line no-await-in-loop -- read chunks only after acknowledging the previous offset
       const part = await file.read(chunk, 0, Math.min(chunk.length, start.size - offset), offset)
       if (!part.bytesRead) throw new Refusal('The backup changed during transfer.')
       let received
       try {
-        // oxlint-disable-next-line no-await-in-loop -- the target assigns the upload id and confirms each write
         received = await request('/api/ops/transfer/chunk', {
           upload_id: uploadId,
           offset,
@@ -98,25 +97,22 @@ async function upload(
         })
       } catch (error) {
         signal.throwIfAborted()
-        if (++retries > 5 || error instanceof Refusal) throw error
-        if (error instanceof OffsetGap) {
-          if (uploadId && error.received >= 0 && error.received <= offset) offset = error.received
-          else {
-            offset = 0
-            uploadId = null
-          }
-        }
-        // oxlint-disable-next-line no-await-in-loop -- back off before retransmitting
-        await delay(retries * 500, undefined, { signal })
-        continue
+        if (retries + 1 > 5 || error instanceof Refusal) throw error
+        const gap = error instanceof OffsetGap ? error : null
+        const resume = gap === null || (uploadId !== null && gap.received >= 0 && gap.received <= offset)
+        await delay((retries + 1) * 500, undefined, { signal })
+        return resume
+          ? send(gap === null ? offset : gap.received, uploadId, retries + 1)
+          : send(0, null, retries + 1)
       }
       const id = received['upload_id']
-      offset += part.bytesRead
-      if (typeof id !== 'string' || !id || (uploadId && id !== uploadId) || received['received'] !== offset)
+      const reached = offset + part.bytesRead
+      if (typeof id !== 'string' || !id || (uploadId && id !== uploadId) || received['received'] !== reached)
         throw new Refusal('The cloud agent did not acknowledge the uploaded bytes.')
-      uploadId = id
-      progress(offset / start.size)
+      progress(reached / start.size)
+      return send(reached, id, retries)
     }
+    const uploadId = await send(0, null, 0)
     const end = await file.stat()
     if (
       !uploadId ||
@@ -214,37 +210,36 @@ export class CloudTransfer {
     }
     const name = typeof job['name'] === 'string' ? job['name'] : 'import'
     if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Refusal('Unexpected cloud import task.')
-    let failures = 0
-    for (;;) {
-      // oxlint-disable-next-line no-await-in-loop -- poll a single import through a gateway restart
+    // A single import is polled a second apart, one status request at a time, through a gateway
+    // restart; the eleventh failure in a row ends it.
+    type Status = Awaited<ReturnType<typeof request>>
+    const poll = async (failures: number): Promise<Status> => {
       await delay(1000, undefined, { signal })
-      let status
+      let status: Status
       try {
-        // oxlint-disable-next-line no-await-in-loop -- one status request at a time
         status = await request('/api/actions/' + name + '/status?lines=40')
-        failures = 0
       } catch (error) {
-        if (++failures > 10 || signal.aborted) throw error
-        continue
+        if (failures + 1 > 10 || signal.aborted) throw error
+        return poll(failures + 1)
       }
       const undo = status['undo_archive']
       if (action.kind === 'start' && typeof undo === 'string' && undo) this.#undo = undo
-      if (status['running'] === true) continue
-      if (status['running'] !== false || status['exit_code'] !== 0)
-        throw new Refusal('The restore did not finish successfully.')
-      if (action.kind === 'undo') this.#undo = null
-      else if (!this.#undo) throw new Refusal('The cloud machine did not report an undo archive.')
-      const bots = status['messaging_off']
-      const paused = status['routines_paused']
-      this.#state = {
-        ...this.#state,
-        phase: action.kind === 'undo' ? 'undone' : 'complete',
-        undoable: Boolean(this.#undo),
-        gatewayDown: Boolean(status['gateway_down']),
-        messagingOff: Array.isArray(bots) ? bots.filter((bot): bot is string => typeof bot === 'string') : [],
-        routinesPaused: typeof paused === 'number' && Number.isSafeInteger(paused) ? paused : 0,
-      }
-      return
+      return status['running'] === true ? poll(0) : status
+    }
+    const status = await poll(0)
+    if (status['running'] !== false || status['exit_code'] !== 0)
+      throw new Refusal('The restore did not finish successfully.')
+    if (action.kind === 'undo') this.#undo = null
+    else if (!this.#undo) throw new Refusal('The cloud machine did not report an undo archive.')
+    const bots = status['messaging_off']
+    const paused = status['routines_paused']
+    this.#state = {
+      ...this.#state,
+      phase: action.kind === 'undo' ? 'undone' : 'complete',
+      undoable: Boolean(this.#undo),
+      gatewayDown: Boolean(status['gateway_down']),
+      messagingOff: Array.isArray(bots) ? bots.filter((bot): bot is string => typeof bot === 'string') : [],
+      routinesPaused: typeof paused === 'number' && Number.isSafeInteger(paused) ? paused : 0,
     }
   }
 }

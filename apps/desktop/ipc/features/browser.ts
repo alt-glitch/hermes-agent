@@ -20,7 +20,7 @@
  */
 
 import * as s from '../schema.ts'
-import { invoke, out, push } from '../define.ts'
+import { invoke, out, profileId, push } from '../define.ts'
 import type { ProfileId } from '../types.ts'
 
 export type BrowserDirection = 'back' | 'forward' | 'reload' | 'close'
@@ -38,10 +38,40 @@ export const BROWSER_PARTITION = 'persist:hermes-preview'
 export const browserPartition = (profile: ProfileId | null): string =>
   profile === null || profile === 'default' ? BROWSER_PARTITION : `${BROWSER_PARTITION}-${profile}`
 
+/** Hosts that mean "the machine this resolved on". */
+const LOOPBACK_HOSTS = new Set(['0.0.0.0', '127.0.0.1', '::1', 'localhost'])
+
+/** The loopback host and port `rawUrl` names (http or https, any port), or null. Against a remote
+ * backend such an address is the host's, not this machine's (`browser.reach`). */
+export function loopbackTarget(rawUrl: string): { readonly host: string; readonly port: number } | null {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  if (!LOOPBACK_HOSTS.has(host)) return null
+  const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80))
+  return Number.isInteger(port) && port > 0 && port < 65_536 ? { host, port } : null
+}
+
 const length = s.number({ int: true, min: 0, max: 100_000 })
 
 export const browserChannels = {
   'browser.navigate': push(out<BrowserNavigate>()),
+  /**
+   * `url` as this machine can load it (main's `hermes:preview:reach`): against an SSH backend, the
+   * host's loopback address (`localhost`, `127.0.0.1`, `0.0.0.0`, `::1`, any port) through a
+   * forward over that connection for `profile`, as `http://127.0.0.1:<local port>` with the same
+   * path, query and hash. Anything else (a local backend, a URL or cloud one, another host, a
+   * failed forward) comes back unchanged.
+   */
+  'browser.reach': invoke(
+    s.object({ url: s.string({ min: 1, max: 8192 }), profile: s.nullable(profileId) }),
+    out<string>(),
+  ),
   /**
    * A PNG data URL of one of the caller's own guests: the visible page, or `rect` of it in CSS
    * pixels. Refused for a guest of another window.

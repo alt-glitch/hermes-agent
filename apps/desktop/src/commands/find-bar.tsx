@@ -4,7 +4,7 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { Store } from '../core/store'
 import { Codicon } from '../ui/icon'
-import { findKey, watchMatches, type FindRequest } from './find'
+import { findKey, findQuery, watchMatches, type FindRequest } from './find'
 import './find-bar.css'
 
 type Requests = Store<FindRequest | null>
@@ -75,10 +75,12 @@ const Search = ({ find, request }: { readonly find: Requests; readonly request: 
       setLabel(query ? '0/0' : '')
       return
     }
+    findQuery.set({ scope, query })
     const result = watchMatches(scope, query, (ordinal, total) => setLabel(ordinal + '/' + total))
     search.current = result
     return () => {
       result.stop()
+      findQuery.set(null)
       search.current = null
     }
   }, [scope, query])

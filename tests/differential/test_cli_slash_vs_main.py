@@ -15,6 +15,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from main_tree import requires_main
 from test_cli_repl_vs_main import BASE, NO_CONFIRM, TURN, Scenario, Side, run_side, slash, stop_daemons
 from test_cli_repl_vs_main import record as record
 
@@ -71,6 +72,7 @@ def test_toolless_reply_timing_boundary() -> None:
     assert turn.summary(0.1) == "0.1s · read 1 file"
 
 
+@requires_main
 @pytest.mark.parametrize("name", [pytest.param(name, marks=pytest.mark.xfail(reason=WAITING[name], strict=True))
                                   if name in WAITING else name for name in SCENARIOS])
 def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
@@ -99,6 +101,7 @@ def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         pytest.fail(f"{name}: the screens differ (main and new under {record})\n{diff[:8000]}")
 
 
+@requires_main
 def test_context_all_prices_the_actual_request_and_local_files(record: Path, tmp_path: Path) -> None:
     """The original gateway ignores 'all'. Check costs against the request the scripted provider received."""
     case = Scenario((*TURN, *slash("/context all"), ("snap", "expanded")), script=SCRIPT)

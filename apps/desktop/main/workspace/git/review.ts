@@ -25,16 +25,20 @@ async function checkSelection(git: Git, repo: string, files: readonly string[] |
   const current = await reviewStatus(git, repo)
   if (!current) throw changed
   const rows = new Map(current.entries.map(row => [row.path, row]))
-  const untracked = new Set<string>()
-  for (const file of files) {
+  // One file at a time, failing at the first invalid path.
+  const check = async (
+    rest: readonly string[],
+    untracked: ReadonlySet<string>,
+  ): Promise<ReadonlySet<string>> => {
+    const [file, ...others] = rest
+    if (file === undefined) return untracked
     const row = rows.get(file)
     if (!row) throw changed
-    // oxlint-disable-next-line no-await-in-loop -- fail at the first invalid path
     const actual = await current.version(row)
     if (!actual || (version && actual !== version)) throw changed
-    if (row.kind === 'untracked') untracked.add(file)
+    return check(others, row.kind === 'untracked' ? new Set([...untracked, file]) : untracked)
   }
-  return untracked
+  return check(files, new Set())
 }
 
 export async function stage(

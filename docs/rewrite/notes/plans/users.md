@@ -176,6 +176,10 @@ writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict x
   `x` at ..." (#22452, a security framing). The rewrite's brief had a different shape: fixed to main's.
 
 ## Log
+- 12:55 Three shuffled single-process runs of the area (102 tests, 18 files, users-dev): seed 23 101 passed + 1
+  xfailed (10:50), seed 37 the same (13:20), seed 11 rerun after 9e0b9c0979 the same (10:50); nothing left
+  running after any (`tmp/users/shuffle.txt`, `shuffle-first.txt`, `shuffle-<seed>.log`). Full run still waits
+  for a slot.
 - 12:10 Shuffled seed 11 (102 tests, 12.6 min): 101 passed, 1 xfailed, 1 error: the run-wide process check found
   main's detached hourly scratch prune (`hermes_constants_scratch_detach`, spawned via a double fork after main's
   `profile install`) still alive at the end; under load it starts after stop_daemons and the per-test check.

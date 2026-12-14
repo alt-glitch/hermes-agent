@@ -7,18 +7,26 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 
 ## Merge points
 
-- MERGE POINT 4 (candidate, 2026-12-14 ~11:40 UTC): rw/slash 156d3ff4a2 = MP3 (landed as c89c2e2826) + rw/slash-next8
-  (4d302d0eba plugin pickers over commands.run, 0811e2bb89 + 79ae576059 /stop ends the conversation's background
-  processes in main's order, 9be92d4e10 rollback.list/diff RPCs) + 1b9483d487 (integration e0b0476329 merged:
-  processes.py and REASONS.md both sides kept, contract.ts regenerated; `just install`, `just tui build`) +
-  156d3ff4a2 (TUI effect switch names `pick`; rollback imports at module top).
-  - checks.sh at 156d3ff4a2 (`checks-17.log`): all clean (ty, ruff, boundaries, patterns, slop 0 rose, type rows 0,
-    just typecheck/lint/fmt-check 0).
-  - next8 evidence (before the merge): area + every slash differential (`next8-area.log`) all pass but one
-    load flake in test_rpc_conversation (passes twice alone); hermes.slash branch coverage 83% (`cov3/run.log`);
-    fix replays: /stop differential red without the fix; pick e2e red without the binding's ask.
-  - Running: area + differentials at 156d3ff4a2 (`mp4-area.log`); full suite queued (`full-7.log`, homes
-    `shards7`). Still to do: 3 shuffled runs with the two new e2e files added to shuffle/files.txt.
+- MERGE POINT 4 (recorded 2026-12-14 ~11:55 UTC; full suite queued, result follows): rw/slash 95ef2affb4 =
+  MP3 (landed as c89c2e2826) + rw/slash-next8 (4d302d0eba plugin pickers over commands.run, 0811e2bb89 +
+  79ae576059 /stop ends the conversation's background processes in main's order, 9be92d4e10 rollback.list/diff
+  RPCs) + 1b9483d487 (integration e0b0476329 merged: processes.py and REASONS.md both sides kept, contract.ts
+  regenerated; `just install`, `just tui build`) + 156d3ff4a2 (TUI effect switch names `pick`; rollback imports at
+  module top) + 0d83edc7b0 (rollback methods in METHODS, so contract.ts has them) + 95ef2affb4 (busy /stop e2e
+  holds its reply with an Event).
+  - checks.sh at 0d83edc7b0 (`checks-18.log`): all clean (ty, ruff, boundaries, patterns, slop 0 rose, type rows
+    0, just typecheck/lint/fmt-check 0). 95ef2affb4 changes one test file (ruff clean).
+  - Area + every slash differential + ratchets + the pick/stop e2e at 156d3ff4a2 (`mp4-area.log`): all pass but
+    test_rpc_settings::test_every_row_of_the_method_table_has_a_handler, fixed in 0d83edc7b0 (passes); strict
+    xfails unchanged.
+  - 3 shuffled single-process runs (seeds 11/22/33, 19 files incl. pick and stop e2e, `shuffle/run6-*.log`): all
+    pass, 0 threads alive (run5 found a provider thread from the old 120 s delay: fixed in 95ef2affb4).
+  - hermes.slash branch coverage 83% (`cov3/run.log`, next8 79ae576059). Fix replays: /stop differential red
+    without the fix (the process left running); pick e2e red without the binding's ask; plus MP3's five.
+  - Full suite at 95ef2affb4: NOT RUN. Queued for 40 min without a slot (~16 workers wait on 2 slots); the queue
+    job ended with this session. Next session: queue it first (`cd wt2/slash && REWRITE_TREE=$PWD
+    _refs/full-suite.sh --wrapper _refs/wt2/slash.sh --main _refs/hermes-baseline --homes _refs/tmp/slash/shards8
+    --timings _refs/tmp/slash/shards4 > _refs/tmp/slash/full-8.log`), classify against full-4-classified.txt.
 - MP3 note: the lead landed MP3 (c89c2e2826) before its full suite ran; full-6 was cancelled (never got a slot).
 
 - MERGE POINT 3 (recorded 2026-12-14 ~09:27 UTC; full suite queued, result follows): rw/slash b2afa40e93 = the
@@ -101,7 +109,12 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
     coverage of hermes.slash 66% with subprocesses (< 75%, reported).
 - (superseded candidate) rw/slash 249f9cd0ac; run 1 at 261a2d63ba: see the status log.
 
-## Session 8 (resumed after the 08:21 UTC power loss, 08:55 UTC)
+## Session 8 (resumed after the 08:21 UTC power loss, 08:55 UTC; ended ~12:00 UTC)
+- rw/slash-next8 in `_refs/tmp/slash/next` is now BEHIND rw/slash: do not build on it (recreate from rw/slash).
+- Ended for context (this session's window was nearly used) with MP4 recorded, its full suite not run. Next, in order: queue the full suite at rw/slash;
+  `rollback.restore` (design below); /update (now unblocked: services.install.update_refusal, services/update/chat.py;
+  shipping's note "From shipping" below); /queue verbs on commands.run (turn.resume landed); chat goal
+  continuations with `pausable=True` (gateway note 2026-12-14 ~23:00); chat /btw /bg after gateway's delivery hook.
 - State found: rw/slash (wt2/slash) = rw/slash-next7 b2afa40e93 (fast-forwarded before the cut); no wip commit,
   tree clean. checks.sh at b2afa40e93 (`checks-15.log`, 08:18): all clean (ty/ruff/boundaries/patterns, slop 0
   rose, type rows 0, just 0/0/0). full-5 never got a slot (queue log); full-6 (`full-6.log` empty), area
@@ -124,7 +137,8 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   checks.sh on next8 4d302d0eba (`checks-next8.log`): all clean (first try had rpc optional_bag 24 > 23 from an
   optional `picked`: reshaped to `pickers: bool` + `picked: tuple`). Asks written: core-v1 (/reload: session MCP
   reload + skills-reload note), desktop-v1 (yolo state needs a store column first).
-  0811e2bb89 /stop on terminal UI/desktop ends the conversation's background processes and background delegations
+  0811e2bb89 /stop on terminal UI/desktop ends the conversation's background processes (its delegation branch was
+  dropped in 79ae576059; main's CLI /stop also interrupts background delegations: LEFT, needs a test first)
   (reproduced: `sleep 300` left running, main's server kills it); terminal differential test_stop_ends_... red
   without it; INTENDED words (main's worker cannot see the server's processes). Gateway asked for the chat half.
   79ae576059 /stop in main's order (snapshot processes, interrupt, kill that set; no second interrupt); delegation
@@ -141,7 +155,8 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 - Landed on integration e0b0476329 and now unblocked (check each first): /update (`services.install.update_refusal`,
   `services/update/chat.py`), chat goal continuations `pausable` (rpc/live/sessions.py), /queue verbs (`turn.resume`).
   /debug still waits on cli-v1b's diagnostics (`bundle`, notices).
-- 9be92d4e10 `rollback.list` + `rollback.diff` RPCs in main's shape (terminal differential [True|False] pass);
+- 9be92d4e10 `rollback.list` + `rollback.diff` RPCs in main's shape (in METHODS/contract.ts from 0d83edc7b0; the
+  diff half compares a real file from the commit after 95ef2affb4; cron runs refused);
   terminal-v1 and desktop-v1 told. NEXT: `rollback.restore` (below).
   restore design notes: params {session, hash, file_path="", all=False}; run inside `services.live.exclusive(key,
   ...)` (busy -> Fail "busy", main 4009) with `ServerHost._writable` (cron read-only) and the PROFILE_FOLDER guard
@@ -581,7 +596,9 @@ What a user can now do that they could not (surface: proof):
 - Session 8 adds: a plugin command that asks (`ask_choice`, e.g. `/delegation`) gets its questions one at a time
   over `commands.run` for a client that draws pickers (tests/e2e/test_rpc_command_pick.py); clients draw it once
   terminal/desktop render `CommandPick`. `/stop` in the terminal UI and desktop now ends the conversation's background
-  processes and delegations (test_slash_terminal_vs_main.py::test_stop_ends_...); before, they kept running.
+  processes (test_slash_terminal_vs_main.py::test_stop_ends_..., tests/e2e/test_rpc_stop.py); before, they kept
+  running. Background delegations are not stopped by /stop yet (main's CLI does). `rollback.list`/`rollback.diff`
+  on the server (terminal differential, real changed file compared with main).
 Numbers: "not in this build" terminal UI 54 -> 34, gateway 40 -> 26 (REPL 48 -> 45; being deleted by terminal).
 hermes.slash branch coverage 66% (MP1) -> 81% (MP2, b91d118784).
 Left (with where): /version on server surfaces (install facts in hermes.cli: lead decision, see above); /bg /loop

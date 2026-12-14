@@ -40,6 +40,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
   const calls: Json[] = []
   const stops: Json[] = []
+  const resumes: Json[] = []
   const history = {
     rows: [] as Json[],
     opened: [] as Json[],
@@ -129,6 +130,10 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       stops.push(params ?? null)
       return reply({ turn: field(params, 'turn') ?? null })
     }
+    if (method === 'turn.resume') {
+      resumes.push(params ?? null)
+      return reply({ turn: null })
+    }
     if (
       [
         'turn.send',
@@ -215,6 +220,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     send,
     calls,
     stops,
+    resumes,
     dir,
     journal,
     reply,
@@ -777,8 +783,8 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
   await tick()
   const session = t.subscriptions.current()
   expect(t.stops).toEqual([
-    { session, turn: 'one' },
-    { session, turn: 'two' },
+    { session, turn: 'one', hold: true },
+    { session, turn: 'two', hold: true },
   ])
 })
 
@@ -824,4 +830,53 @@ test('a stop is said once: the end row, with no notice repeating it; another sto
   expect(t.frame().match(/stopped by you/g)).toHaveLength(1) // turn one's; turn two was not stopped by the person
   expect(t.frame()).toContain('■ stopped · ')
   expect(t.frame()).toContain('the session was closed')
+})
+
+test("after a person's stop the queue is on hold, says so, and Enter on an empty line runs it (harness 33)", async () => {
+  const t = await start()
+  const usage = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    reasoning_tokens: 0,
+    context_tokens: 0,
+    model_seconds: 0,
+    api_calls: 1,
+    cost_usd: null,
+  }
+  const one = newRequestId()
+  const queued = newRequestId()
+  t.emit({ kind: 'turn.started', turn: 'one', request: one, message: userMessage(one, 'first') })
+  t.emit({
+    kind: 'queue.changed',
+    queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [], held: false }],
+    held: false,
+  })
+  await tick()
+  expect(t.frame()).toContain('queued and then deploy it')
+  t.key('escape')
+  t.key('escape')
+  await tick()
+  expect(t.stops.at(-1)).toMatchObject({ turn: 'one', hold: true })
+  t.emit({
+    kind: 'turn.finished',
+    request: one,
+    turn: 'one',
+    outcome: 'interrupted',
+    error: 'interrupted',
+    failure: null,
+    usage,
+  })
+  t.emit({
+    kind: 'queue.changed',
+    queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [], held: true }],
+    held: true,
+  })
+  await tick()
+  expect(t.frame()).toContain('on hold and then deploy it')
+  expect(t.frame()).toContain('stopped: enter on an empty line runs them')
+  expect(t.resumes).toEqual([])
+  t.key('return')
+  await tick()
+  expect(t.resumes).toEqual([{ session: t.subscriptions.current() }])
 })

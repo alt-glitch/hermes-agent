@@ -51,7 +51,7 @@ Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
   7.0-8.8 s off screen, busy 13.9-18.8 s, slow 39-50 of 107 / 6.0-7.8 s on screen, busy 6.2-8.5 s, slow 85-94 of
   206-219 (same share); heap 113 / 34 MB; nodes 4.8k / 1.3k. Before windowing (full2.json): new stream 160 s,
   135k nodes, thread scroll 90 of 122 slow.
-  => MP6 RECORDED at d102fd3ba0, with the windowing whole-file flake above as its one open caveat.
+  => MP6 CANDIDATE d102fd3ba0, HELD: whole-file flows fails one windowing test in 5 of 6 runs (see above); not landable until flows passes 3 of 3.
 - (earlier) MP6 candidate: 1e6b83a6ab (rw/desktop-v1; contained integration ce4cc541d0).
   Desktop-only (no Python change since MP5's docstring; contract --check not needed: no wire change). Slices:
   transcript windowing on @tanstack/react-virtual (562ca71844..d3f482a9a3: turns windowed, newest first, anchorTo end,
@@ -164,12 +164,24 @@ stream 160 s, 135k nodes. After: scroll slow 27, 55, 22 (busy 0.15-0.8 s) vs mai
 its rendered window and stops at the top: no page loads); stream 9.5-14 s vs main 8.8-12 s, nodes 979 vs 4,300,
 heap 32 MB vs 108 MB. Profiles: _refs/tmp/desktop-v1/stress/prof (bin/prof.py).
 
-NEXT (2026-12-14 11:45, after MP6 d102fd3ba0):
-1. Windowing whole-file flake: "older page read in by the wheel keeps the reader in place" (reader jumps ~19 prompts
-   down), "page through the transcript", "context meter ... earlier messages", streaming-scroll pair. Reproduce in a
-   whole flows run with the list's scroll adjustments logged (suspect anchorTo:'end' plus item re-measure both
-   correcting when a page lands late); passes alone, also under 4x/8x CPU throttle.
+NEXT (2026-12-14 12:00, MP6 candidate d102fd3ba0 HELD on whole-file flows):
+1. Windowing whole-file flake. Failing lines (logs mp6c/d/e, flows-off-1/2, flows-pre, mp6base, mp6f, trace1):
+   flows:1113 (`before` = Question 57, not 38: right after `scrollTop = 20` by script, BEFORE any older page is
+   asked for: so not a late page; the reader was put back at the end), :300 (37-41 px from the end before any
+   scroll: follower trailing), :288 (scrollTop not < 40 after `scrollTop = 0` + a wheel event while streaming),
+   :230 (allPrompts, which sets scrollTop by script, saw 0 of the expected 16+ prompts). Common thread: a scroll set
+   by script (no real wheel) is undone or not honoured while use-stick-to-bottom follows. trace1 (E2E_SCROLL_TRACE=1,
+   8f3e043bee) shows the follower's writes (index-*.js:10:116623, use-stick-to-bottom; :118431 its ResizeObserver;
+   :56 the list's scrollToFn with initialOffset MAX_SAFE_INTEGER) but the test's own scrollTop=0 write was not in
+   the captured log: check the log capture first. Then decide by what a person can hit: repeat each with a CDP
+   mouseWheel and PageUp; if the reader is still pulled back, it is an item-1 bug (blocks MP6); if only script
+   scrolls are undone, change those tests to scroll as a person does. Whole flows must pass 3 of 3 before MP6.
+   Also rerun at head before MP6: checks.sh (ran at f84f4a03ca), whole menus, bots (clicks Stop: hold).
 2. Streaming containment: check a block leaving the last four while the reader is scrolled away (no remembered size).
+2b. Harness 60 gap: page.location keeps the forwarded 127.0.0.1:<local> address (BrowserView update() writes
+   view.getURL()); the #locals guard is in memory, so after a relaunch, a lease expiry or a connection switch that
+   stored address would be forwarded to that port on the host. Safer: keep the address asked for in page.location
+   and give only the webview the forwarded one (compare main's preview pane).
 3. Sidebar: main's section scroller (head and New chat stay put).
 4. Harness 34/40/44 when core's wire lands; 60's agent half is hermes.tools.browser (not desktop).
 5. Requests waiting in this file: codemode program tree under execute_code (From codemode), slash CommandPick
@@ -194,7 +206,7 @@ with 'input' removed. Stress rerun r1 (after the stream pace 8643dd4ee6): RUNNIN
 Old tool output: ToolLine shows title + duration only until opened (thread.tsx ToolLine) = the operator's end state.
 
 Work list after the lead's 23:45 / 00:05 notes (2026-12-14 resume):
-- [x] (MP6 d102fd3ba0; flake caveat in NEXT 1) 1. transcript windowing (above). E2E win1 found the React Compiler memoising getVirtualItems (TurnList,
+- [~] (MP6 candidate d102fd3ba0 held on whole-file flows, NEXT 1) 1. transcript windowing (above). E2E win1 found the React Compiler memoising getVirtualItems (TurnList,
       rail, sidebar WindowedRows now 'use no memo': c2541938ae) and the list's own end-follow forcing a layout per
       delta (scrollEndThreshold -Infinity: 8718b583e8). Stress w5 (3 pairs, load 30-50, main/new): list 1.9-2.3 s /
       0.8-0.9 s; open 0.52-0.65 s / 0.25-0.27 s; thread scroll moved 117 px / 47,737 px (main's wheel stops at the
@@ -907,7 +919,7 @@ Item 5 needs the whole desktop E2E set (main-process + renderer, ~40 min) at the
 My waiter (tmp/w0/e2e-b8/wait-run.sh) starts when no Electron has run for 60 s. When your current Electron batch
 ends, please hold the next one until tmp/w0/e2e-b8/RUN shows "renderer rc=" (or ~45 min).
 
-## From slash (W1, 2026-12-14 ~10:45 UTC): `rollback.list` and `rollback.diff` exist on the server (rw/slash-next8 9be92d4e10)
+## From slash (W1, 2026-12-14 ~10:45 UTC): `rollback.list` and `rollback.diff` exist on the server (rw/slash; in contract.ts from 0d83edc7b0)
 main's clients draw `/rollback` themselves from `rollback.list`/`diff`/`restore` (ui-tui slash/commands/ops.ts;
 desktop slash-session-commands.ts). The two read-only ones are built in main's shape, compared with main's server
 (tests/differential/test_slash_terminal_vs_main.py::test_rollback_list_and_diff_answer_as_mains_server):

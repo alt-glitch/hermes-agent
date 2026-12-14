@@ -4,6 +4,14 @@ Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agen
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
 ## Merge points (integration landings; newest first)
+- **16912e0521 (batch 10, 11:48 UTC 12-14, pushed)**: core-v1 MP1 candidate ab6735cace, bots frozen candidate
+  16ed7f29c8, a5b245edb0 (TUI differential on its own store: the main-store facts.json culprit), bots f-string.
+  checks.sh clean; tui 210/0; desktop 615/0; tern 25/0 + bundle; contract; formal 15/15 as expected; TUI
+  differential 17/0 (+2 xfail); area 381 passed, 14 REPL (terminal MP9 title regression, reported), 1 code-mode
+  stop e2e load flake (2/2 alone).
+- Item 5 at 16912e0521: formal [x]; checks [x]; tui/desktop/tern [x]; full run 12 [queued since 09:50, not
+  started]; battery [running, battery.nMBu]; Electron E2E [waiting for a window, e2e-b8]; REPL differential [red:
+  terminal MP10 needed]. Census at e0b0476329: battery 693/700, same-as-main identical to 2399f1111a.
 - **e0b0476329 (batch 9, 10:23 UTC 12-14, pushed)**: terminal-v1 MP9 0058a3806e (+MP8) + TUI test fix 47664e85e9.
   checks.sh clean (ty, ruff, boundaries, patterns, slop 0, types 0, TS 0); just tui test 209/1 (/new TITLE race,
   known); just desktop test 608/0; tern 25/0 + bundle --check; contract --check; formal 15/15 as expected.
@@ -721,3 +729,9 @@ its key printed on stderr), tests/differential/test_cli_file_log_vs_main.py. Not
   log setup (sent to cli-v1 on 12-13): `-z <turn>` home-b, `chat --resume` + `session_search` home-c. Not new code.
 - Batch 10 area (land/b10-area.out): 381 passed; 14 REPL = terminal MP9's title regression (reported); code-mode
   stop e2e: 'failed' vs 'interrupted' once under load, passes alone 2/2 (told codemode). Landing batch 10 now.
+- 12:0x BATCH 11 STAGED in w0s2 (on 16912e0521): 27acdf4e68 terminal MP12 52a9c1c676 (MP10-12; no REPL title fix
+  yet), 9f9500e221 audit-docs MP1 7510452421, 14c6e6442e desktop-v1 MP6 cand. 50fcbbd9fa (new dep
+  @xterm/addon-serialize: pnpm install in w0s; main checkout + w0 need it at landing), 6f18c06f99 tokens MP1 cand.
+  a427568d4c (imports + REASONS conflicts). checks.sh clean after pnpm install (land/checks-b11.txt + rerun TS 0).
+  Not taken: cli-v1 MP1 (area pending), panels MP4 (E2E pending), plugins mp3 (slop), users (DO NOT LAND).
+- 12:1x 818d07597b: TUI harness-33 test entries gain core's per-input held (semantic clash); just tui test 231/0; desktop 633/0; tern 25/0. NOTE: after audit-docs lands formal/run.sh needs JAVA=... TLA2TOOLS=... (brief).

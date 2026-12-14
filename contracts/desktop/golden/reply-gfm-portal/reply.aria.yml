@@ -1,0 +1,145 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats" [expanded]
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- text: Chats
+- button "Filters"
+- button "Search chats"
+- button "New chat"
+- 'combobox "New chat in: Hermes · Hermes machine"'
+- region "Agents":
+  - text: Agents
+  - button "New group chat"
+  - group "Hermes machine":
+    - button "Collapse agents for Hermes machine" [expanded]: Hermes machine
+    - 'button "Device details and actions: Hermes machine"'
+    - text: Connected
+    - 'button "New agent: Hermes machine"'
+    - button "Collapse agents for Hermes machine" [expanded]
+  - group "Hermes · Hermes machine":
+    - button "Hermes": Hermes 1 chat
+    - 'button "Agent actions: Hermes · Hermes machine"'
+    - 'button "New chat with this agent: Hermes"'
+    - 'button "Collapse: Hermes" [expanded]'
+    - button "Release checklist"
+    - time
+    - 'button "Chat actions: Release checklist"'
+    - status
+  - group "Research · Hermes machine":
+    - button "Research": Research No chats yet
+    - 'button "Agent actions: Research · Hermes machine"'
+    - 'button "New chat with this agent: Research"'
+- separator "Resize panes"
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "Close"
+- button "Hide chats" [expanded]
+- button "Show right sidebar"
+- button "View"
+- button "Hermes"
+- button "Edit message": Where is the release at?
+- time: 11:29 AM
+- button "Restore checkpoint"
+- paragraph: Here is the release checklist, with what changed since the last cut.
+- table:
+  - rowgroup:
+    - row "Area Owner Status Notes":
+      - columnheader "Area"
+      - columnheader "Owner"
+      - columnheader "Status"
+      - columnheader "Notes"
+  - rowgroup:
+    - row "Gateway Ana done retries once on a transient error":
+      - cell "Gateway"
+      - cell "Ana"
+      - cell "done"
+      - cell "retries once on a transient error"
+    - row "Desktop Ben blocked in review the thread now pages older turns":
+      - cell "Desktop"
+      - cell "Ben"
+      - cell "blocked in review":
+        - deletion: blocked
+        - text: in review
+      - cell "the thread now pages older turns"
+    - row "CLI Cy 3 of 4 hermes doctor still prints the old path":
+      - cell "CLI"
+      - cell "Cy"
+      - cell "3 of 4"
+      - cell "hermes doctor still prints the old path":
+        - code: hermes doctor
+        - text: still prints the old path
+- paragraph: "Tasks left:"
+- list:
+  - listitem:
+    - checkbox [checked] [disabled]
+    - text: Tag the release branch
+  - listitem:
+    - checkbox [checked] [disabled]
+    - text: Regenerate the contract
+  - listitem:
+    - checkbox [disabled]
+    - text: Publish the notes to
+    - link "https://example.com/releases":
+      - /url: https://example.com/releases
+  - listitem:
+    - checkbox [disabled]
+    - text: Tell the channel
+- paragraph:
+  - text: The old installer is
+  - deletion: still supported
+  - text: retired; see
+  - link "www.example.com/install":
+    - /url: http://www.example.com/install
+  - text: for the new one.
+- paragraph:
+  - text: A footnote on timing.
+  - superscript:
+    - link "1":
+      - /url: "#user-content-fn-1"
+- heading "Footnotes" [level=2]
+- list:
+  - listitem:
+    - paragraph:
+      - text: Builds run nightly at 02:00 UTC.
+      - link "Back to reference 1":
+        - /url: "#user-content-fnref-1"
+        - text: ↩
+- time: 11:30 AM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh"
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "Where is the release at?"
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dictate"
+- button "Voice options"
+- button "Talk to Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"
