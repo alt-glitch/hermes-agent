@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
-from hermes.model import Cancel
+from hermes.model import Cancel, Stop, StopIssuer
 from pm import InstallError
 
 if TYPE_CHECKING:
@@ -442,7 +442,7 @@ class ToolContext:
         """Interrupt stale work through the turn's usual cancellation and tool-result path."""
         owner = self.state.profile_owner
         if owner is not None and (problem := owner.problem()):
-            self.cancel.set(problem)
+            self.cancel.set(Stop.by(StopIssuer.PROFILE, problem))
             self.cancel.check()
 
 

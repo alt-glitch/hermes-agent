@@ -8,6 +8,7 @@ from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import OpenQuestion, Session
 from hermes.core.config.env import EnvFile
+from hermes.model import Stop
 from hermes.tools import Secret, SecretReply
 
 VIEW = {"tool_calls": [{"name": "skill_view", "arguments": {"name": "demo-keyed"}}]}
@@ -98,7 +99,7 @@ def test_unavailable_setup_never_prompts(tmp_path: Path, platform: str, name: st
     if name == "UNREADABLE":
         path.mkdir()
     if name == "CANCELLED":
-        ctx.cancel.set("stop")
+        ctx.cancel.set(Stop("stop"))
     settings = SkillSettings.parse(home, ctx.config, {})
     fields, extra = readiness({"required_environment_variables": [name]}, settings, ctx)
     assert fields["missing_required_environment_variables"] == [name]

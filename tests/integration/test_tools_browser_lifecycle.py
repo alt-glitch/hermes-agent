@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from tests.integration.test_tools_browser_exec import _ctx
 
+from hermes.model import Stop
 from hermes.tools.browser import local, settings
 from hermes.tools.registry.types import ToolContext
 
@@ -106,7 +107,7 @@ def test_endpoint_does_not_mask_exit_or_cancellation(
 
     def start(argv: list[str], env: dict[str, str], log: Path, cwd: str) -> _Child:
         if not exited:
-            browser.cancel.set("ended")
+            browser.cancel.set(Stop("ended"))
         return _launch(argv, env, log, cwd)
 
     def kill(child: _Child) -> bool:

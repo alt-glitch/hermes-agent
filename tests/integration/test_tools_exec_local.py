@@ -12,6 +12,7 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.proc import ProcessId, pid_alive
+from hermes.model import Stop
 from hermes.tools.exec import completions, next_completion
 from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
@@ -61,7 +62,7 @@ def test_foreground_exit_codes_and_the_directory_carries(ctx: ToolContext) -> No
 def test_an_interrupt_kills_the_tree_and_answers_130(ctx: ToolContext) -> None:
     import threading
 
-    threading.Timer(0.5, lambda: ctx.cancel.set("stop")).start()
+    threading.Timer(0.5, lambda: ctx.cancel.set(Stop("stop"))).start()
     started = time.monotonic()
     answer = run(ctx, command="bash -c 'sleep 30 & wait'; echo never")
     assert answer["exit_code"] == 130 and "[Command interrupted]" in answer["output"]

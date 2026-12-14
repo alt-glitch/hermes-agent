@@ -23,6 +23,7 @@ from main_tree import launcher, requires_main
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.model import Stop
 from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.registry.types import ConversationState, ToolContext
@@ -151,7 +152,7 @@ def _ours(work: Path, home_dir: Path) -> list[str]:
             ref = args.get("session_id", "")
             if isinstance(ref, str) and ref[:1] in "@#" and ref[1:] in ids:
                 args["session_id"] = ids[ref[1:]] if ref[0] == "@" else ids[ref[1:]][5:11]
-            timer = threading.Timer(interrupt, lambda ctx=ctx: ctx.cancel.set("stop")) if interrupt else None
+            timer = threading.Timer(interrupt, lambda ctx=ctx: ctx.cancel.set(Stop("stop"))) if interrupt else None
             if timer:
                 timer.start()
             text = (terminal if tool == "terminal" else process_manage)(args, ctx)

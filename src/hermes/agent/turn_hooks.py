@@ -7,7 +7,7 @@ from hermes.agent.conversation.codec import WITHHELD
 from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.events import EndReason, MessageStarted, TurnResult
 from hermes.core import ids
-from hermes.model import AssistantTurn, Finish, TextDelta
+from hermes.model import AssistantTurn, Finish, Stop, TextDelta
 from hermes.tools.shell_hooks import Block, Context
 
 if TYPE_CHECKING:
@@ -31,8 +31,8 @@ def prepare(turn: Turn, text: str, uid: str | None) -> str | TurnResult:
                   is_first_turn=not turn.transcript.users)
     responses = hooks.fire("pre_llm_call", fields, turn.cancel)
     if turn.cancel.is_set:
-        return TurnResult(EndReason.INTERRUPTED, error=turn.cancel.reason or "interrupted",
-                          exit_reason="interrupted_by_user")
+        stop = turn.cancel.stop or Stop()
+        return TurnResult(EndReason.INTERRUPTED, error=stop.reason, exit_reason=stop.exit_reason())
     for response in responses:
         if isinstance(response, Block):
             turn.transcript.append_user(UserMessage.typed(WITHHELD), uid=uid, withheld=text)

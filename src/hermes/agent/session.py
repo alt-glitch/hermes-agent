@@ -74,7 +74,7 @@ from hermes.core.home import Home
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
-from hermes.model import Cancel, ChatRequest, Reason, Route
+from hermes.model import Cancel, ChatRequest, Reason, Route, Stop, StopIssuer
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, lineage, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
@@ -680,11 +680,12 @@ class Session:
         require_local(self._setup.owner)
         return _open.title(self._setup, text, self.id)
 
-    def interrupt(self, reason: str = "interrupted") -> bool:
-        """Stop the running turn and any background review; False when no turn is running."""
+    def interrupt(self, stop: Stop = Stop()) -> bool:
+        """Stop the running turn and any background review; False when no turn is running. *stop* says why: a
+        person (the default), or what system stopped it (`Stop.by(issuer)`), which the turn's exit reason names."""
         self._review.cancel("session interrupted", wait=0.0)
         cancel = self._cancel
-        return cancel.set(reason) if cancel is not None else False
+        return cancel.set(stop) if cancel is not None else False
 
     def undo(self, turns: int = 1) -> tuple[str, int] | None:
         """Take back exactly the newest *turns* user turns (`/undo N`): the oldest removed message
@@ -902,7 +903,7 @@ class Session:
         shared metrics here."""
         if self._built is not None:
             self._built.closing_now()
-        self.interrupt("the session was closed")
+        self.interrupt(Stop.by(StopIssuer.SESSION_CLOSED, "the session was closed"))
         self._meter.end()
         self._review.cancel("session ended")
         if self._built is not None:

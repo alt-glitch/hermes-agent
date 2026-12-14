@@ -43,7 +43,7 @@ if TYPE_CHECKING:
         start_tier,
         touched,
     )
-    from hermes.model.cancel import Cancel, Cancelled
+    from hermes.model.cancel import Cancel, Cancelled, Stop, StopIssuer
     from hermes.model.client import complete
     from hermes.model.context_probe import cached_windows, probe_context, remember_window
     from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
@@ -162,6 +162,8 @@ _WHERE = {
     "Caller": "hermes.model.recovery",
     "Cancel": "hermes.model.cancel",
     "Cancelled": "hermes.model.cancel",
+    "Stop": "hermes.model.cancel",
+    "StopIssuer": "hermes.model.cancel",
     "ChatRequest": "hermes.model.types",
     "Classified": "hermes.model.errors",
     "Credential": "hermes.model.credentials",
@@ -245,6 +247,8 @@ __all__ = [
     "Caller",
     "Cancel",
     "Cancelled",
+    "Stop",
+    "StopIssuer",
     "Catalog",
     "ChatRequest",
     "Classified",

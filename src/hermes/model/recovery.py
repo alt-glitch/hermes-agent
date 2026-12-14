@@ -36,7 +36,7 @@ from typing import Any, Protocol
 from hermes.core import units
 from hermes.core.units import Seconds
 from hermes.model import client, wire
-from hermes.model.cancel import Cancel
+from hermes.model.cancel import Cancel, Stop, StopIssuer
 from hermes.model.credentials import (
     SPECS,
     AuthStore,
@@ -332,7 +332,7 @@ class Caller:
     def _check(self, cancel: Cancel) -> None:
         """A retry or non-streamed probe is another outbound call, possibly after a long wait."""
         if self.profile_problem and (problem := self.profile_problem()):
-            cancel.set(problem)
+            cancel.set(Stop.by(StopIssuer.PROFILE, problem))
         cancel.check()
 
     def _start(self) -> None:

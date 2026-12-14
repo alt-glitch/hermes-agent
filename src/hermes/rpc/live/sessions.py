@@ -68,6 +68,7 @@ from hermes.rpc.types import (
 
 if TYPE_CHECKING:
     from hermes.model import Cancel
+    from hermes.model.cancel import Stop
     from hermes.rpc.desktop import DesktopRequests
     from hermes.store.admissions import Admission, AdmissionId, Admissions
 
@@ -547,7 +548,10 @@ class Live:
         live.inbox.remove(following)
         return turn
 
-    def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None) -> TurnId | None:
+    def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None,
+                          stop: Stop | None = None) -> TurnId | None:
+        """Stop the running turn (only *turn*, when named); *stop* says why (None: the person, `turn.interrupt` or
+        a send that cuts in)."""
         if turn is None and live.compacting is not None:
             live.compacting.set()
         claim = live.claim
@@ -555,7 +559,9 @@ class Live:
             return None
         if claim.job.cancel.is_set:
             return claim.turn  # already stopping: asking again changes nothing
-        claim.job.cancel.set("interrupted")
+        from hermes.model.cancel import Stop as PersonStop
+
+        claim.job.cancel.set(stop or PersonStop())
         live.generation += 1
         self.streams.emit(key, ev.TurnStopping(turn=claim.turn))
         self._withdraw_locked(key, live, claim)
@@ -735,9 +741,11 @@ class Live:
         with self._lock:
             self.closed = True
             sessions = list(self._sessions.items())
+        from hermes.model.cancel import Stop, StopIssuer
+
         for key, live in sessions:
             with live.lock:
-                self._interrupt_locked(key, live, None)
+                self._interrupt_locked(key, live, None, Stop.by(StopIssuer.SHUTDOWN, "the server is shutting down"))
 
     def aside(self, key: SessionId, work: Callable[[], None]) -> None:
         """Run *work* beside the conversation's turns (`/btw`'s side question) on a thread this server

@@ -32,7 +32,7 @@ from hermes.core.config.store import Config
 from hermes.core.delegation import ChildAction, StopBy, StopChild
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
-from hermes.model import Cancel, Catalog, Route
+from hermes.model import Cancel, Catalog, Route, Stop, StopIssuer
 from hermes.tools import Provisioner
 
 if TYPE_CHECKING:
@@ -233,7 +233,7 @@ class Child:
             if self.cancel.is_set:
                 return False
             self.stopped_by = by
-        return self.cancel.set(reason)
+        return self.cancel.set(Stop.by(StopIssuer.SESSION_CLOSED, reason) if by == "session_close" else Stop(reason))
 
     def steer(self, text_: str) -> bool:
         """Queue *text_* for the child's next boundary (the parent's steer, the budget warning)."""
@@ -277,7 +277,7 @@ class Child:
         ending = watch(done, activity, self.window, self.clock,
                        lambda idle, window: self.steer(text("timeout", "warning").format(idle=idle, window=window)))
         if ending.verdict is Verdict.STALE:
-            self.cancel.set("stale")
+            self.cancel.set(Stop.by(StopIssuer.STALE))
             self.clock.wait(done, STALE_GRACE)
         if done.is_set() and outcome:
             return self._settled(outcome[0], ending)
@@ -296,7 +296,7 @@ class Child:
         """Stop the child (steering closes first, so a queued steer is reported, never lost)."""
         missed = "\n".join(self._steers.values())
         self._steers.clear()
-        self.cancel.set("timed out")
+        self.cancel.set(Stop.by(StopIssuer.TIMED_OUT, "timed out"))
         duration = time.monotonic() - started
         diagnostic = _diagnostic(self, ending.after or 0.0, duration) if activity.calls == 0 else None
         entry = entries.timed_out(entries.Timeout(

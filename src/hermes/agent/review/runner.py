@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from hermes.agent.review.notices import ReviewSaved
-from hermes.model import Cancel
+from hermes.model import Cancel, Stop, StopIssuer
 
 logger = logging.getLogger(__name__)
 CANCEL_WAIT = 2.0
@@ -73,7 +73,7 @@ class Reviews:
             run = self._run
         if run is None or run.requests_done.is_set():
             return
-        run.cancel.set(reason)
+        run.cancel.set(Stop.by(StopIssuer.REVIEW, reason))
         if not run.requests_done.wait(wait):
             logger.warning("Background review did not stop within %.1fs; proceeding (%s)", wait, reason)
 

@@ -51,6 +51,7 @@ from hermes.model import (
     Notice,
     Reason,
     Reshaped,
+    Stop,
     TextDelta,
     ToolCall,
     Usage,
@@ -245,6 +246,7 @@ class _State:
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
     mutations: MutationLedger | None = None
     budget_warned: bool = False
+    stopped_in_call: bool = False      # the stop cut a model call (main's `interrupted_during_api_call`)
 
 
 def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnResult:
@@ -288,8 +290,11 @@ def _verified(result: TurnResult, state: _State) -> TurnResult:
 
 
 def _interrupted(turn: Turn, state: _State) -> TurnResult:
-    return TurnResult(EndReason.INTERRUPTED, error=turn.cancel.reason or "interrupted", api_calls=state.api_calls,
-                      exit_reason="interrupted_by_user")
+    """The turn ended on its stop: `main`'s exit reason names a system that stopped it (a shutdown, the scheduler, a
+    watchdog) apart from a person (#112647), and a stop that cut a model call apart from one between steps."""
+    stop = turn.cancel.stop or Stop()
+    return TurnResult(EndReason.INTERRUPTED, error=stop.reason, api_calls=state.api_calls,
+                      exit_reason=stop.exit_reason(during_call=state.stopped_in_call))
 
 
 def _step(turn: Turn, state: _State, phase: Phase) -> Outcome:
@@ -308,6 +313,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
     try:
         reply, correction = _call(turn, request)
     except (Cancelled, KeyboardInterrupt):
+        state.stopped_in_call = True
         partial = turn.live.interrupted_text() if turn.live is not None else ""
         if partial is None:
             turn.transcript.append_interrupted(uid=uid)
