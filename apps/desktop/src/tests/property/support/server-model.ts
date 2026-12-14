@@ -493,6 +493,7 @@ class TurnRun {
       error,
       usage,
       failure: null,
+      stopped_by: outcome === 'interrupted' ? 'user' : null,
     })
     if (outcome !== 'answered')
       server.drafts.push({ kind: 'turn-end', key: `end:${this.id}`, turn: this.id, outcome, error })

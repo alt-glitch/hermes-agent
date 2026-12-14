@@ -184,6 +184,11 @@ type WithdrawReason = Literal["turn_ended", "cancelled", "timed_out", "undeliver
 
 
 type TurnOutcome = Literal["answered", "interrupted", "failed", "budget", "truncated"]
+type StoppedBy = Literal["user", "gateway_shutdown", "cron_run_stopped", "runtime_limit", "kanban_claim_ended",
+                         "kanban_claim_lost", "kanban_lease_check_failed", "profile_changed", "session_closed", "stale",
+                         "timed_out", "review_cancelled"]
+"""Who stopped an `interrupted` turn: a person (`user`: Stop, Esc, /stop, a message sent to cut in) or the system
+that did (`hermes.model.cancel.StopIssuer`; main's `interrupted_by_system(<issuer>)`, #112647)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -239,6 +244,9 @@ class TurnFinished:
     failure: TurnError | None = None
     """Why a `failed` turn failed, as a value: a surface offers the action by its kind; None for every other
     outcome."""
+    stopped_by: StoppedBy | None = None
+    """Who stopped an `interrupted` turn, so a surface never reports a shutdown or a watchdog as the person's Stop;
+    None for every other outcome."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

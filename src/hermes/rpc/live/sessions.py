@@ -923,7 +923,9 @@ class Live:
             if not _silent(claim):
                 self.streams.emit(key, ev.TurnFinished(turn=claim.turn, request=claim.job.request,
                                                        outcome=ended.outcome, error=ended.error, usage=host.total,
-                                                       failure=ended.failure))
+                                                       failure=ended.failure,
+                                                       stopped_by=_stopped_by(claim.job.cancel)
+                                                       if ended.outcome == "interrupted" else None))
             for event in notes:
                 self.streams.emit(key, event)
             if self._updated_locked(key) and notes:
@@ -1160,3 +1162,9 @@ class TurnHost:
             if self.claim.stopped:   # a person's Stop: they wait, never a turn of their own
                 self.live._hold_locked(self.key, self.session, entries)
             self.live._queue_changed_locked(self.key, self.session)
+
+
+def _stopped_by(cancel: Cancel) -> ev.StoppedBy:
+    """Who stopped the turn: the issuer of the first stop that took effect, a person when none is named."""
+    stop = cancel.stop
+    return "user" if stop is None or stop.issuer is None else stop.issuer.value
