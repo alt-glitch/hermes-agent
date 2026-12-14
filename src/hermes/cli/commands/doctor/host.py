@@ -15,6 +15,7 @@ from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
+from pm import InstallError, Layout, ensure_tool, find_tool
 
 if TYPE_CHECKING:
     from hermes.core.platform import Search
@@ -453,8 +454,6 @@ def _termux(f: Facts) -> bool:
 
 def _pm_tool(f: Facts, name: str) -> str | None:
     """The binary pm has selected for *name* in this install, read from its records only."""
-    from pm import Layout, find_tool
-
     try:
         tool = find_tool(Layout.resolve(environ={**f.environ, "HERMES_HOME": str(f.path)}), name)
     except (OSError, ValueError, KeyError):
@@ -464,8 +463,6 @@ def _pm_tool(f: Facts, name: str) -> str | None:
 
 def _install_chromium(r: Report, f: Facts) -> str | None:
     """`--fix` fetches the pinned Chromium through pm (`main` acquires it only on --fix)."""
-    from pm import InstallError, Layout, ensure_tool
-
     try:
         tool = ensure_tool(Layout.resolve(environ={**f.environ, "HERMES_HOME": str(f.path)}), "chromium")
     except (InstallError, OSError, RuntimeError) as error:

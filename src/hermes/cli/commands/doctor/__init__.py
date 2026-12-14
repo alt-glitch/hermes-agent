@@ -35,11 +35,11 @@ RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
 def main(ctx: Context[Doctor]) -> int:
     if ctx.args.ack:
         return ack(ctx, ctx.args.ack)
-    return run(ctx, fix=ctx.args.fix, live=ctx.args.live)
+    return run(ctx, fix=ctx.args.fix, probe=ctx.args.live)
 
 
-def run(ctx: Context[object], *, fix: bool = False, live: bool = False) -> int:
-    from hermes.cli.commands.doctor import config, home, host, network, profiles, tools
+def run(ctx: Context[object], *, fix: bool = False, probe: bool = False) -> int:
+    from hermes.cli.commands.doctor import config, home, host, live, network, profiles, tools
     from hermes.cli.commands.doctor.facts import gather
     from hermes.cli.commands.doctor.report import Painter, Report, render
 
@@ -71,10 +71,8 @@ def run(ctx: Context[object], *, fix: bool = False, live: bool = False) -> int:
         if remote and check in (host.external_tools, network.connectivity, tools.tool_availability):
             continue
         check(report, facts)
-    if live:   # opt-in real calls, after every static check
-        from hermes.cli.commands.doctor import live as live_probes
-
-        live_probes.section(report, facts)
+    if probe:   # opt-in real calls, after every static check
+        live.section(report, facts)
     environ = ctx.environ
     return render(report, Painter(environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb"
                                   and sys.stdout.isatty()))

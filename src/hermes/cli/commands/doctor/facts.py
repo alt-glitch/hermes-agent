@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.config.read import load
 from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
@@ -50,8 +51,6 @@ class Facts:
     def reread(self) -> Facts:
         """config.yaml and `.env` read again, after a `--fix` repair changed them. Only the files: the route and
         logins a turn sees stay as gathered, so a repair can never turn into a refusal halfway through."""
-        from hermes.cli.commands.config.read import load
-
         assert self.context is not None
         profile = load(self.context)
         return replace(self, env=profile.env, dotenv=profile.dotenv, dotenv_exists=(self.path / ".env").exists(),
@@ -70,7 +69,6 @@ class Facts:
 
 
 def gather(ctx: Context[object], *, fix: bool = False) -> Facts:
-    from hermes.cli.commands.config.read import load
     from hermes.cli.commands.status import turn_view
     from hermes.core.config.store import ConfigStore, Unreadable
     from hermes.model import AuthStore, inventory

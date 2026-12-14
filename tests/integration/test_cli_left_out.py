@@ -30,7 +30,8 @@ def test_codex_runtime_migrate_says_the_runtime_is_left_out(tmp_path: Path, flag
     (tmp_path / "h").mkdir()
     (tmp_path / "u" / ".codex").mkdir(parents=True)
     (tmp_path / "h" / "config.yaml").write_text(
-        "_config_version: 57\nmodel:\n  provider: openai-codex\n  default: gpt-5.5\n  openai_runtime: codex_app_server\n"
+        "_config_version: 57\nmodel:\n  provider: openai-codex\n  default: gpt-5.5\n"
+        "  openai_runtime: codex_app_server\n"
         "mcp_servers:\n  files:\n    command: npx\n    args: [-y, '@modelcontextprotocol/server-filesystem', /tmp]\n")
     (tmp_path / "u" / ".codex" / "config.toml").write_text(
         'model = "gpt-5.5"\n\n# BEGIN hermes-managed\n[mcp_servers.old]\ncommand = "x"\n# END hermes-managed\n')

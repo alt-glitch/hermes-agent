@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hermes.cli.commands.config.check import toolset_warnings
 from hermes.cli.commands.config.read import install_root
 from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
@@ -480,8 +481,6 @@ def _version(r: Report, f: Facts) -> None:
     for line in done.notices if done else ():
         r.raw(line)
     if f.context is not None:
-        from hermes.cli.commands.config.check import toolset_warnings
-
         for warning in toolset_warnings(f.context, ConfigStore(f.path).user()):
             r.raw(f"  ⚠ {warning}")
     if done and done.from_version != done.to_version:

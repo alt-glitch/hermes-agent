@@ -59,6 +59,51 @@ REDACTION_BANNER = ("[hermes debug share: log content redacted at upload time. "
 PUBLIC_BANNER = ("[hermes debug share: PUBLIC SUMMARY. Allowlisted fields only (versions, config key "
                  "shape, error counts); no log lines or message text. Full redacted logs go only to "
                  "private storage: hermes debug share --nous]\n")
+# What each upload form shows before anything leaves the machine, word for word as `main` prints it (the CLI,
+# the terminal UI's `/debug` and the chat `/debug` all print these).
+PRIVACY_NOTICE = """\
+⚠️  This uploads a debug SUMMARY to a PUBLIC paste service (anyone with the
+    link can read it). The summary is built from an allowlist and contains:
+  • Hermes, Python and OS versions, and the install kind
+  • Names of connected platforms and configured built-in toolsets
+  • Which config.yaml keys are set (key names only, never values)
+  • Counts of warnings/errors by logger, exception class and HTTP status
+
+It contains NO log lines, message text, user names/IDs, paths or config
+values. Full (secret-redacted) logs are never sent to the public paste: use
+`hermes debug share --nous` to send them to private Nous storage instead.
+
+Pastes auto-delete after 6 hours. If paste.rs is unreachable the upload
+falls back to dpaste.com, which keeps it for the --expire window
+(default: 1 day) and CANNOT be deleted with `hermes debug delete`.
+
+Use --local to view everything on this machine without uploading.
+"""
+NOUS_NOTICE = """\
+⚠️  --nous: This uploads your debug bundle to Nous-INTERNAL storage (AWS S3),
+    NOT a public paste service. The following is included:
+  • System info (OS, Python/Hermes version, provider, which API keys are
+    configured — NOT the actual keys)
+  • Full agent.log, gateway.log, and desktop.log (up to 512 KB each — likely
+    contains conversation content, tool outputs, and file paths), plus
+    update.log and desktop-update-handoff.log when present (update/hand-off
+    output — the root cause of update failures)
+
+  • The bundle is viewable only by Nous staff (and allowlisted Discord mods)
+    via a Google-login-gated viewer.
+  • It is NOT a public paste — there is no public URL to the contents.
+  • It auto-deletes after 14 days.
+"""
+FULL_LOGS_HINT = ("If support needs the full logs, run `hermes debug share --nous` "
+                  "(private Nous storage, not a public paste).")
+# The chat form of the notice (`/debug` on a messaging platform: main's `_GATEWAY_PRIVACY_NOTICE`).
+GATEWAY_NOTICE = (
+    "⚠️ **Privacy notice:** This uploads an allowlisted debug summary (versions, platform and "
+    "toolset names, config key names, error counts) to a public paste service. It contains no "
+    "log lines or message text; full logs go only to private storage via "
+    "`hermes debug share --nous` from the CLI.\n"
+    "Pastes auto-delete after 6 hours (dpaste.com fallback pastes: kept for "
+    "1 day, cannot be deleted).")
 _CLIENT_SIDE = {"desktop": ("written by Hermes Desktop on the machine running the app, not by this backend. If the "
                             "desktop connects to a remote/docker/SSH backend, collect it on that client machine")}
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@"

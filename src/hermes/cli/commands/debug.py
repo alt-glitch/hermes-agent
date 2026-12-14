@@ -13,46 +13,14 @@ import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+from hermes.cli.commands import dump
 from hermes.cli.commands.config import effective
 from hermes.cli.context import Context
-from hermes.services import diagnostics
+from hermes.services import diagnostics, install
 
 if TYPE_CHECKING:
     from hermes.cli.table.debug import Delete, Share
 
-PRIVACY_NOTICE = """\
-⚠️  This uploads a debug SUMMARY to a PUBLIC paste service (anyone with the
-    link can read it). The summary is built from an allowlist and contains:
-  • Hermes, Python and OS versions, and the install kind
-  • Names of connected platforms and configured built-in toolsets
-  • Which config.yaml keys are set (key names only, never values)
-  • Counts of warnings/errors by logger, exception class and HTTP status
-
-It contains NO log lines, message text, user names/IDs, paths or config
-values. Full (secret-redacted) logs are never sent to the public paste: use
-`hermes debug share --nous` to send them to private Nous storage instead.
-
-Pastes auto-delete after 6 hours. If paste.rs is unreachable the upload
-falls back to dpaste.com, which keeps it for the --expire window
-(default: 1 day) and CANNOT be deleted with `hermes debug delete`.
-
-Use --local to view everything on this machine without uploading.
-"""
-NOUS_NOTICE = """\
-⚠️  --nous: This uploads your debug bundle to Nous-INTERNAL storage (AWS S3),
-    NOT a public paste service. The following is included:
-  • System info (OS, Python/Hermes version, provider, which API keys are
-    configured — NOT the actual keys)
-  • Full agent.log, gateway.log, and desktop.log (up to 512 KB each — likely
-    contains conversation content, tool outputs, and file paths), plus
-    update.log and desktop-update-handoff.log when present (update/hand-off
-    output — the root cause of update failures)
-
-  • The bundle is viewable only by Nous staff (and allowlisted Discord mods)
-    via a Google-login-gated viewer.
-  • It is NOT a public paste — there is no public URL to the contents.
-  • It auto-deletes after 14 days.
-"""
 USAGE = """\
 Usage: hermes debug <command>
 
@@ -70,8 +38,6 @@ Options (share):
 
 Options (delete):
   <url> ...    One or more paste URLs to delete"""
-FULL_LOGS_HINT = ("If support needs the full logs, run `hermes debug share --nous` "
-                  "(private Nous storage, not a public paste).")
 # The full logs `--local` prints after the report, with their headings.
 LOCAL_LOGS = (("FULL agent.log", "agent.log"), ("FULL gateway.log", "gateway.log"), ("FULL gui.log", "gui.log"),
               ("FULL desktop.log", "desktop.log"), ("FULL update.log", "update.log"),
@@ -121,7 +87,7 @@ def share(ctx: Context[Share]) -> int:
         return 0
     if args.nous:
         return _nous(ctx, scrub)
-    print(PRIVACY_NOTICE)
+    print(diagnostics.PRIVACY_NOTICE)
     if not scrub:
         print("Note: --no-redact only affects --nous; the public summary never carries log text.\n")
     if (refused := _confirm(args.yes)) is not None:
@@ -144,13 +110,13 @@ def share(ctx: Context[Share]) -> int:
     else:
         print(f"\n⏱  Pastes will auto-delete in {hours} hours.\nTo delete now:  hermes debug delete <url>\n"
               "\nShare these links with the Hermes team for support.")
-    print(FULL_LOGS_HINT)
+    print(diagnostics.FULL_LOGS_HINT)
     return 0
 
 
 def _nous(ctx: Context[Share], scrub: bool) -> int:
     """`--nous`: the full report gzipped into `main`'s envelope, put to Nous storage."""
-    print(NOUS_NOTICE)
+    print(diagnostics.NOUS_NOTICE)
     if (refused := _confirm(ctx.args.yes)) is not None:
         return refused
     if not scrub:
@@ -206,8 +172,6 @@ def _confirm(yes: bool) -> int | None:
 
 def _dump(ctx: Context[Share], scrub: bool) -> str:
     """`hermes dump`'s text, force-redacted unless *scrub* is off (it quotes config values)."""
-    from hermes.cli.commands import dump
-
     capture = io.StringIO()
     with contextlib.redirect_stdout(capture):
         dump.main(Context(ctx.invocation, ctx.home, ctx.environ, SimpleNamespace(show_keys=False),
@@ -217,7 +181,5 @@ def _dump(ctx: Context[Share], scrub: bool) -> str:
 
 
 def _version(ctx: Context[object]) -> str:
-    from hermes.services import install
-
     facts, _stamp = install.read(install.executing_root(), ctx.home, ctx.environ)
     return install.version(facts)[0]
