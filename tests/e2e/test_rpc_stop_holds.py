@@ -140,3 +140,34 @@ def _serve(home: Any) -> tuple[subprocess.Popen[bytes], Any]:
     peer = conversation.Peer(send, recv)
     peer.call("hello", {"protocol": 1, "client": "e2e"})
     return proc, peer
+
+
+def test_messages_queued_behind_a_turn_lost_with_the_server_wait_until_resumed(world: Any) -> None:
+    """Harness 34: the server dies while a person's turn runs, with a message queued behind it. The restarted
+    server never runs that follower by itself (before: it ran at boot, behind a turn nobody was told was lost);
+    it waits, held, until the person resumes the queue. main pauses the session's queue behind a turn lost across
+    an unclean restart and warns at startup (gateway/run_inbound.py:712-716, 00acf2946a)."""
+    home, _log = world([{"delay": 8.0, "text": "never arrives"}, {"text": "Follower answered."}])
+    server, peer = _serve(home)
+    try:
+        peer.call("session.follow", {"session": "lost"})
+        peer.call("turn.send", {"session": "lost", "request": "l-1", "text": "Slow one.", "create": {}})
+        peer.until("turn.started")
+        assert peer.call("turn.send", {"session": "lost", "request": "l-2", "text": "Follower."})["status"] == "queued"
+    finally:
+        server.send_signal(signal.SIGKILL)
+        server.wait(timeout=10)
+    server, peer = _serve(home)
+    try:
+        peer.call("session.follow", {"session": "lost"})
+        state = peer.until("reset", since=0)["event"]["state"]
+        assert state["turn"] is None and [(q["request"], q["held"]) for q in state["queue"]] == [("l-2", True)]
+        peer.call("ping", {})
+        assert _started(peer) == []
+        mark = len(peer.events)
+        assert peer.call("turn.resume", {"session": "lost"})["turn"] is not None
+        assert peer.until("turn.finished", since=mark, timeout=30)["event"]["outcome"] == "answered"
+        assert _started(peer) == ["l-2"]
+    finally:
+        server.kill()
+        server.wait(timeout=10)

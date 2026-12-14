@@ -218,6 +218,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
+    live.hold_behind_lost = platform_of is None   # the messaging gateway has no words for it in a chat yet
     live.orphans()
     if recover:
         live.recover()

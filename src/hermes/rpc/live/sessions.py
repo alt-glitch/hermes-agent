@@ -365,6 +365,9 @@ class Live:
         # `send` refuses it (`OnHold`) when nothing runs, and a queued one is dropped when its turn comes, its
         # row finished, and `held` tells its sender (after `turn.finished` of the turn it waited for).
         self.paused: Callable[[], str | None] = lambda: None
+        # What a person queued behind their turn that a dead process lost waits, held, for them (harness 34). A
+        # host that cannot tell its people so yet (the messaging gateway) keeps the old order: it runs on.
+        self.hold_behind_lost = True
         self.held: Callable[[SessionId, RequestId, str], None] | None = None
 
     def session(self, key: SessionId) -> SessionLive:
@@ -728,9 +731,17 @@ class Live:
         """At start: inputs a dead process started have an unknown outcome; the inputs it queued
         wait to be adopted, by their resend (a host that kept them resends them in the order they
         arrived) or by `recover`."""
-        self.ledger.abandon_started(self.epoch)
+        lost = {SessionId(a.session) for a in self.ledger.abandon_started(self.epoch)
+                if a.payload.get("completion") is not True and a.payload.get("note") is not True}
         found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
         holds = self.ledger.holds()
+        # A person's turn lost with the dead process: what was queued behind it waits for them (harness 34; `main`
+        # pauses the session's queue behind a lost turn) instead of running at boot behind a turn nobody saw end.
+        for key in lost if self.hold_behind_lost else ():
+            behind = {request for (session, request) in found if session == key}
+            if behind - holds.get(key, frozenset()):
+                holds[key] = frozenset(holds.get(key, frozenset()) | behind)
+                self.ledger.hold(key, holds[key])
         with self._lock:
             self._orphans, self._holds = found, holds
 
