@@ -43,6 +43,7 @@ class ClarifyQuestion:
 @dataclass(frozen=True, slots=True)
 class Clarify:
     questions: tuple[ClarifyQuestion, ...]
+    timeout: float | None = None       # seconds a host waits before answering TIMED_OUT (None: no limit)
 
 
 @dataclass(frozen=True, slots=True)

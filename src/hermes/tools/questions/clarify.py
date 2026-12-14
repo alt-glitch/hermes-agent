@@ -10,6 +10,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from hermes.core.config.store import Config
 from hermes.tools.questions.types import Clarify, ClarifyQuestion, ClarifyReply, NoReply, Outcome
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
@@ -29,7 +30,7 @@ def clarify(args: Mapping[str, Any], ctx: ToolContext) -> str:
     offered = [choices for _text, (choices, _multi) in parsed]
     shown = _Shown(ctx)
     question = Clarify(tuple(ClarifyQuestion(f"q{i}", shown.one(text), _recommended(shown.labels(choices)), multi)
-                             for i, (text, (choices, multi)) in enumerate(parsed)))
+                             for i, (text, (choices, multi)) in enumerate(parsed)), timeout=wait(ctx.config))
     try:
         reply = ctx.ask(question)
     except Exception as error:  # a host bug ends this call, not the turn
@@ -145,3 +146,16 @@ def _outcome(reply: object) -> str:
     if isinstance(reply, NoReply) and reply.outcome is not Outcome.ANSWERED:
         return reply.outcome.value
     return "submitted"
+
+
+def wait(config: Config) -> float | None:
+    """How long every surface waits for an answer (`main`'s resolve_clarify_timeout): `clarify.timeout` when set,
+    else `agent.clarify_timeout`, else 90; not a number: 90; zero or less: no limit."""
+    raw = config.get(("clarify", "timeout"))
+    if raw is None:
+        raw = config.get(("agent", "clarify_timeout"), 90)
+    try:
+        seconds = int(raw)
+    except (TypeError, ValueError):
+        seconds = 90
+    return float(seconds) if seconds > 0 else None

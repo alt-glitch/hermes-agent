@@ -803,10 +803,10 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
             expires = time.time() + timeout if timeout is not None else None
             return ApprovalPrompt(id=prompt, turn=turn, call=call, title=title, detail=detail, choices=choices,
                                   expires_at=expires)
-        case Clarify(questions):
+        case Clarify(questions, timeout):
             return ClarifyPrompt(id=prompt, turn=turn, call=call, questions=tuple(
                 ClarifyQuestion(id=q.id, question=q.question, choices=q.choices, multi_select=q.multi_select)
-                for q in questions))
+                for q in questions), expires_at=time.time() + timeout if timeout is not None else None)
         case Secret(name, description):
             return SecretPrompt(id=prompt, turn=turn, call=call, name=name, description=description)
 
