@@ -173,6 +173,18 @@ class ToolResultPart:
     end: ToolEnd | None = None
     """The live tool.finished outcome. Older rows may have no recorded outcome."""
     edits: tuple[FileEdit, ...] = ()
+    ending: ToolEnding | None = None
+    """How the call ended as its row recorded it: `end` again, why a refused call did not run and how long it ran,
+    as `tool.finished` said them live (None for older rows)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolEnding:
+    end: ToolEnd
+    refused_by: RefusedBy | None = None
+    """Why a `refused` call did not run (None for every other end)."""
+    duration_s: float | None = None
+    """How long the call ran (approval included); None when it never ran."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -302,8 +314,12 @@ type Answer = ApprovalAnswer | ClarifyAnswer | SecretAnswer
 type ToolStatus = Literal["running", "done", "error"]
 type ToolEnd = Literal["succeeded", "failed", "refused", "not_run", "interrupted"]
 """How a tool call ended (the tools' `Status`, as the wire says it): it ran and returned; it ran and failed; it was
-refused before running (bad arguments, no such tool); it never started (the turn was stopped first); it was running
-when the turn was stopped, and its result is lost."""
+refused before running (bad arguments, no such tool, denied); it never started (the turn was stopped first); it was
+running when the turn was stopped, and its result is lost."""
+type RefusedBy = Literal["person", "expired", "withdrawn", "policy", "hard_block", "hook", "arguments", "unknown_tool"]
+"""Why a `refused` call did not run: who denied it (the tools' `DeniedBy`: the person asked, nobody answered in time,
+the question was withdrawn, a policy or rule, a command never allowed, a plugin or shell hook), or the call itself
+(its arguments were invalid; no such tool)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -368,6 +384,8 @@ class LiveState:
     """The running turn, or None when the session is idle."""
     queue: tuple[QueuedInput, ...] = ()
     """Inputs waiting for the next turn, in the order they will run."""
+    held: bool = False
+    """A person's Stop holds the queue: nothing in it starts until new input or `turn.resume`."""
     prompts: tuple[Prompt, ...] = ()
     """Questions waiting for an answer."""
     last_message: MessageId | None = None

@@ -68,6 +68,46 @@ def _take_tty() -> None:
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
 
+@dataclass(frozen=True, slots=True)
+class Tree:
+    """A process tree on this host, named by its leader's incarnation and the tag its members inherit: what is
+    needed to find and end it again from another program (a backend that restarted and reattached it). *tag* is
+    None for a tree another build started (no tag recorded): then only parent links and the session find members."""
+
+    leader: ProcessId
+    tag: str | None
+
+    def members(self) -> list[ProcessId]:
+        """Every live process of the tree now (the leader included while it runs)."""
+        return _members(self.leader, self.tag)
+
+    def kill(self, grace: float = GRACE_S) -> bool:
+        """TERM, grace, KILL until the tree is empty. True only when no member is left."""
+        return end_tree(self.members, grace)
+
+
+def end_tree(members: Callable[[], list[ProcessId]], grace: float) -> bool:
+    """TERM every member, wait out *grace* (TERMing members forked meanwhile), then KILL until none is left.
+    True only when no member is left."""
+    signalled: set[ProcessId] = set()
+    until = time.monotonic() + max(0.0, grace)
+    while live := members():
+        for member in live:
+            if member not in signalled:
+                _signal(member, signal.SIGTERM)
+                signalled.add(member)
+        if time.monotonic() >= until:
+            break
+        time.sleep(0.02)
+    for _ in range(200):           # each round only shrinks the tree unless a member forked
+        if not (live := members()):
+            return True
+        for member in live:
+            _signal(member, signal.SIGKILL)
+        time.sleep(0.01)
+    return not members()
+
+
 class Child:
     """A started process tree. `fd` is where its output is read; `stdin` where input goes (pipe or
     pty master; None for /dev/null)."""
@@ -108,25 +148,13 @@ class Child:
         self._popen.poll()
         return _members(self.id, self.tag)
 
+    @property
+    def tree(self) -> Tree:
+        return Tree(self.id, self.tag)
+
     def kill(self, grace: float = GRACE_S) -> bool:
         """TERM, grace, KILL until the tree is empty. True only when no member is left."""
-        signalled: set[ProcessId] = set()
-        until = time.monotonic() + max(0.0, grace)
-        while live := self.members():
-            for member in live:
-                if member not in signalled:
-                    _signal(member, signal.SIGTERM)
-                    signalled.add(member)
-            if time.monotonic() >= until:
-                break
-            time.sleep(0.02)
-        for _ in range(200):           # each round only shrinks the tree unless a member forked
-            if not (live := self.members()):
-                return True
-            for member in live:
-                _signal(member, signal.SIGKILL)
-            time.sleep(0.01)
-        return not self.members()
+        return end_tree(self.members, grace)
 
     def close(self) -> None:
         """Release the descriptors (the process is not touched)."""
@@ -312,7 +340,7 @@ def _tagged(pid: int, needle: bytes) -> bool:
         return False
 
 
-def _members(leader: ProcessId, tag: str) -> list[ProcessId]:
+def _members(leader: ProcessId, tag: str | None) -> list[ProcessId]:
     if not sys.platform.startswith("linux") or not os.path.isdir("/proc/self"):
         return _group_members(leader)
     rows, here = _table(), ProcessId.current()
@@ -324,13 +352,13 @@ def _members(leader: ProcessId, tag: str) -> list[ProcessId]:
     # The kernel keeps a session id from reuse while the session has a member; once no process
     # holds the leader's pid, its number names our session or nobody's.
     session_ours = leader_live or held is None
-    needle = f"\0{TAG_VAR}={tag}\0".encode()
+    needle = f"\0{TAG_VAR}={tag}\0".encode() if tag else None
     found: set[int] = set()
     for row in rows.values():
         if row.zombie or row.pid in exempt or (first is not None and row.start + START_TOLERANCE_TICKS < first):
             continue
         if (row.pid == leader.pid and leader_live) or (session_ours and row.sid == leader.pid) \
-                or _tagged(row.pid, needle):
+                or (needle is not None and _tagged(row.pid, needle)):
             found.add(row.pid)
     grew = True
     while grew:                   # descendants by parent links (a child starts after its parent)

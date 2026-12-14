@@ -200,22 +200,9 @@ _ERRORS: Final = {Status.OK: "none", Status.ERROR: "tool_error", Status.DENIED: 
 
 
 def tool_failed(event: ToolFinished) -> bool:
-    """Whether a tool call failed as `main`'s harness reads it (`agent/display._detect_tool_failure`, by
-    the result's top-level shape): refused or raised, a JSON object saying `success: false` or carrying an
-    error, or a command that exited non-zero."""
-    if event.status is not Status.OK:
-        return True
-    try:
-        data = json.loads(event.content)
-    except ValueError:
-        return False
-    if not isinstance(data, dict):
-        return False
-    if event.call.name == "terminal":
-        code = data.get("exit_code")
-        return isinstance(code, int) and code != 0
-    error = data.get("error") or data.get("message")
-    return bool(error and (data.get("success") is False or "error" in data))
+    """Whether a tool call failed as `main`'s harness reads it: refused, raised, or a result that says it failed
+    (the registry decides the last by `main`'s reading, `hermes.tools.registry.verdict`)."""
+    return event.status is not Status.OK
 
 
 def approval_outcome(closed: QuestionClosed) -> m.ApprovalOutcome:
