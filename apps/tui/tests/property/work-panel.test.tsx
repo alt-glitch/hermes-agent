@@ -113,6 +113,16 @@ test('processes: counts, keys for the selected row, the output pane and a stop i
   expect(full).not.toContain('server-3')
 })
 
+test('processes: one still running after a backend restart says so, and why its earlier output is missing (#36)', async () => {
+  const back = { ...proc(1, { kind: 'running', since: NOW - 600 }), reattached_at: NOW - 30 }
+  const panel = new WorkPanel('processes')
+  const shown = await frame(panel, { processes: [back], delegations: [] })
+  expect(shown).toMatch(/running · 10m 00s · restarted/)
+  expect(shown).toContain('still running after a restart')
+  expect(shown).toContain('what it printed before Hermes restarted is not shown')
+  expect(shown).not.toContain('no output yet')
+})
+
 test('processes: an empty conversation says so in words', async () => {
   const shown = await frame(new WorkPanel('processes'), { processes: [], delegations: [] }, 80, 10)
   expect(shown).toContain('No background processes in this conversation.')

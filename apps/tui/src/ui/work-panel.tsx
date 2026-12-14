@@ -14,7 +14,15 @@ import { sanitize } from '../text/sanitize'
 import { wrapLines } from '../text/wrap'
 import type { Theme } from '../view/theme'
 import { childRows, childStatus, stoppedBy } from '../views/delegation'
-import { duration, outputLines, processCounts, processPanelRow } from '../views/process'
+import {
+  BEFORE_RESTART,
+  duration,
+  outputLines,
+  processCounts,
+  processPanelRow,
+  REATTACHED,
+  reattached,
+} from '../views/process'
 import { LineView, Lines } from './line'
 
 export interface WorkFrame {
@@ -250,6 +258,7 @@ function outputHeader(p: Process, f: WorkFrame): string {
     ...(p.backend === 'local' ? [] : [sanitize(p.backend)]),
     `${p.output.seen.toLocaleString('en-US')} chars${p.output.truncated || p.output.tail_cut > 0 ? ' (tail)' : ''}`,
     ...(p.output.truncated ? ['output cut'] : []),
+    ...(reattached(p) ? [REATTACHED] : []),
     ...(at === undefined ? [] : [`as of ${clock(at)}`]),
   ].join(' · ')
 }
@@ -272,7 +281,10 @@ function ProcessesTab(props: { readonly frame: WorkFrame }) {
     if (p === undefined) return []
     const room = Math.max(1, f().height - 3 - listHeight())
     const lines = outputLines(p, room, v().outputBack)
-    if (lines.length === 0) return [[sp('   no output yet', { fg: t().muted, italic: true })]]
+    if (lines.length === 0)
+      return [
+        [sp(reattached(p) ? `   ${BEFORE_RESTART}` : '   no output yet', { fg: t().muted, italic: true })],
+      ]
     return lines.map((l): Line => [sp('   '), sp(truncate(l, width() - 4), { fg: t().text })])
   })
   return (
