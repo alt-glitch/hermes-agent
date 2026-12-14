@@ -159,7 +159,7 @@ def test_hub_search_uses_profile_cache_and_never_grants_trust_from_catalog(tmp_p
             (IDENT, "builtin"), ("skills-sh/other/repo/walk", "community"),
             ("examples/library/guides/walk", "community")]
         result = client.ok("skills.search", {"query": "walk", "source": "example"})
-        assert [row["identifier"] for row in result["skills"]] == ["github/examples/library/guides/walk"]
+        assert [row["identifier"] for row in result["skills"]] == ["examples/library/guides/walk"]
         assert client.fails("skills.search", {"query": "", "limit": 0}) == "invalid_params"
         # A source filter still lists the optional skills beside that source's rows, as main does.
         remote = json.loads(cli(tmp_path, "search", "walk", "--source", "github", "--json").stdout)

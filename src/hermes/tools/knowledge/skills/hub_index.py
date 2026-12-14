@@ -343,6 +343,11 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         if source == "all":
             indexed = _indexed(index_rows, text, shipped)
             found += indexed
+        elif source not in SOURCE_IDS:
+            # A provider (`--source openai`): the index narrowed to its rows before they are ranked and cut, as
+            # `main` does (e75b5a2d38); no registry is asked for it (5457c48df2).
+            mine = [r for r in index_rows if isinstance(r, dict) and _provider(r) == source.strip().lower()]
+            found += _indexed(mine, text, shipped)
         elif source not in _LIVE:
             found += _remote(index_rows, source, text.strip())
         if source in ("all", "browse-sh"):

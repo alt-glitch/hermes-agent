@@ -73,8 +73,13 @@ INDEX = {"version": 3, "skill_count": 9, "skills": [
     _row("compress", "browse-sh", "browse-sh/ilovepdf.com/compress-abc123", "community",
          "Compress a PDF on ilovepdf.com"),
     _row("weather-now", "clawhub", "weather-now", "community", "Today's weather"),
+    # 60 rows another provider ranks first for "form": a cut before the provider filter would leave none of OpenAI's.
+    *(_row(f"form-filler-{i}", "github", f"example/fillers/skills/form-filler-{i}", "community", "Filler",
+           repo="example/fillers", path=f"skills/form-filler-{i}", extra={"provider": "Example"}) for i in range(60)),
     _row("notes", "github", "someone/skills/skills/notes", "community", "Other notes",
          repo="someone/skills", path="skills/notes"),
+    _row("pdf-forms", "github", "openai/skills/skills/pdf-forms", "trusted", "Fill PDF forms",
+         repo="openai/skills", path="skills/pdf-forms", extra={"provider": "OpenAI"}),
     _row("spreadsheet", "github", "openai/skills/skills/spreadsheet", "trusted", "Edit a pdf export of a sheet",
          repo="openai/skills", path="skills/spreadsheet", extra={"provider": "OpenAI"}),
 ]}
@@ -189,6 +194,9 @@ CASES = {
     "source-clawhub": ("zebra", "clawhub", 50),
     "source-lobehub": ("zebra", "lobehub", 50),
     "source-skills-sh": ("zebra", "skills-sh", 50),
+    "a-provider-narrows-before-the-cut": ("pdf", "openai", 1),
+    "a-provider-with-no-match-asks-no-registry": ("zebra", "openai", 50),
+    "a-provider-is-not-crowded-out": ("form", "openai", 50),
 }
 
 
@@ -197,7 +205,7 @@ def test_search_finds_what_main_finds(stand: StandIn, optional: Path, tmp_path: 
     query, source, limit = CASES[case]
     theirs = _main(stand, optional, tmp_path, query, source, limit)
     ours = _ours(stand, optional, tmp_path, query, source, limit)
-    assert theirs, "main found nothing: the fixture does not exercise the case"
+    assert theirs or "no-match" in case, "main found nothing: the fixture does not exercise the case"
     assert _by_trust(ours) == _by_trust(theirs), json.dumps({"main": theirs, "ours": ours}, indent=1)
 
 
