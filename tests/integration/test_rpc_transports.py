@@ -9,8 +9,8 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from pathlib import Path
 from contextlib import closing
+from pathlib import Path
 from typing import Any
 
 import psutil
