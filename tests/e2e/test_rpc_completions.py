@@ -63,3 +63,32 @@ def test_a_background_process_completion_runs_as_the_next_turn(stdio: Any) -> No
     assert [t["outcome"] for t in _turns(peer)] == ["answered", "answered"]
     last = _requests(log)[-1]["messages"]
     assert last[-1]["role"] == "user" and "finished-in-background" in last[-1]["content"]
+
+
+def test_a_result_that_arrives_while_the_person_is_asked_waits_for_the_answer(world: Any, stdio: Any,
+                                                                              tmp_path: Any) -> None:
+    """Harness invariant 38: a child that finishes while the parent's turn waits on the person leaves the question
+    open and starts nothing; its result runs once, as the turn after the answered one."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    _home, _log = world([
+        {"when": "Tidy up", "tool_calls": [{"name": "delegate_task", "arguments": {"goal": "Count the lines"}}]},
+        {"when": "Tidy up", "tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+        {"when": "Count the lines", "text": "There are 3 lines."},
+        {"when": "Tidy up", "text": "Left it alone."},
+        {"when": "Tidy up", "text": "The count came back: 3."}])
+    peer, _ = stdio(None)
+    peer.call("session.follow", {"session": "ask"})
+    peer.call("turn.send", {"session": "ask", "request": "ask-1", "text": "Tidy up.", "create": {"source": "tui"}})
+    prompt = peer.until("prompt.opened", timeout=60)["event"]["prompt"]
+    peer.pump(lambda: any(e["event"]["kind"] == "delegation.changed"
+                          and e["event"]["delegation"]["children"][0]["state"]["kind"] == "succeeded"
+                          for e in peer.events), timeout=60)
+    assert [e["event"]["kind"] for e in peer.events].count("turn.started") == 1
+    assert "prompt.closed" not in [e["event"]["kind"] for e in peer.events]
+    answer = {"kind": "approval", "decision": "deny"}
+    assert peer.call("turn.respond", {"session": "ask", "prompt": prompt["id"], "answer": answer})["accepted"]
+    peer.pump(lambda: len(_turns(peer)) >= 2, timeout=60)
+    assert [t["outcome"] for t in _turns(peer)] == ["answered", "answered"] and target.exists()
+    history = peer.call("sessions.messages", {"session": "ask"})["messages"]
+    assert history[-1]["parts"][0]["text"] == "The count came back: 3."
