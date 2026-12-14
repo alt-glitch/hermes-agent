@@ -191,10 +191,20 @@ machine where the work runs. `just check` runs these after the static checks, bu
 
 ## How these instructions were checked
 
-On 2026-12-14 a clone of this branch was run on Linux in a sandbox that hid the machine the work runs on (its
-reference trees, the original checkout and `~/.hermes`): `uv sync`, `just install`, the jar download and `just
-audit` passed every gated line; `main-setup.sh` provisioned `main` in about three minutes from cold caches; the
-comparison files run there against that `main` passed (one telemetry case failed once, under load, and passed on a
-rerun), and without it they skipped with a reason. Known at this revision, not caused by the setup: `contracts`
-reports 484 of 497 files matching, `ts-types` rows above its baseline, and one Tern test fails ("a low disk reminder
-stays in the dock until the profile accepts a choice").
+On 2026-12-14, on Linux, in a sandbox that hid the machine the work runs on (its reference trees, the original
+checkout and `~/.hermes`), from a fresh clone of this branch:
+
+- `uv sync`, `just install`, the jar download and `just audit`: every gated line passed.
+- `main-setup.sh` provisioned `main` in about three minutes from cold caches.
+- `tests/differential` and the test files that name the work machine's paths, without `main`: every comparison
+  skipped with a reason; nothing failed.
+- The 36 comparison files that read optional extras plus the CLI slash and session-row files, with `--main` and no
+  extras (`TMPDIR=/tmp`): 536 passed, 189 skipped (each naming what it needs). Eight cases differed: seven
+  scenarios of `test_cli_slash_vs_main.py` and one of `test_slash_gateway_vs_main.py`, all because the rewrite's
+  banner lists the `computer_use` toolset where this `main` did not. That is not resolved; on the work machine
+  those cases are judged against its own `main`.
+- The TypeScript tests with the two variables set: desktop 608 passed, terminal UI 196 passed.
+
+The full Python suite was not run in the sandbox, with or without `main`. Known at this revision, not caused by the
+setup: `contracts` reports 484 of 497 files matching, `ts-types` has rows above its baseline, and one Tern test
+fails ("a low disk reminder stays in the dock until the profile accepts a choice").
