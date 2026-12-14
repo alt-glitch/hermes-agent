@@ -64,6 +64,10 @@ if TYPE_CHECKING:
 
 FTS_STORAGE_VERSION = 3
 
+STABLE_PROMPT_CHARS = "_stable_prompt_chars"
+"""`sessions.model_config` key: how many leading characters of the pinned prompt are its stable tier (the head the
+Messages wire marks as a cache breakpoint of its own), so a resumed conversation keeps that breakpoint."""
+
 
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
@@ -246,16 +250,18 @@ class SessionStore:
             self._pricing = updated
         return True
 
-    def repin(self, session_id: str, system_prompt: str, tool_surface: str) -> None:
+    def repin(self, session_id: str, system_prompt: str, tool_surface: str, stable_chars: int) -> None:
         """Point the session at a new prompt and tools[] (rebuilt for another model), stored content-addressed like
-        the others; its rows are untouched."""
+        the others, with the length of the prompt's stable head; its rows are untouched."""
         prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
 
         def change(conn: sqlite3.Connection) -> None:
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                              [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
-            conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, tool_names = ?"
-                         " WHERE id = ?", (prompt_hash, tools_hash, session_id))
+            conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, tool_names = ?,"
+                         f" model_config = json_set(CASE WHEN json_valid(model_config) THEN model_config ELSE '{{}}'"
+                         f" END, '$.{STABLE_PROMPT_CHARS}', ?) WHERE id = ?",
+                         (prompt_hash, tools_hash, stable_chars, session_id))
 
         self.db.write(change)
 
@@ -411,7 +417,8 @@ def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | 
                          billing_base_url=row[8] or None,
                          usage_anchor=_usage_anchor(config, messages),
                          reasoning=pinned_effort(config, row[1], row[6]),
-                         preloaded_skills=as_str(config.get("_preloaded_skills")) or "")
+                         preloaded_skills=as_str(config.get("_preloaded_skills")) or "",
+                         stable_prompt_chars=as_int(config.get(STABLE_PROMPT_CHARS)) or 0)
 
 
 def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:

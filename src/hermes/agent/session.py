@@ -76,7 +76,15 @@ from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.model.cancel import Stop, StopIssuer
-from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, lineage, open_state
+from hermes.store import (
+    STABLE_PROMPT_CHARS,
+    ChatColumns,
+    MessageRecord,
+    SessionRecord,
+    SessionStore,
+    lineage,
+    open_state,
+)
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
 from hermes.tools import Budget, ConversationState, Provisioner, ToolSurface, restore_todos
@@ -270,8 +278,9 @@ class Session:
                 tool_surface=pinned.tools_document, billing_provider=setup.route.session_provider,
                 billing_base_url=setup.route.endpoint.url,
                 reasoning=options.reasoning,
-                model_config=options.child.model_config if options.child else (
-                    {"_preloaded_skills": setup.skills.text} if setup.skills.text else {}),
+                model_config={**(options.child.model_config if options.child else (
+                    {"_preloaded_skills": setup.skills.text} if setup.skills.text else {})),
+                    **({STABLE_PROMPT_CHARS: len(pinned.prefix)} if pinned.prefix else {})},
                 parent_session_id=options.child.parent_id if options.child and not options.child.foreign else None,
                 chat=options.chat,
                 cron=options.cron)
@@ -328,10 +337,12 @@ class Session:
                 pinned = _open.pin(setup, sid, cwd.resolve(), stored.started_at or time.time(), time.time())
                 surface, prefix = pinned.surface, pinned.prefix
                 stored = replace(stored, system_prompt=pinned.prompt, tool_surface=pinned.tools_document)
-                store.repin(sid, pinned.prompt, pinned.tools_document)
+                store.repin(sid, pinned.prompt, pinned.tools_document, len(prefix or ""))
             elif adopt is None:
                 fresh = _open.surface(setup, sid)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
+                if 0 < stored.stable_prompt_chars < len(stored.system_prompt):
+                    prefix = stored.system_prompt[:stored.stable_prompt_chars]
             else:
                 pinned = _open.pin(setup, sid, cwd.resolve(), time.time())
                 surface = pinned.surface
