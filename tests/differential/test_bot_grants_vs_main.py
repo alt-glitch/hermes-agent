@@ -9,6 +9,8 @@ import base64
 import hashlib
 import json
 import random
+import stat
+from pathlib import Path
 from typing import Any
 
 from tests.differential.baseline import requires_baseline, run_baseline
@@ -65,7 +67,7 @@ def _policy(profile: str, toolsets: list[str], mode: str, iterations: Any) -> di
     unsigned = {"version": 1, "target_profile": profile, "enabled_toolsets": toolsets, "approval_mode": mode,
                 "max_iterations": iterations}
     try:
-        digest = hashlib.sha256(grants.canonical(unsigned)).hexdigest()
+        digest = hashlib.sha256(json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     except TypeError:
         digest = "0" * 64
     return {**unsigned, "policy_digest": digest}
@@ -134,8 +136,8 @@ def test_grants_catalogs_and_policies_as_main() -> None:
     catalogs = [{"installation_id": inst, "persistent": persistent, "endpoint": grants.endpoint(url),
                  "policy": policy} for (inst, persistent, url), policy in zip(catalog_inputs, good, strict=True)]
     ours_catalogs = [_attempt(lambda c=c: grants.Catalog.of(
-        c["installation_id"], grants.ExecutionPolicy.parse(c["policy"]), c["endpoint"],
-        persistent_process=c["persistent"]).mapping()) for c in catalogs]
+        str(c["installation_id"]), grants.ExecutionPolicy.parse(c["policy"]), dict(c["endpoint"]),
+        persistent_process=bool(c["persistent"])).mapping()) for c in catalogs]
     # Catalogs to parse: the valid ones, and each with one field changed (its digest no longer matches).
     parsed = [c[1] for c in ours_catalogs if c[0] == "ok"]
     parsed += [{**c, "text": not c["text"]} for c in parsed] + [{**c, "extra": 1} for c in parsed[:2]]
@@ -169,3 +171,36 @@ def test_grants_catalogs_and_policies_as_main() -> None:
     # Enough of each kind actually happened.
     assert sum(r[0] == "ok" for r in main["issued"]) >= 3 and sum(r[0] == "ok" for r in main["decoded"]) >= 3
     assert sum(r[0] == "ok" for r in main["policies"]) >= 1
+
+
+MAIN_FILES = """
+import json, sys
+from pathlib import Path
+from gateway.hosted_room_peer import gateway_room_grant_secret, gateway_room_grant_secret_available
+from hermes_cli.install_identity import read_or_create_install_id
+out = []
+for root in json.load(sys.stdin):
+    path = Path(root)
+    available = gateway_room_grant_secret_available(path)
+    out.append([available, read_or_create_install_id(path), gateway_room_grant_secret(path).hex()])
+print(json.dumps(out))
+"""
+
+
+def test_an_install_keeps_its_identity_and_signing_key_across_main_and_the_rewrite(tmp_path: Path) -> None:
+    """An upgraded install answers for the grants main minted, and a downgraded one for the rewrite's: both read the
+    same `install_id` and `.room-link-grant-secret`, and derive the same signing key from it."""
+    ours, theirs, odd = tmp_path / "ours", tmp_path / "theirs", tmp_path / "odd"
+    assert grants.secret(ours, create=False) is None and not (ours / grants.SECRET_FILE).exists()
+    mine = (grants.install_identity(ours), grants.secret(ours, create=True))
+    odd.mkdir()
+    (odd / "install_id").write_text("not an id\n")
+    first = run_baseline(MAIN_FILES, [str(ours), str(theirs)])
+    assert first[0][1:] == [mine[0].removeprefix("install:"), mine[1].hex()]
+    assert first[0][0] is True
+    assert (grants.install_identity(theirs), grants.secret(theirs, create=False)) == (
+        f"install:{first[1][1]}", bytes.fromhex(first[1][2]))
+    # A malformed id file is minted over, on both sides alike.
+    minted = grants.install_identity(odd)
+    assert minted is not None and run_baseline(MAIN_FILES, [str(odd)])[0][1] == minted.removeprefix("install:")
+    assert stat.S_IMODE((ours / grants.SECRET_FILE).stat().st_mode) == 0o600

@@ -12,6 +12,7 @@ side, so a rewrite gateway must read main's tokens and catalogs and write ones m
 """
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -21,12 +22,14 @@ import os
 import re
 import secrets
 import stat
+import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, cast
 from urllib.parse import urlsplit
 
+from hermes.core.fs import FileLock, atomic_write
 from hermes.core.json import JsonObject, JsonValue
 
 PROTOCOL_VERSION = 2
@@ -414,8 +417,9 @@ def needs_refresh(token: str, now: float, leeway: float = 5 * 60) -> bool:
 
 
 def secret(root: Path, *, create: bool) -> bytes | None:
-    """This install's grant secret (`<root>/.room-link-grant-secret`, 32 bytes, owner-only). Reading a capability never
-    creates it (main cf4adea747): only minting a grant does, with *create*."""
+    """This install's grant-signing key, derived from `<root>/.room-link-grant-secret` (32 random bytes, owner-only;
+    main's `gateway_room_grant_secret`). Reading a capability never creates the file (main cf4adea747): only minting
+    a grant does, with *create*; two gateways minting at once keep the first one's (no-clobber publish, 307c24e1d6)."""
     path = root / SECRET_FILE
     try:
         data = path.read_bytes()
@@ -423,22 +427,56 @@ def secret(root: Path, *, create: bool) -> bytes | None:
         if not create:
             return None
         root.mkdir(parents=True, exist_ok=True)
-        fresh = root / f"{SECRET_FILE}.{secrets.token_hex(8)}"
-        fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, secrets.token_bytes(32))
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        try:
-            os.link(fresh, path)   # no-clobber: a racing writer's secret wins and both read it
-        except FileExistsError:
-            pass
-        finally:
-            fresh.unlink()
+        with contextlib.suppress(FileExistsError):
+            atomic_write(path, secrets.token_bytes(32), mode=0o600, create_only=True)
         data = path.read_bytes()
     if len(data) != 32:
         raise GrantError("gateway RoomLink secret is invalid")
     if stat.S_IMODE(path.stat().st_mode) & 0o077:
         path.chmod(0o600)
-    return data
+    return hmac.new(data, b"hermes-hosted-room-installation-grant-v1", hashlib.sha256).digest()
+
+
+def secret_available(root: Path) -> bool:
+    """Whether this install has, or could mint, its grant secret, without minting it."""
+    try:
+        return len((root / SECRET_FILE).read_bytes()) == 32
+    except FileNotFoundError:
+        parent = root if root.exists() else next((p for p in root.parents if p.exists()), root)
+        return os.access(parent, os.W_OK | os.X_OK)
+    except OSError:
+        return False
+
+
+INSTALL_ID_FILE = "install_id"
+_INSTALL_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def install_identity(root: Path) -> str | None:
+    """The install's stable identity as room authorities name it, `install:<id>` (main's
+    `hosted_rooms.local_authority_gateway_id` over `hermes_cli.install_identity`): `<root>/install_id` holds 32 hex
+    characters, minted once on a missing or malformed file and never on a read failure. None when it can be neither
+    read nor written: an id that changed with every start would orphan every grant this install minted."""
+    path = root / INSTALL_ID_FILE
+
+    def existing() -> tuple[str | None, bool]:
+        try:
+            text = path.read_text(encoding="utf-8-sig").strip().lower()
+        except FileNotFoundError:
+            return None, True
+        except (OSError, UnicodeDecodeError):
+            return None, False
+        return (text, False) if _INSTALL_ID.fullmatch(text) else (None, True)
+
+    found, mint = existing()
+    if found is None and mint:
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            with FileLock(root / ".install_id.lock"):
+                found, mint = existing()
+                if found is None and mint:
+                    atomic_write(path, uuid.uuid4().hex + "\n", mode=0o600)
+                    found, _ = existing()
+        except OSError:
+            return None
+    return f"install:{found}" if found else None
