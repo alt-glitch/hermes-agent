@@ -24,6 +24,7 @@ def source(home: Path) -> Path:
     # An index that answers (main reads an empty one as no index and asks every registry over the network).
     index.write_text('{"skills":[{"name":"unrelated","source":"github","identifier":"someone/else/x"}]}')
     (index.parent / "browse_sh_catalog.json").write_text('{"skills":[]}')  # browse.sh's live catalog, fresh
+    (index.parent / "official_optional_dirs.json").write_text("[]")  # the official repository's live branch, fresh
     optional = home / "optional"
     path = optional / IDENT.removeprefix("official/")
     (path / "scripts").mkdir(parents=True)

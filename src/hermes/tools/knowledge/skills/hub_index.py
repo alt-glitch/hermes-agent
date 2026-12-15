@@ -19,7 +19,9 @@ from hermes.core.fs import FileLock, atomic_write, write_json
 from hermes.core.units import Seconds, seconds
 from hermes.tools.knowledge.skills import hub_registries, hub_search, hub_sources
 from hermes.tools.knowledge.skills.hub_sources import (
+    LIVE_DESCRIPTION,
     TRUSTED_REPOS,
+    LiveOfficial,
     Offer,
     Repositories,
     catalog,
@@ -214,17 +216,37 @@ def _matches(text: str, *fields: object) -> bool:
     return text in " ".join(" ".join(map(str, f)) if isinstance(f, list | tuple) else str(f) for f in fields).lower()
 
 
-def _official(optional: Path, text: str, most: int = _EACH) -> list[Offer]:
+def _official(optional: Path, text: str, live: Callable[[], list[str]], most: int = _EACH) -> list[Offer]:
     """`main`'s OptionalSkillSource.search over this install's optional skills: name, description (its first 200
-    characters, as listed) and tags."""
+    characters, as listed) and tags; then, while there is room, the ones that landed on the official repository's
+    live branch since this install was cut (*live*: their `category/skill` folders), matched on that folder."""
     found = []
+    shipped = set()
     for offer in catalog(optional):
+        shipped.add(offer.identifier.removeprefix("official/"))
         offer = replace(offer, description=offer.description[:200])
         if _matches(text, offer.name, offer.description, offer.tags):
             found.append(offer)
         if len(found) >= most:
+            return found
+    for folder in live():
+        if folder in shipped or (text and text not in folder.lower()):
+            continue
+        found.append(Offer(f"official/{folder}", folder.rsplit("/", 1)[-1], LIVE_DESCRIPTION,
+                           folder.rpartition("/")[0], rated="builtin"))
+        if len(found) >= most:
             break
     return found
+
+
+def _live_dirs(local: Path, http: Http, endpoints: Endpoints) -> Callable[[], list[str]]:
+    """The official repository's live optional-skill folders, read when first asked for and kept in the shared index
+    cache for an hour (`main`'s official_optional_dirs memo); none when it cannot be read."""
+    def read() -> list[str]:
+        value = _memo(contained(local, ".hub/index-cache/official_optional_dirs.json"),
+                      lambda: json.dumps(LiveOfficial(http, endpoints).dirs()).encode())
+        return [d for d in value if isinstance(d, str)] if isinstance(value, list) and value else []
+    return read
 
 
 def _provider(row: Mapping[str, object]) -> str:
@@ -361,12 +383,13 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         except (Blocked, HttpError, TooLarge) as error:
             raise ValueError(f"Unable to read {index}: {error}") from None
         base = index.removesuffix("/index.json")
-        found = [o for o in _official(optional, text) if source == "all"]
+        found = [o for o in _official(optional, text, _live_dirs(local, http, endpoints)) if source == "all"]
         found += [well_known_offer(base, row) for row in rows if isinstance(row.get("name"), str) and row["name"]]
         return Results(merged(found, limit), False)
     # `main` asks the optional skills alongside any source id; a provider (`--source nvidia`) narrows to that
     # provider's rows, which the optional skills never carry.
-    found = _official(optional, text, each.get("official", _EACH)) if source in SOURCE_IDS else []
+    found = (_official(optional, text, _live_dirs(local, Http(environ, policy=policy or UrlPolicy()), endpoints),
+                       each.get("official", _EACH)) if source in SOURCE_IDS else [])
     shipped = frozenset(o.identifier for o in catalog(optional))
     stale = False
     if source != "official":
@@ -543,13 +566,32 @@ def _from_index(row: IndexEntry, identifier: str, name: str, repos: hub_sources.
     return hub_sources.package(offer, files, name or named)
 
 
+def _official_named(local: Path, environ: Mapping[str, str], identifier: str, policy: UrlPolicy | None,
+                    endpoints: Endpoints) -> str | None:
+    """`main` asks the official optional skills before any other source, by the identifier's last segment: a folder
+    of that name in this install, else the one folder of that name on the official repository's live branch. Their
+    identifier when one answers, so `skills-sh/x/y/pdf` installs the official `pdf` as `main` does."""
+    if identifier.startswith(("official/", "https://", "http://")) or "/" not in identifier.strip("/"):
+        return None
+    tail = identifier.rstrip("/").rsplit("/", 1)[-1]
+    shipped = [o.identifier for o in catalog(optional_skills_dir(environ)) if o.identifier.rsplit("/", 1)[-1] == tail]
+    if shipped:
+        return shipped[0]
+    live = [d for d in _live_dirs(local, Http(environ, policy=policy or UrlPolicy()), endpoints)()
+            if d.rsplit("/", 1)[-1] == tail]
+    return f"official/{live[0]}" if len(live) == 1 else None
+
+
 def fetch(local: Path, environ: Mapping[str, str], identifier: str, *, name: str = "",
           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT) -> hub_sources.Package:
     """What `hermes skills install|inspect <identifier>` fetches, in `main`'s source order: a short name resolved
-    through the search first; this install's optional skill; the folder the Skills index names for an identifier it
+    through the search first; the official optional skill of the identifier's name (here or on the live branch);
+    the folder the Skills index names for an identifier it
     lists (76019320fb: never a same-named folder found by looking); otherwise the source the identifier names."""
     identifier = target(local, environ, identifier, policy=policy, endpoints=endpoints)
     optional = optional_skills_dir(environ)
+    if (official := _official_named(local, environ, identifier, policy, endpoints)) is not None:
+        identifier = official
     plain = (not identifier.startswith(("official/", "https://", "http://"))
              and hub_sources.well_known(identifier) is None and hub_registries.registry_of(identifier) is None)
     if plain:

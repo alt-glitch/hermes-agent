@@ -147,6 +147,11 @@ REPOS: dict[str, dict[str, str]] = {
         "skills/.curated/pdf-forms/SKILL.md": "---\nname: pdf-forms\ndescription: Fill PDF forms\n---\n",
         "skills/.system/sheet/SKILL.md": "---\nname: sheet\ndescription: Spreadsheets\ntags: [pdf]\n---\n"},
     "garrytan/gstack": {"pdf-browse/SKILL.md": "---\ndescription: Browse PDFs\n---\n"},
+    # The official repository's live branch: one optional skill this install has, two it does not.
+    "NousResearch/hermes-agent": {
+        "optional-skills/research/pdf-reader/SKILL.md": "---\nname: pdf-reader\n---\n",
+        "optional-skills/research/pdf-live/SKILL.md": "---\nname: pdf-live\n---\n",
+        "optional-skills/media/zebra-film/SKILL.md": "---\nname: zebra-film\n---\n"},
 }
 
 
@@ -159,6 +164,11 @@ def _github(request: Recorded) -> Reply:
                 archive.writestr(f"{parts[1]}-main/{path}", text)
         return Reply(buffer.getvalue(), headers={"Content-Type": "application/zip"})
     if request.host == "api.github.com" and parts[:1] == ["repos"] and "/".join(parts[1:3]) in REPOS:
+        if len(parts) == 3:
+            return Reply({"default_branch": "main"})
+        if parts[3:5] == ["git", "trees"]:
+            return Reply({"sha": "0" * 40, "truncated": False, "tree": [
+                {"path": p, "type": "blob", "mode": "100644"} for p in REPOS["/".join(parts[1:3])]]})
         files, path = REPOS["/".join(parts[1:3])], "/".join(parts[4:]) if parts[3:4] == ["contents"] else None
         if path in files:
             return Reply(files[path], headers={"Content-Type": "text/plain"})
@@ -261,6 +271,9 @@ def test_search_finds_what_main_finds(stand: StandIn, optional: Path, tmp_path: 
     theirs = _main(stand, optional, tmp_path, query, source, limit)
     ours = _ours(stand, optional, tmp_path, query, source, limit)
     assert theirs or "no-match" in case, "main found nothing: the fixture does not exercise the case"
+    if case in ("index-hit-with-official-and-browse-sh", "source-official"):   # landed on live main since the cut
+        assert {r["identifier"] for r in theirs} >= {"official/research/pdf-live"}, theirs
+        assert "official/research/pdf-reader" in {r["identifier"] for r in theirs}
     if source == "github":
         assert {r["name"] for r in theirs if r["source"] == "github"} == {"pdf", "tagged", "pdf-forms", "sheet",
                                                                           "pdf-browse"}, theirs
