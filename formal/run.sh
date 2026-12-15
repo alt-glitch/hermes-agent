@@ -32,7 +32,7 @@ verdict() {
     inv=${inv#Invariant }; inv=${inv#Action property }; echo "fail:${inv% is violated}"
   elif grep -q 'Deadlock reached' "$log"; then
     echo fail:deadlock
-  elif grep -q 'Temporal properties were violated' "$log"; then
+  elif grep -qE 'Temporal properties were violated|Temporal property [A-Za-z0-9_]+ was violated' "$log"; then
     echo fail:property
   else
     echo error

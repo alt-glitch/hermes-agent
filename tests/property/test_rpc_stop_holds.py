@@ -16,6 +16,7 @@ kept here from the rules alone, and the registry must agree with it after every 
 
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from hypothesis import settings
@@ -24,11 +25,13 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, ru
 from tests.integration.waiting import until
 from tests.property.test_rpc_turn_claim import REQUESTS, SESSION, GatedAgent, World
 
-from hermes.rpc.live.sessions import Live
+from hermes.rpc.live.sessions import Ended, Live
 from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Send
-from hermes.rpc.types import Epoch, RequestId
+from hermes.rpc.types import Epoch, Message, MessageId, RequestId, TextPart
 from hermes.store.admissions import Admissions
+from hermes.store.records import MessageRecord, SessionRecord
+from hermes.store.sessions import SessionStore
 
 
 class StopHolds(RuleBasedStateMachine):
@@ -221,3 +224,129 @@ def test_what_a_stop_held_stays_held_across_a_restart_without_a_resend() -> None
         assert m._running() == REQUESTS[1]
     finally:
         m.teardown()
+
+
+# The two schedules `formal/held_queue` found (`HeldQueueGap_Taken.cfg`, `HeldQueueGap_Orphans.cfg`): what a
+# person's Stop held runs by itself after the process dies.
+
+class SteerTakingAgent(GatedAgent):
+    """A body that, when told, takes the steer at the inbox head (`TurnHost.take_steer`, as the engine does when a
+    tool finishes) and then works on until released, however long a stop takes it (a tool slow to stop). It hands
+    back what it took and did not land when it ends (`steers_returned`, as `_Relay.pushed` is)."""
+
+    def __init__(self, world: World) -> None:
+        super().__init__(world)
+        self.take = threading.Event()
+        self.taken: list[tuple[RequestId, str]] = []
+
+    def run(self, job, host):  # type: ignore[no-untyped-def]
+        world = self.world
+        with world.lock:
+            world.starts[job.request] += 1
+            gate = self.gates.setdefault(job.request, threading.Event())
+            world.waiting.add(job.request)
+        try:
+            user = MessageRecord(role="user", content=job.text, timestamp=time.time(), uid=job.request)
+            store = SessionStore(world.db)
+            created = not world.session_exists()
+            if created:
+                store.create(SessionRecord(
+                    id=job.session, source="test", model="m", started_at=1.0, cwd="/", profile_name="default",
+                    user_id=None, system_prompt="p", tool_surface="[]", billing_provider="custom",
+                    billing_base_url="http://x"), user)
+            else:
+                store.append(job.session, user)
+            host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
+                               created_at=user.timestamp), created)
+            self.take.wait(5)
+            if (taken := host.take_steer()) is not None:
+                self.taken.append(taken)
+            gate.wait(10)
+            host.steers_returned(self.taken)
+            return Ended("interrupted" if job.cancel.is_set else "answered")
+        finally:
+            with world.lock:
+                world.waiting.discard(job.request)
+
+
+def _send(live: Live, world: World, request: RequestId, mode: str = "queue") -> None:
+    live.send(Send(session=SESSION, request=request, text=f"text of {request}", mode=mode,  # type: ignore[arg-type]
+                   create=NewSession(source="test")), lambda _session: world.session_exists())
+
+
+def _held(live: Live) -> list[RequestId]:
+    session = live.session(SESSION)
+    with session.lock:
+        return [e.request for e in session.inbox if e.held]
+
+
+def test_a_steer_the_turn_took_stays_held_when_the_process_dies_while_the_turn_stops(tmp_path: Path) -> None:
+    """Stop lands after the running turn took a steer at a tool boundary and before it handed it back; the process
+    dies in between (killed while a tool was slow to stop). The steer was never a turn of its own and the person
+    stopped: the next process must hold it, not run it."""
+    world = World(tmp_path)
+    first = SteerTakingAgent(world)
+    old = Live(Streams(Epoch("00000001")), Admissions(world.db), first, epoch=1)
+    old.orphans()
+    old.recover()
+    new: Live | None = None
+    try:
+        _send(old, world, REQUESTS[0])
+        until(lambda: REQUESTS[0] in world.waiting, timeout=5, interval=0.002)
+        _send(old, world, REQUESTS[1], "steer")
+        first.take.set()
+        until(lambda: bool(first.taken), timeout=5, interval=0.002)
+        old.interrupt(SESSION, None)          # the person's Stop, while the body still holds the steer
+        new = Live(Streams(Epoch("00000002")), Admissions(world.db), GatedAgent(world), epoch=2)
+        new.orphans()                         # the old process is gone: the next one boots over the same file
+        new.recover()
+        assert world.starts[REQUESTS[1]] == 0, "the stopped steer ran as a turn of its own after the restart"
+        assert _held(new) == [REQUESTS[1]]
+    finally:
+        first.gates[REQUESTS[0]].set()
+        old.close()
+        old.join(timeout=5)
+        if new is not None:
+            for gate in list(new.engine.gates.values()):  # type: ignore[attr-defined]
+                gate.set()
+            new.close()
+            new.join(timeout=5)
+        world.db.close()
+
+
+def test_a_held_input_stays_held_when_another_is_taken_back_before_recovery(tmp_path: Path) -> None:
+    """A host that resends what it kept before `recover` (the messaging gateway's replay) adopts one held input,
+    and it is taken back (a run cancelled over the API) before `recover` adopts the rest. The other held input
+    must stay held: writing the holds from the inbox alone forgot it, and `recover` started it."""
+    world = World(tmp_path)
+    agent = GatedAgent(world)
+    old = Live(Streams(Epoch("00000001")), Admissions(world.db), agent, epoch=1)
+    old.orphans()
+    old.recover()
+    new: Live | None = None
+    try:
+        for request in REQUESTS[:3]:
+            _send(old, world, request)
+        until(lambda: REQUESTS[0] in world.waiting, timeout=5, interval=0.002)
+        old.interrupt(SESSION, None, hold=True)
+        until(lambda: old.session(SESSION).claim is None, timeout=5, interval=0.002)
+        assert _held(old) == REQUESTS[1:3]
+        old.close()
+        old.join(timeout=5)
+        new = Live(Streams(Epoch("00000002")), Admissions(world.db), GatedAgent(world), epoch=2)
+        new.orphans()
+        _send(new, world, REQUESTS[1])        # the host's resend adopts it, held
+        assert _held(new) == [REQUESTS[1]]
+        assert new.cancel_request(SESSION, REQUESTS[1])
+        new.recover()
+        assert world.starts[REQUESTS[2]] == 0, "a held input ran by itself after another was taken back"
+        assert _held(new) == [REQUESTS[2]]
+    finally:
+        old.close()
+        old.join(timeout=5)
+        if new is not None:
+            for gate in list(new.engine.gates.values()):  # type: ignore[attr-defined]
+                gate.set()
+            new.close()
+            new.join(timeout=5)
+        world.db.close()
