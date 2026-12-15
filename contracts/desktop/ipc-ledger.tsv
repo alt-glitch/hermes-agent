@@ -237,7 +237,7 @@ hermes:selectSavePath	kept	ipc:dialog.save	guess	Same.
 hermes:setting:defaultProjectDir:get	merged	ipc:settings.get	guess	projectDir is a desktop setting.
 hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open;ipc:settings.set	guess	Pick a folder, then store it.
 hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	guess	As defaultProjectDir:get.
-hermes:skin:local	missing		-	main hands the first paint the local skin before the gateway answers; not traced yet.
+hermes:skin:local	missing		-	main reads the profile's display.skin and skins/<name>.yaml from HERMES_HOME before the first paint (local-skin.ts), so a window whose remote primary is offline still paints the user's skin; the rewrite takes the skin from the backend's config only.
 hermes:spellcheck:dictionary	merged	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:66	Add or remove one word in the caller's own session dictionary (learn/forget, same word pattern). main's plugin SDK door host.spellcheck has no counterpart in the rewrite's plugin SDK yet.
 hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	guess	Same.
 hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	guess	Same.
@@ -257,7 +257,7 @@ hermes:translucency	kept	ipc:appearance.translucency	guess	Same.
 hermes:translucency:support	merged	boot:translucency	read:main electron/main.ts translucency:support	What the OS can back (translucency, glass) is a boot fact read before the first paint (ipc/boot.ts translucency).
 hermes:ui-preferences:changed	kept	ipc:prefs.changed	guess	Same.
 hermes:ui-preferences:read	kept	ipc:prefs.read	guess	Same.
-hermes:ui-preferences:snapshot	missing		-	main reads the preferences before the first paint (sendSync); not traced yet.
+hermes:ui-preferences:snapshot	merged	ipc:prefs.read	read:main electron/ui-preferences.ts:370	main read the snapshot synchronously in preload so the first paint had it; the renderer awaits prefs.read in createWindow before its first paint (src/app/services.ts createWindow).
 hermes:ui-preferences:write	kept	ipc:prefs.write	guess	Same.
 hermes:uninstall:openAppsSettings	missing		-	main's desktop uninstaller (desktop-uninstall.ts); audit row 44.
 hermes:uninstall:run	missing		-	As uninstall:openAppsSettings.
