@@ -79,6 +79,7 @@ from hermes.model.cancel import Stop
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
+from hermes.rpc.device import DeviceRoutes
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
@@ -173,6 +174,8 @@ class AgentEngine:
     background delegation's result, a background process's completion or watch match): the registry queues it
     (`Live.completion`), and a job with `completion` set runs it here. The default drops the call: a host that
     runs no turns between the user's leaves the notification waiting for the next one."""
+    devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))
+    """Each conversation's route to the user's computer (`device.declare`); empty until a Desktop declares one."""
     bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
@@ -252,8 +255,9 @@ class AgentEngine:
                 with job.cancel.on_cancel(stop):
                     desktop = (job.desktop.bind(job.session, job.cancel, cwd=opened.session.cwd)
                                if job.desktop else None)
+                    device = self.devices.route(job.session)
                     result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
-                                                     instructions=job.instructions, desktop=desktop)
+                                                     instructions=job.instructions, desktop=desktop, device=device)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -424,12 +428,11 @@ class AgentEngine:
 
     def close(self) -> None:
         """The process is ending: the plugins of every open conversation that has messages hear `session.end`
-        (`closed`); one opened ahead and never used never started."""
+        (`closed`; `Session.finish` skips one opened ahead and never used)."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
-            if entry.session.started:
-                entry.session.finish("closed")
+            entry.session.finish("closed")
             entry.session.close()
 
     def ended(self, key: SessionId, reason: str) -> None:

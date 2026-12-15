@@ -1,0 +1,29 @@
+{
+ "type": "object",
+ "properties": {
+  "id": {
+   "type": "string"
+  },
+  "device_id": {
+   "type": "string"
+  },
+  "wait_seconds": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 20
+  },
+  "notify_when_ready": {
+   "type": "boolean",
+   "description": "Default true. When pending and push is configured, schedule one Hermes reply after data arrives or expires."
+  },
+  "idempotency_key": {
+   "type": "string",
+   "description": "Unique key for this action. Reuse the same key for retries; never create a new key to retry."
+  }
+ },
+ "required": [
+  "id",
+  "idempotency_key"
+ ],
+ "additionalProperties": false
+}

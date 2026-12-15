@@ -1,4 +1,5 @@
-"""The active profile's local encrypted store, exposed as metadata and write-only fields."""
+"""The active profile's local encrypted store, exposed as metadata and write-only fields; and whether the user's own
+signed-in browser profile can be used on this machine (the Settings row beside the vault)."""
 
 from dataclasses import asdict
 from typing import TYPE_CHECKING
@@ -17,6 +18,15 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.VAULT_ADD)(save)
     handlers.add(m.VAULT_UPDATE)(save)
     handlers.add(m.VAULT_REMOVE)(remove)
+    handlers.add(m.BROWSER_REAL_PROFILE)(real_profile)
+
+
+def real_profile(call: Call[Services], params: m.Empty) -> m.RealProfileSupport:
+    """Checked before the user turns the setting on, as main's status did, so the row can say why it cannot."""
+    from hermes.tools.browser.real_profile import blocker
+
+    why = blocker(config_files.environ(call.services.home))
+    return m.RealProfileSupport(available=why is None, blocker=why)
 
 
 def _metadata(item: Item) -> m.VaultItem:

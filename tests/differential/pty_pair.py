@@ -58,6 +58,29 @@ def user_texts(body: dict) -> list[str]:
     return texts
 
 
+def _shared_facts(shared: Path) -> dict:
+    """*shared*'s `facts.json`, or the last copy of it a run saw.
+
+    Every Hermes process on that store churns it: the rewrite's pm take-over converts and removes `facts.json`, and
+    main rewrites it while it reinstalls an entry, so at a given moment the file may be missing. Each run that finds
+    it keeps a copy beside the store (`<store>.facts.json`, outside the folder either Hermes manages); a run that does
+    not reads that copy instead, so the scenario never depends on the moment it starts.
+    """
+    kept = shared.with_name(f"{shared.name}.facts.json")
+    try:
+        text = (shared / "facts.json").read_text(encoding="utf-8")
+        facts = json.loads(text)
+    except (FileNotFoundError, json.JSONDecodeError):
+        if not kept.is_file():
+            raise FileNotFoundError(f"{shared / 'facts.json'} is missing and no run has kept a copy at {kept}") \
+                from None
+        return json.loads(kept.read_text(encoding="utf-8"))
+    staged = kept.with_name(f"{kept.name}.{os.getpid()}")
+    staged.write_text(text, encoding="utf-8")
+    staged.replace(kept)
+    return facts
+
+
 def own_store(run: Path, shared: Path) -> Path:
     """`<run>/store/runtime`: the shared store *shared* (main's, from baseline.env) as a stock install holds it.
 
@@ -74,7 +97,7 @@ def own_store(run: Path, shared: Path) -> Path:
     for entry in shared.iterdir():
         if entry.is_dir():
             (store / entry.name).symlink_to(entry.resolve(), target_is_directory=True)
-    facts = json.loads((shared / "facts.json").read_text(encoding="utf-8"))
+    facts = _shared_facts(shared)
     if "cua-driver" not in facts["packages"]:
         rows = json.loads((shared / "store.json").read_text(encoding="utf-8"))["entries"]
         for name, row in rows.items():

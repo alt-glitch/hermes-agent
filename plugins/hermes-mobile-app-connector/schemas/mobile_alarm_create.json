@@ -1,0 +1,53 @@
+{
+ "type": "object",
+ "properties": {
+  "at": {
+   "type": "string",
+   "description": "ISO 8601 date and time with timezone"
+  },
+  "time": {
+   "type": "string",
+   "description": "24-hour HH:MM in the device's local time"
+  },
+  "weekdays": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "enum": [
+     "monday",
+     "tuesday",
+     "wednesday",
+     "thursday",
+     "friday",
+     "saturday",
+     "sunday"
+    ]
+   },
+   "description": "Repeat on these days. Only with time."
+  },
+  "label": {
+   "type": "string",
+   "description": "Short title shown when it rings, at most 100 characters"
+  },
+  "device_id": {
+   "type": "string"
+  },
+  "wait_seconds": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 20
+  },
+  "notify_when_ready": {
+   "type": "boolean",
+   "description": "Default true. When pending and push is configured, schedule one Hermes reply after data arrives or expires."
+  },
+  "idempotency_key": {
+   "type": "string",
+   "description": "Unique key for this action. Reuse the same key for retries; never create a new key to retry."
+  }
+ },
+ "required": [
+  "idempotency_key"
+ ],
+ "additionalProperties": false
+}

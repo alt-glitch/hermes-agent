@@ -126,6 +126,7 @@ __all__ = [
     "RuntimeSection",
     "SecretsBitwardenEncryptedCacheSection",
     "SecretsBitwardenSection",
+    "SecretsCommandSection",
     "SecretsOnepasswordSection",
     "SecretsSection",
     "SecurityApprovalSection",
@@ -4168,17 +4169,42 @@ class SecretsOnepasswordSection(Section):
     override_existing: bool
 
 
+class SecretsCommandSection(Section):
+    """`secrets.command`."""
+
+    __slots__ = ("command", "enabled", "helper_timeout_seconds", "override_existing")
+    PATH = ("secrets", "command")
+    FIELDS = (
+        ("enabled", "enabled", None),
+        ("command", "command", None),
+        ("helper_timeout_seconds", "helper_timeout_seconds", None),
+        ("override_existing", "override_existing", None),
+    )
+    enabled: bool
+    command: str
+    helper_timeout_seconds: float
+    override_existing: bool
+
+
 class SecretsSection(Section):
     """`secrets`."""
 
-    __slots__ = ("bitwarden", "onepassword")
+    __slots__ = ("bitwarden", "command", "onepassword", "preserve_existing", "profile_alias", "sources")
     PATH = ("secrets",)
     FIELDS = (
         ("bitwarden", "bitwarden", SecretsBitwardenSection),
         ("onepassword", "onepassword", SecretsOnepasswordSection),
+        ("sources", "sources", None),
+        ("preserve_existing", "preserve_existing", None),
+        ("profile_alias", "profile_alias", None),
+        ("command", "command", SecretsCommandSection),
     )
     bitwarden: SecretsBitwardenSection
     onepassword: SecretsOnepasswordSection
+    sources: tuple[JsonValue, ...]
+    preserve_existing: tuple[JsonValue, ...]
+    profile_alias: bool
+    command: SecretsCommandSection
 
 
 class BotDesktopSection(Section):

@@ -81,8 +81,13 @@ from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
 from hermes.tools import Budget, ConversationState, Provisioner, ToolSurface, restore_todos
 from hermes.tools import packages as tool_packages
+from hermes.tools.device.descriptor import agent_host_summary
+from hermes.tools.device.prompt import block as device_block
+from hermes.tools.device.schema import offered
 from hermes.tools.exec import Notice as ProcessEvent
+from hermes.tools.exec import PolicyError
 from hermes.tools.exec import completions as process_events
+from hermes.tools.exec import policy as terminal_policy
 from hermes.tools.exec.environment import reattach
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
@@ -90,6 +95,7 @@ if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off
     from hermes.agent.delegation.calls import Delegations
     from hermes.agent.review.curation import CuratorTask
     from hermes.tools.bots.message import BotDoor
+    from hermes.tools.device.route import DeviceRoute
     from hermes.tools.registry.types import Desktop, ToolContext
 
 logger = logging.getLogger(__name__)
@@ -200,6 +206,7 @@ class Session:
         self._cancel: Cancel | None = None
         self._live: Live | None = None
         self._context, self._personality = setup.options.context, ""
+        self._device = ""   # the "User's computer" block for the device a Desktop declared (`run_turn(device=)`)
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
@@ -361,7 +368,8 @@ class Session:
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
-                 cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None) -> TurnResult:
+                 cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None,
+                 device: DeviceRoute | None = None) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -372,7 +380,8 @@ class Session:
         message (a cron run's, shown and stored with it; a turn's guidance, `Kind.GUIDANCE`, on the
         model's copy only, never in the system prompt, so the cached prefix holds). A caller that
         owns the work before the turn begins can supply its stop signal, including a stop already
-        requested."""
+        requested. *device*: the user's own
+        computer a Desktop declared for this conversation (its tools gain `device`, the request names it)."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
@@ -387,6 +396,7 @@ class Session:
             self._lock.release()
             raise
         self._rebuild_if_asked()
+        self._use_device(device)
         on_event, self._notices = shown(on_event or _ignore, self._notices), ()
         on_event = self._snapshots.watching(on_event) if self._snapshots else on_event
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
@@ -401,7 +411,7 @@ class Session:
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
-                                                            desktop=desktop)),
+                                                            desktop=desktop, user_device=device)),
                         environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel,
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
@@ -486,6 +496,28 @@ class Session:
         self.surface = surface
         if self._sink is not None:
             self._sink.repin(_open.tools_document(surface))
+
+    def _use_device(self, route: DeviceRoute | None) -> None:
+        """The user's computer this turn may act on: its tools offer `device` and the request carries the "User's
+        computer" block (`main` rebuilds its agent for a new device: one prompt-cache break, here too). A route that
+        went away keeps neither; a withdrawn one keeps both (its calls are refused)."""
+        device = route.device if route is not None else None
+        host = agent_host_summary(self._terminal_backend())
+        surface = offered(self.surface, device, host)
+        if surface is not self.surface:
+            self.surface = surface
+            if self._sink is not None:
+                self._sink.repin(_open.tools_document(surface))
+        block = device_block(device, host) if device is not None else ""
+        if block != self._device:
+            self._device = block
+            self._compose()
+
+    def _terminal_backend(self) -> str:
+        try:
+            return terminal_policy(self._setup.config, self._setup.environ).backend
+        except PolicyError:
+            return "local"
 
     def _hook_context(self, text: str) -> str:
         """Plugin `turn.start`: each hook's text, in plugin order (`main`'s `pre_llm_call` context)."""
@@ -613,7 +645,8 @@ class Session:
         self._compose()
 
     def _compose(self) -> None:
-        self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._personality) if part)
+        self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._device, self._personality)
+                                              if part)
 
     def _reading(self, on_event: EventSink | None) -> EventSink:
         """Keep the provider's counts `/context` reads: the turn's first reply and its newest."""
@@ -748,8 +781,8 @@ class Session:
         Only a real end calls it (exit, `/new`, delete, shutdown, expiry), never `close()`: a server closes and
         reopens Sessions from memory while their conversations go on (`main`'s `on_session_finalize`)."""
         plugins = self._setup.plugins
-        if self._finished or plugins is None or not plugins.any_hooks:
-            return
+        if self._finished or plugins is None or not plugins.any_hooks or not self.started:
+            return   # a conversation with no message never started, so it does not end either
         self._finished = True
         from hermes_plugin.hooks import SessionEnd
 
