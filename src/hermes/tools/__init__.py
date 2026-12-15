@@ -61,6 +61,7 @@ from hermes.tools.registry.types import (
     ToolOutcome,
     ToolSpec,
 )
+from hermes.tools.registry.verdict import throttled, write_landed
 
 __all__ = [
     "Approval",
@@ -106,6 +107,8 @@ __all__ = [
     "result_chars",
     "run_tool",
     "sync_bundled_skills",
+    "throttled",
+    "write_landed",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

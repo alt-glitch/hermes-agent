@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.agent.events import Event
 from hermes.agent.review import notices
-from hermes.agent.review.cadence import Cadence, enabled
+from hermes.agent.review.cadence import Cadence, Due, enabled
 from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.review.runner import CANCEL_WAIT, Listener, Reviews
 from hermes.core.config.store import Config
@@ -31,7 +31,8 @@ class BackgroundReview:
         model for one review (its own retries and credentials, closed after)."""
         self.cadence = Cadence.from_config(config, prior_turns)
         self.reviews = Reviews()
-        self._active = active and enabled(config)
+        self._eligible = active                  # this conversation may review at all (a person's /refine)
+        self._active = active and enabled(config)  # ... and review by itself
         self._notify = notices.mode(config.get("display.memory_notifications"))
         block = config.get("auxiliary.background_review")
         block = block if isinstance(block, Mapping) else {}
@@ -53,9 +54,24 @@ class BackgroundReview:
         due = self.cadence.turn_ended()
         if not (self._active and answered and due):
             return False
-        from hermes.agent.review import fork  # the fork loads when a review is due, not with the session
+        return self._start(due, "", snapshot, surface=surface, tools=tools, request=request)
 
-        plan = fork.Plan(due, self.cadence.memory_store, self._extra, fork.budget(self._budget_input, self._window))
+    def refine(self, focus: str, snapshot: Sequence[Mapping[str, Any]], *, skills: bool, surface: ToolSurface,
+               tools: ToolContext, request: fork.Request) -> bool:
+        """`/refine [focus]`: review now, whatever the cadence and `auxiliary.background_review.enabled` say (a
+        person asked; `main`'s explicit review, #87250): memory, and skills when the conversation has
+        skill_manage. False when this conversation cannot review or another review is still running."""
+        if not self._eligible:
+            return False
+        return self._start(Due(memory=True, skills=skills), focus, snapshot, surface=surface, tools=tools,
+                           request=request)
+
+    def _start(self, due: Due, focus: str, snapshot: Sequence[Mapping[str, Any]], *, surface: ToolSurface,
+               tools: ToolContext, request: fork.Request) -> bool:
+        from hermes.agent.review import fork  # the fork loads when a review starts, not with the session
+
+        plan = fork.Plan(due, self.cadence.memory_store, self._extra, fork.budget(self._budget_input, self._window),
+                         focus=focus)
         head = copy.deepcopy(tuple(snapshot))   # the live transcript never reaches the fork's thread
         notify = self._notify
 

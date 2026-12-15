@@ -570,7 +570,8 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
         model=setup.route.model, provider=setup.route.provider, platform=options.platform,
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
         Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=tools.live_toolsets,
-               skip_context_files=options.ignore_rules or options.child is not None, explain_files=explain_files,
+               skip_context_files=not context_files(options), explain_files=explain_files,
+               load_soul=not (options.ignore_rules or options.child is not None),
                skip_memory=options.child is not None or options.curator is not None,
                toolchain=toolchain, preloaded_skills=skills.text,
                now=Instant(now) if now is not None else None,
@@ -775,3 +776,10 @@ class Sink:
             self.created = True
         withheld = "withheld_prompt" in (meta.metadata or {})
         self.stored(row, message_id, message.uid or "", meta.message, withheld)
+
+
+def context_files(options: SessionOptions) -> bool:
+    """Whether the conversation reads project context files (AGENTS.md, ...): into its prompt at the start, and those
+    of the directories its tools reach into their results (`prompt.hints`). Not for `--ignore-rules` (and safe
+    mode), a delegated child, or a conversation opened without them (`project_files`)."""
+    return options.project_files and not (options.ignore_rules or options.child is not None)

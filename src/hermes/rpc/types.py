@@ -274,6 +274,8 @@ class ClarifyPrompt:
     turn: TurnId
     call: ToolCallId | None = None
     questions: tuple[ClarifyQuestion, ...]
+    expires_at: float | None = None
+    """When nobody has answered by then (`agent.clarify_timeout`), it expires and the model reads `timed_out`."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

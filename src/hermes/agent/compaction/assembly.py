@@ -227,7 +227,7 @@ def _in_flight(rows: Sequence[Entry]) -> _Request | None:
     that row is then its only copy."""
     for i in range(len(rows) - 1, -1, -1):
         task = _carried_request(rows[i]) if is_carrier(rows[i]) else _request(rows[i]) \
-            if _is_request(rows[i]) else None
+            if _holds_request(rows[i]) else None
         if task is not None:
             break
     else:
@@ -254,6 +254,14 @@ def _is_request(entry: Entry) -> bool:
     return is_real_user(entry) and not is_steer(entry)
 
 
+def _holds_request(entry: Entry) -> bool:
+    """A request as typed, or one an earlier compaction restated on a row of its own (that row is then its only
+    copy: a second compaction must find it there, not an older request behind it)."""
+    message = entry.message
+    return _is_request(entry) or (entry.role == "user" and isinstance(message, UserMessage)
+                                  and any(isinstance(p, Restated) for p in message.parts))
+
+
 def _carried_request(entry: Entry) -> str | None:
     """The request a user-role summary row carries after its end line, without the restating frame;
     None when nothing follows the line but a steer."""
@@ -274,7 +282,7 @@ def _restate(built: Assembled, request: _Request | None) -> Assembled:
     old copy kept ahead of the summary is dropped."""
     rows, carrier = list(built.rows), built.rows[built.carrier]
     summary = carrier.summary
-    if request is None or summary is None or any(map(_is_request, rows[built.carrier + 1:])) \
+    if request is None or summary is None or any(map(_holds_request, rows[built.carrier + 1:])) \
             or _carried_request(carrier) is not None:
         return built
     task = request.text
