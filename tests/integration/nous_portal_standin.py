@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 SCRIPT = "/__script"
+SEEN = "/__seen"
 ORG = {"id": "org-1", "slug": "acme", "name": "Acme", "role": "ADMIN"}
 
 
@@ -41,6 +42,10 @@ class PortalStandIn:
         self.step = 0
         # The device sign-in (a Remote Spending step-up): pending until a test sets the scope the Portal grants.
         self.grant: str | None = None
+        # Remote Spending enforced (the desktop E2E): a keep-going change needs billing:manage in the bearer's
+        # scope, and opening the device page approves the scope the sign-in asked for.
+        self.remote_spending = False
+        self.keep_going = True
         self.scripted: dict[tuple[str, str], Answer] = {}
         outer = self
 
@@ -62,7 +67,10 @@ class PortalStandIn:
                 body = dict(urllib.parse.parse_qsl(raw)) if form else (json.loads(raw) if raw else None)
                 outer.seen.append(Seen(self.command, self.path, self.headers.get("Idempotency-Key"), body,
                                        (self.headers.get("Authorization") or "").removeprefix("Bearer "), outer.step))
-                answer = outer.answer(self.command, self.path)
+                if self.path == SEEN:  # what reached the Portal, for a driver in another process
+                    answer = Answer(200, {"seen": [vars(r) for r in outer.seen[:-1]]})
+                else:
+                    answer = outer.answer(self.command, self.path, body)
                 data = answer.body.encode() if isinstance(answer.body, str) else json.dumps(answer.body).encode()
                 self.send_response(answer.status)
                 kind = "text/html" if isinstance(answer.body, str) else "application/json"
@@ -79,7 +87,7 @@ class PortalStandIn:
         self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self._thread.start()
 
-    def answer(self, method: str, path: str) -> Answer:
+    def answer(self, method: str, path: str, body: Any = None) -> Answer:
         for (m, prefix), scripted in self.scripted.items():
             if m == method and path.startswith(prefix):
                 return scripted
@@ -95,8 +103,18 @@ class PortalStandIn:
                 return Answer(200, {"access_token": access_token(self.grant), "refresh_token": "stepped-up-refresh",
                                     "expires_in": 7200, "token_type": "Bearer", "scope": self.grant,
                                     "inference_base_url": f"{self.url}/v1"})
+            case "GET", _ if path.startswith("/device"):
+                asked = next((r.body for r in reversed(self.seen) if r.path == "/api/oauth/device/code"), None)
+                self.grant = str((asked or {}).get("scope") or "")
+                return Answer(200, "<html>Approved</html>")
             case "GET", "/api/billing/state":
-                return Answer(200, {"org": ORG, "balanceUsd": "12.50", "autoReload": {"enabled": False}})
+                return Answer(200, {"org": ORG, "balanceUsd": "12.50", "autoReload": {"enabled": False},
+                                    **({"keepGoingOnCredits": self.keep_going} if self.remote_spending else {})})
+            case "PATCH", "/api/billing/keep-going-on-credits" if self.remote_spending:
+                if "billing:manage" not in _scope(self.seen[-1].bearer).split():
+                    return Answer(403, {"error": "insufficient_scope"})
+                self.keep_going = bool((body or {}).get("enabled"))
+                return Answer(200, {"enabled": self.keep_going})
             case "GET", "/api/billing/subscription":
                 return Answer(200, {"org": ORG})
             case "POST", "/api/billing/charge":
@@ -130,3 +148,12 @@ def access_token(scope: str) -> str:
 
     now = int(time.time())
     return f"{part({'alg': 'none'})}.{part({'exp': now + 7200, 'iat': now, 'scope': scope})}.sig"
+
+
+def _scope(token: str) -> str:
+    """The scope claim of an access JWT this stand-in minted ("" for any other token)."""
+    try:
+        claims = token.split(".")[1]
+        return str(json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4))).get("scope") or "")
+    except (IndexError, ValueError):
+        return ""
