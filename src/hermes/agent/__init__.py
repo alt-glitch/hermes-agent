@@ -89,7 +89,13 @@ if TYPE_CHECKING:
     from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
     from hermes.agent.review import Phrase, ReviewSaved
     from hermes.agent.session import (
-        Refined, Rewound, Session, SessionBusy, SessionNotFound, SessionOptions, profile_title,
+        Refined,
+        Rewound,
+        Session,
+        SessionBusy,
+        SessionNotFound,
+        SessionOptions,
+        profile_title,
     )
     from hermes.agent.transcript import IllegalAppend, Transcript
     from hermes.model import ReasoningDelta, TextDelta
