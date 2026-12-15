@@ -254,6 +254,8 @@ describe('when a chat alert shows and how it reads', () => {
     const away = moment({ away: true })
     const empty = chatNotice({ kind: 'turnDone', reply: '  ' }, session, 'My secret plan', away, t)
     expect(empty?.body).toBe('Message complete.')
+    const none = chatNotice({ kind: 'turnDone', reply: '' }, session, 'My secret plan', away, t)
+    expect(none?.body).toBe('Message complete.')
     const long = chatNotice({ kind: 'turnDone', reply: 'y'.repeat(300) }, session, 'My secret plan', away, t)
     expect(long?.body).toBe('y'.repeat(140))
   })
