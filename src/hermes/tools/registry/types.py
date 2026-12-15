@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.core.profiles.ownership import ProfileOwner
     from hermes.core.program import Program
     from hermes.tools.bots.message import BotDoor
+    from hermes.tools.device.route import DeviceCall, DeviceRoute
     from hermes.tools.exec.backends import Backend
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
@@ -274,6 +275,7 @@ class ToolOutcome:
     shown: tuple[FileEdit, ...] | Program = ()
     """Display only, never sent: a write's file edits (excluding unchanged and refused writes), or the calls a
     code-mode program made (`execute_code`). One or the other: a call is a write or a program."""
+    stopped: bool = False             # the handler returned because its turn was stopped (status stays main's reading)
 
     @property
     def edits(self) -> tuple[FileEdit, ...]:
@@ -410,6 +412,14 @@ Sampler = Callable[[str, list[tuple[str, str]], int, str | None], tuple[str, str
 auxiliary `mcp` model on behalf of an MCP server (`sampling/createMessage`). Raising refuses it."""
 
 
+type BoundHandler = Callable[[Mapping[str, object], ToolContext], ToolOutcome]
+"""`(args, ctx) -> outcome`: one tool's handler, bound to its spec."""
+type DeviceDispatch = Callable[[str, Mapping[str, object], DeviceRoute, ToolContext, BoundHandler], ToolOutcome]
+"""`(tool name, args without device, route, ctx, handler) -> outcome`: a `device="user"` call the route can take
+now, run on the user's computer after consent (`hermes.tools.device.dispatch.run_on_device`). The conversation's
+assembly supplies it, so building a tool surface loads no handler; without it such a call is refused."""
+
+
 Desktop = Callable[[str, Mapping[str, Any]], Any]
 """`(method, params) -> reply`: one request to the Hermes desktop app this conversation is shown in
 (routed to the window that owns the turn, or for `message.react` to the chat session). It blocks until
@@ -496,6 +506,10 @@ class ToolContext:
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     bots: BotDoor | None = None        # Bot Mode's delivery into teammates' Bot Chats; None: no live owner here
+    user_device: DeviceRoute | None = None  # the user's own computer, declared by the Desktop; None: none here
+    exact_secrets: tuple[tuple[str, str], ...] = ()  # (value, placeholder) a secret source applied: masked in results
+    device_call: DeviceCall | None = None   # set inside a `device="user"` call: its commands run on that computer
+    device_dispatch: DeviceDispatch | None = None  # runs a `device="user"` call; None: refused here
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     edited: Callable[[FileEdit], None] | None = None  # per call, after publication
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
@@ -510,6 +524,10 @@ class ToolContext:
     budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
     terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
     pages: PluginPages = PluginPages()   # enabled plugins' page-holding browsers (browser_vault fills there)
+    yield_asked: Callable[[], bool] | None = None
+    """True once (it is taken) when a person's message arrived while this round's tools ran: a foreground command
+    still running is handed to the background so the message is not held behind it (`main` 463292351f). None:
+    nobody can send one."""
 
     @property
     def delegated(self) -> bool:

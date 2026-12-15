@@ -1,0 +1,279 @@
+"""Push notifications to the paired phones, through the push relay, as main's plugin sent them: a finished turn's
+reply and an approval the agent waits on.
+
+Every notification is POSTed to `<relay>/notify` with the install key as the bearer token, from one background
+thread (a slow relay never holds up a turn), its preview sealed with the profile's preview key (privacy.protect:
+the relay sees counts and keyed ids, never text). Nothing is sent while the profile is not paired.
+
+Which turns notify (main's rules): the app's, the desktop's, the terminal's and subagents' own turns, and gateway
+turns on platforms whose apps do not notify natively (`HERMES_MOBILE_PUSH_HOOK_PLATFORMS`, when set, names exactly
+the gateway platforms that do); never a one-shot or a kanban worker's turn, nor a turn that did not complete or that
+ended in a silence marker.
+"""
+
+import json
+import logging
+import queue
+import re
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from hermes_plugin import Plugin
+from hermes_plugin.hooks import ApprovalRequest, TurnEnd, TurnStart
+
+from . import bridge, pairing, privacy
+from .profile import Profile
+
+log = logging.getLogger(__name__)
+REQUEST_TIMEOUT_SECONDS = 15
+USER_AGENT = f"hermes-mobile-app-connector/{bridge.VERSION}"
+MAX_MESSAGE_LENGTH = 1500
+NATIVELY_NOTIFYING = frozenset({
+    "telegram", "discord", "slack", "whatsapp", "signal", "matrix", "mattermost", "teams", "sms", "email", "dingtalk",
+    "feishu", "wecom", "weixin", "bluebubbles", "qqbot", "line", "ntfy"})
+OWN_SURFACES = frozenset({"", "ios", "android", "gui", "web", "desktop", "cli", "tui", "local"})
+UNATTENDED_SOURCES = frozenset({"kanban", "oneshot", "cron", "batch"})
+WEBHOOK_SURFACES = frozenset({"webhook", "msgraph_webhook"})
+SURFACE_NAMES = {"whatsapp": "WhatsApp", "imessage": "iMessage", "bluebubbles": "iMessage", "ios": "iOS"}
+SILENCE_MARKERS = frozenset({"[SILENT]", "SILENT", "NO_REPLY", "NO REPLY"})
+PROSE_KINDS = frozenset({"reply", "delivery"})
+
+_MD_FENCE = re.compile(r"^\s*(```|~~~)")
+_MD_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+_MD_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+")
+_MD_QUOTE = re.compile(r"^\s{0,3}>\s?")
+_MD_BULLET = re.compile(r"^(\s*)[-*+]\s+")
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_STRONG = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
+_MD_EMPHASIS = re.compile(
+    r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])")
+_MD_STRIKE = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~")
+_MD_CODE = re.compile(r"`([^`\n]+)`")
+
+
+def plain_text(text: str) -> str:
+    """*text* without markdown syntax, keeping its words and line structure (main's `_plain_notification_text`)."""
+    lines: list[str] = []
+    for raw in str(text or "").splitlines():
+        if _MD_FENCE.match(raw) or _MD_RULE.match(raw):
+            continue
+        line = _MD_HEADING.sub("", raw)
+        line = _MD_QUOTE.sub("", line)
+        line = _MD_BULLET.sub(lambda m: m.group(1) + "• ", line)
+        line = _MD_IMAGE.sub(lambda m: m.group(1), line)
+        line = _MD_LINK.sub(lambda m: m.group(1), line)
+        line = _MD_CODE.sub(lambda m: m.group(1), line)
+        line = _MD_STRONG.sub(lambda m: m.group(2), line)
+        line = _MD_STRIKE.sub(lambda m: m.group(1), line)
+        line = _MD_EMPHASIS.sub(lambda m: m.group(1) or m.group(2), line)
+        if line.strip() or (lines and lines[-1]):
+            lines.append(line.rstrip())
+    return "\n".join(lines).strip()
+
+
+# --- delivery ----------------------------------------------------------------------------------------
+
+
+class Deliveries:
+    """One daemon thread POSTing queued notifications (at most 64 waiting; the oldest is dropped)."""
+
+    def __init__(self) -> None:
+        self._queue: queue.Queue[tuple[str, str, Path, dict]] = queue.Queue(maxsize=64)
+        self._lock = threading.Lock()
+        self._worker: threading.Thread | None = None
+
+    def put(self, profile: Profile, payload: dict) -> None:
+        relay_url, install_key = pairing.relay_settings(profile, extra=pairing.configured_extra(profile))
+        if not relay_url or not install_key:
+            return
+        with self._lock:
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._drain, daemon=True, name="hermes-push-delivery")
+                self._worker.start()
+            if self._queue.full():
+                try:
+                    self._queue.get_nowait()
+                    self._queue.task_done()
+                    log.warning("Push delivery queue full; dropped oldest notification")
+                except queue.Empty:
+                    pass
+            self._queue.put_nowait((relay_url, install_key, profile.path, payload))
+
+    def flush(self, timeout: float) -> None:
+        """Wait up to *timeout* seconds for the queued notifications to go out (a process that ends right after a
+        turn, a one-shot or the server stopping, would otherwise drop its last one with the daemon thread)."""
+        done = threading.Event()
+        waiter = threading.Thread(target=lambda: (self._queue.join(), done.set()), daemon=True)
+        waiter.start()
+        done.wait(timeout)
+
+    def _drain(self) -> None:
+        while True:
+            relay_url, install_key, home, payload = self._queue.get()
+            kind = payload.get("kind") or "delivery"
+            try:
+                status, response = post(relay_url, install_key, home, payload)
+                if failure(status, response):
+                    log.warning("Push relay could not deliver a %s notification: HTTP %s %s", kind, status,
+                                response[:200])
+                else:
+                    log.info("Push relay accepted a %s notification: HTTP %s", kind, status)
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    log.info("Push relay has no device paired with this install; dropped a %s notification", kind)
+                else:
+                    log.warning("Push relay rejected a %s notification: HTTP %s", kind, error.code)
+            except (OSError, ValueError):
+                log.exception("Push relay delivery failed")
+            finally:
+                self._queue.task_done()
+
+
+def sealed(payload: dict, install_key: str, home: Path) -> dict:
+    if payload.get("kind") in PROSE_KINDS and isinstance(payload.get("body"), str):
+        payload = {**payload, "body": plain_text(payload["body"])}
+    try:
+        return privacy.protect(payload, install_key, home)
+    except (OSError, ValueError, TypeError):
+        return {"title": "Hermes Agent", "body": "New activity. Open Hermes Agent to view.", "kind": "delivery",
+                "hermes": {"private_preview_unavailable": True}}
+
+
+def post(relay_url: str, install_key: str, home: Path, payload: dict) -> tuple[int, str]:
+    request = urllib.request.Request(
+        f"{relay_url}/notify", data=json.dumps(sealed(payload, install_key, home)).encode("utf-8"), method="POST",
+        headers={"Authorization": f"Bearer {install_key}", "Content-Type": "application/json",
+                 "User-Agent": USER_AGENT})
+    with pairing.open_relay_request(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        return response.status, response.read().decode("utf-8", "replace")[:500]
+
+
+def failure(status: int, response: str) -> str:
+    """Why a /notify answer is a failed send; "" when it went out or the relay held it back on purpose."""
+    if status != 200:
+        return f"HTTP {status}: {response}"
+    try:
+        result = json.loads(response)
+    except ValueError:
+        return ""
+    return f"delivery failed: {response}" if isinstance(result, dict) and result.get("status") == "failed" else ""
+
+
+DELIVERIES = Deliveries()
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.on_close(lambda: DELIVERIES.flush(5.0))
+
+
+# --- what notifies -----------------------------------------------------------------------------------
+
+
+class Turns:
+    """The surface each running turn came from (turn.start), read back at its end."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._platforms: dict[str, str] = {}
+
+    def started(self, session_id: str, platform: str) -> None:
+        with self._lock:
+            self._platforms.pop(session_id, None)
+            self._platforms[session_id] = platform
+            while len(self._platforms) > 256:
+                self._platforms.pop(next(iter(self._platforms)))
+
+    def platform(self, session_id: str) -> str:
+        with self._lock:
+            return self._platforms.get(session_id, "")
+
+
+TURNS = Turns()
+
+
+def surface_label(platform: str) -> str:
+    key = platform.strip().lower()
+    return "" if key in OWN_SURFACES else SURFACE_NAMES.get(key) or key.replace("_", " ").title()
+
+
+def notifies(plugin: Plugin, platform: str) -> bool:
+    if platform in OWN_SURFACES or platform == "subagent":
+        return True
+    allowed = plugin.secret("HERMES_MOBILE_PUSH_HOOK_PLATFORMS") or ""
+    if allowed:
+        return platform in {p.strip().lower() for p in allowed.split(",") if p.strip()}
+    return platform not in NATIVELY_NOTIFYING
+
+
+def deliverable(body: str) -> str:
+    """*body* as a chat reply is delivered: "" when it is only a silence marker, else without a marker closing it
+    on its own line."""
+    text = body.strip()
+    if " ".join(text.upper().split()) in SILENCE_MARKERS:
+        return ""
+    lines = text.splitlines()
+    if len(lines) > 1 and " ".join(lines[-1].strip().upper().split()) in SILENCE_MARKERS:
+        return "\n".join(lines[:-1]).strip()
+    return text
+
+
+def origin(plugin: Plugin, session_id: str, source: str) -> dict:
+    out: dict = {"profile": plugin.profile}
+    if source and source != "local":
+        out["source"] = source
+    if session_id:
+        out["session_id"] = session_id
+    if source == "subagent" or session_id.startswith("subagent_"):
+        out["is_subagent"] = True
+    return out
+
+
+def turn_started(event: TurnStart, plugin: Plugin) -> None:
+    TURNS.started(event.session_id, (event.platform or "").strip().lower())
+
+
+def turn_ended(event: TurnEnd, plugin: Plugin) -> None:
+    """A completed turn's reply, on a surface that notifies."""
+    if event.reason != "answer" or not event.reply.strip():
+        return
+    platform = TURNS.platform(event.session_id)
+    facts = plugin.sessions.get(event.session_id)
+    source = (facts.source if facts else "") or platform
+    if platform in UNATTENDED_SOURCES or source in UNATTENDED_SOURCES or event.session_id.startswith("kanban_"):
+        return
+    if not notifies(plugin, platform):
+        return
+    body = deliverable(event.reply)
+    if not body:
+        return
+    surface = surface_label(platform)
+    hermes = {**origin(plugin, event.session_id, platform), "kind": "agent_end", "session_id": event.session_id,
+              "platform": platform, "turn_id": str(event.turn)}
+    DELIVERIES.put(Profile(plugin), {
+        "title": "Hermes", **({"subtitle": surface} if surface else {}), "body": body[:MAX_MESSAGE_LENGTH],
+        "kind": "reply", "thread_id": event.session_id, "hermes": hermes})
+
+
+def _excerpt(value: str, limit: int) -> str:
+    text = value.strip()
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def approval_requested(event: ApprovalRequest, plugin: Plugin) -> None:
+    """The agent stopped to ask a person to approve a command."""
+    description = plugin.redact(event.description.strip())
+    command = plugin.redact(event.command.strip())
+    if description and command and description != command:
+        body = "Reason: " + _excerpt(description, 170) + "\nCommand: " + _excerpt(command, 370)
+    else:
+        body = _excerpt(command or description or "The agent is waiting for approval.", 580)
+    platform = TURNS.platform(event.session_id)
+    payload = {"title": "Approval needed", "subtitle": "Waiting on you", "body": body, "kind": "approval",
+               "hermes": {**origin(plugin, event.session_id, platform), "kind": "approval", "session_key": "",
+                          "request_id": event.request_id}}
+    if event.session_id:
+        payload["thread_id"] = event.session_id
+    DELIVERIES.put(Profile(plugin), payload)

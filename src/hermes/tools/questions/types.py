@@ -43,6 +43,7 @@ class ClarifyQuestion:
 @dataclass(frozen=True, slots=True)
 class Clarify:
     questions: tuple[ClarifyQuestion, ...]
+    timeout: float | None = None       # seconds a host waits before answering TIMED_OUT (None: no limit)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +60,7 @@ Question = Approval | Clarify | Secret
 @dataclass(frozen=True, slots=True)
 class ApprovalReply:
     decision: Decision
+    reason: str | None = None          # with a deny: the person's words for why, relayed to the model
 
 
 @dataclass(frozen=True, slots=True)

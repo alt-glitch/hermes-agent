@@ -18,7 +18,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import LockTimeout
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.scalars import parse_bool
-from hermes.gateway import platform_fields
+from hermes.gateway import platform_cards, platform_fields
 from hermes.gateway.config import plugin_disabled
 from hermes.gateway.pairing import LockedOut, PairingStore
 from hermes.gateway.relay_links import RelayLinks, require_current
@@ -56,10 +56,28 @@ class Messaging:
             raise Fail("not_found", "This platform is no longer available.")
         return self.specs[platform]
 
+    def _fields(self, spec: PlatformSpec, raw: Mapping[str, str],
+                values: Mapping[str, str]) -> tuple[msg.ChannelField, ...]:
+        """main's settings for the platform, in main's order and words, where main's page lists any (a
+        platform it lists without settings, or one it does not know, keeps the adapter's own); main's
+        required flag decides the page's sections."""
+        card = platform_cards.cards().get(spec.name)
+        if card is None or not card.fields:
+            return tuple(msg.ChannelField(*platform_fields.field(spec, key, values, raw))
+                         for key in platform_fields.keys(spec))
+        result = []
+        for item in card.fields:
+            if not platform_fields.editable(item.key):
+                continue
+            name, kind, _required, source, value = platform_fields.field(spec, item.key, values, raw)
+            result.append(msg.ChannelField(name, kind, item.required, source, value, label=item.prompt,
+                                           help=item.description, url=item.url or None, advanced=item.advanced))
+        return tuple(result)
+
     def _channel(self, spec: PlatformSpec, user: Mapping[str, object], raw: Mapping[str, str],
                  values: Mapping[str, str]) -> msg.MessagingChannel:
-        fields = tuple(msg.ChannelField(*platform_fields.field(spec, key, values, raw))
-                       for key in platform_fields.keys(spec))
+        fields = self._fields(spec, raw, values)
+        card = platform_cards.cards().get(spec.name)
         enabled = platform_fields.enabled(spec, user, values)
         active = platform_fields.enabled(spec, self.user, self.startup)
         configured = enabled or any(field.source != "missing" for field in fields)
@@ -83,8 +101,10 @@ class Messaging:
         mode = None
         if spec.name in self.relay.platforms:
             mode = "exclusive" if self.relay.exclusive else "shared"
-        return msg.MessagingChannel(spec.name, spec.label, enabled, configured, ready, blocked,
-                                    restart, revision, fields, mode)
+        return msg.MessagingChannel(spec.name, card.name if card else spec.label, enabled, configured, ready,
+                                    blocked, restart, revision, fields, mode,
+                                    description=card.description if card else "",
+                                    docs_url=card.docs_url if card else "")
 
     def _values(self, env: EnvFile) -> dict[str, str]:
         """Resolve edits over the original process environment, excluding stale profile overrides."""
@@ -95,9 +115,13 @@ class Messaging:
         try:
             user, env = self.store.user(), self.store.env()
             raw, values = env.raw, self._values(env)
-            return msg.MessagingChannels(tuple(self._channel(spec, user, raw, values) for spec in self.specs.values()))
+            rows = [self._channel(spec, user, raw, values) for spec in self.specs.values()]
         except Unreadable:
             raise Fail("internal", "The profile settings cannot be read.") from None
+        # main's order; a platform main's page does not list (the in-process loopback) only once set up.
+        order = {name: index for index, name in enumerate(platform_cards.cards())}
+        listed = [row for row in rows if row.platform in order or row.configured]
+        return msg.MessagingChannels(tuple(sorted(listed, key=lambda row: order.get(row.platform, len(order)))))
 
     def platform_homes(self) -> dict[str, str | None]:
         require_current(self._owner)

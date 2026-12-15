@@ -237,7 +237,7 @@ async def own_step(adapter: Any, graph: Graph, step: Step, files: Path) -> dict[
     if step.op == "approval":
         labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
         row = [Button(labels[c], f"ea:{c}:prompt-1") for c in ("once", "session", "always", "deny")]
-        out = Outbound(target, texts.approval_buttons_card(step.args["command"], step.args["reason"]),
+        out = Outbound(target, texts.approval_buttons_card(step.args["command"], step.args["reason"], "5 minutes"),
                        buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
         return {"ok": (await adapter.send(out)).outcome is Outcome.OK}
     raise AssertionError(step.op)

@@ -6,7 +6,40 @@ Worker `plugins`. Worktree `/home/dev/workspaces/_refs/wt2/plugins-v1`, branch `
 Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisions), `plans/tools.md`.
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
-## RESUME HERE (session 2026-12-14 22:30 UTC-; read this block first)
+## RESUME HERE (01:35: MP5 RECORDED landable at a97cb88c9d; mp tree free; see Merge points)
+## (session 2026-12-14 22:30 - 2026-12-15 00:25 UTC; read this block first)
+- SESSION 2026-12-15 01:15-: 2770e3b881 skills.sh/GitHub identifiers the index lists install from the index's
+  folder (resolved_github_id, repo/path, then main's slug/generic/root discovery for skills.sh rows only):
+  tests/differential/test_skills_index_install_vs_main.py 7 cases; replays 5/5 red
+  (tmp/plugins-v1/replay-index/result.txt: 76019320fb x2, f8d479b69b, d2c05341fc, 429f966018). Parity kept, not
+  fixed: `skills update` of a skills.sh install still uses skills.sh discovery (main's update asks only the recorded
+  source's adapter, whose candidates can hit a same-named top folder too).
+- bada54c049 platform differential for real-profile browsing (macOS/Windows/Linux profile folders, macOS
+  `defaults` and Linux `xdg-settings` defaults, PATH program; 39 cases = main). Branch coverage: device 87%
+  (cov/branch-coverage-device-2770.txt), real-profile 78% (was 72%; cov/branch-coverage-realprofile-2770.txt).
+  Runner: tmp/plugins-v1/cov/cov-area.sh OUT 'globs' tests... Shuffle x3 (device + real-profile + index install):
+  runs/shuffle5/summary.txt.
+- 7abca6da79 left-out memory test asserts the provider's own home files survive; REASONS row for the Codex
+  app-server runtime (the only section-6 item without one). Left-out suites at head: 41 passed.
+- 7c2eee0941 `--source github` = main's GitHubSource over DEFAULT_TAPS + user taps (archives, one per repo per
+  search, failed ones not retried; one folder deep; ./_ skipped; fm name/description/tags), `--source hermes-index`
+  searches the index (was empty), named registries list no index rows. Search differential +5 cases (main's GitHub
+  API stand-in lists exactly 5 tap skills); replays 5/5 red (tmp/plugins-v1/replay-github/result.txt).
+- Connector proof: no honest branch figure (subprocess gateway tests break stderr-exact asserts under coverage:
+  revisit with cov-area.sh, which no longer sets `source` and so prints no CoverageWarning); replays: catalog clone
+  is one squashed commit, so main's fix history for it is in main's repo only if the plugin lived there.
+- (done 01:35) MP5 recorded landable at a97cb88c9d; area8 classified; mp11 waiter stopped (full suite pending,
+  LEAD-1215 item 1). The mp tree is free.
+- Open (found 00:40, not fixed): a skills.sh search row installs by discovery (github_offer("skills-sh/...")
+  finds the folder by name), not the index's `resolved_github_id` directory as main's HermesIndexSource.fetch
+  does; two same-named folders in one repo could install the other one (hub_index.target / hub_sources.fetch:348).
+  Also: gateway/api/sessions.py:336 deletes sessions without releasing a device route (gateway process holds none
+  today; same class as the auto-prune residual).
+- Next, in order (advisor 01:40): skills.sh install by resolved_github_id (differential, two same-named folders);
+  proof sets for device / connector / real-profile browsing; left-out suites rerun at head; then GitHub-API search for `--source github` (main's GitHubSource with its default taps,
+  skipped while the index answers); RPC SkillOffer `trust` (wire field, desktop shows main's trust badge) if
+  desktop-v1 wants it; device routes of sessions pruned by the maintenance process; connector M2b items waiting on
+  plugin-api (Outbound.origin asked 20:15, no answer yet).
 - 22:32 killed the mp9 waiter (593319; never got a slot; tree 26 commits behind integration afaa4c6fb6). Full runs
   on this host hang in `hermes import` sync(2) (integration.md 20:5x) until W0's restore fix lands: MP4 is recorded
   on checks.sh + area suites, the full run queued as confirmation only.
@@ -37,7 +70,27 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   desktop), nothing on plain CLI commands.
 - Device route residual: auto-prune runs in the maintenance process, not the RPC server, so a route of a session
   pruned there stays in the server's memory until it exits (a send to it is refused and takes nothing back).
-- NEXT: MP5 record once area6 is in (then ff to 293bea452f + rerun skills files), queue full run after W0's fix.
+- 6d26eae9a3 type counts back (any_map/bare_time rose at 78bf: checks-78bf.txt). 59e8cb87d2 report test refuses git
+  https (main's --version update fetch left git-remote-https: ERROR at teardown in area-mp5-0). 386fadb952 TTY test
+  waits for the re-asked region prompt (race at load 65). Ctrl-C TTY cases were red in area-mp5-1 at load 60 (pass
+  alone x2): read area-mp5-1.log when it ends.
+- ebc2d31375 merged integration b7ff34b396 (has W0's sync(2) fix 4e7a7c249d; clean merge; contract + tern --check 0).
+- area-mp5 (78bf, 113 files) findings, all fixed: report --version teardown leak (59e8cb87d2), TTY re-asked prompt
+  race (386fadb952), Ctrl-C cases hung: a background-job test run has SIGINT ignored and the pty harness passed it
+  on (ec05a61745: launcher resets SIGINT/SIGQUIT; reproduced and fixed under `bash -c '... & wait'`). Nothing else.
+- MP5 CANDIDATE = ec05a61745 (mp tree, branch rw/plugins-v1-mp5; TUI built). checks.sh ALL CLEAN
+  (runs/checks-ec05.txt). Full run mp10 QUEUED 23:5x (runs/mp10.txt, results runs/mp10; tree must not move).
+  Area7 (25 files: changed tests + every repl_pty user): runs/area-ec05-{0,1,2}.log.
+- ba4b381bff (after the MP5 freeze, goes in MP6): --source <provider> narrows the index before ranking/cut, no
+  registry asked (main e75b5a2d38, 5457c48df2).
+- Skills search proof: replays 6/6 red (tmp/plugins-v1/replay-search/result.txt: 13dcfc112b, trust sort before cut,
+  _exact_name_hits slug pass, e75b5a2d38, 5457c48df2, two-word ClawHub slug); branch coverage hub_index 85 /
+  hub_search 87 = 86% (cov/branch-coverage-search-ba4b.txt); shuffle x3: runs/shuffle4/summary.txt (runner
+  scripts/shuffle.sh).
+- area-ec05 shard 2: test_services_fallback_vs_main [empty] F + 2 teardown E + 1 collateral E in test_skill_hub = main's
+  "dependency lock still held after 10.0s" and its background installer left on the home (load); passes alone 14/14.
+- Correction: main's UrlSource.search returns [] (nothing to port). Still not built: GitHub API search for
+  --source github (ours: index rows + taps), optional skills on live main (_list_remote_skill_dirs).
 
 ## Earlier resume (session 2026-12-14 18:20-20:55 UTC)
 - State at 20:55: rw/plugins-v1 = 3c0e2911e5 (clean). MP4 candidate FROZEN in wt2/plugins-v1-mp at 612ba0a636 (branch
@@ -272,6 +325,50 @@ profile, secrets, left-out tests)
 
 ## Merge points (newest first)
 
+- **MP6 CANDIDATE = rw/plugins-v1 2ce02e82e0** (frozen 02:12 in wt2/plugins-v1-mp, branch rw/plugins-v1-mp6; integration
+  e9b9db51cf merged clean as 55f75938a4; `just install` + `just tui build` 0 there). = MP5 a97cb88c9d + 2770e3b881
+  (index-directed skills install, main 76019320fb...) + 7c2eee0941 (`--source github` = main's GitHub taps,
+  `--source hermes-index`) + 2ce02e82e0 (typed IndexEntry) + bada54c049 (real-profile platform differential) +
+  7abca6da79 (left-out memory data + Codex runtime REASONS row). checks.sh at 2ce02e82e0 ALL CLEAN
+  (runs/checks-head.txt). PENDING: area9 (133 files, runs/area-2ce0-{0,1,2}.log, done marker runs/area-2ce0.done)
+  and full run mp12 (queued 02:12, runs/mp12.txt; LEAD-1215 item 1: if no slot by ~03:00 record as full suite
+  pending). Do not move wt2/plugins-v1-mp until both end.
+
+- **MP5 = rw/plugins-v1 a97cb88c9d, LANDABLE (recorded 01:35 UTC 15-12; branch rw/plugins-v1-mp5 in
+  wt2/plugins-v1-mp; base integration b7ff34b396, already merged).** Checks: checks.sh ALL CLEAN (runs/checks-a97c.txt).
+  Area8 (131 files, 3 processes, load 78-85; runs/area-a97c-{0,1,2}.log): shard 0 clean; 3 failed + 1 teardown
+  error, each passes alone at this tree with main configured: bubblewrap socket/fifo differential (MAIN's side lost
+  `terminal`: main's plugin probe `bwrap --unshare-user --ro-bind / / true` has a 5 s timeout (official-plugins
+  bubblewrap/sandbox.py:1154) and timed out at load 80; the teardown error names those two probe processes; batch 17
+  saw the same class), REPL [slash-confirm] (load; W0 batch 17 same), core_redact linearity sk_nl
+  (6.17 < 6 at load; passes alone). Full suite PENDING (LEAD-1215 item 1: mp11 queued 00:26, no slot in 50 min,
+  waiter stopped 01:20); the integration batch full run is the evidence. Plain-speech: `hermes skills search` and
+  `browse` answer as main's (index, registries, --source, short names), `hermes secrets` prompts masked at a
+  terminal with Ctrl-C clean, deleted sessions release their device route. Known differences to say with it: a
+  skills.sh search row installs by folder discovery in its repo, not the index's resolved_github_id (two same-named
+  folders in one repo: the other could install; fixing for MP6); `--source github` searches index rows + taps, not
+  main's GitHub API; optional skills present only on live main are not listed; RPC SkillOffer has no `trust` field;
+  a session pruned by the maintenance process keeps its device route until the RPC server exits (sends refused).
+- (detail of MP5) **MP5 CANDIDATE MOVED to rw/plugins-v1 a97cb88c9d** (00:50; branch rw/plugins-v1-mp5 in wt2/plugins-v1-mp; do
+  NOT land ec05a61745: it capped browse at 50 index rows). = the ec05a61745 entry below + ba4b381bff (provider filter
+  before the cut, main e75b5a2d38/5457c48df2), 51ab16054d (browse takes main's _BROWSE_LIMITS / RPC listing
+  _BROWSE_API_LIMITS, browse sorted as main's _rank_and_page), 6d7769d643 (installed flag matches any identifier
+  spelling: main f73b3147f3/82d7e2dba7), a97cb88c9d (slop). checks.sh at a97cb88c9d ALL CLEAN
+  (runs/checks-a97c.txt). PENDING: area8 (131 files = area6 + area7, detached: runs/area-a97c-{0,1,2}.log, done
+  marker runs/area-a97c.done) and full run mp11 (queued detached 00:50: runs/mp11.txt, results runs/mp11). Record
+  MP5 as landable when both are classified; tell W0.
+- (superseded) **MP5 = rw/plugins-v1 ec05a61745** (frozen in wt2/plugins-v1-mp, branch rw/plugins-v1-mp5; = MP4 + integration
+  b7ff34b396 merged (ebc2d31375, clean; contract/tern --check 0)). Adds: device route released on sessions.delete /
+  session.prune (17bd219382) and not re-taken by a late send (2f1192ce5f); secrets: main's unknown-source warning
+  (17c2936604), tokens typed at a terminal masked with `*` + Ctrl-C exits 130 with nothing written (0c370a03d8),
+  REASONS rows (dffcee6ea3); skills search at main's semantics: index hit (78bfd3d246), registry fallback and
+  --source registries (64088c8f81, new hub_search.py), short-name resolution for install/inspect (293bea452f), type
+  counts (6d26eae9a3); tests: report --version leak (59e8cb87d2), TTY re-ask race (386fadb952), pty harness resets
+  SIGINT (ec05a61745). Checks at ec05a61745: checks.sh ALL CLEAN (runs/checks-ec05.txt). Area: area-mp5 (113
+  files at 78bf; every finding fixed in the commits above) + area-ec05 (25 files: changed tests + every repl_pty
+  user): only test_services_fallback_vs_main (main's dependency lock + background installer under load 60-100;
+  14/14 alone) and REPL ctrl-c-streaming (3/3 alone, also from a background job). Skills proof: replays 6/6,
+  branch 86%, shuffle x3 0 failed / 0 threads / 0 pids. Full run mp10 QUEUED (runs/mp10.txt).
 - **MP4 = rw/plugins-v1 b9b31b4439** (frozen in wt2/plugins-v1-mp on branch rw/plugins-v1-mp4; integration
   afaa4c6fb6 merged, contract regenerated, tern rebuilt). Everything since 3428f40243 that mp3 listed below, plus:
   device dispatcher injected (3bec9e5aff) + fail-closed routing (14640aef29), `hermes secrets` complete (start-up
@@ -1471,3 +1568,12 @@ rw/cli-v1b f2188a2ff7 (lands with my next merge point): `hermes peer add|list|re
 `hermes -p <me> peer dm <peer>[/<agent>]` with the DM on stdin and HERMES_TURN_AUTHOR set (sent as the turn's
 `author`, main's parse_turn_author rules); `--json` gives {peer, profile, session_id, reply} or the queued shape.
 A reply that is only a silence marker comes back as "" (hermes.core.silence.delivered).
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+- (integration 01:45) MP4 staged for integration batch 17 (lands after full run 14). One flake seen at load ~85:
+  tests/integration/test_tools_browser_real_profile.py::test_a_copy_left_by_a_killed_hermes_is_taken_over
+  `os.kill(pid, SIGKILL)` -> ProcessLookupError (a Chromium pid from _browsers_on exited before the kill); 9/9 alone.
+- (integration 01:48) your merge point landed in batch 17: rewrite/first-principles = e9b9db51cf (pushed). Merge it before your next merge point.

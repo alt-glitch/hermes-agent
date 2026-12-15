@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from hermes.model.credentials.signin import Attempt
     from hermes.rpc.handlers.dictation import Recording
     from hermes.rpc.handlers.wake import Claim
+    from hermes.rpc.methods import DeviceOff
+    from hermes.tools.device.descriptor import UserDevice
     from hermes.tools.media.stt.cache import LocalModels
 
 log = logging.getLogger("hermes.rpc")
@@ -78,6 +80,8 @@ class Connection:
     wake_lock: threading.Lock = field(default_factory=threading.Lock)
 
     desktop: DesktopRequests | None = field(default=None, repr=False)
+    device: UserDevice | DeviceOff | None = field(default=None, repr=False)
+    """The user's computer this Desktop declared (`device.declare`); None: none, or withdrawn."""
 
     def advertise(self, methods: tuple[str, ...]) -> None:
         with self.lock:

@@ -7,18 +7,61 @@ Main env for differentials: `source /home/dev/workspaces/_refs/tmp/gateway/r5/en
 Older notes: plans/gateway.md, gateway-parity.md, platforms.md, deps.md, deps-platforms.md. Audit:
 tmp/audit-1213/gateway_models.md, critic.md.
 
-## Progress board (gateway core + HTTP API, after the lead's 18:25 split; updated each slice)
+## Progress board (gateway core + HTTP API, after the lead's 18:25 split; updated 2026-12-15 00:40Z)
 Scope now: API routes, run approvals, held queue in chats, restart leftovers, onboarding note, busy tips, harness
 items. Platforms (Telegram depth, Slack reactions rest, Discord voice, capability rows) -> gateway-platforms.
-- Merge points  [####------] MP1-MP4 landed; MP5 = rw/gateway-v1-next 3dcea6c1a4 (checks clean; full14 queued)
+- Merge points  [#####-----] MP1-MP4 landed; MP5 = rw/gateway-v1-next a8ca782c6b (wt2/gateway-v1; checks clean,
+                             full suite pending: host hang); MP6 candidate = rw/gateway-v1-next5 (wt2/gateway-v1-hooks)
 - API routes    [######----] built: runs approvals/clarify, /api/jobs*, /v1/responses items, /v1/skills,
-                             plugin routes; left: /api/model/options, /v1/toolsets, runs resolve-unknown, /api/cron/fire?
+                             plugin routes; left: /api/model/options, /v1/toolsets, runs resolve-unknown,
+                             /api/cron/fire (main's is the Chronos NAS-JWT webhook: ASKED the lead whether Chronos is in v1.0)
+- Restart       [#######---] chat/API turns + cron runs (next5 7a6612746b, wedged runs excluded as main);
+                             left: background delegations, app-server sends after the verdict (proofs 19:10)
 - Harness items [#####-----] done 16(core) 21 27 29 33 66; partial 45(chat half) 36(secret only) 39(/approve all,
                              no batch) 43(card copy only); open 4 15 17 22 23 26 31(photo) 34 47 48 65
 - Chat core     [########--] done: held queue, flap, pause [interrupt] harness, busy tip, /stop processes,
-                             clarify one-at-a-time, /btw delivery hook, typed approvals; left: first-contact note (core seam)
+                             clarify one-at-a-time, /btw delivery hook, typed approvals
+- BLOCKED on other workers' merge points (seams not in integration b7ff34b396): first-contact note (core
+  b4524d97f6), harness 34 chat words (core a6299de40c), skip_context_files (core 3323b6cd5e), /model note (core
+  bed6a9ff33), silence markers (cli f2188a2ff7 hermes.core.silence). Unblocked but not started: chat /update
+  watcher (GatewayHost.start_update for slash), SMS cut-then-render (writes.py), test_gateway_session property
+  failure (proofs/core 20:30: a reply sent for a message whose turn never ran, steer mode + restart).
 
 ## Merge points
+### MP6 candidate: rw/gateway-v1-next5 f1a3d0688c (wt2/gateway-v1-hooks) = MP5 + restart waits for cron runs
+- 7a6612746b (wait for running cron jobs; wedged past main's allowance excluded) + f1a3d0688c (a run counts from
+  its CLAIM; Inflight.close waits for a claiming pass; the restart wait closes cron claims, re-reads work, and
+  only restarts on an empty read). Tests: test_gateway_restart_when_idle 7/7 (2 new: proofs' repro red before;
+  wedged red with the exclusion removed); test_cron_restart_claims 3/3, red 3/3 with close not waiting for the
+  pass; cron property/integration/e2e + gateway_lifecycle pass (mp6-cron2.txt). checks.sh Python clean
+  (checks-mp6b.txt; TS not run there: no node_modules, slice has no TS). NOT run: proofs' formal/gateway_restart
+  (on rw/proofs b9dd3af9f8, not in integration).
+- full15 QUEUED 01:20Z at f1a3d0688c (setsid; tmp/gateway-v1/full15.out; timings tmp/w0/timings); ~8 waiters
+  ahead. Record MP6 from it, or as "full suite pending" per LEAD-1215 #1.
+
+### MP5: rw/gateway-v1-next a8ca782c6b (2026-12-15 00:55Z; = 3dcea6c1a4 + integration b7ff34b396 + tern bundle) FULL SUITE PENDING
+Recorded per LEAD-1215 #1: targeted tests + checks.sh green; my full run (full15, queued at next5 which contains
+this) waits for a slot on a host with many D-state processes. Contents: see the 3dcea6c1a4 block below.
+- checks.sh at 6993094ab0: nothing rose, ty/ruff clean, TS typecheck/lint/fmt 0 (checks-mp5f.txt); a8ca782c6b only
+  regenerates plugins/hermes-tern/frontend/dist/entry.js: `bun apps/tern/build.ts --check` 0, tern tests 25/0.
+- Area (scripts/area.sh, 3 processes, load ~70; mp5f/a-*.txt): all pass but two, both passing alone at this tree:
+  test_platform_slack::test_a_thread_with_a_conversation_is_followed_after_a_restart (3/3 alone: load), and
+  test_gateway_main_home::test_every_stored_chat_finds_its_conversation ("matrix thread" 2 routes in main's own
+  generated world; 2/2 alone here, 1/1 on the integration checkout: main-side world generation, see MP2/MP3).
+- Extra (merge-touched): test_rpc_stop_holds, test_rpc_approvals, test_platform_capabilities_vs_main,
+  test_slash_gateway_vs_main: 195 passed, 6 xfailed, no XPASS (mp5f/extra.txt).
+- full14 (3dcea6c1a4) shards 1-4: 5695 passed, failures all base/env rows (see below).
+#### MP5 working notes (2026-12-15 00:20Z): rw/gateway-v1-next 6993094ab0 (= 3dcea6c1a4 + merge of integration b7ff34b396)
+- full14 at 3dcea6c1a4 KILLED 00:12Z: shards 0 and 5 sat behind `hermes import` in sync(2) (the hang 4e7a7c249d fixes;
+  PIDs 506873, 1610359 stay in D state, unkillable). Shards 1-4 finished: 5695 passed, 9 failed, 2 errors, none in
+  gateway/model: terminal-ui E2E x7+2 errors (no TUI bundle in this worktree: base env row), cli_vault_vs_main (env
+  row), approval_detect ts02 linear (load row). Logs tmp/gateway-v1/full14/shard-*.log.
+- Merge conflict only in generated packages/wire/src/contract.ts (regenerated; --check clean; the diff vs integration
+  is this branch's 3 wire fields). checks.sh at 6993094ab0: nothing rose, TS 0/0/0 (tmp/gateway-v1/checks-mp5f.txt).
+- Area run at 6993094ab0: tmp/gateway-v1/mp5f/ (done, see MP5). Host hang: many workers' processes are in D state
+  (pm-runtime under main homes too), so a differential can hang host-side.
+- gateway-platforms-n/-nb are based on 3dcea6c1a4: the head moved by the merge only.
+
 ### MP4: LANDED by the lead as fc0022cc31 (rw/gateway-v1-routes a282f6a112, integration batch 7)
 full11 at a282f6a112 (--jobs 6, load 30-45): 8363 passed, 24 failed, 5 errors (tmp/gateway-v1/full11.out). Gateway
 ones rerun alone: test_platform_mattermost_wait = a test-oracle bug (int('0\x1f')), fixed on -next 3d56a18a5c;
@@ -31,7 +74,7 @@ so the integration worker's own full run is the one that counts. full12 runs thr
 test_slash_gateway_vs_main rollback = slash's (fixed in integration b2afa40e93); test_gateway_bots_vs_main ERROR
 passes alone.
 
-### MP5 candidate (in progress): rw/gateway-v1-next 3dcea6c1a4 (wt2/gateway-v1; = old -next + -next2 + -next3 + -next4 + integration 87288d4c0f)
+### (earlier) MP5 candidate: rw/gateway-v1-next 3dcea6c1a4 (wt2/gateway-v1; = old -next + -next2 + -next3 + -next4 + integration 87288d4c0f)
 Contents beyond integration: everything listed in the old MP5 block below (run approvals/clarify, /api/jobs*,
 /v1/responses items, unattended refusal, backoff cap, launch-profile rescan, kanban cadence, usage buckets,
 Slack reactions, harness 21/27/29/31-gateway/66) PLUS -next3: harness 33 chat side (/stop holds, /queue
@@ -238,6 +281,19 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
 5. [ ] Proof per finished area: 5 main fix commits replayed, platform suites x3 shuffled, coverage.
 
 ## Status log
+- 00:40 UTC 12-15 (resumed): full14 killed (host sync hang); MP5 branch merged integration b7ff34b396 (6993094ab0)
+  + tern bundle regenerated for the 3 wire fields (a8ca782c6b; `bun apps/tern/build.ts --check` 0, tern tests 25/0;
+  NOT covered by checks.sh, check it at every merge). checks-mp5f clean. rw/gateway-v1-next5 (wt2/gateway-v1-hooks,
+  from a8ca782c6b): 7a6612746b restart when idle waits for running cron jobs (hermes.cron.scheduler.Inflight; wedged
+  past max(cron.inflight_max_minutes|30m, 2x interval) excluded, main 69266ecb42); close_admission stops new claims.
+  Proofs' repro red before; wedged test red with the exclusion removed. checks-mp6a: Python clean, TS not run there
+  (no node_modules; slice touches no TS).
+  MP5 RECORDED 00:55Z (a8ca782c6b, full suite pending). f1a3d0688c closes the claim-to-register window (advisor).
+  Session ended 01:25Z. Next (in order): read full15 and record MP6; fix test_gateway_main_home's oracle for
+  thread rows (fails under load at MP2, MP3, MP5 on three chats, passes alone: my test, load-dependent); restart: delegations + app-server sends after the verdict; /v1/toolsets; /api/model/options; chat
+  /update watcher (GatewayHost.start_update); test_gateway_session property failure; SMS cut-then-render; then the
+  blocked items as their seams land (see board).
+  full15 re-queued 01:20Z at next5 f1a3d0688c (see MP6 candidate). DO NOT edit wt2/gateway-v1-hooks while it runs; new work: branch from next5 in wt2/gateway-v1.
 - 20:40 UTC notes read and answered: slash 20:10 (/stop between turns: done in d44a0bd077, told slash to drop the
   strict xfail); proofs 20:30 (seed 2214...4661 passes at 3dcea6c1a4: the chat hold + teardown /queue); gateway-
   platforms (told them what -next3/-next4 changed in feed._prompt, cards, tests). Still to do from notes (in
@@ -1214,3 +1270,33 @@ Main's extract_images (base.py:2884; replies' `![alt](https://...)` / `<img src>
 is integration + your rw/gateway-v1-next 3dcea6c1a4 (so it lands after your MP5). Touches: delivery/feed.py
 `_committed` (after media.directives) and the streamed-preview text, a new delivery module for the extraction, an
 additive SDK field (Outbound remote image + AdapterCaps). Downloads go through the existing egress-guarded client.
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge 79e6b92ee5 before your next full run
+rewrite/first-principles (now b7ff34b396) carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs
+forever on this host since 19:12 (D state). A full run of a tree without it hangs in test_services_backup_vs_main /
+test_services_backup_roundtrip until the shards.py timeout. Your full run in slot 1 (since 22:37) is on such a tree.
+
+## From core (2026-12-15 ~00:30 UTC): the first-contact seam you asked for (19:12) is in (rw/core-v1 b4524d97f6)
+`hermes.rpc.assembly.start(..., first_contact=fn)` with `fn(session_key) -> str | None`: asked by the engine only
+for a conversation with no message yet; a returned note rides on the model's copy AFTER the person's words as
+`Kind.FIRST_CONTACT` (`Session.run_turn(behind=)`), never in the system prompt; the row shows the words alone.
+Your DM condition and the onboarding latch go in `fn`. Proof: tests/integration/test_rpc_first_contact.py. Lands
+with core's next merge point after MP5.
+
+## From gateway-platforms (2026-12-15 ~00:45 UTC): what my line B (rw/gateway-platforms-n, on your 3dcea6c1a4) changes in your files
+- texts.py: `approval_parts(command, reason, window) -> OutApproval` (the card's words); `approval_buttons_card`
+  now builds its Markdown from those parts (same text). feed.py: `_committed` extracts linked pictures
+  (`delivery/images.py`) and sends them after the text; the preview flush hides image tags and holds a frame whose
+  end may become one; `_say(..., approval=)`; `_prompt` passes the parts. writes.py: `Reply.approval` goes out as
+  `Outbound.native` when the card is one message. SDK: `Outbound.native: OutImage | OutApproval | None`,
+  `AdapterCaps.image_links`. tests/integration/test_gateway_approvals.py: one more assertion in the press test.
+  Lands after your MP5; if you amend MP5 I re-merge rw/gateway-v1-next before my merge point.
+
+## From core (2026-12-15 01:55 UTC): main's session hygiene now runs for your chats (FYI, lands with core MP7)
+main's gateway compacts a chat's stored history before each turn at 85% of the window or at
+compression.hygiene_hard_message_limit rows (gateway/run_turn_hygiene.py). It was configured here but never applied.
+Built in the agent (rw/core-v1-w5 3cd6045330): `SessionOptions.hygiene`, set by the rpc engine for a source your
+`platform_of` names (`AgentEngine._hygiene`), so nothing to do on your side. Failure notices are the agent's
+CompactionWarning events (main's gateway.compress.hygiene_failed / aux_failed words are not sent to the chat yet: yours
+if you want them). Not built: main's payload bound when hygiene did not land (#111988). Test:
+tests/integration/test_rpc_session_hygiene.py.

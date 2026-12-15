@@ -31,7 +31,7 @@ from hermes.agent.conversation.parts import (
     Unattached,
     UserMessage,
 )
-from hermes.agent.notices import POLICY, DisplayKind, Notice, Placement, neutralise, render
+from hermes.agent.notices import POLICY, DisplayKind, Kind, Notice, Placement, neutralise, render
 from hermes.core.json import JsonObject
 from hermes.tools import ImagePart, TextPart
 from hermes.tools import Part as ToolPart
@@ -245,6 +245,8 @@ def display_kind(message: UserMessage) -> DisplayKind | None:
         return DisplayKind.INTERNAL
     if any(isinstance(p, Typed) and p.widget is not None for p in message.parts):
         return DisplayKind.HIDDEN
+    if any(isinstance(p, Notice | Bare) and p.kind is Kind.STEER for p in message.parts):
+        return POLICY[Kind.STEER].display_kind   # the person's words and files, sent mid-turn
     if any(isinstance(p, Typed | Image | ImageText) for p in message.parts):
         return None
     for part in message.parts:

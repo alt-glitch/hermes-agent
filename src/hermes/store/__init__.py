@@ -22,12 +22,26 @@
 from hermes.store.db import Database, SchemaMismatch, StoreBusy, StoreError
 from hermes.store.identity import IdentityCollision, open_existing_state, purge_profile, rekey_profile
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
-from hermes.store.sessions import SessionStore, open_state
+from hermes.store.sessions import SessionStore, open_state, stable_prompt
 
 __all__ = [
-    "ChatColumns", "CompactionGuard", "Database", "IdentityCollision", "MessageRecord", "SchemaMismatch",
-    "SessionRecord", "SessionStore", "StoreBusy", "StoreError", "StoredSession", "UsageDelta", "open_existing_state",
-    "open_state", "purge_profile", "rekey_profile",
+    "ChatColumns",
+    "CompactionGuard",
+    "Database",
+    "IdentityCollision",
+    "MessageRecord",
+    "SchemaMismatch",
+    "SessionRecord",
+    "SessionStore",
+    "StoreBusy",
+    "StoreError",
+    "StoredSession",
+    "UsageDelta",
+    "open_existing_state",
+    "open_state",
+    "purge_profile",
+    "rekey_profile",
+    "stable_prompt",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

@@ -79,6 +79,34 @@ def split_marker(output: str, marker: str) -> tuple[str | None, str]:
         output[:first if start == -1 else start] + output[len(output) if end == -1 else end + 1:]
 
 
+class WithoutEnd:
+    """A foreground script's output read as it arrives, without the line it prints last (`foreground`: the marker
+    around the directory it ended in), for a command that outlives its foreground run (yielded to the background).
+    `feed` returns what may be shown now; a piece that could be the start of that line is held until it is not."""
+
+    def __init__(self, marker: str) -> None:
+        self._needle = ("\n" + marker).encode()
+        self._held, self._ended = b"", False
+
+    def feed(self, chunk: bytes) -> bytes:
+        if self._ended:
+            return b""
+        data = self._held + chunk
+        at = data.find(self._needle)
+        if at != -1:
+            self._held, self._ended = b"", True
+            return data[:at]
+        keep = next((n for n in range(min(len(data), len(self._needle) - 1), 0, -1)
+                     if self._needle.startswith(data[-n:])), 0)
+        self._held = data[len(data) - keep:]
+        return data[:len(data) - keep]
+
+    def end(self) -> bytes:
+        """What was held when the output ended without the line (the script was killed before printing it)."""
+        held, self._held = self._held, b""
+        return held
+
+
 def under_deadline(script: str, timeout: float) -> str:
     """For an environment we can only reach through a client: the command ends itself at the
     deadline (`timeout` signals its process group), so a killed client does not leave it running."""

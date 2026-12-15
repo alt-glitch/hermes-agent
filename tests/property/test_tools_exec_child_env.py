@@ -31,6 +31,7 @@ _KNOWN = (
     "AWS_BEARER_TOKEN_BEDROCK", "TOOL_GATEWAY_USER_TOKEN", "SUDO_PASSWORD", "HERMES_MODEL_API_KEY",
     "BWS_ACCESS_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN", "AUXILIARY_VISION_API_KEY", "GATEWAY_RELAY_X_SECRET",
 )
+MACHINE_TOKENS = frozenset(("BWS_ACCESS_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN"))
 BENIGN = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GOPATH", "HTTPS_PROXY",
           "no_proxy", "EDITOR", "DISPLAY", "TZ", "KUBECONFIG", "AWS_PROFILE")
 
@@ -57,12 +58,17 @@ def _is_credential(name: str) -> bool:
        st.lists(credential_names, max_size=3))
 @example({"ANTHROPIC_AUTH_TOKEN": "sk-ant-oat01-x", "PATH": "/usr/bin"}, [])
 @example({"OPENROUTER_API_KEY_2": "x", "github_token": "y", "LANG": "C.UTF-8"}, ["github_token"])
+@example({"BWS_ACCESS_TOKEN": "0.machine", "op_service_account_token": "ops_x"},
+         ["BWS_ACCESS_TOKEN", "op_service_account_token"])
 def test_no_ungranted_credential_reaches_a_child(environ: dict[str, str], grants: list[str]) -> None:
+    """A grant passes its name, except a secret source's machine token: that one never reaches a child (main's
+    Tier 1, local_env_policy._secret_source_bootstrap_env)."""
     child = child_environ(environ, grants)
     leaked = {n for n in child if _is_credential(n) and n not in grants}
     assert leaked == set()
     assert {n for n in environ if n in BENIGN} <= set(child)
-    assert {n for n in grants if n in environ} <= set(child)
+    assert {n for n in child if n.upper() in MACHINE_TOKENS} == set()
+    assert {n for n in grants if n in environ and n.upper() not in MACHINE_TOKENS} <= set(child)
 
 
 @pytest.mark.platforms("posix")
