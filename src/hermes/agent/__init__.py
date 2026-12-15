@@ -12,7 +12,6 @@
 - `compaction/`: when and how older rows are summarized in place (`CompactionPolicy`, `compact`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
 - `oneshot`: `run_oneshot`, the `hermes -z` driver; `local_chat`, the identity of a chat at this terminal.
-- `onboarding`: `FirstContact`, the note on a profile's very first message (the offer once, else the intro).
 - `checkpoints/`: filesystem snapshots for `/rollback` (`Session.checkpoints`, `.rollback`) and
   `hermes checkpoints` (its `status`, `prune`, `clear`); the session-facing types are re-exported.
 - `turn`: the turn loop as an explicit state machine. `setup`: what opening reads and pins.
@@ -83,7 +82,6 @@ if TYPE_CHECKING:
         notice_ref,
         render,
     )
-    from hermes.agent.onboarding import FirstContact
     from hermes.agent.oneshot import local_chat
     from hermes.agent.oneshot import run as run_oneshot
     from hermes.agent.prompt.personality import UnknownPersonality
@@ -131,7 +129,6 @@ _EXPORTS = {
         "DisplayKind", "Intent", "Kind", "Notice", "NoticeRef", "POLICY", "Source", "Urgency", "coalesce",
         "neutralise", "notice_ref", "render",
     ),
-    "hermes.agent.onboarding": ("FirstContact",),
     "hermes.agent.oneshot": ("local_chat", "run_oneshot"),
     "hermes.agent.prompt.personality": ("UnknownPersonality", "personalities"),
     "hermes.agent.questions": ("Ask", "OpenQuestion", "QuestionClosed", "QuestionOpened"),
@@ -197,7 +194,6 @@ __all__ = [
     "EndReason",
     "Event",
     "EventSink",
-    "FirstContact",
     "IllegalAppend",
     "ImageNote",
     "ImageNoted",

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from hermes.agent.onboarding import PLAIN_INTRO, PROFILE_BUILD_OFFER, FirstContact
+from hermes.gateway.inbound.first_contact import PLAIN_INTRO, PROFILE_BUILD_OFFER, FirstContact
 
 CONTACTS = 8
 

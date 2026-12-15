@@ -20,7 +20,7 @@ from ruamel.yaml import YAML
 from test_slash_gateway_vs_main import USER, Chat, started
 from tests.integration.waiting import until
 
-from hermes.agent.onboarding import PLAIN_INTRO, PROFILE_BUILD_OFFER
+from hermes.gateway.inbound.first_contact import PLAIN_INTRO, PROFILE_BUILD_OFFER
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
