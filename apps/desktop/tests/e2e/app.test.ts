@@ -412,6 +412,11 @@ describe('the app', () => {
         'the log line',
       )
     },
+    'log.recent': async () => {
+      const recent = await invoke<{ path: string; lines: string[] }>('log.recent')
+      expect(recent.path).toBe(join(app.home, 'logs', 'desktop.log'))
+      expect(recent.lines.some(line => line.includes('e2e marker line'))).toBe(true)
+    },
     'log.reveal': async () => {
       await refusedSend('log.reveal', { now: true })
     },

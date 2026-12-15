@@ -229,6 +229,8 @@ export const coreChannels = {
     }),
   ),
   'log.reveal': send(s.none),
+  /** desktop.log's path and newest lines (200; main's `hermes:logs:recent`): the boot failure screen shows them. */
+  'log.recent': invoke(s.none, out<{ readonly path: string; readonly lines: readonly string[] }>()),
 } as const
 
 /** Every channel: the core rows above and each feature's own table. */

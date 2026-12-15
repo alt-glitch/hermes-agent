@@ -636,3 +636,32 @@
   color: var(--dt-muted-foreground);
   font-size: 12px;
 }
+
+.boot-logs {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.boot-logs-toggle {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dt-muted-foreground);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.boot-logs-view {
+  max-height: 192px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

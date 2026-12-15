@@ -37,6 +37,8 @@ export interface HandlerContext {
   /** The user's home folder, for `~` in a path. */
   readonly home: string
   readonly logPath: string
+  /** The desktop log's newest lines (`FileLogger.recent`). */
+  readonly recentLog: () => readonly string[]
   readonly log: Logger
   readonly lifecycle: Lifecycle
   readonly windows: Windows
@@ -259,5 +261,6 @@ function coreHandlers(
     'log.write': ({ level, message, source }) =>
       ctx.log[level]('renderer', message, source === undefined ? undefined : { source }),
     'log.reveal': () => shell.showItemInFolder(ctx.logPath),
+    'log.recent': () => ({ path: ctx.logPath, lines: ctx.recentLog().slice(-200) }),
   }
 }

@@ -416,6 +416,7 @@ export async function start(
           wsl: startup.wsl,
           home: homedir(),
           logPath,
+          recentLog: () => log.recent(),
           log,
           lifecycle,
           windows,

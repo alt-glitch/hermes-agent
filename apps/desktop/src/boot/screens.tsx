@@ -2,7 +2,7 @@
 
 import type { BackendFailure, BackendStep, Bridge } from '@hermes/desktop-ipc'
 import { ExternalLink, FileText, Loader2, RefreshCw, Wrench } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import type { Translator } from '../i18n/load'
 import { Codicon } from '../ui/icon'
@@ -129,6 +129,25 @@ const titleOf = (
   return { title: t.t('boot.failure.title'), body: t.t('boot.failure.description') }
 }
 
+/**
+ * desktop.log's newest lines, read again for each failure (main's boot failure overlay: "Show recent
+ * logs", the last 40). A log that cannot be read leaves the toggle out.
+ */
+const useRecentLogs = (bridge: Bridge, failure: BackendFailure): readonly string[] => {
+  const [lines, setLines] = useState<readonly string[]>([])
+  useEffect(() => {
+    let live = true
+    bridge.invoke('log.recent').then(
+      recent => live && setLines(recent.lines),
+      () => live && setLines([]),
+    )
+    return () => {
+      live = false
+    }
+  }, [bridge, failure])
+  return lines
+}
+
 export const FailureScreen = ({
   failure,
   retrying,
@@ -147,6 +166,8 @@ export const FailureScreen = ({
   const { title, body } = titleOf(failure, t)
   const { headline, detail } = explain(failure, key => t.t(key))
   const { actions, hint } = actionsFor(failure, t, bridge, { retry: onRetry, repair: onRepair })
+  const logs = useRecentLogs(bridge, failure)
+  const [showLogs, setShowLogs] = useState(false)
   return (
     <Surface className="boot-dimmed">
       <div aria-labelledby="boot-failure-title" aria-modal className="boot-card boot-failure" role="dialog">
@@ -183,6 +204,14 @@ export const FailureScreen = ({
           </div>
           {hint !== '' && <p className="boot-hint">{hint}</p>}
           {!retrying && <GatewayRecovery t={t} bridge={bridge} />}
+          {logs.length > 0 && (
+            <div className="boot-logs">
+              <button className="boot-logs-toggle" onClick={() => setShowLogs(shown => !shown)} type="button">
+                {t.t(showLogs ? 'boot.failure.hideRecentLogs' : 'boot.failure.showRecentLogs')}
+              </button>
+              {showLogs && <pre className="boot-logs-view">{logs.slice(-40).join('\n')}</pre>}
+            </div>
+          )}
         </div>
       </div>
     </Surface>

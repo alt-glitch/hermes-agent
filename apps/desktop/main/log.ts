@@ -24,6 +24,8 @@ export interface Logger {
 const MAX_BYTES = 10 * 1024 * 1024
 const BACKUPS = 3
 const FLUSH_MS = 120
+/** Lines kept in memory for `recent()` (main's `hermesLog`, 300). */
+const KEPT = 300
 
 const pad = (value: number, width = 2): string => String(value).padStart(width, '0')
 
@@ -51,6 +53,7 @@ export class FileLogger implements Logger {
   readonly #path: string
   readonly #echo: boolean
   #pending: string[] = []
+  #recent: string[] = []
   #timer: ReturnType<typeof setTimeout> | null = null
 
   constructor(path: string, options: { echo?: boolean } = {}) {
@@ -69,6 +72,11 @@ export class FileLogger implements Logger {
   }
   error(scope: string, message: string, fields?: LogFields): void {
     this.#write('error', scope, message, fields)
+  }
+
+  /** The newest lines written, oldest first (at most 300): a failure screen shows them. */
+  recent(): readonly string[] {
+    return this.#recent
   }
 
   flush(): void {
@@ -90,6 +98,7 @@ export class FileLogger implements Logger {
     const line = formatLine(new Date(), level, scope, message, fields)
     if (this.#echo) process.stderr.write(`${line}\n`)
     this.#pending.push(line)
+    this.#recent = [...this.#recent.slice(this.#recent.length >= KEPT ? 1 : 0), line]
     this.#timer ??= setTimeout(() => this.flush(), FLUSH_MS)
   }
 

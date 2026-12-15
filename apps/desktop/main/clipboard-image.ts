@@ -76,7 +76,10 @@ export const pngFromBase64 = (stdout: string): Uint8Array<ArrayBuffer> | null =>
   return PNG_SIGNATURE.every((byte, i) => bytes[i] === byte) ? bytes : null
 }
 
-const fromWindows = async (run: Run, candidates: readonly string[]): Promise<Uint8Array<ArrayBuffer> | null> => {
+const fromWindows = async (
+  run: Run,
+  candidates: readonly string[],
+): Promise<Uint8Array<ArrayBuffer> | null> => {
   const [powershell, ...rest] = candidates
   if (powershell === undefined) return null
   const stdout = await run(powershell, ARGS).catch(() => null)
