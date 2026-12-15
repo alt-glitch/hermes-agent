@@ -1,0 +1,194 @@
+"""RoomLink's member side on the real gateway (`hermes gateway run` with `API_SERVER_KEY`): a room hosted elsewhere is
+invited to seat this install's agent, reads its catalog, renews and gives back the grant, with main's answers
+(gateway/platforms/api_server_room_grants.py): codes, statuses and bodies. main itself then reads what this gateway
+minted (the grant under the install's secret, the catalog's digest and policy, the seat in `shared-state.db`), so a
+home gateway of either version and a downgrade of this install keep the seat.
+"""
+
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.differential.baseline import requires_baseline, run_baseline
+
+HERMES = str(Path(sys.executable).parent / "hermes")
+KEY = "test-key-0123456789abcdef"
+ROOM = {"room_id": "room-7", "home_install_id": "install:" + "a" * 32, "authority_gateway_id": "install:" + "a" * 32,
+        "authority_epoch": 1, "member_id": "member-scribe"}
+pytestmark = pytest.mark.platforms("posix")
+
+
+class Client:
+    def __init__(self, port: int) -> None:
+        self.port = port
+
+    def call(self, method: str, path: str, body: Any = None, *, key: bool = False,
+             grant: str | None = None, raw: bytes | None = None) -> tuple[int, Any]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Authorization"] = f"Bearer {KEY}"
+        if grant is not None:
+            headers["Authorization"] = f"HermesRoom {grant}"
+        payload = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+        conn.request(method, path, body=payload, headers=headers)
+        response = conn.getresponse()
+        data = response.read()
+        conn.close()
+        return response.status, json.loads(data) if data.startswith(b"{") else data
+
+
+@pytest.fixture
+def gateway(tmp_path: Path) -> Iterator[Callable[[str], tuple[Client, Path]]]:
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def start(config: str) -> tuple[Client, Path]:
+        home = tmp_path / f"home{len(procs)}"
+        home.mkdir()
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake\n"
+                                          "  base_url: http://127.0.0.1:9/v1\n" + config)
+        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nAPI_SERVER_KEY={KEY}\nAPI_SERVER_PORT={port}\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "API_SERVER"))}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL))
+        client = Client(port)
+        deadline = time.monotonic() + 40
+        while not _answers(client):
+            assert time.monotonic() < deadline and procs[-1].poll() is None, "the API never answered"
+            time.sleep(0.05)
+        return client, home
+
+    yield start
+    for proc in procs:
+        proc.terminate()
+        proc.wait(timeout=30)
+
+
+def _answers(client: Client) -> bool:
+    try:
+        return client.call("GET", "/health")[0] == 200
+    except OSError:
+        return False
+
+
+def _error(message: str, kind: str, code: str | None) -> dict[str, Any]:
+    return {"error": {"message": message, "type": kind, "param": None, "code": code}}
+
+
+INVALID = _error("Room authorization is invalid or expired.", "gateway_auth_error", "invalid_room_grant")
+RENEW = _error("Room authorization needs to be renewed.", "gateway_auth_error", "room_reauthorization_required")
+LINK = "gateway:\n  room_link_url: https://member.example.test/hermes\n"
+
+
+def test_a_room_seats_an_agent_reads_its_catalog_renews_and_gives_the_grant_back(gateway) -> None:
+    client, home = gateway("approvals:\n  mode: smart\nagent:\n  max_turns: 40\n" + LINK)
+    assert not (home / ".room-link-grant-secret").exists()
+    # Reading capabilities before any grant exists never mints the secret (main cf4adea747).
+    assert client.call("GET", "/v1/room-members/capabilities", grant="x.y") == (401, INVALID)
+    assert not (home / ".room-link-grant-secret").exists()
+
+    assert client.call("POST", "/v1/room-members/invitations", ROOM)[0] == 401   # the API key mints, nothing else
+    status, invitation = client.call("POST", "/v1/room-members/invitations", {**ROOM, "ttl_seconds": 600}, key=True)
+    assert status == 201 and invitation["object"] == "hermes.room_member.invitation"
+    assert invitation["target_profile"] == "default"
+    assert invitation["status_expires_at"] - invitation["expires_at"] == 0   # status horizon defaults to the ttl
+    catalog = invitation["catalog"]
+    assert catalog["endpoint"] == {"available": True, "url": "https://member.example.test/hermes",
+                                   "transport_security": "tls"}
+    assert catalog["execution_policy"]["approval_mode"] == "smart"
+    assert catalog["execution_policy"]["max_iterations"] == 40 and catalog["link_modes"] == ["direct"]
+    grant = invitation["grant"]
+
+    status, read = client.call("GET", "/v1/room-members/capabilities", grant=grant)
+    assert status == 200 and read == {"object": "hermes.room_member.capabilities", **ROOM,
+                                      "target_profile": "default", "catalog": catalog}
+    assert client.call("GET", "/v1/room-members/capabilities", grant=grant + "x") == (401, INVALID)
+
+    status, renewed = client.call("POST", "/v1/room-members/grants/refresh", {"ttl_seconds": 120}, grant=grant)
+    assert status == 200 and renewed["object"] == "hermes.room_member.grant"
+    assert renewed["status_expires_at"] == invitation["status_expires_at"] and renewed["grant"] != grant
+    assert renewed["execution_policy"] == catalog["execution_policy"]
+    assert 0 < renewed["expires_at"] - time.time() <= 120
+    assert client.call("POST", "/v1/room-members/grants/refresh", {"ttl_seconds": 1, "x": 1}, grant=grant) == (
+        400, _error("Grant refresh accepts only ttl_seconds.", "invalid_request_error", "invalid_room_grant_refresh"))
+
+    assert client.call("POST", "/v1/room-members/grants/revoke", {"why": "x"}, grant=grant) == (
+        400, _error("Grant revoke accepts no fields.", "invalid_request_error", "invalid_room_grant_revoke"))
+    revoked = (200, {"object": "hermes.room_member.grant.revocation", "revoked": True})
+    assert client.call("POST", "/v1/room-members/grants/revoke", {}, grant=grant) == revoked
+    # Every grant of the seat issued so far is fenced, the renewal too; a retry after a lost answer still succeeds.
+    assert client.call("GET", "/v1/room-members/capabilities", grant=grant) == (403, RENEW)
+    assert client.call("GET", "/v1/room-members/capabilities", grant=renewed["grant"]) == (403, RENEW)
+    assert client.call("POST", "/v1/room-members/grants/refresh", {}, grant=renewed["grant"]) == (403, RENEW)
+    assert client.call("POST", "/v1/room-members/grants/revoke", {}, grant=grant) == revoked
+    assert client.call("POST", "/v1/room-members/grants/revoke", {}, grant="x.y") == (401, INVALID)
+
+    # A new invitation re-seats the member: its grant is issued after the fence.
+    status, again = client.call("POST", "/v1/room-members/invitations", ROOM, key=True)
+    assert status == 201
+    assert client.call("GET", "/v1/room-members/capabilities", grant=again["grant"])[0] == 200
+    # The seat is live again, but a grant from before the fence stays fenced.
+    assert client.call("GET", "/v1/room-members/capabilities", grant=grant) == (403, RENEW)
+
+
+def test_an_invitation_is_refused_with_main_s_reasons(gateway) -> None:
+    client, _home = gateway("approvals:\n  mode: \"off\"\n")
+    bad = "invalid_room_invitation"
+    assert client.call("POST", "/v1/room-members/invitations", {"room_id": "r"}, key=True) == (
+        400, _error("Invitation is missing required room authority fields.", "invalid_request_error", bad))
+    extra = client.call("POST", "/v1/room-members/invitations", {**ROOM, "extra": 1}, key=True)
+    assert extra[0] == 400 and extra[1]["error"]["code"] == bad
+    assert client.call("POST", "/v1/room-members/invitations", raw=b"{", key=True) == (
+        400, _error("Invalid JSON in request body", "invalid_request_error", None))
+    assert client.call("POST", "/v1/room-members/invitations", [1], key=True) == (
+        400, _error("Request body must be a JSON object", "invalid_request_error", None))
+    assert client.call("POST", "/v1/room-members/invitations", {**ROOM, "ttl_seconds": 30}, key=True) == (
+        400, _error("ttl_seconds must be between 60 and 86400", "invalid_request_error", bad))
+    # A remote turn must never run unprompted: a profile whose approvals are off seats no room member.
+    assert client.call("POST", "/v1/room-members/invitations", ROOM, key=True) == (
+        400, _error("remote room execution requires manual or smart approvals", "invalid_request_error", bad))
+
+
+MAIN_READS = """
+import json, sys, time
+data = json.load(sys.stdin)
+from gateway import hosted_rooms
+from gateway.hosted_room_peer import GatewayRoomCatalog, decode_room_grant, gateway_room_grant_secret
+from persistence_assembly import open_persistence, profile_scope
+claims = decode_room_grant(gateway_room_grant_secret(), data["grant"], permission="dispatch")
+catalog = GatewayRoomCatalog.from_mapping(data["catalog"])
+with open_persistence(profile_scope()) as store:
+    current = hosted_rooms.peer_room_grant_is_current(store, placement="shared", claims=claims)
+    revoked = hosted_rooms.room_grant_is_revoked(store, placement="shared", claims=claims)
+print(json.dumps({"claims": claims, "install": hosted_rooms.local_authority_gateway_id(),
+                  "digest": catalog.execution_policy.policy_digest, "current": current, "revoked": revoked}))
+"""
+
+
+@requires_baseline
+def test_main_verifies_the_grant_catalog_and_seat_this_gateway_minted(gateway) -> None:
+    client, home = gateway("approvals:\n  mode: manual\n" + LINK)
+    status, invitation = client.call("POST", "/v1/room-members/invitations", {**ROOM, "status_ttl_seconds": 7200},
+                                     key=True)
+    assert status == 201
+    main = run_baseline(MAIN_READS, invitation, home=str(home))
+    assert {k: main["claims"][k] for k in ROOM} == ROOM
+    assert main["claims"]["target_install_id"] == main["install"] and main["claims"]["target_profile"] == "default"
+    assert main["claims"]["execution_policy_digest"] == main["digest"]
+    assert sorted(main["claims"]["permissions"]) == ["approve", "dispatch", "status", "stop"]
+    assert main["current"] is True and main["revoked"] is False
+    assert client.call("POST", "/v1/room-members/grants/revoke", {}, grant=invitation["grant"])[0] == 200
+    after = run_baseline(MAIN_READS, invitation, home=str(home))
+    assert after["current"] is False and after["revoked"] is True

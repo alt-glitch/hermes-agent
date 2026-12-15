@@ -28,6 +28,8 @@ from hermes.core import ids
 from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
+from hermes.gateway.bots import room_members
+from hermes.gateway.bots.room_members import RoomMembers
 from hermes.gateway.inbound.ledger import KEEP_DAYS
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
@@ -117,6 +119,7 @@ class Api:
         self.active = 0
         self.runs = Runs(self)
         self.sessions = Sessions(self)
+        self.room_members = RoomMembers(runtime, _json)
 
     async def handle(self, request: Request) -> Response | Stream:
         path = request.path
@@ -124,6 +127,10 @@ class Api:
             path = "/" + path.split("/", 3)[3] if path.count("/") >= 3 else "/"
         if path in ("/health", "/v1/health") and request.method == "GET":
             return _json(200, {"status": "ok", "platform": "hermes-agent", "version": _version()})
+        if path.startswith(room_members.PREFIX):   # RoomLink: a grant authenticates these, the API key only invitations
+            answer = await self.room_members.handle(request, path, keyed=self._authorized(request))
+            if answer is not None:
+                return answer
         if not self._authorized(request):
             log.warning("API server rejected invalid API key: remote=%r method=%r path=%r", request.peer,
                         request.method, request.path)
