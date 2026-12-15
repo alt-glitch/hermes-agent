@@ -3,6 +3,7 @@ profile's database, then `_verify_and_restore_state_dbs_post_update` with this u
 and each profile's database holding the same rows afterwards, for the invoking home and each sibling profile.
 """
 
+import json
 import re
 import sqlite3
 import subprocess
@@ -139,3 +140,39 @@ def test_what_the_guard_says_and_restores_is_mains(tmp_path: Path, damage: str) 
         assert any(line.startswith("  ⚠ state.db integrity check FAILED after snapshot") for line in lines), lines
     if damage in ("pages-overwritten", "sibling-damaged"):
         assert any(line.startswith("  ✓ Auto-restored from snapshot") for line in lines), lines
+
+
+_VERIFY_MAIN = """
+import json, pathlib, sys
+from hermes_cli.backup_integrity import verify_sqlite_integrity
+out = {}
+for name, limit in json.loads(sys.argv[1]):
+    found = verify_sqlite_integrity(pathlib.Path(sys.argv[2]) / name, max_bytes=limit)
+    out[f"{name}@{limit}"] = [found["valid"], found["message"], found["size"]]
+print(json.dumps(out))
+"""
+
+
+def test_the_integrity_verdicts_are_mains(tmp_path: Path) -> None:
+    """`verify` against `main`'s `verify_sqlite_integrity`, verdict, message and size, on the files the guard meets:
+    missing, too small, no header, pages overwritten, a sound one, and both again over the size limit (the schema
+    probe instead of a full walk, #70553)."""
+    _database(tmp_path / "sound.db", 30)
+    _database(tmp_path / "pages.db", 30)
+    damaged = bytearray((tmp_path / "pages.db").read_bytes())
+    damaged[4096 * 2:4096 * 4] = b"\xa5" * 8192
+    (tmp_path / "pages.db").write_bytes(bytes(damaged))
+    sound = (tmp_path / "sound.db").read_bytes()
+    (tmp_path / "small.db").write_bytes(sound[:50])
+    (tmp_path / "headless.db").write_bytes(bytes(16) + sound[16:])
+    (tmp_path / "schema.db").write_bytes(sound[:100] + b"\x5a" * 4096 + sound[4196:])
+    cases = [[name, limit] for name in ("missing.db", "small.db", "headless.db", "pages.db", "sound.db", "schema.db")
+             for limit in (2 << 30, 1000)]
+    env = environment() | {"BENCH_HOME": str(tmp_path / "home"), "BENCH_CWD": str(tmp_path), "HOME": str(tmp_path),
+                           "LC_ALL": "C.UTF-8"}
+    done = subprocess.run([str(launcher()), "python", "-c", _VERIFY_MAIN, json.dumps(cases), str(tmp_path)],
+                          env=env, capture_output=True, text=True, timeout=300, check=False)
+    assert done.returncode == 0, done.stderr
+    theirs = json.loads(done.stdout.strip().splitlines()[-1])
+    ours = {f"{name}@{limit}": list(state_guard.verify(tmp_path / name, max_bytes=limit)) for name, limit in cases}
+    assert ours == theirs
