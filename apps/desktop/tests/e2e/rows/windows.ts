@@ -224,20 +224,24 @@ export const windowRows = (d: () => Driver): Rows => ({
     await page.eval(
       `window.f12 = 0; addEventListener('keydown', e => { if (e.key === 'F12') window.f12 += 1 })`,
     )
+    const devtools = async (): Promise<boolean> => {
+      const response = await fetch(`http://127.0.0.1:${d().app.cdpPort}/json/list`)
+      const list = (await response.json()) as { url: string }[]
+      return list.some(target => target.url.startsWith('devtools://'))
+    }
     await d().send('window.claimF12', { claimed: true })
     pressKeys('F12')
     await until(
       async () => ((await page.eval<number>('window.f12')) === 1 ? true : null),
       5000,
       'F12 in the page',
-    )
+    ).catch(async (error: unknown) => {
+      // DevTools open: the claim was not in force when the key arrived; neither: the key went elsewhere.
+      const seen = await page.eval<number>('window.f12')
+      throw new Error(`${String(error)} (DevTools open: ${await devtools()}, page saw F12 ${seen} times)`)
+    })
     await d().send('window.claimF12', { claimed: false })
     await d().invoke('settings.set', { disableF12: false })
-    const devtools = async (): Promise<boolean> => {
-      const response = await fetch(`http://127.0.0.1:${d().app.cdpPort}/json/list`)
-      const list = (await response.json()) as { url: string }[]
-      return list.some(target => target.url.startsWith('devtools://'))
-    }
     pressKeys('F12')
     await until(async () => ((await devtools()) ? true : null), 10_000, 'DevTools to open on F12')
     // Closed from the page (DevTools may hold the keyboard now), so later rows find the app as it was.
