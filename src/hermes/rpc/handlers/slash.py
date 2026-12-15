@@ -38,12 +38,14 @@ from hermes.model.credentials.login import free_tier
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import maintenance, turns
+from hermes.rpc.handlers.processes import profile_folder_refusal
 from hermes.rpc.handlers.records import message_ref
 from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
 from hermes.rpc.server import Fail
-from hermes.rpc.types import Command, NoticeId, SessionId
+from hermes.rpc.types import Command, NoticeId, RequestId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry, subcommands
 from hermes.slash.goals import GoalManager, goal_budget
+from hermes.slash.queue import Waiting
 from hermes.slash.reply import Choice, SkillLine
 from hermes.slash.reports import Facts
 from hermes.slash.session import Stopped
@@ -62,8 +64,6 @@ if TYPE_CHECKING:
 
 # Commands a client draws itself: the composer, the screen, the window.
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
-PROFILE_FOLDER = ("Not restored: this conversation works in {cwd}, which holds the Hermes profile, and a restore "
-                  "there could overwrite the running server's own files. Nothing was changed.")
 SUBCOMMAND_TIMEOUT = seconds(1800)   # `/curator run` waits for its review pass, as `main`'s did (it had no limit)
 # Commands `capabilities.commands_run` answers before the table, because they change what this server
 # publishes: /title and /branch (sessions.changed), /model.
@@ -130,16 +130,30 @@ class ServerHost:
 
     def stop_work(self) -> Stopped:
         """The running processes are taken first, so a turn that starts after the stop keeps its own; then the
-        running turn is stopped (the one interrupt `/stop` sends), then those processes, as a person's stop. Only
-        what this server has open: a conversation it has not opened runs nothing here."""
+        turn running now is stopped by its id (harness 24: never one that starts after the command), holding what
+        is queued as the desktop's and the terminal UI's Stop do (harness 33: it waits for `turn.resume`), then
+        those processes. Only what this server has open: a conversation it has not opened runs nothing here."""
         key = self._session
         if key is None:
             return Stopped(False, 0, 0)
         services = self._services
         running = [process.id for process in services.engine.processes(key) if not process.finished]
-        turn = services.live.running(key) is not None and services.live.interrupt(key, None) is not None
+        now = services.live.running(key)
+        turn = now is not None and services.live.interrupt(key, now, hold=True) is not None
         ended = [services.engine.stop_process(key, process) for process in running]
         return Stopped(turn, len(running), sum(1 for value in ended if value is not None and value.finished))
+
+    def waiting(self) -> tuple[Waiting, ...]:
+        """The conversation's queue as its stream shows it (`queue.changed`), in the order it will run."""
+        key = self._session
+        if key is None:
+            return ()
+        rows = self._services.live.streams.state(key).queue
+        return tuple(Waiting(row.request, row.text, row.held) for row in rows)
+
+    def drop(self, request: str) -> bool:
+        key = self._session
+        return key is not None and self._services.live.unqueue(key, RequestId(request))
 
     def facts(self) -> Facts:
         """The open session's route; a conversation this server has not opened is described from what is
@@ -303,14 +317,11 @@ class ServerHost:
         if key is None or not self._stored():
             raise CheckpointError("No checkpoints found")
         self._writable(key)
-        profile = self.home.path.resolve()
+        profile = self.home.path
 
         def restore(session: Session) -> Rollback:
-            # A conversation working in the profile folder (or above it) has the running server's own files
-            # in its snapshots, and any restore can put them back (with no agent-write ledger a plain restore
-            # is a full one, as in `main`).
-            if profile.is_relative_to(session.cwd.resolve()):
-                raise ValueError(PROFILE_FOLDER.format(cwd=session.cwd))
+            if refusal := profile_folder_refusal(profile, session.cwd):
+                raise ValueError(refusal)
             return session.rollback(target, everything=everything, rewind=False)
 
         try:
@@ -513,8 +524,9 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
             return _typed(reply, key if create else None, f"Invoked {reply.payload.split()[0]}.")
         case Effect.RESUME:
             return _typed(reply, SessionId(reply.payload))
-        case Effect.INTERRUPT if params.session is not None:
-            call.services.live.interrupt(params.session, None)
+        case Effect.INTERRUPT if params.session is not None:   # a person's stop: the turn running now, held queue
+            if (now := call.services.live.running(params.session)) is not None:
+                call.services.live.interrupt(params.session, now, hold=True)
         case Effect.SUBMIT if params.session is None and reply.payload:
             key = SessionId("setup_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
             turns.send(call, m.Send(session=key, request=params.request, text=reply.payload,

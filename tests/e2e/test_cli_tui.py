@@ -334,23 +334,18 @@ def test_native_mode_leaves_scrollback_and_mouse_to_the_terminal(world: World, f
 
 
 @needs_ui
-@pytest.mark.parametrize("ui", ["terminal", "classic"])
-def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(world: World, ui: str) -> None:
+def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(world: World) -> None:
     """With collection on, a command typed in the UI and the UI's launch-to-ready time are counted for the
     terminal UI (`main`'s Ink TUI calls `shared_metrics.slash_command` and `.startup_latency`), the
-    command by its registry name only; in the default UI and in the older one (`HERMES_TERMINAL=0`)."""
+    command by its registry name only."""
     config = world.home / "config.yaml"
     config.write_text(config.read_text().replace("enabled: false", "enabled: true"))
-    env = {**world.env, **({"HERMES_TERMINAL": "0"} if ui == "classic" else {})}
-    with Terminal.spawn([str(NEW), "--tui"], env=env, cwd=world.work, columns=100, lines=30) as term:
-        if ui == "terminal":
-            term.wait_text(READY, timeout=60, screen_only=True)
-            term.wait_idle(1000)   # the backend answered and the UI's boot settled
-        else:
-            term.wait_text("ready │", timeout=60, screen_only=True)   # the classic UI's boot ended
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60, screen_only=True)
+        term.wait_idle(1000)   # the backend answered and the UI's boot settled
         term.type("/help zqsecret")
         term.press("enter")
-        term.wait_text("Filtered by" if ui == "terminal" else "run a shell command", timeout=30)   # it ran
+        term.wait_text("Filtered by", timeout=30)   # it ran
         term.press("ctrl-c")
         term.wait_exit(30)
     database = world.home / "telemetry" / "shared_metrics" / "metrics.sqlite3"

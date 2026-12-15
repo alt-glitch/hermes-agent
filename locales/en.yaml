@@ -2524,6 +2524,7 @@ cli:
     queued_next_turn: "Queued for the next turn: {preview}"
     empty: "Queue is empty."
     pending_header: "Queue ({count} pending):"
+    on_hold: "(on hold)"
     cleared_one: "Cleared {count} queued prompt."
     cleared_other: "Cleared {count} queued prompts."
     removed: "Removed queue item {index}: {preview}"

@@ -649,6 +649,7 @@
     "boot.updateHold.title",
     "boot.updateHold.titleUnverified",
     "boot.updateHold.unverified",
+    "boot.upgradingSubtitle",
     "boot.webapp.loadingHeadline",
     "boot.webapp.ready",
     "boot.webapp.steps.startingConnection",
