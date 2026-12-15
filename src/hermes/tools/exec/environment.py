@@ -10,6 +10,7 @@ import posixpath
 import threading
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -55,6 +56,8 @@ class Setup:
     packages: Provisioner
     which: Callable[[str], str | None]
     scratch: str                    # a private directory on this host
+    # the credential files a sandbox gets (`staging.credentials`): (host file, path relative to the sandbox's home)
+    credential_files: tuple[tuple[Path, str], ...] = ()
 
 
 class Environment:
@@ -128,7 +131,7 @@ def setup(ctx: ToolContext, policy: TerminalPolicy) -> Setup:
                  host_cwd=str(ctx.cwd), environ=child_environ(ctx.environ, policy.env_passthrough),
                  secrets=ctx.environ, skill_env=ctx.state.skill_env,
                  packages=ctx.packages, which=lambda name: platform.which(name, search),
-                 scratch=scratch)
+                 scratch=scratch, credential_files=tuple((e.host, e.remote) for e in staging.credentials(ctx)))
 
 
 
@@ -232,7 +235,7 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
                             else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
         try:
-            backend = staging.staged(backend, built.home)
+            backend = staging.staged(backend, built.home, partial(staging.credentials, ctx))
         except BaseException:
             backend.close()
             raise

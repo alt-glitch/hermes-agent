@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -203,5 +204,38 @@ def test_the_profiles_skills_and_staged_files_reach_the_remote_home(server: tupl
         env.backend.staging.sync(force=True)   # the next round, without waiting out its 5 s
         assert (remote / "skills" / "demo" / "SKILL.md").read_text().endswith("second, longer\n")
         assert not (remote / "attachments" / "notes.txt").exists()
+    finally:
+        ctx.state.close()
+
+
+def test_credential_files_go_only_when_listed_or_declared_and_never_the_stores(server: tuple[Path, int],
+                                                                              tmp_path: Path) -> None:
+    """Item 51 (`main` terminal_backends/credential_files.py): a file `terminal.credential_files` lists, and one a
+    loaded skill declares in `required_credential_files`, reach the remote `~/.hermes`; a store the agent may not read
+    (`.env`) never does, and a skill may not name Hermes' own state (`config.yaml`): skill_view reports both missing,
+    as `main`'s `register_credential_files` does."""
+    from hermes.tools.knowledge.skills.tools import skill_view
+
+    ctx = _context(tmp_path, *server)
+    home, remote = Path(os.fspath(ctx.home)), server[0] / "remote-home" / ".hermes"
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  credential_files: [google_token.json, .env]\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))   # the config as written now
+    (home / "google_token.json").write_text('{"token": "t"}')
+    (home / ".env").write_text("OPENAI_API_KEY=sk-not-for-sandboxes\n")
+    (home / "secrets").mkdir()
+    (home / "secrets" / "svc.json").write_text('{"svc": 1}')
+    skill = home / "skills" / "cloud"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: cloud\ndescription: d\nrequired_credential_files:\n"
+                                    "  - secrets/svc.json\n  - path: config.yaml\n  - nowhere.json\n---\nbody\n")
+    try:
+        viewed = json.loads(skill_view({"name": "cloud"}, ctx))
+        assert viewed["missing_credential_files"] == ["config.yaml", "nowhere.json"], viewed
+        shown = run(ctx, command="cat ~/.hermes/google_token.json ~/.hermes/secrets/svc.json; "
+                                 "test -e ~/.hermes/.env && echo LEAKED; test -e ~/.hermes/config.yaml && echo LEAKED;"
+                                 " true")
+        assert shown["output"] == '{"token": "t"}{"svc": 1}', shown
+        assert not (remote / ".env").exists() and not (remote / "config.yaml").exists()
     finally:
         ctx.state.close()

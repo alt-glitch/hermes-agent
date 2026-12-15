@@ -10,6 +10,12 @@ tried again whole next time: nothing is recorded until every file of it landed. 
 discovery skips (`.git`, `node_modules`, ...), and no symlink is followed out of the home.
 
 `cache/generated` is never swept, so only its files of the last day go (`main`'s MEDIA_CACHE_MAX_AGE_HOURS).
+
+Credential files go too (`main` terminal_backends/credential_files.py): the ones `terminal.credential_files` lists
+and the ones a skill the conversation loaded declares (`required_credential_files`), each HERMES_HOME-relative.
+None leaves the home (an absolute path, or one that ends outside it once links are followed, is refused); none is a
+store the agent may not read (`.env`, `auth.json`, ...: a Google service token at the home's top excepted); and a
+skill may never name Hermes' own state (config, memories, sessions, skills, ...), which an operator's list may.
 """
 
 import io
@@ -28,8 +34,11 @@ from typing import Final
 from hermes_plugin.terminal import BackendError
 
 from hermes.core import layout
+from hermes.core.paths import is_within
 from hermes.tools.exec.backends.contract import Backend, Finished, Job
+from hermes.tools.files.paths import read_block_error
 from hermes.tools.knowledge.skills.catalog import EXCLUDED_DIRS
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +46,80 @@ INTERVAL: Final = 5.0                  # seconds between two rounds unless one i
 GENERATED_AGE: Final = 24 * 3600.0     # how old a `cache/generated` file may be and still go
 _GENERATED: Final = "cache/generated"
 REMOTE: Final = frozenset({"ssh", "modal", "daytona", "vercel_sandbox"})   # backends that get a copy
+
+
+_REGISTERED: Final = "exec.credential_files"   # ConversationState.extra: what the conversation's skills declared
+_SERVICE_TOKENS: Final = frozenset({"google_token.json", "google_client_secret.json"})
+# Hermes' own state, which a skill may never send into a sandbox (`main`'s SKILL_UNMOUNTABLE_SUBPATHS: skill metadata
+# can be written inside one and synced back, so honouring it would copy history, config and memories out).
+_AGENT_STATE: Final = (layout.STATE_DB, "sessions", "browser-profile", "webapp", *layout.CREDENTIAL_DIRS,
+                       layout.CONFIG_YAML, layout.SOUL_MD, "memories", "logs", "skills", "cron")
+
+
+def _agent_state(parts: tuple[str, ...]) -> bool:
+    rel = [part.lower() for part in parts]
+    if rel[:1] == [os.pardir]:
+        return True
+    if len(rel) >= 3 and rel[0] == "profiles":
+        rel = rel[2:]
+    joined = "/".join(rel)
+    return joined.startswith(f"{layout.STATE_DB}-") or any(
+        joined == name.lower() or joined.startswith(name.lower() + "/") for name in _AGENT_STATE)
+
+
+def credential(rel: str, ctx: ToolContext, *, skill: bool) -> Path | None:
+    """The file *rel* names in the home when a sandbox may get it, else None (logged)."""
+    home = Path(os.fspath(ctx.home))
+    if not rel or os.path.isabs(rel) or not is_within(home / rel, home):
+        logger.warning("credential_files: refused %r: not a path inside the profile home", rel)
+        return None
+    resolved = (home / rel).resolve()
+    if not resolved.is_file():
+        return None
+    if read_block_error(rel, resolved, ctx) is not None \
+            and not (resolved.parent == home.resolve() and resolved.name in _SERVICE_TOKENS):
+        logger.warning("credential_files: refused %r: a credential store the agent may not read", rel)
+        return None
+    if skill and (_agent_state(Path(os.path.normpath(rel)).parts)
+                  or _agent_state(resolved.relative_to(home.resolve()).parts)):
+        logger.warning("credential_files: refused %r: Hermes' own state is not a skill's credential file", rel)
+        return None
+    return resolved
+
+
+def register(ctx: ToolContext, declared: object) -> list[str]:
+    """Take a loaded skill's `required_credential_files` (paths, or mappings with `path`/`name`) for the
+    conversation's sandboxes; the ones that cannot go (absent, refused), as `main`'s `register_credential_files`."""
+    missing: list[str] = []
+    taken: dict[str, Path] = ctx.state.extra.setdefault(_REGISTERED, {})
+    for item in declared if isinstance(declared, list) else []:
+        raw = (item.get("path") or item.get("name") or "") if isinstance(item, dict) else item
+        rel = raw.strip() if isinstance(raw, str) else ""
+        if not rel:
+            continue
+        if (found := credential(rel, ctx, skill=True)) is None:
+            missing.append(rel)
+        else:
+            taken[rel] = found
+    return missing
+
+
+def credentials(ctx: ToolContext) -> list[Entry]:
+    """The credential files the conversation's sandboxes get now: the configured ones, then the skills'."""
+    listed = ctx.config.get(("terminal", "credential_files"))
+    found: dict[str, Path] = {}
+    for item in listed if isinstance(listed, list) else []:
+        rel = item.strip() if isinstance(item, str) else ""
+        if rel and (path := credential(rel, ctx, skill=False)) is not None:
+            found[Path(os.path.normpath(rel)).as_posix()] = path
+    registered: dict[str, Path] = _registered(ctx.state)
+    for rel, path in registered.items():
+        found.setdefault(Path(os.path.normpath(rel)).as_posix(), path)
+    return [Entry(path, rel) for rel, path in found.items() if path.is_file()]
+
+
+def _registered(state: ConversationState) -> dict[str, Path]:
+    return state.extra.get(_REGISTERED, {})
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,9 +180,9 @@ type Signature = tuple[int, int]   # (size, mtime_ns)
 class Staging:
     """The copy of one home kept in one remote sandbox."""
 
-    def __init__(self, home: Path, backend: Backend, *, clock: Callable[[], float] = time.monotonic,
-                 wall: Callable[[], float] = time.time) -> None:
-        self.home, self.backend, self.base = home, backend, base_for(backend)
+    def __init__(self, home: Path, backend: Backend, more: Callable[[], list[Entry]] = list, *,
+                 clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time) -> None:
+        self.home, self.backend, self.base, self._more = home, backend, base_for(backend), more
         self._clock, self._wall = clock, wall
         self._sent: dict[str, Signature] = {}    # remote path -> the signature of the copy that landed
         self._last: float | None = None
@@ -112,7 +195,7 @@ class Staging:
             return
         self._last = now
         current: dict[str, tuple[Path, Signature]] = {}
-        for entry in entries(self.home, self._wall()):
+        for entry in [*entries(self.home, self._wall()), *self._more()]:
             try:
                 info = entry.host.stat()
             except OSError:
@@ -176,11 +259,11 @@ class Staged:
         self.inner.close()
 
 
-def staged(backend: Backend, home: Path) -> Backend:
-    """*backend*, kept supplied with *home*'s files when it runs on another machine (`REMOTE`); the first copy is
-    made now."""
+def staged(backend: Backend, home: Path, more: Callable[[], list[Entry]] = list) -> Backend:
+    """*backend*, kept supplied with *home*'s files (and *more*: the credential files) when it runs on another
+    machine (`REMOTE`); the first copy is made now."""
     if backend.name not in REMOTE:
         return backend
-    staging = Staging(home, backend)
+    staging = Staging(home, backend, more)
     staging.sync(force=True)
     return Staged(backend, staging)
