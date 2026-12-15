@@ -38,17 +38,18 @@ from typing import Any
 
 from tests.integration.discord_standin import DM, StandIn
 
-from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, file, linked
+from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, approval, file, linked
 from hermes.core.secret import Secret
-from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
+from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.discord import DiscordAdapter, create
-from hermes.gateway.types import ids
+from hermes.gateway.types import Outcome, ids
 
 PLATFORM = "discord"
 TOKEN = "main-token"
 SITE = "/home/dev/workspaces/_refs/tmp/platforms/discord/site"
 GATES = {"DISCORD_ALLOWED_USERS": "111,222", "DISCORD_HISTORY_BACKFILL": "false", "DISCORD_COMMAND_SYNC_POLICY": "off",
          "HERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS": "0"}
+COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
 SPEECH = "speech.ogg"   # a real Ogg/Opus file (`prepare`): both sides send it as a native voice message
 WAVEFORM = base64.b64encode(bytes([128] * 256)).decode()
 # A new message's fields discord.py always writes, at the value Discord takes when the field is absent.
@@ -76,6 +77,7 @@ CASES = {
     "inbound:audio": said("audio/mpeg", "song.mp3", "a song"),
     "inbound:video": said("video/mp4", "clip.mp4"),
     "inbound:document": said("application/pdf", "report.pdf", "the report"),
+    "buttons": Step("approval"),
 }
 # Not compared as equal, with the reason (the plan's notes):
 PENDING = {
@@ -129,6 +131,13 @@ async def react(adapter, case):
 
 async def inbound(adapter, case):
     return await say(adapter, case, case["step"]["args"]["spec"])
+
+
+async def custom(adapter, case):
+    assert case["step"]["op"] == "approval"
+    result = await adapter.send_exec_approval(case["chat"], case["command"], "agent:main:discord:dm:" + case["chat"],
+                                              description=case["reason"])
+    return {"ok": result.success}
 '''.replace("GATES", repr(GATES)).replace("SITE", repr(SITE)).replace("TOKEN", repr(TOKEN))
 
 
@@ -177,10 +186,22 @@ def received(standin: StandIn, step: Step) -> list[dict[str, Any]]:
                                   for a in message["attachments"]]
                 if step.op == "linked":
                     entry = _batch_named(entry, step.args["name"])
+        if step.op == "approval" and "body" in entry:
+            entry["body"] = _card(entry["body"])
         if out and entry == out[-1] and path.endswith("/typing"):
             continue
         out.append(entry)
     return out
+
+
+def _card(body: dict[str, Any]) -> dict[str, Any]:
+    """An approval card with the values discord.py writes at Discord's default left out (an embed's `flags`
+    0, a button's `disabled` false) and each button's `custom_id` (minted per card on both sides) as `minted`."""
+    embeds = [{k: v for k, v in e.items() if (k, v) != ("flags", 0)} for e in body.get("embeds", ())]
+    rows = [row | {"components": [{k: "minted" if k == "custom_id" else v for k, v in b.items()
+                                   if (k, v) != ("disabled", False)} for b in row["components"]]}
+            for row in body.get("components", ())]
+    return body | ({"embeds": embeds} if embeds else {}) | ({"components": rows} if rows else {})
 
 
 _BATCH_NAME = re.compile(r"image_\d+\.(?:png|jpg|gif|webp)")
@@ -236,8 +257,15 @@ async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbo
     return found, await adapter.fetch(found.media[0], 1 << 20)
 
 
+async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> dict[str, Any]:
+    assert step.op == "approval"
+    result = await adapter.send(approval(ReplyTarget(RIG_CHAT), COMMAND, REASON))
+    return {"ok": result.outcome is Outcome.OK}
+
+
+RIG_CHAT = ChatRef(PLATFORM, ids.chat_id(DM), ChatType.DM)
 RIG: Rig | None = Rig(
     platform=PLATFORM, cases=CASES, standin=lambda: StandIn(TOKEN), url=lambda s: f"{s.url}#{s.ws_url}",
-    main_setup=MAIN, ours=ours, chat=ChatRef(PLATFORM, ids.chat_id(DM), ChatType.DM), received=received,
-    prepare=prepare, ours_inbound=read_inbound, ours_seen=seen,
+    main_setup=MAIN, ours=ours, chat=RIG_CHAT, received=received, prepare=prepare, ours_inbound=read_inbound,
+    ours_seen=seen, ours_step=step_ours, main_extra=lambda step: {"command": COMMAND, "reason": REASON},
 )

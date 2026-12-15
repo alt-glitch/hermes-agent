@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.discord import commands as _commands
 from hermes.gateway.platforms.discord import uploads
 from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
@@ -54,11 +55,13 @@ from hermes.gateway.types import (
     Buttons,
     ChatRef,
     ChatType,
+    Decision,
     Identity,
     ImageLinks,
     Inbound,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     PlatformMessageId,
     ReplyTarget,
@@ -83,6 +86,11 @@ UNAUTHORIZED = ("This bot is private and you're not on its allowed list. If you 
 _RAW_MENTION = re.compile(r"<@!?(\d+)>")
 _VOICE_MESSAGE = 1 << 13
 _STYLES = {"once": 3, "approve": 3, "yes": 3, "always": 1, "session": 2, "deny": 4, "cancel": 4, "no": 4}
+_DECISION_STYLES = {Decision.ONCE: 3, Decision.SESSION: 2, Decision.ALWAYS: 1, Decision.DENY: 4}
+APPROVAL_QUESTION = "Do you want Hermes to run this command?"   # platform.discord.approval.question
+APPROVAL_COMMAND_LABEL = "Requested command:"                  # platform.discord.approval.requested_command_label
+APPROVAL_REASON_BUDGET = 300   # `main`'s _EA_REASON_BUDGET: the reason shares the 2000-character content
+ORANGE = 0xE67E22              # discord.Color.orange()
 
 
 class DiscordAdapter:
@@ -286,6 +294,8 @@ class DiscordAdapter:
             result = await uploads.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
         elif forum:
             result = await self._forum_post(channel_id, base, out.text)
+        elif isinstance(out.native, OutApproval):
+            result = await self._post(channel_id, base | approval_message(out.native))
         else:
             result = await self._post(channel_id, base | {"content": render(out.text)})
         if result.outcome.value == "ok" and out.target.chat.chat_type is ChatType.THREAD:
@@ -439,6 +449,22 @@ class DiscordAdapter:
         if not reply.ok:
             log.debug("discord %s %s refused: %s", method, path, refusal(reply))
         return reply.ok
+
+
+def approval_message(card: OutApproval) -> dict[str, Any]:
+    """The approval card as `main`'s Discord sent it: the words in the content (an embed alone can be
+    invisible on web and mobile), the command in a `bash` fence its backticks cannot close, the reason cut
+    to 300 characters, an orange embed titled with the header, and one row of buttons: Allow Once green,
+    Allow Session grey, Always Allow blurple, Deny red."""
+    code = approval_card.fence(card.command)
+    content = (f"⚠️ **{card.header}**\n\n{APPROVAL_QUESTION}\n\n**{APPROVAL_COMMAND_LABEL}**\n"
+               f"{code}bash\n{card.command}\n{code}\n"
+               f"**{card.reason_label}:** {approval_card.fit(card.reason, APPROVAL_REASON_BUDGET)}")
+    content += f"\n\n{card.deadline}" if card.deadline else ""
+    row = [{"type": 2, "style": _DECISION_STYLES[c.decision], "label": c.button.label[:80],
+            "custom_id": c.button.data[:100]} for c in card.choices]
+    return {"content": content, "embeds": [{"type": "rich", "title": f"⚠️ {card.header}"[:256], "color": ORANGE}],
+            "components": [{"type": 1, "components": row}] if row else []}
 
 
 def components(buttons: Buttons) -> list[dict[str, Any]]:
