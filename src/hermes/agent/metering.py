@@ -246,7 +246,8 @@ def compaction_class(event: CompactionEnded) -> tuple[Literal["failed", "skipped
 
 
 _COMPACTION_TRIGGERS: Final[Mapping[str, Literal["auto", "manual", "overflow"]]] = {
-    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "overflow": "overflow", "manual": "manual"}
+    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "hygiene": "auto", "overflow": "overflow",
+    "manual": "manual"}
 
 
 def reply_issue(reply: AssistantTurn) -> m.ReplyIssue:

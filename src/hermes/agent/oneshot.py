@@ -27,7 +27,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         resume: str | None = None, reserved: str | None = None) -> int:
     """One turn on a new conversation, on the stored one *resume* names (its frozen route and directory),
     or on the row *reserved* for a title (`-c NAME --create-if-missing`: the turn fills it)."""
-    options = local_chat(replace(options, source="oneshot", oneshot=True))
+    options = local_chat(replace(options, source="oneshot", oneshot=True, hygiene=True))
     try:
         session = (Session.resume(home, resume, environ=environ, options=options) if resume else
                    Session.open(home, environ=environ, cwd=cwd, options=options,

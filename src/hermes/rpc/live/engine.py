@@ -547,7 +547,8 @@ class AgentEngine:
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  cwd=cwd, adopt=adopt, reprompt=switched,
                                  options=SessionOptions(source=source, platform=self._platform(source),
-                                                        metrics=self.metrics, bot_door=self._door(key)))
+                                                        metrics=self.metrics, bot_door=self._door(key),
+                                                        hygiene=self._hygiene(source)))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
         opened = self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip)))
@@ -572,7 +573,7 @@ class AgentEngine:
         source = create.source if create else "desktop"
         options = SessionOptions(source=source, platform=self._platform(source), metrics=self.metrics,
                                  model=choice.model if choice else None, provider=choice.provider if choice else None,
-                                 bot_door=self._door(key))
+                                 bot_door=self._door(key), hygiene=self._hygiene(source))
         if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
             options = replace(options, project=create.project, base_url=create.base_url, api_key=create.api_key,
                               reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
@@ -594,6 +595,11 @@ class AgentEngine:
 
     def _platform(self, source: str) -> str:
         return self.platform_of(source) or surface_of(source)
+
+    def _hygiene(self, source: str) -> bool:
+        """A conversation the messaging gateway serves as a platform of its own runs `main`'s session
+        hygiene before each turn; the terminal UI's and the desktop's do not (`SessionOptions.hygiene`)."""
+        return self.platform_of(source) is not None
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself

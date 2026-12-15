@@ -125,7 +125,7 @@ class CompactionStarted:
 
     tokens: int                        # the count that triggered it
     threshold: int
-    trigger: str                       # "preflight", "post_tool", "pre_api", "overflow" or "manual"
+    trigger: str                       # "preflight", "post_tool", "pre_api", "hygiene", "overflow" or "manual"
     lines: tuple[str, ...]
 
 

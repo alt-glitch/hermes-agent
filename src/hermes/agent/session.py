@@ -188,6 +188,10 @@ class SessionOptions:
     # a one-shot or a child never reviews.
     background_review: bool = True
     curator: CuratorTask | None = None  # standalone skill review, outside user history
+    # `main`'s session hygiene before each turn (`Compaction.hygiene`): a turn its gateway runtime admits (a
+    # chat, the API server, `-z` and `chat -q`) first compacts a history at 85% of the window, however rough
+    # the figure. The terminal UI and the desktop run the agent's own gate alone, as `main`'s do.
+    hygiene: bool = False
     # Where the conversation's shared metrics go (`hermes.store.metrics.Metrics`); who dispatched it
     # (None: read from `source`). A delegated child inherits both, as delegated.
     metrics: Recorder = DISCARD
@@ -440,6 +444,8 @@ class Session:
             if isinstance(asking, Asking):
                 self._showing = Showing(asking, Cancel())
             self._turns += 1
+            if self._setup.options.hygiene and self._compaction.policy.enabled:
+                self.surface = self._compaction.hygiene(self.surface, emit, cancel)
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
                                                             desktop=desktop, yield_asked=live.take_yield)),

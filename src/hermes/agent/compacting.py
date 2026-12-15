@@ -9,9 +9,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from hermes.agent import setup as _open
+from hermes.agent.compaction.attempt import Outcome, Place, Result, Summarize, SummaryFailed, compact
 from hermes.agent.compaction.guard import Gauge, Guard
 from hermes.agent.compaction.media import image_cost, learn
 from hermes.agent.compaction.policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
@@ -50,12 +51,12 @@ from hermes.store import CompactionGuard, MessageRecord
 from hermes.store.records import UsageAnchor
 from hermes.tools import ToolSurface
 
-if TYPE_CHECKING:
-    from hermes.agent.compaction.attempt import Place, Result, Summarize
-
 _TERMINAL = {Reason.auth, Reason.auth_permanent, Reason.billing, Reason.model_entitlement, Reason.overloaded,
              Reason.server_error, Reason.data_policy_denied}
-_MIN_MESSAGES = 4                      # `/compress` below this has nothing to summarize
+_MIN_MESSAGES = 4                      # `/compress` (and hygiene) below this has nothing to summarize
+_HYGIENE_SHARE = 0.85                  # hygiene's trigger, above the agent's: a net for chats grown between turns
+_HYGIENE_LADDER = (1, 3, 9)            # repeat hygiene failures: times compression.hygiene_failure_cooldown_seconds
+_HYGIENE_MAX_COOLDOWN = 3600.0
 
 
 def policy(setup: _open.Setup) -> CompactionPolicy:
@@ -102,11 +103,39 @@ class Compaction:
     def for_turn(self, emit: EventSink, cancel: Cancel, surface: ToolSurface) -> TurnCompactor:
         return TurnCompactor(self, emit, cancel, surface)
 
+    def hygiene(self, surface: ToolSurface, emit: EventSink, cancel: Cancel) -> ToolSurface:
+        """`main`'s session hygiene, before a turn's message joins: the stored history is compacted
+        when it holds 85% of the window or `compression.hygiene_hard_message_limit` rows. Its figure
+        is the last reading (plus an estimate of the rows since), else an estimate of the rows, never
+        deferred: an estimate runs high, which only compacts early. Held while a failed summary's
+        stored cooldown runs. The surface to send next (the same one when nothing changed)."""
+        rows = self.transcript.messages
+        if len(rows) < _MIN_MESSAGES:
+            return surface
+        cost, gauge = self.policy.image_cost, self.gauge
+        if gauge.tokens and gauge.rows <= len(rows):
+            tokens = gauge.tokens + rough_rows(rows, cost, start=gauge.rows)
+        else:
+            tokens = rough_rows(rows, cost)
+        section = self.setup.config.view(CompressionSection)
+        if tokens < int(self.policy.context_length * _HYGIENE_SHARE) and len(rows) < section.hygiene_hard_message_limit:
+            return surface
+        if self.guard.cooldown_until > time.time():
+            return surface
+        result, new = self.run(tokens, "hygiene", (), None, surface, emit, cancel)
+        if result.outcome not in (Outcome.COMPACTED, Outcome.NOTHING):
+            # A summary model that keeps failing is asked again after 1x, 3x, then 9x the configured
+            # cooldown, at most an hour (`main` c0d974b19f, #79624: five days of retries every 300 s).
+            streak = self.guard.ladders["hygiene"] = self.guard.ladders.get("hygiene", 0) + 1
+            base = float(section.hygiene_failure_cooldown_seconds)
+            seconds = min(base * _HYGIENE_LADDER[min(streak, len(_HYGIENE_LADDER)) - 1], _HYGIENE_MAX_COOLDOWN)
+            self.guard.failed(time.time(), seconds, result.error or "hygiene compaction failed")
+            self._save_guard()
+        return new
+
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink,
                cancel: Cancel) -> tuple[CompactionReport, ToolSurface]:
         """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
-        from hermes.agent.compaction.attempt import Outcome
-
         rows = self.transcript.messages
         tokens = request_tokens(self.transcript.system, rows, surface.tools, self.policy.image_cost)
         if len(rows) < _MIN_MESSAGES:
@@ -127,8 +156,6 @@ class Compaction:
 
     def _attempt(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
                  emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface, CompactionWhy]:
-        from hermes.agent.compaction.attempt import Outcome, Result, compact
-
         def refuse(reason: str, why: CompactionWhy) -> tuple[Result, ToolSurface, CompactionWhy]:
             emit(CompactionWarning(CompactionNotice.ABORTED, reason))
             return Result(Outcome.ABORTED, error=reason), surface, why
@@ -185,8 +212,6 @@ class Compaction:
         return result, new, "summary" if result.outcome in (Outcome.FALLBACK, Outcome.ABORTED) else ""
 
     def _place(self) -> Place:
-        from hermes.agent.compaction.attempt import Place
-
         home = self.setup.home.path
         try:
             display = "~/" + home.resolve().relative_to(Path(self.setup.environ.get("HOME") or Path.home())).as_posix()
@@ -195,8 +220,6 @@ class Compaction:
         return Place(home, display, self.session_id, datetime.now().astimezone().strftime("%Y-%m-%d"))
 
     def _summarizer(self, cancel: Cancel) -> Summarize:
-        from hermes.agent.compaction.attempt import SummaryFailed
-
         timeouts = replace(self.setup.route.timeouts, total=units.seconds(120.0))
         route = replace(self.setup.route, reasoning=None, timeouts=timeouts)
         where = texts()["notices"]
@@ -315,8 +338,6 @@ class TurnCompactor:
         return surface
 
     def _run(self, tokens: int, trigger: str, line: str) -> ToolSurface | None:
-        from hermes.agent.compaction.attempt import Outcome
-
         self.attempts += 1
         result, surface = self.owner.run(tokens, trigger, (line,) if line else (), None, self.surface, self.emit,
                                          self.cancel)

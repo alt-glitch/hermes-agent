@@ -18,7 +18,9 @@ Usage reports 10 prompt tokens by default; `serve(..., measured=True)` (`--measu
 deterministic size instead (UTF-8 bytes of the request's messages and tools over four), so an
 agent's context accounting sees a conversation grow as it would against a real provider. With
 `prefix_tokens=N` the system row and tools[] count as N tokens whatever their bytes, so two agents
-whose prompts differ see the same counts for the same conversation.
+whose prompts differ see the same counts for the same conversation. With `window=N` any request (an agent
+turn, a title, a summary) whose count is over N is refused as a real provider refuses it, a 400 naming the
+context length, and consumes no step.
 
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
@@ -68,8 +70,9 @@ def requests(log: Path) -> list[dict]:
 class Script:
     def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
                  prefix_tokens: int | None = None, aux_ready: threading.Event | None = None,
-                 aux_step: dict | None = None) -> None:
+                 aux_step: dict | None = None, window: int | None = None) -> None:
         self.steps = steps
+        self.window = window
         self.measured = measured
         self.prefix_tokens = prefix_tokens
         self.log = log
@@ -95,6 +98,9 @@ class Script:
         Ids count chat turns, not requests, so they do not depend on how many metadata
         probes an implementation makes first.
         """
+        if self.window is not None and (size := prompt_tokens(body, True, self.prefix_tokens)) > self.window:
+            return {"status": 400, "error": f"This model's maximum context length is {self.window} tokens. "
+                                            f"However, your messages resulted in {size} tokens."}, 0
         if not body.get("tools"):
             if self.aux_ready is not None and not self.aux_ready.wait(90):
                 raise TimeoutError("the test did not release the auxiliary reply")
@@ -310,10 +316,11 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
 
 def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0,
           measured: bool = False, prefix_tokens: int | None = None,
-          aux_ready: threading.Event | None = None, aux_step: dict | None = None) -> ThreadingHTTPServer:
+          aux_ready: threading.Event | None = None, aux_step: dict | None = None,
+          window: int | None = None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port),
                                  handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_ready,
-                                                    aux_step)))
+                                                    aux_step, window)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
