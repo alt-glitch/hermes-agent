@@ -2880,7 +2880,8 @@ MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in
 MCP_LOGOUT = Method("mcp.logout", mt.McpRef, Ok, "Clear an MCP server's sign-in.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_SET_KEY = Method("mcp.set_key", mt.SetMcpKey, mt.McpKeySaved, "Save an MCP server's API key to the profile's .env.",
                      Lane.WRITE, (ev.ConfigChanged,))
-MCP_STATUS = Method("mcp.status", Empty, mt.McpStatus, "MCP servers as running conversations last saw them; never connects.")
+MCP_STATUS = Method("mcp.status", Empty, mt.McpStatus,
+                    "MCP servers as running conversations last saw them; never connects.")
 PLUGINS_LIST = Method("plugins.list", Empty, pt.PluginList, "Installed plugins and their declared capabilities.")
 PLUGINS_SEARCH = Method("plugins.search", pt.SearchPlugins, pt.PluginMatches,
                         "Search shipped plugin ports and pinned catalog entries.", Lane.PLUGIN)

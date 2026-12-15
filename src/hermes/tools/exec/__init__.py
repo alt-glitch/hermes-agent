@@ -48,4 +48,5 @@ __all__ = [
 # The submodules other packages may import (scripts/lint/boundaries.py checks it). `environment.reattach` and
 # `processes.orphaned` are imported from their modules: they load the backends, which building a tool surface (it
 # imports this package) must not.
-__all__ += ["backends", "code", "egress", "environment", "foreground", "picker", "processes", "processes_tool", "terminal"]
+__all__ += ["backends", "code", "egress", "environment", "foreground", "picker", "processes", "processes_tool",
+            "terminal"]

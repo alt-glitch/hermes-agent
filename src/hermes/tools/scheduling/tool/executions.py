@@ -76,7 +76,7 @@ def newest(cron_dir: Path, job_ids: list[str]) -> tuple[dict[str, JsonObject], d
 
 
 def _row(row: sqlite3.Row) -> JsonObject:
-    return {key: row[key] for key in row.keys()}
+    return dict(row)  # sqlite3.Row maps its column names (iterating it yields values, not names)
 
 
 def clear_notepad(cron_dir: Path, job_id: JobId) -> None:
