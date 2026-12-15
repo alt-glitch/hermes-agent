@@ -12,6 +12,7 @@ import hermes.plugins as plugins
 from hermes.core import fs
 from hermes.core.json import JsonValue
 from hermes.services import install
+from hermes.services.update import configs
 from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, mode_of
 from hermes.services.update.parked import Policy
 from hermes.services.update.restore import restore
@@ -29,6 +30,8 @@ def main(ctx: Context) -> int:
     args, home, environ = ctx.args, ctx.home, ctx.environ
     if getattr(args, "prepare_plugins", False):
         return plugins.prepare_every_profile(home, environ, lambda line: print(line, flush=True))
+    if getattr(args, "migrate_configs", False):
+        return configs.every_profile(home, environ, _say)
     root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
     if getattr(args, "install_id", False):

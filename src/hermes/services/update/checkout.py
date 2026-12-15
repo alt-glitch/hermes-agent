@@ -37,6 +37,8 @@ class Outcome(NamedTuple):
 # The new build preparing every profile's plugin packages (a playwright is large): applied, as the install's own,
 # once the step's output has ended.
 _PLUGINS_TIMEOUT = seconds(1800)
+# Every profile's config migration: file edits, applied as the plugins step's.
+_CONFIGS_TIMEOUT = seconds(600)
 _NO_DETACH = ("-c", "gc.autoDetach=false", "-c", "maintenance.auto=false")
 
 
@@ -110,10 +112,24 @@ class Tree(NamedTuple):
             return Outcome(False, f"plugin packages not prepared: `hermes update --prepare-plugins` exited {ran[0]}")
         return Outcome(True, "plugin packages prepared")
 
+    def migrate_configs(self, home: Path, environ: Mapping[str, str], say: Say) -> Outcome:
+        """The new version migrates every profile's config.yaml of *home*'s data root (`hermes update
+        --migrate-configs`), its lines said as it prints them (`main`'s screen). Exit 1: the invoking profile's
+        migration is owed (said by the child); never a failed update."""
+        ran = self._stream([str(self.launcher), "update", "--migrate-configs"],
+                           {**environ, "HERMES_HOME": str(home)}, say, _CONFIGS_TIMEOUT, indent="")
+        if isinstance(ran, str):
+            say(f"  ⚠ Update follow-up 'config_migration' did not finish: {ran} "
+                "(the next launch or `hermes update` retries it)")
+            return Outcome(False, f"config migration did not run: {ran}")
+        if ran[0] != 0:
+            return Outcome(False, f"config migration owed: `hermes update --migrate-configs` exited {ran[0]}")
+        return Outcome(True, "every profile's config.yaml at this version")
+
     def _stream(self, command: list[str], environ: Mapping[str, str], say: Say,
-                timeout: Seconds) -> tuple[int, list[str]] | str:
-        """Run *command* in this checkout, each output line said indented as it comes: (exit code, lines), or
-        why it could not run."""
+                timeout: Seconds, indent: str = "  ") -> tuple[int, list[str]] | str:
+        """Run *command* in this checkout, each output line said as it comes (under *indent*): (exit code,
+        lines), or why it could not run."""
         lines: list[str] = []
         try:
             with subprocess.Popen(
@@ -129,16 +145,19 @@ class Tree(NamedTuple):
                 assert process.stdout is not None
                 for line in process.stdout:
                     lines.append(line.rstrip("\n"))
-                    say("  " + line.rstrip("\n"))
+                    say(indent + line.rstrip("\n"))
                 return process.wait(timeout=timeout), lines
         except (OSError, subprocess.SubprocessError) as error:
             return str(error)
 
     def answers(self, environ: Mapping[str, str], timeout: float = 120) -> Outcome:
-        """The installed launcher starts and runs a command that loads the CLI and reads the home."""
+        """The installed launcher starts and runs a command that loads the CLI and resolves the home. Not its
+        config.yaml: every start migrates it, and the update's own pass (`migrate_configs`) migrates and reports
+        it once this answers (`main`'s launchers take `--ignore-user-config` too, so a rollback checks the same).
+        """
         try:
             done = subprocess.run(
-                [str(self.launcher), "config", "path"],
+                [str(self.launcher), "--ignore-user-config", "config", "path"],
                 cwd=self.root,
                 env=clean_environment(environ),
                 capture_output=True,
