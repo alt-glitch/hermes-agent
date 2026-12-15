@@ -361,13 +361,19 @@ def compressed(sides: Any) -> list[tuple[str, Answer, Answer]]:
 
 def test_compress_answers_as_mains_terminal_ui_but_its_token_estimates(compressed: Any) -> None:
     """`--aggressive` is refused in main's words; `/compress` reports the rows it folded as main's
-    terminal UI prints the summary; `/queue` without a prompt says how to use it, with one queues it; `/q`
-    is `/queue` and `/compact` is `/compress`, as in main."""
+    terminal UI prints the summary; `/queue` with a prompt queues it; `/q` is `/queue` and `/compact` is
+    `/compress`, as in main. Bare `/queue` never reaches main's server from its terminal UI: the client lists
+    its queue (ui-tui `queueSlash.ts`, words in `i18n/en/slashCmd/core.ts`); ours lists the server's in those
+    words (the desktop sends it here), where main's server would say how to use it."""
     (_, theirs_refused, ours_refused), (_, theirs, ours) = compressed[0], compressed[1]
     assert ours_refused == theirs_refused
     assert theirs[0].startswith("✓ Compressed: 12 → ")
     assert (TOKENS.sub("~N tokens", ours[0]), *ours[1:]) == (TOKENS.sub("~N tokens", theirs[0]), *theirs[1:])
-    for line, main_answer, our_answer in compressed[2:5]:
+    (_, theirs_bare, ours_bare) = compressed[2]
+    assert theirs_bare[0] == "usage: /queue <prompt>"
+    assert ours_bare[0] == ("Queue is empty.  Usage: /queue <prompt> | /queue list | /queue edit N <prompt> | "
+                            "/queue rm N | /queue move FROM TO | /queue clear")
+    for line, main_answer, our_answer in compressed[3:5]:
         if main_answer[2]:
             main_answer = (main_answer[0], main_answer[1], None)
         assert our_answer == main_answer, line
@@ -562,6 +568,12 @@ def test_the_shared_commands_answer_as_mains_terminal_ui(sides: Any) -> None:
     # main's generated home has no skills installed; the rewrite reads its bundled skills from the install,
     # so its side is pointed at an empty bundle for the help page's skill count to compare.
     found = run(sides, ("hello",), BASE_LINES, ours={"HERMES_BUNDLED_SKILLS": "/nonexistent/bundled-skills"})
+    # With no mode saved, main's terminal UI queues and its `/busy` says so (`session_busy_mode`, Ink's
+    # TUI_BUSY_DEFAULT); the slash worker this harness asks says interrupt. So bare `/busy` reads as main's
+    # `/busy status` once queue is set.
+    (_, theirs_bare, ours_bare), (_, theirs_status, _) = found[1], found[3]
+    assert "interrupt" in theirs_bare[0] and ours_bare == theirs_status
+    found = [found[0], *found[2:]]
     differ = [(line, theirs, ours) for line, theirs, ours in found
               if _unwrapped(_disk_masked(ours[0])) != _unwrapped(_disk_masked(theirs[0])) or ours[1:] != theirs[1:]]
     assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"
@@ -779,3 +791,47 @@ def test_rollback_list_and_diff_answer_as_mains_server(sides: Any, tmp_path: Pat
     assert found[False] == found[True]
     assert found[True][0] is enabled and (found[True][1] == [("before write_file", True, True)]) is enabled
     assert found[True][2:] == ((["added.txt"], True) if enabled else (None, None))
+
+
+def test_rollback_restore_answers_as_mains_server(sides: Any, tmp_path: Path) -> None:
+    """`rollback.restore`, what main's terminal UI and desktop run when a checkpoint is picked: in a project folder,
+    after a turn that read and rewrote two files, one file is put back (the conversation keeps its turn), then the
+    whole folder to the same checkpoint (the turn that made it is taken back with it, main's `history_removed`).
+    The same files, the same checkpoint words, the same turn taken back."""
+    found = {}
+    for main in (True, False):
+        work = tmp_path / ("main" if main else "new")
+        work.mkdir()
+        (work / "notes.txt").write_text("first\n")
+        (work / "plan.txt").write_text("keep\n")
+        script = [{"tool_calls": [{"name": "read_file", "arguments": {"path": str(work / name)}}
+                                  for name in ("notes.txt", "plan.txt")]},
+                  {"tool_calls": [{"name": "write_file", "arguments": {"path": str(work / "notes.txt"),
+                                                                       "content": "second\n"}},
+                                  {"name": "write_file", "arguments": {"path": str(work / "plan.txt"),
+                                                                       "content": "changed\n"}}]},
+                  {"text": "Rewrote them."}, {"text": TITLE}]
+        side, _home, _log = sides(main, script, "checkpoints:\n  enabled: true\n",
+                                  {"BENCH_CWD": str(work)} if main else None)
+        if main:
+            side.turn("rewrite the notes")
+        else:   # the rewrite's conversation is created in the project folder (main's: its process's folder)
+            side.count += 1
+            side.server.send("turn.send", {"session": side.session, "request": "t1", "text": "rewrite the notes",
+                                           "create": {"cwd": str(work)}})
+            side.server.wait("turn.finished")
+        side.settled()
+        key = {"session_id": side.session} if main else {"session": side.session}
+        target = side.server.call("rollback.list", key)["result"]["checkpoints"][0]["hash"]
+        one = side.server.call("rollback.restore", {**key, "hash": target, "file_path": "notes.txt"})["result"]
+        after_one = ((work / "notes.txt").read_text(), (work / "plan.txt").read_text())
+        whole = side.server.call("rollback.restore", {**key, "hash": target})["result"]
+        found[main] = (
+            (one["success"], one["restored_to"] == target[:8], one["reason"], one["file"],
+             one.get("history_removed", 0)),
+            after_one,
+            (whole["success"], whole["restored_to"] == target[:8], whole["reason"], whole["history_removed"] > 0),
+            ((work / "notes.txt").read_text(), (work / "plan.txt").read_text()))
+    assert found[True] == ((True, True, "before write_file", "notes.txt", 0), ("first\n", "changed\n"),
+                           (True, True, "before write_file", True), ("first\n", "keep\n"))
+    assert found[False] == found[True]

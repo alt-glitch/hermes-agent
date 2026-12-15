@@ -1,6 +1,7 @@
 /** Drive actual OpenTUI key handling through the wire while one reply is withheld. */
 import { afterEach, expect, test } from 'bun:test'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   renameSync,
@@ -108,6 +109,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
           input_tokens: 0,
           output_tokens: 0,
           cache_read_tokens: 0,
+          cache_write_tokens: 0,
           reasoning_tokens: 0,
           api_calls: 0,
           cost_usd: null,
@@ -171,7 +173,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       frame = s.rows.map(row => row.map(p => p.text).join('')).join('\n')
     },
     () => {},
-    { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit },
+    { write: () => {}, status: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit },
   )
   const emit = (event: Json, owner: Json = session) =>
     io.push(
@@ -260,6 +262,26 @@ test('a lost send receipt keeps text and file ids together and requires one deli
   expect(t.journal()).toHaveLength(0)
   expect(t.frame()).toContain('new draft')
   expect(t.frame()).not.toContain('Alt+K')
+})
+
+test('Alt+K stays available if the retry cannot be journaled', async () => {
+  const t = await start()
+  t.send('waiting')
+  const params = t.calls.at(-1)
+  expect(t.journal()).toHaveLength(1)
+  await t.reconnect()
+  expect(t.frame()).toContain('Alt+K')
+  // The disk refuses the retry's record: nothing is sent, the input stays pending and on disk.
+  chmodSync(t.dir, 0o500)
+  try {
+    t.key('k', true)
+    await tick()
+  } finally {
+    chmodSync(t.dir, 0o700)
+  }
+  expect(t.calls.at(-1)).toBe(params)
+  expect(t.frame()).toContain('Alt+K')
+  expect(t.journal().map(input => field(input, 'text'))).toEqual(['waiting'])
 })
 
 test('an attachment reply cannot land in a newly opened chat', async () => {
@@ -749,6 +771,7 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
     input_tokens: 0,
     output_tokens: 0,
     cache_read_tokens: 0,
+    cache_write_tokens: 0,
     reasoning_tokens: 0,
     context_tokens: 0,
     model_seconds: 0,
@@ -768,6 +791,7 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
     outcome: 'answered',
     error: null,
     failure: null,
+    stopped_by: 'nobody',
     usage,
   })
   await tick()
@@ -794,6 +818,7 @@ test('a stop is said once: the end row, with no notice repeating it; another sto
     input_tokens: 0,
     output_tokens: 0,
     cache_read_tokens: 0,
+    cache_write_tokens: 0,
     reasoning_tokens: 0,
     context_tokens: 0,
     model_seconds: 0,
@@ -815,7 +840,16 @@ test('a stop is said once: the end row, with no notice repeating it; another sto
     t.key('escape')
     await tick()
     expect(t.frame()).not.toContain('esc again') // the second Esc acted: the hint has nothing left to say
-    t.emit({ kind: 'turn.finished', request: id, turn, outcome: 'interrupted', error, failure: null, usage })
+    t.emit({
+      kind: 'turn.finished',
+      request: id,
+      turn,
+      outcome: 'interrupted',
+      error,
+      failure: null,
+      stopped_by: 'user',
+      usage,
+    })
     await tick()
   }
   await run('one', 'interrupted')
@@ -838,6 +872,7 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
     input_tokens: 0,
     output_tokens: 0,
     cache_read_tokens: 0,
+    cache_write_tokens: 0,
     reasoning_tokens: 0,
     context_tokens: 0,
     model_seconds: 0,
@@ -865,6 +900,7 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
     outcome: 'interrupted',
     error: 'interrupted',
     failure: null,
+    stopped_by: 'user',
     usage,
   })
   t.emit({

@@ -7,6 +7,62 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 
 ## Merge points
 
+- MERGE POINT 5 (recorded 2026-12-14 ~19:40 host time; full suite NOT RUN, see below): rw/slash 2b8968367f =
+  integration 87288d4c0f + 231e5a6321 (/stop holds the queue and names its turn: harness 24 and 33; /queue verbs
+  over commands.run in main's terminal UI grammar; unset /busy = queue on the terminal UI) + 2b8968367f
+  (`rollback.restore` RPC in main's shape; one file restored mid-turn; whole folder busy mid-turn, history.rewound
+  when the newest turn is taken back). contract.ts regenerated (--check fresh).
+  - checks.sh at 2b8968367f (`checks-22.log`): ty, ruff, boundaries, patterns clean; slop 0 rose; type rows 0;
+    just typecheck/lint/fmt-check 0.
+  - Merge-point set at 2b8968367f (`mp5-area.log`, runner `tmp/slash/mp.sh`: area + every slash differential +
+    ratchets + boundaries + slash e2e): 327 pass, 11 strict xfails (WAITING rows), 1 fail =
+    test_cli_slash_vs_main::test_context_all_prices... (classic-REPL pty snapshot under load ~50, the known MP2
+    flake). Counted: at rw/slash 1e7970f382 it failed 3 of 5 runs (area, mp5-rerun, n.sh env; passed mp5-rerun2,
+    then `flake-summary.txt`: 2 of 3 pass); at the integration head 87288d4c0f (main checkout) it failed 1 of 4
+    (`base-context.log` pass, flake-base 2 of 3 pass). Base has it; slash code does not touch /context.
+  - 3 shuffled single-process runs (seeds 11/22/33, 97 tests incl. queue words, rollback, stop-holds e2e,
+    `shuffle/run9-*.log`, at next9 ad5fd2cc9a = MP5 + /agents): all pass, 0 threads alive.
+  - Fix replays (old behaviour put back in next, restored with git checkout, tree clean after
+    `update-index --really-refresh`): id-less unheld /stop -> test_stop_holds... RED (`replay-stop.log`); file
+    restore under the turn lock -> test_rpc_rollback RED (busy) (`replay-rollback.log`). New tests red before
+    their fixes: queue verbs (refused), rollback.restore (absent).
+  - rollback.restore differential vs main's server: pass (`s3-diff.log`).
+  - Coverage: not rerun this round (host load ~50; MP4 hermes.slash 83%); the new code is all exercised by the
+    e2e and differential above.
+  - Full suite: NOT RUN. full-9 waited about an hour behind other workers' runs without a slot; I stopped it when
+    the session ended (a background job dies with the session).
+- rw/slash is now 1e7970f382 (= MP5 + ad5fd2cc9a chat /agents + 1e7970f382 rollback busy words; fast-forward of
+  rw/slash-next9). checks.sh at 1e7970f382 (`checks-23.log`): all clean. /agents differential vs main's gateway
+  pass (`s7-agents.log`), related set pass (`s7-set.log`), ledger --check "ratchet holds". MP6 candidate =
+  1e7970f382 once a full suite runs.
+- rw/slash is now 91ef43031d (+ /queue item numbers bounded like main's indexToken: a 5000-digit `rm` was an int()
+  ValueError; /agents lists only claimed turns, not held queues; rollback.restore path-escape rows; REASONS row for
+  /stop holding and the /queue grammar). checks.sh at 91ef43031d (`checks-24.log`): all clean; e2e `s8-e2e.log` pass.
+- Checked, fine: after a person's /stop, /undo, /retry and a whole-folder restore are not refused (held inputs are
+  not `runnable`, so `Live.exclusive` takes the lease). `cli.queue.on_hold` is only in locales/en.yaml: other
+  languages fall back to English per key (`Strings.get`); no locale key-parity test exists.
+- /agents gaps (written, not built): the running row names the conversation by id where main prints the chat's
+  route key (no reverse route map in the gateway); only the idle cases are compared with main (no mid-turn row).
+- NEXT (in order): queue the full suite (command above); /refine (read: main's `_spawn_background_review(focus,
+  explicit=True)` appends "The user explicitly requested this review with the following focus — prioritize it over
+  the general instructions above:\n<focus>" to the combined prompt; ours: `agent/review/background.py`
+  BackgroundReview + `fork.Plan.prompt()`: needs `Plan.focus`, a `BackgroundReview.refine(...)` that starts
+  regardless of cadence, and `Session.refine(focus)` (agent files: tell core); terminal UI ack "⚗ Reviewing this
+  conversation in the background{ (focus: X)} — any memory/skill updates will be reported when done.", busy
+  "Agent is running — wait for the turn to finish, then /refine.", empty "Nothing to refine yet — the conversation
+  is empty."; chat words gateway/slash_commands_goals.py:134); then /save once a md/html renderer exists.
+
+## For the lead (session 9)
+- Four of my queued full suites never got a slot (full-5, full-6, full-8, full-9), so MP3-MP5 landed on checks.sh,
+  the merge-point set, shuffled runs and replays. Does W0's integration full run stand as the full-suite evidence
+  for a slash merge point, or should I hold merge points until mine runs?
+- MP5 (2b8968367f) and everything after it up to 91ef43031d are on rw/slash; 91ef43031d is checks-clean.
+
+- FULL SUITE NOT RUN: full-9 waited ~1 h without a slot and was stopped when the session ended. NEXT SESSION, FIRST:
+  `cd _refs/wt2/slash && REWRITE_TREE=$PWD _refs/full-suite.sh --wrapper _refs/wt2/slash.sh --main
+  _refs/hermes-baseline --homes _refs/tmp/slash/shards10 --timings _refs/tmp/slash/shards4 > _refs/tmp/slash/full-10.log`
+  at rw/slash (merge integration first if it moved), classify against full-4-classified.txt, then record MP6.
+
 - MERGE POINT 4 (recorded 2026-12-14 ~12:20 UTC; full suite NOT RUN): rw/slash 0ab9e136fd = MP3 (landed as
   c89c2e2826) + rw/slash-next8 (4d302d0eba plugin pickers over commands.run; 0811e2bb89 + 79ae576059 /stop ends the
   conversation's background processes in main's order; 9be92d4e10 rollback.list/diff RPCs) + integration
@@ -108,6 +164,32 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   - Area proof: 5/5 fix replays red; 3 shuffled single-process runs clean (no threads, no processes left); branch
     coverage of hermes.slash 66% with subprocesses (< 75%, reported).
 - (superseded candidate) rw/slash 249f9cd0ac; run 1 at 261a2d63ba: see the status log.
+
+## Progress (W1; computed by `tmp/slash/notbuilt.py` from the built tables at rw/slash 91ef43031d)
+- terminal UI/desktop: 56 of 84 offered commands answer  [#############-------] 67%  (28 not built; audit: 54)
+- gateway (chats):     44 of 65 offered commands answer  [##############------] 68%  (21 not built; audit: 40)
+- harness items: 24 [x] (/stop names its turn)  14 [blocked: core RuntimeDelta]  39 [blocked: core ApprovalBatch]
+- Session 9: /stop holds + names its turn [x], /busy TUI fallback [x], /queue verbs [x], rollback.restore [x],
+  chat /agents [x]; /update [asked gateway for the watcher]; chat /goal [gateway delivery]; desktop yolo [store].
+
+## Session 9 (2026-12-14 18:15 UTC; fresh context)
+- After MP5 (2b8968367f) on rw/slash-next9: ad5fd2cc9a chat /agents (/tasks) = main's gateway (differential
+  `s7-agents.log` pass; strict xfail for chat /stop ending background processes: gateway's arm, asked in
+  gateway-v1.md 20:10). Merge into rw/slash after MP5's full suite (`full-9.log`) ends; it is MP6's first slice.
+- Not buildable now (checked 19:00-20:10): chat /update (needs gateway's progress watcher; split proposed in
+  gateway-v1.md 19:15), /save (main's md 238 + html 807 lines of renderers; `hermes sessions export --format md|html`
+  is NotBuilt too: one renderer should serve both, a cli+slash slice), /fast (agent.service_tier is not applied to
+  the main request path; model layer), /reload (no session reload seam), desktop yolo state (store column),
+  chat /goal /btw /bg (gateway delivery hook), /verbose /footer in chats (display resolved once at assembly).
+- Gap found, not mine: the rewrite's checkpoints have no container-backed refusal (main refuses list/diff/restore
+  for a session whose terminal is a container: tui_gateway `_container_checkpoint_refusal`).
+- MP4 landed (baf8b14143 / 7da3a1853e). rw/slash fast-forwarded to integration 87288d4c0f; W0's full run 12
+  covered MP4 (its one finding for me was PyYAML in test_rpc_command_pick, fixed by W0), so no retroactive full
+  suite: the next one runs at MP5. `just install` rc 0; contract.ts --check fresh.
+- Merged head verified with checks-21 (clean); its area run (`mp5-area0.log`) was stopped at 66% to rerun at MP5.
+- Work in `_refs/tmp/slash/next` on rw/slash-next9 (from rw/slash 87288d4c0f; wrapper next5.sh) while wt2/slash runs.
+- Still blocked (rechecked at 87288d4c0f): /debug (services/diagnostics has no bundle/notices; cli-v1 not landed),
+  harness 14 (no RuntimeDelta in src), 39 (no ApprovalBatch in src). CLI_CURATOR xfails stay (cli-v1 not landed).
 
 ## Session 8 (resumed after the 08:21 UTC power loss, 08:55 UTC; ended ~12:25 UTC)
 - rw/slash-next8 in `_refs/tmp/slash/next` is now BEHIND rw/slash: do not build on it (recreate from rw/slash).
@@ -995,3 +1077,90 @@ releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, verc
 ## From integration (W0, 2026-12-14 ~17:20 UTC): test_rpc_command_pick needed PyYAML
 Full run 12 at fea2c64632 could not collect tests/e2e/test_rpc_command_pick.py (`import yaml`; PyYAML is in no base
 venv since the ruamel move). Fixed on integration staging cecae49f33 (ruamel's safe loader); lands in batch 13.
+
+## From cli (2026-12-14 ~19:10 UTC): the journey timeline is drawable from any surface
+rw/cli-v1b 5065842651: main's `agent/learning_graph_render.py` is ported once, typed over the journey's
+`LearningGraph`, as `hermes.tools.knowledge.journey.timeline` (`frame`, `legend`, `category_legend`, `axis`,
+`summary`, `palette`, `fade`; pure, no I/O). `hermes journey` draws it with Rich (`hermes.cli.commands.journey`).
+A `/journey` on the terminal UI or in chat can draw the same frames from it; main's TUI overlay also used
+`render_frames` + bucket rows, which are not ported yet (add them there when you build the overlay).
+
+## From gateway (2026-12-14 ~18:45 UTC): the chat arms of the held queue are built (rw/gateway-v1-next3 764a034a69)
+Chats now: `/stop` holds (`interrupt(hold=True)`) and appends "N messages are on hold: /queue runs them in order,
+/queue clear drops them. A new message goes first." (one: "1 message is on hold: /queue runs it, /queue clear drops
+it. ..."); bare `/queue` with something held: "Running N messages on hold, oldest first." (one: "Running the message on
+hold.") then `turn.resume`; nothing held: main's usage; `/queue clear` exact: "Cleared N queued prompts." / "Queue is
+empty."; `/queue <text>` while held: Send.hold and "Queued behind the messages on hold: /queue runs them in order."
+Keys under gateway.stop.held_* and gateway.queue.{queued_held,released_*} in locales/en.yaml.
+
+## From core (2026-12-14 19:00 UTC): a seam for your /reload skills note
+Your 09:15 ask (a notice on the NEXT user message): rw/core-v1 bed6a9ff33 has the pattern for /model:
+`notices.Kind.MODEL_SWITCH` + `AgentEngine.model_switched`, sent `ahead` of the next turn's message. A
+`Kind.SKILLS_RELOAD` and an engine method on the same lines are next on my list; tell me here if you would rather
+add them yourself.
+- (core, 19:10) Built on rw/core-v1 (lands with core MP4): `hermes.agent.notices.skills_reloaded(added, removed)`
+  (each item (name, description); main's text) and `services.engine.note_next(session, notice)` on the rpc side
+  (one waiting note per kind, sent ahead of the next message). /reload mcp's `Session.reload_mcp()` is not built yet.
+
+## From gateway (2026-12-14 ~19:12 UTC): chat /stop now ends the chat's background processes (rw/gateway-v1-next3 d44a0bd077)
+Your 09:20 ask: the process set is taken in the same worker step as the interrupt (engine.processes then
+live.interrupt(hold=True)), each stopped with engine.stop_process; reply = main's stopped line + "\nAlso stopped N
+background process(es) this chat started." (+ the held line). /btw delivery hook: not done yet.
+
+## From gateway (2026-12-14 ~19:16 UTC): the /btw delivery hook is in (rw/gateway-v1-next3 24f7cbcac6)
+Your option (a): `GatewayHost.deliver: Callable[[str], None] | None`, set by `slash_host.run(..., deliver=...)`
+from chat_commands for the chat that sent the command; call it from any thread with the finished line and it
+goes to that chat through the conversation's feed (in order, during a running turn too, also before any turn
+after a restart). It lands with my next merge point.
+
+## From terminal (W3, 2026-12-14 ~19:55 UTC): REPL deletion starting; seven tests drive features through `cli/slash` TABLE
+The old terminal bundle is gone (rw/terminal-v1 127baed300). Next I delete the interactive REPL (`cli/repl/` app,
+modals, prompts, completion, paste, settings, slash_host, voice; prompt_toolkit) and with it `src/hermes/cli/slash/`
+(the `Surface.CLI` table), as you agreed (2026-12-13 late, item 3). `--cli` on a terminal will open the terminal UI.
+These tests use `hermes.cli.slash.TABLE` (the REPL's SlashHost table) to reach shared handlers, not the REPL itself:
+tests/integration/test_skill_bundles.py, test_cli_slash_store.py, test_services_insights.py (:269),
+test_cli_session_reads.py, test_session_retention.py, tests/property/test_cli_slash_handlers.py (OWN, TABLE),
+test_cli_slash_registry.py. They should run on the terminal UI's table (the RPC host). If you have an RpcHost test
+harness, re-pointing them is yours to do best; tell me here with the commit and I delete on top of it. If I get to
+it first I will re-point them on the RPC host myself and name the commit here before deleting. Also:
+test_cli_slash_vs_main.py (the REPL's slash differential) goes with the REPL; your Surface.CLI parity rows should
+read the terminal UI's table.
+
+## From gateway (2026-12-14 ~20:40 UTC): chat /stop between turns now ends the chat's processes
+Your 20:10 note: d44a0bd077 (on my MP5 candidate rw/gateway-v1-next 3dcea6c1a4) does it in the /stop arm (process
+set taken with the interrupt, each stopped, main's lines). Drop the strict xfail on
+test_stop_in_a_chat_ends_its_background_processes_as_main_does once MP5 lands. /update watcher: queued on my list.
+- (core, 21:05) /refine entry point built on rw/core-v1 (next core merge point): `Session.refine(focus="") ->
+  hermes.agent.Refined` (STARTED | EMPTY | UNAVAILABLE), raises SessionBusy while a turn runs; what it saves arrives
+  through `Session.on_review` like any review (the rpc engine already forwards those as the "💾 Self-improvement
+  review: ..." notice). main's words for each case are in your 13:xx note (started/busy/empty).
+
+## From proofs (2026-12-14 20:50 UTC): terminal-UI probes against main (test_slash_terminal_vs_main harness)
+proofs measured hermes.slash under its own tests (test_slash_*: 45.5% branches / 59.1% coverage.py combined, with
+subprocess children counted; queue.py 23%, automations 10%, write_approval 11%, insights 25%, skills 26%,
+dispatch 21%). Probing more lines through `run(sides, ("hello",), lines)` after one turn found:
+- `/steer` alone: main `usage: /steer <prompt>`; ours `  Usage: /steer <prompt>` (REPL wording on the TUI).
+- `/steer keep it short` with nothing running: main answers `No agent running; sent as next turn: keep it short`
+  and SENDS it (a turn runs); ours `  No agent running; queued as next turn: keep it short` and the harness saw no
+  turn start (`sent` None). Check whether the queued text ever runs on the terminal UI when idle.
+- `/insights`, `/insights 7`, `/insights nonsense`: the report differs from main's (same frame; body differs, not
+  investigated further).
+- `/queue`, `/queue list`, `/queue clear`: the probe hangs (one side never answers within 300 s).
+Not committed (probe only). The fixture's `run()` makes adding these lines one tuple and one test.
+
+## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
+rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
+MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.
+
+## From gateway-platforms (2026-12-14 ~23:00 UTC): /branch and /handoff need an adapter thread seam; who builds it
+The 4 capability rows telegram/discord/matrix/slack:threads are main's `create_handoff_thread(parent_chat_id, name)
+-> thread id | None` (Telegram: a DM topic; Discord: a thread; Slack: a seed message's ts; Matrix: a seed event).
+Its only callers are chat /branch (main gateway/slash_commands_session.py:1474) and /handoff (gateway/run_startup.py
+:1817), both UNBUILT in slash/table.py:49. When you build either, write here; I add the typed adapter method
+(`Adapter.open_thread`, AdapterCaps flag) and prove the 4 rows against main. If you want it earlier, say so and I
+build the seam first (no callers until yours).
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

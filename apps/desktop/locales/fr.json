@@ -789,6 +789,7 @@
       "ready": "Hermes Desktop est prêt",
       "loadingDesktopHeadline": "Chargement de l’app de bureau…",
       "loadingSubtitle": "Elle s’ouvre ici dès que votre agent est prêt. Cela peut prendre un moment.",
+      "upgradingSubtitle": "Hermes met à jour votre historique de discussions pour cette version. Cela n’arrive qu’une fois ; un long historique peut prendre quelques minutes.",
       "desktopBootFailedWithMessage": "Échec du démarrage : {message}",
       "steps": {
         "connectingGateway": "Connexion au gateway desktop",
@@ -1538,7 +1539,7 @@
           "toggleFailed": "Impossible de mettre à jour le gestionnaire de mots de passe",
           "notInstalled": "Non détecté. Installez l’outil en ligne de commande {name} et connectez-vous ; Hermes le repère automatiquement.",
           "disabledDesc": "Détecté mais désactivé pour Hermes.",
-          "lockedDesc": "Détecté. L'agent vous demandera de le déverrouiller lorsqu'il en a besoin, ou déverrouillez maintenant.",
+          "lockedDesc": "Détecté. Déverrouillez-le pour voir ses identifiants ici.",
           "unlockedDesc": "Déverrouillé pour cette session. Se verrouille automatiquement après 30 minutes d'inactivité ou lorsque Hermes se ferme.",
           "statusLocked": "Verrouillé",
           "statusNotDetected": "Non détecté",
@@ -8821,7 +8822,7 @@
           "credentials": "Identifiants enregistrés",
           "credentialsDesc": "Identifiants, cartes et adresses, stockés chiffrés. Le modèle ne voit jamais le mot de passe.",
           "managers": "Gestionnaires de mots de passe",
-          "managersDesc": "Déverrouillez-les une fois par session pour que l’agent puisse les utiliser.",
+          "managersDesc": "Déverrouillez-en un pour voir ses identifiants ici. Dans cette version, l’agent ne remplit que les identifiants enregistrés dans Hermes.",
           "offline": "Hermes est hors ligne. Les identifiants enregistrés s’afficheront à la reconnexion."
         },
         "configuration": {

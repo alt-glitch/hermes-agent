@@ -1,0 +1,17 @@
+{
+ "type": "object",
+ "properties": {
+  "request_id": {
+   "type": "string"
+  },
+  "wait_seconds": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 20
+  }
+ },
+ "required": [
+  "request_id"
+ ],
+ "additionalProperties": false
+}

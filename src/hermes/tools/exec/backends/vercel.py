@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk, with_input
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJobs, blocking, sdk, with_input
 from hermes.tools.exec.policy import BACKENDS
 
 if TYPE_CHECKING:
@@ -19,7 +19,7 @@ CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 DEFAULT_CWD = "/vercel/sandbox"
 
 
-class Vercel:
+class Vercel(FileJobs):
     name = "vercel_sandbox"
     caps = CAPS
     scratch = "/tmp"
@@ -42,9 +42,6 @@ class Vercel:
             self._sandbox.write_files([{"path": path, "content": data, "mode": 0o600}])
 
         return blocking(lambda: with_input(script, stdin, run, upload, stop), timeout + 15, stop)
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
-        return FileJob(self, script, cwd)
 
     def close(self) -> None:
         try:

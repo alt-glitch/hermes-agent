@@ -6,6 +6,36 @@ Gallery `/home/dev/workspaces/_refs/tmp/panels/gallery/` (each finished screen b
 Judge: `_refs/tmp/panels/bin/judge.sh NAME [scenario...]` (logs `_refs/tmp/panels/judge/NAME.log`).
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes from this file plus `git log rw/panels`.
 
+## Resume 2026-12-15 00:25 (session 4, short: the operator asked for status)
+- No wip(power-checkpoint). Merged rewrite/first-principles b7ff34b396 (restore fsync fix 4e7a7c249d, gateway-platforms
+  MP1, desktop-v1 MP7) -> b5e264f305 (only generated files conflicted: contract.ts regenerated, --check 0; tern
+  rebuilt, --check 0).
+- full5 (queued 19:06 at 3771097560, never got a slot in 5.5 h, and its tree lacked the sync(2) fix so it would have
+  hung) KILLED by its own PIDs. full6 queued at b5e264f305: mpwt moved there (uv sync --all-extras --group dev, just
+  install), detached bin/full6.sh -> tmp/panels/full6.out (ends "rc=N"; results tmp/panels/full6/homes). A resumed
+  agent reads it, classifies failures against the integration's full run 14 and the known ENV rows, records the
+  result in MP6 below, deletes full6/.
+- Next, in order: Settings > Execution backend dropdown (main reads the same probes); MCP oauth session flows +
+  status pills; onboarding chat run (needs an RPC; size first, then wire desktop-host's window.size); Skills tab on
+  main's catalogue; billing 1/11; voice 7/17; pet.thumb url; toolset config panel; SSH Update all; telemetry check.
+
+## Resume 2026-12-14 18:20 (session 3)
+- MP4 held by W0 (integration.md 16:2x: "full4 23 failed unclassified"). full4 (9f37785b66 on base 01cb94757f) is
+  UNCLASSIFIED pending full5 vs W0's full13 (both at 87288d4c0f-based heads). Rows proved so far:
+  * test_cli_vault_vs_main = ENV: red in an all-extras venv (keyring installed: ours says "keyring.backends.fail",
+    main's venv "feature is not installed"); with keyring uninstalled the 3 vault/messaging differentials pass
+    6/6 (tmp/panels/vault-env.log), main set via tmp/panels/bin/mainenv.sh (HERMES_MAIN etc. as shards.py).
+  * test_tern_surface x2 = MINE: the tern bundle embeds the wire contract; my rpc additions left entry.js stale
+    (build.ts --check rc=1). Rebuilt 44b9d145ba (--check 0).
+  E2E mp6: 86/1, the 1 = desktop-plugins live views: rerun in mp7; if red, rerun on a build of 87288d4c0f.
+- Merged rewrite/first-principles 87288d4c0f -> 9c6e832b20 (assembly.py imports both kept; contract regenerated).
+  checks.sh s7: all clean but hermes.tools bare_time 80>79 (mine: _daemon_timer delay) -> fixed 1aeb0587e9
+  (Seconds via seconds()). checks.sh s8 at 44b9d145ba: tmp/panels/checks-s8.log.
+- MP4 is SUPERSEDED by MP5 (do not land 9f37785b66 on its own; MP5 contains it). full5 runs at 3771097560 (mpwt
+  moved there before it got a slot), see the MP5 entry. mpwt may be moved again only after full5.out ends "rc=".
+- Session 3 slices: MCP key/status/health/bearer, terminal backend picker, Agents/Kanban switches; MP6 started
+  after the MP5 pin with three fixes from a review (c48a2198f9, abe569159e, 06806c856d).
+
 ## Resume 2026-12-14 08:55 (power loss 08:21): done
 - wip(power-checkpoint) 93e6ea82e8 (vault manager backend) verified (contract regenerates equal, checks clean, its
   tests pass; scratch sources.bak == sources.py, nothing planted) and completed in 7f56d92687. The full suite that
@@ -14,7 +44,53 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
 
 ## Merge points (newest first)
 
-- MP4 candidate (vault password managers + first-run splash/newcomer landing + messaging fix), head 9f37785b66 (=
+- MP6 RECORDED (full suite pending, per LEAD-1215 item 1), head b5e264f305 = MP5 b8fc753167 + c48a2198f9 mcp.status:
+  config.yaml wins over a conversation's stale hub (config disabled/removed no longer read as connected/plugin) +
+  abe569159e terminal picker neither probes nor changes a profile run elsewhere + 06806c856d MCP dialog status re-read
+  after a switch or edit + merge of rewrite/first-principles b7ff34b396. SUPERSEDES MP5 (land this, not b8fc753167).
+  Checks at b5e264f305: checks.sh s11 ALL CLEAN (ty, ruff, boundaries, patterns, slop 0 rose, types 0 over,
+  just typecheck/lint/fmt-check 0; tmp/panels/checks-s11.log); contract --check 0; tern build --check 0; area py
+  69 passed 0 failed with main set (mcp, mcp keys/status, memory status, terminal backends, vault, vault sources +
+  4 differentials vs main; tmp/panels/py-m9.log); just desktop test 656/1, the 1 = connections-store T18 stale-lock
+  property (desktop-v1's file, untouched here; 1 of 3 alone fails at host load 103, same row seen at MP5 at load 60).
+  Electron E2E: none rerun at this head (MP5's tb1/st1/fe2/mp7 sets stand; MP6's three commits are a backend status
+  merge, a backend guard and a dialog re-read, each with its own test). Full suite: full6 queued (see Resume).
+  The plain-speech list (a)-(e) under MP5 still applies; (f) is fixed here.
+
+- MP5 (SUPERSEDED by MP6, do not land alone), was PINNED at b8fc753167 (session 3; supersedes MP4): MP4 re-cut + MCP slice (key, status, health toasts, bearer field, dialog
+  status) + terminal backend picker + Agents/Kanban switches. HEAD 3771097560 (merged 87288d4c0f = integration
+  head at 19:20). At 3771097560: checks.sh s10 ALL CLEAN (ty, ruff, boundaries, patterns, slop 0, types 0,
+  typecheck/lint/fmt-check 0); contract --check ok; tern build --check ok; just desktop test 656/0; just tui
+  test 231/0; tern tests 25/0. full5 now runs THIS head (mpwt moved to 3771097560 before its slot; synced
+  --all-extras --group dev, just install, tui build). Earlier evidence:
+  checks.sh s9 + fixes 764ff74a60 (ty/ruff/boundaries/patterns/slop/types clean after the fix; re-run at the final
+  head), just typecheck/lint/fmt-check 0, just desktop test 655/1 (the 1 = connections-store T18 stale-lock
+  property at host load 60, passes alone: not mine), area py 156 passed 0 skipped with main set (py-m8.log).
+  E2E mp7 (all 20 of my files at 44b9d145ba = MP4 re-cut): 111 pass / 0 fail (the mp6 desktop-plugins red is
+  gone). mcp1 (mcp, deep-links, settings at ~03f13e745f): 11/2: bearer test asserted YAML layout (fixed
+  fea8493563, value matched), settings "one guidance switch" timed out (desktop-v1's setting; passed in mp7;
+  host load 60): rerun st1 below.
+  Judge rp8 at 43bfbfe564: routes-portal/settings-portal/first-run/no-provider unchanged vs rp6/vt2 (14/24
+  settings equal) except capabilities; cap10 at 7053e3da24: capabilities 0.177% px, differs only by main's
+  Radio card (not built) and the catalogue error text.
+  E2E after the cut (worktree builds): tb1 terminal-backends + capabilities 10/0; st1 settings + mcp + plugins
+  14/0 (the guidance timeout in mcp1 was load: passes here; bearer test passes); fe1 built-in-features 1/1 ->
+  test quits before relaunch b8fc753167 -> fe2 2/0. Branch head b8fc753167 (3771097560..b8fc753167 = desktop/TS
+  and e2e only: feature card dialog, MCP sign-in poll, e2e fixes; typecheck/lint/fmt-check 0 at each).
+  Say plainly when landing: (a) the Agents/Kanban switches store main's choice but gate nothing yet (Kanban reads
+  Off while it is still in the rail; the gates are bots'/desktop-v1's, asked 19:05) - the lead decides whether
+  this lands before the gates; (b) mcp.set_key keeps other headers where main replaced the block (deliberate);
+  (c) the container `unavailable` docker path (447ca80288) has no red test on this host; (d) the MCP health toast
+  and the sign-in poll (5a2811df91) have no Electron E2E; (e) main's Settings "Execution backend" dropdown that
+  reads the same probes is not built; (f) MCP status merge bug (config disabled/removed read as connected/plugin)
+  found after the pin: fixed in MP6 c48a2198f9, plus the terminal picker's ownership guard abe569159e.
+  ONLY PENDING: full5 = full Python suite at 3771097560 (detached bin/full5.sh -> tmp/panels/full5.out, ends
+  "rc=N"; mpwt is that tree; ~3rd in the queue at 20:10, behind gateway-v1 and plugins-v1). When it ends:
+  classify every failure against W0's full13 at 87288d4c0f (tmp/w0/full13.out) and the known all-extras ENV rows
+  (setup x3, test_cli_vault_vs_main keychain), rerun mine alone, then mark this MP5 RECORDED with head
+  b8fc753167 (run checks.sh once more there; delete tmp/panels/full5/ after reading).
+
+- MP4 (SUPERSEDED by MP5, do not land alone) (vault password managers + first-run splash/newcomer landing + messaging fix), head 9f37785b66 (=
   MP3 + splash cover, newcomer landing, messaging docs_url "", vault card, vault managers backend + UI, e2e fixes,
   merged with rewrite/first-principles 01cb94757f at 4ff38542f3). Checks at 4ff38542f3 (later commits: tests, one
   idle-deadline fix in vault/sources.py, one TS guard): checks.sh (tmp/panels/checks-s6.log) all clean, 0 rose,
@@ -81,6 +157,10 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
         plugins Agents/Kanban/Radio rows and the catalog error text (main "Failed to fetch": its stand-in has no
         network; ours: the fake does not answer plugins.search). settings-portal/plugins differs by our bundled
         security-guidance declaring settings (main's had no config_schema).
+  - [~] 43bfbfe564 (session 3): plugins/decisions.ts = main's pluginDecisions.v2 store (v1 migrated; Agents default
+        on, Kanban/Radio default off as main), services.features, Market rows Agents + Kanban with switches
+        (plugins/built-in-features.tsx); prop feature-switches 4. Gates are the owners' (told bots.md, desktop-v1.md
+        19:05). Judge capabilities to re-run (rows added above the desktop plugins).
   - [ ] GAP: main's bundled desktop plugins as Market rows with an off switch: Agents (Bot Mode), Kanban (both core
         features in the rewrite, no off switch: shell/portal/rail.tsx, app/routes.ts), Radio (main
         apps/desktop/src/plugins/radio/plugin.js, 698 lines on main's plugin SDK; absent). Needs the desktop plugin
@@ -136,7 +216,22 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
       (background-setting alert) are desktop-v1's pages.
 - [ ] gallery screenshots of each finished screen beside main's golden
 ### 2. Settings panels end to end (main behaviour + FIXES.md, main's markup, Electron E2E + judge, backend in owning pkg)
-- [ ] MCP 8/17 (OAuth flows start/callback/status/cancel, test, tools set, servers set, set_api_key, reload)
+- [~] MCP 8/17 -> 11/17 (OAuth flows start/callback/status/cancel, test, tools set, servers set, set_api_key, reload)
+  - SLICE 5 (2026-12-14 session 3): backend 6dfce51e25 + e4b0d7caf5: mcp.set_key (main set_api_key: .env first,
+    config gets Bearer ${VAR} header / env ${VAR}; Bearer prefix stripped #37792; empty/bare refused, nothing
+    written; other headers KEPT = deliberate difference from main) and mcp.status (config rows + open
+    conversations' hubs via AgentEngine.mcp_hubs/Session.mcp; never connects; rows carry `local`). One
+    implementation of MCP_<NAME>_API_KEY + bearer rule (tools.mcp.commands, CLI uses it). py:
+    test_rpc_mcp_keys_status.py 9 (3 mutations red: probe in status, hub merge dropped, bearer rule dropped);
+    differential test_rpc_mcp_key_vs_main.py (7 steps equal to main's handler; red when ${} braces drop).
+    Desktop 5d0dad3de9 + 776de32efc: capabilities/mcp-health.ts (main store/mcp-health.ts), Add server Auth
+    None/OAuth/Bearer token -> mcp.set_key after add, toast secondary action, Connections ?server= opens it.
+    Renderer tests mcp-health.test.ts 8; FIVE main fixes replayed red (c9277d25b9 snooze after restart,
+    42f2067092 coalesce, d2b3465bf6 local never nags, fd267bb324/epoch one source, 68eb059863 daily re-nudge).
+    just desktop test 652/0. E2E mcp (bearer test added) queued: bin/mcp-e2e.sh -> mcp-e2e.out, e2e/mcp1.log.
+    Ask core-v1/rpc owners: AgentEngine.mcp_hubs + Session.mcp are 2 small read-only additions (noted below).
+  - Left (main): oauth.start/poll/cancel/callback session flows (ours: mcp.login opens the browser + local
+    callback), mcp.servers.test cached-tools path, reload; status pills on the MCP dialog.
   - Next slice, intent (2026-12-14): main mcp.servers.status (tui_gateway/methods_tools.py:1485) reads CACHED runtime
     state only, never connects/probes/starts auth (store/mcp-health.ts header: a probe of its own raced startup
     connects #133155, evicted single-session hosts #89576, opened OAuth tabs unattended #142406); rows name,
@@ -165,12 +260,26 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
     hermes.tools.browser.vault.sources; fill/unlock_prompt/code/save_login stay tools'. A status-only cut is wrong:
     main's "Locked" row promises the agent will ask to unlock. Judge settings-portal/vault differs because main's
     stand-in answers no sources; real main lists both managers whether installed or not (methods_vault.py:66).
-    Small fixes possible now: empty row = description only, Add as the card's last row (main RedesignVault).
+    (empty row + Add as the card's last row: already as main's RedesignVault, checked session 3.)
 - [ ] billing 1/11 (auto_reload, charge(+status), keep_going_on_credits, step_up(+verification), subscription.*)
 - [ ] pets 4/17 (generate/hatch + progress, cancel, disable, export, remove, rename, scale, thumb, gallery, info.meta)
+  - Audit (session 3): the count is an artefact of the redesigned wire. disable/scale = config writes of
+    display.pet.enabled / display.pet.scale (pet-settings.tsx useConfigValue; CHECK main's scale clamp
+    hermes_cli/pets.set_pet_scale is applied by the settings schema); export/remove/rename/select/install =
+    pets.select/pets.read; generate/hatch/cancel = pets.studio. Real gaps: main's pet.thumb with `url` (idle frame
+    of a NOT-installed gallery pet in the picker), pet.info send-once revision (desktop sprite reload), pet.cells
+    (terminal UI's, not mine).
 - [ ] voice 7/17 (elevenlabs voices, voice-config, stt/tts leases, wake feed/pause/resume/start/stop/status)
-- [ ] toolset panels: terminal backend (backends list/set), computer use (status, permissions grant), toolset config/
+- [~] toolset panels: terminal backend (backends list/set), computer use (status, permissions grant), toolset config/
       models/provider/post-setup
+  - SLICE 6 terminal backend DONE (session 3): 52417a44fb hermes.tools.exec.picker (main's rows + probes) + RPC
+    tools.terminal.backends (Lane.PLUGIN) / tools.terminal.select; py test_rpc_terminal_backends.py 7 (stand-in
+    docker/podman on an own PATH); differential test_rpc_terminal_backends_vs_main.py 4 scenarios equal to main's
+    dashboard handlers (8167059831; red on 2 mutations). Desktop 3ea0ca3601 capabilities/terminal-backends.tsx in
+    the terminal toolset dialog (asks before a needs-setup pick; unavailable dimmed); E2E
+    terminal-backends.e2e.test.ts written, TO RUN after mcp1.
+  - Left: computer use (main: macOS TCC grant + status; ours display.* design), toolset config panel (main
+    toolset-config-panel.tsx 986 lines: provider/model/post-setup per toolset).
 - [~] memory settings (slice 1): memory.status (rpc, Lane.PLUGIN) over hermes.plugins.memory_backends (moved down
       from services.memory.providers.backends, one implementation for CLI/doctor/RPC); desktop MemoryLayers reads it
       (status pill, "not available in this version ... built-in memory is used; settings kept"), provider select as
@@ -226,6 +335,7 @@ when absent; wire contract regenerated, additive), and an included port takes it
 (homeassistant: category "platform"). Commit on rw/plugins-v1 after 604563d790; lands with my next merge point.
 
 ## From plugins (2026-12-14 10:30 UTC): two more wire fields on Market offers
+(panels, session 3: not in rewrite/first-principles 87288d4c0f yet; the card shows `unavailable` once it lands.)
 `plugins.search` offers also carry `unavailable`: the plain sentence when this version leaves the plugin out
 (feishu, qqbot, the importers, accent-picker, ...), "" otherwise; `plugins.inspect` / `plugins.install` refuse such
 a name with that sentence (kind invalid_params) before fetching anything. Show the sentence on the card instead of
@@ -235,3 +345,24 @@ an install button. rw/plugins-v1 1450e0f381.
 Item 5 needs the whole desktop E2E set (main-process + renderer, ~40 min) at the integration head e0b0476329, alone.
 My waiter (tmp/w0/e2e-b8/wait-run.sh) starts when no Electron has run for 60 s. When your current Electron batch
 ends, please hold the next one until tmp/w0/e2e-b8/RUN shows "renderer rc=" (or ~45 min).
+
+## From desktop-host (2026-12-14 19:40 UTC): file boundaries for the Electron main process
+New worker desktop-host (plan plans/desktop-host.md) takes the main process at parity: native menus, tray,
+permissions, notifications, windows and pop-outs, deep links, single instance, HUD and Quick Entry, the IPC ledger
+(each of main's 307 channels kept, merged or not needed with a reason: contracts/desktop/ipc-ledger.tsv).
+Files I will edit: apps/desktop/main/** (not main/updates/**, appimage.ts, install.ts, mac-install.ts: shipping;
+not main/connections/** or group-journal.ts: desktop-v1 / bots keep those), apps/desktop/preload/**,
+apps/desktop/ipc/** (not ipc/group.ts: bots), the main-process tests under apps/desktop/tests (not the artifact
+E2E: shipping). New channels go in new ipc/features/<name>.ts files to keep merges small; shared hot files
+(ipc/channels.ts, ipc/index.ts, main/app.ts, main/windows.ts, ipc/types.ts) get one-line additions only.
+I do not edit apps/desktop/src/**: a renderer hook a host channel needs is asked under "From desktop-host" here.
+From desktop-host (19:46 UTC): rw/desktop-host 909f8b9d7a adds `window.size` (send {mode: 'onboarding'|'normal'}),
+main's `chatOnboarding.size`: first-run onboarding's setup chat size, and back. main's renderer calls it in
+components/onboarding/first-run/assembly.ts (lines 53, 76, 88, 148): 'onboarding' when the setup chat opens,
+'normal' when it ends, is skipped or replayed from Settings. Your onboarding code: wire those calls when my merge
+point lands (until then the channel does not exist on integration).
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

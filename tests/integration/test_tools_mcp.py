@@ -403,3 +403,21 @@ def test_an_open_mcp_connection_cannot_serve_a_new_owner(profile: Any, transfer:
         reason = "profile folder changed"
     with pytest.raises(ValueError, match=reason):
         owner.request("tools/call", {"name": "echo", "arguments": {"text": "too late"}}, timeout=1)
+
+
+def test_a_catalog_served_in_pages_is_offered_whole(profile: Any) -> None:
+    """Paginating the tool catalog (harness 10): `tools/list` three tools a page, chained by `nextCursor`; every
+    tool is offered, once (main `_paginate_full_list`, connection.py:1538-1580)."""
+    whole = deferred_names(profile(stdio_entry("test", "tools")).surface())
+    assert deferred_names(profile(stdio_entry("test", "tools,paged")).surface()) == whole
+    assert len(whole) > 6   # more than two pages
+
+
+def test_a_server_whose_cursor_comes_back_is_listed_once(profile: Any, caplog: pytest.LogCaptureFixture) -> None:
+    """A server that hands back a cursor already followed would page forever: the listing stops there, each tool
+    offered once, and the log says why (main stops at 50 pages and logs the truncation)."""
+    whole = deferred_names(profile(stdio_entry("test", "tools")).surface())
+    with caplog.at_level("WARNING"):
+        looped = deferred_names(profile(stdio_entry("test", "tools,paged-loop")).surface())
+    assert looped == whole
+    assert any("cursor" in record.getMessage() for record in caplog.records)

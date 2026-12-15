@@ -261,7 +261,8 @@ class TeamsAdapter:
         if out.file is not None:
             kind = mimetypes.guess_type(out.file.path)[0] or _DEFAULT_MIME.get(out.file.kind,
                                                                                 "application/octet-stream")
-            activity.add_attachments(sdk.Attachment(content_type=kind, name=Path(out.file.path).name,
+            # A data URI with no name, as `main` attaches it (`_send_media_attachment`).
+            activity.add_attachments(sdk.Attachment(content_type=kind,
                                                     content_url=f"data:{kind};base64,{base64.b64encode(data).decode()}"))
             if out.file.caption and not text:
                 text = out.file.caption

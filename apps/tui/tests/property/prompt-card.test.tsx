@@ -89,6 +89,7 @@ test('a clarify with two questions asks them one at a time and answers both toge
     id: id('PromptId', 'p2'),
     turn: id('TurnId', 't1'),
     call: null,
+    expires_at: null,
     questions: [
       {
         id: 'q0',

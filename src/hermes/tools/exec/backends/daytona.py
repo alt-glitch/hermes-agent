@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk, with_input
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJobs, blocking, sdk, with_input
 
 if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 
 
-class Daytona:
+class Daytona(FileJobs):
     name = "daytona"
     caps = CAPS
     scratch = "/tmp"
@@ -35,9 +35,6 @@ class Daytona:
             self._sandbox.fs.upload_file(data, path)
 
         return blocking(lambda: with_input(script, stdin, run, upload, stop), timeout + 15, stop)
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
-        return FileJob(self, script, cwd)
 
     def close(self) -> None:
         if self._persistent:

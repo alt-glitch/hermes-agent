@@ -7,6 +7,7 @@ goes, as a real tree's `pm install` does.
 """
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -338,9 +339,11 @@ def test_a_full_pre_update_backup_saves_every_profile_and_a_zip(setup: tuple[Pat
     for stamp in ("2020-01-01-000000", "2020-01-02-000000"):
         (zips / f"pre-update-{stamp}.zip").write_bytes(b"old")
     _commit(work, "ok", "second")
-    code, out = _update(tree, home, snapshot=lambda say: save(home, home, Mode.FULL, 2, say).snapshot)
+    account = {"HOME": str(home.parent)}
+    code, out = _update(tree, home, snapshot=lambda say: save(home, home, Mode.FULL, 2, say, account).snapshot)
     assert code == 0, out
-    assert "◆ Pre-update snapshot: " in out and "◆ Sibling profile snapshot(s): alpha=" in out, out
+    # main prints the sibling profiles' names; their snapshot ids go to the receipt
+    assert "◆ Pre-update snapshot: " in out and "◆ Sibling profile snapshot(s): alpha, beta\n" in out, out
     for name in ("alpha", "beta"):
         assert any((home / "profiles" / name / "state-snapshots").iterdir())
     kept = sorted(p.name for p in zips.glob("pre-update-*.zip"))
@@ -351,7 +354,7 @@ def test_a_full_pre_update_backup_saves_every_profile_and_a_zip(setup: tuple[Pat
     with zipfile.ZipFile(newest) as archive:
         names = archive.namelist()
     assert "config.yaml" in names and "profiles/alpha/config.yaml" in names
-    assert f"Restore:  hermes import {newest}" in out
+    assert f"  Saved:    ~/home/backups/{newest.name} (" in out and f"Restore:  hermes import {newest}" in out
 
 
 def _local_commit(tree: Tree, name: str) -> str:
@@ -665,3 +668,97 @@ def test_git_never_forks_a_detached_gc_or_maintenance(setup: tuple[Path, Path, T
     _work, _home, tree = setup
     for key in ("gc.autoDetach", "maintenance.auto"):
         assert tree.git("config", "--get", key).stdout.strip() == "false", key
+
+
+def _check(tree: Tree, channel: str = "main", *, as_json: bool = False) -> tuple[int, list[str]]:
+    lines: list[str] = []
+    return check(tree, channel, "main", "git.x", lines.append, as_json=as_json), lines
+
+
+def test_check_on_a_branch_counts_the_commits_behind_its_tip(setup: tuple[Path, Path, Tree]) -> None:
+    """main's `report_rev_list_verdict`."""
+    work, _home, tree = setup
+    head = ["→ Update channel: main", "→ Fetching from origin..."]
+    assert _check(tree) == (0, [*head, "✓ Already up to date."])
+    tip = _commit(work, "ok", "second")
+    assert _check(tree) == (0, [*head, "⚕ Update available: 1 commit behind origin/main.",
+                                "  Run 'hermes update' to install."])
+    code, lines = _check(tree, as_json=True)
+    assert code == 0 and json.loads(lines[0]) == {"available": True, "current": "git.x", "latest": tree.short(tip)}
+    assert tree.head() != tip  # a check changes nothing
+
+
+def test_check_on_a_release_channel_names_the_release(setup: tuple[Path, Path, Tree]) -> None:
+    """main's `channel_compare_branch`: up to date, a newer release, or a checkout already past it; no fetch line
+    (the channel resolves its release before any branch is fetched)."""
+    work, home, tree = setup
+    first = tree.head()
+    assert first is not None
+    _git(work, "tag", "v1.0.0")
+    _git(work, "push", "-q", "origin", "--tags")
+    assert _check(tree, "stable") == (0, ["→ Update channel: stable",
+                                          f"✓ Up to date with the latest release (stable v1.0.0 ({first[:12]}))."])
+    released = _release(work, "v1.1.0")
+    assert _check(tree, "stable") == (0, ["→ Update channel: stable",
+                                          f"→ Selected release available: stable v1.1.0 ({released[:12]})",
+                                          "  Run `hermes update` to install it."])
+    code, lines = _check(tree, "stable", as_json=True)
+    assert code == 0 and json.loads(lines[0]) == {"available": True, "current": "git.x", "latest": "v1.1.0"}
+    _commit(work, "ok", "unreleased")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert _check(tree, "stable") == (0, [
+        "→ Update channel: stable",
+        "✓ No newer release: stable v1.1.0; this checkout is newer and waits for the next release"
+        " (`hermes update --set-channel main` follows every commit).",
+    ])
+
+
+@pytest.mark.parametrize(
+    ("url", "cause"),
+    [
+        ("missing.git", "✗ Failed to fetch updates from origin."),
+        ("http://127.0.0.1:9/hermes-agent.git", "✗ Network error — cannot reach the remote repository."),
+    ],
+)
+def test_a_failed_fetch_names_the_cause_then_gits_words(setup: tuple[Path, Path, Tree], url: str,
+                                                         cause: str) -> None:
+    """main's `_print_fetch_failure`: one classified line, then git's stderr indented, for --check and the update."""
+    _work, home, tree = setup
+    _git(tree.root, "remote", "set-url", "origin", url if "://" in url else str(home / url))
+    code, said = _check(tree)
+    lines = "\n".join(said).splitlines()
+    assert code == 1 and lines[2] == cause and lines[3].startswith("  fatal: "), lines
+    code, lines = _check(tree, as_json=True)
+    answer = json.loads(lines[0])
+    assert code == 1 and answer["available"] is False and answer["error"].startswith(cause[2:]), answer
+    code, out = _update(tree, home)
+    assert code == 1 and f"{cause}\n  fatal: " in out, out
+
+
+def test_an_app_that_does_not_exit_leaves_the_code_alone_and_is_started_again(
+    setup: tuple[Path, Path, Tree],
+) -> None:
+    """The desktop hand-off: the app still running after the wait means no update, yet the window comes back."""
+    work, home, tree = setup
+    before = tree.head()
+    _commit(work, "ok", "second")
+    held = home / "held"
+    os.mkfifo(held)
+    # The app: not this process's child, blocked opening the FIFO until the test opens its other end.
+    app_pid = int(subprocess.run(["sh", "-c", f"cat {held} >/dev/null 2>&1 & echo $!"], capture_output=True,
+                                 text=True, check=True).stdout)
+    script = home / "app.sh"
+    script.write_text("#!/bin/sh\nexit 0\n")
+    script.chmod(0o755)
+    lines: list[str] = []
+    try:
+        code = hand_off(_run(tree, home), app_pid, str(script), (), lines.append, wait=0)
+        # nothing moved, and the app was started again (a failed start would add a ⚠ line)
+        assert code == 1 and tree.head() == before, lines
+        assert lines == [f"✗ The desktop app (process {app_pid}) did not exit within 0 seconds; nothing was updated."]
+    finally:
+        with held.open("w"):  # the app reads end-of-file and exits
+            pass
+    assert hand_off(_run(tree, home), None, str(home / "no-such-app"), (), lines.append) == 0
+    assert lines[-1].startswith(f"⚠ Could not start the desktop app again ({home / 'no-such-app'}): "), lines
