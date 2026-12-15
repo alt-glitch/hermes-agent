@@ -704,3 +704,18 @@ def test_btw_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> N
                                  "conversation — the current work continues.")
     assert shown[True][2][1].startswith('💬 /btw: "which file was it?"\n\n')
     assert shown[False] == shown[True]
+
+
+def test_bg_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/bg <prompt>` (`/background`) in a chat: without a prompt its usage; with one, the task starts at once as a
+    conversation of its own and its answer comes to the chat under main's header (`_handle_background_command`,
+    gateway/run_background.py). The task's id is each side's own."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "The logs are quiet."}])
+        shown[main] = [chat.say("/bg"), chat.say("/bg summarize the logs", answers=2)]
+        shown[main][1][0] = re.sub(r"(?m)^Task ID: bg_\w+$", "Task ID: $TASK", shown[main][1][0])
+    assert shown[True][1] == ['🔄 Background task started: "summarize the logs"\nTask ID: $TASK\nYou can keep '
+                              "chatting — results will appear when done.",
+                              '✅ Background task complete\nPrompt: "summarize the logs"\n\nThe logs are quiet.']
+    assert shown[False] == shown[True]

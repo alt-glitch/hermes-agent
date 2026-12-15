@@ -101,6 +101,7 @@ class Side:
     server: Server
     session: str = ""
     count: int = 0
+    created: bool = False   # the rewrite's conversation is stored with its first turn (a command may come first)
 
     def open(self) -> None:
         if self.server.main:
@@ -116,7 +117,8 @@ class Side:
             self.server.send("prompt.submit", {"session_id": self.session, "text": text})
             self.server.wait("message.complete")
         else:
-            create = {"create": {}} if self.count == 1 else {}
+            create = {} if self.created else {"create": {}}
+            self.created = True
             request = {"session": self.session, "request": f"t{self.count}", "text": text, **create}
             self.server.send("turn.send", request)
             self.server.wait("turn.finished")
@@ -772,7 +774,7 @@ def test_refine_answers_as_mains_terminal_ui(sides: Any) -> None:
     assert found[True][1] == ("⚗ Reviewing this conversation in the background (focus: remember my drinks) — any "
                               "memory/skill updates will be reported when done.")
     assert found[True][2].startswith("💾 Self-improvement review: ")
-    assert found[True][3].endswith("remember my drinks")
+    assert "focus — prioritize it over the general instructions above:\nremember my drinks" in found[True][3]
     assert found[False] == found[True]
 
 

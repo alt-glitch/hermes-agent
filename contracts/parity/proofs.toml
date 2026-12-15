@@ -150,6 +150,7 @@
 "/refine@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_refine_answers_as_mains_terminal_ui"]
 "/refine@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_refine_answers_as_mains_terminal_ui"]
 "/refine@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_refine_in_a_chat_answers_as_mains_gateway"]
+"/bg@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_bg_in_a_chat_answers_as_mains_gateway"]
 "/btw@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_btw_in_a_chat_answers_as_mains_gateway"]
 "/steer@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_steer_answers_as_mains_terminal_ui"]
 "/steer@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_steer_answers_as_mains_terminal_ui"]
