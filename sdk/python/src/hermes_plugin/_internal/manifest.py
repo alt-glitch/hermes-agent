@@ -210,7 +210,10 @@ class ModelProvider:
     a name users type to the id sent; `env` names variables a transport may pass to programs it starts;
     `sign_in` and `refresh` are its sign-in flow and token refresh (the credential is kept by Hermes).
     (1.6) `names`: other spellings of the provider's id, read wherever Hermes reads a provider name
-    (`model.provider`, `hermes auth`); `status` and `sign_out` word `hermes auth status|logout|disconnect`."""
+    (`model.provider`, `hermes auth`); `status` and `sign_out` word `hermes auth status|logout|disconnect`;
+    `keys`: the API key variables, first wins (in place of `key_env`, and for a transport too: Hermes then picks
+    the key as for a built-in, a `hermes auth add` row or the first variable set, and hands it to the transport
+    as `call.credential`, kind `api_key`)."""
 
     id: str
     label: str
@@ -230,11 +233,17 @@ class ModelProvider:
     names: tuple[str, ...] = ()
     status: Ref | None = None
     sign_out: Ref | None = None
+    keys: tuple[str, ...] = ()
 
     @property
     def uses_newer_keys(self) -> bool:
         """Whether it sets a key added in 1.6."""
-        return bool(self.names) or self.status is not None or self.sign_out is not None
+        return bool(self.names or self.keys) or self.status is not None or self.sign_out is not None
+
+    @property
+    def key_variables(self) -> tuple[str, ...]:
+        """The variables its API key is read from, first wins (`keys`, else `key_env`)."""
+        return self.keys or ((self.key_env,) if self.key_env else ())
 
 
 @dataclass(frozen=True, slots=True)
@@ -658,7 +667,7 @@ class _Reader:
         """What a manifest uses from a later API than it declares (1.6 on)."""
         for index, provider in enumerate(providers):
             if api < ApiVersion(1, 6) and provider.uses_newer_keys:
-                self.problem(f"provider[{index}]", 'names, status and sign_out require api = "1.6" or later')
+                self.problem(f"provider[{index}]", 'names, keys, status and sign_out require api = "1.6" or later')
         for index, platform in enumerate(platforms):
             if api < ApiVersion(1, 6) and platform.uses_newer_keys:
                 self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
@@ -850,7 +859,8 @@ class _Reader:
                              t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.ref("sign_in"),
                              t.ref("refresh"), prepare,
                              t.texts("names", pattern=_ID, rule="lowercase letters, digits, '-' and '_'"),
-                             t.ref("status"), t.ref("sign_out")) if ident else None
+                             t.ref("status"), t.ref("sign_out"),
+                             t.texts("keys", pattern=_ENV, rule="an UPPER_CASE variable name")) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         family = t.text("family", required=True)
