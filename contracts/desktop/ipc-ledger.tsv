@@ -218,11 +218,11 @@ hermes:readFileText	kept	ipc:fs.readText	guess	Same.
 hermes:readPluginSource	missing		-	main reads a plugin's source file for the plugin view; not traced yet.
 hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	guess	Same.
 hermes:resolveFavicon	missing		-	main resolves a site's favicon; not traced yet.
-hermes:saveClipboardImage	missing		-	main saves a pasted image to a file; not traced yet.
+hermes:saveClipboardImage	kept	ipc:clipboard.readImage	read:main electron/main.ts:15669	The clipboard's PNG (Windows' under WSL, da5484b61f); main wrote it to a temp file, here the composer uploads the bytes like any pasted file.
 hermes:saveGatewayFile	kept	ipc:file.save	guess	Same: save a file the gateway delivered.
-hermes:saveImageBuffer	missing		-	main saves image bytes with a dialog; not traced yet.
+hermes:saveImageBuffer	merged	wire:attachments.put	read:main src/app/chat/hooks/use-composer-actions.ts:643	main wrote a pasted or dropped image's bytes to a temp file to attach its path; the composer uploads the bytes to the backend (attachments.put), local or remote.
 hermes:saveImageFromUrl	kept	ipc:image.save	guess	Same.
-hermes:savePastedText	missing		-	main saves long pasted text as a file attachment; not traced yet.
+hermes:savePastedText	missing		-	main attaches a plain-text paste over 3,000 characters as pasted_content_<stamp>_<hex>.txt (large-paste.ts, composer-paste.ts); the composer inserts every paste inline. Asked of desktop-v1 (composer); the upload is wire:attachments.put.
 hermes:saveTextFileAs	merged	ipc:dialog.save;ipc:file.write	guess	Choose the place, then write.
 hermes:screenshot:capture	missing		-	main's macOS command-screenshot gesture (command-screenshot.ts); audit row 44.
 hermes:screenshot:permission	missing		-	As screenshot:capture.
