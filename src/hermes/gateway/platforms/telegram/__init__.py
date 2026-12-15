@@ -67,6 +67,7 @@ from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, Re
 from telegram.request import HTTPXRequest
 from telegram.warnings import PTBDeprecationWarning
 
+from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
@@ -78,6 +79,8 @@ from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.platforms.telegram.menu import Menu
 from hermes.gateway.types import (
     AdapterCaps,
+    Button,
+    Buttons,
     ChatRef,
     ChatType,
     Identity,
@@ -107,6 +110,7 @@ log = logging.getLogger("hermes.gateway.platforms.telegram")
 POLL_SECONDS: Final = 25
 ALBUM_PACE: Final = 0.25   # how often to ask Telegram for more while an album is held
 GENERAL_TOPIC: Final = "1"
+_ENGLISH: Final = Strings()   # the card's button labels (`main` worded them in the display language)
 CAPTION_CHARS: Final = 1024
 _CHAT_TYPES: Final = {Chat.PRIVATE: ChatType.DM, Chat.GROUP: ChatType.GROUP, Chat.SUPERGROUP: ChatType.GROUP,
                       Chat.CHANNEL: ChatType.CHANNEL}
@@ -385,8 +389,9 @@ class TelegramAdapter:
         if isinstance(out.native, OutImage):
             return await self._send_linked(out, out.native)
         chat, thread = _where(out.target.chat)
+        buttons = approval_buttons(out.native) if isinstance(out.native, OutApproval) else out.buttons
         markup = InlineKeyboardMarkup([[InlineKeyboardButton(b.label, callback_data=b.data[:64]) for b in row]
-                                       for row in out.buttons]) if out.buttons else None
+                                       for row in buttons]) if buttons else None
         reply = _reply_to(out.target)
 
         body = approval_html(out.native) if isinstance(out.native, OutApproval) else to_html(out.text)
@@ -535,6 +540,14 @@ def approval_html(card: OutApproval) -> str:
     text = (f"⚠️ <b>{html.escape(card.header)}</b>\n\n<pre>{html.escape(card.command)}</pre>\n\n"
             f"{html.escape(card.reason_label)}: {html.escape(_fit(card.reason, REASON_BUDGET))}")
     return text + (f"\n\n{html.escape(card.deadline)}" if card.deadline else "")
+
+
+def approval_buttons(card: OutApproval) -> Buttons:
+    """The card's choices as `main`'s Telegram drew them: its shorter labels (two share a row on a phone,
+    `platform.telegram.approval.action_*`), two to a row."""
+    row = [Button(_ENGLISH(f"platform.telegram.approval.action_{c.decision.value}"), c.button.data)
+           for c in card.choices]
+    return tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))
 
 
 def _fit(text: str, budget: int) -> str:

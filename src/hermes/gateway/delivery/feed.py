@@ -37,7 +37,6 @@ from hermes.gateway.hooks import SessionHooks
 from hermes.gateway.inbound import media
 from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.types import (
-    Button,
     Buttons,
     MediaKind,
     OutApproval,
@@ -378,16 +377,15 @@ class Feed:
         self.prompts[prompt.id] = (prompt, served.target, requester)
         match prompt:
             case ApprovalPrompt() if served.lane.caps.buttons:
-                labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
-                row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
+                choices = texts.approval_choices(prompt.id, prompt.choices, self.runtime.labels)
                 # worded from approvals.timeout as `main` words it, not from the time left (a late card)
                 section = self.runtime.tree.get("approvals")
                 limit = timeout_of(section if isinstance(section, Mapping) else {})
                 window = (texts.approval_window(limit, self.runtime.labels)
                           if prompt.expires_at is not None else None)
                 await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
-                                buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)),
-                                approval=texts.approval_parts(prompt.detail, prompt.title, window))
+                                buttons=texts.approval_rows(choices),
+                                approval=texts.approval_parts(prompt.detail, prompt.title, window, choices))
             case ApprovalPrompt():
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
                 await self._say(served, card)

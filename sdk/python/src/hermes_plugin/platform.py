@@ -193,18 +193,38 @@ class OutImage:
     animated: bool = False
 
 
+class Decision(enum.StrEnum):
+    """An answer an approval card offers: run it once, allow it for the session, always, or not."""
+
+    ONCE = "once"
+    SESSION = "session"
+    ALWAYS = "always"
+    DENY = "deny"
+
+
+@dataclass(frozen=True, slots=True)
+class Choice:
+    """One answer on an approval card: what it decides, and the gateway's button for it (its label in the
+    gateway's wording; its `data` is what a press must bring back, whatever the adapter draws)."""
+
+    decision: Decision
+    button: Button
+
+
 @dataclass(frozen=True, slots=True)
 class OutApproval:
     """An approval card's parts, worded by the gateway, for an adapter that draws the card in its
-    platform's own markup (`main` rendered the card per platform). `Outbound.text` carries the same card
-    as Markdown for every other adapter; the buttons are `Outbound.buttons`. `deadline`: the line
-    saying the command will not run without an answer (None: the approval does not expire)."""
+    platform's own markup and controls (`main` rendered the card per platform). `Outbound.text` carries
+    the same card as Markdown and `Outbound.buttons` the same choices for every other adapter.
+    `deadline`: the line saying the command will not run without an answer (None: the approval does not
+    expire). `choices`: the answers offered, in order."""
 
     header: str
     command: str
     reason_label: str
     reason: str
     deadline: str | None = None
+    choices: tuple[Choice, ...] = ()
 
 
 class ImageLinks(enum.StrEnum):

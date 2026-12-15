@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from hermes.gateway.types import OutApproval
+from hermes.gateway.types import Button, Buttons, Choice, Decision, OutApproval
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -97,12 +97,29 @@ def approval_window(seconds: float, labels: Strings) -> str:
     return labels(f"approval.window.{unit}_{'one' if count == 1 else 'other'}", count=count)
 
 
-def approval_parts(command: str, reason: str, window: str | None) -> OutApproval:
-    """The approval card's words (`main`'s `gateway.exec_approval.*`), for an adapter that draws the card
-    itself; *window* is how long the approval waits (`approval_window`; None: it does not expire)."""
+def approval_choices(prompt_id: str, decisions: Sequence[str], labels: Strings) -> tuple[Choice, ...]:
+    """The answers an approval card offers, each with the gateway's button: `main`'s base wording
+    (`gateway.exec_approval.action_*`: Allow Once, Allow Session, Always Allow, Deny) and the data a press
+    brings back (`ea:<decision>:<prompt>`)."""
+    offered = [Decision(d) for d in decisions if d in Decision.__members__.values()]
+    return tuple(Choice(d, Button(labels(f"gateway.exec_approval.action_{d.value}"), f"ea:{d.value}:{prompt_id}"))
+                 for d in offered)
+
+
+def approval_rows(choices: Sequence[Choice]) -> Buttons:
+    """The choices' buttons two to a row (`main`'s Telegram layout, the gateway's for any other adapter)."""
+    row = [choice.button for choice in choices]
+    return tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))
+
+
+def approval_parts(command: str, reason: str, window: str | None,
+                   choices: tuple[Choice, ...] = ()) -> OutApproval:
+    """The approval card's words (`main`'s `gateway.exec_approval.*`) and its choices, for an adapter that
+    draws the card itself; *window* is how long the approval waits (`approval_window`; None: it does not
+    expire)."""
     return OutApproval("Hermes wants to run a command that needs your OK", command, "Why it was flagged",
                        reason or "dangerous command",
-                       f"If you don't answer within {window} it will NOT run." if window else None)
+                       f"If you don't answer within {window} it will NOT run." if window else None, choices)
 
 
 def approval_buttons_card(command: str, reason: str, window: str | None) -> str:

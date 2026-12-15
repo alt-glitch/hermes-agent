@@ -43,7 +43,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from hermes.gateway import Adapter, ChatRef, Inbound, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.core.i18n import Strings
+from hermes.gateway import Adapter, ChatRef, Inbound, MediaKind, Outbound, Outcome, OutFile, ReplyTarget, texts
 from hermes.gateway.delivery import images
 from hermes.gateway.platforms import BY_NAME
 from hermes.tools.net import UrlPolicy
@@ -70,6 +71,15 @@ def file(kind: str, name: str) -> Step:
 
 def linked(name: str, alt: str = "") -> Step:
     return Step("linked", {"name": name, "alt": alt})
+
+
+def approval(target: ReplyTarget, command: str, reason: str) -> Outbound:
+    """The approval card the gateway sends (`delivery.feed._prompt`) for *command* with every choice offered
+    and `main`'s default `approvals.timeout` (5 minutes)."""
+    choices = texts.approval_choices("p-1", ("once", "session", "always", "deny"), Strings())
+    return Outbound(target, texts.approval_buttons_card(command, reason, "5 minutes"),
+                    buttons=texts.approval_rows(choices),
+                    native=texts.approval_parts(command, reason, "5 minutes", choices))
 
 
 EDIT = Step("edit", {"text": "Working on it", "edit": "Done: **all** good"})

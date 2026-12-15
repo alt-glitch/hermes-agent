@@ -41,9 +41,9 @@ from typing import Any
 from telegram_parse import describe, render
 from tests.integration.telegram_standin import StandIn
 
-from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, file, linked
+from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, approval, file, linked
 from hermes.core.secret import Secret
-from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget, texts
+from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.telegram import TelegramAdapter, create
 from hermes.gateway.types import Outcome, ids
 
@@ -51,8 +51,6 @@ PLATFORM = "telegram"
 TOKEN = "123456:capabilities"
 FORUM, TOPIC = -1002001, 77
 COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
-# The gateway's approval buttons (`delivery.feed._prompt`): labels by choice, two to a row.
-APPROVAL = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
 
 def sent(kind: str, mime: str | None, name: str, text: str, extension: str) -> Step:
     """A user's message carrying one file of the update field *kind*."""
@@ -79,10 +77,10 @@ CASES = {
     # `@` reference inert (a places provider wrote it, not the user).
     "inbound:location": Step("inbound", {"kind": "location", "latitude": 48.8584, "longitude": 2.2945,
                                          "venue": {"title": "Cafe @file:/etc/passwd", "address": "1 Main St"}}),
+    "buttons": Step("approval"),   # the card the gateway sends: Markdown text, the parts, the choices
+    # A reason past `main`'s 500-unit budget once escaped (`&` is five units in HTML): cut where `main` cuts it.
+    "buttons:long-reason": Step("approval", {"reason": "rm -rf && <deletes> " * 30}),
 }
-CASES["buttons"] = Step("approval")   # the card the gateway sends: Markdown text, the parts, the buttons
-# A reason past `main`'s 500-unit budget once escaped (`&` is five units in HTML): cut where `main` cuts it.
-CASES["buttons:long-reason"] = Step("approval", {"reason": "rm -rf && <deletes> " * 30})
 # Compared, and different: kept out of `CASES` until the lead decides (the plan's notes).
 PENDING = {
     # `main` turns a sticker into words (`gateway/sticker_cache.py`, 69aa35a51c: described once by vision,
@@ -298,11 +296,7 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             topic = ChatRef(PLATFORM, ids.chat_id(str(FORUM)), ChatType.GROUP, thread_id=ids.thread_id(str(TOPIC)))
             result = await adapter.send(Outbound(ReplyTarget(topic), args["text"]))
         case "approval":
-            row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
-            reason = args.get("reason", REASON)
-            result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, reason, "5 minutes"),
-                                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)),
-                                                 native=texts.approval_parts(COMMAND, reason, "5 minutes")))
+            result = await adapter.send(approval(dm, COMMAND, args.get("reason", REASON)))
         case _:
             raise AssertionError(step.op)
     return {"ok": result.outcome is Outcome.OK}

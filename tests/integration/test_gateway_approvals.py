@@ -112,8 +112,13 @@ def test_an_approval_card_with_buttons_is_answered_by_a_press(tmp_path: Path) ->
             assert isinstance(card.native, OutApproval) and card.native.command.startswith("rm -rf /tmp/x")
             assert (card.native.header, card.native.reason_label) == (
                 "Hermes wants to run a command that needs your OK", "Why it was flagged")
-            assert [[b.label for b in row] for row in card.buttons] == [["✅ Allow Once", "✅ Session"],
-                                                                        ["✅ Always", "❌ Deny"]]
+            # `main`'s base labels for an adapter that draws no card of its own, two to a row; the choices carry
+            # the same presses for one that does
+            assert [[b.label for b in row] for row in card.buttons] == [["Allow Once", "Allow Session"],
+                                                                        ["Always Allow", "Deny"]]
+            assert [(c.decision.value, c.button) for c in card.native.choices] == [
+                (d, b) for d, b in zip(("once", "session", "always", "deny"),
+                                       [b for row in card.buttons for b in row], strict=True)]
             adapter.deliver(_inbound("cb1", card.buttons[1][0].data))
             await _until(lambda: any(out.text == "decided:always" for out in sent))
             adapter.deliver(_inbound("cb1", card.buttons[0][0].data))   # the press redelivered: acts once
