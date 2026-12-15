@@ -198,3 +198,36 @@
 .cap-page .cap-card {
   border-radius: 12px;
 }
+
+/* The terminal toolset's backend rows (main's terminal-backend-panel.tsx). */
+.terminal-backend {
+  display: grid;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-background) 55%, transparent);
+  padding: 8px 10px;
+  text-align: left;
+}
+.terminal-backend:not(:disabled):hover {
+  background: color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
+.terminal-backend[aria-pressed='true'] {
+  border-color: var(--ui-stroke-secondary);
+  background: var(--ui-bg-tertiary);
+}
+.terminal-backend[data-status='unavailable']:not([aria-pressed='true']) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.terminal-backend-pill {
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 0.68rem;
+  background: var(--ui-bg-quaternary);
+  color: var(--ui-text-secondary);
+}
+.terminal-backend-pill[data-tone='primary'] {
+  background: color-mix(in srgb, var(--dt-primary) 14%, transparent);
+  color: var(--dt-primary);
+}

@@ -4,7 +4,8 @@
  * in a message: each replaced by what it printed before the message is sent.
  */
 
-import type { ShellResult } from '@hermes/wire'
+import type { ShellResult, WireClient } from '@hermes/wire'
+import type { SessionState } from '../state/session'
 
 export function shellText(result: ShellResult | Error): string {
   if (result instanceof Error) return `error: ${result.message}`
@@ -64,4 +65,23 @@ export async function interpolate(text: string, run: (command: string) => Promis
     last = match.index + match[0].length
   })
   return out + text.slice(last)
+}
+
+/** `!command`: run in a shell here (`shell.exec`); it and what it printed stay on this screen only. `shown` says
+ * whether `session` is still on screen, drawing it again if so. */
+export async function runShell(
+  session: SessionState,
+  client: WireClient,
+  cwd: string,
+  command: string,
+  shown: (session: SessionState) => boolean,
+): Promise<void> {
+  session.addLocal('user', `!${command}`, Date.now() / 1000)
+  shown(session)
+  const result = await client
+    .call('shell.exec', { command, cwd })
+    .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
+  if (!shown(session)) return
+  session.addLocal('system', shellText(result), Date.now() / 1000)
+  shown(session)
 }

@@ -18,7 +18,9 @@ from hermes.core.home import Home
 from hermes.core.program import Program, ProgramCallFailed
 from hermes.model import Cancel, ToolCall
 from hermes.tools.exec.code.handler import execute_code
+from hermes.tools.exec.code.program import ProgramRun
 from hermes.tools.questions.types import ApprovalReply
+from hermes.tools.questions.waits import HumanWaits
 from hermes.tools.registry.dispatch import run
 from hermes.tools.registry.surface import build
 from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext, ToolOutcome
@@ -241,7 +243,8 @@ def _asked_run(tmp_path: Path, code: str, host: object, hooks: _Hooks | None = N
     surface = build(SurfaceContext("cli", "fake-model", "custom", False, config, environ))
     call = ToolCall("call_1", "execute_code", json.dumps({"code": code}))
     turn = Cancel()
-    asking = Asking(host=host, cancel=turn, emit=lambda _event: None, ids=itertools.count(), session_id="s1")
+    asking = Asking(host=host, cancel=turn, emit=lambda _event: None, ids=itertools.count(), session_id="s1",
+                    waits=HumanWaits(360.0))
     seen: list[Program] = []
     state = ConversationState(observe_program=seen.append)
     ctx = ToolContext(home=Home.at(home), cwd=work, environ=environ, config=config, session_id="s1", platform="cli",
@@ -318,3 +321,57 @@ def test_a_call_that_reaches_its_prompt_after_the_program_timed_out_is_not_asked
     assert result["status"] == "timeout", result
     assert opened == [] and (out["work"] / "build").exists()
     assert [c.state.kind for c in out["seen"][-1].calls] == ["interrupted"]
+
+
+def test_a_program_that_fails_because_its_turn_was_stopped_ends_interrupted(tmp_path: Path) -> None:
+    """A Stop lands while a program's command runs; the command ends, and the program's next line fails at once
+    (its next call is refused, or it raises). The kernel can see that failure before it sees the Stop: the program
+    still ends `interrupted` (a person stopped it), never `failed` (tests/e2e/test_rpc_code_mode.py's stop case
+    went red this way under load)."""
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    (home / "config.yaml").write_text("code_execution:\n  code_mode: true\napprovals:\n  mode: off\n")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TMPDIR": str(tmp_path)}
+    turn = Cancel()
+    seen: list[Program] = []
+
+    def observe(program: Program) -> None:
+        seen.append(program)
+        if any(c.tool == "terminal" and c.state.kind == "running" for c in program.calls):
+            threading.Thread(target=turn.set).start()   # a person's Stop, from another thread as a surface sends it
+
+    state = ConversationState(observe_program=observe)
+    ctx = ToolContext(home=Home.at(home), cwd=work, environ=environ, config=ConfigStore(home).load(lookup=environ.get),
+                      session_id="s1", platform="cli", state=state, call_id="call_1", cancel=turn)
+    code = ("from hermes_tools import terminal\n"
+            "terminal('sleep 30')\n"
+            "raise RuntimeError('the line after the stopped command')\n")
+    try:
+        outcome = execute_code({"code": code}, ctx)
+    finally:
+        state.close()
+    assert isinstance(outcome, ToolOutcome) and outcome.program is not None
+    assert outcome.program.state.kind == "interrupted", (outcome.program.state, outcome.content)
+    assert [c.state.kind for c in outcome.program.calls] == ["interrupted"]
+
+
+def test_a_program_that_raised_after_its_turn_was_stopped_is_published_interrupted(tmp_path: Path) -> None:
+    """The order the kernel cannot promise, made certain: the program's own error arrives first, then the run is
+    told how it ended. The turn was stopped, so the program ended interrupted, not failed."""
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TMPDIR": str(tmp_path)}
+    (tmp_path / "config.yaml").write_text("code_execution:\n  code_mode: true\n")
+    turn = Cancel()
+    seen: list[Program] = []
+    state = ConversationState(observe_program=seen.append)
+    ctx = ToolContext(home=Home.at(tmp_path), cwd=tmp_path, environ=environ,
+                      config=ConfigStore(tmp_path).load(lookup=environ.get), session_id="s1", platform="cli",
+                      state=state, call_id="call_1", cancel=turn)
+    program = ProgramRun(ctx, build(SurfaceContext("cli", "fake-model", "custom", False, ctx.config, environ)), 50)
+    try:
+        with program.attached():
+            turn.set()
+            ended = program.end("error", "RuntimeError: the line after the stopped command")
+    finally:
+        state.close()
+    assert ended is not None and ended.state.kind == "interrupted" and seen[-1] == ended

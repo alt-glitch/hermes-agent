@@ -201,7 +201,8 @@ class Flapping(RuleBasedStateMachine):
     @rule()
     def release(self) -> None:
         with self.agent.lock:
-            parked = sorted(self.agent.parked, key=lambda t: int(t.split("/")[1]))
+            # a merged turn's text is its messages joined by newlines: it is as old as its first
+            parked = sorted(self.agent.parked, key=lambda t: int(t.split("\n")[0].split("/")[1]))
         if parked:
             self.agent.gates[parked[0]].set()
             self._settle()
@@ -275,6 +276,21 @@ def test_answer_ready_while_down_is_shown_after_reconnect() -> None:
     machine.boot()
     machine.send(chat="a", unacked=False)
     machine.drop()
+    machine.release()
+    machine.teardown()
+
+
+def test_a_merged_turn_is_released_in_its_place() -> None:
+    """Two messages sent while a turn runs join as one turn (`a/2\na/3`): the release rule orders the parked
+    turns by their first message (Hypothesis found `int('2\na')` here, the oracle's own bug)."""
+    machine = Flapping()
+    machine.boot()
+    machine.send(chat="a", unacked=True)
+    machine.wait(seconds=0.5)
+    machine.send(chat="a", unacked=False)
+    machine.send(chat="a", unacked=False)
+    machine.wait(seconds=0.5)
+    machine.release()
     machine.release()
     machine.teardown()
 

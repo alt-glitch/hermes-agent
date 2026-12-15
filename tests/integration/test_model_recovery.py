@@ -103,6 +103,32 @@ def test_a_refused_codex_login_is_refreshed_once_and_the_request_sent_again(tmp_
     assert held["access_token"] == sent[1]["key"] and held["refresh_token"] == "rt-2"
 
 
+def test_a_resend_after_a_503_carries_the_same_affinity_as_the_first_send(tmp_path: Path) -> None:
+    """Harness 27: no inference wire takes an idempotency key (`main` sends none, its SDK retries are off), so
+    what a resend must keep is the conversation's affinity: a Codex request sent again after a 503 carries the
+    same `session_id`, `x-client-request-id` and `prompt_cache_key` as the first, from `ChatRequest.session_id`."""
+    (tmp_path / "auth.json").write_text(json.dumps({"version": 1, "providers": {"openai-codex": {
+        "tokens": {"access_token": jwt(time.time() + 3600, "a1"), "refresh_token": "rt-1"},
+        "auth_mode": "chatgpt"}}}))
+    log = tmp_path / "requests.jsonl"
+    provider = failing_provider.serve([{"status": 503, "body": {"error": {"message": "The server is overloaded"}}},
+                                       {"text": "here now"}], log)
+    environ = {"HERMES_CODEX_BASE_URL": f"http://127.0.0.1:{provider.server_address[1]}/backend-api/codex"}
+    try:
+        store = AuthStore.at(tmp_path)
+        route = resolve(RouteRequest(provider="openai-codex", model="gpt-5.5"), environ, auth=store.read())
+        caller = Caller(route, environ, store=store, wait=lambda _c, _d: False)
+        reply = caller.complete(ChatRequest(MESSAGES, TOOLS, session_id="conv-1"))
+    finally:
+        provider.shutdown()
+    sent = [r for r in failing_provider.requests(log) if r["method"] == "POST" and r["turn"]]
+    assert reply.text == "here now"
+    assert [r["status"] for r in sent] == [503, 200]
+    first, second = (r["affinity"] for r in sent)
+    assert first and set(first) >= {"session_id", "prompt_cache_key"}, first
+    assert second == first
+
+
 FAILURE = st.sampled_from([
     {"status": 429, "body": {"error": {"message": "Rate limit reached"}}},
     {"status": 402, "body": {"error": {"message": "Insufficient balance"}}},
@@ -214,3 +240,40 @@ def test_a_clean_close_mid_answer_is_a_partial_reply_whose_call_never_runs(tmp_p
     assert len(sent) == 1
     assert (reply.text, reply.finish, reply.partial, reply.tool_calls, reply.truncated) == (
         "Let me", Finish.LENGTH, True, (), (TruncatedCall("call_1", "terminal"),))
+
+
+def test_a_long_outage_with_many_retries_gives_up_with_the_providers_words(tmp_path: Path) -> None:
+    """Harness item 29: `agent.api_max_retries` in the thousands against a provider that is always overloaded.
+    The backoff doubles to its cap and stays there (`main`'s guard: no power past exponent 63); the call ends
+    as a `ModelError` with the provider's words once the attempts are spent, never an `OverflowError` (which
+    the doubling raised from the 1025th wait on)."""
+    log = tmp_path / "requests.jsonl"
+    provider = failing_provider.serve([{"status": 503, "body": {"error": {"message": "The server is overloaded"}}}],
+                                      log)
+    waits: list[float] = []
+    try:
+        caller = Caller(_custom(provider), {}, policy=RetryPolicy(1100, 0),
+                        wait=lambda _cancel, delay: waits.append(delay) or False)
+        try:
+            caller.complete(ChatRequest(MESSAGES, TOOLS))
+        except ModelError as error:
+            failure = error
+    finally:
+        provider.shutdown()
+        provider.server_close()
+    assert "overloaded" in failure.classified.message
+    assert len([r for r in failing_provider.requests(log) if r.get("stream", True)]) >= 1100
+    assert len(waits) >= 1099 and max(waits) <= 60 * 1.5 and min(waits[10:]) >= 60
+
+
+@settings(max_examples=300, deadline=None)
+@given(attempt=st.integers(min_value=1, max_value=10**7), base=st.floats(0.0, 120.0), cap=st.floats(0.5, 14400.0),
+       jitter=st.floats(0.0, 1.0))
+def test_a_backoff_is_finite_and_never_past_its_cap(attempt: int, base: float, cap: float, jitter: float) -> None:
+    import math
+    import random
+
+    from hermes.model.recovery import backoff
+
+    delay = backoff(attempt, random.Random(attempt), base=base, cap=cap, jitter=jitter)
+    assert math.isfinite(delay) and 0 <= delay <= cap * (1 + jitter)

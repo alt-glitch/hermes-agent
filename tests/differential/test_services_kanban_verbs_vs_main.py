@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from main_tree import hermes as main_hermes
@@ -24,6 +25,10 @@ pytestmark = requires_main
 NEW = Path(sys.executable).with_name("hermes")
 ID = re.compile(r"t_[0-9a-f]{8}")
 STAMP = re.compile(r'("(?:created|started|completed|ended|scheduled)_(?:at|until)": )\d{9,}')
+# A time a step stores, as tables render it (both sides run with TZ=UTC). The two sides run their steps
+# minutes apart, so only times from this run on are masked; the board's own older times stay compared.
+WHEN = re.compile(r"\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b")
+SINCE = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
 
 
 def _run(side: str, home: Path, argv: list[str]) -> tuple[int, str, str]:
@@ -42,6 +47,7 @@ def _clean(text: str, home: Path, known: set[str]) -> str:
     minted: dict[str, str] = {}
     lines = [line for line in text.splitlines() if not line.startswith(("Upgraded kanban.db", "⚠ A previous"))]
     out = STAMP.sub(r"\1TS", "\n".join(lines).replace(str(home), "HOME"))
+    out = WHEN.sub(lambda m: "<now>" if m[0] >= SINCE else m[0], out)
     return ID.sub(lambda m: m[0] if m[0] in known else minted.setdefault(m[0], f"<new{len(minted)}>"), out)
 
 

@@ -59,12 +59,19 @@ CASES = {
     "inbound:video": inbound("video/mp4", "clip.mp4", "the clip"),
     "inbound:document": inbound("application/pdf", "report.pdf", "the report"),
     "inbound:sticker": Step("sticker", inbound("image/webp", "sticker.webp", "[Sticker]").args),
+    # A place shared: no file; the bridge writes the place's name and coordinates as the body
+    # (`bridge_helpers.js` `formatLocationText`), whose `@` reference stays inert (a places provider wrote it).
+    "inbound:location": inbound("", "", "[Location: Cafe @file:/etc/passwd 48.8584,2.2945]"),
 }
 # The bridge's `mediaType` for each inbound case, and the cache dir it saves that kind into
 # (`bridge_helpers.js`: videos go to the document cache).
 _BRIDGE = {"inbound:image": ("image", "images"), "inbound:voice": ("ptt", "audio"),
            "inbound:audio": ("audio", "audio"), "inbound:video": ("video", "documents"),
-           "inbound:document": ("document", "documents"), "inbound:sticker": ("sticker", "images")}
+           "inbound:document": ("document", "documents"), "inbound:sticker": ("sticker", "images"),
+           "inbound:location": ("location", "")}
+# The bridge's native fields for a kind that carries no file.
+_NATIVE = {"location": {"nativeType": "locationMessage", "nativeMetadata": {"location": {
+    "name": "Cafe @file:/etc/passwd", "address": "", "latitude": 48.8584, "longitude": 2.2945, "isLive": False}}}}
 
 MAIN = r'''
 import json, os, shutil
@@ -89,6 +96,8 @@ async def close(adapter):
 
 async def inbound(adapter, case):
     name = case["step"]["args"]["name"]
+    if not name:
+        return await adapter._build_message_event(case["event"])
     root = str(CACHES[case["cache"]]())
     os.makedirs(root, exist_ok=True)
     target = os.path.join(root, name)
@@ -142,6 +151,9 @@ def _where(bridge: BridgeDir) -> str:
 
 def event(capability: str, step: Step) -> dict[str, Any]:
     media_type, _cache = _BRIDGE[capability]
+    if media_type in _NATIVE:
+        return StandIn(0).event(step.args["text"], chat=JID, message_id="3EB0IN0001", mediaType=media_type,
+                                **_NATIVE[media_type])
     extra: dict[str, Any] = {"hasMedia": True, "mediaType": media_type, "mime": step.args["mime"]}
     if media_type == "document":
         extra["fileName"] = step.args["name"]
@@ -180,6 +192,10 @@ def ours(bridge: BridgeDir) -> WhatsAppAdapter:
 
 async def read_inbound(adapter: Any, bridge: BridgeDir, step: Step) -> tuple[Inbound, bytes]:
     capability = _capability(step)
+    if not step.args["name"]:
+        found = translate(event(capability, step), adapter.gate, adapter.where)
+        assert found is not None
+        return found, b""
     folder = bridge.home / "cache" / _BRIDGE[capability][1]
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / step.args["name"]

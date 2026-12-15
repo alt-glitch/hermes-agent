@@ -193,6 +193,29 @@ def resolve(home: Home, name: str, environ: Mapping[str, str], cwd: str) -> Serv
     return parse(home, name, _entry(home, name), environ, cwd)
 
 
+_BEARER = re.compile(r"^Bearer\s+", re.IGNORECASE)
+
+
+def api_key_name(server: str) -> str:
+    """The profile `.env` variable that holds a server's API key or bearer token: `MCP_<NAME>_API_KEY`
+    (`main`'s `_env_key_for_server`, shared by `hermes mcp add` and the desktop's key field)."""
+    return "MCP_" + re.sub("[^A-Z0-9_]", "_", server.upper()).strip("_") + "_API_KEY"
+
+
+def bearer_token(raw: str) -> str:
+    """A pasted token without a `Bearer ` prefix of its own: the header template already says `Bearer
+    ${...}`, and `Bearer Bearer <jwt>` gets a 401 (`main` #37792). Raises ValueError when no token is left."""
+    token = _BEARER.sub("", raw.strip()).strip()
+    if not token or token.lower() == "bearer":
+        raise ValueError("Bearer token is required")
+    return token
+
+
+def bearer_header(variable: str) -> str:
+    """The `Authorization` value config.yaml keeps: a reference to the `.env` variable, never the token."""
+    return "Bearer ${" + variable + "}"
+
+
 def store_secrets(home: Home, values: Mapping[str, str]) -> None:
     """Credentials the user entered, into the profile's `.env` (never into config.yaml)."""
     if not values:

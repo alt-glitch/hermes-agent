@@ -9,6 +9,7 @@ spelled as Telegram can send it back (`/foo-bar` -> `/foo_bar`).
 import json
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -48,6 +49,8 @@ class GatewayHost(ServerHost):
         self._running = running
         self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
         self.inbound = inbound
+        # a line for the chat that sent the command, later and from any thread (`chat_commands._deliverer`)
+        self.deliver: Callable[[str], None] | None = None
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
@@ -112,14 +115,17 @@ def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, 
 
 
 def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
-        *, running: bool, admin: bool = False) -> tuple[str, str | None, Confirm | None]:
+        *, running: bool, admin: bool = False,
+        deliver: Callable[[str], None] | None = None) -> tuple[str, str | None, Confirm | None]:
     """The reply to the command, a message to send as the chat's next turn (`/retry`, a setup
-    question), and the question to ask before a destructive command runs."""
+    question), and the question to ask before a destructive command runs. *deliver* sends the chat a line
+    later (what a command finishes after its reply)."""
     from hermes.slash import Effect, dispatch
 
     runtime.app.services.engine.modules.load()
     chat = inbound.chat
     host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin, inbound=inbound)
+    host.deliver = deliver
     host.environ = {
         **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
         "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",

@@ -46,7 +46,7 @@ def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skil
         effort.validate_create(services.home, params.create)
     if params.context_paths and (not call.connection.authenticated_socket or call.connection.client != "desktop"
                                  or params.notice or params.widget or params.mode == "steer"
-                                 or params.instructions or len(params.context_paths) > 16):
+                                 or params.instructions or params.guidance or len(params.context_paths) > 16):
         raise Fail("invalid_params", "file context requires an explicit user turn and at most 16 paths",
                    path="$.context_paths")
     if widget := params.widget:
@@ -54,7 +54,7 @@ def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skil
         from hermes.rpc.handlers.records import message_of
 
         if (params.mode != "queue" or params.create or params.notice or params.skill or params.instructions
-                or params.attachments or len(params.text) > 500):
+                or params.guidance or params.attachments or len(params.text) > 500):
             raise Fail("invalid_params", "a widget can send only a plain prompt of at most 500 characters",
                        path="$.widget")
         source = services.catalog.visible_message(params.session, widget.message)
@@ -68,6 +68,8 @@ def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skil
         raise Fail("invalid_params", "a skill needs a /command in its own user turn", path="$.skill")
     if params.mode == "steer" and params.instructions:
         raise Fail("invalid_params", "a steer cannot change a running turn's instructions", path="$.instructions")
+    if params.mode == "steer" and params.guidance:
+        raise Fail("invalid_params", "a steer carries no guidance of its own", path="$.guidance")
     if not params.text.strip() and not params.attachments:
         raise Fail("invalid_params", "nothing to send", path="$.text")
     if row is not None:
@@ -94,6 +96,7 @@ def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skil
             raise Busy(params.session)
         return revision
 
+    services.devices.note(params.session, call.connection)  # a device-declaring Desktop: this chat's computer
     try:
         # A person's prompt waits while `hermes pause` holds new work, as `main` holds every interactive
         # turn (GW-1, #134889); a completion notice is not new work.

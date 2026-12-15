@@ -109,6 +109,7 @@ const noUsage: Usage = {
   input_tokens: 0,
   output_tokens: 0,
   cache_read_tokens: 0,
+  cache_write_tokens: 0,
   reasoning_tokens: 0,
   api_calls: 0,
   cost_usd: null,
@@ -1025,6 +1026,7 @@ export class FakeBackend {
           turn: push.turn as TurnId,
           call: null,
           questions: [{ id: 'q0', question: push.question, choices: push.choices, multi_select: false }],
+          expires_at: null,
         }
         live?.prompts.add(prompt.id)
         this.emit(session, { kind: 'prompt.opened', prompt })
@@ -1069,6 +1071,7 @@ export class FakeBackend {
           error: null,
           usage: noUsage,
           failure: null,
+          stopped_by: push.type === 'turn.completed' ? 'nobody' : 'user',
         })
         return
       }

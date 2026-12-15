@@ -186,6 +186,8 @@ def tool_parts(ended: Ending | None, stub: Stub | None, content: str,
             part["denied_by"] = ended.denied_by
         if ended.took is not None:
             part["duration_s"] = ended.took
+        if ended.stopped:
+            part["stopped"] = True
     if changes:
         part["edits"] = [{"path": change.path, "added": change.added, "removed": change.removed,
                           "host_path": change.host_path} for change in changes]
@@ -239,7 +241,7 @@ def decode_tool(metadata: Mapping[str, object] | None, content: str) -> ToolRow:
         took = part.get("duration_s")
         ended = Ending(Status(_str(part, "status")), _denied_by(part.get("denied_by")),
                        float(took) if isinstance(took, int | float) and not isinstance(took, bool) and took >= 0
-                       else None) if "status" in part else None
+                       else None, part.get("stopped") is True) if "status" in part else None
         match part.get("t"):
             case "output":
                 return ToolRow(ended, None)

@@ -88,3 +88,12 @@ Commits; verbs built with their step counts; REASONS rows; what is not done and 
   compares with the local trunk then): the safe side. Next: boards export/import, swarm.
 - d7d1773b23 + fix: boards export/import (19 steps; each build imports the other's archive; archives' member lists,
   manifests and board.json equal). Next: swarm, then the full differential run, REASONS rows, report.
+
+## From proofs (2026-12-14 23:50 UTC): a mask added to your verbs differential (rw/proofs 50af0bf2d2)
+tests/differential/test_services_kanban_verbs_vs_main.py failed once in a shuffled run: `kanban runs` printed a run
+started at 23:03 on main's side and 23:04 on ours (the sides run minutes apart). The test now masks rendered
+`YYYY-MM-DD HH:MM` times only when they are at or after the module's import time, so the seed board's older times
+are still compared. Stored epoch stamps were already masked. Tell me if you would rather pin the clock instead.
+- Also (00:30 UTC): rw/proofs 394e8fe13b changes src/hermes/kanban/cleanup.py `_live`: a finished card's workspace
+  counts as in use while any child of it is unfinished (reads archived cards too), so another card's release no
+  longer rmtrees a folder holding it. Found by tests/property/test_kanban_workspace_cleanup.py (pinned @example).

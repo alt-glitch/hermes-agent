@@ -21,6 +21,7 @@ from typing import Any
 
 TEAM, BOT_USER, BOT_ID = "T1", "UBOT", "BBOT"
 USERS = {"U1": "Alice", "U2": "Bob", "UPEER": "Peer"}
+TEAMS = {"UEXT": "T9"}   # members of another organization (a Slack Connect DM); everyone else is in TEAM
 
 
 class StandIn:
@@ -80,6 +81,17 @@ class StandIn:
                                  "event": event, "event_id": f"Ev{ts}", "event_time": int(time.time()),
                                  "authorizations": [{"team_id": TEAM, "user_id": BOT_USER, "is_bot": True}]})
         return ts
+
+    def react(self, message: dict[str, Any], name: str, *, user: str = "U1", removed: bool = False) -> str:
+        """A member adds (or takes back) an emoji reaction on *message* (`reaction_added`/`reaction_removed`)."""
+        event_ts = self.ts()
+        event = {"type": "reaction_removed" if removed else "reaction_added", "user": user, "reaction": name,
+                 "item": {"type": "message", "channel": message["channel"], "ts": message["ts"]},
+                 "item_user": message.get("user"), "event_ts": event_ts}
+        self.push("events_api", {"token": "x", "team_id": TEAM, "api_app_id": "A1", "type": "event_callback",
+                                 "event": event, "event_id": f"Ev{event_ts}", "event_time": int(time.time()),
+                                 "authorizations": [{"team_id": TEAM, "user_id": BOT_USER, "is_bot": True}]})
+        return event_ts
 
     def slash(self, command: str, text: str = "", *, channel: str = "C1", user: str = "U1") -> str:
         trigger = f"{next(self._ids)}.1.abc"
@@ -165,6 +177,7 @@ class StandIn:
         if method == "users.info":
             name = USERS.get(args["user"], args["user"])
             return {"ok": True, "user": {"id": args["user"], "name": name.lower(), "is_bot": args["user"] == "UPEER",
+                                         "team_id": TEAMS.get(args["user"], TEAM),
                                          "profile": {"display_name": name, "real_name": f"{name} Example"}}}
         if method == "conversations.info":
             channel = args["channel"]

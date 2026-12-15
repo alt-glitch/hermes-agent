@@ -65,6 +65,27 @@ test('the copy is the highlighted cells, whichever way the drag went', () => {
   )
 })
 
+test('a drag over every cell copies every row (blank rows at either end left out)', () => {
+  fc.assert(
+    fc.property(
+      fc.array(fc.string({ unit: fc.constantFrom('a', 'b', ' ', '界', '😀', 'é'), maxLength: 12 }), {
+        minLength: 1,
+        maxLength: 6,
+      }),
+      texts => {
+        const rows: Line[] = texts.map(text => [{ text: `x${text}`, style: {} }])
+        const { sel, copies } = harness(rows)
+        sel.on('down', 0, 0, 0)
+        sel.on('drag', 40, rows.length - 1, 0)
+        sel.on('up', 40, rows.length - 1, 0)
+        expect(sel.copy()).toBe(true)
+        expect(copies[0]).toBe(rows.map(row => cellsOf(row).join('').trimEnd()).join('\n'))
+      },
+    ),
+    { numRuns: 300 },
+  )
+})
+
 test('a wide character is selected whole or not at all', () => {
   const rows: Line[] = [[{ text: 'ab界cd', style: {} }]]
   expect(cellsOf(rows[0] ?? [])).toEqual(['a', 'b', '界', '', 'c', 'd'])

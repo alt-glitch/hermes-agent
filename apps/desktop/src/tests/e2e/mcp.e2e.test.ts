@@ -93,3 +93,32 @@ test(`portal: MCP server probe lists real tools, persists one exclusion and remo
     expect(yaml).toContain(w.baseUrl)
   })
 })
+
+test(`portal: a bearer token typed on Add server reaches only the agent's .env; config keeps a reference`, async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'mcp-bearer-portal', async () => {
+    await app.eval(`location.hash='#/connections'`)
+    const add = 'button.conn-add-btn:enabled'
+    await app.waitFor(`!!document.querySelector('${add}')`, 'MCP installer')
+    await app.click(add)
+    await fill(app, 'name', 'remote')
+    await app.eval(`(() => {
+      const s = document.querySelector('[role=dialog] select[name=transport]')
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'http')
+      s.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await fill(app, 'url', 'https://example.org/mcp')
+    await button(app, 'Bearer token')
+    await fill(app, 'bearer', 'Bearer sk-e2e-1')
+    await button(app, 'Add server')
+    await app.waitFor("!document.querySelector('[role=dialog]')", 'added')
+    await app.waitFor(`!!document.querySelector('[data-app="remote"] .conn-app-trigger')`, 'server card')
+  })
+  const yaml = readFileSync(join(w.home, 'config.yaml'), 'utf8')
+  // The YAML writer may quote the value or use flow style: compare the value, not the layout.
+  expect(yaml).toMatch(/Authorization: '?Bearer \$\{MCP_REMOTE_API_KEY\}'?/)
+  expect(yaml).not.toContain('sk-e2e-1')
+  expect(readFileSync(join(w.home, '.env'), 'utf8')).toContain('MCP_REMOTE_API_KEY=sk-e2e-1')
+})

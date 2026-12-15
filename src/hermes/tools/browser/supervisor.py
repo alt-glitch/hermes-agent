@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from hermes.core.units import Seconds
 from hermes.tools.browser.cdp import Connection
 from hermes.tools.browser.settings import DialogPolicy
 
@@ -71,7 +72,7 @@ class Frame:
 
 
 class Supervisor:
-    def __init__(self, url: str, environ: Mapping[str, str], policy: DialogPolicy, timeout: float,
+    def __init__(self, url: str, environ: Mapping[str, str], policy: DialogPolicy, timeout: Seconds,
                  redact: Callable[[str], str]) -> None:
         self.url, self.policy, self.timeout, self._redact = url, policy, timeout, redact
         self._lock = threading.Lock()
