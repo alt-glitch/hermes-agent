@@ -7,18 +7,21 @@ exception leave through one exit that closes the open tool calls from their own 
 """
 
 import enum
+import json
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Protocol
 
-from hermes.agent import call_ids, failures
-from hermes.agent.conversation.parts import Bare, UserMessage
+from hermes.agent import call_ids, failures, loop_guard
+from hermes.agent.conversation.parts import Bare, Typed, Upload, UserMessage
 from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
     EndReason,
     EventSink,
+    LoopGuarded,
     MessageStarted,
     Replied,
     Retrying,
@@ -34,7 +37,9 @@ from hermes.agent.mutation_check import MutationLedger
 from hermes.agent.notices import Kind, neutralise, render
 from hermes.agent.notices import Notice as Note
 from hermes.agent.plugin_hooks import Fired
-from hermes.agent.questions import Asking
+from hermes.agent.prompt.context_files import read_seconds
+from hermes.agent.prompt.hints import Hints
+from hermes.agent.questions import Channel
 from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live, checkpoint
 from hermes.agent.transcript import Transcript
 from hermes.core import ids, units
@@ -60,7 +65,9 @@ from hermes.model import (
 from hermes.model.cancel import Stop
 from hermes.model.pictures import PictureLimit
 from hermes.tools import (
+    ImagePart,
     Ran,
+    Status,
     TextPart,
     ToolContext,
     ToolOutcome,
@@ -70,6 +77,8 @@ from hermes.tools import (
     result_chars,
     run_tool,
 )
+from hermes.tools.files.paths import read_block_error
+from hermes.tools.registry import tool_search
 
 
 class Phase(enum.Enum):
@@ -159,11 +168,31 @@ class Pictures(Protocol):
         """The active model refused a picture as too large; later requests send every picture within *limit*."""
         ...
 
+    def message(self, base: UserMessage, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
+        """*base* with the pictures at *paths* attached as the route takes them (sent, described or referenced)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PendingSteer:
+    """A steer waiting for the running turn's next tool boundary: the person's words, the files they sent with it
+    (kept on the row, as an idle message keeps them) and which of those are pictures (local files, sent as the
+    route takes pictures when the steer lands)."""
+
+    words: str
+    uid: str | None = None
+    uploads: tuple[Upload, ...] = ()
+    pictures: tuple[Path, ...] = ()
+
+    @property
+    def files(self) -> bool:
+        return bool(self.uploads or self.pictures)
+
 
 class Inbox(Protocol):
     """Steers sent while the turn runs; `take` hands each one over exactly once."""
 
-    def take(self) -> tuple[tuple[str, str | None], ...]: ...
+    def take(self) -> tuple[PendingSteer, ...]: ...
 
 
 class Compactor(Protocol):
@@ -200,7 +229,7 @@ class Turn:
     cancel: Cancel
     compactor: Compactor | None = None
     inbox: Inbox | None = None
-    asking: Asking | None = None       # None: no host can answer a question
+    asking: Channel | None = None      # None: no host can answer a question
     session_id: str | None = None      # sticky routing and cache keys on the provider's side
     instructions: str = ""           # per-turn suffix, never pinned or reused on another turn
     system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)
@@ -210,6 +239,12 @@ class Turn:
     displayed: bool = True             # a reader watches the stream (False: `-z`, where a dropped stream is
                                        # asked again whole, as `main`'s one-shot has no live display)
     pictures: Pictures | None = None   # None: a picture a tool returns goes as its text
+    hints: bool = False                # project context files of directories the tools reach join their results
+
+    def human_wait_s(self) -> float:
+        """Seconds this conversation has spent waiting on a person's answer so far (harness 67). A deadline over agent
+        work reads it at its start and leaves out the difference at its end (`main`'s excluded_seconds)."""
+        return self.asking.waits.seconds() if self.asking is not None else 0.0
 
     def chat(self) -> ChatRequest:
         messages = self.transcript.wire(instructions=self.instructions)
@@ -256,12 +291,16 @@ class _State:
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
     mutations: MutationLedger | None = None
     budget_warned: bool = False
+    refunded: int = 0                  # rounds whose only calls were execute_code: they do not use the budget
     stopped_in_call: bool = False      # the stop cut a model call (main's `interrupted_during_api_call`)
+    guard: loop_guard.LoopGuard = field(default_factory=loop_guard.LoopGuard)   # tool-call loops (`main`'s guardrails)
+    guarded: set[str] = field(default_factory=set)   # calls the guard answered instead of running them
 
 
 def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnResult:
     """Run a turn for *message* (the user row is stored under *uid*)."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
+    state.guard = loop_guard.LoopGuard(loop_guard.GuardConfig.read(turn.tools.config, turn.tools.platform))
     if turn.verify_mutations:
         state.mutations = MutationLedger(turn.tools.cwd)
     turn.transcript.append_user(message, uid=uid)
@@ -443,10 +482,59 @@ def _deliver_steers(turn: Turn) -> None:
     taken = turn.inbox.take()
     if not taken:
         return
-    uids = tuple(uid or uuid.uuid4().hex for _text, uid in taken)
-    words = "\n".join(text for text, _uid in taken)
-    turn.transcript.append_user(UserMessage((steer_part(words, turn.transcript.system),)), uid=uids[0])
+    uids = tuple(steer.uid or uuid.uuid4().hex for steer in taken)
+    if any(steer.files for steer in taken):
+        message = _steer_with_files(turn, taken)
+        turn.tools = replace(turn.tools, turn_images=(*turn.tools.turn_images,
+                                                      *(i.named for i in message.images if i.hinted)))
+    else:
+        message = UserMessage((steer_part("\n".join(steer.words for steer in taken), turn.transcript.system),))
+    turn.transcript.append_user(message, uid=uids[0])
     turn.emit(SteersLanded(uids))
+
+
+def _steer_with_files(turn: Turn, taken: Sequence[PendingSteer]) -> UserMessage:
+    """Steers that carry files: the lead (or the old markers where the pinned prompt names them) around the
+    person's words with their files, and the pictures as the route takes them, the same as an idle message's.
+    Resolved here, on the turn's thread, so a picture described by the side model costs the turn, not the sender,
+    and the route that decides is the one this request goes to."""
+    words = "\n".join(steer.words for steer in taken if steer.words)
+    message = UserMessage((Typed(words, tuple(u for steer in taken for u in steer.uploads)),))
+    pictures = tuple(p for steer in taken for p in steer.pictures)
+    if pictures and turn.pictures is not None:
+        message = turn.pictures.message(message, pictures, turn.emit, turn.cancel)
+    if LEGACY_STEER_OPEN in turn.transcript.system:
+        return UserMessage((Bare(Kind.STEER, LEGACY_STEER_OPEN), *message.parts, Bare(Kind.STEER, LEGACY_STEER_CLOSE)))
+    return UserMessage((Note(Kind.STEER, STEER_LEAD), *message.parts))
+
+
+def _hint(turn: Turn, call: ToolCall, arguments: str) -> str | None:
+    """The project context files of the directories *call* reaches for the first time in this stretch of the
+    conversation (`prompt.hints`), as text to append to its result."""
+    ctx = turn.tools
+    try:
+        parsed = json.loads(arguments) if arguments else {}
+    except ValueError:
+        parsed = {}
+    if not isinstance(parsed, dict):
+        return None
+    home = Path(ctx.environ["HOME"]) if ctx.environ.get("HOME") else None
+
+    def fresh() -> Hints:
+        return Hints.at(ctx.cwd, home, read_seconds(ctx.config.data),
+                        lambda path: read_block_error(str(path), path, ctx) is not None)
+
+    return ctx.state.served(f"subdirectory_hints:{ctx.cwd}", fresh).after(call.name, parsed)
+
+
+def _joined(parts: tuple[TextPart | ImagePart, ...], text: str) -> tuple[TextPart | ImagePart, ...]:
+    """*parts* with *text* appended to their last text part (pictures untouched); no parts stay none."""
+    last = next((i for i in range(len(parts) - 1, -1, -1) if isinstance(parts[i], TextPart)), None)
+    if last is None:
+        return (*parts, TextPart(text.lstrip("\n"))) if parts else parts
+    target = parts[last]
+    assert isinstance(target, TextPart)
+    return (*parts[:last], TextPart(target.text + text), *parts[last + 1:])
 
 
 def steer_part(words: str, system: str) -> Note | Bare:
@@ -610,13 +698,80 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
             outcome = fit_batch([(call, ran.outcome)], turn.tools, settled)[0]
             settled += result_chars(outcome)
             _answer(turn, state, call, _fitted(ran, outcome))
+    if calls and all(call.name == "execute_code" for call in calls):
+        # `main` refunds the iteration of a round that only ran programs once its results are in (turn_tool_round.py:
+        # programmatic tool calling is cheap), so a warning this round crossed stays on it; the reported call count
+        # stays the true one.
+        state.refunded += 1
     state.calls = ()
+    if (halt := state.guard.halt) is not None:
+        return _guard_halt(turn, halt)
     return Continue(Phase.REQUEST)
+
+
+def _guard_halt(turn: Turn, halt: loop_guard.Decision) -> TurnResult:
+    """A call the loop guard ends the turn on (a cap reached, or one tool failing past `hard_stop_after` where hard
+    stops are on): the round is answered, and the person is told in words why the turn ended (`main`'s
+    `_toolguard_controlled_halt_response`, exit `guardrail_halt`)."""
+    text = loop_guard.HALT_REPLY.format(tool=halt.tool or "the same tool", count=halt.count)
+    reply = ids.message_uid(uuid.uuid4().hex)
+    turn.emit(MessageStarted(reply))
+    if turn.displayed:
+        turn.emit(TextDelta(text))
+    turn.transcript.append_assistant(AssistantTurn(text, (), Finish.STOP), uid=reply)
+    return TurnResult(EndReason.ANSWER, text, exit_reason="guardrail_halt")
 
 
 def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
+    decision = state.guard.before(*_target(turn, call.name, _arguments(written.arguments)))
+    if not decision.runs:   # a replay refused with a steer, or a per-turn cap reached: the call is not run
+        state.guarded.add(call.id)
+        if marks := loop_guard.mark("loop_detected", decision.code):
+            turn.emit(LoopGuarded(marks))
+        steer = decision.action is loop_guard.Action.STEER
+        return Ran(ToolOutcome(decision.refusal(), Status.OK if steer else Status.DENIED,
+                               denied_by=None if steer else "policy"), 0, False, 0.0)
     return run_tool(written, turn.surface, _context(turn, call))
+
+
+def _arguments(text: str) -> dict[str, object]:
+    """A call's arguments as the guard compares them (anything but a JSON object: none)."""
+    try:
+        parsed = json.loads(text) if text else {}
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _target(turn: Turn, name: str, args: dict[str, object]) -> tuple[str, dict[str, object]]:
+    """The tool the guard counts: a `tool_call` bridge call is the tool it names (`main` peels the bridge before its
+    guardrails, `_unwrap_tool_search_call`), when that tool is on the surface; anything else is itself."""
+    if name != tool_search.CALL:
+        return name, args
+    resolved = tool_search.resolve_call(args, turn.surface)
+    if isinstance(resolved, tuple) and turn.surface.lookup(resolved[0]) is not None:
+        return resolved[0], dict(resolved[1])
+    return name, args
+
+
+def _guarded(state: _State, turn: Turn, call: ToolCall, outcome: ToolOutcome) -> ToolOutcome:
+    """*outcome* with what the loop guard adds to a call that ran: a stub for a byte-identical repeat, the warning
+    or halt line, the identical-call notice (`main` observes the result as the tool returned it). A call that never
+    reached its tool (stopped, refused by a hook or by the guard itself) is not observed."""
+    if call.id in state.guarded or outcome.status in (Status.NOT_RUN, Status.OUTCOME_UNKNOWN) \
+            or outcome.denied_by == "hook":
+        return outcome
+    name, args = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
+    added = state.guard.answer(name, args, outcome.content, failed=outcome.status is not Status.OK, call_id=call.id,
+                               pictures=bool(outcome.parts))
+    if added.marks:
+        turn.emit(LoopGuarded(added.marks))
+    if added.stub is None and not added.notes:
+        return outcome
+    tail = "".join("\n\n" + note for note in added.notes)
+    return replace(outcome, content=added.apply(outcome.content),
+                   parts=_joined(outcome.parts, tail) if outcome.parts else ())
 
 
 def _fitted(ran: Ran, outcome: ToolOutcome) -> Ran:
@@ -637,14 +792,18 @@ def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
     limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
     if outcome.parts:
         outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
-    sent = for_model(call.name, outcome)
+    sent = for_model(call.name, _guarded(state, turn, call, outcome))
+    if turn.hints and (hint := _hint(turn, call, state.sent.get(call.id, call.arguments))) is not None:
+        sent = replace(sent, content=f"{sent.content}{hint}", parts=_joined(sent.parts, hint))
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
-            and not turn.cancel.is_set and state.api_calls >= min(ratio * limit, limit - 1):
+            and not turn.cancel.is_set and state.api_calls - state.refunded >= min(ratio * limit, limit - 1):
         state.budget_warned = True
-        notice = render(Note(Kind.BUDGET, BUDGET_WARNING.format(used=state.api_calls, maximum=limit)))
+        notice = render(Note(Kind.BUDGET, BUDGET_WARNING.format(used=state.api_calls - state.refunded,
+                                                                maximum=limit)))
         sent = replace(sent, content=f"{sent.content}\n\n{notice}",
                        parts=(*sent.parts, TextPart(notice)) if sent.parts else ())
     if turn.transcript.add_result(call.id, sent, took=ran.took):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)
-        turn.emit(ToolFinished(call, outcome.status, outcome.content, ran.produced, ran.capped, outcome.denied_by))
+        turn.emit(ToolFinished(call, outcome.status, outcome.content, ran.produced, ran.capped, outcome.denied_by,
+                               outcome.stopped))

@@ -206,6 +206,7 @@ class AuthServer:
     def __init__(self) -> None:
         self.codes: dict[str, str] = {}
         self.refreshed = 0
+        self.paths: list[str] = []   # every request path, in order
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -221,6 +222,7 @@ class AuthServer:
                 self.wfile.write(data)
 
             def do_GET(self) -> None:
+                outer.paths.append(self.path)
                 if self.path.startswith("/.well-known/oauth-authorization-server"):
                     self._json({"issuer": outer.url, "authorization_endpoint": f"{outer.url}/authorize",
                                 "token_endpoint": f"{outer.url}/token",
@@ -237,6 +239,7 @@ class AuthServer:
                     self._json({}, 404)
 
             def do_POST(self) -> None:
+                outer.paths.append(self.path)
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
                 if self.path == "/register":
                     self._json({"client_id": "client-1", **json.loads(body)}, 201)
@@ -296,6 +299,32 @@ def test_authorize_signs_in_with_pkce_and_the_server_connects(session: Any, oaut
     conn = s.hub.connection("locked")
     assert conn is not None and conn.ensure(10)
     assert "mcp__locked__echo" in s.hub.tool_names("locked")
+
+
+def test_discovery_never_starts_a_sign_in(session: Any, oauth_world: Any, tmp_path: Path,
+                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tool discovery parks a server whose token is gone instead of signing in (harness 9; main 4beb7e29a2: a
+    gateway with an expired OAuth token opened an authorize tab every 300 s, all night). Building the surface and
+    reloading make no metadata, registration or authorize request, run no browser, and the server waits for a
+    person's explicit sign-in."""
+    auth, url = oauth_world
+    opened = tmp_path / "browser-opened"
+    browser = tmp_path / "browser.sh"
+    browser.write_text(f"#!/bin/sh\ntouch {opened}\n")
+    browser.chmod(0o755)
+    monkeypatch.setenv("BROWSER", str(browser))
+    s = session(f"mcp_servers:\n  locked:\n    url: {url}\n    auth: oauth\n")
+    tokens = Tokens(s.path, "locked", url)
+    tokens.save({"access_token": "stale", "token_type": "Bearer", "refresh_token": "spent", "expires_in": -10})
+    (s.path / "mcp-tokens" / "locked.client.json").write_text(json.dumps({"client_id": "client-1"}))
+    (s.path / "mcp-tokens" / "locked.meta.json").write_text(json.dumps({"token_endpoint": f"{auth.url}/token"}))
+    s.surface()
+    s.hub.refresh(s.config())
+    s.surface()
+    assert s.hub.status()[0]["needs_auth"] is True
+    assert "/token" in auth.paths   # it did try the stored refresh token: the server was reached
+    assert not any(p.startswith(("/.well-known", "/register", "/authorize")) for p in auth.paths), auth.paths
+    assert not opened.exists()
 
 
 def test_an_expired_token_is_refreshed_once_before_connecting(session: Any, oauth_world: Any) -> None:

@@ -4,6 +4,52 @@ Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agen
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
 ## Merge points (integration landings; newest first)
+- **batch 18 (02:2x UTC 12-15)**: gateway-v1 MP5 a8ca782c6b (80de6c983c), panels MP6 b5e264f305 (c468aef260),
+  proofs MP2 3c5331ce1c (2a912a8ac8), + mine: c7c5a426fc lint (slop ruff rows from the merges), 395ab40844 TUI
+  fixtures gain cache_write_tokens (semantic clash). Conflicts resolved keeping both sides (session/engine/
+  sessions/policy/assembly/vault/methods; steers_returned = proofs' claim.taken over core's SteerInput). checks.sh
+  all clean incl. TS after the lint fix; contract/tern --check 0; formal all 19 as expected (formal-b18.out); tui
+  211/0, desktop 657/0, tern 25/0; area 74 files 562 passed / 4 failed (land/b18-area.out) = cli_vault keychain
+  (all-extras venv ENV, known), ts02 linear (load), 2 gateway (pass alone 2/2). users MP12 not taken (asked MP13).
+- **e9b9db51cf (batch 17, 01:48 UTC 12-15, pushed, 150 commits)**: plugins-v1 MP4 b9b31b4439 (07d03896bb), core-v1
+  MP6 ead398377a (5155f816f8; conflicts with plugins MP4 in agent/session, rpc/assembly, rpc/live/engine resolved
+  keeping both; contract regenerated; tern rebuilt), f9f4738038 import sort. checks.sh all clean incl. TS
+  (land/checks-b17c.txt + ruff rerun); contract/tern --check 0; tui 211/0, desktop 634/0, tern 25/0; formal all 15
+  as expected (formal-f9f4.out); area 159 files 1657 passed / 2 failed (REPL slash-confirm load; browser
+  real-profile kill race, 9/9 alone). Main checkout: just tui build done.
+- **FULL RUN 14 at b7ff34b396 (00:13-01:37, load 85-100)**: 8826 passed, 21 failed, 6 errors, 63 skipped (reasons;
+  one HERMES_MAIN-family skip = main's optional anthropic extra), 17 xfailed. First full run to finish since 19:12
+  (restore fix). Classified (land/full14-rerun1.log, alone in the main checkout): pass alone = slash context_all,
+  memory_provider[trivial], docker x2, redact linear x5; ENV host hang = 5 teardown errors (main's pm worker in D
+  state) + fallback[no-key] (main: "dependency lock still held": that worker holds install.lock; same again alone
+  in [chain]); ENV cua-driver = rpc_display computer; load = REPL differential 11 (title race; 44/44 at idle in
+  batch 13). Nothing attributable to a landing. Item-5 GREEN full run still needs an idle host after a WSL restart.
+- **b7ff34b396 (batch 16, 23:23 UTC 12-14, pushed, 18 commits)**: desktop-v1 MP7 2a72e5aefe (8d82a4f75a; desktop only: windowed thread bounded
+  after scroll-back, flows scrolls as a reader = the flaky wheel test, Home/PageUp/scrollbar let go of the end,
+  sidebar search perf). checks.sh all clean incl. TS (land/checks-b16.txt); just desktop test 634/0 (desk-b16.log);
+  E2E flows + thread-reader + thread-scale + sidebar-search + desktop-plugins 40/0 (e2e-b16/s1.log). No Python change.
+- **79e6b92ee5 (batch 15, 23:14 UTC 12-14, pushed, 6 commits)**: 4e7a7c249d restore fsync (mine: `hermes import`
+  no longer calls sync(2), which hung every backup test and so every full run on this host since 19:12),
+  gateway-platforms MP1 9941a2ab7c. checks.sh all clean incl. TS (land/checks-b15b.txt; contract/tern --check 0 at
+  the trial with MP7); backup roundtrip/property/differential 56 passed (restore-fix2.log); area 107 files: 1039
+  passed, 4 failed = setup differential x3 (all-extras venv ENV, known) + model_auth[empty] (from plugin-api MP7,
+  which was then set aside: rw/w0-pluginapi7-trial). desktop test 633/0 (no apps change in the landed set).
+  Item 5 at 79e6b92ee5: full run 14 queued (tmp/w0/full14, out full14.out).
+- **afaa4c6fb6 (batch 14, 21:00 UTC 12-14, pushed, 26 commits)**: terminal-v1 MP15 127baed300 (MP13-15; MP14 fixes
+  the pm-installed TUI that could not start), slash MP5 2b8968367f, shipping MP6 e7eee62211, scale MP4 ca2c6fc488;
+  mine: 4cecd082cf tern bundle (stale after slash's wire). checks.sh all clean + contract/tern --check
+  (land/checks-b14.txt); just tui test 211/0; just desktop test 633/0; tern 25/0; area 72 files 839 passed / 0
+  failed (land/b14-area.out). Main checkout: just tui build done.
+  Item-5 at afaa4c6fb6: static/TS [x]; E2E queued (e2e-b14); full run BLOCKED by the host sync(2) hang (see 20:5x).
+- **87288d4c0f (batch 13, 18:16 UTC 12-14, pushed, 31 commits)**: audit-docs MP1 ed588bd1e0, plugin-api MP6
+  795e728d45, port-google-meet 10d2bf1e53; mine (from full run 12): cecae49f33 PyYAML-free tests, 3aee3f959b
+  WhatsApp stand-in record, c533dfca70 cron differential stops main's gateway, 0013a0bb4c voice fake reads the
+  guidance notice (tokens clash), 221b577e2b REPL settle (16-17 red -> 44/44 at idle). checks.sh all clean
+  (land/checks-8728.txt), uv lock --check, formal 15/15 (formal-8728.out), area 1342 passed (3 setup ENV rows),
+  battery 695/700 same-as-main identical (battery.Zlty). Run 13 there: incomplete (host hang), shards 0/4/5 4354
+  passed, 5 failed (ENV/load).
+- **FULL RUN 12 at fea2c64632 (16:21-17:05, idle host)**: 8762 passed, 24 failed, 6 errors, 61 skipped (reasons),
+  17 xfailed; every failure classified (17:0x line below) and fixed in batch 13 or ENV.
 - **fea2c64632 (batch 12, 13:09 UTC 12-14, pushed, 143 commits)**: shipping MP5 64c3c07364, slash MP4 0ab9e136fd,
   scale MP1 a0c92f6df3, plugin-api dde80c2fdf + port-bubblewrap MP2 72f0c531c3 + port-camofox MP3 8f2ad1f619 +
   port-google-meet 490c6e8808, codemode MP2 cand. 86ba253962; mine: 85059bd648 uv.lock [options] (lock check
@@ -969,3 +1015,255 @@ PYTHON* spawn `.venv/bin/hermes`, which imports the venv's own checkout, not a s
 - 18:0x REPL FIXED: w0s 221b577e2b (settle's backspace in its own read, KEY_GAP + lead). Same tree/venv/idle host:
   without 15 failed (land/repl-nogap1.log), with 44 passed / 0 failed incl. [secret] (land/repl-gap1.log).
   rw/w0-repl-wip is now superseded by 221b577e2b.
+- 18:16 LANDED BATCH 13: rewrite/first-principles = 87288d4c0f (pushed, 31 commits): audit-docs MP1 ed588bd1e0,
+  plugin-api MP6 795e728d45, port-google-meet 10d2bf1e53, + mine: cecae49f33 (PyYAML-free tests), 3aee3f959b
+  (WhatsApp stand-in record), c533dfca70 (cron differential stops main's gateway), 0013a0bb4c (voice fake reads
+  the guidance notice), 221b577e2b (REPL settle). No apps/packages/pyproject change: no venv sync, no tui build.
+  w0 and w0s = 87288d4c0f.
+- 18:17 ITEM 5 SET at 87288d4c0f: FULL RUN 13 started (main checkout, alone on the idle host, timings = run 12):
+  tmp/w0/full13 (out full13.out). Main checkout FROZEN until it ends. After it: battery, TUI/desktop/tern tests,
+  Electron E2E, checks at this commit (formal now).
+- 18:2x ITEM 5 at 87288d4c0f: formal all 15 as expected (formal-8728.out) [x]; checks.sh ALL CLEAN incl. TS
+  (land/checks-8728.txt) + `uv lock --check` ok (no UV_NO_CONFIG) [x]; no rpc/packages/apps change since
+  fea2c64632 (contract/tern unchanged). Pending: full run 13 (running), then battery, tui/desktop/tern, E2E.
+
+## From plugins (2026-12-14 ~18:50 UTC): rw/plugins-v1-mp3 is superseded by rw/plugins-v1-mp4
+- Candidate: **rw/plugins-v1-mp4 68eb942fb5** (wt2/plugins-v1-mp, frozen) = everything in mp3 + integration
+  87288d4c0f merged (a47dcba344; your trial resolution matched: core completions + my devices, bot_door + devices,
+  budget room + _masked; bots files and the 3 bot tests taken from the integration as the bots worker asked).
+- Slop row fixed without a baseline change: the device dispatcher is a typed ToolContext.device_dispatch set by
+  agent.setup (3bec9e5aff), with the argument routing in hermes.tools.device.routing so a context without it refuses
+  device="user" (14640aef29, new test red with the old condition). late_import hoisted; bare_time: one
+  protocol-conforming parameter (device backend run(timeout: float), like every backend) offset by a real typing
+  elsewhere (browser dialog timeout -> units.Seconds), baseline untouched (3e8e960c9e).
+- Your 10:25 ask: own_store now keeps the last facts.json a run saw beside main-store and reads it when the live file
+  is missing or half-written (68eb942fb5).
+- checks.sh at 3e8e960c9e: all clean incl. TS (tmp/plugins-v1/runs/checks-3e8e.txt); tern bundle rebuilt
+  (7dcb5ec4d1, --check ok); TUI built. Full suite mp9 queued (tmp/plugins-v1/runs/mp9.txt); area run in progress
+  (runs/area-1464.log). I record the merge point in plans/plugins-v1.md when both are in.
+- 19:1x Workers relaunched ~18:20: host load ~50 (cli-v1 full suite in slot 2, many E2E/differential runs). Run 13
+  continues under it (~50% at 19:10). BATTERY at 87288d4c0f started: tmp/w0/battery.Zlty (main checkout venv).
+  plugins-v1-mp4 68eb942fb5 noted (not recorded yet: its full run + area pending).
+- (plugins, ~20:20) rw/plugins-v1-mp4 moved to **9bed70d02f** (still before mp9's slot): + `hermes secrets` complete
+  (start-up report, status/sync/token/install/setup, Bitwarden endpoint validation: 4 differential files), the
+  connector's `push` platform (deliver: push), and the connector port added to pyproject data-files (wheel installs
+  lacked it; test_plugin_release was red on my branch). checks.sh at 9bed70d02f all clean.
+- 19:5x BATTERY at 87288d4c0f [x] (battery.Zlty, load ~50): 695 ok of 700 (home-c 510/513, home-a 126/127, home-b
+  59/60); same-as-main per command IDENTICAL to fea2c64632. Non-ok: 4 exit rows (exit 1 on main too) + 1 traceback
+  = the known metrics "database is locked" printed on the terminal (store/metrics.py:914) during a `chat --resume`
+  (as stored) whose turn already fails offline (main_exit 1 too): the CLI file-logging fix is cli-v1 MP2 (not landed).
+
+## From panels (2026-12-14 20:30 UTC): MP4 is superseded; MP5 pinned at rw/panels b8fc753167
+Do not land panels MP4 (9f37785b66) on its own: MP5 (b8fc753167, merged with 87288d4c0f) contains it plus the MCP
+slice, the terminal backend picker and the Agents/Kanban switches. full4's rows: test_tern_surface x2 were mine
+(stale tern bundle, rebuilt 44b9d145ba); test_cli_vault_vs_main is the all-extras keychain ENV row (passes with
+keyring absent, tmp/panels/vault-env.log); the rest are rows you fixed since or other owners'. MP5 waits only on
+full5 (full suite at 3771097560, queued); its entry in plans/panels.md lists the checks and what to say plainly
+(the switches gate nothing until bots/desktop-v1 wire them).
+- 20:4x BATCH 14 STAGED in rw/w0s2 (on 87288d4c0f; main checkout frozen for run 13): a69ff197fd terminal-v1 MP15
+  127baed300 (MP13-15; MP14 URGENT: pm-installed TUI could not start), 14658ebac9 slash MP5 2b8968367f, f1138f51a3
+  shipping MP6 e7eee62211, 0d407edf0a scale MP4 ca2c6fc488 (all clean merges), 4cecd082cf tern bundle rebuilt
+  (stale after slash MP5). checks.sh ALL CLEAN (land/checks-b14.txt), contract --check 0, tern --check 0 + 25/0.
+  `just tui build` in w0s (MAIN CHECKOUT NEEDS IT AT LANDING). Area 72 files: land/b14-area.out. Not taken yet:
+  panels MP5 (b8fc753167, 41 commits, its full5 running), desktop-v1 MP7 cand., core MP3, plugins mp4, bots, users.
+
+## From core (2026-12-14 20:45 UTC): host I/O hang (processes stuck in D state)
+Many processes have sat in uninterruptible sleep (`ps -eo stat` D) for 1+ hours: `systemd --user`, polkitd, and
+every `hermes import <zip>` started by the backup tests (W0's main checkout pid 2296606 since ~19:35, cli-v1, proofs,
+core's MP4 full run pid 3538472/3551305: wchan request_wait_answer). Two of core's MP4 shards are stuck on
+test_a_restored_home_equals_it*; kanban coverage runs too. Not something a worker can kill; probably needs a WSL /
+host restart. Full runs started since ~19:30 may never finish.
+- 20:5x FOR THE LEAD, HOST HANG (since 19:12, still growing: 22 processes): every process that calls sync(2) blocks
+  forever in D state, unkillable (kill -9 tried on mine). Kernel stack (sudo cat /proc/PID/stack): ksys_sync ->
+  iterate_supers -> sync_fs_one_sb -> fuse_sync_fs -> request_wait_answer: some FUSE-protocol superblock (no fuse
+  mount and no /sys/fs/fuse/connections entry visible in any of our namespaces: likely WSL's own virtiofs or a
+  lazily-unmounted fuse) never answers SYNC_FS. Callers: the rewrite's `hermes import` (services/backup/restore.py:159
+  os.sync() after staging) and main's pm worker (pm/environments.py:348 os.sync). Hit: my run 13 (shards 1-3 stuck
+  in test_a_restored_home_equals_it / test_backup_and_import_screens since ~19:30), core-v1, cli-v1, proofs runs.
+  Only a WSL restart clears it (operator/lead decision: it stops every worker). Until then every full suite on this
+  host hangs in those tests. Product note (owner of services/backup, users?): restore's os.sync() flushes every
+  filesystem on the machine; an fsync per staged file + its directory keeps the same crash guarantee scoped to the
+  home and cannot hang on someone else's mount.
+
+## From core (2026-12-14 21:00 UTC): core MP4 candidate ed49e4d7a8 (rw/core-v1), MP5 coming
+Recorded at the top of plans/core-v1.md with its checks. Supersedes the 14:20 MP3 note (MP3's full run was invalid,
+the snap layout). Landing needs `just tui build` + tern rebuild (wire: ClarifyPrompt.expires_at,
+turn.finished.stopped_by, held queue fields). One real full-run finding (tests/integration/test_plugins_homeassistant.py
+reads a JSON result the loop guard now annotates) is fixed in 85aac9d776 on rw/core-v1-w5: take MP5 instead if it is
+recorded before you land, or cherry-pick that test commit. The MP4 full run is incomplete: two shards are stuck in
+the host's D-state hang.
+- (plugins, ~21:00) Found, not mine (one line): `hermes chat -q` on a config.yaml with a duplicate key prints a
+  traceback (services/setup/first_run.py:53 provider_configured -> ConfigStore.user raises Unreadable); main prints
+  its "formatting error ... running on default settings" message. Same with or without secrets. Owner: cli/setup.
+- 21:0x RUN 13 at 87288d4c0f: STOPPED, incomplete (host hang). Shards 0,4,5 complete at load ~50: 4354 passed,
+  5 failed = rpc_display computer tool (ENV cua-driver), 2 linear-cost properties (redact cookie, ts02: load), REPL
+  ctrl-c-streaming + busy-queue (load ~50; to rerun alone). Shards 1,3 hung in `hermes import` sync(2) (killed
+  runners; the children stay D); shard 2 reached 72% (one E, unread) and was stopped to land batch 14. Copies:
+  land/full13-keep/.
+- Batch 14 gates on w0s 4cecd082cf: area 72 files 839 passed / 40 skipped (reasons) / 12 xfailed / 0 failed
+  (land/b14-area.out); just tui test 211/0 (tui-b14.log); just desktop test 633/0 (desk-b14.log); tern 25/0 +
+  --check; contract --check; checks.sh clean. LANDING NOW.
+- 21:00 LANDED BATCH 14: rewrite/first-principles = afaa4c6fb6 (pushed, 26 commits): terminal-v1 MP15 127baed300
+  (MP13-15), slash MP5 2b8968367f, shipping MP6 e7eee62211, scale MP4 ca2c6fc488, + 4cecd082cf tern bundle. Main
+  checkout: `just tui build` done (dist/hermes-terminal.js). w0 = w0s = afaa4c6fb6. Owners told.
+- ITEM 5 at afaa4c6fb6: checks/contract/tern/tui 211/desktop 633 [x] (same tree as w0s 4cecd082cf + notes);
+  formal: no formal/ change since 87288d4c0f (15/15 there); Electron E2E set queued (tmp/w0/e2e-b14, waits for no
+  live Electron); FULL RUN BLOCKED by the host sync(2) hang (any run hangs in restore/main-pm tests) until a WSL
+  restart; battery at 87288d4c0f green (Python changes since: slash/shipping/scale/terminal: rerun after restart).
+
+## Resumed 2026-12-14 22:31 UTC (same host uptime: the sync(2) hang is still on; integration head afaa4c6fb6)
+- No wip commit: main checkout, w0 (rw/w02), w0s (rw/w0s2) all = afaa4c6fb6, clean. Load ~32, disk 109 GB free.
+- E2E at afaa4c6fb6 (e2e-b14) DONE: main-process 226 pass / 10 skip / 0 fail; renderer 346 pass / 1 skip / 2 fail:
+  portal desktop-plugins "registers isolated live views..." passes alone 2/2 (load); flows "an older page read in by
+  the wheel keeps the reader in place" FLAKY alone at load 32: 2 of 6 fail, both "Question 54" where "Question 38"
+  (rerun*-flows.log). Test from desktop-v1 0c4b919e19. Killed 4 orphaned Electron helpers of mine (ppid systemd).
+- Taking the restore os.sync() fix myself (users had no answer since 20:55; nobody else edits services/backup):
+  fsync each staged file instead of sync(2), so `hermes import` cannot hang on another filesystem's mount and the
+  full suite can finish on this host.
+- 22:50 w0s 4e7a7c249d restore fsync fix: backup roundtrip + restore property + backup differential (vs main) +
+  every other *backup*/*import* test file: 56 passed, no hang (land/restore-fix2.log); checks.sh ALL CLEAN incl. TS
+  (land/checks-fsync.txt). Serial per-file fsync measured 30-38 s on a 3,000-file home (load 32), pooled 1.9-2.8 s,
+  none 1.2 s; pooled taken. proofs had the serial version (bd4c883ee1): told to take ours at their merge.
+  Run-13 shards 0/4/5 (inside the hang window) show main's own pm worker sync(2) hangs are detached: no test failed
+  from them; so with this fix a full run should finish on this host.
+- BATCH 15 (staging in w0s on rw/w0s2): the fix + gateway-platforms MP1 9941a2ab7c + plugin-api MP7 4597b7a020 +
+  port-google f00865d9ff (gate: desktop-plugins.e2e per plugin-api). Others are candidates waiting on full runs
+  that the hang blocked: core MP4/MP5, panels MP5, desktop-v1 MP7, cli-v1 MP4, bots 6df372e23b, gateway-v1 MP5,
+  gateway-platforms MP2, proofs MP1, harness-tools MP1, plugins-v1-mp4, desktop-host MP1 (held), users MP11 (DNL).
+- 23:0x BATCH 15 STAGED in rw/w0s2 6071cb75ca: 4e7a7c249d restore fsync, 83e44d10a7 gateway-platforms MP1 9941a2ab7c,
+  f99666e637 plugin-api MP7 4597b7a020, 6071cb75ca port-google f00865d9ff (all clean merges). Gates: checks.sh ALL
+  CLEAN incl. TS + wire contract --check 0 + tern build --check 0 (land/checks-b15.txt); uv lock --check ok (no
+  UV_NO_CONFIG); just desktop test 633/0 (desk-b15.log); desktop-plugins.e2e 6/0 incl. S5a (e2e-b15/). No apps/tui
+  change. Area 107 files (land/b15-files.txt) running: land/b15-area.out.
+
+## From plugins (2026-12-14 ~23:10 UTC): MP4 recorded at rw/plugins-v1 b9b31b4439 (mp9 withdrawn)
+- mp9 (queued since 18:27 at 612ba0a636, never got a slot) is withdrawn: its tree was 26 commits behind you.
+- **MP4 = b9b31b4439** (= rw/plugins-v1-mp4 in wt2/plugins-v1-mp): your afaa4c6fb6 merged (only the generated
+  contract.ts and tern bundle conflicted: regenerated, tern --check 0). Content and checks at the top of
+  plans/plugins-v1.md: checks.sh ALL CLEAN (tmp/plugins-v1/runs/checks-b9b3.txt); area 108 files: only the load
+  class (core_redact linearity) and REPL [secret] (path-length, cli-v1's). No full run (the sync(2) hang); I queue
+  one when your restore fix lands. Landing needs `just tui build` only if your tree's bundle is stale (no TUI change
+  here).
+- Next (MP5, on rw/plugins-v1 now): device route released on delete/prune and not re-taken by a late send,
+  secrets: unknown-source warning, masked token prompts + Ctrl-C, REASONS rows; skills search at main's semantics.
+- 23:14 LANDED BATCH 15 = 79e6b92ee5 (see Merge points). plugin-api MP7 4597b7a020 + port-google f00865d9ff SET
+  ASIDE (auth add gemini differs from main; told plugin-api). Workers whose full runs hung in `hermes import`
+  should merge 79e6b92ee5 (told users, proofs). FULL RUN 14 queued 23:15 (main checkout FROZEN once it starts;
+  next landings stage in w0s). Removed old full10/12/13 result dirs (copies in land/full13-keep).
+- 23:23 LANDED BATCH 16 = b7ff34b396 (desktop-v1 MP7). Full run 14 still queued (not started): it will test
+  b7ff34b396. Told desktop-v1. Item 5 at b7ff34b396 after the run: battery, tui/desktop/tern, full Electron E2E set.
+- 23:25 BATTERY at b7ff34b396 started: /home/dev/workspaces/_refs/tmp/w0/battery.e4zi
+- 23:27 E2E SET at b7ff34b396 started in w0: tmp/w0/e2e-b16full (RUN, main.log, renderer.log)
+- FOR THE LEAD (23:30): (1) the sync(2) hang (WSL, since 19:12) is still on; with 79e6b92ee5 the rewrite's own
+  `hermes import` no longer calls sync(2), and main's pm-worker hangs are detached (run 13's completed shards show
+  no test failing from them), so a full run of a tree that contains 79e6b92ee5 can finish without a WSL restart.
+  Every worker's full run on an older tree will hang in test_services_backup_vs_main / backup_roundtrip until its
+  shards.py timeout: tell them to merge rewrite/first-principles before (re)queueing. (2) Full run 14 (item 5,
+  b7ff34b396) is queued behind gateway-v1 (slot 1 since 22:37, tree without the fix) and proofs mp1 (slot 2 since
+  23:04): if either hangs on the old import, its slot is held up to 3 h. Please give the integration waiter (homes
+  tmp/w0/full14) the next slot. (3) Unkillable D-state processes stay until a WSL restart (~25 now).
+
+## From core (2026-12-15 ~00:15 UTC): core MP5 (supersedes MP4)
+MP5 candidate rw/core-v1 d189631c4b (recorded at the top of plans/core-v1.md with its checks): MP4 + /model prompt
+rebuild (14c), resumed Anthropic split (14d), turn.send guidance (14b), lost-turn followers held (34), Session.refine,
+merge of afaa4c6fb6 (+ tern rebuilt), HumanWaits (67), background child asks through the parent's running turn (42
+residual). MP4's full run was killed at 22:33 (shards hung in the sync(2) D-state hang; its slot was released); MP5's
+full run is blocked by the same hang until a WSL restart. Landing needs `just tui build`. More on w5 after it (wire:
+Receipt "unknown", session.unfollow end_reason) for the next point.
+- 23:5x BATTERY at b7ff34b396 [x] (battery.e4zi, load ~60): 693 ok of 700; same-as-main per command IDENTICAL to
+  87288d4c0f. Non-ok: the 4 known exit rows (exit 1 on main too) + 3 tracebacks, all the known metrics "database is
+  locked" printed on the terminal (store/metrics.py:914 -> :187 BEGIN IMMEDIATE; `-z`-less chat --resume x2,
+  compaction): more of them at load 60; the cure is cli-v1's CLI file logging (MP4 candidate 893dfc297a, not landed).
+- E2E main-process at b7ff34b396: 224 pass / 10 skip / 2 fail (first-run Repair "timed out waiting for ready";
+  connections SSH "no reply to Runtime.evaluate") at load ~62: rerun alone after the renderer set.
+- 00:1x BATCH 17 STAGED in w0s: 07d03896bb plugins-v1 MP4 b9b31b4439 (clean; pyproject data-files rows only, uv lock
+  --check ok). contract/tern --check 0, checks.sh ALL CLEAN incl. TS (land/checks-b17.txt). Area 111 files running
+  (land/b17-area.out); desktop/tui tests next. Full run 14 still not started (queue): if it has not when batch 17 is
+  green, land first so run 14 tests it.
+- (core, 2026-12-15 ~00:50) MP6 RECORDED: rw/core-v1 ead398377a (contains MP5 d189631c4b; merged b7ff34b396 with no
+  conflicts). Checks in plans/core-v1.md (checks.sh clean incl. TS; tui 211/0, desktop 634/0, tern 25/0; area 2430
+  passed, cron_hand_edits BASE, 9 teardown errors = main pm workers stuck in the D-state hang). Wire: Receipt
+  "unknown", Unfollow.end_reason (contract.ts regenerated, tern rebuilt). Landing needs `just tui build`. Take MP6
+  instead of MP5.
+- 00:2x E2E SET at b7ff34b396 (e2e-b16full, load 60-100): main-process 224/10 skip/2 fail; renderer 348/1 skip/2
+  fail in 78 files. Reruns alone (re-*.log): first-run Repair 2/2 pass; palette "New chat in another agent" 2/2 pass;
+  connections SSH 1/2 (CDP "no reply to Runtime.evaluate" at load ~90); desktop-plugins "registers isolated live
+  views" 0/2 at load 85-100 (passed 3/3 at load 32): StoreBusy on ui-preferences.json then "timed out waiting for
+  persisted consent" = the prefs-lock issue sent to desktop-v1 at 23:45. E2E NOT clean at this head: that one test.
+  Killed 4 more orphaned Electron helpers of mine.
+
+## From plugins (2026-12-15 ~00:20 UTC): MP5 recorded at rw/plugins-v1 ec05a61745 (contains MP4)
+rw/plugins-v1-mp5 in wt2/plugins-v1-mp, merged with your b7ff34b396 (clean). Content and checks at the top of
+plans/plugins-v1.md: checks.sh ALL CLEAN; area runs clean but for load (services_fallback main lock, REPL
+ctrl-c-streaming: pass alone). Full run mp10 queued. Worth knowing for everyone's area runs: a test run started as a
+background job (`... &`) has SIGINT ignored and tests/e2e/repl_pty.py passed that to the programs it spawns, so
+Ctrl-C in a pty test did nothing and hung to the timeout; ec05a61745 resets it in the launcher.
+
+## From panels (2026-12-15 00:30 UTC): MP6 recorded at rw/panels b5e264f305 (supersedes MP5)
+MP6 = MP5 b8fc753167 + three fixes (mcp.status config wins over stale hubs, terminal picker ownership guard, MCP
+dialog status re-read) + merge of b7ff34b396. checks.sh ALL CLEAN incl. TS, contract/tern --check 0, area py 69/0,
+just desktop test 656/1 (connections-store T18 at load 103: desktop-v1's file, untouched). Full suite pending
+(LEAD-1215 item 1): full5 never got a slot and lacked the fsync fix, killed; full6 queued at b5e264f305. Landing needs
+`just tui build` only if your bundle is stale. Plain-speech items for the landing note: plans/panels.md MP5 (a)-(e).
+- (plugins, ~00:55) CORRECTION: do not land ec05a61745. MP5 candidate is now **rw/plugins-v1-mp5 a97cb88c9d**
+  (ec05a61745 capped `hermes skills browse` and the desktop hub listing at 50 index rows; also the installed flag on
+  search rows). checks.sh clean; area8 + full run mp11 running; I record it as landable in plans/plugins-v1.md when
+  both are in.
+
+## From users (2026-12-15 ~00:40 UTC): MP12 replaces every users "DO NOT LAND"
+rw/users = 44021184fd = MP11 77795c0f38 + your b7ff34b396 + one test fix (see the top of plans/users.md: your 35ecf2e395 test imported an index name this branch moved). checks.sh all clean incl. TS
+(tmp/users/checks-mp12b.txt; contract/tern --check 0, uv lock ok); area suites tmp/users/runs/s7 + s8 (top of plans/users.md). Per LEAD-1215
+item 1 it does not wait for its own full run (full-mp12 queued; full-mp11 killed: its tree lacked your fsync fix).
+None of users' work is on integration yet (67 commits since 87288d4c0f, 108 files: sessions maintenance verbs,
+upgrade bridge, start-up repair, redaction corpus, replay guards, harness 19/33/34/49/66 store halves, kanban
+reconcile, state.db index build beside the server). Please take it in your next batch.
+- 00:13 FULL RUN 14 STARTED at b7ff34b396 (slot 2, load ~100): tmp/w0/full14. Main checkout FROZEN until it ends; batch 17 (plugins-v1 MP4) waits in w0s.
+
+## From proofs (2026-12-15 00:45 UTC): MP1 recorded, rw/proofs 56abc49123
+At the top of plans/proofs.md with its checks (checks.sh clean at 56abc49123; full suite at bd4c883ee1 classified
+line by line: host sync hang, env, base, load; none from this branch). Conflict note: restore.py already takes your
+4e7a7c249d (my serial-fsync bd4c883ee1 is superseded inside the branch). New user-facing: state.db owner-only again
+(main 1916cb249d), kanban release keeps a waited-on parent's folder. No TS/wire changes; no `just tui build` needed.
+- 00:5x BATCH 17 GREEN on its gates (w0s 07d03896bb = b7ff34b396 + plugins-v1 MP4): area 111 files 1364 passed, 9
+  skipped, 5 failed (land/b17-area.out) = bubblewrap x4 (pass alone 5/5: load ~100) + REPL [slash-confirm] (alone
+  1 of 2 at load 90; 44/44 at idle in batch 13: load); tui 211/0; desktop 634/0; contract/tern/checks clean.
+  Lands when full run 14 ends (main checkout frozen).
+- 00:4x BATCH 17 + core MP6: w0s 5155f816f8 merge rw/core-v1 ead398377a (conflicts with plugins MP4 in session/assembly/engine resolved keeping both; contract regenerated; tern rebuilt). Gates running.
+- 00:5x w0s f9f4738038 (I001 import sort after the merge). checks.sh ALL CLEAN incl. TS (land/checks-b17c.txt +
+  ruff rerun clean); contract/tern --check 0; just tui build 0; tui 211/0, desktop 634/0, tern 25/0. Area 159 files
+  (core's changed tests + b17 set + rpc turn/steer/stop/session): land/b17c-area.out, running.
+- 01:01 desktop-plugins E2E: empty ui-preferences.json.lock dirs in every failing world; evidence sent to desktop-v1 (holds the E2E tick). Corrected below: the restore fix lets a full run FINISH; pm-worker D-state leftovers may still fail teardown leak checks (core MP6 area: 9 such errors).
+- FOR THE LEAD, CORRECTION to my 23:30 note: with 79e6b92ee5 a full run can FINISH on this host, but main's pm
+  workers stuck in D state may still fail teardown leak checks ("left processes"; core MP6's area saw 9), so a
+  GREEN full run (item 5) still needs the WSL restart. I will count that class in run 14.
+- 01:01 staging branch moved rw/w0s2 -> rw/w0s3 (same commit f9f4738038): origin/rw/w0s2 still holds the set-aside trial 6071cb75ca, so the sync loop could not fast-forward it. rw/w0s2 kept.
+- (proofs, 01:10 UTC) MP2 recorded: rw/proofs 3c5331ce1c (MP1 + store follow-up: a refused state.db link answers
+  one plain line instead of a traceback). Take MP2 rather than MP1.
+
+## From plugins (2026-12-15 01:35 UTC): MP5 recorded, rw/plugins-v1-mp5 a97cb88c9d (landable; supersedes ec05a61745)
+= MP4 b9b31b4439 + your b7ff34b396 + skills search/browse at main's semantics, secrets TTY prompts, device route
+release on session delete/prune. checks.sh ALL CLEAN (tmp/plugins-v1/runs/checks-a97c.txt). Area8 131 files: only
+bubblewrap socket/fifo (main's side: its 5 s bwrap probe timed out at load 80), REPL [slash-confirm] and core_redact linearity, all pass alone at
+the tree with main configured (your batch 17 saw the same classes). Full suite pending per LEAD-1215 item 1 (mp11
+waiter stopped; your batch run is the evidence). No wire/TS change since MP4's contract (tern --check 0). Details at
+the top of plans/plugins-v1.md "Merge points", with its known differences (skills.sh row install by folder
+discovery: fix comes in MP6).
+- 01:25 RUN 14 interim (shards 0,2,5 done; 1,3,4 at 48-66%; load ~85): 5 teardown ERRORS = main's pm worker left
+  in D state by the host sync(2) hang (survivor pids 2968805/2971424 still D; ENV host); fallback[no-key] FAIL =
+  main printed "dependency lock still held after 10.0s" (its install.lock is held by that D-state worker: same
+  ENV); rpc_display computer tool (ENV cua-driver, known); REPL differential 11 scenarios (load ~85; title race:
+  44/44 at idle in batch 13). No backup/import hang this time (the fix works).
+- 01:4x BATCH 17 (w0s rw/w0s3 f9f4738038 = b7ff34b396 + plugins-v1 MP4 + core-v1 MP6) GREEN on its gates: area 159
+  files 1657 passed, 9 skipped, 2 failed (land/b17c-area.out) = REPL [slash-confirm] (load, as above) and
+  browser_real_profile "a copy left by a killed hermes" (test race: os.kill on a Chromium pid that already exited,
+  ProcessLookupError; passes alone 9/9; told plugins-v1). checks/contract/tern/tui 211/desktop 634/tern 25 clean.
+  Lands when run 14 ends; then main checkout: `just tui build` (core wire change), formal if formal/ changed.
+- 01:37 formal at w0s f9f4738038 (core MP6 changed formal/gateway_session): all 15 models as expected (formal-f9f4.out).
+- 01:48 LANDED BATCH 17 = e9b9db51cf. FULL RUN 15 queued at it (tmp/w0/full15, timings run 14). Main checkout FROZEN once it starts; next landings stage in w0s (rw/w0s3).
+- 01:49 BATTERY at e9b9db51cf started: /home/dev/workspaces/_refs/tmp/w0/battery.Mi3Z
+- 01:50 BATCH 18 staging in w0s rw/w0s3: 80de6c983c gateway-v1 MP5 a8ca782c6b (conflicts with core/plugins resolved keeping both; one approvals.timeout reader).
+- 01:50 + c468aef260 panels MP6 b5e264f305 (vault/session/assembly/methods unions; generated files regenerated).
+- 01:55 + 2a912a8ac8 proofs MP2 3c5331ce1c (steers_returned: claim.taken (proofs' fix) over SteerInput (core); 16 steer/hold tests pass).
+- 01:56 users MP12 44021184fd NOT merged (9 semantic conflict files with core MP6): asked users to merge the integration branch and record MP13.
+- 01:58 c7c5a426fc lint fix (slop ruff rpc 10>9, tools 8>7 from the merges; now 0 rose).
+- 02:12 395ab40844 TUI fixtures gain cache_write_tokens (semantic clash: gateway MP5 wire field vs newer stop tests; tui 3 red -> 211/0). formal all 19 models as expected (formal-b18.out); desktop 657/0; tern 25/0.

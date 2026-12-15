@@ -640,3 +640,15 @@
 .changed-files b + b {
   color: var(--ui-red);
 }
+
+/* A streaming reply's blocks skip layout and paint while out of view: a long reply grows at the
+   bottom, so every block was drawn while it was among the last and keeps that size
+   (`contain-intrinsic-size: auto`), and the reader scrolling up through it sees no jumps. The last
+   few blocks always lay out, so the end the follower keeps in view has its real height on the
+   frame it appears (a skipped newest block would sit a placeholder's height short of the end).
+   Settled replies lay out whole as before. Halves the main thread's time while a
+   200,000-character reply streams (stress.ts). */
+.reply-live > :not(:nth-last-child(-n + 4)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1.5rem;
+}

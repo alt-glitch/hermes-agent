@@ -39,6 +39,7 @@ from hermes.tools import Provisioner
 if TYPE_CHECKING:
     from hermes.agent.memory import Memory
     from hermes.agent.plugin_hooks import Fired
+    from hermes.agent.questions import Showing
     from hermes.agent.session import Session, SessionOptions
     from hermes.plugins import Plugins
 
@@ -69,6 +70,8 @@ class Family:
     # the delegation backend the parent's delegate_task was built from (`backends`; its tools pin it)
     backend: Callable[[], str] = lambda: "default"
     launch_environ: Mapping[str, str] = field(default_factory=dict, repr=False)  # before the home's .env
+    # the parent's running turn, where a background child's question is shown (None: none runs)
+    showing: Callable[[], Showing | None] = lambda: None
 
 
 def knob(config: Config, key: str, default: int, floor: int = 1) -> int:

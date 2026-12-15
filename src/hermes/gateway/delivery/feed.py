@@ -21,7 +21,7 @@ import enum
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -35,6 +35,7 @@ from hermes.gateway.delivery.voice import TurnSpeech
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.hooks import SessionHooks
 from hermes.gateway.inbound import media
+from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.types import (
     Button,
     Buttons,
@@ -48,6 +49,7 @@ from hermes.gateway.types import (
 )
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
+from hermes.tools.approval.policy import timeout_of
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -137,10 +139,13 @@ class Feed:
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
         self.prompts: dict[str, tuple[Prompt, ReplyTarget, Sender | None]] = {}
+        # a clarify's answers so far, by prompt: its questions are put one at a time, as `main` does in chats
+        self.clarified: dict[str, dict[str, str | tuple[str, ...] | None]] = {}
         self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
         self.reacting: set[asyncio.Task[None]] = set()
         self.last: Served | None = None         # the chat the latest turn answered (None: not a chat's)
+        self.started_at = 0.0                   # when this conversation's latest turn started (Unix seconds)
         self.held: list[str] = []               # review lines waiting for the running turn's answer
         self.pushed = 0                         # items ever pushed / handled: what `follow` waits on
         self.handled = 0
@@ -152,6 +157,8 @@ class Feed:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
     def push(self, item: ev.Event | Say | Retarget) -> None:
+        if isinstance(item, ev.TurnStarted):
+            self.started_at = time.time()   # as it happens, not when the queue reaches it (the grace window)
         self.pushed += 1
         self.queue.put_nowait(item)
 
@@ -224,6 +231,7 @@ class Feed:
                 await self._prompt(prompt)
             case ev.PromptClosed(prompt=prompt):
                 self.prompts.pop(prompt, None)
+                self.clarified.pop(prompt, None)
             case ev.TurnStopping(turn=turn):
                 self._fence(turn)
             case ev.TurnFinished(turn=turn, request=request, outcome=outcome, error=error):
@@ -356,16 +364,27 @@ class Feed:
             case ApprovalPrompt() if served.lane.caps.buttons:
                 labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
                 row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
-                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title),
+                # worded from approvals.timeout as `main` words it, not from the time left (a late card)
+                section = self.runtime.tree.get("approvals")
+                limit = timeout_of(section if isinstance(section, Mapping) else {})
+                window = (texts.approval_window(limit, self.runtime.labels)
+                          if prompt.expires_at is not None else None)
+                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
             case ApprovalPrompt():
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
                 await self._say(served, card)
             case ClarifyPrompt():
-                for question in prompt.questions:
-                    await self._say(served, texts.clarify_card(question.question, question.choices))
+                self.clarified[prompt.id] = {}
+                first = prompt.questions[0]
+                await self._say(served, texts.clarify_card(first.question, first.choices))
             case SecretPrompt():
+                # a chat never takes a secret (`main`'s messaging surfaces get the unsupported hint at once):
+                # say so, and close the question as undelivered, so the turn goes on instead of waiting for /stop
                 await self._say(served, texts.SECRET_UNAVAILABLE)
+                live = self.runtime.app.services.live
+                await asyncio.to_thread(live.withdraw, live_session(self.session), prompt.id,
+                                        undelivered=True)
 
     def _react(self, served: Served, emoji: str | None) -> None:
         """Set (None: clear) the bot's reaction on the message the turn answers; never waited for,

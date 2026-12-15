@@ -19,6 +19,23 @@ QUEUED = "⏳ Queued for the next turn. I'll respond once the current task finis
 STEERED = "⏩ Steered into current run. Your message arrives after the next tool call."  # busy.steered_*
 REDIRECTED = "↪ Redirected current run. I'll adjust using your correction."   # busy.redirected_*
 INTERRUPTING = "⚡ Interrupting current task. I'll respond to your message shortly."     # busy.interrupting_*
+# `main`'s one-time hint appended to the first busy acknowledgement a profile ever sends (`agent/onboarding.py`
+# `_BUSY_INPUT_HINTS_GATEWAY`, latched as `onboarding.seen.busy_input_prompt` in config.yaml), by what the
+# message did.
+BUSY_TIPS = {
+    "queue": ("💡 First-time tip — I queued your message instead of interrupting. Send `/busy interrupt` to make new "
+              "messages stop the current task immediately, or `/busy status` to check. This notice won't appear "
+              "again."),
+    "steer": ("💡 First-time tip — I steered your message into the current run; it will arrive after the next tool "
+              "call instead of interrupting. Send `/busy interrupt` or `/busy queue` to change this, or `/busy "
+              "status` to check. This notice won't appear again."),
+    "redirect": ("💡 First-time tip — I redirected the current run using your message. Completed work stays in "
+                 "context, and `/stop` still cancels the task. Send `/busy queue` to wait for a separate turn, or "
+                 "`/busy status` to check. This notice won't appear again."),
+    "interrupt": ("💡 First-time tip — I just interrupted my current task to answer you. Send `/busy queue` to queue "
+                  "follow-ups for after the current task instead, `/busy steer` to inject them mid-run without "
+                  "interrupting, or `/busy status` to check. This notice won't appear again."),
+}
 STEER_QUEUED = "⏩ Steer queued into current run — arrives after the next tool call: '{preview}'"
 INVALID_SESSION = ("This chat has an invalid session ID. Your message was not processed. "
                    "Ask the gateway administrator to repair the chat route, then resend it.")
@@ -69,11 +86,22 @@ def approval_card(prompt: ApprovalPrompt, labels: Strings, prefix: str) -> str:
             + labels("gateway.exec_approval.text_choice_last", choice=choices[-1]))
 
 
-def approval_buttons_card(command: str, reason: str) -> str:
-    """The approval card where the platform has buttons (`main`'s Telegram card, as Markdown)."""
+def approval_window(seconds: float, labels: Strings) -> str:
+    """`main`'s one wording of an approval's time limit (`approval/context.py` `format_approval_window`): 300 ->
+    "5 minutes", 90 -> "90 seconds", 7200 -> "2 hours"."""
+    whole = max(round(seconds), 0)
+    count, unit = ((whole // 3600, "hour") if whole and whole % 3600 == 0 else
+                   (whole // 60, "minute") if whole and whole % 60 == 0 else (whole, "second"))
+    return labels(f"approval.window.{unit}_{'one' if count == 1 else 'other'}", count=count)
+
+
+def approval_buttons_card(command: str, reason: str, window: str | None) -> str:
+    """The approval card where the platform has buttons (`main`'s Telegram card, as Markdown); *window* is how
+    long the approval waits (`approval_window`; None: it does not expire)."""
     why = (reason or "dangerous command")[:500]
-    return ("⚠️ **Hermes wants to run a command that needs your OK**\n\n```\n" + command + "\n```\n\n"
-            f"Why it was flagged: {why}\n\nIf you don't answer within 5 minutes it will NOT run.")
+    card = ("⚠️ **Hermes wants to run a command that needs your OK**\n\n```\n" + command + "\n```\n\n"
+            f"Why it was flagged: {why}")
+    return card + (f"\n\nIf you don't answer within {window} it will NOT run." if window else "")
 
 
 def clarify_card(question: str, choices: Sequence[str]) -> str:

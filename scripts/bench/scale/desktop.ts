@@ -76,7 +76,8 @@ const prose = (chars: number): string => {
   const syllables =
     'ba be bi bo bu da de di do du ka ke ki ko ku la le li lo lu ma me mi mo mu na ne ni no nu'.split(' ')
   let seed = 12345
-  const next = (): number => (seed = (seed * 1103515245 + 12345) % 2 ** 31)
+  // 32-bit integer steps (Math.imul): a float product past 2 ** 53 loses bits and the sequence falls into a short cycle.
+  const next = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff)
   const out: string[] = []
   let size = 0
   while (size < chars) {
@@ -89,7 +90,9 @@ const prose = (chars: number): string => {
   }
   return out.join(' ').slice(0, chars)
 }
-const long = prose(Number(replyArg) - 13) + ' REPLYENDMARK'
+// The end marker is this run's own: a home an earlier run streamed into already holds that run's reply.
+const MARK = `REPLYEND${Date.now().toString(36)}`
+const long = prose(Number(replyArg) - MARK.length - 1) + ' ' + MARK
 writeFileSync(join(runDir, 'steps.json'), JSON.stringify([{ text: long }]))
 const provider = spawn(
   PYTHON,
@@ -306,9 +309,15 @@ try {
     await win!.eval("document.querySelector('[data-composer-input]').focus()")
     await win!.type('Write the long answer.')
     await win!.press('Enter')
+    // A reader in history who sends stays there (main's run-start snap needs the end within 64 px), and the
+    // windowed thread draws only the turns in view: go to the end to watch the reply, as a person would.
+    await win!.waitFor("!!document.querySelector('.thread-jump-bottom')", 'the jump to the end', 30_000)
+    await win!.click('.thread-jump-bottom')
     // Poll with a long per-call patience: while the stream renders the page can stop answering for seconds; the
     // longest answer time is the worst main-thread stall a person would feel.
     let stall = 0
+    let storedAt = 0
+    let jumped = false
     const deadline = performance.now() + 900_000
     for (;;) {
       if (performance.now() > deadline)
@@ -318,12 +327,31 @@ try {
         store.close()
         throw new Error(`the turn ended without the reply: ${stored.content.slice(0, 120)}`)
       }
+      if (stored?.content.includes('REPLYENDMARK') && storedAt === 0) {
+        // The reader scrolled back: like main (no snap to the end on a send unless within 64 px of it), the
+        // thread leaves them there and the reply lands below its window. They go down with the jump button.
+        storedAt = performance.now()
+        jumped = await win!.eval<boolean>(
+          "(() => { const b = document.querySelector('.thread-jump-bottom'); if (!b) return false; b.click(); return true })()",
+        )
+      }
+      if (storedAt > 0 && performance.now() - storedAt > 60_000) {
+        // The backend finished the turn a minute ago and the screen still lacks its end: say what the screen shows.
+        store.close()
+        await win!.screenshot(join(runDir, 'long-reply.png')).catch(() => undefined)
+        const seen = await win!
+          .eval<string>(
+            `(() => { const t = document.querySelector('.thread-scroll')?.textContent ?? ''; return JSON.stringify({ chars: t.length, start: t.includes(${JSON.stringify(long.slice(0, 40))}), tail: t.slice(-160) }) })()`,
+          )
+          .catch(error => String(error))
+        throw new Error(`stored, not on screen 60 s later (jump ${jumped}; worst stall ${stall} ms): ${seen}`)
+      }
       const asked = performance.now()
       // textContent, not innerText: the probe must not lay out a thread of thousands of elements four times a second.
       // oxlint-disable-next-line no-await-in-loop -- one probe at a time
       const done = await win!
         .eval<boolean>(
-          "document.querySelector('.thread-scroll')?.textContent.includes('REPLYENDMARK') ?? false",
+          `document.querySelector('.thread-scroll')?.textContent.includes('${MARK}') ?? false`,
         )
         .catch(() => false)
       stall = Math.max(stall, Math.round(performance.now() - asked))
@@ -332,7 +360,8 @@ try {
       await Bun.sleep(250)
     }
     store.close()
-    return `worst main-thread stall ${stall} ms`
+    const shown = storedAt > 0 ? Math.round(performance.now() - storedAt) : 0
+    return `worst main-thread stall ${stall} ms; ${jumped ? `end on screen ${shown} ms after the jump to the bottom` : 'end on screen without a jump'}`
   })
 
   await act('click around fast: 15 chats, 80 ms apart, then settle', async () => {

@@ -139,6 +139,12 @@ class Streams:
         with stream.lock:
             stream.followers.discard(follower)
 
+    def followed(self, key: SessionId | None) -> bool:
+        """Whether any client follows *key*'s stream now."""
+        stream = self.stream(key)
+        with stream.lock:
+            return bool(stream.followers)
+
     def forget(self, follower: Follower) -> None:
         with self._lock:
             streams = tuple(self._streams.values())

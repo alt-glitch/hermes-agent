@@ -14,7 +14,7 @@ import pytest
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
-from hermes.agent import Session, SessionOptions
+from hermes.agent import Refined, Session, SessionOptions
 from hermes.agent.review.runner import CANCEL_WAIT
 from hermes.core.home import Home
 
@@ -189,3 +189,28 @@ def test_interrupt_stops_a_running_review(rig) -> None:
         _settle(timeout=CANCEL_WAIT + 2)
         assert not any(t.name == "bg-review" for t in threading.enumerate())
     assert len(r.chats()) == 2
+
+
+def test_refine_reviews_now_with_the_persons_focus_even_when_reviews_are_off(rig) -> None:
+    """`/refine <focus>` (main's explicit review, #87250: `enabled: false` stops only automatic reviews): the fork
+    starts at once, its prompt ends with main's focus paragraph, and what it saves is reported."""
+    r = rig([{"text": "Noted."},
+             {"tool_calls": [{"name": "memory", "arguments": {"target": "memory", "operations": [
+                 {"action": "add", "content": "Prefers green tea."}]}}]},
+             {"text": "Saved."}],
+            "auxiliary:\n  background_review:\n    enabled: false\n")
+    with r.open() as session:
+        assert session.refine("remember drinks") is Refined.EMPTY
+        session.run_turn("I drink green tea.")
+        _settle()
+        assert r.forks() == []                         # reviews are off: nothing by itself
+        assert session.refine("remember drinks") is Refined.STARTED
+        _settle()
+    forks = r.forks()
+    assert len(forks) >= 1
+    prompt = next(str(m["content"]) for m in forks[0]["messages"]
+                  if str(m.get("content") or "").startswith(PROMPT_HEAD))
+    assert prompt.endswith("\n\nThe user explicitly requested this review with the following focus — prioritize it "
+                           "over the general instructions above:\nremember drinks")
+    assert "Prefers green tea." in (r.home / "memories" / "MEMORY.md").read_text()
+    assert r.lines and "memory" in r.lines[0].lower()

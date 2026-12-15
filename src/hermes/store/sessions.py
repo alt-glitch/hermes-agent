@@ -64,13 +64,25 @@ if TYPE_CHECKING:
 
 FTS_STORAGE_VERSION = 3
 
+STABLE_PROMPT_CHARS = "_stable_prompt_chars"
+"""`sessions.model_config` key: how many leading characters of the pinned prompt are its stable tier (the head the
+Messages wire marks as a cache breakpoint of its own), so a resumed conversation keeps that breakpoint. Read only
+while `STABLE_PROMPT_OF` names the pinned prompt: a re-pin that does not measure it (compaction, adopting a cron
+result) leaves the length stale, and a stale length is ignored."""
+STABLE_PROMPT_OF = "_stable_prompt_of"   # the hash of the prompt STABLE_PROMPT_CHARS measured
+
+
+def stable_prompt(prompt: str, chars: int) -> JsonObject:
+    """The `model_config` keys recording that *prompt*'s stable tier is its first *chars* characters."""
+    return {STABLE_PROMPT_CHARS: chars, STABLE_PROMPT_OF: text_hash(prompt)}
+
 
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
     brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`."""
     path = home_path / "state.db"
     return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
-                         backup_dir=home_path / "backups" / "state")
+                         backup_dir=home_path / "backups" / "state", private=True)
 
 
 def open_temporary_state() -> Database:
@@ -246,6 +258,21 @@ class SessionStore:
             self._pricing = updated
         return True
 
+    def repin(self, session_id: str, system_prompt: str, tool_surface: str, stable_chars: int) -> None:
+        """Point the session at a new prompt and tools[] (rebuilt for another model), stored content-addressed like
+        the others, with the length of the prompt's stable head; its rows are untouched."""
+        prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
+
+        def change(conn: sqlite3.Connection) -> None:
+            conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                             [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
+            conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, tool_names = ?,"
+                         f" model_config = json_set(CASE WHEN json_valid(model_config) THEN model_config ELSE '{{}}'"
+                         f" END, '$.{STABLE_PROMPT_CHARS}', ?, '$.{STABLE_PROMPT_OF}', ?) WHERE id = ?",
+                         (prompt_hash, tools_hash, stable_chars, prompt_hash, session_id))
+
+        self.db.write(change)
+
     def repin_tools(self, session_id: str, tool_surface: str) -> None:
         """Point the session at a new tools[] pin (a rebuild between turns), stored content-addressed like the
         others; its rows are untouched."""
@@ -398,7 +425,9 @@ def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | 
                          billing_base_url=row[8] or None,
                          usage_anchor=_usage_anchor(config, messages),
                          reasoning=pinned_effort(config, row[1], row[6]),
-                         preloaded_skills=as_str(config.get("_preloaded_skills")) or "")
+                         preloaded_skills=as_str(config.get("_preloaded_skills")) or "",
+                         stable_prompt_chars=(as_int(config.get(STABLE_PROMPT_CHARS)) or 0)
+                         if config.get(STABLE_PROMPT_OF) == text_hash(row[3]) else 0)
 
 
 def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:
@@ -516,9 +545,9 @@ def insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRe
         "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"
         " last_activity_at = ?, api_call_count = api_call_count + ?, input_tokens = input_tokens + ?,"
         " output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,"
-        " reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
+        " cache_write_tokens = cache_write_tokens + ?, reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
         (len(message.tool_calls), message.timestamp, usage.api_calls, usage.input_tokens, usage.output_tokens,
-         usage.cache_read_tokens, usage.reasoning_tokens, session_id))
+         usage.cache_read_tokens, usage.cache_write_tokens, usage.reasoning_tokens, session_id))
     return int(cursor.lastrowid or 0)
 
 

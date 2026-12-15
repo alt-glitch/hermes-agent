@@ -9,7 +9,7 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
-from hermes.agent import EndReason, ToolStarted, TurnEnded
+from hermes.agent import EndReason, MemoryUnavailable, ToolStarted, TurnEnded
 from hermes.cli.repl.host import Host
 from hermes.cli.repl.launch import Launch, Mode
 from hermes.core import units
@@ -87,6 +87,8 @@ def _drain(host: Host, conversation: Conversation, quiet: bool, stream: Stream |
         if event is None:
             continue
         host.settle(event)
+        if isinstance(event, MemoryUnavailable) and not quiet:   # main's chat -q prints it before the reply
+            print(event.notice, flush=True)                       # (-Q keeps stdout to the reply alone)
         if stream:
             stream.event(event)
         elif isinstance(event, ToolStarted) and not quiet and (line := view.tool_progress(event.call)):
