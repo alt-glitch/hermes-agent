@@ -24,21 +24,24 @@ from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Final, Literal
-from urllib.parse import urlsplit
 
 import psutil
 
+from hermes.core import i18n, units
 from hermes.core import metrics as m
-from hermes.core import units
 from hermes.core.config.schema import defaults
 from hermes.core.config.store import Unreadable, read_tree
+from hermes.core.endpoint import ALIASES, Endpoint
 from hermes.core.home import Home, ProfileStore
 from hermes.core.layout import config_yaml
 from hermes.core.paths import shipped_resources
 from hermes.core.platform import container_in, is_termux, managed_system
 from hermes.core.profiles import channels
+from hermes.core.scalars import parse_bool
 from hermes.core.units import EpochSeconds, Seconds
 from hermes.model import providers
+from hermes.model.custom_endpoints import find as find_named
+from hermes.model.routing import is_local
 from hermes.store.metrics import Metrics
 
 _GIB: Final = 1024 ** 3
@@ -46,9 +49,12 @@ _RAM: Final = ((8, "lt_8g"), (16, "8g_to_16g"), (32, "16g_to_32g"), (64, "32g_to
 _VERSION_AGE: Final = ((7 * 86_400, "lt_7d"), (30 * 86_400, "7d_to_30d"), (90 * 86_400, "30d_to_90d"))
 _TERMINAL_BACKENDS: Final = frozenset({"daytona", "docker", "local", "managed_modal", "modal", "singularity", "ssh",
                                        "vercel_sandbox"})
-_LOCAL_PROVIDERS: Final = frozenset({"ollama", "local", "vllm", "llamacpp", "llama.cpp", "llama-cpp", "lmstudio"})
-# A provider whose model ids the user names (their own server): its model reads `custom`.
-LOCAL_PROVIDERS: Final = _LOCAL_PROVIDERS | {"custom", "lm-studio"}
+# Shipped ids `main` routes through its generic `custom` provider (`custom_provider_aliases`): the server and
+# its model ids are the user's own, so the provider reads `custom`.
+_CUSTOM_ALIASES: Final = frozenset({"ollama", "local", "vllm", "llamacpp", "llama.cpp", "llama-cpp"})
+# A provider that is a server on the user's machine (`main`'s `_LOCAL_PROVIDER_ALIASES` and its loopback
+# providers, `user_named_model_providers`): LM Studio keeps its own id but is still a local model.
+_LOCAL_PROVIDERS: Final = _CUSTOM_ALIASES | {"lmstudio", "lm-studio", "lm_studio"}
 _INHERITS_MAIN: Final = frozenset({"", "auto", "main"})
 _WEEK: Final = 7 * 86_400
 _GPU_VENDORS: Final = {"10de": "nvidia", "1002": "amd", "8086": "intel"}
@@ -68,13 +74,16 @@ def provider_metric(raw: str) -> str:
     name = m.identifier(raw, m.PROVIDER_MAX)
     if name == "unknown":
         return name
-    if name.startswith("custom") or name in LOCAL_PROVIDERS:
+    if name.startswith("custom") or name in _CUSTOM_ALIASES:
         return "custom"
     return name if name in _shipped() else "custom"
 
 
 def _shipped() -> frozenset[str]:
-    return frozenset(p.id for p in providers() if p.id) | {"openrouter", "custom"}
+    """Every provider id this build ships and every spelling of one (`glm`, `lm-studio`: `main`'s
+    `provider_names` counts its alias tables as shipped names), and `openai`, the direct alias."""
+    ids = frozenset(p.id for p in providers() if p.id) | {"openrouter", "custom", "openai"}
+    return ids | {spelling for spelling, canonical in ALIASES.entries.items() if canonical in ids}
 
 
 def recorder(home: Home, environ: Mapping[str, str]) -> Metrics:
@@ -166,12 +175,11 @@ def snapshot(home: Home, environ: Mapping[str, str], tree: Mapping[str, object],
     memory = _text(_section(tree, "memory").get("provider"))
     hosting: Literal["nous_cloud", "self_hosted"] = (
         "nous_cloud" if _text(environ.get("HERMES_HOSTING")) == "nous_cloud" else "self_hosted")
-    prepare = _section(tree, "compression").get("prepare_ahead")
     return m.InstallSnapshot(
         behind_bucket="unknown",
-        compression_prepare_ahead="on" if prepare is True or _text(prepare) in ("true", "yes", "on", "1") else "off",
+        compression_prepare_ahead="on" if parse_bool(_section(tree, "compression").get("prepare_ahead")) else "off",
         cron_job_count_bucket=m.size_bucket(_cron_jobs(home.path)),
-        display_language=_language(_section(tree, "display").get("language")),
+        display_language=_language(home.path, environ, _section(tree, "display").get("language")),
         gpu_class=_gpu(),
         hosting=hosting,
         install_age_bucket=m.install_age_bucket(install_age(home.path)),
@@ -227,10 +235,12 @@ def _skills(home: Path) -> int:
     return count
 
 
-def _language(raw: object) -> str:
-    name = _text(raw) or "en"
-    stems = {p.stem.lower() for p in (shipped_resources() / "locales").glob("*.yaml")}
-    return name if name in stems else "other"
+def _language(home: Path, environ: Mapping[str, str], configured: object) -> str:
+    """The language the profile's text is in, as every surface resolves it (`HERMES_LANGUAGE`, else
+    `display.language`, an alias or a regional tag naming its catalog, else English); one the user
+    supplied in the profile's own `locales/` reads `other` (`main`'s `display_language_metric_name`)."""
+    name = i18n.profile_language(home, configured, environ)
+    return name if (i18n.LOCALES / f"{name}.yaml").is_file() else "other"
 
 
 def _catalog_names() -> frozenset[str]:
@@ -247,28 +257,31 @@ def _platforms(home: Home, environ: Mapping[str, str], tree: Mapping[str, object
 
 
 def _uses_local_model(tree: Mapping[str, object]) -> bool:
+    """The main model or an auxiliary task that routes itself (a named provider, or a bare `base_url` with
+    an `api_key`, which runs as `custom` under `provider: auto`) is served by a local server: a local
+    provider, a local endpoint (`routing.is_local`), or a named endpoint (`providers:`, `custom_providers:`)
+    at a local address (`main`'s `local_model_provider_used`, f6f0d47d2b)."""
     slots = [_section(tree, "model")]
     for slot in _section(tree, "auxiliary").values():
         if isinstance(slot, Mapping) and (_text(slot.get("provider")) not in _INHERITS_MAIN or all(
                 isinstance(slot.get(k), str) and str(slot.get(k)).strip() for k in ("base_url", "api_key"))):
             slots.append(slot)
-    return any(_local_slot(slot) for slot in slots)
+    return any(_local_slot(tree, slot) for slot in slots)
 
 
-def _local_slot(slot: Mapping[str, object]) -> bool:
-    if _text(slot.get("provider")) in _LOCAL_PROVIDERS:
+def _local_slot(tree: Mapping[str, object], slot: Mapping[str, object]) -> bool:
+    provider = _text(slot.get("provider"))
+    if provider in _LOCAL_PROVIDERS or _local_url(slot.get("base_url")):
         return True
-    url = slot.get("base_url")
-    if not isinstance(url, str) or not url.strip():
+    named = None if provider in _INHERITS_MAIN else find_named(tree, provider, _shipped())
+    return named is not None and _local_url(named.base_url)
+
+
+def _local_url(url: object) -> bool:
+    try:
+        return isinstance(url, str) and bool(url.strip()) and is_local(Endpoint.parse(url))
+    except ValueError:
         return False
-    host_name = (urlsplit(url.strip()).hostname or "").lower()
-    if host_name in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host_name.endswith(".local"):
-        return True
-    parts = host_name.split(".")
-    if len(parts) == 4 and all(p.isdigit() for p in parts):
-        a, b = int(parts[0]), int(parts[1])
-        return a in (10, 127) or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168)
-    return False
 
 
 def _ram() -> str:
