@@ -93,6 +93,8 @@ def start(ctx: Context[Start]) -> int:
           "Press Ctrl+C to stop.", file=sys.stderr)
     try:
         asyncio.run(server.serve(chosen, host, port))
+    except KeyboardInterrupt:          # where the loop cannot take the signal itself (Windows)
+        print("\nproxy: stopped", file=sys.stderr)
     except OSError as error:
         print(f"proxy: failed to bind {host}:{port}: {error}", file=sys.stderr)
         return 1

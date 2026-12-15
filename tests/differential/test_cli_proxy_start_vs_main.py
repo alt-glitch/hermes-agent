@@ -36,7 +36,7 @@ from typing import Any
 import pytest
 import test_model_auth_vs_main as base
 from main_tree import requires_main
-from test_cli_proxy_vs_main import live_login, store
+from test_cli_proxy_vs_main import IGNORED, live_login, store
 from test_model_auth_logins_vs_main import GRANTED, NOUS_TOKEN, clean, differences, nous_stand_in, ok, xai_stand_in
 from test_model_auth_vs_main import jwt, prepare
 
@@ -47,6 +47,10 @@ assert _spec is not None and _spec.loader is not None
 waiting = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(waiting)
 
+SECOND = jwt({"exp": int(time.time() + 7200), "iat": int(time.time()), "scope": "inference:invoke cloud_agents:manage",
+              "jti": "second"})
+RENEWED = ok({"access_token": SECOND, "refresh_token": "nous-rt-2", "expires_in": 7200, "token_type": "Bearer",
+              "scope": "inference:invoke cloud_agents:manage"})
 FINISHED = (b'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n'
             b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n')
 STREAMS = {
@@ -176,7 +180,7 @@ def _masked(value: Any, port: int) -> Any:
 
 def test_proxy_start_forwards_as_main(tmp_path: Path) -> None:
     prepare(tmp_path, store(nous=live_login()))
-    upstream, portal = Upstream(), nous_stand_in([GRANTED])
+    upstream, portal = Upstream(), nous_stand_in([GRANTED, RENEWED])
     results: dict[str, Any] = {}
     with upstream.running(), portal.running() as server:
         environ = {**base.network(tmp_path, server), "NOUS_INFERENCE_BASE_URL": upstream.url}
@@ -202,13 +206,14 @@ def test_proxy_start_forwards_as_main(tmp_path: Path) -> None:
                     proc.communicate()
             auth = json.loads((tmp_path / side / "home" / "auth.json").read_text())
             results[side] = (_masked(session, port), out, err.replace(str(port), "<port>"), proc.returncode,
-                             clean(auth), [s[:3] for s in server.seen])
+                             clean(auth, IGNORED), [s[:3] for s in server.seen])
     for index, name in enumerate(("session", "stdout", "stderr", "exit code", "auth.json", "portal requests")):
         assert results["new"][index] == results["main"][index], (
             name + "\n" + "\n".join(differences(results["main"][index], results["new"][index])))
     session = results["new"][0]
     assert session[0][3][0][2]["authorization"] == f"Bearer {NOUS_TOKEN}"   # never the client's own bearer
-    assert len(session[-1][3]) == 2, "the refused request was sent once more"
+    refused_then = [seen[2]["authorization"] for seen in session[-1][3]]
+    assert refused_then == [f"Bearer {NOUS_TOKEN}", f"Bearer {SECOND}"], "resent once, with the renewed token"
     assert results["new"][3] == 0
     streamed = {payload["stream"]: reply[2].count("data: [DONE]") for payload, _h, reply, _seen in session[2:7]}
     assert streamed == {"no-done": 1, "done": 1, "error": 0, "broken-tail": 0, "split-event": 1}
@@ -284,7 +289,7 @@ def test_proxy_start_xai_moves_to_the_next_key(tmp_path: Path, status: int, refr
                     proc.kill()
                     proc.communicate()
             auth = json.loads((tmp_path / side / "home" / "auth.json").read_text())
-            results[side] = (_masked([reply, upstream.seen], port), out, proc.returncode, clean(auth),
+            results[side] = (_masked([reply, upstream.seen], port), out, proc.returncode, clean(auth, IGNORED),
                              [s[:3] for s in server.seen])
     for index, name in enumerate(("session", "stdout", "exit code", "auth.json", "requests elsewhere")):
         assert results["new"][index] == results["main"][index], (
@@ -293,3 +298,36 @@ def test_proxy_start_xai_moves_to_the_next_key(tmp_path: Path, status: int, refr
     second = REFRESHED if status == 401 and refreshable else rows[1]["access_token"]
     assert bearers == [f"Bearer {rows[0]['access_token']}", f"Bearer {second}"]
     assert results["new"][0][0][0] == 200
+
+
+def test_proxy_start_on_a_wildcard_bind_refuses_every_page(tmp_path: Path) -> None:
+    """`--host 0.0.0.0` is the user's LAN opt-in: any Host name may reach it, but a request a web page made (an
+    Origin, even its own; Sec-Fetch-Site other than none) is refused (`main` b7ea7a7759)."""
+    prepare(tmp_path, store(nous=live_login()))
+    upstream, portal = Upstream(), nous_stand_in([GRANTED])
+    results: dict[str, Any] = {}
+    with upstream.running(), portal.running() as server:
+        environ = {**base.network(tmp_path, server), "NOUS_INFERENCE_BASE_URL": upstream.url}
+        for side in ("main", "new"):
+            upstream.seen.clear()
+            port = _free_port()
+            command, env, cwd = base.launch(side, tmp_path, ["proxy", "start", "--host", "0.0.0.0", "--port",
+                                                             str(port)], environ)
+            proc = subprocess.Popen(command, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True)
+            try:
+                waiting.until(lambda p=port, pr=proc: _answers(p) or pr.poll() is not None, timeout=60,
+                              why=f"{side}: the proxy never answered")
+                got = [(sorted(h), _call(port, "POST", "/v1/chat/completions", b"{}",
+                                         {"Content-Type": "application/json", **h})[0])
+                       for h in ({"Host": "anything.lan:1"}, {"Origin": f"http://127.0.0.1:{port}"},
+                                 {"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"})]
+                proc.send_signal(signal.SIGINT)
+                proc.communicate(timeout=60)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+            results[side] = (got, proc.returncode)
+    assert results["new"] == results["main"]
+    assert [status for _h, status in results["new"][0]] == [200, 403, 403, 200]

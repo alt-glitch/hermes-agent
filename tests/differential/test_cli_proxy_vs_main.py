@@ -21,6 +21,11 @@ from test_model_auth_logins_vs_main import GRANTED, both, nous_stand_in, ok, run
 from test_model_auth_vs_main import StandIn, jwt, prepare
 
 pytestmark = requires_main
+# Not judged in these stores: two more clock readings (`last_auth_error.at`, a bench's `transient_at`), the
+# store's per-row write counter (`row_version`, which `main` neither writes nor reads) and the use counter
+# (`main` writes it, 0 included, into every row of a pool it saves; this store only into the rows it uses), as
+# `test_model_recovery_vs_main.NOT_JUDGED`.
+IGNORED = frozenset({"at", "transient_at", "row_version", "request_count"})
 NOW = time.time()
 _DEADLINE = re.compile(r"\(bearer expires [^)]+\)")
 INVOKE = "inference:invoke cloud_agents:manage"
@@ -71,13 +76,13 @@ def live_login() -> dict[str, object]:
 
 def test_nous_live_login(tmp_path: Path) -> None:
     prepare(tmp_path, store(nous=live_login()))
-    both(tmp_path, ["proxy", "status"], nous_stand_in([GRANTED]), live=stamped)
+    both(tmp_path, ["proxy", "status"], nous_stand_in([GRANTED]), live=stamped, ignored=IGNORED)
 
 
 def test_nous_due_login_is_refreshed(tmp_path: Path) -> None:
     stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(stale)))
-    sent = both(tmp_path, ["proxy", "status"], nous_stand_in([GRANTED]), live=stamped)
+    sent = both(tmp_path, ["proxy", "status"], nous_stand_in([GRANTED]), live=stamped, ignored=IGNORED)
     assert [r[2] for r in sent[1]] == ["/api/oauth/token"]
 
 
@@ -88,36 +93,46 @@ def test_nous_refused_refresh(tmp_path: Path, description: str) -> None:
     stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(stale, tls={"insecure": False, "ca_bundle": None})))
     refused = ok({"error": "invalid_grant", "error_description": description}, 400)
-    both(tmp_path, ["proxy", "status"], nous_stand_in([refused]), live=stamped)
+    both(tmp_path, ["proxy", "status"], nous_stand_in([refused]), live=stamped, ignored=IGNORED)
+
+
+@pytest.mark.xfail(strict=True, reason="A refused Nous refresh outside a turn normalizes the login's tls block here "
+                   "(model.credentials.login.nous.settle_login on every refusal); main's runtime resolve leaves the "
+                   "login as it was. Model layer: reported to the lead in plans/cli-v1.md.")
+def test_nous_refused_refresh_without_a_tls_block(tmp_path: Path) -> None:
+    stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
+    prepare(tmp_path, store(nous=nous_login(stale)))
+    refused = ok({"error": "invalid_grant", "error_description": "Refresh token expired"}, 400)
+    both(tmp_path, ["proxy", "status"], nous_stand_in([refused]), live=stamped, ignored=IGNORED)
 
 
 def test_nous_portal_down(tmp_path: Path) -> None:
     stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(stale)))
-    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped)
+    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
 
 
 def test_nous_access_token_only(tmp_path: Path) -> None:
     """No refresh token and no agent key: not a login the proxy can use."""
     live = jwt({"exp": int(NOW + 7200), "iat": int(NOW), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(live, refresh_token=None)))
-    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped)
-    both(tmp_path, ["proxy", "start"], StandIn())
+    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
+    both(tmp_path, ["proxy", "start"], StandIn(), ignored=IGNORED)
 
 
 def test_profile_borrows_the_root_login(tmp_path: Path) -> None:
     """A named profile without its own Nous login uses the root's (`main` 4acad5db4f)."""
     prepare(tmp_path, {**store(nous=live_login()),
                        "home/profiles/work/config.yaml": "model:\n  provider: nous\n"})
-    both(tmp_path, ["-p", "work", "proxy", "status"], nous_stand_in([GRANTED]), live=stamped)
+    both(tmp_path, ["-p", "work", "proxy", "status"], nous_stand_in([GRANTED]), live=stamped, ignored=IGNORED)
     for side in ("main", "new"):   # the rotated pair lands in the root's store, not the profile's
         assert not (tmp_path / side / "home" / "profiles" / "work" / "auth.json").exists()
 
 
 def test_xai_login(tmp_path: Path) -> None:
     prepare(tmp_path, {})
-    both(tmp_path, ["auth", "add", "xai-oauth", "--no-browser"], xai_stand_in())
-    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped)
+    both(tmp_path, ["auth", "add", "xai-oauth", "--no-browser"], xai_stand_in(), ignored=IGNORED)
+    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
 
 
 def test_xai_rows_all_benched(tmp_path: Path) -> None:
@@ -127,6 +142,6 @@ def test_xai_rows_all_benched(tmp_path: Path) -> None:
            "last_status": "exhausted", "last_status_at": NOW, "last_error_code": 429,
            "last_error_reset_at": NOW + 3600}
     prepare(tmp_path, {"home/auth.json": {"version": 1, "providers": {}, "credential_pool": {"xai-oauth": [row]}}})
-    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped)
-    both(tmp_path, ["proxy", "start", "--provider", "xai"], StandIn())
+    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
+    both(tmp_path, ["proxy", "start", "--provider", "xai"], StandIn(), ignored=IGNORED)
 

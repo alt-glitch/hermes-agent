@@ -222,7 +222,10 @@ async def serve(upstream: Upstream, host: str = DEFAULT_HOST, port: int = DEFAUL
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for signum in (signal.SIGINT, signal.SIGTERM):
-            loop.add_signal_handler(signum, stop.set)
+            try:
+                loop.add_signal_handler(signum, stop.set)
+            except NotImplementedError:   # Windows: Ctrl+C arrives as KeyboardInterrupt instead
+                break
         await stop.wait()
     finally:
         await runner.cleanup()

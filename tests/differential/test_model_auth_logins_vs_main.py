@@ -39,14 +39,8 @@ CLOCK = {
     "updated_at",
     "last_status_at",
     "status_cleared_at",
-    "transient_at",
-    "at",
 }
 RANDOM_FIELDS = {"code_challenge", "code_verifier", "state", "x-request-id"}
-# The store's per-row write counter (`credentials/store.py`), which `main` neither writes nor reads, and the
-# use counter, which `main` writes (0 included) into every row of a pool it saves and this store only into
-# the rows it uses (as `test_model_recovery_vs_main.NOT_JUDGED`).
-NOT_JUDGED = {"row_version", "request_count"}
 
 
 def ok(payload: Any, status: int = 200, headers: dict[str, str] | None = None):
@@ -81,15 +75,16 @@ def requests_of(seen: list) -> list[tuple[str, str, str, dict[str, Any]]]:
     return [(method, host, path, fields(body)) for method, host, path, _headers, body in seen]
 
 
-def clean(value: Any) -> Any:
+def clean(value: Any, ignored: frozenset[str] = frozenset()) -> Any:
+    """*ignored*: keys a caller's scenario does not judge, beyond the clock readings."""
     if isinstance(value, dict):
         return {
-            k: ("<new>" if k == "id" and v not in base.FIXED_IDS else clean(v))
+            k: ("<new>" if k == "id" and v not in base.FIXED_IDS else clean(v, ignored))
             for k, v in value.items()
-            if k not in CLOCK and k not in NOT_JUDGED and v is not None
+            if k not in CLOCK and k not in ignored and v is not None
         }
     if isinstance(value, list):
-        return [clean(v) for v in value]
+        return [clean(v, ignored) for v in value]
     return value
 
 
@@ -103,7 +98,8 @@ def scrub(text: str, case: Path, side: str, port: str) -> str:
 
 
 def both(
-    case: Path, argv: list[str], stand_in: StandIn, *, env: dict[str, str] | None = None, stdin: str = "", live=None
+    case: Path, argv: list[str], stand_in: StandIn, *, env: dict[str, str] | None = None, stdin: str = "", live=None,
+    ignored: frozenset[str] = frozenset(),
 ) -> list[list[tuple[str, str, str, dict[str, Any]]]]:
     """Run through both programs; compare output and store; return what each sent."""
     results, sent = {}, []
@@ -121,7 +117,7 @@ def both(
         assert new == old, f"{argv} {name}"
     assert results["new"][2] == results["main"][2], f"{argv} exit code"
     stores = [
-        clean(json.loads(p.read_text().replace(str(case / s), "<case>"))) if p.exists() else None
+        clean(json.loads(p.read_text().replace(str(case / s), "<case>")), ignored) if p.exists() else None
         for s in ("main", "new")
         for p in [case / s / "home" / "auth.json"]
     ]
