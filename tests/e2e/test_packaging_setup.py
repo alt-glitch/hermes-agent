@@ -18,7 +18,8 @@ WebKitGTK's WebDriver (`tauri-driver`) under a virtual display inside the builde
 - Cancel (`main`'s cancel_bootstrap) stops the running stage and everything it started, no later stage
   starts, the window says "cancelled by user", and "Try again" installs. A stage that leaves a process
   holding its output (a started gateway) still finishes (`main` b94a1613e3). Every line the window shows is
-  also in `<home>/logs/bootstrap-installer.log`, named on the failure screen.
+  also in `<home>/logs/bootstrap-installer.log`, named on the failure screen, whose "Open logs" hands its
+  folder to the system's opener (`xdg-open`, as `main`'s opener plugin does).
 
 - The deb as built, with no override and no pin, runs the install.sh it carries: its real manifest is the
   window's list and its real stages run (prerequisites, a clone of this tree, the config) until Cancel stops
@@ -235,6 +236,34 @@ def test_a_failing_stage_stops_the_install_and_try_again_reruns_it(
                 "!document.getElementById('failure').hidden && "
                 "document.querySelectorAll('#stages li').length === 4")
     assert calls.read_text().splitlines().count("-Manifest") == 2
+
+
+def test_open_logs_shows_the_log_folder_in_the_file_manager(
+    start: Callable[..., tuple[Window, Path]], tmp_path: Path,
+) -> None:
+    """`main`'s failure screen "Open logs" (failure.tsx, paths.rs open_log_dir through tauri-plugin-opener): the
+    installer log's folder goes to the desktop's opener. The container's `xdg-open` is a stand-in that writes its
+    arguments to a pipe this test reads, so the call is seen when it happens."""
+    work = tmp_path / "run0"
+    work.mkdir()
+    os.mkfifo(work / "opened", 0o666)
+    opener = ("printf '#!/bin/sh\\necho \"$*\" > /work/opened\\n' > /usr/local/bin/xdg-open"
+              " && chmod 755 /usr/local/bin/xdg-open")
+    # Read and write ends held here: the stand-in's open never blocks, and a read never sees end-of-file.
+    pipe = os.open(work / "opened", os.O_RDWR | os.O_NONBLOCK)
+    try:
+        window, _calls = start(prepare=("sh", "-c", opener), SETUP_FAIL="repository")
+        window.click("#install")
+        window.wait("!document.getElementById('failure').hidden")
+        window.click("#open-logs")
+        with selectors.DefaultSelector() as selector:
+            selector.register(pipe, selectors.EVENT_READ)
+            assert selector.select(120), "the opener was never called"
+        assert os.read(pipe, 4096).decode().split() == ["/work/home/logs"]
+        window.wait("!document.getElementById('open-logs').disabled")
+        assert window.run("document.getElementById('open-logs-error').hidden") is True
+    finally:
+        os.close(pipe)
 
 
 def test_cancel_stops_the_stage_and_what_it_started_and_try_again_installs(
