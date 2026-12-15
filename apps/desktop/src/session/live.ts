@@ -26,6 +26,9 @@ import {
   type Attachment,
   type Answer,
   type BusyMode,
+  type CommandConfirm,
+  type CommandPick,
+  type CommandResult,
   type NewSession,
   type PromptId,
   type MessageId,
@@ -46,6 +49,22 @@ import { createStore, type ReadStore } from '../core/store'
 import { admit, draw, emptyTranscript, notify, receive, receivePage, refuse } from '../transcript/reduce'
 import type { Transcript } from '../transcript/types'
 import { paging, status } from '../transcript/view'
+
+/** A slash command's question: main's confirm before a destructive command, a plugin command's picker. */
+export interface CommandQuestion {
+  readonly line: string
+  /** The command as typed (`/undo`), the name its output shows under. */
+  readonly command: string
+  readonly ask: CommandConfirm | CommandPick
+}
+
+/** What a command leaves the window to do. */
+export interface CommandOutcome {
+  /** The chat it opened or switched to. */
+  readonly session: SessionId | null
+  /** Text for the composer (`/undo` hands the taken-back prompt over for editing). */
+  readonly draft: string | null
+}
 
 export interface LiveSession {
   readonly id: SessionId
@@ -81,9 +100,15 @@ export interface LiveSession {
   unqueue(request: RequestId): Promise<boolean>
   /**
    * Run a server slash command typed in this chat (`commands.run`); its output, or why it failed,
-   * shows in the thread under the command's name. Resolves to the chat the command opened, if any.
+   * shows in the thread under the command's name. A command that asks first (a destructive one's
+   * confirm, a plugin's picker) waits in `question` until `answer`. Resolves to what the command
+   * leaves the window to do (null when it failed).
    */
-  command(line: string): Promise<SessionId | null>
+  command(line: string): Promise<CommandOutcome | null>
+  /** The question a command typed here waits on. */
+  readonly question: ReadStore<CommandQuestion | null>
+  /** Answer `question` with a choice's key; null cancels. */
+  answer(key: string | null): Promise<CommandOutcome | null>
   /** Read the next older page, if any. */
   older(): Promise<void>
   /** An external scheduler writes without publishing turn events on this connection. */
@@ -385,6 +410,39 @@ export const openSession = (
 
   let rerunning = false
 
+  const question = createStore<CommandQuestion | null>(null)
+  /** One `commands.run`; this window draws pickers (`pickers`), so a command may ask before it runs. */
+  const runCommand = async (
+    line: string,
+    more: { readonly answer?: string; readonly picked?: readonly string[] },
+  ): Promise<CommandOutcome | null> => {
+    const request = newRequestId()
+    const command = line.trim().split(/\s/, 1)[0] ?? line
+    let result: CommandResult
+    try {
+      result = await client.call('commands.run', {
+        request,
+        line,
+        session: known ? id : null,
+        pickers: true,
+        picked: more.picked ?? [],
+        ...(more.answer !== undefined && { answer: more.answer }),
+      })
+    } catch (error) {
+      store.update(t => notify(t, { id: request, level: 'error', text: reason(error), command }))
+      return null
+    }
+    const { effect } = result
+    const asks = effect?.kind === 'confirm' || effect?.kind === 'pick'
+    // A question's own words show on its card; what the command printed before it, as output.
+    const text = asks
+      ? result.lines.map(spans => spans.map(span => span.text).join('')).join('\n')
+      : result.output
+    if (!asks || text.trim() !== '')
+      store.update(t => notify(t, { id: request, level: 'info', text, command }))
+    if (asks) question.set({ line, command, ask: effect })
+    return { session: result.session, draft: effect?.kind === 'draft' ? effect.value : null }
+  }
   return {
     id,
     initialCwd: options.cwd ?? null,
@@ -423,21 +481,16 @@ export const openSession = (
       }
     },
     unqueue: async request => (await client.call('turn.unqueue', { session: id, request })).removed,
-    command: async line => {
-      const request = newRequestId()
-      const command = line.trim().split(/\s/, 1)[0] ?? line
-      try {
-        const result = await client.call('commands.run', {
-          request,
-          line,
-          session: known ? id : null,
-        })
-        store.update(t => notify(t, { id: request, level: 'info', text: result.output, command }))
-        return result.session
-      } catch (error) {
-        store.update(t => notify(t, { id: request, level: 'error', text: reason(error), command }))
-        return null
-      }
+    command: line => runCommand(line, {}),
+    question,
+    answer: async key => {
+      const asked = question.get()
+      if (asked === null) return null
+      question.set(null)
+      const { ask, line } = asked
+      return ask.kind === 'confirm'
+        ? runCommand(line, { answer: key ?? 'cancel' })
+        : runCommand(line, { picked: [...ask.picked, key ?? ''] })
     },
     interrupt: async (turn, hold) => {
       await client.call('turn.interrupt', { session: id, turn: turn ?? null, ...(hold === true && { hold }) })

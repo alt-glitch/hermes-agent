@@ -43,6 +43,7 @@ import { Markdown, withDeliveries } from './markdown'
 import { ThreadSession } from './thread-session'
 import { useReaderTakeover } from './reader-takeover'
 import { useThreadPaging } from './thread-paging'
+import { CommandQuestionCard } from './command-question'
 import { JumpToBottom, Timeline, useHistoryNavigation } from './timeline'
 import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
@@ -765,6 +766,7 @@ export const Thread = ({
             {questions.map((question: Prompt) => (
               <PromptCard key={question.id} live={live} prompt={question} />
             ))}
+            <CommandQuestionCard live={live} />
           </section>
           <div className="thread-tail" />
         </div>
