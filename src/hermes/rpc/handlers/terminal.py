@@ -57,15 +57,18 @@ ECHO_WINDOW_S = 10.0   # a take this soon after a spoken reply may be that reply
 
 class Microphone:
     """This machine's microphone and speakers: one take at a time, one spoken reply at a time, and what was said
-    last (to tell the person's words from the speakers' echo)."""
+    last (to tell the person's words from the speakers' echo). A barge take listens while the agent works and
+    while its reply is read, and records only once the person starts talking; it does not hold the speakers."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._stop: threading.Event | None = None
-        self._phase: Literal["recording", "transcribing"] = "recording"
+        self._take_cancel: Cancel | None = None
+        self._phase: Literal["listening", "recording", "transcribing"] = "recording"
         self._partial = ""
         self._speech: Cancel | None = None
         self._speaker = threading.Lock()
+        self._playing = threading.Event()   # a reply's audio is going out (the barge take's grace and threshold)
         self._said, self._said_at = "", -math.inf
         self._models = LocalModels()
 
@@ -77,32 +80,42 @@ class Microphone:
                                                  partial=self._partial if live else ""))
         if params.action == "stop":
             with self._lock:
-                running = self._stop is not None
+                running, listening = self._stop is not None, self._phase == "listening"
                 if self._stop is not None:
                     self._stop.set()
+                cancel = self._take_cancel if listening else None
+            if cancel is not None:   # a barge take nobody spoke into: it ends with nothing heard
+                cancel.set()
             return m.Take(outcome=m.TakeStopped(running=running))
+        cancel = Cancel()
         with self._lock:
             if self._stop is not None:
                 return m.Take(outcome=m.TakeBusy())
-            stop = self._stop = threading.Event()
-            self._phase, self._partial = "recording", ""
-            playing, self._speech = self._speech, None
+            stop, self._take_cancel = threading.Event(), cancel
+            self._stop = stop
+            self._phase, self._partial = ("listening" if params.barge else "recording"), ""
+            playing = None if params.barge else self._speech
+            if playing is not None:
+                self._speech = None
         if playing is not None:  # the person cuts in: the reply stops before the microphone opens
             playing.set()
         try:
-            return m.Take(outcome=self._take(call.services.home, stop))
+            return m.Take(outcome=self._take(call.services.home, stop, cancel, barge=params.barge))
         finally:
             with self._lock:
-                self._stop = None
+                self._stop = self._take_cancel = None
 
-    def _take(self, home: Home, stop: threading.Event) -> m.TakeOutcome:
+    def _take(self, home: Home, stop: threading.Event, cancel: Cancel, *, barge: bool) -> m.TakeOutcome:
         environ = config_files.environ(home)
         strings = Strings.for_profile(home.path, config_files.read(home).merged, environ)
         try:
-            speech = microphone.context(home, environ, Cancel())
+            speech = microphone.context(home, environ, cancel)
             microphone.check(speech, strings)
-            text = microphone.record(speech, self._models, stop, started=_nothing, partial=self._heard_so_far,
-                                     processing=self._transcribing)
+            text = microphone.record(speech, self._models, stop, started=self._onset if barge else _nothing,
+                                     partial=self._heard_so_far, processing=self._transcribing,
+                                     monitor=self._playing if barge else None)
+        except Cancelled:
+            return m.TakeStopped(running=True)
         except microphone.AudioError as error:
             return m.TakeFailed(reason=str(error))
         text = text.strip()
@@ -114,6 +127,14 @@ class Microphone:
                                                                  text.lower().rstrip(".!") != "bye"):
             return m.Silent()
         return m.Heard(text=text)
+
+    def _onset(self) -> None:
+        """A barge take heard the person start talking: it records now, and the reply being read stops."""
+        with self._lock:
+            self._phase = "recording"
+            playing, self._speech = self._speech, None
+        if playing is not None:
+            playing.set()
 
     def _heard_so_far(self, text: str) -> None:
         with self._lock:
@@ -132,9 +153,11 @@ class Microphone:
             return m.Played(outcome="stopped" if playing is not None else "played")
         cancel = Cancel()
         with self._lock:
-            if self._stop is not None:
+            if self._stop is not None and self._phase != "listening":
                 return m.Played(outcome="busy")
             before, self._speech = self._speech, cancel
+            # heard back while it plays (and ten seconds after), it is the speakers, not the person
+            self._said, self._said_at = params.text, math.inf
         if before is not None:  # a newer reply replaces the one still playing
             before.set()
         home = call.services.home
@@ -142,17 +165,19 @@ class Microphone:
             with self._speaker:
                 cancel.check()
                 speech = microphone.context(home, config_files.environ(home), cancel)
-                said = microphone.speak(speech, params.text, threading.Event())
+                said = microphone.speak(speech, params.text, self._playing)
         except Cancelled:
             return m.Played(outcome="stopped")
         except (microphone.AudioError, SynthesisError) as error:
             return m.Played(outcome="failed", reason=str(error))
         finally:
+            self._playing.clear()
             with self._lock:
                 if self._speech is cancel:
                     self._speech = None
+                self._said_at = time.monotonic()
         with self._lock:
-            self._said, self._said_at = said, time.monotonic()
+            self._said = said or self._said
         return m.Played(outcome="played")
 
 

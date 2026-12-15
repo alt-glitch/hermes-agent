@@ -291,6 +291,10 @@ class VoiceRecord:
     it first silences a spoken reply still playing (`voice.play`: the person cuts in). `stop` ends the take
     that runs, which then answers. `peek` answers at once with the running take's phase and the words heard so
     far (`TakeLive`), for the client to draw while it waits."""
+    barge: bool = False
+    """A take that listens while the agent works and while its reply is read (`voice.barge_in`): it records only
+    once the person starts talking (`TakeLive` phase `listening` until then), and that onset silences the reply.
+    `stop` before the onset ends it with nothing heard (`stopped`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -343,7 +347,7 @@ class TakeLive:
     transcription provider, the words heard so far."""
 
     kind: Literal["live"] = "live"
-    phase: Literal["idle", "recording", "transcribing"]
+    phase: Literal["idle", "listening", "recording", "transcribing"]
     partial: str = ""
 
 

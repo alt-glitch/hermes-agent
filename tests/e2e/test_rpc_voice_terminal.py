@@ -121,3 +121,35 @@ def test_the_terminal_arms_the_wake_word_as_mains_wake_commands(speech: Path, st
     heard = until(lambda: (status := listener.call("wake.control", {"action": "feed", "token": token}))["detected"]
                   and status, timeout=60)
     assert heard["profile"] == "default" and heard["start_new_session"] is True
+
+
+def test_a_barge_take_listens_through_the_reply_and_the_person_talking_cuts_it(
+        speech: Path, stdio: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`voice.barge_in` (main's full-duplex listener, the classic prompt's interjection): a barge take only listens
+    while the agent works and while its reply is read (the speakers are not busy for it); once the person starts
+    talking it records, and the reply being read stops. Stopped before anyone spoke, it heard nothing."""
+    mic = speech / "mic"
+    mic.write_text("silence\n")
+    monkeypatch.setenv("FAKE_MICROPHONE_SCRIPT", str(mic))
+    monkeypatch.setenv("FAKE_SPEAKER", "realtime")      # the 2 s clip plays for 2 s
+    opened = speech / "speaker-opened"
+    monkeypatch.setenv("FAKE_SPEAKER_OPENED", str(opened))
+    (speech / "heard").write_text("no wait the other one\n")
+    peer, _ = stdio(None)
+    quiet = peer.request("voice.record", {"action": "start", "barge": True})
+    until(lambda: peer.call("voice.record", {"action": "peek"})["outcome"]["phase"] == "listening", timeout=60)
+    assert peer.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": True}
+    peer.pump(lambda: quiet in peer.replies, timeout=60)
+    assert peer.replies[quiet]["result"]["outcome"] == {"kind": "stopped", "running": True}
+
+    take = peer.request("voice.record", {"action": "start", "barge": True})
+    until(lambda: peer.call("voice.record", {"action": "peek"})["outcome"]["phase"] == "listening", timeout=60)
+    playing = peer.request("voice.play", {"text": "A long answer that is still being read."})
+    until(opened.exists, timeout=60)                    # the reply plays while the take listens
+    mic.write_text("forever\n")                         # the person starts talking over it
+    peer.pump(lambda: playing in peer.replies, timeout=60)
+    assert peer.replies[playing]["result"] == {"outcome": "stopped", "reason": ""}
+    assert peer.call("voice.record", {"action": "peek"})["outcome"]["phase"] in ("recording", "transcribing")
+    mic.write_text("silence\n")
+    peer.pump(lambda: take in peer.replies, timeout=60)
+    assert peer.replies[take]["result"]["outcome"] == {"kind": "heard", "text": "no wait the other one"}

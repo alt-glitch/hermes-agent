@@ -119,6 +119,7 @@ export class TerminalApp {
     note: (level, text) => this.note(level, text),
     ready: () => this.session.turn.kind === 'idle' && this.session.prompts.length === 0 && !this.stopped,
     taking: () => this.wake.release(),
+    interrupt: () => void this.interrupt(false),
     render: () => this.render(),
   })
   private readonly wake: Wake = new Wake({
@@ -283,7 +284,7 @@ export class TerminalApp {
 
   start(): void {
     this.timer = setInterval(() => {
-      if (this.voice.phase === 'recording') void this.voice.peek().then(() => this.render())
+      if (this.voice.watching) void this.voice.peek().then(() => this.render())
       if (this.connection.s === 'ready') void this.wake.tick()
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
       // Background work alone moves at the clock's pace (1 Hz), not the spinner's: a long-running server
@@ -592,12 +593,13 @@ export class TerminalApp {
    * finished) is refused there, so it cannot stop the queued turn that started next (harness 24; main fences
    * its interrupt to the turn's generation, a218e81c0d). Nothing running, nothing to stop.
    */
-  private async interrupt(): Promise<void> {
+  private async interrupt(hold = true): Promise<void> {
     const turn = this.session.turn
     if (turn.kind !== 'running') return
-    // A person's stop holds what they queued: nothing they typed starts by itself after it (harness 33).
+    // A person's stop holds what they queued: nothing they typed starts by itself after it (harness 33). Talking
+    // over the answer does not: what they say is the next message.
     await this.backend.client
-      .call('turn.interrupt', { session: this.session.id, turn: turn.id, hold: true })
+      .call('turn.interrupt', { session: this.session.id, turn: turn.id, hold })
       .catch(() => null)
   }
 
