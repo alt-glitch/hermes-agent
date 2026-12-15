@@ -43,10 +43,6 @@ def _target(args: Add) -> tuple[str | None, str | None, list[str]]:
     return url, cmd, words
 
 
-def _env_key(server: str) -> str:
-    return "MCP_" + re.sub("[^A-Z0-9_]", "_", server.upper()).strip("_") + "_API_KEY"
-
-
 def _entry(args: Add, secrets: dict[str, str]) -> dict[str, Any]:
     if not args.name.strip() or sanitize_display_text(args.name) != args.name:
         raise ValueError("A printable server name is required.")
@@ -72,7 +68,7 @@ def _entry(args: Add, secrets: dict[str, str]) -> dict[str, Any]:
         if not _ENV_NAME.fullmatch(key):
             raise ValueError(f"Invalid --env variable name '{key}'")
         if is_secret_key(key) and value and not _REFERENCE.fullmatch(value):
-            private = _env_key(args.name).removesuffix("API_KEY") + key
+            private = commands.api_key_name(args.name).removesuffix("API_KEY") + key
             secrets[private] = value
             value = "${" + private + "}"
         env[key] = value
@@ -90,18 +86,15 @@ def _auth(args: Add, entry: dict[str, Any], secrets: dict[str, str], env: Mappin
     print(f"  Connecting to {_hide(Redactor(), entry['url'])}")
     if not detail.confirm("Does this server require authentication?", default=True):
         return
-    key = _env_key(args.name)
+    key = commands.api_key_name(args.name)
     if env.get(key) and (not previous or previous.get("url") == entry["url"]):
         print(f"  ✓ {key}: already configured")
     else:
         token = getpass.getpass("  API key / Bearer token: ").strip()
         if not token:
             return
-        token = re.sub(r"^Bearer\s+", "", token, flags=re.I).strip()
-        if not token or token.lower() == "bearer":
-            raise ValueError("Bearer token is required")
-        secrets[key] = token
-    entry["headers"] = {"Authorization": "Bearer ${" + key + "}"}
+        secrets[key] = commands.bearer_token(token)
+    entry["headers"] = {"Authorization": commands.bearer_header(key)}
 
 
 def _select(name: str, found: commands.Probe, entry: dict[str, Any]) -> bool:

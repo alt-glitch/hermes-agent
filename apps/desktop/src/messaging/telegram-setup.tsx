@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useServices } from '../app/services'
 import { restartGateway } from '../settings/gateway'
 import { profileLabel } from '../settings/scope'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import { Codicon } from '../ui/icon'
 import { Qr } from './qr'
 import type { Channels } from './use-channels'
 
@@ -144,29 +146,40 @@ export const TelegramSetup = ({ data, channel, blocked, editing }: SetupProps) =
   const time = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
   return (
     <div className="msg-telegram">
-      <div className="msg-line">
-        <b>{t.t('messaging.telegramQr.quickSetup')}</b>
-        {session && (
+      {/* main TelegramIntroPanel: the name and Recommended, the line, then Create with QR. */}
+      <div className="flex w-full flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[length:var(--conversation-text-font-size)] font-medium">
+              {t.t('messaging.telegramQr.quickSetup')}
+            </span>
+            <Badge variant="success">{t.t('messaging.telegramQr.recommended')}</Badge>
+          </div>
+          {!session && (
+            <p className="mt-1 text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
+              {t.t('messaging.telegramQr.quickHelp')}
+            </p>
+          )}
+        </div>
+        {session ? (
           <Button type="button" size="sm" variant="text" disabled={busy} onClick={reset}>
             {t.t('common.cancel')}
           </Button>
-        )}
-      </div>
-      {!session && (
-        <>
-          <div className="msg-subtitle">{t.t('messaging.telegramQr.quickHelp')}</div>
-          {saved ? (
-            <strong role="status">{t.t('messaging.setupSaved', { name: saved })}</strong>
-          ) : (
-            channel.fields.some(
-              field => field.name === 'TELEGRAM_BOT_TOKEN' && field.source !== 'missing',
-            ) && <span className="msg-subtitle">{t.t('messaging.telegramQr.replaceWarning')}</span>
-          )}
+        ) : (
           <Button size="sm" type="button" disabled={busy || blocked} onClick={() => void start()}>
+            <Codicon name="symbol-misc" />
             {t.t(busy ? 'messaging.telegramQr.starting' : 'messaging.telegramQr.createWithQr')}
           </Button>
-        </>
-      )}
+        )}
+      </div>
+      {!session &&
+        (saved ? (
+          <strong role="status">{t.t('messaging.setupSaved', { name: saved })}</strong>
+        ) : (
+          channel.fields.some(field => field.name === 'TELEGRAM_BOT_TOKEN' && field.source !== 'missing') && (
+            <span className="msg-subtitle">{t.t('messaging.telegramQr.replaceWarning')}</span>
+          )
+        ))}
       {session && !ready && (
         <>
           <div className="msg-subtitle">{t.t('messaging.telegramQr.scanHint')}</div>

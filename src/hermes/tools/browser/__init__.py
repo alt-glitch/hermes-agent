@@ -7,6 +7,7 @@
 - `settings`: the `browser.*` settings of one call. `urls`: the URL floors (TS18 classifier).
 - `session`: one conversation's sessions, daemons, supervisor and live endpoint; `connect`/`disconnect`
   below are what `/browser connect|disconnect` call.
+- `real_profile`: `browser.use_real_profile` (the snapshot, the user's own browser, `hermes browser`).
 - `local`: Chromium and Lightpanda processes. `cloud`: Browserbase, Firecrawl, Browser Use.
 - `harness`: browser-harness's environment, directories, runs and daemons; `screenshot` runs inside it.
 - `cdp`: CDP over a WebSocket. `supervisor`: dialogs and frames over one live connection.
@@ -23,4 +24,4 @@ __all__ = ["LaunchError", "browser_cdp", "browser_dialog", "browser_exec", "brow
            "launch_check", "live_endpoint", "masker", "read_settings"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["handlers", "harness", "urls", "vault"]
+__all__ += ["handlers", "harness", "real_profile", "urls", "vault"]

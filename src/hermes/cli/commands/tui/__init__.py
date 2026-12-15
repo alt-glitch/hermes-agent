@@ -30,8 +30,7 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.core.home import Home
 
-BUNDLE = Path("dist") / "hermes-tui.js"
-TERMINAL_BUNDLE = Path("dist") / "hermes-terminal.js"
+BUNDLE = Path("dist") / "hermes-terminal.js"
 _TRUE = ("1", "true", "yes", "on")
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
 _HANDOFFS = ("HERMES_TUI_PROVIDER", "HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME",
@@ -347,12 +346,12 @@ def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> l
             print("Error: --dev runs the TUI's TypeScript sources with Bun, and `bun` was not found on PATH.")
             return None
         env["NODE_ENV"] = env.get("NODE_ENV") or "development"
-        return [bun, "--no-install", str(checkout / "src" / "entry.ts")]
-    terminal = environ.get("HERMES_TERMINAL") != "0"  # the old `hermes-tui.js` only on request, until it goes
+        # The Solid views compile at load with @opentui/solid's Bun preload, as the bundle's build compiles them.
+        preload = checkout / "node_modules" / "@opentui" / "solid" / "scripts" / "preload.js"
+        return [bun, "--no-install", "--preload", str(preload), str(checkout / "src" / "main.ts")]
     custom = environ.get("HERMES_TUI_DIR")
-    name = TERMINAL_BUNDLE if terminal else BUNDLE
     prepared = _prepared(env)
-    candidates = ([Path(custom) / name] if custom else []) + [(prepared or checkout) / name]
+    candidates = ([Path(custom) / BUNDLE] if custom else []) + [(prepared or checkout) / BUNDLE]
     bundle = next((path for path in candidates if path.is_file()), None)
     if bundle is None:
         print("Terminal UI files are missing. Run `hermes pm install` in a source checkout or reinstall "
@@ -366,7 +365,7 @@ def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> l
         return None
     env["NODE_ENV"] = env.get("NODE_ENV") or "production"
     # OpenTUI's native core is reached through Node's FFI (Node >= 26.4; pm ships 26.12).
-    return [node, "--experimental-ffi", "--no-warnings", str(bundle)] if terminal else [node, str(bundle)]
+    return [node, "--experimental-ffi", "--no-warnings", str(bundle)]
 
 
 def _node(environ: Mapping[str, str], env: Mapping[str, str]) -> str | None:

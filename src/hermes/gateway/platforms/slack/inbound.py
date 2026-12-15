@@ -46,6 +46,10 @@ _AUDIO_EXT = {"audio/ogg": ".ogg", "audio/opus": ".ogg", "audio/mpeg": ".mp3", "
               "audio/x-flac": ".flac"}
 _STT_EXT = frozenset({".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav", ".webm", ".ogg", ".aac", ".flac"})
 _ROOT_TTL = 60.0
+# `main`'s reaction names as the characters a typed message would carry (`_REACTION_EMOJI_MAP`).
+_EMOJI = {"thumbsup": "👍", "+1": "👍", "thumbsdown": "👎", "-1": "👎", "white_check_mark": "✅",
+          "heavy_check_mark": "✅", "x": "❌", "no_entry": "⛔", "warning": "⚠️", "rotating_light": "🚨",
+          "eyes": "👀", "rocket": "🚀", "tada": "🎉", "fire": "🔥", "wave": "👋"}
 BUTTON_PREFIX = "hermes_btn"
 _KEEP = 5000
 
@@ -101,10 +105,12 @@ class Reader:
         self._users: OrderedDict[tuple[str, str], tuple[str, bool]] = OrderedDict()
         self._chats: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._roots: dict[tuple[str, str, str], tuple[float, str, str]] = {}
+        self._teams: OrderedDict[tuple[str, str], str] = OrderedDict()   # (workspace, user) -> the user's own
 
     # --- messages -----------------------------------------------------------------------------
 
-    async def message(self, event: dict[str, Any], body: Mapping[str, Any]) -> Inbound | None:
+    async def message(self, event: dict[str, Any], body: Mapping[str, Any], *, force: bool = False) -> Inbound | None:
+        """*force*: a reaction's turn (`main`'s `_hermes_force_process`), which skips only the mention rule."""
         if event.get("subtype") == "message_changed":
             event = _edited(event) or {}
         team = self.team(event, body)
@@ -128,7 +134,7 @@ class Reader:
         mentioned = f"<@{space.bot_user}>" in routing or any(p.search(routing) for p in self.options.mention_patterns)
         thread = self._thread(event, kind, ts)
         admitted = True if kind == "im" else await self._admits(event, channel, team, space, routing,
-                                                                 mentioned=mentioned)
+                                                                 mentioned=mentioned, force=force)
         if admitted is False:
             return None
         _remember(self.channel_team, channel, team)
@@ -191,6 +197,8 @@ class Reader:
 
     def _thread(self, event: Mapping[str, Any], kind: str, ts: str) -> str | None:
         raw = str(event.get("thread_ts") or "") or None
+        if event.get("_hermes_no_thread_response"):   # a reaction handed to a channel: answered top-level there
+            return raw
         if kind in ("im", "mpim"):
             return raw or (ts if self.options.dm_threads and ts else None)
         if raw and raw != ts:
@@ -198,7 +206,7 @@ class Reader:
         return ts if self.options.reply_in_thread and ts else None
 
     async def _admits(self, event: Mapping[str, Any], channel: str, team: str, space: Workspace, routing: str, *,
-                      mentioned: bool) -> bool | None:
+                      mentioned: bool, force: bool = False) -> bool | None:
         """`main`'s channel and group-DM gate. None: an unmentioned reply in a thread this process
         has not seen the bot in; the gateway admits it when the thread already has a conversation
         (`PlatformSpec.thread_follows`, `main`'s active-session check, A:4178), which a restart keeps."""
@@ -210,6 +218,8 @@ class Reader:
             leading = _LEADING_MENTION.match(routing)
             if leading and leading.group(1) not in own:
                 return False
+        if force:
+            return True
         raw_thread = str(event.get("thread_ts") or "")
         reply = bool(raw_thread) and raw_thread != str(event.get("ts") or "")
         free = options.free(channel)
@@ -256,6 +266,92 @@ class Reader:
             self._roots.clear()
         self._roots[key] = (time.monotonic(), *root)
         return root
+
+    # --- reactions ----------------------------------------------------------------------------
+
+    async def reaction(self, event: Mapping[str, Any], body: Mapping[str, Any]) -> tuple[dict[str, Any] | None,
+                                                                                         dict[str, Any] | None]:
+        """A `reaction_added`/`reaction_removed` event as `main` reads it (`_handle_slack_reaction`): the hooks'
+        `reaction:<action>` context (every reaction on a message but the bot's own), and the message-shaped event
+        of the turn it starts when `reaction_triggers` routes it (`reaction:<action>:<emoji>` from the reactor,
+        in the reacted-to message's thread or the configured target), else None."""
+        item = _dict(event.get("item"))
+        channel, ts = str(item.get("channel") or ""), str(item.get("ts") or "")
+        name, user = str(event.get("reaction") or ""), str(event.get("user") or "")
+        if item.get("type") != "message" or not (channel and ts and name and user):
+            return None, None
+        team = self.channel_team.get(channel) or self.team(event, body) or ""
+        space = self.spaces.get(team, self.primary)
+        if user in (space.bot_user, self.primary.bot_user):
+            return None, None
+        action = "removed" if event.get("type") == "reaction_removed" else "added"
+        context = {"platform": "slack", "event_name": f"reaction:{action}", "reaction": name, "user_id": user,
+                   "item_user_id": event.get("item_user"), "item_type": item.get("type"), "channel_id": channel,
+                   "message_ts": ts, "team_id": team, "event_ts": event.get("event_ts"), "raw_event": dict(event)}
+        triggers = self.options.reaction_triggers
+        if not triggers.route(name):
+            return context, None
+        thread = await self._reacted_thread(channel, ts, str(event.get("item_user") or ""), team, space,
+                                            mine_only=not triggers.names)
+        if thread is None:
+            return context, None
+        synthetic: dict[str, Any] = {
+            "type": "message", "user": user, "text": f"reaction:{action}:{_EMOJI.get(name, name)}",
+            "channel": channel, "ts": str(event.get("event_ts") or f"reaction-{ts}-{name}-{user}"),
+            "thread_ts": thread, "_hermes_reaction": {"name": name, "action": action, "reacted_to_ts": ts,
+                                                      "event_ts": event.get("event_ts")}}
+        if team:
+            synthetic["team"] = team
+        target, target_thread = self.options.reaction_target
+        if target:
+            synthetic["channel"] = target
+            synthetic["channel_type"] = "im" if target.startswith("D") else "channel"
+            if target_thread:
+                synthetic["thread_ts"] = target_thread
+            else:
+                del synthetic["thread_ts"]
+                synthetic["_hermes_no_thread_response"] = True
+        # A DM's turn carries the reactor's own workspace, so the other-organization gate judges it (`main` 880a24897a).
+        dm = channel.startswith("D") or str(synthetic["channel"]).startswith("D")
+        if dm and (own := await self._user_team(user, team, space)):
+            synthetic["user_team"] = own
+        return context, synthetic
+
+    async def _reacted_thread(self, channel: str, ts: str, author: str, team: str, space: Workspace, *,
+                              mine_only: bool) -> str | None:
+        """The thread a reaction's turn goes to (the reacted-to message's), or None to drop it: without a list of
+        emoji only a reaction on the bot's own message starts a turn. A failed lookup keeps the message itself."""
+        try:
+            found = await self.api.call("conversations.replies", space.token,
+                                        {"channel": channel, "ts": ts, "limit": 1, "inclusive": True})
+        except (SlackError, NotSent, Lost) as error:
+            log.debug("slack: reaction thread lookup for %s failed: %s", ts, error)
+            return ts
+        messages = found.get("messages") or []
+        if not messages:
+            return ts
+        first = _dict(messages[0])
+        thread = str(first.get("thread_ts") or first.get("ts") or ts)
+        author = author or str(first.get("user") or "")
+        if mine_only and author and author != space.bot_user:
+            return None
+        return thread
+
+    async def _user_team(self, user: str, team: str, space: Workspace) -> str:
+        """The workspace a member belongs to (`users.info`, remembered), or "" when unknown."""
+        key = (team, user)
+        if key in self._teams:
+            return self._teams[key]
+        try:
+            found = _dict((await self.api.call("users.info", space.token, {"user": user})).get("user"))
+        except (SlackError, NotSent, Lost) as error:
+            log.debug("slack: users.info team lookup for %s failed: %s", user, error)
+            return ""
+        own = found.get("team_id")
+        if not (isinstance(own, str) and own.startswith("T")):
+            return ""
+        _remember(self._teams, key, own)
+        return own
 
     def bang(self, text: str) -> str:
         """A leading `!cmd` of a known command as `/cmd` (Slack keeps `/` for its own commands in

@@ -9,6 +9,7 @@ build does not have yet: one line on stderr and exit `NOT_BUILT`; its help page 
 import os
 import sys
 
+from hermes.cli import stdio
 from hermes.cli.argv import Invocation, scan
 
 TYPE_CHECKING = False
@@ -45,8 +46,6 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     if invocation.profile_refused is not None:
         _refuse_profile(invocation.profile_refused)
     home = _home(invocation, environ)
-    from hermes.cli import stdio
-
     stdio.prepare()
     _warn_if_pid1()
     if invocation.rest[:1] == ("pm",):
@@ -64,6 +63,7 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         from hermes.cli import table
 
         return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
+    _report_secret_sources(home, environ)
     if invocation.command_word is not None and not invocation.command_path:
         _trust_the_os_store()
         code = _plugin_command(invocation, home, environ)
@@ -331,6 +331,22 @@ def _not_built(what: str) -> int:
 
     sys.stderr.write(not_built_message(what))
     return NOT_BUILT
+
+
+def _report_secret_sources(home: Home, environ: Mapping[str, str]) -> None:
+    """`main`'s start-up report of the home's secret sources on stderr, before anything a command, its help or its
+    usage error prints (`main` applies the sources while it imports, whatever the arguments: even with
+    `--ignore-user-config`; only `--version` answers first). A config.yaml that never names `secrets` switches no
+    source on, so most starts never load them."""
+    try:
+        named = b"secrets" in (home.path / "config.yaml").read_bytes()
+    except OSError:
+        return
+    if named:
+        from hermes.cli.commands.config.effective import source_report
+
+        for line in source_report(home, environ):
+            print(line, file=sys.stderr)
 
 
 def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str, str],

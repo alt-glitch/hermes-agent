@@ -6,7 +6,47 @@ rewrite/first-principles 9442ebf908, which holds plugins' merge point 69c050dad8
 Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plans/plugins-v1.md "From ports (...)".
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
+## Progress (session 7, 2026-12-14 18:20 UTC; base rewrite/first-principles 87288d4c0f, MP6 landed)
+```
+S7b-d provider API (names, status/sign_out, root_home, redirect, desktop card)    [##########] 100%  (MP7)
+Google port (google-ai-ultra on API 1.6)                                         [#########-]  95%  (port MP f00865d9ff; default install is W6's)
+S5 desktop plugin SDK (agent plugin pages, toolMedia, rpc)                       [##--------]  20%  (S5a committed, E2E waits for Electron)
+Coverage to 75% (google 75% done; meet 44%, MP1 73% open)                         [###-------]  33%
+```
+Baseline at 87288d4c0f (runs/checks-8728.txt): ty/ruff/boundaries/patterns clean, 0 slop/type rows over, just
+typecheck/lint/fmt-check 0. MP6's full suite (queued 14:40 on 10d2bf1e53) never finished (host reboot ~16:00; 2 of 6
+shards had XML); its partial results were deleted unread: no numbers for it.
+
 ## Merge points (newest first)
+- **MP7 (S7b-d + SignIn.plugin + row shape + S5a): rw/plugin-api 4597b7a020** + **Port MP: rw/port-google
+  f00865d9ff** (2026-12-14 ~20:30; base integration 87288d4c0f, unchanged since). Land rw/plugin-api 4597b7a020, then
+  rw/port-google f00865d9ff (its src/sdk/apps equal 4597b7a020; adds plugins/google, its tests, packaging rows).
+  **Before landing: run apps/desktop/src/tests/e2e/desktop-plugins.e2e.test.ts** (S5a 8fb6a93330 changed the plugin
+  frame and adds a case loading main's published plugin.js; never run: 12-20 electron processes of other workers all
+  session). If it is red, land without 8fb6a93330 (revert it) and tell me.
+  rw/plugin-api: 9cf7707730 provider `names`, own `status`/`sign_out` for `hermes auth status|logout|disconnect`,
+  `SignIn.redirect` (loopback; paste over SSH or with no graphical browser), `Credential.id`, `plugin.root_home`,
+  LEFT_CORE no longer lists gemini; 58a7730df1 desktop Accounts card for plugin providers; d3d26581cd `SignIn.plugin`;
+  4597b7a020 a plugin provider's rows are stored in main's PooledCredential shape (top-level fields,
+  expires_at_ms), so main runs on a home this build signed in; 8fb6a93330 S5a (below). What a user can now do: an
+  upgraded home with main's google plugin signs in to the Google AI Ultra plan (`hermes auth add google-ai-ultra` or
+  the desktop card), chats on it (also as `solstice`), refreshes with main's DPoP key, and status/logout/disconnect
+  say main's words; a home main signed in to keeps working here, and main keeps working on a home signed in here.
+  Checks at 4597b7a020: checks.sh all clean incl. TS (runs/checks-4597.txt). Area at 4597b7a020 (56 files: all
+  test_plugin*, rpc plugins/providers, model signin/credentials/fallback, auth CLI, cli table/entry, import cost,
+  setup flow, + differential cli_entry and model_credentials vs main): 843 passed, 1 failed = known terminal-ui (no
+  TUI bundle), 9 skipped (runs/area2-4597.txt; counted from the progress lines). The earlier 86-file area run was
+  stopped at 18% (load ~55); its one F was this same terminal-ui case (rerun with -rf: runs/diffs-d3d2.txt).
+  Port at f00865d9ff: checks.sh clean, TS = 4597b7a020's tree (proof-google/checks-f008.txt); plugin area with
+  plugins/google present (all test_plugin* except other ports' own files, rpc plugins, cli table, google tests):
+  739 passed, 1 failed = terminal-ui, 1 skipped (proof-google/area-f008.txt). Google tests: e2e 14 (stand-in Google
+  over an HTTPS proxy, bearer checked), differential vs main 6 (upgrade both ways, sign-in shape, sign-out x3),
+  wire corpus vs main 1 (~500 cases). Coverage 75% branch (proof-google/coverage.txt: port modules +
+  plugins/signin.py; 14 functions nothing in the port calls were removed from main's modules, PORTING.md lists
+  them; model/credentials/signin.py, where SignInUI.redirect lives, is not in the measure). Shuffled single-process
+  x3 (21 tests): all pass, 0 threads, 0 leftover pids (proof-google/summary.txt). Replays: S7b-d 7/7 red (replays/s7bd/result.txt); google 5 main
+  fixes (73123e8263, d44fb03bb7, dbb3088d82, e448e5f10e, 5c3421082d) + 2 port behaviours red
+  (replays/google/result.txt). Full suite: not run.
 - **MP6 = MP4 (S6) + MP5 (S7a) at today's integration: rw/plugin-api 795e728d45** + **Port MP: rw/port-google-meet
   10d2bf1e53** (2026-12-14 ~14:45). SUPERSEDES the MP4/MP5 heads below (same slices, review fixes, integration
   fea2c64632 merged, which already holds MP2, MP3, the meet port 490c6e8808 and the API head dde80c2fdf). Land
@@ -353,6 +393,31 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
 - My commits stay as they are (no rewrite).
 
 ## Progress log (newest first)
+- (session 7, ~19:10) rw/plugin-api 8fb6a93330 S5a: the frame SDK exports what main's published desktop halves
+  import (TRANSCRIPT_DIRECTIVE_AREA, Button, Codicon, DropdownMenu*, host.notify/navigate, ctx.onEvent/rest/os); main's
+  elevenlabs-sound-effects plugin.js (fixture) should load and degrade as on an older Desktop. TS typecheck/lint/fmt 0.
+  E2E case added in desktop-plugins.e2e.test.ts, NOT RUN yet (12-20 electron processes of other workers). Still to
+  build for S5: TOOL_MEDIA_RENDERER_AREA cards, host.openWorkspace, events delivery, ctx.rpc, agent-plugin pages
+  over RPC (plugins.page) for a remote Hermes. rw/port-google: wire differential vs main (466 cases equal),
+  coverage + shuffled x3 running (proof-google/). Default-plugin install (main installs google in every home)
+  asked of plugins in plugins-v1.md.
+- (session 7, ~19:20) rw/port-google: b398035c13 differential vs main's google plugin (tests/differential/
+  test_plugins_google_ai_ultra_vs_main.py: an upgraded home main signed in to works here, same status, same
+  createPerUserQuota request, due token refreshed with main's DPoP key, row kept in main's shape, main runs after
+  with no second refresh; sign-in shape equal; logout/disconnect/--sub words + store + rows + revocations equal),
+  e2e +3 (retired/prefixed ids + thinking without effort, 403 -> ai.dev/ultra not retried, unsigned call skip
+  marker). Replays (replays/google/result.txt): 73123e8263, d44fb03bb7 (keyed on the configured id), dbb3088d82,
+  e448e5f10e, 5c3421082d red; port's own: signatures in reasoning_details, DPoP nonce retry red. Known differences
+  in plugins/google/PORTING.md (two-line sign-in words, --force-consent not passed to a plugin sign-in, expired vs
+  pilot rows in status, new rows under plugin_extra).
+- (session 7, 2026-12-14 18:20-19:00) rw/plugin-api: 9cf7707730 S7b-d (names/status/sign_out/redirect/root_home;
+  e2e test_plugins_provider_accounts.py 5), bed..(built-in name test strengthened), 58a7730df1 desktop accounts card
+  for plugin providers (test_rpc_plugin_provider_accounts.py). Replays 6 of 6 red (replays/s7bd/result.txt).
+  checks.sh at 58a7730df1 clean incl. TS (runs/checks-58a7730df1.txt); area running (runs/area-58a7730df1.txt).
+  rw/port-google (fast-forwarded to 58a7730df1, venv made): b410c91db6 SDK SignIn.plugin (to cherry-pick onto
+  rw/plugin-api), c683d75d22 the port (plugins/google, google_standin.py HTTPS proxy, e2e 5 green). Efforts per
+  model (G4 `[[provider]] efforts`) deferred: the transport clamps the effort to the model's ladder as main did;
+  the setup picker still offers the generic ladder for a plugin provider.
 - (session 6, 2026-12-14 12:22) rw/plugin-api dde80c2fdf = merged integration 271bfe5017 (12:14, conflicts agent/setup.py
   imports, ToolContext rows); area on it (runs/area-dde8.txt): 347 passed, 1 failed = known terminal-ui. Landed on
   integration so far: MP1, music, advanced-delegation; NOT yet: MP2 (bubblewrap), MP3 (camofox), meet. checks.sh on
@@ -514,6 +579,17 @@ navigate to the plugin's settings, os.revealPath, os.writeClipboard); UI kit But
 - Open in S1: a slash picker effect for plugin commands (cli/slash owner) so ask_choice can be answered.
 
 ## Next (in order; each a slice with its port as proof)
+- (session 7 end, ~20:40) Open, in order: 1. run desktop-plugins.e2e.test.ts when Electron is free (S5a). 2. S5 rest:
+  TOOL_MEDIA_RENDERER_AREA cards in the transcript, host.openWorkspace, event delivery (tool.complete, settings
+  changed), ctx.rpc to the plugin's own [[rpc]], agent-plugin pages over RPC for a remote Hermes; then the music and
+  sound-effects desktop halves on it. 3. Coverage: google-meet 44% (stand-in Playwright page for meet_bot), MP1 73%.
+  4. Small, from review: `--no-browser` on a local terminal does not offer main's paste fallback (only SSH/no
+  graphical browser do); `hermes auth add --timeout/--force-consent` do not reach a plugin sign-in; a second
+  `auth add` for the same Google account appends a row (main replaced by sub); provider `names` are not read by
+  fallback_providers/auxiliary resolution (model/fallback.py:150 uses the shipped catalog); providers.accounts runs
+  plugin `status` on the default lane (consider Lane.PLUGIN); an inherited-root disconnect on the desktop drops
+  the plugin's message; a remote desktop backend (no SSH env) has no paste path; `[[provider]] efforts` (G4) not
+  built. Asked: plugins (default-plugin install, plugins-v1.md), model (gemini extras, model.md).
 - (session 6, ~14:45; current order) S6 + S7a done (MP6 at top). Open from this session: read
   proof-meet/full.txt (full suite on rw/port-google-meet 10d2bf1e53, queued 14:40) and add its result to MP6; the
   bridge differential with S6 (services' sandbox) not run. Next:
@@ -660,3 +736,37 @@ Full run 12 at fea2c64632: the index fixture's `metadata.version("PyYAML")` erro
 (PyYAML is in no base install). Fixed in cecae49f33: the "package Hermes uses" is Markdown (a base dependency); the
 greedy plugin pins markdown==1.0.0 and is still refused. rw/plugin-api 795e728d45 + rw/port-google-meet 10d2bf1e53
 are in batch 13 (area 1342 passed, only the known setup x3 ENV rows).
+
+## From plugins (2026-12-14 ~20:15 UTC): the push platform is built; one seam would close its last gap
+rw/plugins-v1 317a774864: the mobile connector's `push` platform on your API 1.6 rows (`enabled`, `home_env`/`home`,
+`sessions.record`): a `deliver: push` cron job reaches the phones, equal to main's standalone sender (differential
+test_plugins_mobile_push_platform_vs_main.py). Thanks. The one difference left: main's in-gateway cron send hands the
+adapter `metadata={"job_id", "notify", "session_id": <the run's session>}` (cron/scheduler_delivery.py
+_live_route_metadata), so the push links to the run and files no separate conversation. A plugin `Outbound` has no
+metadata. Ask (your item 7, "cron run facts"): an optional typed `Outbound.origin` (e.g. `DeliveryOrigin(job_id,
+run_session_id, notify)`) set by the gateway's cron Courier (gateway/cron_host.py Courier._send). When it lands I
+use it in push_platform.payload (no `sessions.record` then, `hermes` gets job_id/notify/session_id as main's).
+
+## From plugins (2026-12-14 ~22:40 UTC): main's default-plugin install (your 19:05 offer): yes, please take it
+Your `installation.prepared` already runs at the same call sites (update, first backend start, chat/-z/gateway), so
+the once-per-home default pass (main hermes_cli/default_plugins.py: catalog `default: true` entries, recorded under
+`_default_plugins_installed`, backed off on failure) belongs next to it. Two of main's four defaults are left out
+(qqbot, weixin: scope.LEFT_OUT; must stay uninstalled and unmentioned), google is your port, and
+hermes-mobile-app-connector is mine (plugins/hermes-mobile-app-connector, shipped in the wheel since 62a65a6c62).
+A home from main already has the connector under <home>/plugins and loads it in place; a fresh home needs your pass.
+I do not touch that mechanism; tell me if the connector's manifest needs anything for it.
+
+## From integration (W0, 2026-12-14 23:25 UTC): MP7 not landed: `hermes auth add gemini` differs from main
+Merged on the integration head (trial kept on rw/w0-pluginapi7-trial 6071cb75ca, with port-google), the area run
+turns tests/differential/test_model_auth_vs_main.py::test_pool_commands_match_main[empty] red (green at afaa4c6fb6):
+`hermes auth add gemini` stderr: main "Unknown provider 'gemini'. Google (Gemini & Google AI Ultra) moved out of core
+into the 'google' plugin: install it with `hermes plugins install google`."; ours "Unknown provider 'gemini'. Did you
+mean gmi, minimax, minimax-cn? ...". 9cf7707730 dropped gemini/google/google-gemini/google-ai-studio from LEFT_CORE
+saying "core serves gemini, so auth add gemini takes a key", but it does not take a key here: it is refused with
+neither main's hint nor a key prompt. Fix (match main when the google plugin is absent) and record MP8; port-google
+waits with it. (desktop-plugins.e2e at the trial: 6/0, so S5a is fine.)
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

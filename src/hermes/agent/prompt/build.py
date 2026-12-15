@@ -44,6 +44,7 @@ class Extras:
     context_length: int | None = None
     pass_session_id: bool = False
     skip_context_files: bool = False
+    load_soul: bool = False            # SOUL.md even when context files are skipped (`main`'s load_soul_identity)
     skip_memory: bool = False
     system_message: str | None = None
     toolchain: str | None = None      # a precomputed `environment.toolchain_line(environ)`
@@ -63,7 +64,7 @@ def build_with_index(inputs: PromptInputs, extras: Extras | None = None) -> tupl
     """Return the exact snapshot and the skill rows that contributed to it."""
     extras = extras or Extras()
     facts = Facts.of(inputs, extras.oneshot, extras.toolsets, extras.now, extras.context_length,
-                     extras.pass_session_id, extras.skip_context_files, extras.skip_memory)
+                     extras.pass_session_id, extras.skip_context_files, extras.skip_memory, load_soul=extras.load_soul)
     index = _skills_index(facts, extras)
     files: list[ContextFile] | None = [] if extras.explain_files and not facts.skip_context_files else None
     sections = _assemble(facts, extras, index.text if index else "", files)

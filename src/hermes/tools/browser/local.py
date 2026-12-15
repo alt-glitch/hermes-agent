@@ -147,7 +147,10 @@ def sandbox_unusable() -> bool:
             or _read_file(Path("/proc/sys/kernel/unprivileged_userns_clone")).strip() == "0")
 
 
-def chromium_argv(executable: str, profile: str, settings: Settings, *, packaged: bool, display: bool) -> list[str]:
+def chromium_argv(executable: str, profile: str, settings: Settings, *, packaged: bool, display: bool,
+                  sandbox_bypass: bool = True) -> list[str]:
+    """The launch argv. *sandbox_bypass* is False for the user's own browser binary (real-profile browsing),
+    which is never started without its sandbox."""
     argv = [executable, "--remote-debugging-port=0", f"--user-data-dir={profile}", *_BASE_FLAGS]
     if packaged:
         argv.append("--password-store=basic")
@@ -155,7 +158,7 @@ def chromium_argv(executable: str, profile: str, settings: Settings, *, packaged
             argv.append("--use-mock-keychain")
     if not (settings.headed and (display or not sys.platform.startswith("linux"))):
         argv.append("--headless=new")
-    if sandbox_unusable():
+    if sandbox_bypass and sandbox_unusable():
         argv += [flag for flag in _SANDBOX_BYPASS if flag not in settings.chromium_args]
     argv += settings.chromium_args
     switch = "--disable-features="
@@ -173,7 +176,7 @@ def _throwaway_dir(ctx: ToolContext, key: str) -> _TemporaryProfile:
     return _TemporaryProfile(path, path.lstat())
 
 
-def _devtools(profile: Path) -> DevToolsEndpoint | None:
+def devtools(profile: Path) -> DevToolsEndpoint | None:
     path = profile / "DevToolsActivePort"
     try:
         info = path.lstat()
@@ -196,7 +199,7 @@ def _devtools(profile: Path) -> DevToolsEndpoint | None:
     return DevToolsEndpoint(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", read)
 
 
-def launch_chromium(ctx: ToolContext, settings: Settings, key: str) -> LocalBrowser:
+def launch_chromium(ctx: ToolContext, settings: Settings, key: str, *, own_binary: bool = False) -> LocalBrowser:
     executable = chromium_executable(ctx, settings)
     with ExitStack() as cleanup:
         try:
@@ -219,7 +222,8 @@ def launch_chromium(ctx: ToolContext, settings: Settings, key: str) -> LocalBrow
             raise LaunchError(f"Could not create the browser profile directory: {exc}") from exc
         env = browser_environ(ctx)
         argv = chromium_argv(executable, str(profile), settings, packaged=not settings.executable,
-                             display=bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")))
+                             display=bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")),
+                             sandbox_bypass=not own_binary)
         log = profile / _LOG
         try:
             child = _spawn_logged(argv, env, log, str(profile))
@@ -251,7 +255,7 @@ def _wait_for_chromium(ctx: ToolContext, settings: Settings, child: Child, profi
                        log: Path) -> DevToolsEndpoint:
     deadline = time.monotonic() + settings.launch_timeout
     while True:
-        found = _devtools(profile)
+        found = devtools(profile)
         if ctx.cancel.is_set:
             raise LaunchError("Chromium startup was cancelled.")
         if (code := child.poll()) is not None:

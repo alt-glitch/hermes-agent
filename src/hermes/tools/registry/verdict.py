@@ -14,6 +14,8 @@ from collections.abc import Mapping
 # A quoted "error"/"failed" in the head marks a failure unless its value is empty: successful payloads carry
 # `"error": null` per item and `"failed": 0` counts (main b5b4918771).
 _MARKER = re.compile(r'"(?:error|failed)"(?!\s*:\s*(?:null|false|0|""|\[\]|\{\})\s*(?:[,}\]]|$))', re.IGNORECASE)
+_RATE_LIMIT = re.compile(r"rate[\s_-]?limit|too many requests|\b429\b", re.IGNORECASE)
+_RETRY_AFTER_KEYS = ("retry_after", "retryAfter", "retry_after_seconds", "retry_after_ms")
 _FAILED_STATUSES = frozenset({"failed", "error"})  # not "timeout": process(wait) says it for a job still running
 
 
@@ -35,6 +37,27 @@ def reads_failed(tool: str, result: str) -> bool:
             return True
         return _shape_failed(data)
     return any(m.start() < 500 for m in _MARKER.finditer(result[:600])) or result.startswith("Error")
+
+
+def write_landed(tool: str, result: str) -> bool:
+    """A file mutation whose result proves the write landed (`main`'s file_mutation_result_landed)."""
+    return _landed(tool, _parsed(result))
+
+
+def throttled(result: str) -> bool:
+    """A failed result that says the backend throttled the call: a retry-after field, a 429 status, or rate-limit
+    words in its error (`main`'s is_rate_limited; only meaningful for a result already judged failed)."""
+    data = _parsed(result.strip())
+    if data is None:
+        return bool(_RATE_LIMIT.search(result[:500]))
+    if not isinstance(data, dict):
+        return False
+    if any(data.get(k) for k in _RETRY_AFTER_KEYS) or 429 in (data.get("status"), data.get("status_code"),
+                                                              data.get("code")):
+        return True
+    error = data.get("error")
+    text = error.get("message") or error.get("code") if isinstance(error, dict) else error
+    return isinstance(text, str) and bool(_RATE_LIMIT.search(text))
 
 
 def _parsed(result: str) -> object:

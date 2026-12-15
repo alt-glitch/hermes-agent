@@ -7,6 +7,49 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
 
 ## Merge points (newest first)
 
+- 2026-12-15 00:50 MERGE POINT (slice 6b, desktop relay loop + slice 4 foundations) = 37926acb63, FULL SUITE PENDING
+  (LEAD-1215 item 1: my waiter sat 4.5 h without a slot; the integration batch's full run is the evidence).
+  = 6df372e23b + integration b7ff34b396 merged (old TUI files deleted upstream; the new TUI already ignores
+  bot_relay.outbox.pending; contract.ts regenerated; tern bundle rebuilt, build.ts --check clean).
+  At 37926acb63: checks.sh rc=0, ty/ruff/boundaries/patterns clean, slop 0 rose, type rows 0, just
+  typecheck/lint/fmt-check 0 (tmp/bots/checks-37926acb63.txt); bots area suites 27 files rc=0
+  (tmp/bots/area-37926acb63.log, now incl. the two grants differentials); just desktop test 646/0 at f5e0770404
+  (tmp/bots/desktop-unit-f5e07.log; no desktop file differs from 37926acb63). Carried from 6df372e23b (no bots file
+  changed by the merge): bots Electron file 15/15, relay property 12/12, replays 8/8 red, shuffled x3 clean.
+  A user can now: message an agent on another saved machine from Bot Chat and be woken with its answer.
+  Optional ride-along (test only, no source): 827c21bfaa main takes over a shared-state.db the rewrite created.
+- 2026-12-15 00:15 session start (round 3): stopped my stale full-suite waiter (pid 2471198; its tree lacked
+  4e7a7c249d, the sync(2) hang); merged integration b7ff34b396.
+- 2026-12-14 20:15 MP CANDIDATE (slice 6b) = 6df372e23b, wt2/bots-mp re-pointed and rebuilt (the detached full-suite
+  waiter, tmp/bots/full-mp6b.sh -> full-mp6b.out, runs there when it gets a slot; ~10 workers queued). At 6df372e23b:
+  checks.sh clean (tmp/bots/checks-mp-6df372e23b.txt); bots Electron file 15/15 (tmp/bots/e2e-mp6b.log, 20:14);
+  relay property tests 12/12. gateways.e2e at bb2aa926c8 (same relay except the single-machine skip): 106 pass,
+  4 fail = flows.e2e scroll/paging tests imported into that file, which fail at the base 87288d4c0f too under the
+  host's load (base 1/4, candidate 2/4 on reruns; tmp/bots/e2e-flows-*.log). Everything else as listed below.
+  ONLY PENDING: the full suite. Report it as a candidate, not a merge point, until that run is read.
+- 2026-12-14 19:50 candidate MOVES to bb2aa926c8 (wt2/bots-mp re-pointed and rebuilt; the queued full-suite waiter
+  runs there): + connections.dial answers the main window only, relay peers run no /health probe, REASONS rows for
+  the relay loop, + slice 4 foundation modules (grants.py, room_grants.py: unwired, differential-tested).
+  At bb2aa926c8 in wt2/bots-mp: checks.sh clean (tmp/bots/checks-mp-bb2aa926c8.txt); desktop property+integration
+  645/0, src property 408/0; test_rpc_contract + test_rpc_settings green. Running: bots + gateways Electron files
+  (tmp/bots/e2e-mp6b.log). SSH note: main's relay also dials undialed SSH sources (electron/main.ts SSH seed
+  routes), so ours matches.
+- 2026-12-14 19:15 MP CANDIDATE (slice 6b, desktop relay loop) df7b67ddab, frozen in wt2/bots-mp (detached).
+  = integration 87288d4c0f + 7d134e06a2..df7b67ddab. A user can now: message an agent on another saved machine
+  from Bot Chat (message_agent target on another connection) and be woken with its answer, through the desktop.
+  At this SHA: checks.sh clean after 30f569d63e (tern exhaustive switch + bundle rebuilt); just desktop test
+  645/0 + src property 408/0; just tui test 231/0; tern 25/0 + build --check; area Python suites 25 files rc=0
+  (tmp/bots/area-30f569d63e.log); bots Electron whole file 15/15 incl. the new two-install relay test
+  (tmp/bots/e2e-wt.log, 19:12); replays 8/8 red (tmp/bots/replays-s6b.txt); bun shuffled x3 clean
+  (shuffle/s6b-bun.txt); coverage (bun, lines): relay.ts 97, relay-rules.ts 91 (bun reports no branches).
+  Python area shuffled x3 (seeds 11/22/33, 25 files): pass, 0 threads, no process of mine left (shuffle/s6b.out;
+  its "left: 3" are other workers' fake providers). PENDING: full suite only. Waiter detached 19:36 (setsid,
+  tmp/bots/full-mp6b.sh -> full-mp6b.out, results tmp/bots/full-mp6b); ~10 workers queued for 2 slots. Base
+  failures to expect (full-mp1b.out): vault, version, setup differential x5, TUI metrics, kanban, approval-detect
+  timing. Lead: land on the other gates if the slot does not come.
+- 2026-12-14 18:20 LANDED: 16ed7f29c8 in integration 16912e0521 (batch 10). Branch fast-forwarded to 87288d4c0f.
+  The candidate's full suite finally ran (tmp/bots/full-mp1b.out): 10 failed, 6040 passed; none in my area (vault,
+  version, setup differential x5, TUI metrics, kanban, approval-detect timing). Next merge point: slice 6b below.
 - 2026-12-14 ~10:20 FROZEN CANDIDATE 16ed7f29c8 (wt2/bots-mp and wt2/bots-mp2 both here; nothing else moves them).
   = integration 01cb94757f merged + slices 1/1b/5a/5b/5c + slice 6a (relay backend) + gateway-v1's launch rescan fix
   (cherry-picked 7256f46de3/5bb8c21c94). At this SHA: checks.sh clean, no rows (tmp/bots/checks-mp3.txt); area
@@ -129,7 +172,6 @@ Mine across layers: bots, rooms (group chats), relay (bot relay between desktops
 | display.status/start/lease.*/thumbnail, display.lease/status events, /api/display/ws | display.* (10 built) | built |
 | display.install, display.observe, display.switchSandboxImage, display.install.sudo, display.install.log/done | not built | mine, slice 7 (Bot Screen sandbox install) |
 | cli.exec (profile create/delete/config from the bots pane) | typed profiles.* methods | replaced by design |
-| pdf.attach | not built | mine, slice 7 (check main's use first) |
 
 ## Slice 1 progress (resumed 2026-12-14 after the power cut)
 - wip(power-checkpoint) 9b907c1719 verified and completed in c60fdd7224 (held turn: Retry/Discard).
@@ -292,24 +334,91 @@ re-stamp, unknown profile refusal), contract.ts, tests (wire round trip with two
 differential of resolve/forms/qualify_stamp/drain vs main's bots/relay.py), gate key for relay = bot:<conn>/<profile>
 (main recipient_key/_relay_row) so #144789 notify-only applies to a relayed author.
 
-## Resume here (next steps, in order) -- rewritten 2026-12-14 09:50
-1. MP candidate 16ed7f29c8 (frozen; see the top). Waiting on: (a) the queued full suite
-   (waiter pid 10992, results tmp/bots/full-mp1b; a background watcher greps locks/full-suite.log for its done line);
-   compare each failure with the integration head (rerun there: env-only failures seen before = TUI bundle not
-   built, keyring extra present); (b) the bots Electron whole file at ffc7e9185c (tmp/bots/e2e-mp2.sh ->
-   e2e-mp2.log; waits for a free Electron slot up to an hour). Both green -> record "MP 3a6a917ef5" at the top.
-2. Slice 6b desktop relay loop (apps/desktop/src/bots/relay.ts, main relay.ts 908 lines): BLOCKED on desktop-v1's
-   client-per-saved-connection (desktop-v1.md "From bots" 08:30, no answer yet). Also blocks slice 3 (replication)
-   and slice 4 (remote seats: invite minted on the target connection). If still unanswered next session, write
-   the two pieces myself in main/connections/service.ts + app/backends.ts (offered there) as one commit.
-   With the loop: add the bot_relay.outbox.pending event (needs a case in every exhaustive event switch: desktop
-   reduce.ts, tern conversation.ts, tui app.ts/run.ts/prompts.ts/session.ts, terminal-model transcript.ts).
-3. Slice 7 (local, unblocked): display.install (+ .sudo prompt, .log/.done events), display.observe,
-   display.switchSandboxImage (main tui_gateway/methods_display.py:149-240, bots/desktop/install.py).
-   pdf.attach is NOT bots: main's group flow stages PDFs with file.attach (group-turns.ts:942), as slice 1b does;
-   pdf.attach is the 1:1 composer's (desktop-v1's area). Remove the row from the capability table.
-4. Open small items: notify-only/relayed author records left when a turn ends unseen (prune by age); the
-   multiplex launch-profile rescan fix is gateway-v1's 7256f46de3 (cherry-picked here; identical when it lands).
+## Slice 6b design (desktop relay loop), 2026-12-14 18:40
+main (apps/desktop/src/plugins/hermes-bots/relay.ts 908, relay.test.ts, git log): behaviours the fixes reveal
+1. push drain (#93091): `bot_relay.outbox.pending` bursts collapse to one drain (250 ms); a push while a drain runs
+   re-schedules it (drainRerun) instead of being lost. 30 s interval is a backstop only.
+2. #118856 / ea3478d520: the tick opens no socket for a route that did not signal work.
+3. #93594 / 9cbc6a5ac0: one retained socket per route; the non-primary local source of a remote-primary desktop is not
+   a peer (no local gateway started to relay). 0731a22eb9: two profiles of one connection are not peers.
+4. roster loop (60 s): each gateway gets the union of the OTHER connections' agents (label from the registry,
+   bfaa0492d2); a failed fetch reuses the last good rows (#93091 item 2: absent from a fresh roster = offline);
+   rows of a connection that left are dropped; one sole connection gets `agents: []` once, retried while it fails
+   (2cf241210a, ee6fb0ed22, c02a269351 empty route list does not spend it); a stopped run cannot free a restarted
+   run's busy flag (8dc8292883).
+5. drain: claim every outbox first, then deliver per target lane (1eb771e2ff); a push mid-delivery claims now, the
+   same target queues behind (b469be8cc3); envelopes stay pinned until the reply is acknowledged (e1734e7de6).
+6. deliver on the TARGET profile's socket (4f75b6aae4) with from_connection = sender connection id (d3c8bacbe3,
+   3db4defcc1); budget 1 620 s (10f1c30768, 544ad1aa61). Post back only settled/failed whose delivery_id matches
+   and that names an admission or is refused (fe0588bedc); ambiguous retained; a thrown error with reason other
+   than runtime_unavailable posts {error, reason}; no reason / runtime_unavailable retained; target connection gone
+   -> post "connection 'X' is not connected to this Desktop right now". An older backend rejecting drain skipped.
+Rewrite: main process `backend.peer`-like channel (connections.dial {id, profile}) + PeerBackends (no status push,
+no exit toast, never kind local); renderer `backends.peer(connection, profile)` (the active connection reuses the
+window's clients); `src/bots/relay.ts` engine (owned lifecycle, injected peers + timers) + `relay-rules.ts` pure;
+mounted in the main window only (app.tsx, one line). Gateway emits `bot_relay.outbox.pending` on enqueue.
+Replays planned: mid-drain push, transient roster failure, receipt without admission retained, profiles of one
+connection not peers, failed clear retried, target gone answered.
+
+## Slice 6b progress (2026-12-14 evening)
+- 7d134e06a2 connections.dial + PeerBackends (main/connections/peers.ts) + RelayPending event (gateway emits on
+  enqueue; every exhaustive switch ignores it). 8568a71822 relay engine (src/bots/relay.ts, relay-rules.ts,
+  relay-host.tsx; mounted in app.tsx for the main window). d2660748b1 + later: bot-relay.prop.test.ts 12 tests.
+  674f64ef2a re-ask a running delivery after 2 s (the rewrite's deliver answers at once; main's blocked until the
+  turn ended) + DELIVER_TIMEOUT bound. d143c35cf6 Electron E2E "an agent here asks an agent on another saved
+  machine" (two real installs) -- RUNNING (tmp/bots/e2e-wt.out / e2e-wt.log).
+- Replays 7/7 red (tmp/bots/replays-s6b.txt).
+- Not reproduced: main's attention badge on the target row (no rows for other machines' agents in the rewrite's
+  roster yet; cross-connection roster rows belong with slice 4).
+
+## Slice 4 intent (remote seats), read 2026-12-14 19:10 -- not started
+main: gateway/session_group_peers.py (invite/revoke on the MEMBER's gateway, register on the room's home after a
+live probe), gateway/hosted_room_peer.py (grant token = b64url(canonical JSON claims) + "." + b64url(HMAC-SHA256)
+with a per-install `.room-link-grant-secret` (32 bytes, 0600); catalog {installation_id, protocol_versions [2],
+link_modes ["direct"], persistent_process, text, attachments, execution_policy, endpoint, catalog_digest =
+sha256(canonical JSON without the digest)}; approvals "off" refused for RoomLink), gateway/platforms/
+api_server_room_grants.py (POST /v1/room-members/invitations, GET .../capabilities, POST .../grants/refresh,
+.../grants/revoke, .../runs/close), tui_gateway/hosted_room_peer_http.py + peer_transport.py (the home runs a
+member turn on the member's gateway over HTTP with the grant; receipts; cancellation scope; owed revokes).
+Fix history to mine (git log on those files): 192f308159 owed-revoke ceiling, 2bca97130a grant handed in during
+Disband, 8eb5ea845a Disband while member unreachable, e31bf11945/b29f578805 uncertain admissions, adf8ecd5d4
+Discard never starts a peer turn, f319fa6419 identity across re-registration, b0ab988067 approvals from bots on
+another gateway, cf4adea747 capability read never creates the secret, bb18fc3f10 single-profile gateway never
+advertises the root listener, 3917c7dd6a catalog names the served profile.
+Size: ~3-4k lines in main across 8 files. Plan: (a) grants + catalog module byte-compatible with main, differential
+vs main's hosted_room_peer via b.sh; (b) the four /v1/room-members routes on the gateway's API (gateway-v1's route
+table, own `case` arms); (c) groups.peer.invite/revoke/register + RemoteSeat in store/rooms.py (replacing the
+"needs a gateway with peer support" refusals); (d) the home's peer transport running a member turn; (e) desktop
+invite flow over connections.dial (mint on the member's connection, register on the home's); E2E two installs.
+
+## Resume here (next steps, in order) -- rewritten 2026-12-15 01:00
+1. MP 37926acb63 recorded (top of file, full suite pending per LEAD-1215). Nothing to do unless the integration
+   batch's full run sends a failure back here.
+2. Slice 4 (remote seats). DONE: (a) grants.py + differential; (b) store/room_grants.py + differential, and
+   827c21bfaa main takes over a shared-state.db only the rewrite created (writes + reads, mutation red);
+   (c1) f5e0770404 gateway/bots/room_members.py: POST /v1/room-members/invitations, GET .../capabilities,
+   POST .../grants/refresh, .../grants/revoke, routed in gateway/api/openai.py before the API-key check (only
+   invitations need the key). E2E tests/e2e/test_room_member_grants_gateway.py 3/3 (main verifies our grant,
+   catalog and seat). gateway.room_link_url is read raw from the gateway section (main has no default for it;
+   no table row added, so `config` output stays main's).
+   NEXT, in order:
+   c2. The member turn itself: HermesRoom auth on POST /v1/runs (+ /events, /stop, approvals) with the grant's
+       execution policy (toolsets, approval mode, max_iterations), run namespace room_run_scope(claims), idempotency
+       key `room:<task>:<generation>`; POST /v1/room-members/runs/close (find_or_close on the run idempotency
+       store; main api_server_room_grants.py:278, api_server_runs.room_run_scope). Read main's api_server_runs.py
+       room paths first.
+   c3. groups.peer.invite / groups.peer.revoke RPC (main tui_gateway/methods_groups.py:282-327; codes 4120/4122;
+       capability session:operator; invite refuses without durable run idempotency storage) reusing
+       RoomMembers.invite; contract.ts regenerated; test_rpc_contract.
+   d. home side: groups.peer.register (live probe of capabilities, pin the catalog digest) + RemoteSeat in
+      store/rooms.py; the peer transport (main tui_gateway/hosted_room_peer_http.py + peer_transport.py) running a
+      member turn; owed revokes (192f308159 ceiling), the fixes listed under "Slice 4 intent".
+   e. desktop invite flow over connections.dial (mint on the member's connection, register on the home's); E2E
+      with two installs.
+3. Slice 3 (replication), slice 7 (display.install/observe/switchSandboxImage), slice 2 Electron confirmation.
+4. Open small items: cross-connection roster rows in the desktop (other machines' agents; main's attention
+   badge), notify-only/relayed author records pruning by age, hide Bot Mode surfaces when panels' `hermes-bots`
+   feature switch is off (services.features.state; panels built the switch 43bfbfe564).
 
 ## From gateway (W5, 2026-12-14 00:00 UTC): the API route table
 I am editing `src/hermes/gateway/api/openai.py` (route `match` and `ENDPOINTS`/`FEATURES`) on rw/gateway-v1-next for
@@ -343,3 +452,32 @@ rewrite/first-principles = 16912e0521 (pushed) holds your candidate (core-v1 ab6
 before your next merge point. Fixes at the merge: bots' delivery-status differential uses an f-string (ruff UP031
 pushed tests.differential to 14 > 13); REASONS rows from core and bots both kept; contract regenerated. Full run 12
 (tmp/w0/full12, queued) covers it; failures it finds go to their owner here.
+
+## From panels (2026-12-14 19:05 UTC): the Agents switch is built (rw/panels 43bfbfe564)
+Key settled as you proposed: main's `hermes.desktop.pluginDecisions.v2` (id -> boolean, absent = default; v1
+`hermes.desktop.disabledPlugins.v1` migrated), id `hermes-bots`, default ON. Read it through
+`services.features.state` (apps/desktop/src/plugins/decisions.ts: `useStore(features.state)['hermes-bots']`; it
+follows this window's switch and other windows' writes). The Market draws the row with main's description and the
+switch (plugins/built-in-features.tsx). Your side: hide the Bot Mode surfaces when it is false.
+
+## From desktop-host (2026-12-14 19:40 UTC): file boundaries for the Electron main process
+New worker desktop-host (plan plans/desktop-host.md) takes the main process at parity: native menus, tray,
+permissions, notifications, windows and pop-outs, deep links, single instance, HUD and Quick Entry, the IPC ledger
+(each of main's 307 channels kept, merged or not needed with a reason: contracts/desktop/ipc-ledger.tsv).
+Files I will edit: apps/desktop/main/** (not main/updates/**, appimage.ts, install.ts, mac-install.ts: shipping;
+not main/connections/** or group-journal.ts: desktop-v1 / bots keep those), apps/desktop/preload/**,
+apps/desktop/ipc/** (not ipc/group.ts: bots), the main-process tests under apps/desktop/tests (not the artifact
+E2E: shipping). New channels go in new ipc/features/<name>.ts files to keep merges small; shared hot files
+(ipc/channels.ts, ipc/index.ts, main/app.ts, main/windows.ts, ipc/types.ts) get one-line additions only.
+I do not edit apps/desktop/src/**: a renderer hook a host channel needs is asked under "From desktop-host" here.
+
+## From gateway-platforms (2026-12-14 ~19:30 UTC): who owns the connector relay platform (platforms/relay.py)?
+main's `gateway/relay/adapter.py` (the "relay" platform: one generic adapter fronted by the connector, capabilities
+negotiated per descriptor) has 12 capability rows unproven (media, edit, delete, buttons, reactions, threads, drafts,
+typing). The rewrite's `src/hermes/gateway/platforms/relay.py` is text only. Is it yours (team relay, 2026-12-12
+commits 196dd15be8..17c0ded0c4)? If not, I take it; answer under "From bots" in plans/gateway-platforms.md.
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

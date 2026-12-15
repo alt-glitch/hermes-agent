@@ -54,6 +54,9 @@ const CONTAINER = cn(
   '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>*+*]:mt-(--paragraph-gap)',
 )
 
+/** A streaming reply's blocks skip layout and paint while out of view (thread.css `.reply-live`). */
+const LIVE_CONTAINER = cn(CONTAINER, 'reply-live')
+
 /** Past this a reply shows as plain text: parsing it would hold the window. `main`'s limit. */
 const MAX_MARKDOWN_CHARS = 200_000
 
@@ -393,7 +396,7 @@ export const Markdown = memo(
     return (
       <ReplyBoundary text={text}>
         <Streamdown
-          className={CONTAINER}
+          className={live ? LIVE_CONTAINER : CONTAINER}
           components={live ? LIVE : (components ?? SETTLED)}
           controls={false}
           isAnimating={live}

@@ -88,11 +88,19 @@ def ask(home: Path, log: Path, steps: list[dict[str, Any]], *, env: dict[str, st
 
 
 def tool_results(bodies: list[dict[str, Any]]) -> list[Any]:
-    """Every tool result the model read, decoded, in the order the calls were made."""
+    """Every tool result the model read, decoded, in the order the calls were made. A tool-loop note the agent adds
+    after a result (a tool failing again; the agent's guard, not the plugin's) is checked apart: it is main's
+    same-tool warning, on a call of a tool that already failed twice this turn."""
     last = bodies[-1]["messages"]
     calls = [c["id"] for m in last if m["role"] == "assistant" for c in m.get("tool_calls") or ()]
     rows = {m["tool_call_id"]: m["content"] for m in last if m["role"] == "tool"}
-    return [json.loads(rows[call]) for call in calls]
+    decoded = []
+    for call in calls:
+        value, end = json.JSONDecoder().raw_decode(rows[call])
+        note = rows[call][end:].strip()
+        assert not note or note.startswith("[Tool loop warning: same_tool_failure_warning; count="), note
+        decoded.append(value)
+    return decoded
 
 
 def calls(*pairs: tuple[str, dict[str, Any]]) -> dict[str, Any]:
