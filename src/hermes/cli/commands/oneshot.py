@@ -55,7 +55,10 @@ def main(ctx: Context) -> int:
     resume, reserved = target
     from hermes.cli.gateway_demand import ensure_behind
 
-    # Before the turn: enabled plugins' packages this build has not prepared.
+    # Before the turn: the catalog's default plugins the profile never had, then enabled plugins' packages this
+    # build has not prepared.
+    if not options.ignore_user_config:
+        plugins.enable_defaults_at_start(ctx.home, ctx.environ)
     if not options.ignore_user_config and plugins.has_any(ctx.home):
         plugins.prepare_at_start(ctx.home, ctx.environ)
     ensure_behind(ctx.home, ctx.environ)   # main's `-z` ensures its gateway before the turn
