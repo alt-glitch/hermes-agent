@@ -123,10 +123,12 @@ def _tables_missing(conn: sqlite3.Connection) -> list[str]:
 
 
 def _live_column_names(conn: sqlite3.Connection) -> dict[str, set[str]]:
-    """Every table's column names, read in one statement (an up-to-date file is checked on every open)."""
+    """The declared tables' column names as the file has them, read in one statement (an up-to-date file is checked
+    on every open). Only the declared tables: reading a full-text table's columns would connect it."""
     live: dict[str, set[str]] = {}
-    for table, column in conn.execute("SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p "
-                                      "WHERE m.type = 'table'"):
+    names = json.dumps(list(_declared()[0]))
+    for table, column in conn.execute("SELECT j.value, p.name FROM json_each(?) j, pragma_table_info(j.value) p",
+                                      (names,)):
         live.setdefault(table, set()).add(column)
     return live
 
