@@ -36,7 +36,7 @@ def tool_specs(plugins: Plugins, builtin: frozenset[str] = frozenset()) -> tuple
         schema = {"name": tool.name, "description": tool.description, "parameters": dict(tool.parameters)}
         specs.append(ToolSpec(name=tool.name, toolset=tool.toolset, schema=schema,
                               handler=partial(_run, plugins, entry.id, tool), parallel_safe=tool.parallel_safe,
-                              max_result_chars=tool.max_result_chars,
+                              max_result_chars=tool.max_result_chars, third_party=True,
                               available=partial(_available, plugins, entry.id, tool) if tool.available else None))
     return tuple(specs), clashes
 

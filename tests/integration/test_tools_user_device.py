@@ -154,6 +154,23 @@ def test_the_device_keeps_its_own_directory_and_the_agents_terminal_is_untouched
     close(ctx.state)
 
 
+def test_the_agents_cd_never_moves_where_device_file_calls_start(tmp_path: Path, computer: Computer) -> None:
+    """The other direction of main 5d70920c37, with file tools that follow the agent's terminal (harness item 51):
+    after the agent's terminal moves into a subdirectory, a relative path on the user's computer still starts in
+    the device's own directory, and no OUTSIDE-the-workspace warning (the agent's workspace) is attached to it."""
+    (ctx_sub := tmp_path / "agent-sub").mkdir()
+    ctx = _context(tmp_path, computer)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    assert call("terminal", command=f"cd {ctx_sub} && pwd")["output"].strip() == str(ctx_sub)
+    written = call("write_file", path="notes.txt", content="on the laptop\n", device="user")
+    assert "_warning" not in written
+    assert (computer.root / "notes.txt").read_text() == "on the laptop\n"
+    assert not (ctx_sub / "notes.txt").exists()
+    assert call("read_file", path="notes.txt", device="user")["content"] == "1|on the laptop"
+    assert call("terminal", command="pwd")["output"].strip() == str(ctx_sub)
+    close(ctx.state)
+
+
 def test_a_session_grant_is_reused_until_the_app_forgets_it_then_asked_once(
         tmp_path: Path) -> None:
     """main b9203ccd98: a device call whose grant the app forgot asks for consent again once."""

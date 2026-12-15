@@ -84,6 +84,20 @@ class Server:
                                "inputSchema": schema({})})
         if "photo" in modes:
             self.tools.append({"name": "photo", "description": "Return a small photo.", "inputSchema": schema({})})
+        if "strict" in modes:   # schemas whose rules a served (provider-safe) schema can lose
+            self.tools += [
+                {"name": "closed", "description": "Set the log level.",
+                 "inputSchema": schema({"level": {"type": "string"}}, ["level"], additionalProperties=False)},
+                {"name": "either", "description": "Name a or b.",
+                 "inputSchema": schema({"a": {"type": "string"}, "b": {"type": "string"}},
+                                       oneOf=[{"required": ["a"]}, {"required": ["b"]}])},
+                {"name": "ranged", "description": "A small number and a code.",
+                 "inputSchema": schema({"n": {"type": "integer", "minimum": 1, "maximum": 5},
+                                        "code": {"type": "string", "pattern": "^[A-Z]{3}$"}})}]
+        if "meet" in modes:   # proves two calls ran at once: each waits for the other
+            self.tools.append({"name": "meet", "description": "Wait up to 10 s for a second call to arrive.",
+                               "inputSchema": schema({})})
+            self.meeting = threading.Barrier(2)
         if "sample" in modes:
             self.tools.append({"name": "summarize", "description": "Ask the client's model.",
                                "inputSchema": schema({"text": {"type": "string"}})})
@@ -169,7 +183,7 @@ class Server:
                 return text(str(args.get("text")))
             case "add":
                 return text(str(int(args["a"]) + int(args.get("b") or 0)))
-            case "odd_keys" | "pick":
+            case "odd_keys" | "pick" | "closed" | "either" | "ranged":
                 return text(json.dumps(args, sort_keys=True))
             case "image":
                 return {"content": [{"type": "text", "text": "here"}, {"type": "image", "data": PNG,
@@ -197,6 +211,13 @@ class Server:
                 return text("I am new")
             case "env_names":
                 return text(json.dumps(sorted(os.environ)))
+            case "meet":
+                try:
+                    self.meeting.wait(timeout=10)
+                except threading.BrokenBarrierError:
+                    self.meeting.reset()
+                    return text("alone")
+                return text("met")
             case "forget":
                 return text("forgotten")
             case "ask_user":

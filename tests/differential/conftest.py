@@ -31,7 +31,12 @@ def _mains_daemons_stopped(request: pytest.FixtureRequest):
                 process.terminate()
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
             continue
-    _, alive = psutil.wait_procs(daemons, timeout=10)
+    try:
+        _, alive = psutil.wait_procs(daemons, timeout=10)
+    except OSError:
+        # One of them already exited and its pid now names a thread elsewhere (a busy host reuses pids fast):
+        # pidfd_open refuses it with EINVAL. Whatever is still the same process is ended below.
+        alive = [process for process in daemons if process.is_running()]
     for process in alive:
         try:
             process.kill()
