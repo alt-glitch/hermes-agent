@@ -42,7 +42,6 @@ from hermes.gateway.types import (
     OutApproval,
     Outbound,
     Outcome,
-    OutFile,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -356,18 +355,15 @@ class Feed:
 
     async def _send_file(self, served: Served, directive: media.Directive, caption: str | None) -> bool:
         """One file as the platform sends that kind (a document where it has no such kind)."""
-        caps = served.lane.caps
-        kind = directive.kind if directive.kind in caps.files else MediaKind.DOCUMENT
-        if kind not in caps.files:
-            await self._say(served, texts.MEDIA_FAILED.format(kind=directive.kind.value))
-            return False
-        out = Outbound(served.target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
-        result = await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
-        if result.outcome is not Outcome.OK:
+        result = await served.lane.attach(served.target, str(directive.path), directive.kind, caption)
+        if result is not None and result.outcome is Outcome.OK:
+            return True
+        failed = directive.kind   # the kind it was, where the platform takes neither it nor a document
+        if result is not None:
             log.warning("%s: sending %s failed: %s", served.target.chat.platform, directive.path, result.error)
-            await self._say(served, texts.MEDIA_FAILED.format(kind=kind.value))
-            return False
-        return True
+            failed = directive.kind if directive.kind in served.lane.caps.files else MediaKind.DOCUMENT
+        await self._say(served, texts.MEDIA_FAILED.format(kind=failed.value))
+        return False
 
     async def _prompt(self, prompt: Prompt) -> None:
         served = self.turns.get(prompt.turn)

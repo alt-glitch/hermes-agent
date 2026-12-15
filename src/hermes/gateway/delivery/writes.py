@@ -37,9 +37,11 @@ from hermes.gateway.process.supervisor import Link
 from hermes.gateway.types import (
     Buttons,
     ChatRef,
+    MediaKind,
     OutApproval,
     Outbound,
     Outcome,
+    OutFile,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -156,6 +158,16 @@ class Lane:
             if attempt >= ATTEMPTS or (wait is not None and wait.seconds > INLINE_WAIT):
                 return result
             await self._sleep(wait.seconds if wait is not None else RETRY_GAPS[attempt - 1])
+
+    async def attach(self, target: ReplyTarget, path: str, kind: MediaKind, caption: str | None = None, *,
+                     key: str = "") -> SendResult | None:
+        """One file as this platform sends its *kind* (a document where it has no such kind); None when it
+        takes neither (nothing is written)."""
+        kind = kind if kind in self.caps.files else MediaKind.DOCUMENT
+        if kind not in self.caps.files:
+            return None
+        out = Outbound(target, key=key or f"file:{path}", file=OutFile(path, kind, caption))
+        return await self.write(lambda: self.adapter.send(out), target.chat)
 
 
 @dataclass(slots=True)
