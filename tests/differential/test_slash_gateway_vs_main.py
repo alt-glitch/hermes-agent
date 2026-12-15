@@ -666,3 +666,41 @@ def test_stop_in_a_chat_ends_its_background_processes_as_main_does(chats: Callab
     assert shown[True] == (["⚡ Stopped. You can continue this session.\nAlso stopped 1 background process(es) this "
                             "chat started."], [])
     assert shown[False] == shown[True]
+
+
+SAVE = {"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [
+    {"action": "add", "content": "Likes green tea."}]}}]}
+
+
+def test_refine_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/refine [focus]` in a chat: before anything is said there is nothing to refine; after a turn the review
+    starts at once, with automatic reviews off (main #87250), and what it saved comes to the chat when done."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, SAVE, {"text": "Saved."}],
+                     {"auxiliary": {"background_review": {"enabled": False}}})
+        shown[main] = [chat.say("/refine")]
+        chat.say("I like green tea.")
+        chat.idle()
+        shown[main].append(chat.say("/refine remember my drinks", answers=2))
+    assert shown[True][1][0] == ("⚗ Reviewing this conversation in the background (focus: remember my drinks) — any "
+                                 "memory/skill updates will be reported when done.")
+    assert shown[True][1][1].startswith("💾 Self-improvement review: ")
+    assert shown[False] == shown[True]
+
+
+def test_btw_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/btw <question>` in a chat: without a question its usage; before anything is said, send it as a message
+    instead; after a turn it is acknowledged at once and answered from a snapshot of the conversation, as a message
+    of its own (`main`'s `_handle_btw_command`)."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, {"text": "It was in main.py."}])
+        shown[main] = [chat.say("/btw"), chat.say("/btw which file was it?")]
+        chat.say("The error is in main.py.")
+        chat.idle()
+        shown[main].append(chat.say("/btw which file was it?", answers=2))
+    assert shown[True][2][0] == ('💬 Side question: "which file was it?"\nAnswering from a snapshot of this '
+                                 "conversation — the current work continues.")
+    assert shown[True][2][1].startswith('💬 /btw: "which file was it?"\n\n')
+    assert shown[False] == shown[True]

@@ -14,7 +14,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -22,6 +22,7 @@ from hermes.agent import (
     CheckpointError,
     CheckpointsOff,
     CompactionPolicy,
+    Refined,
     Session,
     SessionBusy,
     SessionOptions,
@@ -50,7 +51,7 @@ from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.queue import Waiting
 from hermes.slash.reply import Choice, SkillLine
 from hermes.slash.reports import Facts
-from hermes.slash.session import Stopped
+from hermes.slash.session import SideAnswer, Stopped
 from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
@@ -282,14 +283,14 @@ class ServerHost:
                 return content if isinstance(content, str) else ""
         return ""
 
-    def ask_aside(self, question: str) -> str | None:
+    def ask_aside(self, question: str, words: Callable[[SideAnswer], str]) -> str | None:
         """`/btw`: answer *question* from a snapshot of the conversation beside its turns (`Session.side_question`:
-        its next request plus the question, tools denied, nothing stored). The answer arrives as a notice
-        `[btw "<question>"] <answer>` (`main`'s terminal UI prints `btw.complete` so; a failure says
-        `error: <why>`). The task's id; None without a conversation to ask, or for one that answering would
-        resume (an ended conversation or a cron run this server has not open)."""
+        its next request plus the question, tools denied, nothing stored); *words* makes the line `later` sends.
+        The task's id; None without a conversation to ask: none stored or nothing said yet (`main`'s gateway
+        `btw.no_history`), or one that answering would resume (an ended conversation or a cron run this server
+        has not open)."""
         key = self._session
-        if key is None or not self._stored():
+        if key is None or not self._stored() or not self._services.catalog.last_message(key):
             return None
         services = self._services
         if services.engine.peek(key) is None:
@@ -300,14 +301,33 @@ class ServerHost:
 
         def answer() -> None:
             try:
-                text = services.engine.use(key, lambda session: session.side_question(question))
+                said = SideAnswer(services.engine.use(key, lambda session: session.side_question(question)))
             except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
-                text = f"error: {error}"
-            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
-                                                 text=f'[btw "{question}"] {text}'))
+                said = SideAnswer(str(error), failed=True)
+            self.later(words(said))
 
         services.live.aside(key, answer)
         return task
+
+    def later(self, text: str) -> None:
+        """*text* for this conversation after the command was answered (from any thread): a notice on its stream,
+        which the terminal UI and the desktop show as it comes."""
+        if (key := self._session) is not None:
+            self._services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
+
+    def refine(self, focus: str) -> Refined | None:
+        """`/refine [focus]`: the stored conversation reviewed now (`Session.refine`), opened when this server has
+        not run it since it started (main cb97982de7: a reattached conversation refines from what is stored). What
+        the review saves reaches this conversation's clients as the engine's review notice. A cron run is
+        read-only (its conversation never reviews: `main`'s `skip_background_review`)."""
+        key = self._session
+        if key is None or not self._stored():
+            return None
+        self._writable(key)
+        try:
+            return self._services.engine.use(key, lambda session: session.refine(focus))
+        except SessionBusy:
+            raise ValueError(self.strings("gateway.shared.agent_running_retry_later", command="refine")) from None
 
     def workdir(self) -> Path:
         """The conversation's folder as stored (it is not opened to be read); this host's folder for one not
@@ -488,11 +508,13 @@ class RpcHost(ServerHost):
         super().__init__(services, session, environ, config, strings, Surface.CLI, Path.cwd())
 
 
-TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.TERMINAL, groups.REVIEW,
+TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.APP_STEER, groups.TERMINAL,
+                             groups.REVIEW,
                              groups.TOOLSETS, groups.PLATFORMS, groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
-                             groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
+                             groups.APP_ASIDE, groups.APP_BACKGROUND, groups.REFINE, groups.APP_PERSONALITY,
+                             groups.TOOLS,
                              groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
                              groups.CRON, groups.BACKUP,
                              elsewhere=CLIENT | OWN)

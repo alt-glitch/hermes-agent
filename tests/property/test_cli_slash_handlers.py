@@ -95,9 +95,10 @@ class FakeHost:
 # commands refused (they need the REPL's microphone).
 SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
-    Surface.CLI, groups.BASE, groups.STOP, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
+    Surface.CLI, groups.BASE, groups.STOP, groups.STEER, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
     groups.REPORTS, groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
-    OWN, refused={"voice": SPEECH, "wake": SPEECH, **dict.fromkeys(("tools", "bg", "diff", "init"), NOT_BUILT)})
+    OWN, refused={"voice": SPEECH, "wake": SPEECH,
+                  **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine"), NOT_BUILT)})
 
 
 def dispatch(line: str, host: FakeHost) -> Reply:
@@ -195,7 +196,7 @@ def _chat_table() -> Table[FakeHost]:
                                 groups.CHAT_PAUSE,
                                 elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
                                            "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff",
-                                           "init", "busy"),
+                                           "init", "busy", "steer", "btw", "refine"),
                                 refused={"bg": NOT_BUILT})
 
 

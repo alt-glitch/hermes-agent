@@ -58,6 +58,14 @@ class GatewayHost(ServerHost):
     def busy(self) -> bool:
         return self._running
 
+    def later(self, text: str) -> None:
+        """A line for the chat that sent the command, as its own message (`deliver`); a host with no chat to send to
+        (a skill check) shows it on the conversation's stream."""
+        if self.deliver is not None:
+            self.deliver(text)
+        else:
+            super().later(text)
+
     def direct_message(self) -> bool:
         """`main`'s paired-DM rule for /login: a private chat with an id, not on ntfy, raft or a2a."""
         if self.inbound is None:
@@ -98,6 +106,7 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
+                                groups.REFINE, groups.CHAT_ASIDE,
                                 elsewhere=CHAT,
                                 # A background run's answer needs the gateway to deliver turns it did not
                                 # start (asked in plans/gateway-v1.md); built for the terminal UI.

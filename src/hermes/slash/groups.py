@@ -41,10 +41,14 @@ BASE = Group[Host]({
     "title": session.title,
     "resume": session.resume,
     "autoprune": session.autoprune,
-    "steer": queue.steer,
     "reasoning": settings.reasoning,
     "insights": insights.insights,
 })
+
+# `/steer` where the host keeps its own queue (the classic REPL; a chat's /steer is the gateway's own arm), and the
+# terminal UI's and the desktop's (`main`'s `tui_gateway` words: sent as the next turn when nothing runs).
+STEER = Group[Host]({"steer": queue.steer})
+APP_STEER = Group[Host]({"steer": queue.steer_app})
 
 # `/stop` where the host reaches no background work (the classic REPL; a chat's /stop is the gateway's own arm),
 # and where it does (the terminal UI and the desktop).
@@ -103,7 +107,9 @@ APP_YOLO = Group[settings.Bypasses]({"yolo": settings.yolo_app})
 APP_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_app})
 CHAT_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_chat})
 APP_ASIDE = Group[session.Asides]({"btw": session.btw_app})
+CHAT_ASIDE = Group[session.Asides]({"btw": session.btw_chat})
 APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
+REFINE = Group[session.Refines]({"refine": session.refine})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
 APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})
 # `hermes curator` and `hermes kanban` as slash commands (`main` ran their handlers in-process); a chat's /kanban

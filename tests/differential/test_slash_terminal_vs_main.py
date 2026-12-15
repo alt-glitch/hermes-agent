@@ -714,6 +714,67 @@ def test_footer_answers_as_mains_terminal_ui(sides: Any) -> None:
         assert ours == theirs, line
 
 
+def test_steer_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/steer` alone is its usage error; with no turn running the prompt is sent as the next turn and answered
+    (`main`'s `_cmd_steer`: an idle agent's steer would wait for a later turn's tool call, #64578)."""
+    found = run(sides, ("hello",), ("/steer", "/steer keep it short"))
+    assert found[0][1] == ("usage: /steer <prompt>", None, None)
+    assert found[1][1] == ("No agent running; sent as next turn: keep it short", None, "keep it short")
+    for line, theirs, ours in found:
+        assert ours[:2] == theirs[:2], line
+    assert asked(False)[-1] == asked(True)[-1] == "keep it short"
+
+
+REVIEW_OFF = "auxiliary:\n  background_review:\n    enabled: false\n"
+SAVE = {"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [
+    {"action": "add", "content": "Likes green tea."}]}}]}
+FOCUS_ASKED = "The user explicitly requested this review with the following focus"
+
+
+def _refined(side: Side, log: Path) -> tuple[str, str, str, str]:
+    """`/refine` before anything is said, then after one turn `/refine <focus>`: the two answers, the review's
+    "💾 ..." line when it is done (main: `review.summary`; the rewrite: a notice), and the focus paragraph the
+    review's request ends with."""
+    server = side.server
+    before = shown(server.main, side.command("/refine"))[0]
+    side.turn("I like green tea.")
+    side.settled()
+    mark = len(server.events)
+    started = shown(server.main, side.command("/refine remember my drinks"))[0]
+
+    def summary() -> str | None:
+        for event in server.events[mark:]:
+            params = event.get("params") or {}
+            if server.main and params.get("type") == "review.summary":
+                return str(params["payload"]["text"])
+            if not server.main and (params.get("event") or {}).get("kind") == "notice":
+                text = str(params["event"]["text"])
+                if text.startswith("💾"):
+                    return text
+        return None
+
+    while (said := summary()) is None:
+        server.read()
+    bodies = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+    asked = [m["content"] for body in bodies for m in body.get("messages", [])
+             if m.get("role") == "user" and FOCUS_ASKED in str(m.get("content"))]
+    return before, started, said, str(asked[-1])[str(asked[-1]).index(FOCUS_ASKED):] if asked else ""
+
+
+def test_refine_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/refine [focus]` reviews the conversation now, with automatic reviews turned off (main #87250: `enabled:
+    false` stops only the automatic ones), the focus put ahead of the review's instructions in main's words; what it
+    saved is reported when done. Before anything is said there is nothing to refine."""
+    found = {}
+    for main in (True, False):
+        side, _home, log = sides(main, [{"text": "Noted."}, SAVE, {"text": "Saved."}], REVIEW_OFF)
+        found[main] = _refined(side, log)
+    assert found[True][1] == ("⚗ Reviewing this conversation in the background (focus: remember my drinks) — any "
+                              "memory/skill updates will be reported when done.")
+    assert found[True][2].startswith("💾 Self-improvement review: ")
+    assert found[True][3].endswith("remember my drinks")
+    assert found[False] == found[True]
+
 
 def _alive(pid: int) -> bool:
     stat = Path(f"/proc/{pid}/stat")

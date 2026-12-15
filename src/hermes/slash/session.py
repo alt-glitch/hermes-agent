@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.agent import Refined
 from hermes.slash.reply import (
     Call,
     Choice,
@@ -678,22 +679,53 @@ def _autoprune(call: Call[Host]) -> str:
         return retention.SAVE_FAILED
 
 
+@dataclass(frozen=True, slots=True)
+class SideAnswer:
+    """What a side question came to: the answer, or why there is none (`failed`)."""
+
+    text: str
+    failed: bool = False
+
+
 class Asides(Host, Protocol):
-    def ask_aside(self, question: str) -> str | None:
-        """Start answering *question* beside the conversation; the task's id, None without a conversation."""
+    def ask_aside(self, question: str, words: Callable[[SideAnswer], str]) -> str | None:
+        """Start answering *question* from a snapshot of the conversation, beside its turns (tools denied, nothing
+        stored); once answered, the line *words* makes of it goes where this surface shows a later line (the
+        conversation's notices; the chat that asked). The task's id; None without a conversation to ask (nothing
+        said yet)."""
         ...
 
 
 def btw_app(call: Call[Asides]) -> Reply:
     """`/btw <question>` in the terminal UI and the desktop (`main`'s ui-tui `btw`, `prompt.btw`): a side
-    question answered from a snapshot of the conversation while it carries on; the answer comes later."""
+    question answered from a snapshot of the conversation while it carries on; the answer comes later as
+    `[btw "<question>"] <answer>` (`main`'s terminal UI prints `btw.complete` so; a failure says `error: <why>`)."""
     question = call.args.strip()
     if not question:
         return Reply.say("/btw <question>")
-    task = call.host.ask_aside(question)
+    head = f'[btw "{question}"] '
+    task = call.host.ask_aside(question, lambda said: head + (f"error: {said.text}" if said.failed else said.text))
     if task is None:
         return Reply.say("no active session for /btw", tone=Tone.ERROR)
     return Reply.say(f"btw {task} — answering from a conversation snapshot")
+
+
+def btw_chat(call: Call[Asides]) -> Reply:
+    """`/btw <question>` in a chat (`main`'s gateway `_handle_btw_command`): acknowledged at once, answered from a
+    snapshot of the conversation while its turn carries on, the answer sent to the chat as its own message."""
+    t, question = call.host.strings, call.args.strip()
+    if not question:
+        return Reply.say(t("gateway.btw.usage"))
+    shown = _preview(question)
+
+    def words(said: SideAnswer) -> str:
+        if said.failed:
+            return t("gateway.btw.failed", preview=shown, error=said.text)
+        return t("gateway.btw.answer", preview=shown, answer=said.text)
+
+    if call.host.ask_aside(question, words) is None:
+        return Reply.say(t("gateway.btw.no_history"))
+    return Reply.say(t("gateway.btw.started", preview=shown))
 
 
 class Backgrounds(Host, Protocol):
@@ -714,3 +746,33 @@ def bg_app(call: Call[Backgrounds]) -> Reply:
     if task is None:
         return Reply.say("no active session for /bg", tone=Tone.ERROR)
     return Reply.say(f"bg {task} started")
+
+
+class Refines(Host, Protocol):
+    def refine(self, focus: str) -> Refined | None:
+        """Review the conversation now for memory and skills, *focus* first, in the background (`Session.refine`);
+        what it saves is reported later where the surface shows such lines. None when the conversation is not
+        stored (nothing said yet). Raises ValueError with the user's words when it may not change."""
+        ...
+
+
+def refine(call: Call[Refines]) -> Reply:
+    """`/refine [focus]` on every surface, in the words of `main`'s terminal UI (`tui_gateway`
+    `_format_live_refine_output`) and gateway (`_handle_refine_command`), which are the same: review this
+    conversation now, whatever the automatic review's cadence or `enabled` say (main #87250), and report what it
+    saved when done ("💾 Self-improvement review: ...")."""
+    t, focus = call.host.strings, call.args.strip()
+    if call.host.busy:
+        return Reply.say(t("gateway.shared.agent_running_retry_later", command="refine"))
+    try:
+        done = call.host.refine(focus)
+    except ValueError as error:
+        return Reply.say(str(error), tone=Tone.ERROR)
+    if done is None:
+        return Reply.say(t("gateway.refine.nothing_yet"))
+    if done is Refined.EMPTY:
+        return Reply.say(t("gateway.refine.empty"))
+    # UNAVAILABLE on these surfaces is a review of this conversation still running (cron runs are refused above):
+    # `main` joins it and answers as started (`prepare_background_review_run` returns None, gateway/session_refine.py).
+    tail = t("gateway.refine.focus_suffix", focus=focus) if focus else ""
+    return Reply.say(t("gateway.refine.started", focus_suffix=tail))
