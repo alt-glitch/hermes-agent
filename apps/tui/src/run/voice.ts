@@ -1,7 +1,12 @@
 /**
- * Voice mode, as main's TUI runs it (`/voice on|off|status`, `voice.record_key`, `voice.record`): with the mode on,
- * the record key starts a take on this machine's microphone and pressing it again ends it (silence ends it too);
- * what was heard is sent as a message. The microphone is the backend's: it runs on the same machine.
+ * Voice mode, as `main`'s terminals run it (`/voice on|off|tts|status`, `voice.record_key`). With the mode on, the
+ * record key starts a take on this machine's microphone (a reply still being read aloud stops first: the person
+ * cuts in) and pressing it again ends it; silence ends it too. What was heard is sent as a message with the spoken
+ * turn's guidance, or put in the composer when `voice.submit_mode` is `draft`. After a spoken message is answered
+ * the reply is read aloud when `/voice tts` is on (every reply when `voice.auto_tts_mode` is not `voice_only`), and
+ * the next take starts by itself (continuous mode), until three takes in a row hear nothing, the person says a stop
+ * phrase, or presses the key while it records. The microphone and speakers are the backend's (same machine): this
+ * module only decides what happens next and says it.
  */
 
 import type { TakeOutcome, WireClient } from '@hermes/wire'
@@ -45,48 +50,238 @@ export function pressed(k: Key, key: RecordKey): boolean {
   return k.ctrl === key.ctrl && k.alt === key.alt && (k.name === key.name || k.text === name)
 }
 
-export class Voice {
-  on = false
-  recording = false
+/** The `voice` settings a take and a reply follow (`config.get`). */
+export interface VoiceSettings {
+  /** `voice.auto_tts`: `/voice on` turns spoken replies on too. */
+  readonly autoTts: boolean
+  /** `voice.auto_tts_mode`: `voice_only` reads aloud only the answers to spoken messages. */
+  readonly autoTtsMode: string
+  /** `voice.submit_mode`: `draft` puts what was heard in the composer (and takes stay one at a time). */
+  readonly submitMode: string
+  /** `voice.stop_phrases`' first phrase, for the hint (empty: the feature is off). */
+  readonly stopHint: string
+}
 
-  /** The record key: start a take, or end the one that runs. The take's outcome when one ended here. */
-  async press(client: WireClient): Promise<TakeOutcome | null> {
-    if (this.recording) {
-      await client.call('voice.record', { action: 'stop' })
-      return null
-    }
-    this.recording = true
-    try {
-      return (await client.call('voice.record', { action: 'start' })).outcome
-    } finally {
-      this.recording = false
-    }
+export const DEFAULT_VOICE: VoiceSettings = {
+  autoTts: false,
+  autoTtsMode: 'voice_only',
+  submitMode: 'send',
+  stopHint: 'stop',
+}
+
+export function voiceSettings(
+  autoTts: unknown,
+  mode: unknown,
+  submit: unknown,
+  stops: unknown,
+): VoiceSettings {
+  const phrases: readonly unknown[] =
+    typeof stops === 'string' ? [stops] : Array.isArray(stops) ? stops : ['stop']
+  const first = phrases.find(p => typeof p === 'string' && p.trim() !== '')
+  return {
+    autoTts: autoTts === true,
+    autoTtsMode: typeof mode === 'string' ? mode : DEFAULT_VOICE.autoTtsMode,
+    submitMode: typeof submit === 'string' ? submit : DEFAULT_VOICE.submitMode,
+    stopHint: typeof first === 'string' ? first.trim() : '',
   }
 }
 
-/** What a take's outcome does: the words heard go out as a message; silence and failures are said. */
-export function heard(
-  outcome: TakeOutcome,
-  s: Strings,
-):
-  | { kind: 'send'; text: string }
-  | { kind: 'note'; level: 'info' | 'error'; text: string }
-  | { kind: 'none' } {
-  switch (outcome.kind) {
-    case 'heard':
-      return outcome.text.trim() === ''
-        ? { kind: 'note', level: 'info', text: s.t('own.noSpeech') }
-        : { kind: 'send', text: outcome.text }
-    case 'silent':
-      return { kind: 'note', level: 'info', text: s.t('own.noSpeech') }
-    case 'failed':
-      return { kind: 'note', level: 'error', text: s.t('own.voiceFailed', outcome.reason) }
-    case 'busy':
-    case 'stopped':
-      return { kind: 'none' }
-    default: {
-      const _exhaustive: never = outcome
-      return _exhaustive
+/** The spoken turn's note to the model (rides on its copy of the message, not the system prompt). */
+export const SPOKEN_GUIDANCE =
+  'Voice input. Respond conversationally in two or three short sentences. Avoid code blocks and Markdown.'
+
+/** What the loop asks of the screen. */
+export interface VoiceHost {
+  client(): WireClient
+  settings(): VoiceSettings
+  strings(): Strings
+  /** Send what was heard as a message (with the spoken turn's guidance). */
+  send(text: string): Promise<void>
+  /** Put what was heard in the composer. */
+  draft(text: string): void
+  note(level: 'info' | 'error', text: string): void
+  /** The conversation is idle and nothing asks the person anything: a take may start by itself. */
+  ready(): boolean
+  render(): void
+}
+
+export type VoicePhase = 'idle' | 'recording' | 'transcribing' | 'speaking'
+
+export class Voice {
+  on = false
+  tts = false
+  phase: VoicePhase = 'idle'
+  /** The words a streaming provider heard so far in the take that runs. */
+  partial = ''
+  /** The next take starts by itself once the answer is in (and read aloud). */
+  private continuous = false
+  /** A spoken message waits for its answer. */
+  private awaiting = false
+  /** Takes in a row that heard nothing. */
+  private silent = 0
+  /** A take ended here (Ctrl+C): its words are dropped when it answers. */
+  private dropped = false
+
+  constructor(private readonly host: VoiceHost) {}
+
+  /** The status line's voice segment (main's appChrome: `● REC`, `◉ STT`, `voice on [tts]`, `voice off`). */
+  label(): string {
+    const s = this.host.strings()
+    if (this.phase === 'recording') return s.t('session.main.voiceRec')
+    if (this.phase === 'transcribing') return s.t('session.main.voiceStt')
+    const mode = s.t(this.on ? 'session.main.voiceOn' : 'session.main.voiceOff')
+    return this.tts ? mode + s.t('session.main.voiceTtsSuffix') : mode
+  }
+
+  /** `/voice on`: the mode, and spoken replies when `voice.auto_tts` says so. */
+  enable(): void {
+    this.on = true
+    this.tts = this.host.settings().autoTts
+    this.silent = 0
+  }
+
+  /** `/voice off`, a stop phrase, three silent takes: the mode ends, and what runs stops. */
+  disable(): void {
+    this.on = false
+    this.tts = false
+    this.end()
+  }
+
+  /** `/voice tts`: spoken replies on or off (off silences the one being read). */
+  toggleTts(): void {
+    this.tts = !this.tts
+    if (!this.tts && this.phase === 'speaking') void this.silence()
+  }
+
+  /** The record key: a take starts (cutting in on a reply), or the take that runs ends and is transcribed. */
+  press(): void {
+    if (this.phase === 'recording') {
+      this.continuous = false
+      void this.host
+        .client()
+        .call('voice.record', { action: 'stop' })
+        .catch(() => null)
+      return
+    }
+    if (this.phase === 'transcribing') return
+    this.continuous = this.host.settings().submitMode !== 'draft'
+    this.silent = 0
+    void this.take()
+  }
+
+  /** Ctrl+C or Esc while a take records or a reply is read: both stop, nothing heard is sent, no take follows. */
+  interrupt(): boolean {
+    if (this.phase === 'idle') return false
+    this.end()
+    return true
+  }
+
+  /** A turn of this conversation finished: read the reply aloud if asked, then start the next take. */
+  async answered(reply: string | null, answered: boolean): Promise<void> {
+    const spoken = this.awaiting
+    this.awaiting = false
+    if (!this.on) return
+    const read = this.host.settings().autoTtsMode !== 'voice_only' || spoken
+    if (this.tts && answered && reply !== null && read) {
+      this.phase = 'speaking'
+      this.host.render()
+      const played = await this.host
+        .client()
+        .call('voice.play', { text: reply })
+        .catch((error: unknown) => ({ outcome: 'failed' as const, reason: String(error) }))
+      if (this.phase === 'speaking') this.phase = 'idle'
+      if (played.outcome === 'failed') this.host.note('error', `voice: ${played.reason}`)
+      if (played.outcome === 'stopped' && this.phase !== 'idle') return // the person cut in with a take
+    }
+    if (spoken && this.continuous && this.on && this.phase === 'idle' && this.host.ready()) void this.take()
+    this.host.render()
+  }
+
+  /** While a take records: its phase and the words heard so far (the screen's clock asks). */
+  async peek(): Promise<void> {
+    if (this.phase !== 'recording' && this.phase !== 'transcribing') return
+    const live = await this.host
+      .client()
+      .call('voice.record', { action: 'peek' })
+      .catch(() => null)
+    if (live === null || live.outcome.kind !== 'live' || live.outcome.phase === 'idle') return
+    if (this.phase !== 'recording' && this.phase !== 'transcribing') return
+    this.phase = live.outcome.phase
+    this.partial = live.outcome.partial
+  }
+
+  private end(): void {
+    this.continuous = false
+    this.awaiting = false
+    if (this.phase === 'recording' || this.phase === 'transcribing') {
+      this.dropped = true
+      void this.host
+        .client()
+        .call('voice.record', { action: 'stop' })
+        .catch(() => null)
+    }
+    if (this.phase === 'speaking') void this.silence()
+    this.phase = 'idle'
+    this.partial = ''
+  }
+
+  private async silence(): Promise<void> {
+    await this.host
+      .client()
+      .call('voice.play', { action: 'stop' })
+      .catch(() => null)
+  }
+
+  private async take(): Promise<void> {
+    this.phase = 'recording'
+    this.partial = ''
+    this.dropped = false
+    this.host.render()
+    const taken = await this.host
+      .client()
+      .call('voice.record', { action: 'start' })
+      .catch((error: unknown) => ({ outcome: { kind: 'failed', reason: String(error) } as const }))
+    const dropped = this.dropped
+    if (this.phase === 'recording' || this.phase === 'transcribing') this.phase = 'idle'
+    this.partial = ''
+    if (!dropped) await this.heard(taken.outcome)
+    this.host.render()
+  }
+
+  /** What a take's outcome does (main's `voice.transcript` handling, the classic prompt's three silent takes). */
+  private async heard(outcome: TakeOutcome): Promise<void> {
+    const s = this.host.strings()
+    switch (outcome.kind) {
+      case 'heard': {
+        this.silent = 0
+        if (this.host.settings().submitMode === 'draft') return this.host.draft(outcome.text)
+        this.awaiting = true
+        return this.host.send(outcome.text)
+      }
+      case 'silent': {
+        this.silent++
+        if (this.continuous && this.silent >= 3) {
+          this.disable()
+          return this.host.note('info', s.t('gatewayMsg.voice.noSpeechLimit'))
+        }
+        this.host.note('info', s.t('own.noSpeech'))
+        if (this.continuous && this.on && this.host.ready()) void this.take()
+        return
+      }
+      case 'stop_phrase':
+        this.disable()
+        return this.host.note('info', s.t('gatewayMsg.voice.stopPhrase'))
+      case 'failed':
+        this.continuous = false
+        return this.host.note('error', s.t('own.voiceFailed', outcome.reason))
+      case 'busy':
+      case 'stopped':
+      case 'live':
+        return
+      default: {
+        const _exhaustive: never = outcome
+        return _exhaustive
+      }
     }
   }
 }

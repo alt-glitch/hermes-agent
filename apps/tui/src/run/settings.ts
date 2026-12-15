@@ -6,7 +6,14 @@ import { Strings } from '../strings'
 import type { Theme } from '../view/theme'
 import { skinnedWith } from '../view/skin'
 import { DAY, NIGHT } from '../views/palette'
-import { DEFAULT_RECORD_KEY, recordKey, type RecordKey } from './voice'
+import {
+  DEFAULT_RECORD_KEY,
+  DEFAULT_VOICE,
+  recordKey,
+  voiceSettings,
+  type RecordKey,
+  type VoiceSettings,
+} from './voice'
 import type { ReportConfig } from './reports'
 
 export interface Settings {
@@ -16,6 +23,8 @@ export interface Settings {
   readonly theme: 'auto' | 'light' | 'dark'
   /** `voice.record_key`: what starts and ends a take in voice mode. */
   readonly recordKey: RecordKey
+  /** `voice.auto_tts`, `auto_tts_mode`, `submit_mode`, `stop_phrases`: what a take and a reply do. */
+  readonly voice: VoiceSettings
   /** `display.busy_input_mode`: a message sent while a turn runs waits in the queue (main's terminal-UI default
    * when the profile does not set it), interrupts the turn, or steers it. */
   readonly busyMode: BusyMode
@@ -42,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmDestructive: true,
   theme: 'auto',
   recordKey: DEFAULT_RECORD_KEY,
+  voice: DEFAULT_VOICE,
   busyMode: 'queue',
   indicator: 'kaomoji',
   reasoning: 'expanded',
@@ -57,6 +67,10 @@ const KEYS = [
   'approvals.destructive_slash_confirm',
   'display.tui_theme',
   'voice.record_key',
+  'voice.auto_tts',
+  'voice.auto_tts_mode',
+  'voice.submit_mode',
+  'voice.stop_phrases',
   'display.busy_input_mode',
   'display.tui_status_indicator',
   'display.show_reasoning',
@@ -81,6 +95,12 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
     recordKey: recordKey(read.values['voice.record_key']),
+    voice: voiceSettings(
+      read.values['voice.auto_tts'],
+      read.values['voice.auto_tts_mode'],
+      read.values['voice.submit_mode'],
+      read.values['voice.stop_phrases'],
+    ),
     busyMode: busyMode(
       read.explicit.includes('display.busy_input_mode') ? read.values['display.busy_input_mode'] : null,
     ),

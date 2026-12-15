@@ -1,0 +1,86 @@
+"""The terminal's voice on this machine, through the real server over stdio (`python -m hermes.rpc --stdio`) with a
+stand-in PortAudio (`tests/e2e/fake_audio`) and command providers for speech in and out: what a take hears is
+filtered as `main` filters it before a message goes out (`speech/voice_mode_transcript.py`): a bare stop phrase ends
+the voice chat, a phrase Whisper invents on silence is silence, and the reply just read aloud coming back over the
+microphone is silence; `peek` reports the take that runs; `voice.play` reads a reply aloud, and a take starting
+silences it first (the person cuts in, `main` #40010)."""
+
+import wave
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.e2e import test_rpc_conversation as conversation
+from tests.integration.waiting import until
+
+pytestmark = pytest.mark.platforms("linux")
+world, stdio = conversation.world, conversation.stdio
+FAKE_AUDIO = Path(__file__).parent / "fake_audio"
+
+
+@pytest.fixture
+def speech(world: Any, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A home whose transcription answers the next line of `heard` and whose voice writes `said` and a 2 s clip."""
+    pytest.importorskip("numpy", reason="the audio-io extra is not installed")
+    home, _log = world([])
+    (home / "heard").write_text("")
+    with wave.open(str(home / "clip.wav"), "wb") as clip:
+        clip.setparams((1, 2, 16000, 0, "NONE", ""))
+        clip.writeframes(b"\x00\x10" * 32000)
+    with (home / "config.yaml").open("a") as config:
+        config.write("voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n"
+                     "  stop_phrases: [stop, that will do]\n"
+                     "stt:\n  provider: scripted\n  providers:\n    scripted:\n"
+                     f"      command: head -n 1 '{home}/heard' && sed -i 1d '{home}/heard'\n"
+                     "tts:\n  provider: scripted\n  providers:\n    scripted:\n      type: command\n      format: wav\n"
+                     f"      command: cat {{input_path}} >> '{home}/said' && cp '{home}/clip.wav' {{output_path}}\n")
+    monkeypatch.setenv("PYTHONPATH", str(FAKE_AUDIO))
+    monkeypatch.setenv("FAKE_MICROPHONE", "speech")
+    return home
+
+
+def _take(peer: Any) -> dict[str, Any]:
+    return peer.call("voice.record", {"action": "start"}, timeout=60)["outcome"]
+
+
+def test_a_take_is_filtered_as_main_filters_it(speech: Path, stdio: Any) -> None:
+    (speech / "heard").write_text("That will do.\nStop doing that and try again\nThank you.\nbye\n")
+    peer, _ = stdio(None)
+    assert _take(peer) == {"kind": "stop_phrase", "text": "That will do."}
+    assert _take(peer) == {"kind": "heard", "text": "Stop doing that and try again"}   # a phrase, not the whole
+    assert _take(peer) == {"kind": "silent"}                                            # Whisper on silence
+    assert _take(peer) == {"kind": "heard", "text": "bye"}                              # the one it keeps
+    assert peer.call("voice.record", {"action": "peek"})["outcome"] == {"kind": "live", "phase": "idle",
+                                                                       "partial": ""}
+
+
+def test_a_reply_read_aloud_is_not_heard_back_and_a_take_cuts_it_off(speech: Path, stdio: Any,
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    reply = "The lights in the kitchen are on now."
+    (speech / "heard").write_text("the lights in the kitchen are on now\nwhat about the porch\n")
+    peer, _ = stdio(None)
+    assert peer.call("voice.play", {"text": reply}, timeout=60) == {"outcome": "played", "reason": ""}
+    assert (speech / "said").read_text() == reply
+    assert _take(peer) == {"kind": "silent"}            # the speakers' echo within ten seconds
+    assert _take(peer) == {"kind": "heard", "text": "what about the porch"}
+
+    monkeypatch.setenv("FAKE_SPEAKER", "realtime")      # a 2 s clip takes 2 s to play
+    opened = speech / "speaker-opened"
+    monkeypatch.setenv("FAKE_SPEAKER_OPENED", str(opened))
+    monkeypatch.setenv("FAKE_MICROPHONE", "forever")
+    mic = speech / "mic-opened"
+    monkeypatch.setenv("FAKE_MICROPHONE_OPENED", str(mic))
+    (speech / "heard").write_text("wait a moment\n")
+    talker, _ = stdio(None)
+    playing = talker.request("voice.play", {"text": "A long answer that is still being read."})
+    until(opened.exists, timeout=60)
+    take = talker.request("voice.record", {"action": "start"})
+    talker.pump(lambda: playing in talker.replies, timeout=60)
+    assert talker.replies[playing]["result"] == {"outcome": "stopped", "reason": ""}
+    until(mic.exists, timeout=60)
+    assert talker.call("voice.record", {"action": "peek"})["outcome"] == {"kind": "live", "phase": "recording",
+                                                                         "partial": ""}
+    assert talker.call("voice.play", {"text": "Not now."})["outcome"] == "busy"      # the take holds the device
+    assert talker.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": True}
+    talker.pump(lambda: take in talker.replies, timeout=60)
+    assert talker.replies[take]["result"]["outcome"] == {"kind": "heard", "text": "wait a moment"}

@@ -40,6 +40,20 @@ def hallucination(text: str) -> bool:
     return not cleaned or cleaned.rstrip(".!") in _HALLUCINATIONS or bool(_REPEATED.match(cleaned))
 
 
+def stop_phrase(text: str, phrases: object) -> bool:
+    """Is *text* exactly one of `voice.stop_phrases` (`main`'s `is_voice_stop_phrase`)? The whole utterance,
+    lowercased and with surrounding punctuation stripped, must equal a phrase, so "stop doing that and try again"
+    still reaches the agent. One string is one phrase, an empty list turns the check off, anything else malformed
+    is the default `stop`."""
+    if isinstance(phrases, str):
+        phrases = [phrases]
+    if not isinstance(phrases, (list, tuple)):
+        phrases = ("stop",)
+    wanted = {str(p).strip().lower() for p in phrases if isinstance(p, (str, int, float)) and str(p).strip()}
+    cleaned = text.strip().lower().strip(".,!?;: \t\n\"'")
+    return bool(cleaned) and cleaned in wanted
+
+
 def is_reply_echo(text: str, reply: str) -> bool:
     """Was a take made near playback just the reply coming back over the mic?
     Short answers survive even if the agent just said the same word. A partial recording

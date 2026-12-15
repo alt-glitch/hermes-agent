@@ -752,7 +752,9 @@ test('voice mode: the record key takes one take on the microphone and what was h
     config,
   )
   await waitFor(pty, '● fake-model') // the model is named once the profile (its record key) is read
-  await type(pty, '/voice\r')
+  await type(pty, '/voice\r') // bare: the status, as main's
+  await waitFor(pty, /Mode: +OFF/)
+  await type(pty, '/voice on\r')
   await waitFor(pty, /Voice mode enabled[\s\S]*Ctrl\+R to start\/stop recording/)
   pty.write('\x12') // Ctrl+R, the configured record key: in voice mode it talks instead of searching history
   await waitFor(pty, 'Lights are on.', 30_000)
@@ -765,6 +767,64 @@ test('voice mode: the record key takes one take on the microphone and what was h
   await waitFor(pty, 'history')
   rmSync(words, { recursive: true, force: true })
 }, 60_000)
+
+test('voice chat: a spoken message is answered aloud, the next take starts itself, a stop phrase ends it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tui-voice-'))
+  const heard = join(dir, 'heard')
+  const said = join(dir, 'said')
+  writeFileSync(heard, 'turn on the lights\nThat will do.\n')
+  const clip = join(REPO, 'tests', 'e2e', 'fake_audio', 'clip.wav')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
+    '  auto_tts: true\n  stop_phrases: [that will do]\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: head -n 1 '${heard}' && sed -i 1d '${heard}'\n` +
+    'tts:\n  provider: scripted\n  providers:\n    scripted:\n      type: command\n      format: wav\n' +
+    `      command: cat {input_path} >> '${said}' && cp '${clip}' {output_path}\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'voice-chat',
+    [{ text: 'Lights are on.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE: 'speech' },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, '/voice on\r')
+  await waitFor(pty, /Voice mode enabled \(TTS enabled\)[\s\S]*Say "that will do" to end the voice chat\./)
+  expect(await text(pty)).toContain('voice on [tts]')
+  pty.write('\x12')
+  await waitFor(pty, 'Lights are on.', 30_000)
+  const sent = readFileSync(world.requests, 'utf8')
+  expect(sent).toContain('turn on the lights')
+  expect(sent).toContain('Voice input. Respond conversationally') // the spoken turn's note to the model
+  await waitFor(pty, 'voice: stop phrase — voice chat ended', 30_000) // the next take heard the stop phrase
+  expect(readFileSync(said, 'utf8')).toBe('Lights are on.')
+  expect(readFileSync(world.requests, 'utf8')).not.toContain('That will do')
+  await type(pty, '/voice status\r')
+  await waitFor(pty, /Mode: +OFF[\s\S]*TTS: +OFF/)
+  rmSync(dir, { recursive: true, force: true })
+}, 90_000)
+
+test('voice chat: three takes in a row that hear nothing end continuous mode', async () => {
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 1\n  record_key: ctrl+r\n' +
+    'stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: echo never-called\n'
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty } = await start(
+    'voice-silent',
+    [],
+    { PYTHONPATH: fake, FAKE_MICROPHONE: 'silence' },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, '/voice on\r')
+  await waitFor(pty, 'Voice mode enabled')
+  pty.write('\x12')
+  await waitFor(pty, 'voice: no speech detected 3 times, continuous mode stopped', 60_000)
+  await type(pty, '/voice status\r')
+  await waitFor(pty, /Mode: +OFF/)
+}, 90_000)
 
 test("main's retired names point at /verbose; /verbose density switches compact display and keeps it", async () => {
   const { pty, world } = await start('verbose', [])

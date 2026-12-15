@@ -35,10 +35,10 @@ import { Menu } from './menu'
 import { clientCommand, palette, type ClientHost } from './commands'
 import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
-import { hasInterpolation, interpolate, runShell, spliced } from './shell'
+import { prepare, runShell } from './shell'
 import { faces, Strings } from '../strings'
 import { Confirm } from './confirm'
-import { heard, pressed, Voice } from './voice'
+import { pressed, SPOKEN_GUIDANCE, Voice } from './voice'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { LaunchLatency, trace } from './trace'
@@ -109,7 +109,16 @@ export class TerminalApp {
   private readonly secret = new SecretEntry()
   private readonly asking = new Asking()
   private strings = new Strings()
-  private readonly voice = new Voice()
+  private readonly voice: Voice = new Voice({
+    client: () => this.backend.client,
+    settings: () => this.settings.voice,
+    strings: () => this.strings,
+    send: text => this.inputs.send(this.create(), false, text, undefined, SPOKEN_GUIDANCE),
+    draft: text => this.draft.set(text),
+    note: (level, text) => this.note(level, text),
+    ready: () => this.session.turn.kind === 'idle' && this.session.prompts.length === 0 && !this.stopped,
+    render: () => this.render(),
+  })
   private settings: Settings = DEFAULT_SETTINGS
   private drawn: Screen | null = null
   private readonly selecting = new MouseSelection({
@@ -254,11 +263,16 @@ export class TerminalApp {
       env: this.launch.themeEnv,
       theme: this.look.theme,
     }),
-    voice: () => ({ state: this.voice, key: this.settings.recordKey.label }),
+    voice: () => ({
+      state: this.voice,
+      key: this.settings.recordKey.label,
+      stopHint: this.settings.voice.stopHint,
+    }),
   }
 
   start(): void {
     this.timer = setInterval(() => {
+      if (this.voice.phase === 'recording') void this.voice.peek().then(() => this.render())
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
       // Background work alone moves at the clock's pace (1 Hz), not the spinner's: a long-running server
       // started an hour ago must not redraw the screen four times a second while you read (SPEC §0.4).
@@ -395,8 +409,10 @@ export class TerminalApp {
     this.secret.focus(this.session.prompts[0])
     const notify = signalOf(e)
     if (notify !== null) this.chrome.notify(notify)
-    if (e.kind === 'turn.finished')
+    if (e.kind === 'turn.finished') {
       this.reports.turnEnded(e.outcome !== 'interrupted' && e.outcome !== 'failed')
+      void this.voice.answered(nthReply(this.session.store, 1), e.outcome === 'answered')
+    }
     this.render()
   }
 
@@ -453,7 +469,12 @@ export class TerminalApp {
     if (this.overlays.current !== null) return this.overlays.key(k)
     if (k.ctrl && k.name === 'c' && this.selecting.copy()) return // Ctrl+C with a selection copies it
     this.selecting.clear()
-    if (this.voice.on && pressed(k, this.settings.recordKey)) return void this.talk()
+    if (this.voice.on && pressed(k, this.settings.recordKey)) {
+      this.voice.press()
+      return this.render()
+    }
+    // A take that records or a reply read aloud stops first (the classic prompt's Ctrl+C), nothing else.
+    if (((k.ctrl && k.name === 'c') || k.name === 'escape') && this.voice.interrupt()) return this.render()
     if (k.alt && k.name === 'g' && !k.ctrl) {
       return void this.editor() // main's fallback where Ctrl+G is taken
     }
@@ -637,35 +658,15 @@ export class TerminalApp {
       if (typed === 'moved') return this.render()
       return this.respond(clarify.id, typed)
     }
-    let prepared: string | undefined
-    if (hasInterpolation(text)) {
-      const session = this.session
-      try {
-        prepared = await interpolate(text, async command =>
-          spliced(await this.backend.client.call('shell.exec', { command, cwd: this.launch.cwd })),
-        )
-      } catch (error) {
-        this.note('error', this.strings.t('session.common.interpolationFailed', errorMessage(error)))
-        return this.render()
-      }
-      if (session !== this.session || this.stopped || this.draft.text() !== text) return
-    }
-    await this.inputs.send(this.create(), false, undefined, prepared)
-    this.render()
-  }
-
-  /** The record key in voice mode: a take starts (or the running one ends); what was heard is sent. */
-  private async talk(): Promise<void> {
     const session = this.session
-    const pending = this.voice.press(this.backend.client)
-    this.render()
-    const outcome = await pending.catch(
-      (error: unknown) => ({ kind: 'failed', reason: errorMessage(error) }) as const,
-    )
-    if (outcome === null || session !== this.session || this.stopped) return this.render()
-    const said = heard(outcome, this.strings)
-    if (said.kind === 'send') await this.inputs.send(this.create(), false, said.text)
-    else if (said.kind === 'note') this.note(said.level, said.text)
+    const prepared = await prepare(text, this.backend.client, this.launch.cwd).catch((error: unknown) => {
+      this.note('error', this.strings.t('session.common.interpolationFailed', errorMessage(error)))
+      return null
+    })
+    if (prepared === null) return this.render()
+    if (prepared !== undefined && (session !== this.session || this.stopped || this.draft.text() !== text))
+      return
+    await this.inputs.send(this.create(), false, undefined, prepared)
     this.render()
   }
 
@@ -737,15 +738,7 @@ export class TerminalApp {
         ? { units: Array.from(this.secret.mask), cursor: 0 }
         : { units: draft.view(), cursor: draft.cursor },
       editingPanel: !!editor,
-      completions:
-        editor || this.secret.active
-          ? []
-          : this.inputs.fileChoices().length > 0
-            ? this.inputs.fileChoices().map(f => ({
-                name: `@${f}`,
-                description: f.endsWith('/') ? 'directory' : '',
-              }))
-            : this.composer.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
+      completions: editor || this.secret.active ? [] : this.composer.choices(this.inputs.fileChoices()),
       completion: this.composer.completion,
       picker,
       ...(panel === undefined ? {} : { panel }),
@@ -753,13 +746,15 @@ export class TerminalApp {
       model: this.session.info?.model || this.inputs.route.active?.model || '…',
       window: this.connection.s === 'ready' ? this.chat.window() : null,
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
-      // One quiet hint on an empty conversation (designer #17; main Ink's `Try "explain this codebase"`).
+      // A take's words so far (main's voice partial), or one quiet hint on an empty conversation (designer #17).
       placeholder:
-        this.connection.s !== 'ready'
-          ? 'starting Hermes…'
-          : this.session.store.count === 0 && this.session.turn.kind === 'idle'
-            ? 'Ask anything · / for commands · ? for keys'
-            : '',
+        this.voice.partial !== ''
+          ? this.voice.partial
+          : this.connection.s !== 'ready'
+            ? 'starting Hermes…'
+            : this.session.store.count === 0 && this.session.turn.kind === 'idle'
+              ? 'Ask anything · / for commands · ? for keys'
+              : '',
       notices: notices({
         recent: this.session.notices.slice(this.noticesFrom),
         armed: this.composer.armed,
@@ -767,14 +762,16 @@ export class TerminalApp {
         error,
         reminder,
         hint: this.reminder.hint,
-        recording: this.voice.recording
-          ? this.strings.t('own.recording', this.settings.recordKey.label)
-          : null,
+        recording:
+          this.voice.phase === 'recording'
+            ? this.strings.t('own.recording', this.settings.recordKey.label)
+            : null,
       }),
       attachments: this.inputs.attachmentLabels,
       busyMode: this.settings.busyMode,
       inline: this.launch.inline,
       statusFields: this.settings.statusFields,
+      voice: this.voice.label(),
     })
     this.drawn = s
     this.draw(

@@ -2,7 +2,9 @@
 this directory first on that process's PYTHONPATH. A microphone stream, once started, plays a script from
 `FAKE_MICROPHONE`: `speech` (a second of voice, then silence), `silence`, or `forever` (voice until the stream
 stops). `FAKE_MICROPHONE_OPENED`, when set, names a file written as a stream opens (a test can wait for the take
-to be recording). Speakers swallow what they are given.
+to be recording). Speakers swallow what they are given, at once, or as fast as a real one plays it with
+`FAKE_SPEAKER=realtime`; `FAKE_SPEAKER_OPENED` names a file written as an output stream opens (a test can wait for
+a reply to be playing).
 """
 
 import os
@@ -52,16 +54,23 @@ class RawInputStream:
 
 
 class RawOutputStream:
-    def __init__(self, **_: Any) -> None:
-        pass
+    def __init__(self, *, samplerate: int = 16000, channels: int = 1, dtype: str = "int16", **_: Any) -> None:
+        width = {"uint8": 1, "int16": 2, "int24": 3, "int32": 4}.get(dtype, 2)
+        self._bytes_per_second = samplerate * channels * width
+        self._aborted = threading.Event()
 
     def write(self, data: bytes) -> bool:
+        if os.environ.get("FAKE_SPEAKER") == "realtime":
+            self._aborted.wait(len(data) / self._bytes_per_second)
         return False
 
     def abort(self) -> None:
-        return None
+        self._aborted.set()
 
     def __enter__(self) -> RawOutputStream:
+        if opened := os.environ.get("FAKE_SPEAKER_OPENED"):
+            with open(opened, "a") as marker:
+                marker.write("opened\n")
         return self
 
     def __exit__(self, *_: object) -> None:

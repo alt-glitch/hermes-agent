@@ -73,6 +73,8 @@ export interface ScreenInput {
   readonly window?: number | null
   readonly cwd: string
   readonly placeholder: string
+  /** The voice segment of the status line (`voice off`, `voice on [tts]`, `● REC`, `◉ STT`). */
+  readonly voice?: string
   /** Notices and command output since the last send, newest last. */
   readonly notices?: readonly { readonly level: 'info' | 'warning' | 'error'; readonly text: string }[]
   /** What Enter does while a turn runs (`display.busy_input_mode`): said at the composer's right edge. */
@@ -253,7 +255,10 @@ function tail(
       ? Math.max(0, Math.min(100, Math.round((usage.cache_read_tokens / usage.input_tokens) * 100)))
       : null
   const speed = input.session.speed.reading()
+  const voice = input.voice ?? ''
+  const recording = voice.startsWith('●') ? t.error : voice.startsWith('◉') ? t.warn : t.muted
   return [
+    ...(voice !== '' && ok('voice') ? [{ from: 84, span: sp(`  ${voice}`, { fg: recording }) }] : []),
     ...(hit !== null && ok('cache_hit')
       ? [{ from: 96, span: sp(`  ◎ ${hit}%`, { fg: hit >= 70 ? t.ok : hit >= 40 ? t.warn : t.muted }) }]
       : []),

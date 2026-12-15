@@ -67,6 +67,12 @@ export async function interpolate(text: string, run: (command: string) => Promis
   return out + text.slice(last)
 }
 
+/** A message's `{!cmd}`s run in *cwd* through `shell.exec` (`interpolate`); undefined when it has none. */
+export async function prepare(text: string, client: WireClient, cwd: string): Promise<string | undefined> {
+  if (!hasInterpolation(text)) return undefined
+  return interpolate(text, async command => spliced(await client.call('shell.exec', { command, cwd })))
+}
+
 /** `!command`: run in a shell here (`shell.exec`); it and what it printed stay on this screen only. `shown` says
  * whether `session` is still on screen, drawing it again if so. */
 export async function runShell(

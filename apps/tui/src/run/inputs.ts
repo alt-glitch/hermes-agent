@@ -192,6 +192,7 @@ export class ChatInputs {
     files: readonly DraftFile[],
     replaces: RequestId | null,
     prepared = text,
+    guidance?: string,
   ): PendingInput {
     return {
       request: newRequestId(),
@@ -202,6 +203,7 @@ export class ChatInputs {
       createdAt: this.journal.stamp(),
       replaces,
       ...(files.length ? { attachments: files.map(file => file.id) } : {}),
+      ...(guidance ? { guidance } : {}),
     }
   }
 
@@ -217,7 +219,13 @@ export class ChatInputs {
    * draft left as typed) with the attached files. `retry` resends the input the last attempt kept. `prepared`
    * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both.
    */
-  async send(create: NewSession, retry = false, literal?: string, prepared?: string): Promise<void> {
+  async send(
+    create: NewSession,
+    retry = false,
+    literal?: string,
+    prepared?: string,
+    guidance?: string,
+  ): Promise<void> {
     if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
       return
@@ -228,7 +236,7 @@ export class ChatInputs {
     }
     const item = retry
       ? this.pending.values().next().value
-      : this.item(literal ?? this.draft.text(), this.attached, null, prepared)
+      : this.item(literal ?? this.draft.text(), this.attached, null, prepared, guidance)
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null
@@ -248,6 +256,7 @@ export class ChatInputs {
             mode: this.busyMode(),
             create,
             ...(item.attachments ? { attachments: item.attachments } : {}),
+            ...(item.guidance ? { guidance: item.guidance } : {}),
           })
           if (receipt.request !== item.request) throw new Error('Receipt belongs to another submission')
         },
