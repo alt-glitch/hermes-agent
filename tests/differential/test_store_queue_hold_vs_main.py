@@ -144,7 +144,7 @@ def test_a_retry_names_the_lost_request_it_runs_again(tmp_path: Path) -> None:
     ledger = _admissions(home)
     try:
         ledger.begin(SESSION, "r-lost", Intent.QUEUE, {"text": "slow one"}, epoch=1, generation=1)
-        assert ledger.abandon_started(epoch=2) == 1
+        assert [row.request for row in ledger.abandon_started(epoch=2)] == ["r-lost"]
         (lost,) = ledger.unknown(SESSION)
         assert lost.request == "r-lost" and lost.retry_of is None
         ledger.queue(SESSION, "r-retry", Intent.QUEUE, {"text": "slow one", "retry_of": "r-lost"})

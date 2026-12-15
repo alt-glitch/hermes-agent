@@ -54,7 +54,7 @@ def test_lost_turns_are_acknowledged_not_replayed(tmp_path: Path) -> None:
             ledger = Admissions(db)
             lost = [ledger.begin(sid, f"req-{n}", Intent.QUEUE, {"text": f"lost {n}"}, epoch=1, generation=1)[0]
                     for n in range(2)]
-            assert ledger.abandon_started(epoch=2) == 2   # a later process found them started by a dead one
+            assert len(ledger.abandon_started(epoch=2)) == 2   # a later process found them started by a dead one
         finally:
             db.close()
         # Here a lost turn does not block its session (main's `chat --resume -q` exits 3 until it is discarded).
