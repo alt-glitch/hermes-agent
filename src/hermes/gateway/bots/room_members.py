@@ -14,6 +14,8 @@ and unrevoked. Answers, codes and statuses are main's, so a home gateway of eith
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import sqlite3
 import time
@@ -23,12 +25,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore
+from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject
 from hermes.core.units import EpochSeconds, epoch_seconds
 from hermes.gateway.bots import grants
 from hermes.gateway.bots.grants import GrantError, Permission
+from hermes.gateway.inbound.ledger import ROOM_RUN_PREFIX
 from hermes.gateway.listener.server import Request, Response
 from hermes.store.room_grants import Outranked, RoomGrants, Scope
+from hermes.store.room_sessions import remote_member_session
 from hermes.tools.toolsets import Facts, Table, platform_toolsets
 
 if TYPE_CHECKING:
@@ -43,6 +48,34 @@ _STORE_FAILURES = (sqlite3.Error, OSError)
 class Renew(ValueError):
     """A validly signed grant that was revoked or superseded: the home must ask for a new one (main's
     `RoomGrantReauthorizationRequired`)."""
+
+
+class PolicyChanged(ValueError):
+    """The execution policy a dispatch was seated under is no longer this profile's."""
+
+
+class CatalogChanged(ValueError):
+    """The catalog a dispatch was seated under is no longer what this gateway offers."""
+
+
+class Refused(Exception):
+    """A request the room-member door answers itself (*response*): a grant that cannot pass, or a dispatch that is
+    malformed or no longer matches what this gateway offers."""
+
+    def __init__(self, response: Response) -> None:
+        self.response = response
+
+
+@dataclass(frozen=True, slots=True)
+class MemberTurn:
+    """A member turn a room on another install asked this gateway to run, checked against its grant and catalog."""
+
+    scope: str               # the seat's run namespace: only grants of this seat see the run
+    key: str                 # main's idempotency key, `room:<task>:<generation>`
+    fingerprint: str         # what a replay under the key must repeat
+    dispatch: grants.Dispatch
+    policy: grants.ExecutionPolicy
+    session: SessionId
 
 
 class _BadBody(Exception):
@@ -78,6 +111,101 @@ class RoomMembers:
                 return await asyncio.to_thread(self._revoke, request)
             case _:
                 return None
+
+    # -- member turns (the run routes under a grant) ------------------------------------------------------------------
+
+    @staticmethod
+    def token(request: Request) -> str | None:
+        """The grant a request presents (`Authorization: HermesRoom <grant>`), or None: it uses the API key."""
+        scheme, separator, token = str(request.headers.get("authorization") or "").partition(" ")
+        return token.strip() if separator and scheme.lower() == "hermesroom" else None
+
+    def run_scope(self, request: Request, permission: Permission) -> str:
+        """The run namespace of the seat whose live grant allows *permission* here (main's `room_run_scope`), so its
+        runs, stops and approvals are its own; raises `Refused` with the grant's answer."""
+        try:
+            claims = self._claims(request, permission)
+            self._local(claims)
+        except Exception as error:  # every failure of a grant check is the grant's answer, as main's run routes give it
+            raise Refused(self._refused(error)) from error
+        return _run_scope(claims)
+
+    def admit(self, request: Request, scope: str) -> MemberTurn:
+        """Check a member turn's dispatch against the grant, this profile's catalog and the idempotency key (main's
+        `_normalize_room_dispatch`), and reserve the seat's hidden conversation; raises `Refused`."""
+        try:
+            body = self._body(request)
+        except _BadBody as bad:
+            raise Refused(bad.response) from None
+        if set(body) - {"input", "hosted_room_dispatch"}:
+            raise Refused(self._error(400, "Room dispatch accepts only input and hosted_room_dispatch.",
+                                      "invalid_request_error", "invalid_room_dispatch"))
+        try:
+            dispatch = grants.Dispatch.parse(body.get("hosted_room_dispatch"))
+            token = self.token(request) or ""
+            grants.verify(self._secret(create=False), token, dispatch, time.time())
+            local = self._local(None)
+            if (dispatch.target_profile, dispatch.target_install_id) != (local.profile, local.install_id):
+                raise ValueError("room dispatch target does not match this profile")
+            catalog = self._catalog(local)
+            if not hmac.compare_digest(catalog.policy.policy_digest, dispatch.execution_policy_digest):
+                raise PolicyChanged("room execution policy changed")
+            if not hmac.compare_digest(catalog.digest, dispatch.capability_digest):
+                raise CatalogChanged("room capability catalog changed")
+            if body.get("input") not in (None, dispatch.prompt):
+                raise ValueError("room dispatch input does not match its prompt")
+            key = f"room:{dispatch.task_id}:{dispatch.execution_generation}"
+            if request.headers.get("idempotency-key", "").strip() != key:
+                raise ValueError("room dispatch idempotency key is invalid")
+            session = remote_member_session(self.runtime.app.services.catalog.db,
+                                            home_install_id=dispatch.home_install_id, room_id=dispatch.room_id,
+                                            member_id=dispatch.member_id, profile=local.profile)
+        except Exception as error:  # main answers every dispatch failure with its own text, as a 403
+            raise Refused(self._dispatch_refused(error)) from error
+        fingerprint = hashlib.sha256(grants.canonical(
+            {"input": dispatch.prompt, "hosted_room_dispatch": dispatch.mapping(),
+             "_room_execution_policy": catalog.policy.mapping()})).hexdigest()
+        return MemberTurn(scope=scope, key=key, fingerprint=fingerprint, dispatch=dispatch, policy=catalog.policy,
+                          session=session)
+
+    def close_key(self, request: Request, find_or_close: Callable[[str], str | None]) -> Response:
+        """`POST /v1/room-members/runs/close` (main's `_handle_room_member_run_close`, the grant's stop permission):
+        the run one attempt's key started, else the key closed so that attempt never starts. *find_or_close* is the
+        run store's, keyed by the seat's namespace and the attempt's key."""
+        try:
+            scope = self.run_scope(request, "stop")
+        except Refused as refused:
+            return refused.response
+        try:
+            body = self._body(request)
+        except _BadBody as bad:
+            return bad.response
+        task, generation = body.get("task_id"), body.get("execution_generation")
+        if (set(body) != {"task_id", "execution_generation"} or not isinstance(task, str) or not task
+                or type(generation) is not int or generation < 1):
+            return self._error(400, "Run close takes task_id and execution_generation.", "invalid_request_error",
+                               "invalid_room_run_close")
+        try:
+            found = find_or_close(run_key(scope, f"room:{task}:{generation}"))
+        except _STORE_FAILURES:
+            return self._error(503, "Run store is unavailable.", "server_error", "run_store_unavailable")
+        if found is None:
+            return self._json(200, {"object": "hermes.room_member.run_close", "closed": True})
+        return self._json(200, {"object": "hermes.room_member.run_close", "closed": False,
+                                "run_id": json.loads(found)["run_id"]})
+
+    def _dispatch_refused(self, error: Exception) -> Response:
+        """main's `_room_dispatch_error`: a changed policy or catalog asks the home to seat the member again."""
+        match error:
+            case PolicyChanged() | grants.Unprompted():
+                message, code = "Room execution policy changed; reauthorization is required.", \
+                    "room_execution_policy_changed"
+            case CatalogChanged():
+                message, code = "Room capability catalog changed; reauthorization is required.", \
+                    "room_capability_catalog_changed"
+            case _:
+                message, code = str(error), "invalid_room_dispatch"
+        return self._error(403, message, "invalid_request_error", code)
 
     # -- routes ------------------------------------------------------------------------------------------------------
 
@@ -259,6 +387,18 @@ class RoomMembers:
             return self._error(403, "Room authorization needs to be renewed.", "gateway_auth_error",
                                "room_reauthorization_required")
         return self._error(401, "Room authorization is invalid or expired.", "gateway_auth_error", "invalid_room_grant")
+
+
+def run_key(scope: str, key: str) -> str:
+    """The run store key of one seat's idempotency key."""
+    return f"{ROOM_RUN_PREFIX}{scope}:{key}"
+
+
+def _run_scope(claims: Mapping[str, Any]) -> str:
+    """main's `room_run_scope`: one seat's runs, whichever of its grants authenticated."""
+    parts = (claims[name] for name in ("room_id", "home_install_id", "authority_gateway_id", "authority_epoch",
+                                       "member_id", "target_install_id", "target_profile"))
+    return hashlib.sha256("\0".join(map(str, parts)).encode()).hexdigest()
 
 
 def _section(config: Mapping[str, Any], name: str) -> Mapping[str, Any]:

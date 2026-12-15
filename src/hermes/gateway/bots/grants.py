@@ -64,6 +64,10 @@ class GrantError(ValueError):
     """A grant, catalog or execution policy that is malformed, forged, expired or out of scope."""
 
 
+class Unprompted(GrantError):
+    """A profile whose approvals are off: a turn another install starts must never run unprompted."""
+
+
 def canonical(value: JsonValue) -> bytes:
     """main's `compact_json`: sorted keys, no spaces, ASCII escapes; what every digest and signature covers."""
     return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
@@ -300,7 +304,7 @@ class Catalog:
         """This gateway's catalog for one served profile (main's `catalog_mapping`): direct links only, text only,
         never for a profile whose approvals are off (a remote turn must not run unprompted)."""
         if policy.approval_mode == "off":
-            raise GrantError("remote room execution requires manual or smart approvals")
+            raise Unprompted("remote room execution requires manual or smart approvals")
         value: JsonObject = {
             "installation_id": _identifier(installation_id, "installation_id"), "protocol_versions": [PROTOCOL_VERSION],
             "link_modes": ["direct"], "persistent_process": persistent_process, "text": True, "attachments": False,
@@ -391,6 +395,84 @@ def issue(secret: bytes, seat: Seat, *, grant_id: str, policy_digest: str, issue
         raise GrantError("room grant is too large")
     return token
 
+
+MAX_PROMPT_BYTES = 256 * 1024
+_DISPATCH_NAMES = ("protocol_version", "room_id", "home_install_id", "authority_gateway_id", "authority_epoch",
+                   "member_id", "target_install_id", "target_profile", "task_id", "execution_generation",
+                   "source_event_seq", "cancellation_scope_id", "capability_digest", "execution_policy_digest",
+                   "trace_id")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Dispatch:
+    """One attempt of one member turn, as the room's home sends it with the grant (main's `HostedMemberDispatch`):
+    the seat, the task and its generation, the prompt and the digests the home pinned when it seated the member."""
+
+    protocol_version: int
+    room_id: str
+    home_install_id: str
+    authority_gateway_id: str
+    authority_epoch: int
+    member_id: str
+    target_install_id: str
+    target_profile: str
+    task_id: str
+    execution_generation: int
+    source_event_seq: int
+    cancellation_scope_id: str
+    capability_digest: str
+    execution_policy_digest: str
+    trace_id: str
+    prompt: str
+    prompt_digest: str
+
+    @classmethod
+    def parse(cls, value: object) -> Dispatch:
+        """Exactly main's fields, checked as main checks them (its messages too: the API answers them)."""
+        if not isinstance(value, Mapping):
+            raise GrantError("dispatch must be an object")
+        required = {*_DISPATCH_NAMES, "prompt", "prompt_digest"}
+        if missing := required - set(value):
+            raise GrantError(f"dispatch missing fields: {', '.join(sorted(missing))}")
+        if unknown := set(value) - required:
+            raise GrantError(f"dispatch unknown fields: {', '.join(sorted(map(str, unknown)))}")
+        prompt = value["prompt"]
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise GrantError("prompt must be a non-empty string")
+        if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
+            raise GrantError("prompt is too large")
+        prompt_digest = _digest(value["prompt_digest"], "prompt_digest")
+        if not hmac.compare_digest(hashlib.sha256(prompt.encode("utf-8")).hexdigest(), prompt_digest):
+            raise GrantError("prompt_digest does not match prompt")
+        def name(field: str) -> str:
+            return _identifier(value[field], field)
+
+        def number(field: str) -> int:
+            return _positive(value[field], field)
+
+        return cls(protocol_version=number("protocol_version"), room_id=name("room_id"),
+                   home_install_id=name("home_install_id"), authority_gateway_id=name("authority_gateway_id"),
+                   authority_epoch=number("authority_epoch"), member_id=name("member_id"),
+                   target_install_id=name("target_install_id"), target_profile=name("target_profile"),
+                   task_id=name("task_id"), execution_generation=number("execution_generation"),
+                   source_event_seq=number("source_event_seq"), cancellation_scope_id=name("cancellation_scope_id"),
+                   capability_digest=_digest(value["capability_digest"], "capability_digest"),
+                   execution_policy_digest=_digest(value["execution_policy_digest"], "execution_policy_digest"),
+                   trace_id=name("trace_id"), prompt=prompt, prompt_digest=prompt_digest)
+
+    def mapping(self) -> JsonObject:
+        return {**asdict(self)}
+
+
+def verify(secret: bytes, token: str, dispatch: Dispatch, now: float) -> JsonObject:
+    """The claims of a grant that may start exactly this *dispatch* (main's `verify_room_grant`): live for dispatch,
+    the same protocol, the same seat and the execution policy it was minted under."""
+    claims = decode(secret, token, "dispatch", now)
+    if claims["version"] != dispatch.protocol_version:
+        raise GrantError("room grant protocol does not match dispatch")
+    if any(claims.get(name) != getattr(dispatch, name) for name in (*_SCOPE[1:], "execution_policy_digest")):
+        raise GrantError("room grant scope does not match dispatch")
+    return claims
 
 
 def _claims_of(token: str) -> tuple[bytes, bytes]:
