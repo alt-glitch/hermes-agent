@@ -15,6 +15,10 @@ write each, in the platform's way (`AdapterCaps.image_links`):
 - `NATIVE`: the adapter gets the picture as `Outbound.native` and the platform fetches the URL (Telegram); a
   refused write falls back to `FILE` where the platform takes images, then to `TEXT`.
 
+Only a plain refusal falls back (no wait asked, the chat not gone): a write whose fate is unknown may have
+landed, and sending the picture again, then its link, would show it twice (`main` stopped on an unconfirmed
+send).
+
 Streaming previews hide what `extract` will take out (`hide`), and hold a frame back while the end
 of the text may still become such a tag (`pending`), so no preview shows a tag it later retracts.
 """
@@ -162,11 +166,14 @@ class Fetcher:
                     log.warning("linked image download failed: %s", type(error).__name__)
                     return None
             else:
-                if sniff(response.body) is None:
+                if (kind := sniff(response.body)) is None:
                     log.warning("linked image is not an image (%d bytes)", len(response.body))
                     return None
-                return await asyncio.to_thread(self._keep, image, response.body,
-                                               response.headers.get("content-type", "image/png"))
+                try:
+                    return await asyncio.to_thread(self._keep, image, response.body, kind)
+                except OSError as error:
+                    log.warning("linked image could not be kept: %s", type(error).__name__)
+                    return None
             await self.pause(1.5 * (attempt + 1))
         return None
 
@@ -179,12 +186,18 @@ class Fetcher:
         return path
 
 
-def file_name(url: str, content_type: str) -> str:
-    """The name a downloaded picture is sent under: the URL's last path segment (`main`'s Matrix and
-    Mattermost `url.rsplit("/", 1)[-1].split("?")[0]`), else `image.<ext>`."""
+_PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".avif", ".heic")
+NAME_LIMIT = 128
+
+
+def file_name(url: str, kind: str) -> str:
+    """The name a downloaded picture is sent under: the URL's last path segment when it names a picture
+    file (`main`'s Matrix and Mattermost `url.rsplit("/", 1)[-1].split("?")[0]`), else `image.<ext>` from
+    the type its bytes declare (*kind*, as `main`'s Discord named one so it shows inline)."""
     name = url.rsplit("/", 1)[-1].split("?")[0]
-    if name in ("", ".", "..") or any(c in name for c in "\\\x00"):
-        return f"image.{extension(content_type)}"
+    if (len(name) > NAME_LIMIT or not name.lower().endswith(_PICTURE_SUFFIXES)
+            or any(c in name for c in "\\\x00")):
+        return f"image.{extension(kind)}"
     return name
 
 
@@ -214,16 +227,25 @@ async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Wri
     if mode is ImageLinks.NATIVE:
         sent = await write(Outbound(target, key=f"image:{image.url}",
                                     native=OutImage(image.url, image.alt, image.animated)))
-        if sent.outcome is Outcome.OK:
-            return Sent.PICTURE
+        if not _plainly_refused(sent):
+            return _fate(sent)
         log.warning("%s: the platform refused the linked image: %s", target.chat.platform, sent.error)
         mode = ImageLinks.FILE if MediaKind.IMAGE in caps.files else ImageLinks.TEXT
     path = await fetcher.fetch(image) if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files else None
     if path is not None:
         file = OutFile(str(path), MediaKind.IMAGE, caption)
         sent = await write(Outbound(target, key=f"image:{image.url}", file=file))
-        if sent.outcome is Outcome.OK:
-            return Sent.PICTURE
+        if not _plainly_refused(sent):
+            return _fate(sent)
         log.warning("%s: sending the linked image failed: %s", target.chat.platform, sent.error)
     sent = await write(Outbound(target, image.text(), key=f"image-text:{image.url}"))
-    return Sent.LINK if sent.outcome is Outcome.OK else Sent.NOTHING
+    return Sent.LINK if sent.outcome is not Outcome.REFUSED else Sent.NOTHING
+
+
+def _plainly_refused(sent: SendResult) -> bool:
+    return sent.outcome is Outcome.REFUSED and sent.retry_after is None and not sent.gone
+
+
+def _fate(sent: SendResult) -> Sent:
+    """A picture write that was not plainly refused: shown, or maybe shown (never sent again)."""
+    return Sent.NOTHING if sent.outcome is Outcome.REFUSED else Sent.PICTURE

@@ -25,6 +25,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from telegram_standin import StandIn
 from waiting import until
 
+from hermes.gateway.delivery.writes import ATTEMPTS
+
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("fake_provider_linked", REPO / "tests" / "e2e" / "fake_provider.py")
 assert _spec is not None and _spec.loader is not None
@@ -127,3 +129,32 @@ def test_no_streamed_preview_shows_a_tag_the_final_message_drops(gateway, pictur
     for text in texts:
         assert "![" not in text and "](" not in text and "cat.png" not in text, text
     assert texts[-1].startswith("First a few words") and texts[-1].endswith("frame or two of the preview to be shown.")
+
+
+
+def test_a_photo_telegram_refuses_by_url_is_downloaded_and_uploaded(gateway, pictures: str) -> None:
+    standin, _home = gateway([{"text": f"Look\n![a cat]({pictures}/cat.png)"}],
+                             "security:\n  allow_private_urls: true\n")
+    for _ in range(ATTEMPTS):   # each of the gateway's attempts at the write
+        standin.refuse("sendPhoto", 400, "Bad Request: wrong file identifier/HTTP URL specified")
+    standin.user_says("show me")
+    standin.wait(lambda: len(standin.sent("sendPhoto")) > ATTEMPTS)
+    *by_url, uploaded = standin.sent("sendPhoto")
+    assert [p["photo"] for p in by_url] == [f"{pictures}/cat.png"] * ATTEMPTS
+    name, data = uploaded["photo"]
+    assert (name, data[:8], uploaded["caption"]) == ("cat.png", b"\x89PNG\r\n\x1a\n", "a cat")
+    assert [p["text"] for p in standin.sent()] == ["Look"]   # no link: the picture arrived
+
+
+
+def test_a_photo_refused_by_url_and_as_a_photo_arrives_as_a_document_once(gateway, pictures: str) -> None:
+    """Telegram's adapter sends a picture it will not take as a photo as a document (main's
+    send_image_file did); the gateway then sends no link and nothing twice."""
+    standin, _home = gateway([{"text": f"Look\n![a cat]({pictures}/cat.png)"}],
+                             "security:\n  allow_private_urls: true\n")
+    for _ in range(ATTEMPTS + 1):   # each attempt by URL, then the uploaded photo
+        standin.refuse("sendPhoto", 400, "Bad Request: IMAGE_PROCESS_FAILED")
+    standin.user_says("show me")
+    standin.wait(lambda: standin.sent("sendDocument"))
+    assert len(standin.sent("sendPhoto")) == ATTEMPTS + 1 and len(standin.sent("sendDocument")) == 1
+    assert [p["text"] for p in standin.sent()] == ["Look"]
