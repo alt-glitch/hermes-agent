@@ -171,7 +171,10 @@ class ProviderCall:
     `purpose` is `main` or `auxiliary` (a side task: titles, summaries; `task` names it).
     `environ` is the environment for a program the transport starts: Hermes' child allowlist over the
     profile's environment, plus the names the provider declares in `env`. `cancelled()` turns true when
-    the user interrupts: stop the work and return. `timeout` is the read timeout in seconds."""
+    the user interrupts: stop the work and return. `timeout` is the read timeout in seconds. (1.6) `base_url` is
+    the endpoint a provider that declares one (`[[provider]] base_url`) is to reach: `model.base_url` when the
+    user set it for this provider, else its `base_url_env` variable, else the declared one ("" when it declares
+    none); keys Hermes stored for that endpoint are the ones it hands over."""
 
     provider: str
     model: str
@@ -190,3 +193,4 @@ class ProviderCall:
     credential: Credential | None = None
     environ: Mapping[str, str] = field(default_factory=dict)
     cancelled: Callable[[], bool] = lambda: False
+    base_url: str = ""

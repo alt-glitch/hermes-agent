@@ -71,8 +71,11 @@ def _row(plugins: Plugins, entry: Entry, declared: ModelProvider) -> Provider:
                         base_url=declared.base_url, keys=declared.key_variables,
                         aux_model=declared.aux_model, context_window=declared.context_window,
                         prepare_messages=prepare)
+    # (1.6) A transport that names the endpoint it reaches routes there (keys stored for it bind to it); no HTTP
+    # client of Hermes' ever sends to a transport's route, so the reserved host stands in when it names none.
     return Provider(id=declared.id, wire=ApiMode.CHAT, display=declared.label,
-                    base_url=f"https://{declared.id}.{INVALID_HOST}", keys=declared.key_variables,
+                    base_url=declared.base_url or f"https://{declared.id}.{INVALID_HOST}",
+                    base_url_env=declared.base_url_env, keys=declared.key_variables,
                     auth="plugin", aux_model=declared.aux_model,
                     context_window=declared.context_window,
                     transport=PluginTransport(plugins, entry.id, declared))
@@ -185,7 +188,8 @@ class PluginTransport:
             session_id=request.session_id or "", purpose=route.purpose.value, task=route.task or "",
             max_tokens=request.max_tokens, temperature=request.temperature, reasoning=reasoning,
             response_format=request.response_format, cache_ttl=request.cache_ttl, timeout=float(timeout),
-            credential=credential, environ=self.environ(), cancelled=lambda: cancel.is_set)
+            credential=credential, environ=self.environ(), cancelled=lambda: cancel.is_set,
+            base_url=route.endpoint.url if self.declared.base_url else "")
 
     def _stored(self, row_id: str | None) -> Credential | None:
         """The pool row the route chose, as the plugin stored it; refreshed first (once, under the store's lock,

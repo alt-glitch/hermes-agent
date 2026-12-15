@@ -23,9 +23,9 @@ When (`main`'s moments, all before anything reads the plugins): `hermes update` 
 `hermes setup` and `hermes model` (so their menus offer a default's provider, as a home `main`'s installer set up
 had it), and the start of a conversation, of the gateway and of `hermes acp` (where `main` ran it in a detached
 child, or in the foreground before Desktop and Docker starts). A new profile gets its defaults at the first of
-these (`main` also ran its pass at `hermes profile create`). Nothing happens where `security.allow_lazy_installs` is false or
-`HERMES_DISABLE_LAZY_INSTALLS` is set (`main`'s opt-out). Each enabled default's Python packages are then
-prepared by `installation.prepared`, with its retry schedule.
+these (`main` also ran its pass at `hermes profile create`). Nothing happens where `security.allow_lazy_installs`
+is false or `HERMES_DISABLE_LAZY_INSTALLS` is set (`main`'s opt-out). Each enabled default's Python packages are
+then prepared by `installation.prepared`, with its retry schedule.
 """
 
 import logging

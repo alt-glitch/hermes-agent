@@ -213,7 +213,9 @@ class ModelProvider:
     (`model.provider`, `hermes auth`); `status` and `sign_out` word `hermes auth status|logout|disconnect`;
     `keys`: the API key variables, first wins (in place of `key_env`, and for a transport too: Hermes then picks
     the key as for a built-in, a `hermes auth add` row or the first variable set, and hands it to the transport
-    as `call.credential`, kind `api_key`); `check_key`: the setup's check of a key the person gives."""
+    as `call.credential`, kind `api_key`); `check_key`: the setup's check of a key the person gives; a transport
+    may declare the endpoint it reaches (`base_url`, with `base_url_env` the variable that moves it): keys stored
+    for it are bound to it and the transport gets it as `call.base_url`."""
 
     id: str
     label: str
@@ -235,12 +237,13 @@ class ModelProvider:
     sign_out: Ref | None = None
     keys: tuple[str, ...] = ()
     check_key: Ref | None = None
+    base_url_env: str = ""
 
     @property
     def uses_newer_keys(self) -> bool:
         """Whether it sets a key added in 1.6."""
-        return bool(self.names or self.keys) or any(ref is not None for ref in (self.status, self.sign_out,
-                                                                                self.check_key))
+        return bool(self.names or self.keys or self.base_url_env) or any(
+            ref is not None for ref in (self.status, self.sign_out, self.check_key))
 
     @property
     def key_variables(self) -> tuple[str, ...]:
@@ -670,7 +673,7 @@ class _Reader:
         for index, provider in enumerate(providers):
             if api < ApiVersion(1, 6) and provider.uses_newer_keys:
                 self.problem(f"provider[{index}]",
-                             'names, keys, status, sign_out and check_key require api = "1.6" or later')
+                             'names, keys, base_url_env, status, sign_out and check_key require api = "1.6" or later')
         for index, platform in enumerate(platforms):
             if api < ApiVersion(1, 6) and platform.uses_newer_keys:
                 self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
@@ -864,7 +867,9 @@ class _Reader:
                              t.texts("names", pattern=_ID, rule="lowercase letters, digits, '-' and '_'"),
                              t.ref("status"), t.ref("sign_out"),
                              t.texts("keys", pattern=_ENV, rule="an UPPER_CASE variable name"),
-                             t.ref("check_key")) if ident else None
+                             t.ref("check_key"),
+                             t.text("base_url_env", pattern=_ENV,
+                                    rule="an UPPER_CASE variable name")) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         family = t.text("family", required=True)
