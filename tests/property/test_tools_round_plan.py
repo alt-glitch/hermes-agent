@@ -8,6 +8,8 @@ another (harness items 2 and 3; `main` 271a9d8ec6, cb1e059a98):
   never adjacent, and a shared call starts a new run only when the run it follows ended for a conflict or a barrier.
 """
 
+from itertools import pairwise
+
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -32,7 +34,7 @@ def _clash(left: Access, right: Access) -> bool:
 def test_a_plan_is_the_sequential_run_with_safe_overlap(calls: list[Access]) -> None:
     segments = plan(calls)
     assert [i for s in segments for i in s.calls] == list(range(len(calls)))
-    for before, after in zip(segments, segments[1:], strict=False):
+    for before, after in pairwise(segments):
         assert before.parallel or after.parallel, "two sequential segments side by side"
     for segment in segments:
         if not segment.parallel:
@@ -45,7 +47,7 @@ def test_a_plan_is_the_sequential_run_with_safe_overlap(calls: list[Access]) -> 
                 assert not _clash(left, right)
     # A shared call is held back from the run before it only by a conflict with that run (or the run's end at a
     # barrier): the first call of every parallel segment that follows another parallel segment clashes with it.
-    for before, after in zip(segments, segments[1:], strict=False):
+    for before, after in pairwise(segments):
         if before.parallel and after.parallel:
             first = calls[after.calls[0]]
             assert any(_clash(calls[i], first) for i in before.calls)
