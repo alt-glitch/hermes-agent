@@ -111,8 +111,9 @@ def upgrade_state(home_path: Path, *, keep_backup: bool = True) -> UpgradeReport
 
 
 def create_state(path: Path) -> Database:
-    """A new `state.db` of this Hermes's schema at *path* (any name: `sessions recover` writes its output there)."""
-    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION)
+    """A new `state.db` of this Hermes's schema at *path* (any name: `sessions recover` writes its output there),
+    owner-only like the profile's own (`main`'s StoreHolder secures every store it opens)."""
+    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION, private=True)
 
 
 def open_temporary_state() -> Database:

@@ -14,6 +14,7 @@ import json
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 from contextlib import closing
@@ -127,6 +128,10 @@ def test_recover_as_main(written: Path, tmp_path: Path, kind: str, form: str) ->
         assert _inspection(reports["new"]) == _inspection(reports["main"])
         return
     assert (said["new"][0], _lines(said["new"][1])) == (said["main"][0], _lines(said["main"][1])), said
+    # The rebuilt copy holds every chat: owner-only as `main` makes it (its StoreHolder secures any store it opens).
+    modes = {side: stat.S_IMODE((home / "out.db").stat().st_mode) for side, home in homes.items()
+             if (home / "out.db").exists()}
+    assert modes.get("new") == modes.get("main"), modes
     reports = {side: json.loads((home / "out.db.recovery.json").read_text()) for side, home in homes.items()}
     for key in ("complete", "partial", "verified", "installed"):
         assert reports["new"][key] == reports["main"][key], key
