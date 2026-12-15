@@ -307,6 +307,28 @@ def test_usage_and_context_answer_as_mains_gateway(reports: dict[bool, list[list
         [[_estimates_masked(text) for text in theirs[n]] for n in reads]
 
 
+@pytest.fixture(scope="module")
+def cached(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
+    """One turn whose provider reports cache reads and writes (an Anthropic-like prompt cache), then `/usage`."""
+    root = tmp_path_factory.mktemp("slash-gateway-cached")
+    shown: dict[bool, list[str]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, [{"text": "Hello there, friend.", "cached": 3, "cache_write": 5}])
+            chat.say("hello")
+            chat.idle()
+            shown[main] = chat.say("/usage")
+    return shown
+
+
+def test_usage_counts_the_whole_prompt_with_cache_writes_as_main(cached: dict[bool, list[str]]) -> None:
+    """The prompt total and the session total hold the cache's reads and writes (`main`'s session_prompt_tokens);
+    the uncached input alone is the input row."""
+    theirs, ours = cached[True], cached[False]
+    assert "\nInput tokens: 2\nOutput tokens: 5\nTotal: 15\n" in theirs[0]   # 10 prompt (3 read, 5 written) + 5
+    assert [_estimates_masked(text) for text in ours] == [_estimates_masked(text) for text in theirs]
+
+
 @pytest.mark.xfail(reason="WAITING (agent): the context estimates, files and skills listed above", strict=True)
 def test_usage_and_context_estimates_match_mains_gateway(reports: dict[bool, list[list[str]]]) -> None:
     assert reports[False][:6] == reports[True][:6]
