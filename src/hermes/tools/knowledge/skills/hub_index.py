@@ -17,7 +17,7 @@ from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write, write_json
 from hermes.core.units import Seconds, seconds
-from hermes.tools.knowledge.skills import hub_registries, hub_search
+from hermes.tools.knowledge.skills import hub_registries, hub_search, hub_sources
 from hermes.tools.knowledge.skills.hub_sources import (
     TRUSTED_REPOS,
     Offer,
@@ -451,3 +451,74 @@ def same_skill(identifier: str, source: str = "") -> str:
         with suppress(ValueError):
             return github_offer(text).identifier
     return text
+
+
+_INDEX_ID_PREFIXES = ("skills-sh/", "skills.sh/", "official/", "github/", "clawhub/")
+
+
+def _bare(identifier: str) -> str:
+    return next((identifier[len(p):] for p in _INDEX_ID_PREFIXES if identifier.startswith(p)), identifier)
+
+
+def _entry(rows: Iterable[Any], identifier: str) -> Mapping[str, Any] | None:
+    """`main`'s HermesIndexSource._find_entry: the row with exactly this identifier, else the first whose identifier
+    is the same once a source prefix is taken off both."""
+    listed = [r for r in rows if isinstance(r, dict) and isinstance(r.get("identifier"), str)]
+    return (next((r for r in listed if r["identifier"] == identifier), None)
+            or next((r for r in listed if _bare(r["identifier"]) == _bare(identifier)), None))
+
+
+def _from_index(row: Mapping[str, Any], identifier: str, name: str, repos: hub_sources.Repositories
+                ) -> hub_sources.Package | None:
+    """`main`'s HermesIndexSource.fetch: the folder the index resolved, then its `repo/path`; for a skills.sh row
+    whose folder is not there, the skill found in its repository (a concrete GitHub path that is gone stays gone:
+    never whatever skill remains there). Installed under the folder's name (a root skill: the repository's), a
+    skills.sh skill in a generic `skills/` folder under its slug; recorded under *identifier* and the row's source."""
+    repo, path = str(row.get("repo") or ""), str(row.get("path") or "")
+    slug = path.rstrip("/").rsplit("/", 1)[-1]
+    skills_sh = row.get("source") in ("skills.sh", "skills-sh")
+    found = None
+    for github_id in (row.get("resolved_github_id"), f"{repo}/{path}" if repo and path else None):
+        if isinstance(github_id, str) and github_id:
+            with suppress(ValueError):
+                found = repos.folder(github_id)
+            if found is not None:
+                break
+    if found is None and skills_sh and repo and slug and (at := repos.find(repo, slug)) is not None:
+        found = repos.folder(at)
+    if found is None:
+        return None
+    upstream, folder, files = found
+    named = folder.rsplit("/", 1)[-1] or upstream.rsplit("/", 1)[-1]
+    if skills_sh and named == "skills":
+        named = slug
+    offer = Offer(identifier, named, str(row.get("description") or ""), "", upstream, folder,
+                  source=str(row.get("source") or "hermes-index"))
+    return hub_sources.package(offer, files, name or named)
+
+
+def fetch(local: Path, environ: Mapping[str, str], identifier: str, *, name: str = "",
+          policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT) -> hub_sources.Package:
+    """What `hermes skills install|inspect <identifier>` fetches, in `main`'s source order: a short name resolved
+    through the search first; this install's optional skill; the folder the Skills index names for an identifier it
+    lists (76019320fb: never a same-named folder found by looking); otherwise the source the identifier names."""
+    identifier = target(local, environ, identifier, policy=policy, endpoints=endpoints)
+    optional = optional_skills_dir(environ)
+    plain = (not identifier.startswith(("official/", "https://", "http://"))
+             and hub_sources.well_known(identifier) is None and hub_registries.registry_of(identifier) is None)
+    if plain:
+        http = Http(environ, policy=policy or UrlPolicy())
+        try:
+            rows, _ = _read(contained(local, ".hub/index-cache/hermes-index.json"),
+                            lambda: http.get(endpoints.url(_URL), timeout=15).body)
+        except ValueError:
+            rows = []
+        row = _entry(rows, identifier)
+        if row is not None and row.get("source") in ("github", "skills.sh", "skills-sh"):
+            try:
+                found = _from_index(row, identifier, name, hub_sources.Repositories(http, endpoints))
+            except (Blocked, HttpError, TooLarge, zipfile.BadZipFile) as error:
+                raise ValueError(f"Unable to fetch skill: {error}") from None
+            if found is not None:
+                return found
+    return hub_sources.fetch(optional, identifier, environ, name=name, policy=policy, endpoints=endpoints)

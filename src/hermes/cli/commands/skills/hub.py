@@ -79,13 +79,11 @@ def browse(ctx: Context[SkillsBrowse]) -> int:
 
 
 def _review(ctx: Context[object], identifier: str, name: str = "") -> Package:
-    from hermes.tools.knowledge.skills import hub, hub_index, hub_sources
+    from hermes.tools.knowledge.skills import hub, hub_index
     from hermes.tools.net import UrlPolicy
 
     policy = UrlPolicy.from_settings(_config(ctx), ctx.environ)
-    identifier = hub_index.target(ctx.home.path / "skills", ctx.environ, identifier, policy=policy)
-    package = hub_sources.fetch(hub_sources.optional_skills_dir(ctx.environ), identifier, ctx.environ,
-                                name=name, policy=policy)
+    package = hub_index.fetch(ctx.home.path / "skills", ctx.environ, identifier, name=name, policy=policy)
     result = hub.review(package)
     print(f"{package.name} · {package.offer.identifier} · {result.trust} · {result.verdict}")
     if package.offer.upstream:

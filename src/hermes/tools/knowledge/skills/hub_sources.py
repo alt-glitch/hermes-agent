@@ -208,12 +208,60 @@ def github_offer(identifier: str, name: str = "", description: str = "") -> Offe
     return Offer(f"{source}/{body}", name or parts[-1], description, "", repo, path, source)
 
 
-def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", offer.upstream):
+def _archive(repo: str, http: Http, endpoints: Endpoints) -> bytes:
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
         raise ValueError("Invalid upstream repository in the skill catalog.")
-    relative_path(offer.upstream)
-    archive = http.get(endpoints.url(f"https://codeload.github.com/{offer.upstream}/zip/HEAD")).body
-    return from_archive(archive, offer.path, discover=offer.source == "skills-sh")
+    relative_path(repo)
+    return http.get(endpoints.url(f"https://codeload.github.com/{repo}/zip/HEAD")).body
+
+
+def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
+    return from_archive(_archive(offer.upstream, http, endpoints), offer.path, discover=offer.source == "skills-sh")
+
+
+_GENERIC = (["skills"], [".agents/skills"], [".claude/skills"])
+
+
+class Repositories:
+    """GitHub repositories read for one fetch, each archive downloaded once."""
+
+    def __init__(self, http: Http, endpoints: Endpoints) -> None:
+        self.http, self.endpoints = http, endpoints
+        self.archives: dict[str, bytes] = {}
+
+    def archive(self, repo: str) -> bytes:
+        if repo not in self.archives:
+            self.archives[repo] = _archive(repo, self.http, self.endpoints)
+        return self.archives[repo]
+
+    def folder(self, github_id: str) -> tuple[str, str, dict[str, bytes]] | None:
+        """`owner/repo/path` (`owner/repo/` is the repository root): (repo, path, files), or None when that folder
+        holds no SKILL.md (`main`'s GitHubSource.fetch)."""
+        offer = github_offer("github/" + github_id.rstrip("/"))
+        try:
+            files = from_archive(self.archive(offer.upstream), offer.path)
+        except HttpError:
+            return None
+        return (offer.upstream, offer.path, files) if files.get("SKILL.md") else None
+
+    def find(self, repo: str, slug: str) -> str | None:
+        """Where a skills.sh skill sits in its repository (`main`'s _find_skill_in_repo_tree, then
+        _find_repo_root_skill): the first folder named *slug*, else a lone generic folder (`skills/`), else a
+        SKILL.md that is the only one and sits at the root. A lone folder with another name is another skill."""
+        try:
+            with zipfile.ZipFile(io.BytesIO(self.archive(repo))) as package:
+                skill_mds = sorted(m.filename.partition("/")[2] for m in package.infolist()
+                                   if not m.is_dir() and not stat.S_ISLNK(m.external_attr >> 16)
+                                   and ("/" + m.filename.partition("/")[2]).endswith("/SKILL.md"))
+        except (HttpError, zipfile.BadZipFile):
+            return None
+        for path in skill_mds:
+            if path == f"{slug}/SKILL.md" or path.endswith(f"/{slug}/SKILL.md"):
+                return f"{repo}/{path.removesuffix('/SKILL.md')}"
+        folders = [path.removesuffix("SKILL.md").rstrip("/") for path in skill_mds]
+        if folders in _GENERIC:
+            return f"{repo}/{folders[0]}"
+        return f"{repo}/" if skill_mds == ["SKILL.md"] else None
 
 
 WELL_KNOWN = "/.well-known/skills"
@@ -362,6 +410,11 @@ def fetch(optional: Path, identifier: str, environ: Mapping[str, str], *, name: 
             files = _fetch(offer, http, endpoints) if offer.upstream else _local(folder)
     except (Blocked, HttpError, TooLarge, zipfile.BadZipFile) as error:
         raise ValueError(f"Unable to fetch skill: {error}") from None
+    return package(offer, files, name)
+
+
+def package(offer: Offer, files: Mapping[str, bytes], name: str = "") -> Package:
+    """The package of *offer*'s *files*, installed under *name* when one is given."""
     if not files.get("SKILL.md"):
         raise ValueError("Skill package has no SKILL.md.")
     # Keep main's 16-hex content hash for check/update. The review digest also binds
