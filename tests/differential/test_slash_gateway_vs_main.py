@@ -195,9 +195,9 @@ def test_approvals_and_plan_answer_as_mains_gateway(chats: Callable[..., Chat]) 
     assert shown[True][2] == ["Approval mode: off (persistent profile setting)."]
     assert shown[True][5] == ["Planning: add tests", "Second answer."]
     assert shown[False] == shown[True]
-    # The first turn differs on purpose here: main appends its first-message onboarding note
-    # (agent/onboarding.py), which the rewrite does not have yet (reported to the gateway workstream).
-    assert asked[False][-1] == asked[True][-1] and asked[True][-1].startswith("[/plan — plan mode]")
+    # Every turn, the first with main's first-message onboarding note (agent/onboarding.py) in the intended envelope.
+    assert asked[False] == [as_intended(text) for text in asked[True]]
+    assert asked[True][-1].startswith("[/plan — plan mode]")
 
 
 LONG = "words to fold " * 300   # long turns, so a summary is smaller than what it replaces (as main_home.py does)
