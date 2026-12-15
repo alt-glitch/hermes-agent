@@ -271,9 +271,17 @@ describe('the app', () => {
       const png =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
       await invoke('clipboard.writeImage', { dataUrl: png })
+      // What was written comes back as PNG bytes (clipboard.readImage).
+      const read = await page.eval<number[] | null>(
+        "window.hermes.invoke('clipboard.readImage').then(bytes => bytes && [...bytes.slice(0, 8)])",
+      )
+      expect(read).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
       expect(await refused('clipboard.writeImage', { dataUrl: 'data:text/html;base64,PGI+' })).toContain(
         'dataUrl',
       )
+    },
+    'clipboard.readImage': async () => {
+      // The clipboard.writeImage row reads its image back.
     },
     'notify.show': async () => {
       expect(

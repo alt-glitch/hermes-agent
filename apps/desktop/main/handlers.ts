@@ -27,10 +27,13 @@ import type { Settings } from './settings.ts'
 import type { Updater } from './updates/updater.ts'
 import { Downloads } from './downloads.ts'
 import { saveWebImage } from './web-image.ts'
+import { readClipboardPng, runProgram } from './clipboard-image.ts'
 import type { Windows } from './windows.ts'
 
 export interface HandlerContext {
   readonly platform: NodeJS.Platform
+  /** Inside WSL2: a clipboard image may only be on the Windows side (`Startup.wsl`). */
+  readonly wsl: boolean
   /** The user's home folder, for `~` in a path. */
   readonly home: string
   readonly logPath: string
@@ -213,6 +216,7 @@ function coreHandlers(
     },
     'clipboard.writeText': ({ text }) => void clipboard.writeText(text),
     'clipboard.readText': () => clipboard.readText(),
+    'clipboard.readImage': () => readClipboardPng(clipboard, ctx.wsl ? { run: runProgram } : null),
     'clipboard.writeImage': async ({ dataUrl }) => {
       const image = nativeImage.createFromDataURL(dataUrl)
       if (image.isEmpty()) throw new Error('That image could not be read.')

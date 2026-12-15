@@ -23,7 +23,8 @@ const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x
 
 export interface ClipboardItemLike {
   readonly types: readonly string[]
-  getType(type: string): Promise<Blob>
+  /** Electron answers a Blob, or a bookmark for a bookmark type. */
+  getType(type: string): Promise<Blob | object>
 }
 
 export interface ClipboardSource {
@@ -38,7 +39,7 @@ const firstPng = async (items: readonly ClipboardItemLike[]): Promise<Uint8Array
   const [item, ...rest] = items
   if (item === undefined) return null
   const blob = item.types.includes(PNG) ? await item.getType(PNG).catch(() => null) : null
-  const bytes = blob === null ? null : new Uint8Array(await blob.arrayBuffer())
+  const bytes = blob instanceof Blob ? new Uint8Array(await blob.arrayBuffer()) : null
   return bytes !== null && bytes.length > 0 ? bytes : firstPng(rest)
 }
 

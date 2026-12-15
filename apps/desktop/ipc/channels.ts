@@ -173,6 +173,11 @@ export const coreChannels = {
   'file.write': invoke(s.object({ path, text: s.string({ max: 64 << 20 }) }), out<void>()),
   'clipboard.writeText': send(s.object({ text: s.string({ max: 16 << 20 }) })),
   'clipboard.readText': invoke(s.none, out<string>()),
+  /**
+   * The clipboard's image as PNG bytes, null when it has none (main's `saveClipboardImage`; under WSL
+   * the Windows clipboard's): the composer attaches it as a pasted file.
+   */
+  'clipboard.readImage': invoke(s.none, out<Uint8Array | null>()),
   'clipboard.writeImage': invoke(
     s.object({ dataUrl: s.string({ max: 64 << 20, pattern: /^data:image\/(png|jpeg|webp|gif);base64,/ }) }),
     out<void>(),

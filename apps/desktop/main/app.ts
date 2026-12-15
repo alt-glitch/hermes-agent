@@ -413,6 +413,7 @@ export async function start(
       buildHandlers(
         {
           platform,
+          wsl: startup.wsl,
           home: homedir(),
           logPath,
           log,

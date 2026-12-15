@@ -3,6 +3,7 @@
  * frozen value. Nothing else in the main process reads `process.argv` or `process.env`.
  */
 
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { posix, resolve, win32 } from 'node:path'
 import { isProfileId } from '@hermes/desktop-ipc'
@@ -62,6 +63,21 @@ export interface Startup {
    * `XDG_RUNTIME_DIR` (or `/run/user/<uid>`). `ELECTRON_USE_UBUNTU_NOTIFIER` draws no buttons.
    */
   readonly notifications: { readonly bus: string; readonly buttons: boolean }
+  /**
+   * Linux inside WSL2 (`WSL_DISTRO_NAME`, `WSL_INTEROP`, or a Microsoft kernel): WSLg bridges clipboard
+   * text but not images, so a pasted Windows screenshot is read through PowerShell (main's `IS_WSL`).
+   */
+  readonly wsl: boolean
+}
+
+/** The kernel's release string ('' when it cannot be read). */
+const kernelRelease = (): string => {
+  try {
+    return readFileSync('/proc/sys/kernel/osrelease', 'utf8')
+  } catch {
+    // Not Linux, or /proc is not mounted: no kernel to name.
+    return ''
+  }
 }
 
 const flag = (value: string | undefined): boolean => value !== undefined && /^(1|true|yes|on)$/i.test(value)
@@ -141,6 +157,7 @@ export function readStartup(
   platform: NodeJS.Platform,
   packaged: boolean,
   home = homedir(),
+  release: () => string = kernelRelease,
 ): Startup {
   if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') {
     throw new Error(`Hermes desktop does not run on ${platform}`)
@@ -168,6 +185,11 @@ export function readStartup(
     remote: remoteUrl === null ? null : { url: remoteUrl, token: text(env['HERMES_DESKTOP_REMOTE_TOKEN']) },
     skipQuitConfirm: flag(env['HERMES_DESKTOP_SKIP_QUIT_CONFIRM']),
     skipProtocolRegistration: flag(env['HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION']),
+    wsl:
+      platform === 'linux' &&
+      (text(env['WSL_DISTRO_NAME']) !== null ||
+        text(env['WSL_INTEROP']) !== null ||
+        /microsoft|wsl/i.test(release())),
     cdpPort: cdpPortOf(env, packaged),
     updateFeed: text(env['HERMES_DESKTOP_UPDATE_FEED']),
     portalUrl: (
