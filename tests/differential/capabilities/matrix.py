@@ -203,7 +203,7 @@ async def step_ours(adapter: Any, standin: Homeserver, step: Step, files: Path) 
             await asyncio.to_thread(standin.wait, lambda: _redacted(standin), 15)
             return {"ok": True}
         case "approval":
-            result = await adapter.send(approval(ReplyTarget(RIG_CHAT), COMMAND, REASON))
+            result = await adapter.send(approval(ReplyTarget(RIG_CHAT), step.args.get("command", COMMAND), REASON))
             return {"ok": result.outcome is Outcome.OK}
     raise AssertionError(step.op)
 

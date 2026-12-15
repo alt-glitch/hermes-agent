@@ -392,12 +392,15 @@ class TelegramAdapter:
         if isinstance(out.native, OutImage):
             return await self._send_linked(out, out.native)
         chat, thread = _where(out.target.chat)
+        card = approval_html(out.native) if isinstance(out.native, OutApproval) else None
+        if card is not None and Length.UTF16.measure(card) > CAPS.max_len:
+            card = None   # past one message: the gateway's own card fits one, and nothing is cut with Allow offered
         buttons = approval_buttons(out.native) if isinstance(out.native, OutApproval) else out.buttons
         markup = InlineKeyboardMarkup([[InlineKeyboardButton(b.label, callback_data=b.data[:64]) for b in row]
                                        for row in buttons]) if buttons else None
         reply = _reply_to(out.target)
 
-        body = approval_html(out.native) if isinstance(out.native, OutApproval) else to_html(out.text)
+        body = card if card is not None else to_html(out.text)
 
         def html(thread: int | None) -> Write:
             return lambda: self.bot.send_message(chat, body, parse_mode="HTML",

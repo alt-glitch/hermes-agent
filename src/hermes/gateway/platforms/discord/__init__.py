@@ -294,8 +294,8 @@ class DiscordAdapter:
             result = await uploads.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
         elif forum:
             result = await self._forum_post(channel_id, base, out.text)
-        elif isinstance(out.native, OutApproval):
-            result = await self._post(channel_id, base | approval_message(out.native))
+        elif isinstance(out.native, OutApproval) and len((card := approval_message(out.native))["content"]) <= MAX_LEN:
+            result = await self._post(channel_id, base | card)
         else:
             result = await self._post(channel_id, base | {"content": render(out.text)})
         if result.outcome.value == "ok" and out.target.chat.chat_type is ChatType.THREAD:
@@ -455,7 +455,8 @@ def approval_message(card: OutApproval) -> dict[str, Any]:
     """The approval card as `main`'s Discord sent it: the words in the content (an embed alone can be
     invisible on web and mobile), the command in a `bash` fence its backticks cannot close, the reason cut
     to 300 characters, an orange embed titled with the header, and one row of buttons: Allow Once green,
-    Allow Session grey, Always Allow blurple, Deny red."""
+    Allow Session grey, Always Allow blurple, Deny red. Past Discord's 2000 characters the adapter sends the
+    gateway's own card instead (it fits one message), so the command is never cut with Allow offered."""
     code = approval_card.fence(card.command)
     content = (f"⚠️ **{card.header}**\n\n{APPROVAL_QUESTION}\n\n**{APPROVAL_COMMAND_LABEL}**\n"
                f"{code}bash\n{card.command}\n{code}\n"

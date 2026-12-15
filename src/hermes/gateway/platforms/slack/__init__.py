@@ -479,8 +479,20 @@ def approval_blocks(card: OutApproval) -> list[dict[str, Any]]:
             element["style"] = style
         elements.append(element | {"action_id": f"{BUTTON_PREFIX}_{choice.decision.value}",
                                    "value": choice.button.data[:2000]})
-    return [{"type": "section", "text": {"type": "mrkdwn", "text": text[:SECTION_MAX]}},
-            {"type": "actions", "elements": elements}]
+    sections = [{"type": "section", "text": {"type": "mrkdwn", "text": part}} for part in _sections(text)]
+    return [*sections, {"type": "actions", "elements": elements}]
+
+
+def _sections(text: str) -> list[str]:
+    """*text* in parts of at most one section's 3000 characters, cut at a line break where there is one (a card
+    past it is never cut short: `main` sent the whole command ahead of a shortened card instead)."""
+    parts: list[str] = []
+    while len(text) > SECTION_MAX:
+        cut = text.rfind("\n", 0, SECTION_MAX)
+        cut = cut if cut > 0 else SECTION_MAX
+        parts.append(text[:cut])
+        text = text[cut:].lstrip("\n")
+    return [*parts, text]
 
 
 def _status(elapsed: float) -> str:

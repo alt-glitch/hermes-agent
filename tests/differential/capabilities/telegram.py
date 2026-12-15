@@ -296,7 +296,7 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             topic = ChatRef(PLATFORM, ids.chat_id(str(FORUM)), ChatType.GROUP, thread_id=ids.thread_id(str(TOPIC)))
             result = await adapter.send(Outbound(ReplyTarget(topic), args["text"]))
         case "approval":
-            result = await adapter.send(approval(dm, COMMAND, args.get("reason", REASON)))
+            result = await adapter.send(approval(dm, args.get("command", COMMAND), args.get("reason", REASON)))
         case _:
             raise AssertionError(step.op)
     return {"ok": result.outcome is Outcome.OK}

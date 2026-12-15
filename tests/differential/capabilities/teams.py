@@ -213,7 +213,7 @@ def _bound(port: int) -> bool:
 
 async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> dict[str, Any]:
     if step.op == "approval":
-        result = await adapter.send(approval(ReplyTarget(RIG_CHAT), COMMAND, REASON))
+        result = await adapter.send(approval(ReplyTarget(RIG_CHAT), step.args.get("command", COMMAND), REASON))
         return {"ok": result.outcome is Outcome.OK}
     raise AssertionError(step.op)
 

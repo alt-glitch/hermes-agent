@@ -232,7 +232,7 @@ async def own_step(adapter: Any, graph: Graph, step: Step, files: Path) -> dict[
         await adapter.typing(RIG_CHAT)
         return {"ok": True}
     if step.op == "approval":
-        out = approval(target, step.args["command"], step.args["reason"])
+        out = approval(target, step.args["command"], step.args.get("reason", "recursive delete"))
         return {"ok": (await adapter.send(out)).outcome is Outcome.OK}
     raise AssertionError(step.op)
 

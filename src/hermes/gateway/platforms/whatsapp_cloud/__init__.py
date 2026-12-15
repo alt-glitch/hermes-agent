@@ -34,6 +34,7 @@ from hermes.core.platform import Search, which
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
 from hermes.gateway.platforms.whatsapp.markup import render
 from hermes.gateway.platforms.whatsapp_cloud.inbound import Gate, messages, translate
@@ -67,6 +68,10 @@ GRAPH = "https://graph.facebook.com"
 MAX_BODY = 3 * 1024 * 1024
 # platform.whatsapp.approve_button / deny_button
 APPROVAL_LABELS: Final = {Decision.ONCE: "✅ Approve", Decision.DENY: "❌ Deny"}
+BODY_MAX: Final = 1024   # interactive.body.text
+# gateway.exec_approval.truncated_deny_only
+DENY_ONLY: Final = ("Preview shortened ({total} characters) and the full command could not be shown here, so only "
+                    "Deny is offered. Review it in the CLI or Desktop app.")
 RETRY = Wait(2.0)   # Graph names no wait; `main` backed off 2 s before resending
 _RATE_CODES = frozenset({4, 613, 80007, 130429, 131048, 131056})
 _KIND = {MediaKind.IMAGE: "image", MediaKind.STICKER: "image", MediaKind.VIDEO: "video", MediaKind.VOICE: "audio",
@@ -213,7 +218,9 @@ class WhatsAppCloudAdapter:
             block = {"link": out.native.url} | ({"caption": out.native.alt} if out.native.alt else {})
             return await self._message(out, "image", block)
         text = render(out.text)
-        buttons = approval_buttons(out.native) if isinstance(out.native, OutApproval) else out.buttons
+        buttons = out.buttons
+        if isinstance(out.native, OutApproval):
+            text, buttons = approval_card_of(out.native, text)
         if buttons:
             return await self._message(out, "interactive", _interactive(text, buttons))
         if not text.strip():
@@ -307,6 +314,22 @@ def _plain(status: int, text: str) -> Response:
 def _label(text: str, limit: int) -> str:
     text = text.strip()
     return text if len(text) <= limit else text[: max(1, limit - 1)] + "…"
+
+
+def approval_card_of(card: OutApproval, text: str) -> tuple[str, Buttons]:
+    """The approval card's body and quick replies. A card past the 1024 characters a body holds is not cut
+    with Approve still offered: the command is shortened, the card says so and offers only Deny (`main`'s
+    `truncated_deny_only`, for a command it could not show whole)."""
+    if len(text) <= BODY_MAX:
+        return text, approval_buttons(card)
+    notice = DENY_ONLY.format(total=len(card.command))
+    reason = approval_card.fit(card.reason, 200)
+    tail = f"\n```\n\n{card.reason_label}: {reason}\n\n{notice}" + (f"\n\n{card.deadline}" if card.deadline else "")
+    head = f"⚠️ *{card.header}*\n\n```\n"
+    preview = approval_card.fit(card.command, max(0, BODY_MAX - len(head) - len(tail) - len(approval_card.CUT)))
+    deny = tuple(Button(APPROVAL_LABELS[c.decision], c.button.data) for c in card.choices
+                 if c.decision is Decision.DENY)
+    return head + preview + tail, (deny,)
 
 
 def approval_buttons(card: OutApproval) -> Buttons:

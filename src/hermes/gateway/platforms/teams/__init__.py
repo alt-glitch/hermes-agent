@@ -70,7 +70,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway.platforms.teams")
 
 APPROVAL_VERB = "hermes_approve"
-APPROVAL_COMMAND_BUDGET = 2000   # `main`'s _EA_CMD_BUDGET for Teams
 _APPROVAL_STYLES: Final[dict[Decision, Literal["positive", "destructive"]]] = {Decision.ONCE: "positive",
                                                                                Decision.DENY: "destructive"}
 CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True, image_links=ImageLinks.NATIVE,
@@ -397,12 +396,11 @@ def _card(text: str, buttons: Buttons) -> sdk.AdaptiveCard:
 
 def approval_card_of(card: OutApproval) -> sdk.AdaptiveCard:
     """The approval card as `main`'s Teams drew it (`_approval_body`): the header in bold, the command in a
-    code block (cut at 2000 characters), the reason in a subtle block, the deadline line; its buttons with
-    `main`'s labels, Allow Once positive and Deny destructive, verb `hermes_approve`."""
-    command = card.command if len(card.command) <= APPROVAL_COMMAND_BUDGET else \
-        card.command[:APPROVAL_COMMAND_BUDGET] + "..."
+    code block, the reason in a subtle block, the deadline line; its buttons with `main`'s labels, Allow Once
+    positive and Deny destructive, verb `hermes_approve`. The command is shown whole: `main` cut it at 2000
+    characters only after sending it whole just before the card, which the gateway does not do yet."""
     body = [sdk.TextBlock(text=f"⚠️ {card.header}", wrap=True, weight="Bolder"),
-            sdk.TextBlock(text=f"```\n{command}\n```", wrap=True),
+            sdk.TextBlock(text=f"```\n{card.command}\n```", wrap=True),
             sdk.TextBlock(text=f"{card.reason_label}: {card.reason}", wrap=True, is_subtle=True)]
     if card.deadline:
         body.append(sdk.TextBlock(text=card.deadline, wrap=True))

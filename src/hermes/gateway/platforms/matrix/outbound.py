@@ -43,7 +43,6 @@ TYPED_HINT = {
     Decision.ALWAYS: ("Reply `!approve session` to approve this pattern for the session, `!approve always` to "
                       "approve permanently, `!approve` to execute once, or `!deny` to cancel."),
 }
-APPROVAL_COMMAND_BUDGET = 2000   # `main`'s _EA_CMD_BUDGET for Matrix
 REACT_CHOICE = "React to choose."                                       # platform.matrix.picker.react_choice
 WAVEFORM_BARS = 30
 
@@ -80,13 +79,12 @@ def controls(buttons: Buttons) -> tuple[str, dict[str, str]]:
 
 def approval(card: OutApproval) -> tuple[str, dict[str, str]]:
     """The approval card as `main`'s Matrix sent it, and the emoji -> button data its reactions stand for:
-    the header in bold, the command in a fence its backticks cannot close (cut at 2000 characters), the
-    reason, the deadline line, how to answer by typing (for the highest tier offered; none on a card that
-    offers only Deny), then the reaction legend; the bot seeds ✅ 🌀 ♾️ ❌ for the choices offered."""
-    command = card.command if len(card.command) <= APPROVAL_COMMAND_BUDGET else \
-        card.command[:APPROVAL_COMMAND_BUDGET] + approval_card.CUT
-    code = approval_card.fence(command)
-    text = f"⚠️ **{card.header}**\n{code}\n{command}\n{code}\n{card.reason_label}: {card.reason}"
+    the header in bold, the command in a fence its backticks cannot close, the reason, the deadline line, how
+    to answer by typing (for the highest tier offered; none on a card that offers only Deny), then the
+    reaction legend; the bot seeds ✅ 🌀 ♾️ ❌ for the choices offered. The command is shown whole: `main` cut
+    it at 2000 characters only after sending it whole just before the card, which the gateway does not do yet."""
+    code = approval_card.fence(card.command)
+    text = f"⚠️ **{card.header}**\n{code}\n{card.command}\n{code}\n{card.reason_label}: {card.reason}"
     text += f"\n\n{card.deadline}" if card.deadline else ""
     offered = [c.decision for c in card.choices]
     tier = next((d for d in (Decision.ALWAYS, Decision.SESSION, Decision.ONCE) if d in offered), None)

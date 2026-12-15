@@ -259,7 +259,7 @@ async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbo
 
 async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> dict[str, Any]:
     assert step.op == "approval"
-    result = await adapter.send(approval(ReplyTarget(RIG_CHAT), COMMAND, REASON))
+    result = await adapter.send(approval(ReplyTarget(RIG_CHAT), step.args.get("command", COMMAND), REASON))
     return {"ok": result.outcome is Outcome.OK}
 
 
