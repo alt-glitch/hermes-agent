@@ -213,7 +213,7 @@ class ModelProvider:
     (`model.provider`, `hermes auth`); `status` and `sign_out` word `hermes auth status|logout|disconnect`;
     `keys`: the API key variables, first wins (in place of `key_env`, and for a transport too: Hermes then picks
     the key as for a built-in, a `hermes auth add` row or the first variable set, and hands it to the transport
-    as `call.credential`, kind `api_key`)."""
+    as `call.credential`, kind `api_key`); `check_key`: the setup's check of a key the person gives."""
 
     id: str
     label: str
@@ -234,11 +234,13 @@ class ModelProvider:
     status: Ref | None = None
     sign_out: Ref | None = None
     keys: tuple[str, ...] = ()
+    check_key: Ref | None = None
 
     @property
     def uses_newer_keys(self) -> bool:
         """Whether it sets a key added in 1.6."""
-        return bool(self.names or self.keys) or self.status is not None or self.sign_out is not None
+        return bool(self.names or self.keys) or any(ref is not None for ref in (self.status, self.sign_out,
+                                                                                self.check_key))
 
     @property
     def key_variables(self) -> tuple[str, ...]:
@@ -667,7 +669,8 @@ class _Reader:
         """What a manifest uses from a later API than it declares (1.6 on)."""
         for index, provider in enumerate(providers):
             if api < ApiVersion(1, 6) and provider.uses_newer_keys:
-                self.problem(f"provider[{index}]", 'names, keys, status and sign_out require api = "1.6" or later')
+                self.problem(f"provider[{index}]",
+                             'names, keys, status, sign_out and check_key require api = "1.6" or later')
         for index, platform in enumerate(platforms):
             if api < ApiVersion(1, 6) and platform.uses_newer_keys:
                 self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
@@ -860,7 +863,8 @@ class _Reader:
                              t.ref("refresh"), prepare,
                              t.texts("names", pattern=_ID, rule="lowercase letters, digits, '-' and '_'"),
                              t.ref("status"), t.ref("sign_out"),
-                             t.texts("keys", pattern=_ENV, rule="an UPPER_CASE variable name")) if ident else None
+                             t.texts("keys", pattern=_ENV, rule="an UPPER_CASE variable name"),
+                             t.ref("check_key")) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         family = t.text("family", required=True)

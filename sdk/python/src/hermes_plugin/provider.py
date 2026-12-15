@@ -29,6 +29,12 @@ state of its own beside the credential, such as a device key, removes it there):
     def status(credentials: Sequence[Credential], plugin: Plugin) -> ProviderStatus
     def sign_out(credentials: Sequence[Credential], plugin: Plugin, *, revoke: bool, account: str) -> SignedOut
 
+(1.6) A provider keyed by API key variables (`keys = [...]`) gets the key Hermes picked as `call.credential` (kind
+`api_key`), and may check a key the person gives `hermes setup` / `hermes model` before it is chosen
+(`check_key = "module:function"`, a refusal stops the choice):
+
+    def check_key(key: str, plugin: Plugin) -> KeyCheck
+
 Hermes keeps the credential (in the profile's `auth.json`, beside every other provider's sign-in),
 refreshes it once even when several processes need it, and hands the current one to the transport as
 `call.credential`. A plugin never reads or writes `auth.json` itself.
@@ -111,6 +117,15 @@ class SignedOut:
 
     removed: Sequence[str] = ()
     message: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class KeyCheck:
+    """(1.6) The answer of `check_key`: `ok` False keeps `hermes setup` / `hermes model` from choosing the provider
+    with this key; `lines` are printed as they are, either way."""
+
+    ok: bool
+    lines: Sequence[str] = ()
 
 
 class SignIn(Protocol):
