@@ -11,7 +11,8 @@ discovery skips (`.git`, `node_modules`, ...), and no symlink is followed out of
 
 `cache/generated` is never swept, so only its files of the last day go (`main`'s MEDIA_CACHE_MAX_AGE_HOURS).
 
-When the sandbox is closed, the skills edited or written inside it come back (`main`'s `sync_back`): a regular file
+Each command the backend runs first brings the copy up to date (`FileJobs.prepared`). When the sandbox is closed,
+the skills edited or written inside it come back (`main`'s `sync_back`): a regular file
 under `skills/` whose bytes differ from what was sent (or that is new) is written to the same place in the home,
 never through a link out of the skills directory, never into a tree discovery skips; a file changed on both sides
 takes the sandbox's version, with a warning (last write wins, as in `main`). The archive read back is capped
@@ -33,6 +34,7 @@ import posixpath
 import shlex
 import stat
 import tarfile
+import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -43,7 +45,7 @@ from hermes_plugin.terminal import BackendError
 
 from hermes.core import layout
 from hermes.core.paths import is_within
-from hermes.tools.exec.backends.contract import Backend, Finished, Job
+from hermes.tools.exec.backends.contract import Backend, FileJobs, Finished
 from hermes.tools.files.paths import read_block_error
 from hermes.tools.knowledge.skills.catalog import EXCLUDED_DIRS
 from hermes.tools.registry.types import ConversationState, ToolContext
@@ -197,10 +199,15 @@ class Staging:
         self._sent: dict[str, Signature] = {}    # remote path -> the signature of the copy that landed
         self._pushed: dict[str, str] = {}        # remote path -> sha256 of the bytes that landed
         self._last: float | None = None
+        self._lock = threading.RLock()   # one round at a time; the round's own commands pass through
 
     def sync(self, *, force: bool = False) -> None:
         """Copy what changed since the last round (at most one round every `INTERVAL` seconds unless *force*). A
         round that fails is logged and tried again whole before a later command; the command still runs."""
+        with self._lock:
+            self._round(force)
+
+    def _round(self, force: bool) -> None:
         now = self._clock()
         if not force and self._last is not None and now - self._last < INTERVAL:
             return
@@ -314,35 +321,10 @@ class Staging:
             raise BackendError(f"the {what} ended with exit code {done.returncode}: {text}")
 
 
-class Staged:
-    """A remote backend whose copy of the home is brought up to date before each command it runs or starts (`main`'s
-    `_before_execute`). A background job's own polls go to the backend itself."""
-
-    def __init__(self, backend: Backend, staging: Staging) -> None:
-        self.inner, self.staging = backend, staging
-        self.name, self.caps, self.scratch, self.home = backend.name, backend.caps, backend.scratch, backend.home
-
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> Finished:
-        self.staging.sync()
-        return self.inner.run(script, cwd=cwd, timeout=timeout, stop=stop, stdin=stdin)
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> Job:
-        self.staging.sync()
-        return self.inner.start(script, cwd=cwd, pty=pty)
-
-    def close(self) -> None:
-        try:
-            self.staging.pull_back()
-        finally:
-            self.inner.close()
-
-
-def staged(backend: Backend, home: Path, more: Callable[[], list[Entry]] = list) -> Backend:
-    """*backend*, kept supplied with *home*'s files (and *more*: the credential files) when it runs on another
-    machine (`REMOTE`); the first copy is made now."""
-    if backend.name not in REMOTE:
-        return backend
-    staging = Staging(home, backend, more)
-    staging.sync(force=True)
-    return Staged(backend, staging)
+def attach(backend: Backend, home: Path, more: Callable[[], list[Entry]] = list) -> None:
+    """Keep *backend* supplied with *home*'s files (and *more*: the credential files) when it runs on another machine
+    (`REMOTE`); the first copy is made now."""
+    if backend.name in REMOTE and isinstance(backend, FileJobs):
+        staging = Staging(home, backend, more)
+        staging.sync(force=True)
+        backend.staging = staging

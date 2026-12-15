@@ -25,7 +25,7 @@ from hermes.tools.device.backend import DeviceBackend
 from hermes.tools.device.route import DeviceCall
 from hermes.tools.exec import shell, staging
 from hermes.tools.exec.backends import local
-from hermes.tools.exec.backends.contract import Backend
+from hermes.tools.exec.backends.contract import Backend, FileJobs
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, policy, unknown_backend
@@ -76,7 +76,7 @@ class Environment:
         self._clients = contextlib.ExitStack()
         # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
         self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \
-            backend.staging.base if isinstance(backend, staging.Staged) else None
+            backend.staging.base if isinstance(backend, FileJobs) and backend.staging is not None else None
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         """Dispose of clients that still need the backend when this environment is replaced."""
@@ -85,6 +85,8 @@ class Environment:
     def close(self) -> None:
         try:
             self._clients.close()
+            if isinstance(self.backend, FileJobs) and self.backend.staging is not None:
+                self.backend.staging.pull_back()   # what was written in the remote copy comes back first
         finally:
             try:
                 self.backend.close()
@@ -235,7 +237,7 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
                             else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
         try:
-            backend = staging.staged(backend, built.home, partial(staging.credentials, ctx))
+            staging.attach(backend, built.home, partial(staging.credentials, ctx))
         except BaseException:
             backend.close()
             raise

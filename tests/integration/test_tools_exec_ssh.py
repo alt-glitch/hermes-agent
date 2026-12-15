@@ -174,8 +174,8 @@ def test_the_profiles_skills_and_staged_files_reach_the_remote_home(server: tupl
     (attachments, caches) are copied to the remote `~/.hermes` before the first command, kept in step after a change
     or a removal, and a host path to a staged file opens there through the file tools. Trees discovery skips
     (`node_modules`) and symlinks stay behind."""
+    from hermes.tools.exec.backends.contract import FileJobs
     from hermes.tools.exec.environment import active
-    from hermes.tools.exec.staging import Staged
     from hermes.tools.files.read import read_file
 
     ctx = _context(tmp_path, *server)
@@ -200,7 +200,7 @@ def test_the_profiles_skills_and_staged_files_reach_the_remote_home(server: tupl
         (skill / "SKILL.md").write_text("---\nname: demo\n---\nsecond, longer\n")
         attached.unlink()
         env = active(ctx.state)
-        assert env is not None and isinstance(env.backend, Staged)
+        assert env is not None and isinstance(env.backend, FileJobs) and env.backend.staging is not None
         env.backend.staging.sync(force=True)   # the next round, without waiting out its 5 s
         assert (remote / "skills" / "demo" / "SKILL.md").read_text().endswith("second, longer\n")
         assert not (remote / "attachments" / "notes.txt").exists()
