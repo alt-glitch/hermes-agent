@@ -5,7 +5,8 @@
  * (Docker inside a container with no engine) is dimmed and named with its reason. The backend already in use is
  * never dimmed, so a person on it can still read and change the row. The options are main's schema list plus the
  * installed plugins' backends, and the saved value when it is neither (never blanked); `singularity` is a catalogue
- * plugin in main (left core) and, as in the toolset picker, offered only when it is the saved value. Until the probes
+ * plugin in main (left core) and is offered here only when it is the saved value (the toolset picker does not list
+ * it at all, and reads a saved singularity as local, as main's picker does). Until the probes
  * answer, or when the profile runs elsewhere and refuses them, the row is the plain list; another failure is reported.
  */
 import { RpcError, type Json, type TerminalBackend, type TerminalBackends } from '@hermes/wire'
@@ -51,8 +52,13 @@ const useProbes = (profile: string): TerminalBackends | null => {
       .then(
         answer => active && setProbes(answer),
         error => {
-          // A profile run on another machine refuses (its probes are not this machine's): the plain list stands.
-          if (!active || (error instanceof RpcError && error.kind === 'unsupported')) return
+          // A profile run on another machine refuses (its probes are not this machine's), and a backend without
+          // the method has none: the plain list stands, silently, as main's row does.
+          if (
+            !active ||
+            (error instanceof RpcError && ['unsupported', 'method_not_found'].includes(error.kind))
+          )
+            return
           reportFailure(toasts, t.t('settings.toolsets.terminalBackend.failedLoad'))(error)
         },
       )
