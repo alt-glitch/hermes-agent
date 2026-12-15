@@ -516,3 +516,8 @@ trust order, limit; registry fallback; short-name resolution for install/inspect
 (60, "..."), Source (_display_source), Trust (_trust_cell), Identifier (fold), then the "Use: hermes skills inspect
 ..." hint; browse is _render_browse_page (paged, "★ N official optional skill(s)", per-source counts). Yours if
 you take CLI screen parity; the rows to render are `Offer.name/description/source/trust/identifier`.
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

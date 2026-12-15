@@ -1191,3 +1191,19 @@ with a server that died while it ran (harness 34). It is never run again (what i
 same resend answered `"done"`. Worth showing as main's desktop does for a lost admission ("Hermes stopped while
 answering this"), with sending it again as a NEW request id as the retry. The queue behind it is already held at boot
 (`held: true` in `queue.changed`, lifted by `turn.resume`).
+- (integration 23:23) MP7 2a72e5aefe landed: rewrite/first-principles = b7ff34b396 (pushed). flows/thread/sidebar/
+  desktop-plugins E2E 40/0 on the merged tree.
+- (integration 23:45) In the full renderer set at afaa4c6fb6 and b7ff34b396 (load 32-65) "portal: desktop plugin
+  registers isolated live views only after review..." fails both times with `hermes:prefs.write: StoreBusy
+  ui-preferences.json is busy; another Hermes is writing it` and then "timed out waiting for persisted consent"
+  (tmp/w0/e2e-b16full/renderer.log); alone it passes 3/3. One app's own overlapping prefs writes waiting past the
+  3 s lock budget under load drop the user's consent instead of queueing it: worth a look (main/shared-file.ts
+  withLock; serialize writes within the process before taking the file lock).
+- (integration 01:05, CORRECTS my 23:45 guess) desktop-plugins "registers isolated live views..." is not just load:
+  it failed in the full set at load 32 (b14) and 60 (b16full) and alone 0/2 at load ~90 (passed 3/3 alone at 32).
+  Evidence: each failing world keeps an EMPTY lock dir `home/ui-preferences.json.lock/` (no `owner` file; mtime =
+  the failure; worlds w-x8HjbB, w-BLsR1H, w-VVKpO0 under tmp/w0/e2e-b16full/tmp; passing worlds have none). The test
+  launches a second app on the same home (`const next = await w.launch()`, desktop-plugins.e2e.test.ts ~line 117)
+  without quitting the first, and the restarted app's prefs.write gives up after 3 s (LOCK_TIMING.waitMs) on a lock
+  that is only broken after 10 s (staleMs) and, with no owner, is never released by anyone. A user who quits and
+  reopens (or opens a second window process) inside that window loses the write. Holds item 5's E2E tick.

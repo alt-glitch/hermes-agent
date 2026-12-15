@@ -789,6 +789,7 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
     outcome: 'answered',
     error: null,
     failure: null,
+    stopped_by: 'nobody',
     usage,
   })
   await tick()
@@ -836,7 +837,16 @@ test('a stop is said once: the end row, with no notice repeating it; another sto
     t.key('escape')
     await tick()
     expect(t.frame()).not.toContain('esc again') // the second Esc acted: the hint has nothing left to say
-    t.emit({ kind: 'turn.finished', request: id, turn, outcome: 'interrupted', error, failure: null, usage })
+    t.emit({
+      kind: 'turn.finished',
+      request: id,
+      turn,
+      outcome: 'interrupted',
+      error,
+      failure: null,
+      stopped_by: 'user',
+      usage,
+    })
     await tick()
   }
   await run('one', 'interrupted')
@@ -886,6 +896,7 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
     outcome: 'interrupted',
     error: 'interrupted',
     failure: null,
+    stopped_by: 'user',
     usage,
   })
   t.emit({

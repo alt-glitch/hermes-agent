@@ -275,6 +275,7 @@ class ToolOutcome:
     shown: tuple[FileEdit, ...] | Program = ()
     """Display only, never sent: a write's file edits (excluding unchanged and refused writes), or the calls a
     code-mode program made (`execute_code`). One or the other: a call is a write or a program."""
+    stopped: bool = False             # the handler returned because its turn was stopped (status stays main's reading)
 
     @property
     def edits(self) -> tuple[FileEdit, ...]:
@@ -523,6 +524,10 @@ class ToolContext:
     budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
     terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
     pages: PluginPages = PluginPages()   # enabled plugins' page-holding browsers (browser_vault fills there)
+    yield_asked: Callable[[], bool] | None = None
+    """True once (it is taken) when a person's message arrived while this round's tools ran: a foreground command
+    still running is handed to the background so the message is not held behind it (`main` 463292351f). None:
+    nobody can send one."""
 
     @property
     def delegated(self) -> bool:

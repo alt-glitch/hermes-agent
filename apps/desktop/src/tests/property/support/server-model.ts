@@ -330,6 +330,7 @@ const promptFor = (kind: Prompt['kind'], id: PromptId, turn: TurnId, call: ToolC
         turn,
         call,
         questions: [{ id: 'q0', question: 'Which?', choices: ['yes', 'ok'], multi_select: false }],
+        expires_at: null,
       }
     case 'secret':
       return { kind, id, turn, call, name: 'API_KEY', description: 'Done.' }
@@ -493,6 +494,7 @@ class TurnRun {
       error,
       usage,
       failure: null,
+      stopped_by: outcome === 'interrupted' ? 'user' : 'nobody',
     })
     if (outcome !== 'answered')
       server.drafts.push({ kind: 'turn-end', key: `end:${this.id}`, turn: this.id, outcome, error })
