@@ -765,3 +765,8 @@ mean gmi, minimax, minimax-cn? ...". 9cf7707730 dropped gemini/google/google-gem
 saying "core serves gemini, so auth add gemini takes a key", but it does not take a key here: it is refused with
 neither main's hint nor a key prompt. Fix (match main when the google plugin is absent) and record MP8; port-google
 waits with it. (desktop-plugins.e2e at the trial: 6/0, so S5a is fine.)
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

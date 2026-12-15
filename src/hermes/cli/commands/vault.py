@@ -1,10 +1,7 @@
 """Manage local browser logins. Only metadata is printable, and the wizard never accepts secrets on argv."""
 
 import getpass
-import os
-import shutil
 from collections.abc import Callable, Iterator, Mapping
-from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,6 +14,7 @@ from hermes.core.config.views import VaultSection
 from hermes.services.setup.changes import DropValue, SetValue, Stamp
 from hermes.services.setup.files import Files
 from hermes.tools.browser.vault.keys import SERVICE, VaultError
+from hermes.tools.browser.vault.sources import Manager, detected
 from hermes.tools.browser.vault.store import (
     ADDRESS_FIELDS,
     IDENTIFIER_TYPES,
@@ -32,24 +30,10 @@ if TYPE_CHECKING:
     from hermes.cli.table.vault import Add, Migrate, Remove, Sources
 
 
-class Manager(StrEnum):
-    ONEPASSWORD = "onepassword"
-    BITWARDEN = "bitwarden"
-
-    @property
-    def display_name(self) -> str:
-        return "1Password" if self == Manager.ONEPASSWORD else "Bitwarden"
-
-
 def _managers(settings: VaultSection, environ: Mapping[str, str]) -> Iterator[tuple[Manager, str]]:
     """Check the configured binary only when pinned. Discovery never executes a manager."""
-    for manager, binary, section in ((Manager.ONEPASSWORD, "op", settings.onepassword),
-                                     (Manager.BITWARDEN, "bw", settings.bitwarden)):
-        if path := section.binary_path:
-            installed = os.access(path, os.X_OK) if manager == Manager.ONEPASSWORD else Path(path).is_file()
-        else:
-            installed = shutil.which(binary, path=environ.get("PATH", "")) is not None
-        yield manager, "not installed" if not installed else "detected" if section.enabled else "turned off"
+    for manager, present, off in detected(settings, environ):
+        yield manager, "not installed" if not present else "turned off" if off else "detected"
 
 
 def _settings(ctx: Context[object]) -> VaultSection:

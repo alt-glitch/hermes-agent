@@ -293,6 +293,14 @@ pm = ["lock.json", "artifact-mirror.json"]
   "plugins/byterover/*.py",
   "plugins/byterover/*.toml",
 ]
+"share/hermes-agent/plugins/hermes-mobile-app-connector" = [
+  "plugins/hermes-mobile-app-connector/*.py",
+  "plugins/hermes-mobile-app-connector/*.toml",
+  "plugins/hermes-mobile-app-connector/*.yaml",
+]
+"share/hermes-agent/plugins/hermes-mobile-app-connector/schemas" = [
+  "plugins/hermes-mobile-app-connector/schemas/*.json",
+]
 "share/hermes-agent/plugins/bubblewrap" = [
   "plugins/bubblewrap/*.py",
   "plugins/bubblewrap/*.md",

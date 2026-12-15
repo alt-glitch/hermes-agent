@@ -9,8 +9,10 @@ from hermes.core.config.store import ConfigStore
 from hermes.plugins.installation import fetch, ops
 from hermes.plugins.installation.catalog import offers
 from hermes.plugins.installation.ops import Changed, PluginOpError, lock
+from hermes.plugins.installation.records import CatalogPin
 from hermes.plugins.runtime.handle import secret_setting_env, setting_value, settings_path
 from hermes.plugins.runtime.host import Entry, Plugins, State
+from hermes.plugins.scope import left_out
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -69,14 +71,22 @@ def _current(home: Home, name: str, revision: str | None = None) -> Review:
     return review
 
 
+def _resolve(identifier: str, ref: str) -> tuple[fetch.Source, CatalogPin | None]:
+    """A catalog name this version leaves out is refused in its plain sentence before anything is fetched (as
+    `hermes plugins install` refuses it)."""
+    if reason := left_out(identifier.removeprefix("catalog:")):
+        raise PluginOpError(reason)
+    return ops.resolve(identifier, ref=ref)
+
+
 def inspect(identifier: str, ref: str) -> Review:
-    source, _ = ops.resolve(identifier, ref=ref)
+    source, _ = _resolve(identifier, ref)
     manifest, revision = ops.inspect(source)
     return Review(manifest.id, manifest, source.location, revision, State.NOT_ENABLED, (), {})
 
 
 def install(home: Home, identifier: str, ref: str, revision: str, enabled: bool) -> Review:
-    source, pin = ops.resolve(identifier, ref=ref)
+    source, pin = _resolve(identifier, ref)
 
     def confirm(manifest: Manifest, tree: Path) -> bool:
         # Provider plugins normally load on installation. An explicit choice to keep this

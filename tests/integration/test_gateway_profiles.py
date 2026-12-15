@@ -631,9 +631,9 @@ def test_the_launch_profile_keeps_serving_after_a_config_change_rescan(root) -> 
     host = start()
     work = path / "profiles" / "work"
     with (path / "config.yaml").open("a") as config:
-        config.write("# edited\n")
+        config.write("edited_marker: 1\n")
     with (work / "config.yaml").open("a") as config:
-        config.write("# edited\n")
+        config.write("edited_marker: 1\n")
     log = work / "logs" / "gateway.log"
     _until(lambda: "Re-scanned profile 'work'" in _read(path / "logs" / "gateway.log") + _read(log), 45)
     assert host.poll() is None
@@ -642,3 +642,21 @@ def test_the_launch_profile_keeps_serving_after_a_config_change_rescan(root) -> 
     default_chat = Chat(path)
     default_chat.send("still there?", "m2")
     assert default_chat.answer() == "from default"
+
+
+def test_a_hint_latched_in_a_served_profiles_config_does_not_rebuild_it(root) -> None:
+    """A served profile writes `onboarding.seen.<hint>` into its own config.yaml when it shows `main`'s one-time
+    tips (the first busy acknowledgement): the re-scan reads settings, not file times, so that write does not
+    rebuild the profile and stop its running turns; a real settings change to a profile the same pass reaches later
+    (profiles are re-scanned in name order) still does."""
+    path, start = root
+    host = start()
+    home, work = path / "profiles" / "home", path / "profiles" / "work"
+    with (home / "config.yaml").open("a") as config:
+        config.write("onboarding:\n  seen:\n    busy_input_prompt: true\n")
+    with (work / "config.yaml").open("a") as config:
+        config.write("edited_marker: 1\n")
+    logs = (path / "logs" / "gateway.log", work / "logs" / "gateway.log", home / "logs" / "gateway.log")
+    _until(lambda: "Re-scanned profile 'work'" in "".join(_read(log) for log in logs), 45)
+    assert "Re-scanned profile 'home'" not in "".join(_read(log) for log in logs)
+    assert host.poll() is None

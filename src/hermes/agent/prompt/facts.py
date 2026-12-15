@@ -35,11 +35,12 @@ class Facts:
     backend: str              # terminal backend: "local", "docker", ...
     host: Host
     user_home: str
+    load_soul: bool = False   # SOUL.md even with skip_context_files (`main`'s load_soul_identity: cron)
 
     @classmethod
     def of(cls, inputs: PromptInputs, oneshot: bool | None, toolsets: frozenset[str] | None,
            now: clock.Instant | None, context_length: int | None, pass_session_id: bool,
-           skip_context_files: bool, skip_memory: bool) -> Facts:
+           skip_context_files: bool, skip_memory: bool, *, load_soul: bool = False) -> Facts:
         env = inputs.environ
         zone, zone_name = _zone(inputs)
         backend = terminal_backend(inputs.config, env)
@@ -51,7 +52,7 @@ class Facts:
             context_length=context_length if isinstance(context_length, int) and context_length > 0 else None,
             pass_session_id=pass_session_id, skip_context_files=skip_context_files, skip_memory=skip_memory,
             zone=zone, zone_name=zone_name, backend=backend, host=inputs.host or probe_host(),
-            user_home=paths.user_home(env) or "")
+            user_home=paths.user_home(env) or "", load_soul=load_soul)
 
     def agent(self, key: str, default: Any = None) -> Any:
         return self.inputs.config.get(("agent", key), default)

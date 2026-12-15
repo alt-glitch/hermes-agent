@@ -176,9 +176,21 @@ const MoreProfiles = ({
   )
 }
 
-export const AppliesTo = ({ model = false }: { readonly model?: boolean }) => {
+export const AppliesTo = ({
+  model = false,
+  value,
+  onChoose,
+  className,
+}: {
+  readonly model?: boolean
+  /** A page that scopes by its own route (Messaging) passes the agent and how to choose another. */
+  readonly value?: string
+  readonly onChoose?: (name: string) => void
+  readonly className?: string
+}) => {
   const { t, settings, profiles, route, navigate } = useServices()
-  const scope = useScopedConfig()
+  const configured = useScopedConfig()
+  const scope = value ?? configured
   const active = useChatProfile()
   const names = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   if (names.length < 2) return null
@@ -186,13 +198,14 @@ export const AppliesTo = ({ model = false }: { readonly model?: boolean }) => {
   const mode = names.length <= 4 ? 'inline' : names.length <= 12 ? 'overflow' : 'combobox'
   const shown = mode === 'inline' ? names.length : mode === 'overflow' ? 3 : 0
   const choose = (name: string) => {
+    if (onChoose) return onChoose(name)
     const current = route.get()
     if (current.kind === 'page' && current.page === 'settings' && current.query['agentProfile'] !== undefined)
       navigate({ ...current, query: { ...current.query, agentProfile: name } })
     else settings.scope.set(name)
   }
   return (
-    <div className="s-scope" data-slot="settings-profile-scope">
+    <div className={className ? `s-scope ${className}` : 's-scope'} data-slot="settings-profile-scope">
       <div className="s-scope-label">{t.t('settings.profileScope.appliesTo')}</div>
       <div className="s-scope-chips" data-scope-mode={mode}>
         {names.slice(0, shown).map(profile => (

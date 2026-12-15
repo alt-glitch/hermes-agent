@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJob
+from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJobs
 
 if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 CAPS = Capabilities(isolated=False, host_files=False, pty=False, stdin=False)
 
 
-class Ssh:
+class Ssh(FileJobs):
     name = "ssh"
     caps = CAPS
     scratch = "/tmp"
@@ -66,9 +66,6 @@ class Ssh:
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
             return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
-        return FileJob(self, script, cwd)
 
     def close(self) -> None:
         control, self._control = self._control, None
