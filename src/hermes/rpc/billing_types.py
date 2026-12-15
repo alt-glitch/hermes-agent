@@ -99,3 +99,78 @@ class BillingChanged:
     """Saved (`refusal` None), or why the Portal would not."""
 
     refusal: BillingRefusal | None
+
+
+# --- the plan (main's subscription.preview / change / resume / upgrade) ------------------------------------------
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlanRef:
+    subscription_type_id: str
+    """The tier's stable id from the plan catalogue (never its name)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlanQuote:
+    """What choosing a tier would do, charging nothing (main's SubscriptionChangePreview). `effect`: charge_now (an
+    upgrade, `amount_due_now_cents` prorated), scheduled (a downgrade or same-price change at `effective_at`), no_op
+    (already on it), blocked (`reason` says why; also any answer this version cannot read: never charge on a
+    malformed quote)."""
+
+    kind: Literal["quote"] = "quote"
+    effect: Literal["charge_now", "scheduled", "no_op", "blocked"]
+    reason: str
+    current_tier_id: str
+    current_tier_name: str
+    target_tier_id: str
+    target_tier_name: str
+    monthly_credits_delta: str | None
+    amount_due_now_cents: int | None
+    effective_at: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlanPreview:
+    preview: PlanQuote | BillingRefusal
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChangePlan:
+    """Schedule the single end-of-period change: a lower or same-price tier, or (`cancel`) a cancellation. An
+    upgrade charges now and goes through `subscription.upgrade`."""
+
+    subscription_type_id: str = ""
+    cancel: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlanChanged:
+    """Scheduled or cleared (`message` is the Portal's sentence, "" when it sent none), or why not."""
+
+    message: str
+    refusal: BillingRefusal | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpgradePlan:
+    subscription_type_id: str
+    idempotency_key: str = ""
+    """Reuse the key a refused or lost attempt answered so a retry is the same charge; empty mints one."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Upgraded:
+    """The Portal's answer to the paid upgrade. `status` is its own (for example upgraded, requires_action,
+    payment_failed); `recovery_url` finishes a card check or a declined payment on the Portal."""
+
+    kind: Literal["upgraded"] = "upgraded"
+    status: str
+    target_tier_name: str
+    recovery_url: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlanUpgrade:
+    idempotency_key: str
+    upgrade: Upgraded | BillingRefusal

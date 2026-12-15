@@ -11,7 +11,9 @@ flat fields; the rewrite: `refusal`) and the minted key's value.
 One deliberate difference: `main` joins a relative `portalUrl` to its default Portal (`_absolutize_portal_url` calls
 `resolve_portal_base_url()` without the login), so an account on another Portal gets a production link; the rewrite
 joins it to the account's own Portal. They agree for every account on the production Portal; here `main`'s default
-host is read as the stand-in's.
+host is read as the stand-in's. And a quote whose `effect` this version does not know reads `blocked` (main's own
+rule for a missing effect, "never charge on a malformed quote", applied to an unknown one too; main passes an unknown
+string through, which its desktop cannot act on either).
 """
 
 import json
@@ -36,6 +38,7 @@ def _answer(method: str, path: str, status: int, body: Any = None, headers: dict
 
 
 CHARGE = "/api/billing/charge"
+PLAN = "/api/billing/subscription"
 TEN = {"amount_usd": "10"}
 
 
@@ -73,6 +76,26 @@ STEPS: list[tuple[str, dict[str, Any], dict[str, Any], Script]] = [
     ("billing.keep_going_on_credits", {"enabled": False}, {"enabled": False}, []),
     ("billing.keep_going_on_credits", {"enabled": True}, {"enabled": True},
      _answer("PATCH", "/api/billing/keep-going-on-credits", 403, {"error": "insufficient_scope"})),
+    ("subscription.preview", {"subscription_type_id": "plus"}, {"subscription_type_id": "plus"},
+     _answer("POST", PLAN + "/preview", 200, {"effect": "charge_now", "amountDueNowCents": 1234,
+                                              "currentTierId": "free", "targetTierId": "plus",
+                                              "targetTierName": "Plus", "monthlyCreditsDelta": "1000"})),
+    ("subscription.preview", {"subscription_type_id": "free"}, {"subscription_type_id": "free"},
+     _answer("POST", PLAN + "/preview", 200, {"effect": "something_new", "reason": "unknown"})),
+    ("subscription.preview", {"subscription_type_id": "plus"}, {"subscription_type_id": "plus"},
+     _answer("POST", PLAN + "/preview", 403, {"error": "insufficient_scope"})),
+    ("subscription.change", {"subscription_type_id": "plus"}, {"subscription_type_id": "plus"},
+     _answer("PUT", PLAN + "/pending-change", 200, {"message": "Scheduled for Jul 1."})),
+    ("subscription.change", {"cancel": True}, {"cancel": True}, _answer("PUT", PLAN + "/pending-change", 200, {})),
+    ("subscription.change", {"subscription_type_id": "ultra"}, {"subscription_type_id": "ultra"},
+     _answer("PUT", PLAN + "/pending-change", 409, {"error": "upgrade_not_schedulable", "message": "Upgrade now."})),
+    ("subscription.resume", {}, {}, _answer("DELETE", PLAN + "/pending-change", 200, {"message": "Resumed."})),
+    ("subscription.upgrade", {"subscription_type_id": "plus", "idempotency_key": "u-1"},
+     {"subscription_type_id": "plus", "idempotency_key": "u-1"},
+     _answer("POST", PLAN + "/upgrade", 200, {"status": "requires_action", "targetTierName": "Plus",
+                                              "recoveryUrl": "https://portal.example/fix"})),
+    ("subscription.upgrade", {"subscription_type_id": "plus"}, {"subscription_type_id": "plus"},
+     _answer("POST", PLAN + "/upgrade", 429, {"error": "upgrade_cap_exceeded"})),
 ]
 
 MAIN = """
@@ -85,6 +108,9 @@ for method, params, script in steps:
 """
 
 FIELDS = ("charge_id", "status", "amount_usd", "settled_at", "reason")
+QUOTE = ("effect", "reason", "current_tier_id", "current_tier_name", "target_tier_id", "target_tier_name",
+         "monthly_credits_delta", "amount_due_now_cents", "effective_at")
+UPGRADE = ("status", "target_tier_name", "recovery_url", "reason")
 REFUSAL = ("error", "message", "portal_url", "retry_after", "actor", "code", "recovery")
 
 
@@ -98,27 +124,50 @@ def _refused(fields: dict[str, Any]) -> dict[str, Any]:
     return {k: (fields.get(k) or "") if k in STRINGS else fields.get(k) for k in REFUSAL}
 
 
-def _main_outcome(result: dict[str, Any], portal: str) -> dict[str, Any]:
+def _main_outcome(result: dict[str, Any], portal: str, method: str) -> dict[str, Any]:
     if isinstance(result.get("portal_url"), str):
         result = {**result, "portal_url": result["portal_url"].replace(MAIN_DEFAULT_PORTAL, portal)}
     if isinstance(result.get("amount_usd"), int | float):  # main passes the Portal's value through; the wire's
         result = {**result, "amount_usd": str(result["amount_usd"])}  # money is a decimal string
-    if result.get("ok"):
-        shown = FIELDS[1:] if "status" in result else [k for k in FIELDS if k in result]
-        return {"accepted": {k: result.get(k) for k in shown}, "key": result.get("idempotency_key")}
-    return {"refused": _refused(result), "key": result.get("idempotency_key")}
+    key = result.get("idempotency_key")
+    if not result.get("ok"):
+        return {"refused": _refused(result), "key": key}
+    match method:
+        case "subscription.preview":
+            shown = {k: result.get(k) or ("" if k not in ("monthly_credits_delta", "amount_due_now_cents") else None)
+                     for k in QUOTE}
+            if shown["effect"] not in ("charge_now", "scheduled", "no_op", "blocked"):
+                shown["effect"] = "blocked"
+        case "subscription.change" | "subscription.resume":
+            shown = {"message": result.get("message") or ""}
+        case "subscription.upgrade":
+            shown = {k: result.get(k) or "" for k in UPGRADE}
+        case "billing.charge_status":
+            shown = {k: result.get(k) for k in FIELDS[1:]}
+        case _:
+            shown = {k: result.get(k) for k in FIELDS if k in result}
+    return {"accepted": shown, "key": key}
 
 
-def _new_outcome(result: dict[str, Any]) -> dict[str, Any]:
-    if "charge" in result:  # billing.charge_status: one tagged outcome
-        charge = result["charge"]
-        if charge["kind"] == "refused":
-            return {"refused": _refused(charge), "key": None}
-        return {"accepted": {"status": charge["kind"], **{k: charge.get(k) for k in FIELDS[2:]}},
-                "key": None}
-    if result.get("refusal") is None:
-        return {"accepted": {k: result[k] for k in FIELDS if k in result}, "key": result.get("idempotency_key")}
-    return {"refused": _refused(result["refusal"]), "key": result.get("idempotency_key")}
+def _new_outcome(result: dict[str, Any], method: str) -> dict[str, Any]:
+    key = result.get("idempotency_key")
+    inner = result.get("charge") or result.get("preview") or result.get("upgrade")
+    if inner is not None and inner["kind"] == "refused":
+        return {"refused": _refused(inner), "key": key}
+    if result.get("refusal") is not None:
+        return {"refused": _refused(result["refusal"]), "key": key}
+    match method:
+        case "subscription.preview":
+            shown = {k: inner.get(k) for k in QUOTE}
+        case "subscription.change" | "subscription.resume":
+            shown = {"message": result["message"]}
+        case "subscription.upgrade":
+            shown = {k: inner.get(k) for k in UPGRADE}
+        case "billing.charge_status":
+            shown = {"status": inner["kind"], **{k: inner.get(k) for k in FIELDS[2:]}}
+        case _:
+            shown = {k: result[k] for k in FIELDS if k in result}
+    return {"accepted": shown, "key": key}
 
 
 def _compare(outcome: dict[str, Any], seen: list[Any], portal: str) -> dict[str, Any]:
@@ -148,8 +197,8 @@ def _main(root: Path) -> list[dict[str, Any]]:
         results = [json.loads(line[len("RESULT "):]) for line in (done.stdout + done.stderr).splitlines()
                    if line.startswith("RESULT ")]
         assert len(results) == len(STEPS), done.stderr[-3000:]
-        return [_compare(_main_outcome(result, portal.url), [r for r in portal.seen if r.step == i + 1], portal.url)
-                for i, result in enumerate(results)]
+        return [_compare(_main_outcome(result, portal.url, STEPS[i][0]),
+                         [r for r in portal.seen if r.step == i + 1], portal.url) for i, result in enumerate(results)]
     finally:
         portal.close()
 
@@ -167,7 +216,7 @@ def _new(root: Path) -> list[dict[str, Any]]:
                 urllib.request.urlopen(urllib.request.Request(portal.url + SCRIPT, data=json.dumps(answer).encode()))
                 result = client.ok(method, params)
                 seen = [r for r in portal.seen if r.step == portal.step]
-                out.append(_compare(_new_outcome(result), seen, portal.url))
+                out.append(_compare(_new_outcome(result, method), seen, portal.url))
             return out
         finally:
             client.close()

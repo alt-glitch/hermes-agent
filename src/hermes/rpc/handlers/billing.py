@@ -23,6 +23,10 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.BILLING_CHARGE_STATUS)(charge_status)
     handlers.add(m.BILLING_AUTO_RELOAD)(auto_reload)
     handlers.add(m.BILLING_KEEP_GOING)(keep_going)
+    handlers.add(m.SUBSCRIPTION_PREVIEW)(plan_preview)
+    handlers.add(m.SUBSCRIPTION_CHANGE)(plan_change)
+    handlers.add(m.SUBSCRIPTION_RESUME)(plan_resume)
+    handlers.add(m.SUBSCRIPTION_UPGRADE)(plan_upgrade)
 
 
 def _money(raw: object) -> str | None:
@@ -190,3 +194,88 @@ def auto_reload(call: Call[Services], params: bl.SetAutoReload) -> bl.BillingCha
 def keep_going(call: Call[Services], params: bl.SetKeepGoing) -> bl.BillingChanged:
     """PATCH /api/billing/keep-going-on-credits {enabled}: a plan with usage windows keeps going on credits."""
     return _changed(call, "PATCH", "/api/billing/keep-going-on-credits", {"enabled": params.enabled})
+
+
+# --- the plan (main's subscription.* routes) -----------------------------------------------------------------------
+
+
+def _tier(raw: str, where: str) -> str:
+    if not (tier := raw.strip()):
+        raise Fail("invalid_params", "subscription_type_id is required", path=where)
+    return tier
+
+
+_EFFECTS: dict[str, Literal["charge_now", "scheduled", "no_op", "blocked"]] = {
+    "charge_now": "charge_now", "scheduled": "scheduled", "no_op": "no_op", "blocked": "blocked"}
+
+
+def _quote(answer: JsonObject) -> bl.PlanQuote:
+    """main's subscription_change_preview_from_payload: an effect this version cannot read is `blocked`."""
+    effect = answer.get("effect")
+    cents = answer.get("amountDueNowCents")
+    return bl.PlanQuote(
+        effect=_EFFECTS.get(effect, "blocked") if isinstance(effect, str) else "blocked",
+        reason=_text(answer.get("reason")) or "", current_tier_id=_text(answer.get("currentTierId")) or "",
+        current_tier_name=_text(answer.get("currentTierName")) or "",
+        target_tier_id=_text(answer.get("targetTierId")) or "",
+        target_tier_name=_text(answer.get("targetTierName")) or "",
+        monthly_credits_delta=_money(answer.get("monthlyCreditsDelta")),
+        amount_due_now_cents=int(cents) if isinstance(cents, int | float) and not isinstance(cents, bool) else None,
+        effective_at=_text(answer.get("effectiveAt")) or "")
+
+
+def plan_preview(call: Call[Services], params: bl.PlanRef) -> bl.PlanPreview:
+    """POST /api/billing/subscription/preview: a chargeless quote (it still needs billing:manage: it shows amounts)."""
+    tier = _tier(params.subscription_type_id, "$.subscription_type_id")
+    portal = _portal(call)
+    if isinstance(portal, bl.BillingRefusal):
+        return bl.PlanPreview(preview=portal)
+    try:
+        answer = portal.request("POST", "/api/billing/subscription/preview", {"subscriptionTypeId": tier})
+    except nous_portal.Refused as refused:
+        return bl.PlanPreview(preview=_refusal(refused.refusal))
+    return bl.PlanPreview(preview=_quote(answer))
+
+
+def _pending(call: Call[Services], method: Literal["PUT", "DELETE"], body: JsonObject | None) -> bl.PlanChanged:
+    portal = _portal(call)
+    if isinstance(portal, bl.BillingRefusal):
+        return bl.PlanChanged(message="", refusal=portal)
+    try:
+        answer = portal.request(method, "/api/billing/subscription/pending-change", body)
+    except nous_portal.Refused as refused:
+        return bl.PlanChanged(message="", refusal=_refusal(refused.refusal))
+    return bl.PlanChanged(message=_text(answer.get("message")) or "", refusal=None)
+
+
+def plan_change(call: Call[Services], params: bl.ChangePlan) -> bl.PlanChanged:
+    """PUT /api/billing/subscription/pending-change: the one end-of-period intent (main: a cancellation, or a
+    tier change; an upgrade is refused there by the Portal because it charges now)."""
+    if params.cancel:
+        return _pending(call, "PUT", {"type": "cancellation"})
+    if not params.subscription_type_id.strip():
+        raise Fail("invalid_params", "subscription_type_id or cancel is required", path="$.subscription_type_id")
+    return _pending(call, "PUT", {"type": "tier_change", "subscriptionTypeId": params.subscription_type_id.strip()})
+
+
+def plan_resume(call: Call[Services], _params: m.Empty) -> bl.PlanChanged:
+    """DELETE /api/billing/subscription/pending-change: chargeless, but it turns recurring spend back on."""
+    return _pending(call, "DELETE", None)
+
+
+def plan_upgrade(call: Call[Services], params: bl.UpgradePlan) -> bl.PlanUpgrade:
+    """POST /api/billing/subscription/upgrade: the one money route (prorate, charge, switch the plan); idempotent
+    like a charge. A card check or a decline answers its status with the Portal's recovery page."""
+    tier = _tier(params.subscription_type_id, "$.subscription_type_id")
+    key = params.idempotency_key.strip() or str(uuid.uuid4())
+    portal = _portal(call)
+    if isinstance(portal, bl.BillingRefusal):
+        return bl.PlanUpgrade(idempotency_key=key, upgrade=portal)
+    try:
+        answer = portal.request("POST", "/api/billing/subscription/upgrade", {"subscriptionTypeId": tier},
+                                idempotency_key=key)
+    except nous_portal.Refused as refused:
+        return bl.PlanUpgrade(idempotency_key=key, upgrade=_refusal(refused.refusal))
+    return bl.PlanUpgrade(idempotency_key=key, upgrade=bl.Upgraded(
+        status=_text(answer.get("status")) or "", target_tier_name=_text(answer.get("targetTierName")) or "",
+        recovery_url=_text(answer.get("recoveryUrl")) or "", reason=_text(answer.get("reason")) or ""))

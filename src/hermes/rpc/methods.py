@@ -2199,6 +2199,14 @@ BILLING_AUTO_RELOAD = Method("billing.auto_reload", bl.SetAutoReload, bl.Billing
                              "Turn Nous credit auto-reload on or off.", Lane.PLUGIN)
 BILLING_KEEP_GOING = Method("billing.keep_going_on_credits", bl.SetKeepGoing, bl.BillingChanged,
                             "Let a plan with usage windows keep going on credits.", Lane.PLUGIN)
+SUBSCRIPTION_PREVIEW = Method("subscription.preview", bl.PlanRef, bl.PlanPreview,
+                              "Quote what choosing a plan would do, charging nothing.", Lane.PLUGIN)
+SUBSCRIPTION_CHANGE = Method("subscription.change", bl.ChangePlan, bl.PlanChanged,
+                             "Schedule a plan downgrade or a cancellation at the end of the period.", Lane.PLUGIN)
+SUBSCRIPTION_RESUME = Method("subscription.resume", Empty, bl.PlanChanged,
+                             "Clear a scheduled downgrade or cancellation.", Lane.PLUGIN)
+SUBSCRIPTION_UPGRADE = Method("subscription.upgrade", bl.UpgradePlan, bl.PlanUpgrade,
+                              "Upgrade the plan now, charging the card on file.", Lane.PLUGIN)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2997,6 +3005,7 @@ METHODS: tuple[Method, ...] = (
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE, BROWSER_REAL_PROFILE, VAULT_SOURCES, VAULT_SOURCE_SET,
     VAULT_UNLOCK, VAULT_LOCK,
     BILLING_STATE, BILLING_CHARGE, BILLING_CHARGE_STATUS, BILLING_AUTO_RELOAD, BILLING_KEEP_GOING,
+    SUBSCRIPTION_PREVIEW, SUBSCRIPTION_CHANGE, SUBSCRIPTION_RESUME, SUBSCRIPTION_UPGRADE,
     MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
