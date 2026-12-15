@@ -25,6 +25,8 @@ export interface Settings {
   readonly recordKey: RecordKey
   /** `voice.auto_tts`, `auto_tts_mode`, `submit_mode`, `stop_phrases`: what a take and a reply do. */
   readonly voice: VoiceSettings
+  /** `wake_word.enabled` for a terminal surface (`wake_word.surface` auto, cli or tui): arm at start. */
+  readonly wake: boolean
   /** `display.busy_input_mode`: a message sent while a turn runs waits in the queue (main's terminal-UI default
    * when the profile does not set it), interrupts the turn, or steers it. */
   readonly busyMode: BusyMode
@@ -52,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'auto',
   recordKey: DEFAULT_RECORD_KEY,
   voice: DEFAULT_VOICE,
+  wake: false,
   busyMode: 'queue',
   indicator: 'kaomoji',
   reasoning: 'expanded',
@@ -71,6 +74,8 @@ const KEYS = [
   'voice.auto_tts_mode',
   'voice.submit_mode',
   'voice.stop_phrases',
+  'wake_word.enabled',
+  'wake_word.surface',
   'display.busy_input_mode',
   'display.tui_status_indicator',
   'display.show_reasoning',
@@ -95,6 +100,7 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
     recordKey: recordKey(read.values['voice.record_key']),
+    wake: wakeAtStart(read.values['wake_word.enabled'], read.values['wake_word.surface']),
     voice: voiceSettings(
       read.values['voice.auto_tts'],
       read.values['voice.auto_tts_mode'],
@@ -195,4 +201,10 @@ export function indicatorFrames(style: IndicatorStyle, faces: readonly string[])
       return _exhaustive
     }
   }
+}
+
+/** `wake_word.enabled` for a terminal surface: the terminal arms the listener at start (main's `Plan.of`). */
+function wakeAtStart(enabled: Json | undefined, surface: Json | undefined): boolean {
+  const where = typeof surface === 'string' ? surface.trim().toLowerCase() : ''
+  return enabled === true && ['', 'auto', 'cli', 'tui'].includes(where)
 }

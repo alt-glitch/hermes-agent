@@ -67,8 +67,9 @@ export async function interpolate(text: string, run: (command: string) => Promis
   return out + text.slice(last)
 }
 
-/** A message's `{!cmd}`s run in *cwd* through `shell.exec` (`interpolate`); undefined when it has none. */
-export async function prepare(text: string, client: WireClient, cwd: string): Promise<string | undefined> {
+/** A message's `{!cmd}`s run in *cwd* through `shell.exec` (`interpolate`); undefined at once when it has none,
+ * so a plain message is sent in the same tick as its Enter. */
+export function prepare(text: string, client: WireClient, cwd: string): Promise<string> | undefined {
   if (!hasInterpolation(text)) return undefined
   return interpolate(text, async command => spliced(await client.call('shell.exec', { command, cwd })))
 }

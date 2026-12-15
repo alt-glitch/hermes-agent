@@ -1,13 +1,14 @@
 /**
  * The wake word, as `main`'s terminal UI runs it (`/wake on|off|status`, `wake.start` at start-up): a listener on
  * this machine's microphone (the backend's, `wake.control` with local capture) for the profile's phrase. At start
- * it arms only when the profile enables wake words for the terminal; `/wake on` arms it whatever the profile says
+ * it arms only when the profile enables wake words for the terminal (`wake_word.enabled`, surface auto/cli/tui); `/wake on` arms it whatever the profile says
  * and saves `wake_word.enabled` once it listens, `/wake off` stops it and saves it off. A match hands the
  * microphone to a take (a new conversation first, unless `wake_word.start_new_session` is off); the listener arms
  * again once the conversation is idle. A take started with the record key takes the microphone from it.
  */
 
 import type { WakeStatus, WireClient } from '@hermes/wire'
+import { asError } from '../errors'
 import type { Strings } from '../strings'
 
 export interface WakeHost {
@@ -24,11 +25,16 @@ export interface WakeHost {
 
 export class Wake {
   /** Armed at start-up (when the profile says so) or by `/wake on`; `/wake off` ends it. */
-  private wanted = true
+  private wanted = false
   private token = ''
   private polling = false
 
   constructor(private readonly host: WakeHost) {}
+
+  /** The profile enables wake words for the terminal: arm once the conversation is idle. */
+  want(): void {
+    this.wanted = true
+  }
 
   /** The clock's tick: arm when wanted and idle, else listen for the phrase. */
   async tick(): Promise<void> {
@@ -105,10 +111,7 @@ export class Wake {
   }
 
   private async arm(persist: boolean): Promise<WakeStatus | Error> {
-    const armed = await this.host
-      .client()
-      .call('wake.control', { action: 'start', persist })
-      .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
+    const armed = await this.host.client().call('wake.control', { action: 'start', persist }).catch(asError)
     if (armed instanceof Error) {
       this.wanted = false // a profile without wake words, or no detector: not tried again until /wake on
       return armed

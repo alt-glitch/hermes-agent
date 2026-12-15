@@ -41,7 +41,7 @@ import { Confirm } from './confirm'
 import { pressed, SPOKEN_GUIDANCE, Voice } from './voice'
 import { Wake } from './wake'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
-import { errorMessage } from '../errors'
+import { asError, errorMessage } from '../errors'
 import { LaunchLatency, trace } from './trace'
 import { connectionNotes, notices, over } from './frame'
 import { MouseSelection } from './select'
@@ -359,6 +359,7 @@ export class TerminalApp {
     // turned off. Later reads leave it to `/mouse`: a read its own save started could land after the next
     // `/mouse` and undo it.
     if (!this.profileRead && !profile.settings.mouse) this.chrome.mouse?.(false)
+    if (!this.profileRead && profile.settings.wake) this.wake.want() // main's wake.start at start-up
     this.profileRead = true
     const { reasoning, reasoningFull, compact, focus } = profile.settings
     const density = compact ? 'compact' : 'comfortable'
@@ -657,14 +658,13 @@ export class TerminalApp {
       if (typed === 'moved') return this.render()
       return this.respond(clarify.id, typed)
     }
-    const session = this.session
-    const prepared = await prepare(text, this.backend.client, this.launch.cwd).catch((error: unknown) => {
-      this.note('error', this.strings.t('session.common.interpolationFailed', errorMessage(error)))
-      return null
-    })
-    if (prepared === null) return this.render()
-    if (prepared !== undefined && (session !== this.session || this.stopped || this.draft.text() !== text))
-      return
+    const [session, running] = [this.session, prepare(text, this.backend.client, this.launch.cwd)]
+    const prepared = running === undefined ? undefined : await running.catch(asError)
+    if (prepared instanceof Error) {
+      this.note('error', this.strings.t('session.common.interpolationFailed', prepared.message))
+      return this.render()
+    }
+    if (running && (session !== this.session || this.stopped || this.draft.text() !== text)) return
     await this.inputs.send(this.create(), false, undefined, prepared)
     this.render()
   }
