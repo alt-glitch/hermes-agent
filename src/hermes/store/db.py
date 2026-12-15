@@ -6,7 +6,6 @@ Every write is one `BEGIN IMMEDIATE` transaction with a bounded, jittered retry;
 that is `StoreBusy`, never an empty answer.
 """
 
-import errno
 import logging
 import os
 import random
@@ -39,6 +38,10 @@ WRITE_ATTEMPTS = 4
 
 class StoreError(Exception):
     pass
+
+
+class UnsafeLink(sqlite3.OperationalError):
+    """A database name that is a link Hermes does not follow (`owner_only`): it fails like any other open."""
 
 
 class StoreBusy(StoreError):
@@ -119,17 +122,18 @@ def owner_only(path: Path) -> None:
     `_secure_state_db_files`, 1916cb249d): a new file is created 0600, so SQLite gives its sidecars the
     same mode; an existing one is tightened through an inode pinned without a lock-bearing descriptor
     (closing an ordinary one would drop this process's POSIX locks on the file, a live connection's
-    included). A link is refused (`ELOOP`) before SQLite can follow it (#109857), except the
+    included). A link is refused (`UnsafeLink`) before SQLite can follow it (#109857), except the
     operator's own link from the database's name to an existing store of theirs (#145075), which is
-    followed and left with the mode its owner gave it."""
+    followed; the store it names is tightened too, as `main`'s registry does (it resolves the name before
+    the store is secured)."""
     if _NT:
         return
     try:
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | os.O_CLOEXEC, 0o600))
     except FileExistsError:  # an existing file, or a link (O_EXCL never follows one)
         pass
-    except IsADirectoryError:
-        return  # not a database; SQLite's own error says so
+    except (IsADirectoryError, PermissionError):
+        return  # not a database, or a folder this user cannot write: SQLite's own open error says so
     for name in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
         try:
             found = os.lstat(name)
@@ -137,10 +141,17 @@ def owner_only(path: Path) -> None:
             continue
         if stat.S_ISLNK(found.st_mode):
             if name == path and _operators_link(path, found):
+                target = path.resolve()  # main's registry resolves the name first, so the store is tightened
+                if stat.S_IMODE(os.lstat(target).st_mode) != 0o600:
+                    _chmod_pinned(target, 0o600)
                 continue
-            raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(name))
+            raise UnsafeLink(f"{name} is a symbolic link Hermes does not follow: a database here must be a file, "
+                             "or your own link to a store of your own")
         if stat.S_ISREG(found.st_mode) and stat.S_IMODE(found.st_mode) != 0o600:
-            _chmod_pinned(name, 0o600)
+            try:
+                _chmod_pinned(name, 0o600)
+            except PermissionError:  # another user's file this user may still write: open it as before
+                _log.warning("%s belongs to another user; its mode stays %o", name, stat.S_IMODE(found.st_mode))
 
 
 def _operators_link(link: Path, found: os.stat_result) -> bool:
@@ -161,8 +172,8 @@ def _chmod_pinned(path: Path, mode: int) -> None:
         return
     fd = os.open(path, _O_PATH | _O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        if stat.S_ISLNK(os.fstat(fd).st_mode):
-            raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(path))
+        if stat.S_ISLNK(os.fstat(fd).st_mode):  # swapped in since the lstat
+            raise UnsafeLink(f"{path} became a symbolic link while it was being opened")
         try:
             os.chmod(f"/proc/self/fd/{fd}", mode)
         except FileNotFoundError:  # no /proc (a minimal sandbox): leave the mode rather than chmod a name
