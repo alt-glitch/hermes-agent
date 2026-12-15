@@ -39,10 +39,11 @@ import { prepare, runShell } from './shell'
 import { faces, Strings } from '../strings'
 import { Confirm } from './confirm'
 import { pressed, SPOKEN_GUIDANCE, Voice } from './voice'
+import { Wake } from './wake'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
 import { errorMessage } from '../errors'
 import { LaunchLatency, trace } from './trace'
-import { backendLost, notices, over } from './frame'
+import { connectionNotes, notices, over } from './frame'
 import { MouseSelection } from './select'
 import { serverCommand, type ServerCommandHost } from './server-command'
 import { Conversation } from './conversation'
@@ -117,7 +118,16 @@ export class TerminalApp {
     draft: text => this.draft.set(this.draft.empty ? text : `${this.draft.text()} ${text}`),
     note: (level, text) => this.note(level, text),
     ready: () => this.session.turn.kind === 'idle' && this.session.prompts.length === 0 && !this.stopped,
+    taking: () => this.wake.release(),
     render: () => this.render(),
+  })
+  private readonly wake: Wake = new Wake({
+    client: () => this.backend.client,
+    strings: () => this.strings,
+    profile: () => this.backend.client.hello?.profile ?? '',
+    note: (level, text) => this.note(level, text),
+    heard: fresh => void (fresh ? this.host.fresh('') : Promise.resolve()).then(() => this.voice.woken()),
+    idle: () => !this.voice.engaged && this.session.turn.kind === 'idle' && !this.stopped,
   })
   private settings: Settings = DEFAULT_SETTINGS
   private drawn: Screen | null = null
@@ -267,12 +277,14 @@ export class TerminalApp {
       state: this.voice,
       key: this.settings.recordKey.label,
       stopHint: this.settings.voice.stopPhrases[0] ?? '',
+      wake: this.wake,
     }),
   }
 
   start(): void {
     this.timer = setInterval(() => {
       if (this.voice.phase === 'recording') void this.voice.peek().then(() => this.render())
+      if (this.connection.s === 'ready') void this.wake.tick()
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
       // Background work alone moves at the clock's pace (1 Hz), not the spinner's: a long-running server
       // started an hour ago must not redraw the screen four times a second while you read (SPEC §0.4).
@@ -299,25 +311,11 @@ export class TerminalApp {
   connectionChanged(c: Connection): void {
     this.secret.clear()
     this.connection = c
-    switch (c.s) {
-      case 'ready':
-        if (this.everReady) this.note('info', 'Hermes is back')
-        void this.updateWork(this.boot(!this.everReady))
-        this.everReady = true
-        break
-      case 'lost':
-        for (const text of backendLost(c.code, this.session.lost(Date.now() / 1000)))
-          this.note('warning', text)
-        break
-      case 'failed':
-        this.note('error', `${c.reason}. /logs shows what it said; restart hermes to try again`)
-        break
-      case 'starting':
-        break
-      default: {
-        const _exhaustive: never = c
-        return _exhaustive
-      }
+    const lost = () => this.session.lost(Date.now() / 1000)
+    for (const [level, text] of connectionNotes(c, this.everReady, lost)) this.note(level, text)
+    if (c.s === 'ready') {
+      void this.updateWork(this.boot(!this.everReady))
+      this.everReady = true
     }
     this.render()
   }

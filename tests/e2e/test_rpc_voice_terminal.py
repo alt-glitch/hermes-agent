@@ -39,6 +39,12 @@ def speech(world: Any, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
+def _refused(peer: Any, params: dict[str, Any]) -> str:
+    ident = peer.request("wake.control", params)
+    peer.pump(lambda: ident in peer.replies, timeout=60)
+    return peer.replies.pop(ident)["error"]["message"]
+
+
 def _take(peer: Any) -> dict[str, Any]:
     return peer.call("voice.record", {"action": "start"}, timeout=60)["outcome"]
 
@@ -84,3 +90,34 @@ def test_a_reply_read_aloud_is_not_heard_back_and_a_take_cuts_it_off(speech: Pat
     assert talker.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": True}
     talker.pump(lambda: take in talker.replies, timeout=60)
     assert talker.replies[take]["result"]["outcome"] == {"kind": "heard", "text": "wait a moment"}
+
+
+def test_the_terminal_arms_the_wake_word_as_mains_wake_commands(speech: Path, stdio: Any,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    """`main`'s terminal: at start the listener arms only when the profile enables wake words for the terminal;
+    `/wake on` (`persist`) arms it anyway and saves `wake_word.enabled` once it listens, never when it fails;
+    `/wake off` stops it and saves it off. The stand-in microphone's voice is the phrase."""
+    config = speech / "config.yaml"
+    monkeypatch.setenv("FAKE_MICROPHONE", "silence")
+    peer, _ = stdio(None, client="tui")
+    assert _refused(peer, {"action": "start"}).startswith("Wake words are off for the terminal")
+    with config.open("a") as text:
+        text.write("wake_word:\n  provider: missing\n")
+    assert "supported wake word provider" in _refused(peer, {"action": "start", "persist": True})
+    assert "enabled: true" not in config.read_text()
+    config.write_text(config.read_text().replace("provider: missing", "provider: openwakeword"))
+    armed = peer.call("wake.control", {"action": "start", "persist": True})
+    assert (armed["phrase"], armed["provider"], armed["persisted"]) == ("hey hermes", "openwakeword", True)
+    assert "wake_word:\n  provider: openwakeword\n  enabled: true" in config.read_text()
+    assert peer.call("wake.control", {"action": "feed", "token": armed["token"]})["detected"] is False
+    stopped = peer.call("wake.control", {"action": "stop", "persist": True})
+    assert (stopped["stopped"], stopped["persisted"]) == (True, True)
+    assert "enabled: false" in config.read_text()
+
+    monkeypatch.setenv("FAKE_MICROPHONE", "forever")
+    config.write_text(config.read_text().replace("enabled: false", "enabled: true"))
+    listener, _ = stdio(None, client="tui")
+    token = listener.call("wake.control", {"action": "start"})["token"]   # the profile enables it now
+    heard = until(lambda: (status := listener.call("wake.control", {"action": "feed", "token": token}))["detected"]
+                  and status, timeout=60)
+    assert heard["profile"] == "default" and heard["start_new_session"] is True

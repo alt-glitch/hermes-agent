@@ -834,6 +834,44 @@ test('voice chat: in draft mode what was heard joins the typed draft; a typed st
   rmSync(dir, { recursive: true, force: true })
 }, 90_000)
 
+test('wake word: /wake on listens and saves it; the phrase opens a new conversation and a take; /wake off', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tui-wake-'))
+  const heard = join(dir, 'heard')
+  writeFileSync(heard, 'turn on the lights\nThat will do.\n')
+  const mic = join(dir, 'mic')
+  writeFileSync(mic, 'silence')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  stop_phrases: [that will do]\n' +
+    'wake_word:\n  provider: openwakeword\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: head -n 1 '${heard}' && sed -i 1d '${heard}'\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'wake',
+    [{ text: 'Hello there.' }, { text: 'Lights are on.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE_SCRIPT: mic },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, 'hello\r')
+  await waitFor(pty, 'Hello there.')
+  await type(pty, '/wake on\r')
+  await waitFor(pty, 'wake: listening for “hey hermes” · openwakeword · enabled in config')
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/wake_word:[\s\S]*enabled: true/)
+  // the stand-in microphone's voice is the phrase: a new conversation, then a take of what follows
+  writeFileSync(mic, 'speech')
+  await waitFor(pty, 'Lights are on.', 60_000)
+  const screen = await text(pty)
+  expect(screen).not.toContain('Hello there.')
+  expect(readFileSync(world.requests, 'utf8')).toContain('turn on the lights')
+  await waitFor(pty, 'voice: stop phrase — voice chat ended', 60_000)
+  writeFileSync(mic, 'silence')
+  await type(pty, '/wake off\r')
+  await waitFor(pty, /wake: (listener off|nothing to stop — not running) · disabled in config/)
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/wake_word:[\s\S]*enabled: false/)
+  rmSync(dir, { recursive: true, force: true })
+}, 120_000)
+
 test('voice chat: three takes in a row that hear nothing end continuous mode', async () => {
   const config =
     'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 1\n  record_key: ctrl+r\n' +

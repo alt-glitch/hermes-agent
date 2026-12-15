@@ -8,6 +8,7 @@ import type { Command, Json } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { Voice } from './voice'
+import type { Wake } from './wake'
 import { INDICATOR_STYLES } from './settings'
 import type { Theme } from '../view/theme'
 
@@ -54,7 +55,7 @@ export interface ClientHost {
   /** The conversation on screen (the daily fortune's seed). */
   sessionId(): string
   /** Voice mode (the record key starts and ends a take while it is on) and the key. */
-  voice(): { readonly state: Voice; readonly key: string; readonly stopHint: string }
+  voice(): { readonly state: Voice; readonly key: string; readonly stopHint: string; readonly wake: Wake }
   /** `/theme-info`: the palette in use and how its light or dark side was chosen. */
   themeInfo(): {
     readonly mode: 'light' | 'dark'
@@ -334,6 +335,11 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       )
     },
     '[on|off|tts|status]',
+  ),
+  wake: command(
+    "Toggle the 'Hey Hermes' wake word listener",
+    (host, word) => host.voice().wake.command(word),
+    '[on|off|status]',
   ),
   skin: command('Show or switch the skin', (host, name) => skin(host, name), '[name]'),
   theme: command(

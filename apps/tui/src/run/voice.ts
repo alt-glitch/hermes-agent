@@ -118,6 +118,8 @@ export interface VoiceHost {
   note(level: 'info' | 'error', text: string): void
   /** The conversation is idle and nothing asks the person anything: a take may start by itself. */
   ready(): boolean
+  /** A take is about to open the microphone (the wake word listener lets it go). */
+  taking(): Promise<void>
   render(): void
 }
 
@@ -139,6 +141,12 @@ export class Voice {
   private dropped = false
 
   constructor(private readonly host: VoiceHost) {}
+
+  /** A voice chat goes on: a take records or is transcribed, a reply is read, an answer is awaited, or the next
+   * take will start by itself. The wake word listener waits for it to end. */
+  get engaged(): boolean {
+    return this.phase !== 'idle' || this.awaiting || this.continuous
+  }
 
   /** The status line's voice segment (main's appChrome: `● REC`, `◉ STT`, `voice on [tts]`, `voice off`). */
   label(): string {
@@ -175,6 +183,12 @@ export class Voice {
     this.disable()
     this.host.note('info', this.host.strings().t('gatewayMsg.voice.stopPhrase'))
     return true
+  }
+
+  /** The wake word was heard: the mode turns on and a take starts, continuous as a pressed one. */
+  woken(): void {
+    if (!this.on) this.enable()
+    this.press()
   }
 
   /** The record key: a take starts (cutting in on a reply), or the take that runs ends and is transcribed. */
@@ -261,6 +275,7 @@ export class Voice {
     this.partial = ''
     this.dropped = false
     this.host.render()
+    await this.host.taking()
     const taken = await this.host
       .client()
       .call('voice.record', { action: 'start' })
