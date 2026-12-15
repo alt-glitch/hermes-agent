@@ -1,6 +1,7 @@
 """The terminal and process_manage tools on the docker backend: a real daemon, a real container of
 `debian:trixie-slim` (pulled once when missing). Skipped where docker or its daemon is absent."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -34,6 +35,12 @@ def _daemon() -> bool:
 
 pytestmark = [pytest.mark.platforms("linux"),
               pytest.mark.skipif(not _daemon(), reason="docker or its daemon is not available")]
+
+
+def _profile(prefix: str, tmp: Path) -> str:
+    """A profile name no other test run on this host has: the docker daemon is shared, and containers are found by
+    their profile label (two workers running one test under the same name each saw the other's container)."""
+    return prefix + hashlib.sha256(str(tmp).encode()).hexdigest()[:16]
 
 
 def _containers(profile: str) -> list[str]:
@@ -102,7 +109,7 @@ def test_background_process_in_the_container(throwaway: ToolContext) -> None:
 
 
 def test_a_throwaway_container_is_removed_and_a_persistent_one_is_reused(tmp_path: Path) -> None:
-    profile = "t" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    profile = _profile("t", tmp_path)
     first = _context(tmp_path, "  container_persistent: true\n", session="one", profile=profile)
     assert first.home.profile.name == profile
     try:
@@ -146,7 +153,7 @@ def test_a_process_whose_container_restarted_is_lost_not_running(tmp_path: Path)
     """Harness invariant 57: a restarted (or stopped) container takes its processes with it and writes no exit
     file; the next look ends it lost (main's words: `completion_reason: lost`, exit -1, as its `kill -0` poller
     ends it), never `running` forever with a completion promised that cannot come."""
-    profile = "l" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    profile = _profile("l", tmp_path)
     ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
     try:
         sleeper = run(ctx, command="echo up; sleep 600", background=True)["session_id"]
@@ -181,7 +188,7 @@ def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tm
     restarted or new container and its result carries `main`'s `environment_recreated` warning, once."""
     from hermes.tools.exec.terminal import RECREATED_NOTE
 
-    profile = "r" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    profile = _profile("r", tmp_path)
     ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
     try:
         assert run(ctx, command="echo one")["output"] == "one"
@@ -235,7 +242,7 @@ def test_after_a_recreate_a_directory_that_went_with_the_container_does_not_stra
     """Harness item 58: the terminal had `cd`ed into a directory that lived only in the removed container (`/tmp`
     is a tmpfs there). The command after the recreate must run (in the container's default directory, saying so
     with main's recreate note), and so must every one after it."""
-    profile = "d" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    profile = _profile("d", tmp_path)
     ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
     try:
         assert run(ctx, command="mkdir -p /tmp/gone && cd /tmp/gone")["cwd"] == "/tmp/gone"
