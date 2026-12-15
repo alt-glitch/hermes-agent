@@ -210,7 +210,7 @@ export interface DesktopSettings {
   readonly zoomLevel: number
   /** Download an available update in the background so applying it is quick. */
   readonly backgroundPrestage: boolean
-  /** F12 no longer opens DevTools (Ctrl+Shift+I / Alt+Cmd+I still do); the page gets the key. */
+  /** F12 does nothing (Ctrl+Shift+I / Alt+Cmd+I still open DevTools), unless a page claimed it (`window.claimF12`). */
   readonly disableF12: boolean
   /** Settings > Sessions "Default project directory": where new terminals start; null for none. */
   readonly projectDir: string | null

@@ -4,7 +4,7 @@
  * machine preference (`hermes.desktop.keybinds`), stored as the user's changes over the defaults.
  */
 
-import { Fragment, useState, type KeyboardEvent } from 'react'
+import { Fragment, useEffect, useState, type KeyboardEvent } from 'react'
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
@@ -85,8 +85,10 @@ const BindingRow = ({
   readonly chords: readonly Chord[]
   readonly onSet: (chords: readonly Chord[] | null) => void
 }) => {
-  const { t } = useServices()
+  const { t, f12 } = useServices()
   const [recording, setRecording] = useState(false)
+  // While recording, F12 is a key to bind, not DevTools.
+  useEffect(() => (recording ? f12.record() : undefined), [recording, f12])
   const record = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!recording) return
     event.preventDefault()

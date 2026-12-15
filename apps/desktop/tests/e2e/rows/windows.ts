@@ -219,27 +219,27 @@ export const windowRows = (d: () => Driver): Rows => ({
     await d().refusedSend('window.size', { mode: 'tiny' })
   },
   'window.claimF12': async () => {
-    // A real F12 toggles DevTools and the page never sees it, until the page claims the key.
-    const page = d().page
-    await page.eval(
-      `window.f12 = 0; addEventListener('keydown', e => { if (e.key === 'F12') window.f12 += 1 })`,
-    )
+    // A real F12 toggles DevTools, until the page claims the key: then main stops it and forwards it.
     const devtools = async (): Promise<boolean> => {
       const response = await fetch(`http://127.0.0.1:${d().app.cdpPort}/json/list`)
       const list = (await response.json()) as { url: string }[]
       return list.some(target => target.url.startsWith('devtools://'))
     }
+    const forwarded = async () => (await d().pushes('window.f12')) as { key: string; code: string }[]
+    const before = (await forwarded()).length
     await d().send('window.claimF12', { claimed: true })
+    // A call answered after the claim: main has applied it (one window's IPC is in order).
+    await d().invoke('settings.get')
     pressKeys('F12')
     await until(
-      async () => ((await page.eval<number>('window.f12')) === 1 ? true : null),
+      async () => ((await forwarded()).length > before ? true : null),
       5000,
-      'F12 in the page',
+      'the forwarded F12',
     ).catch(async (error: unknown) => {
-      // DevTools open: the claim was not in force when the key arrived; neither: the key went elsewhere.
-      const seen = await page.eval<number>('window.f12')
-      throw new Error(`${String(error)} (DevTools open: ${await devtools()}, page saw F12 ${seen} times)`)
+      throw new Error(`${String(error)} (DevTools open: ${await devtools()})`)
     })
+    expect((await forwarded()).at(-1)).toMatchObject({ key: 'F12', code: 'F12' })
+    expect(await devtools()).toBe(false)
     await d().send('window.claimF12', { claimed: false })
     await d().invoke('settings.set', { disableF12: false })
     pressKeys('F12')
@@ -247,8 +247,11 @@ export const windowRows = (d: () => Driver): Rows => ({
     // Closed from the page (DevTools may hold the keyboard now), so later rows find the app as it was.
     await d().send('window.control', { action: 'devtools' })
     await until(async () => ((await devtools()) ? null : true), 10_000, 'DevTools to close')
-    // F12 went to DevTools; the page did not see it.
-    expect(await page.eval<number>('window.f12')).toBe(1)
+    // Unclaimed, F12 went to DevTools and was not forwarded.
+    expect((await forwarded()).length).toBe(before + 1)
+  },
+  'window.f12': async () => {
+    // The window.claimF12 row: a claimed F12 comes back here.
   },
   'quickEntry.lateResult': async () => {
     // After 15 s: the property test drives the timeout (windows-submit-relay.test.ts).

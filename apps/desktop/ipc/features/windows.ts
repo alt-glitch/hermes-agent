@@ -23,6 +23,17 @@ export interface Point {
   readonly y: number
 }
 
+/** A key main stopped and hands to the page (main's `toF12KeyboardEventPayload`). */
+export interface ForwardedKey {
+  readonly key: string
+  readonly code: string
+  readonly alt: boolean
+  readonly control: boolean
+  readonly meta: boolean
+  readonly shift: boolean
+  readonly repeat: boolean
+}
+
 /** Pushed to every window when the HUD opens, closes or changes session; the main window takes the session back on close. */
 export interface HudState {
   readonly open: boolean
@@ -107,6 +118,11 @@ export const windowChannels = {
    * until it lets go (`main`'s `hermes:f12ShortcutActive`).
    */
   'window.claimF12': send(s.object({ claimed: s.boolean })),
+  /**
+   * A claimed F12, forwarded to the page that claimed it (`main`'s `hermes:f12-shortcut`): Chromium
+   * takes F12 before the page sees it, so main stops it and the page dispatches it as a keydown.
+   */
+  'window.f12': push(out<ForwardedKey>()),
   /** A browser pop-out closed: the tab id, so a window can dock the tab again. */
   'window.browserClosed': push(out<string>()),
   /** To every other window of ours. */

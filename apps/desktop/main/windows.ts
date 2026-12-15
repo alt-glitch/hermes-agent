@@ -447,7 +447,7 @@ export class Windows {
       const action = shortcutFor(
         input,
         platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win32' : 'linux',
-        !settings.get().disableF12 && !this.#f12Claims.has(contents.id),
+        this.#f12Claims.has(contents.id) ? 'forward' : settings.get().disableF12 ? 'block' : 'devtools',
       )
       if (action === null) return
       event.preventDefault()
@@ -455,6 +455,16 @@ export class Windows {
         if (action.command === 'close-tab' && policy.closeChord === 'window') this.closeGracefully(window)
         else push(contents, 'app.command', action.command)
       } else if (action.kind === 'devtools') toggleDevTools(contents)
+      else if (action.kind === 'forward')
+        push(contents, 'window.f12', {
+          key: input.key,
+          code: input.code,
+          alt: input.alt,
+          control: input.control,
+          meta: input.meta,
+          shift: input.shift,
+          repeat: input.isAutoRepeat,
+        })
       else if (action.kind === 'zoom' && policy.zoom) {
         this.#deps.onZoom(action.step === 0 ? 0 : contents.getZoomLevel() + action.step * ZOOM_STEP)
       }

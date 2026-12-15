@@ -9,6 +9,7 @@ import type { AppCommand, Platform } from '@hermes/desktop-ipc'
 export interface KeyInput {
   readonly type: string
   readonly key: string
+  readonly code: string
   readonly control: boolean
   readonly meta: boolean
   readonly alt: boolean
@@ -20,18 +21,32 @@ export type ShortcutAction =
   | { readonly kind: 'command'; readonly command: AppCommand }
   | { readonly kind: 'zoom'; readonly step: -1 | 0 | 1 }
   | { readonly kind: 'devtools' }
+  /** F12 a page claimed: stopped here and forwarded to that page (`window.f12`). */
+  | { readonly kind: 'forward' }
   /** A key the page must not see (an auto-repeated ⌘W or ⌘R from the app that lost focus). */
   | { readonly kind: 'swallow' }
 
 const COMMAND_KEYS: Readonly<Record<string, AppCommand>> = { w: 'close-tab', r: 'reload', f: 'find' }
 
 /**
- * `f12`: F12 toggles DevTools, as in `main`; with Settings > Advanced "Disable F12" it is the
- * page's key like any other.
+ * What F12 does in a window (main's `f12ShortcutDecision`): a page that claimed it (a keybinding on
+ * F12, or one being recorded) gets it forwarded; else Settings > Advanced "Disable F12" stops it;
+ * else it toggles DevTools.
  */
-export function shortcutFor(input: KeyInput, platform: Platform, f12 = true): ShortcutAction | null {
+export type F12 = 'forward' | 'block' | 'devtools'
+
+export function shortcutFor(
+  input: KeyInput,
+  platform: Platform,
+  f12: F12 = 'devtools',
+): ShortcutAction | null {
   if (input.type !== 'keyDown') return null
-  if (input.key === 'F12') return f12 ? { kind: 'devtools' } : null
+  if (input.key === 'F12')
+    return f12 === 'forward'
+      ? { kind: 'forward' }
+      : f12 === 'block'
+        ? { kind: 'swallow' }
+        : { kind: 'devtools' }
   const mod = platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
   if (!mod) return null
   const key = input.key.toLowerCase()

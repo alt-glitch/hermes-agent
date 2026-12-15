@@ -36,6 +36,7 @@ import { chime, completionSound } from '../notify/sounds'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createChatAlerts } from '../notify/chats'
 import { offerKeepAwake } from '../notify/keep-awake-offer'
+import { createF12, type F12 } from '../windows/f12'
 import { openChat } from '../menus/session-actions'
 import { chatName } from '../sessions/title'
 import { createDesktopPlugins, type DesktopPlugins } from '../plugins/runtime'
@@ -114,6 +115,8 @@ const CHAT_WINDOWS: ReadonlySet<string> = new Set(['main', 'session', 'instance'
 export interface Services extends WindowBasics {
   /** The chat beneath an overlay, including the profile that owns it. */
   readonly chat: ReadStore<ChatRoute>
+  /** This window's hold on F12 for its keybindings (windows/f12.ts). */
+  readonly f12: F12
   readonly backends: Backends
   readonly confirmRestart: Store<boolean>
   readonly tutorial: Store<Tutorial | null>
@@ -513,6 +516,9 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     desktopPlugins: createDesktopPlugins(window, backends.connected),
     features: createFeatureSwitches(window.kv),
     markdown: createMarkdownKit(),
+    f12: chatWindow
+      ? createF12(deps.bridge, window.prefs, () => document.activeElement ?? document.body)
+      : { record: () => () => undefined },
   }
   desktop?.attach(services)
   if (chatWindow) chatAlerts.listen()
