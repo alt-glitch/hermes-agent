@@ -4,7 +4,7 @@
  * not yet sent counts) is shown under its agent.
  */
 
-import { useRef, useState } from 'react'
+import { useDeferredValue, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { machineLabel, useGateways } from '../../gateways/use-gateways'
@@ -77,12 +77,15 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const filtering = useStore(services.sessionView, filters => filters.archived || !!filters.status.length)
   const draft = useStore(draftProfile) ?? home
   const current = route.kind === 'session' ? (route.owner?.profile ?? home) : draft
-  const { panel, limits } = useChatLimits(current)
   const touch = useTouchActions()
   const searchToggle = useRef<HTMLButtonElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const searching = query.trim() !== ''
+  // The list follows the typed text a render behind: a keystroke draws the box at once, and the
+  // results (thousands of chats filtered, rows mounted) render in a transition the next key interrupts.
+  const typed = useDeferredValue(query)
+  const searching = typed.trim() !== ''
+  const { panel, limits } = useChatLimits(current, searching)
   const pinnedFolded = useStore(services.prefs, prefs => prefs[PINNED_OPEN] === 'false')
   const hidden = hiddenAgents(useStore(services.prefs, prefs => prefs[HIDDEN]))
   const sorted = profiles.toSorted(
@@ -93,8 +96,8 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const key = (name: string) => agentKey(backends.connection, name)
   const tucked = sorted.filter(profile => hidden.has(key(profile.name)))
   const agents = sorted.filter(profile => searching || !hidden.has(key(profile.name)))
-  const groups = useGroupRows(query)
-  const search = useSidebarSearch(names, history.listed, query)
+  const groups = useGroupRows(typed)
+  const search = useSidebarSearch(names, history.listed, typed)
   const pinned = usePinOrder(
     searching
       ? [...search.byProfile.values()].flatMap(result =>
@@ -103,7 +106,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
       : history.pinned.filter(row => !hidden.has(key(row.profile))),
     searching,
   )
-  const needle = query.trim().toLowerCase()
+  const needle = typed.trim().toLowerCase()
   const matched = agents.filter(agent => {
     if (!searching) return history.include(agent.name)
     const result = search.byProfile.get(agent.name)
@@ -368,7 +371,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
           </div>
           {nothingFound && (
             <p className="portal-sidebar-empty" role="status">
-              {t.t('sidebar.noMatch', { query: query.trim() })}
+              {t.t('sidebar.noMatch', { query: typed.trim() })}
             </p>
           )}
           {announcement !== null && <p className="sr-only">{announcement}</p>}
