@@ -220,7 +220,6 @@ _maintenance = handlers('hermes.cli.commands.sessions.maintenance')
 _sessions = handlers('hermes.cli.commands.sessions')
 _retention = handlers('hermes.cli.commands.sessions.retention')
 _browse = handlers('hermes.cli.commands.sessions.browse')
-_gateway = handlers('hermes.cli.commands.sessions.gateway_verbs')
 _profiles_repair = handlers('hermes.cli.commands.sessions.profiles_repair')
 
 NODES = (
@@ -312,12 +311,12 @@ NODES = (
       help="Set or change a session's title",
       arguments=SessionsRename),
     C(('sessions', 'discard'),
-      handler=_gateway('discard'),
+      handler=_maintenance('discard'),
       help='Acknowledge turns lost in a gateway crash (unknown admissions) so the session runs again',
       description="After a gateway crash mid-turn, the lost turn is fenced 'unknown' and blocks the session: `hermes chat --resume <id> -q` exits 3 until it is acknowledged. This is the non-interactive form of `/discard <admission>`. The lost input is not replayed.",
       arguments=SessionsDiscard),
     C(('sessions', 'adopt'),
-      handler=_gateway('adopt'),
+      handler=_maintenance('adopt'),
       help="Bring this profile's pre-gateway chats under its gateway (run on the host)",
       description="Chats written before the gateway owned sessions become gateway sessions the first time a native client on this host opens them. This adopts them all at once, so remote clients such as the Webapp can continue them. Run it as the gateway's OS user; use `hermes -p <profile> sessions adopt` for another profile.",
       arguments=SessionsAdopt),
