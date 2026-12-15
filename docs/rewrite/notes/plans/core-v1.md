@@ -30,18 +30,76 @@ package as a typed value with its lifecycle, rendered by every surface without r
   room_owner teardown errors = main's processes left by main-store `uv sync` (ENV). Landing needs `just tui build` +
   tern rebuild.
 
-- **MP5 candidate (being built): rw/core-v1-w5 7db5866221** = MP4 + 85aac9d776 (HA test, MP4's finding),
-  889c8db1fa /model rebuilds prompt+tools (14c), d74d72e957 resumed Anthropic split (14d), ca5b72b301
-  turn.send{guidance} (14b, optional wire field), 090127c0db cache-prefix property (14a: M1 red now), a6299de40c +
-  171892a51d followers of a lost turn held at boot (34), 37dee1b3f6 Session.refine (/refine), 7db5866221 differential
-  sharpened. Python checks clean at 37dee1b3f6 (checks/w5-37dee.log). Left before recording: ff wt2/core-v1 to it
-  (wt2 FROZEN while MP4's stuck shards live), TS typecheck/tests + `just tui build` + tern rebuild (contract.ts
-  changed), area, full suite.
+- **MP5 RECORDED: rw/core-v1 d189631c4b** (supersedes MP4; MP4's full run was killed in the host hang) = MP4 +
+  85aac9d776 (HA test), 889c8db1fa /model rebuilds prompt+tools (14c), d74d72e957 + c72fd20821 resumed Anthropic
+  split (14d), ca5b72b301 turn.send{guidance} (14b), 090127c0db cache-prefix property (14a), a6299de40c +
+  171892a51d followers of a lost turn held at boot (34), 37dee1b3f6 Session.refine, 7db5866221, 68d4897522 cron
+  workdir-is-home context files, fca077cc88 merge integration afaa4c6fb6 + 3f7dbcc327 tern rebuilt, 1c36950b46
+  HumanWaits (67), aea045a904 background child asks through the parent's running turn (42 residual), d189631c4b
+  effort test names the stable keys. Checks: checks.sh ALL CLEAN incl. TS at d189631c4b (checks/mp5-checks.log);
+  contract --check 0 and tern --check 0 at 3f7dbcc327 (no wire change since); `just tui build` 0; TS tests at
+  3f7dbcc327: tui 211/0, desktop 633/0, tern 25/0. Area (300 files) area7 at d189631c4b: 2418 passed, 2 failed = test_cron_hand_edits (BASE, same on integration) + test_rpc_stop_latency (load 60; passes alone and in w5rpc). FULL RUN BLOCKED: host
+  sync(2) D-state hang (any run hangs in restore/main-pm tests) until a WSL restart. Landing needs `just tui build`.
+- **MP6 RECORDED: rw/core-v1 ead398377a** = MP5 + the commits below + 0d4e8ec6eb tern rebuilt + d83b1d0919 merge
+  integration b7ff34b396 (no conflicts) + ead398377a (type ratchet: hermes.rpc brand_call back to 27). Checks:
+  checks.sh ALL CLEAN incl. TS at ead398377a (checks/mp6b-checks.log; at d83b1d0919 brand_call 28 > 27 was the only
+  rise, fixed); contract --check 0, tern --check 0, `just tui build` 0 at d83b1d0919; TS tests at d83b1d0919: tui
+  211/0, desktop 634/0, tern 25/0; test_core_type_ratchet + session_close e2e pass at ead398377a. Area (300 files +
+  7 new) area8 at d83b1d0919: 2430 passed, 1 failed = test_cron_hand_edits (BASE), 9 teardown errors = main's
+  pm worker processes left in D state by the host sync(2) hang (ENV; every test itself passed). Full run blocked
+  (host hang). Landing needs `just tui build` + tern bundle (committed).
+- In MP6 (after MP5): 5716de3a3c + e4d6fa5f8a background results past 48 h / 8
+  claims dropped (deferrals refunded), 14ca923f34 Receipt "unknown" (wire: contract.ts; needs tern rebuild + TS
+  checks), e7d6ee1dd0 per-question wait limits (clarify not capped by approvals.timeout; main 61645cde82),
+  5447739184 42 e2e over rpc (later-turn prompt answered; closed at turn end; mutant red), 511e0e1016
+  session.unfollow{end_reason: tui_close|tui_shutdown} ends a terminal-UI conversation nobody else follows (terminal's
+  20:45 ask; e2e 3 cases; wire: contract.ts). Client check for Receipt "unknown": tui inputs.ts and desktop live.ts
+  treat any receipt as confirmed/admitted (no status branch), so unknown behaves as done did: no stuck journal entry,
+  no auto-resend. b4524d97f6 first-contact seam for gateway (Kind.FIRST_CONTACT after the words;
+  assembly.start(first_contact=); integration test, mutant red; gateway told).
+- 35 residual (old run's record lands in the _run→_remember window) left: final state is right; a deterministic
+  test needs a hook inside _combine. Low value; not built.
+- Note: `.venv` was added to the shared `.git/info/exclude` (common to every worktree) so w5's venv symlink is
+  never committed.
 - LOOP GUARD subsystem proof (w5): five main fixes replayed red (5fe3154766, 455e0a7402, 5f692637c0, 1fec70ea48,
   0cc43227d9); branch coverage 97% (coverage 7.18, tmp/codemode/covlib); three shuffled single-process runs (seeds
   11/22/33, tmp/core-v1/shuffle): 33 passed each, 0 threads alive, nothing left running.
 
-## Session 2026-12-14 22:30 UTC (progress: MP5 [#########.] checks+TS clean at d189631c4b, area7 running; 67, 42 residual, replay age done)
+## Session 2026-12-15 01:15 UTC (progress: [#.........] huge-chat resume = main's gateway session hygiene)
+- Kickoff (LEAD-1215 round): continue after MP6 with harness items, huge-chat resume with compaction, stop blind
+  spots, steering images, duplicate call ids, cached tokens counted once. Work in tmp/core-v1/w5 (rw/core-v1-w5).
+- 66 (cached tokens once) is gateway's 04c047b5be + 756146aee4, in their recorded MP5 (rw/gateway-v1-next
+  a8ca782c6b, not landed). Not rebuilt here. To do when it lands: audit agent/rpc readers of Usage (TurnCompactor.observe
+  reads prompt_tokens: must stay the whole prompt) + a compaction case with the fake provider's `cached`.
+- HUGE-CHAT RESUME, finding (differential tests/differential/test_agent_huge_resume_vs_main.py, fake provider
+  `window=`): my 18:35 answer to scale was WRONG for -z and chats. A 1,500-row unmetered chat resumed with
+  `-z --resume`: main compacts BEFORE its first request (log: "Session hygiene: 1500 messages, ~770,610 tokens
+  (estimated) - auto-compressing (threshold: 85% of 64,000)"), one summary request, then one agent request that
+  fits. Ours sends the 3 MB request, is refused, compacts, resends. main's TUI/desktop (tui_gateway ->
+  run_conversation) has no hygiene, so desktop/TUI deferring stays right (scale's desktop run matched main).
+  Intent (gateway/run_turn_hygiene.py, run_turn_prepare.py:896, fix history): every turn the gateway runtime admits
+  (chats, API server, CLI -z / chat -q over the daemon, 56bb627cb6) first runs hygiene on the stored history
+  (without the new message): skip under 4 rows or compression disabled; tokens = the last real prompt reading,
+  else the persisted usage anchor, else a rough estimate of the rows (no deferral: "runs 30-50% high, which only
+  fires hygiene early - safe"); due at >= 85% of the window (deliberately above the agent's 50%) or at
+  compression.hygiene_hard_message_limit rows (5000; "breaking the disconnect -> no token data -> no compression
+  spiral"); skipped while the stored summary-failure cooldown runs (#74136, DB-backed) or another compaction is
+  in flight; summarizer called with trigger gateway_hygiene; a summary that grows the rows is never kept
+  (e7418f1621); repeat failures escalate 300 -> 900 -> 2700 s (c0d974b19f); when hygiene did not land the model
+  payload is cut to the newest hard-limit rows, stored rows untouched (5ae06d38d3, #111988); the turn waits at
+  most hygiene_max_turn_hold_seconds (10 s) for a streaming summary, then proceeds uncompressed while the worker
+  finishes (543c85acbf).
+  DONE (w5): 3cd6045330 Compaction.hygiene (85%/hard limit/stored cooldown, failure ladder 1x/3x/9x, metering
+  trigger "hygiene", REASONS row for the 10 s hold), f24a6fe870 chat -q. Differential vs main (-z and chat -q, same
+  requests in order; mutants red) + integration over Live/engine (telegram compacted first, desktop keeps the agent's
+  gate; cooldown stored). 66 audit: gateway's Usage keeps prompt_tokens = the whole prompt, so the gauge
+  (TurnCompactor.observe) is unaffected; nothing to change here.
+  Plan was: SessionOptions.hygiene (oneshot -z/-q; rpc engine sessions whose source the gateway names a platform),
+  Compaction.hygiene before the user row joins (85%, hard limit, stored cooldown), metering trigger. Left after
+  that slice: payload bound when not landed, the escalating hygiene cooldown, the 10 s turn hold (REASONS row:
+  the rewrite waits for the summary).
+
+## Session 2026-12-14 22:30 UTC (progress: MP5 [##########] recorded; MP6 [##########] recorded ead398377a)
 - Worktree now: wt2/core-v1 = rw/core-v1 (rw/core-v1-w5 fast-forwarded to the same head; tmp/core-v1/w5 idle).
 - Unrecorded w5 commits from 21:0x: 68d4897522 cron project files follow the configured workdir also when it is
   the scheduler's own directory (main keys on the setting), c72fd20821 stored prompt-head length counts only for
@@ -71,6 +129,16 @@ package as a typed value with its lifecycle, rendered by every surface without r
 - 5716de3a3c (w5) lost background results, main parity: a pending result older than 48 h (completion, else
   dispatch) or claimed 8 times is dropped, not run as a turn (differential vs main's restore_undelivered_completions
   on one home, mutant red; integration with real aged results, 3 mutants red).
+
+## Next (core, 2026-12-15 00:50 UTC, after MP6)
+1. 34 rest: typed lost_turn row at boot (surfaces render a lost turn from history), turn.finished outcome lost (wire).
+2. 36 rest: close evicted conversations off the turn thread on an owned closer (rpc/live/engine.py `_evict` runs in
+   `_running_session`'s finally, before the turn's Ended returns); needs a slow-closing idle session to test.
+3. 42 rest: a messaging chat keeps a background child's prompt open after the turn (main's background_notify):
+   needs a turn-less prompt on the wire / gateway.
+4. 31 slice B honest steer receipts; 24 wire (Interrupt.turn required) with desktop/slash.
+5. Slash asks: /compress here|--keep|--preview, personality pivot row, /context details; /billing and /login
+   backends. 35 residual (low value). 39-41, 44-46, 49, 62, 63 by status.
 
 ## Session 2026-12-14 18:20 UTC (progress: [##........] MP3 classified, merge done, MP4 slice next)
 - full/mp3.out (5884e220fd, ran 14:33-15:31 from the removed `snap` worktree): 234 failed / 8415 passed. Classified:
@@ -390,7 +458,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
 - [ ] **17** Handling tool output that quotes your own attachment syntax (partial): Every Part carrying outside text (ImageText, Recalled, PluginContext, @file, skill body) neutralises in __post_init__; replies parsed once into a ReplyDocument with typed Attachment provenance, also for cron. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/B-cache.md`, item 17.
 - [ ] **18** Preserving context after a failed model call (holds-unproven): Extend the differential with a second turn and compare its request messages with main's. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 18.
 - [ ] **19** Refusing to resume a session with its history missing (missing): Session.resume lets HistoryMissing out and never starts a turn (C item 19). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 19.
-- [~] **22** (wire half DONE 584cee925f: `TurnFinished.stopped_by` user | StopIssuer value; 80e54b7e04: `hermes.model.Stop(reason, issuer: StopIssuer | None)`, `Cancel.set(stop)` (first cause
+- [x] **22** (wire half DONE 584cee925f (rechecked 2026-12-15: tests/integration/test_rpc_stop_cause.py pins `TurnFinished.stopped_by`): `TurnFinished.stopped_by` user | StopIssuer value; 80e54b7e04: `hermes.model.Stop(reason, issuer: StopIssuer | None)`, `Cancel.set(stop)` (first cause
       stays), every producer typed (kanban, cron, profile, delegation, review, web_extract, Live.close =
       gateway_shutdown), exit reasons as main's; tests/integration/test_agent_stop_cause.py. Left: the cause on the
       rpc wire (`turn.finished` says `interrupted` for all; a field would need the TS fixtures touched)) Distinguishing a provider abort from the user hitting stop (partial): agent.turn, rpc and every system stopper (cron, kanban, profile, shutdown) pass a typed SystemStop(issuer) and report it in exit_reason / TurnFinished (C item 22). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 22.
@@ -403,7 +471,7 @@ The operator's 68 harness invariants (`_refs/notes/harness-invariants.md`) were 
       wire change (Interrupt.turn required for user stops, scope=session for /stop and shutdown): desktop's rerun
       path and slash /stop still send none) Making sure a late stop can't kill the next turn (partial): rpc wire: Interrupt.turn required for user stops, explicit Interrupt.scope=session; TurnClaimMachine stale-interrupt rule and e2e (C item 24). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/C-model.md`, item 24.
 - [x] **30** (terminal solved the default with `ConfigSnapshot.explicit`, ffb2561379; tests/e2e/test_cli_tui_busy.py no-mode case passes) Steering a running turn vs queueing the next one (partial): config.get over RPC returns ConfigValue(value, source) so the terminal UI can tell an explicit busy_input_mode from the default (D item 30). Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 30.
-- [~] **31** (slice A DONE c05008aa37: steers carry files into the running turn; slice B honest receipts left) Queueing a message if the agent can't accept a steer (broken): Now: a steer with attachments is admitted as queue and its receipt says queued; then steers carry a whole UserMessage (images via the route's image policy); receipts say steered only when it joined. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
+- [x] **31** (slice A DONE c05008aa37: steers carry files into the running turn; slice B: the wire already says how a steer ended: `message.committed` with the steer's request id when it joins (engine `_stored`, user row), `turn.started{request}` when it runs as its own turn; the `steered` receipt stays, as main's gateway words "Steered into current run" are main's; e58ee75b2b: a steered picture refused as too large is shrunk like an idle one) Queueing a message if the agent can't accept a steer (broken): Now: a steer with attachments is admitted as queue and its receipt says queued; then steers carry a whole UserMessage (images via the route's image policy); receipts say steered only when it joined. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 31.
 - [~] **32** (fb51ac7aab: every head steer joins at a boundary, e2e; left: one inbox for the REPL, the stateful
       property over Live) Preserving the order of rapid-fire corrections (partial): TurnHost.take_steers() takes every consecutive steer at the inbox head; one typed inbox shared by the REPL and RPC; a stateful property over the real Live. Report: `/home/dev/workspaces/_refs/tmp/harness-1213/D-turns.md`, item 32.
 - [~] **33** (2026-12-14 rework on rw/core-v1, the lead's 23:20 design: per-input hold `Entry.held` set at the
@@ -774,3 +842,25 @@ end_reason="tui_close")`; ui-tui useSessionLifecycle.ts:217-230: `tui_close` on 
 say it. Ask: a typed `session.close {session, end_reason: "tui_close" | "tui_shutdown"}` (applied when no other
 follower holds the session, idempotent, refused for a running turn or a gateway-owned chat), or tell me the shape
 you prefer; I send it from the terminal UI at /new, at a switch and at exit, with a test against main's rows.
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+
+## From proofs (2026-12-14 23:50 UTC): a Hypothesis counterexample in tests/property/test_core_config_yaml.py
+test_edits_read_back_and_leave_other_entries_alone failed in a file-order coverage run at 87288d4c0f
+(tmp/proofs/runs-v2/cov-core-0/junit.xml, full draws there): the document starts as
+`{'display': [{'model': None, 'y': None, 'agent': None}], 'model': '', 'agent': [None], '0': None}`, an edit sets
+`display` to `[{'model': None, 'agent': None, 'y': None}]`, and `doc.data` reads back the old key order
+(`model, y, agent`) while the model says `model, agent, y`: the splice keeps the old mapping's key order when the new
+value has the same keys in another order. Not rechecked at the current head. Also in that run (load ~60):
+test_core_redact linear-cost [bearer] 6.49 < 6 (load), test_core_session_in_main (main side printed nothing: the
+host sync hang in main's pm, most likely).
+
+## From proofs (2026-12-15 00:20 UTC): state.db owner-only again (rw/proofs 56abc49123), FYI if you touch store/db.py
+A fresh home's state.db (and -wal/-shm) was 0644 under umask 022; main made them 0600 in 1916cb249d. Now
+`Database.open(private=True)` (used by open_state) creates the file 0600 before SQLite opens it, tightens an
+existing one through an O_PATH-pinned inode (lock-neutral), refuses a dangling/planted state.db link and any linked
+sidecar with ELOOP, and follows only the operator's own link (main 924004b1d7, bdc2e44140, #145075). Test:
+tests/integration/test_store_owner_only.py.

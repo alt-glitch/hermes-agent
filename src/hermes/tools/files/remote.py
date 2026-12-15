@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import layout
+from hermes.tools.device.backend import not_run
+from hermes.tools.device.route import NOT_RUN_EXIT
 from hermes.tools.exec.environment import Environment, in_sandbox, where
 from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
 from hermes.tools.files.instruction_match import Instruction
@@ -94,6 +96,8 @@ class Peer:
         ctx.cancel.check()
         if done.timed_out or done.interrupted:
             raise ValueError("File operation timed out or was interrupted in the terminal environment.")
+        if done.returncode == NOT_RUN_EXIT and not_run(text := done.output.decode("utf-8", "replace")):
+            raise ValueError(text.strip())
         if done.returncode:
             raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}. "
                              "File tools require Python 3.9 or newer inside the terminal environment.")

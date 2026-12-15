@@ -67,6 +67,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
+from hermes.agent.notices import Kind, Notice, model_switched
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
@@ -76,19 +77,22 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.program import Program
 from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.model.cancel import Stop
+from hermes.model.credentials.providers import display_name
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
+from hermes.rpc.device import DeviceRoutes
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
 from hermes.rpc.handlers.records import refused_by, tool_end, transcript_message
-from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
+from hermes.rpc.live.sessions import Ended, Host, Job, SteerInput, Unanswered
 from hermes.rpc.methods import NewSession
 from hermes.rpc.types import (
     Answer,
     ApprovalAnswer,
     ApprovalPrompt,
+    Attachment,
     ClarifyAnswer,
     ClarifyPrompt,
     ClarifyQuestion,
@@ -173,10 +177,18 @@ class AgentEngine:
     background delegation's result, a background process's completion or watch match): the registry queues it
     (`Live.completion`), and a job with `completion` set runs it here. The default drops the call: a host that
     runs no turns between the user's leaves the notification waiting for the next one."""
+    devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))
+    """Each conversation's route to the user's computer (`device.declare`); empty until a Desktop declares one."""
     bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
+    first_contact: Callable[[SessionId], str | None] = lambda _key: None
+    """The one-shot note for a conversation's first message, after the person's words on the model's copy
+    (`Kind.FIRST_CONTACT`), or None. Asked only when the conversation has no message yet; the host decides the rest
+    (`main`'s gateway: a DM on an install with no sessions at all, and the profile-build offer latched in config,
+    agent/onboarding.first_contact_turn_note)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
+    _ahead: dict[SessionId, list[Notice]] = field(default_factory=dict)   # for the next message (`model_switched`)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -193,6 +205,17 @@ class AgentEngine:
                 self._running.discard(key)
             self._evict()
 
+    def model_switched(self, key: SessionId, old: str, new: str, provider: str) -> None:
+        """The conversation was moved to another model: its next message tells the model so, in `main`'s words
+        (main keeps the note in memory for the next message too; a newer switch before it replaces it)."""
+        self.note_next(key, model_switched(old, new, display_name(provider)))
+
+    def note_next(self, key: SessionId, note: Notice) -> None:
+        """*note* rides on the conversation's next message, on the model's copy (`main`'s one-shot notes: a /model
+        switch, a /reload skills diff). One of each kind waits: a newer one replaces it."""
+        with self._lock:
+            self._ahead[key] = [n for n in self._ahead.get(key, ()) if n.kind is not note.kind] + [note]
+
     def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
         """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
         with self._running_session(key):
@@ -207,10 +230,9 @@ class AgentEngine:
             return self._deliver(job, host)
         with self._running_session(job.session):
             # Queued turns can wait behind another turn long after initial admission.
-            for file in job.attachments:
-                if not Attachments(self.home).available(file):
-                    return _unavailable("attachment", f"{file.name} changed or is unavailable. Attach the file again.")
-            uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
+            if (gone := self._unavailable_file(job.attachments)) is not None:
+                return _unavailable("attachment", f"{gone.name} changed or is unavailable. Attach the file again.")
+            uploads = _uploads(job.attachments)
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,
                                               widget=job.widget.identity if job.widget else None))
@@ -243,7 +265,7 @@ class AgentEngine:
             if created:
                 _previous_api_notice(self.home, host)
             stop = _Stop(job, opened.session)
-            relay = _Relay(self.catalog, job, host, opened.session, created, stop)
+            relay = _Relay(self.catalog, job, host, opened.session, created, stop, self._steer_files)
             # `Session.redirect` is asked of the agent lead (plans/agent.md, "Asked by gateway"); a
             # session without it is interrupted and the message runs next, as before.
             redirect = getattr(opened.session, "redirect", None)
@@ -252,8 +274,17 @@ class AgentEngine:
                 with job.cancel.on_cancel(stop):
                     desktop = (job.desktop.bind(job.session, job.cancel, cwd=opened.session.cwd)
                                if job.desktop else None)
-                    result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
-                                                     instructions=job.instructions, desktop=desktop)
+                    with self._lock:
+                        ahead = tuple(self._ahead.pop(job.session, ()))
+                    if job.guidance:
+                        ahead = (*ahead, Notice(Kind.GUIDANCE, job.guidance))
+                    first = (None if job.notice or opened.session.started
+                             else self.first_contact(job.session))
+                    behind = (Notice(Kind.FIRST_CONTACT, first),) if first else ()
+                    device = self.devices.route(job.session)
+                    result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead, behind=behind,
+                                                     images=self._pictures(job.attachments),
+                                                     instructions=job.instructions, desktop=desktop, device=device)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -261,19 +292,20 @@ class AgentEngine:
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
-        return Ended(outcome, result.notice or result.error or None, _model_failed(result))
+        return Ended(outcome, result.notice or result.error or None, _model_failed(result),
+                     _stopped(opened.session.last_stop))
 
     def _deliver(self, job: Job, host: Host) -> Ended:
         """The oldest notification waiting for the conversation, run as a turn of its own (its row is the
         notification's envelope, stored under the job's request id). Nothing waiting (another process delivered it,
         or a wait or a poll already took it): it ends without a turn. More waiting: the registry is told again."""
         with self._running_session(job.session):
-            opened, _created = self._session(job.session, None, for_turn=True)
+            opened, _created = self._session(job.session, None, for_turn=True, delivering=True)
             waiting = opened.session.notices()
             if not waiting:
                 return Ended("answered")
             stop = _Stop(job, opened.session)
-            relay = _Relay(self.catalog, job, host, opened.session, False, stop)
+            relay = _Relay(self.catalog, job, host, opened.session, False, stop, self._steer_files)
             with job.cancel.on_cancel(stop):
                 result = opened.session.deliver(waiting[0], relay, uid=job.request)
             host.steers_returned(relay.pushed)
@@ -284,13 +316,25 @@ class AgentEngine:
         if result is None:
             return Ended("answered")
         return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.notice or result.error or None,
-                     _model_failed(result))
+                     _model_failed(result), _stopped(opened.session.last_stop))
 
-    def _images(self, job: Job) -> tuple[Path, ...]:
+    def _pictures(self, attachments: tuple[Attachment, ...]) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
         as images or describes them, per route); other files stay referenced by the text only."""
-        return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
+        return tuple(self.home.path / "attachments" / a.id / a.name for a in attachments
                      if a.mime.startswith("image/"))
+
+    def _unavailable_file(self, attachments: tuple[Attachment, ...]) -> Attachment | None:
+        """The first attached file that changed or is gone since it was attached (None: all are as sent)."""
+        files = Attachments(self.home)
+        return next((file for file in attachments if not files.available(file)), None)
+
+    def _steer_files(self, steer: SteerInput) -> tuple[tuple[Upload, ...], tuple[Path, ...]] | None:
+        """A steer's files as the agent takes them (kept on the row; the pictures among them); None when one
+        changed or is gone, so the steer runs as an input of its own and says so rather than joining bare."""
+        if self._unavailable_file(steer.attachments) is not None:
+            return None
+        return _uploads(steer.attachments), self._pictures(steer.attachments)
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         opened = self._opened(key)
@@ -424,13 +468,23 @@ class AgentEngine:
 
     def close(self) -> None:
         """The process is ending: the plugins of every open conversation that has messages hear `session.end`
-        (`closed`); one opened ahead and never used never started."""
+        (`closed`; `Session.finish` skips one opened ahead and never used)."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
-            if entry.session.started:
-                entry.session.finish("closed")
+            entry.session.finish("closed")
             entry.session.close()
+
+    def end(self, key: SessionId, reason: str) -> bool:
+        """End the stored conversation *key* with *reason* (`sessions.end_reason`; its plugins hear `session.end`)
+        and let it go from this server; a later message resumes it, which clears the stamp. False when it had ended
+        already or holds no message yet."""
+        try:
+            ended = self.use(key, lambda session: session.end(reason))
+        except KeyError:
+            return False
+        self._forget(key)
+        return ended
 
     def ended(self, key: SessionId, reason: str) -> None:
         """The conversation *key* ended (`reset`, `deleted`, `expired`): its plugins hear `session.end` once,
@@ -442,9 +496,13 @@ class AgentEngine:
             return
         plugins.notify_session_end(self.home, self.environ, key, reason)
 
-    def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
+    def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False,
+                 delivering: bool = False) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
-        new). One opening per conversation at a time: `session.info` and the first send may race."""
+        new). One opening per conversation at a time: `session.info` and the first send may race. A stored
+        conversation opened here with results its background work left waiting (a process that ended before
+        delivering them, or a child recorded `unknown` because its process died) asks for them to run as a turn
+        of their own (`completions`), unless *delivering* them is why it is opened."""
         with self._lock:
             opening = self._opening.setdefault(key, threading.Lock())
         with opening:
@@ -454,9 +512,9 @@ class AgentEngine:
                 with self._lock:
                     if key in self._running and (current := self._open.get(key)) is not None:
                         return current, False
-            return self._session_locked(key, create)
+            return self._session_locked(key, create, delivering)
 
-    def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+    def _session_locked(self, key: SessionId, create: NewSession | None, delivering: bool) -> tuple[_Open, bool]:
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
@@ -487,13 +545,20 @@ class AgentEngine:
         # A later /resume in the same terminal keeps that other conversation's own workspace.
         if key == self.environ.get("HERMES_TUI_RESUME") and (pinned := self.environ.get("HERMES_TUI_RESUME_CWD")):
             cwd = Path(pinned)
+        with self._lock:
+            switched = any(n.kind is Kind.MODEL_SWITCH for n in self._ahead.get(key, ()))
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
-                                 cwd=cwd, adopt=adopt,
+                                 cwd=cwd, adopt=adopt, reprompt=switched,
                                  options=SessionOptions(source=source, platform=self._platform(source),
                                                         metrics=self.metrics, bot_door=self._door(key)))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
-        return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
+        opened = self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip)))
+        if not delivering and session.results_waiting:
+            # `main` replays undelivered completions for the session that owns them when a process starts
+            # (agent/subagents/background.py `restore_undelivered_completions`; #97202, a desktop reload).
+            self.completions(key)
+        return opened, False
 
     def _reserved(self, key: SessionId) -> bool:
         """A client reserved the row and no turn has stored anything in it yet. Every reservation's id
@@ -550,8 +615,11 @@ class AgentEngine:
         return opened
 
     def _evict(self) -> None:
+        """Close the least recently used idle conversations past `KEEP_OPEN`; never one whose background work still
+        runs (closing it would stop its processes and children)."""
         with self._lock:
-            idle = [key for key in self._open if key not in self._running]
+            idle = [key for key, opened in self._open.items()
+                    if key not in self._running and not opened.session.working_in_background]
             closing = [self._open.pop(key) for key in idle[:max(0, len(idle) - KEEP_OPEN)]]
         for opened in closing:
             opened.session.close()
@@ -607,15 +675,16 @@ class _Relay:
     """
 
     def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool,
-                 stop: Callable[[], None]) -> None:
+                 stop: Callable[[], None],
+                 files: Callable[[SteerInput], tuple[tuple[Upload, ...], tuple[Path, ...]] | None]) -> None:
         self.catalog, self.job, self.host, self.session, self.created = catalog, job, host, session, created
-        self.stop = stop
+        self.stop, self.files = stop, files
         self.began = False
         self.streaming: MessageId | None = None      # the reply being requested and streamed
         self.callers: dict[str, MessageId] = {}       # tool call id -> the assistant message that made it
         self.results: dict[str, MessageId] = {}       # tool call id -> its stored result row
         self.prompts: dict[str, PromptId] = {}        # the agent's question id -> the wire's prompt id
-        self.pushed: deque[tuple[RequestId, str]] = deque()
+        self.pushed: deque[SteerInput] = deque()
         self.opening: str | None = None               # the user's text, when this turn may name the session
         self.asked = time.monotonic()                 # when the current model request went out
 
@@ -639,10 +708,10 @@ class _Relay:
                                                                                                     call.arguments))
             case ToolProgress(call, text):
                 self.host.tool_progress(ToolCallId(call.id), text)
-            case ToolFinished(call, status, _content, denied_by=denied_by):
+            case ToolFinished(call, status, _content, denied_by=denied_by, stopped=stopped):
                 result = self.results.get(call.id)
                 if result is not None:
-                    self.host.tool_finished(ToolCallId(call.id), tool_end(status), result,
+                    self.host.tool_finished(ToolCallId(call.id), tool_end(status, stopped=stopped), result,
                                             refused_by(status, denied_by))
                 self._push_steer()
             case QuestionOpened(question):
@@ -663,7 +732,7 @@ class _Relay:
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
             case SteersLanded(uids):
                 for uid in uids:
-                    self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
+                    self.pushed = deque(taken for taken in self.pushed if taken.request != uid)
                     self.host.steer_landed(RequestId(uid))
             case MemoryUnavailable(notice=notice):
                 # A provider left out of this version or one that reports itself down: the user is told once
@@ -709,13 +778,15 @@ class _Relay:
             self.catalog.auto_title(row.id, derived, "derived")
 
     def _push_steer(self) -> None:
-        taken = self.host.take_steer()
-        if taken is None:
-            return
-        if self.session.steer(taken[1], uid=taken[0]):
+        """Every steer at the inbox head joins the turn, in order: they land together at its next boundary, in one
+        row (harness 32; `main` joins its buffered steers). One the turn cannot take goes back and ends the run."""
+        while (taken := self.host.take_steer()) is not None:
+            files = self.files(taken)
+            if files is None or not self.session.steer(taken.text, uid=taken.request, uploads=files[0],
+                                                       pictures=files[1]):
+                self.host.steers_returned([taken])
+                return
             self.pushed.append(taken)
-        else:
-            self.host.steers_returned([taken])
 
     def _ask(self, question: OpenQuestion) -> None:
         call = ToolCallId(question.call.id) if question.call is not None else None
@@ -761,10 +832,10 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
             expires = time.time() + timeout if timeout is not None else None
             return ApprovalPrompt(id=prompt, turn=turn, call=call, title=title, detail=detail, choices=choices,
                                   expires_at=expires)
-        case Clarify(questions):
+        case Clarify(questions, timeout):
             return ClarifyPrompt(id=prompt, turn=turn, call=call, questions=tuple(
                 ClarifyQuestion(id=q.id, question=q.question, choices=q.choices, multi_select=q.multi_select)
-                for q in questions))
+                for q in questions), expires_at=time.time() + timeout if timeout is not None else None)
         case Secret(name, description):
             return SecretPrompt(id=prompt, turn=turn, call=call, name=name, description=description)
 
@@ -786,3 +857,15 @@ def _reply(answer: Answer | Unanswered) -> Reply:
 def _ask(_question: OpenQuestion) -> None:
     """The session's host callable: the `QuestionOpened` event already put the question to the
     clients, and `turn.respond` answers the handle later."""
+
+
+def _uploads(attachments: tuple[Attachment, ...]) -> tuple[Upload, ...]:
+    """Attached files as the user row keeps them (clients show them; the model never sees their ids)."""
+    return tuple(Upload(file.id, file.name, file.mime) for file in attachments)
+
+
+def _stopped(stop: Stop | None) -> ev.StoppedBy:
+    """Who stopped the agent's turn (`nobody` when it was not stopped)."""
+    if stop is None:
+        return "nobody"
+    return "user" if stop.issuer is None else stop.issuer.value

@@ -3,19 +3,45 @@
 Worker: proofs. Worktree `/home/dev/workspaces/_refs/wt2/proofs`, branch `rw/proofs` (from rewrite/first-principles
 at 87288d4c0f). Wrapper `/home/dev/workspaces/_refs/wt2/proofs.sh`. Scratch `/home/dev/workspaces/_refs/tmp/proofs/`.
 
-## Progress (bars: done/total; updated 2026-12-14 22:55 UTC)
+## Progress (bars: done/total; updated 2026-12-15 01:15 UTC)
 ```
 formal models (4 asked)        [##########] 4/4   held_queue, background_process, delegation_child, gateway_restart
-replays >=5 per package (13)   [##########] 13/13 (kanban, model, rpc, store+1 by proofs; others from owners' evidence)
-coverage measured (13)         [#########-] 12/13 services re-running on mp1 (hang fixed bd4c883ee1); core/gateway v2 queued
-shuffled x3 (13 pkgs, 39 runs) [###-------] 12/39 done (agent cron model rpc slash tools ok; cli gateway plugins triaged)
-raise weakest                  [######----] kanban, model/rpc/store replays, backup import hang fixed; store/slash wide sets queued
-merge point MP1                [########--] merged integration (88515afed6) + bd4c883ee1: checks.sh clean; full suite QUEUED on mp1
+replays >=5 per package (13)   [##########] 13/13 (+ store 1916cb249d/924004b1d7 and kanban 9405cd0812 rules by proofs)
+coverage measured (13)         [##########] 13/13 own sets; wide: slash 64.3, store 78.6 (passes wide)
+coverage >= 75% branches (13)  [#---------] 1/13 (cron); agent/core/rpc within 2 points
+shuffled x3 (13 pkgs, 39 runs) [####------] 25/54 queue runs done: kanban x3 clean after fix, services x3, rpc/model/cron s1 clean
+raise weakest                  [#######---] kanban bug found+fixed, store owner-only, backup hang, 2 owner hand-offs
+merge points                   [##########] MP1 56abc49123, MP2 3c5331ce1c recorded
 ```
 Host: every sync(2) hangs (stuck FUSE superblock; see overall.md "From proofs" 22:50 and "From core" 20:5x).
 main's pm worker calls sync(), so differential tests that build a main home hang until a WSL restart.
 
 ## Merge points
+- **MP2 RECORDED (2026-12-15 01:10 UTC): rw/proofs 3c5331ce1c** = MP1 + the store follow-up (refused link is
+  an ordinary open error, one plain CLI line; operator's linked store tightened as main's registry does).
+  rewrite/first-principles had not moved. checks.sh at 3c5331ce1c clean (tmp/proofs/checks5.log); store own set
+  + test_store_owner_only + session_holders + session_maintenance: 516 run, 0 failed (t7/store.log, rc=0).
+  The change is store/db.py + its test only; MP1's full-suite classification stands for the rest.
+- **MP1 RECORDED (2026-12-15 00:40 UTC): rw/proofs 56abc49123** (rewrite/first-principles b7ff34b396 merged in,
+  nothing newer). What it adds: formal models held_queue, background_process, delegation_child, gateway_restart
+  (+INVARIANTS rows); held-queue fixes (taken steers held, orphans' holds kept, recover per orphan); kanban: 11
+  parity fixes, 2 generative differentials vs main, workspace-cleanup property test + the bug it found
+  (394e8fe13b), verbs differential clock mask (50af0bf2d2); store: state.db/-wal/-shm owner-only + planted links
+  refused (56abc49123), attachments test; model vertex test; replays (kanban 5, model 5, rpc 5, store 1).
+  Checks: checks.sh at 56abc49123 clean (slop 0 rose, type rows 0 over, typecheck/lint/fmt-check 0;
+  tmp/proofs/checks4.log). formal/run.sh: 19 models as expected (formal/ unchanged since bd4c883ee1).
+  Full suite (full-suite.sh, tmp/proofs/full/mp1b) on bd4c883ee1 = this branch before the second merge and the
+  kanban/store commits: 8833 passed, 13 failed, 10 errors in 3818 s at load ~60. Every one classified:
+  host sync(2) hang (main's pm/gateway hung or left running: all 10 errors, takeover, render, session_in_main);
+  env (setup differential x3: faster_whisper in our venv, told services-setup); base (vault differential,
+  gateway_session Hypothesis = gateway-v1's, fixed on their branch); fixed here since (kanban workspace cleanup,
+  394e8fe13b); load (rpc_code_mode stop, tools_mcp lazy server, gateway_robust_fleet, repl[secret]: all 6 pass
+  alone at 56abc49123, t6). Area suites at 56abc49123: store area set 937 -> 930 passed (2F/5E main's side hung
+  in sync), kanban area + verbs differential 98 passed, test_store_owner_only 6 passed.
+- 23:50: rw/proofs merged rewrite/first-principles again -> e2a67b2200; restore.py takes integration's 4e7a7c249d
+  (the same sync(2) fix, concurrent fsyncs, faster than my serial bd4c883ee1). Also 50af0bf2d2 (verbs differential
+  clock mask). checks.sh on e2a67b2200: running (tmp/proofs/checks3.log). MP1 will be recorded at e2a67b2200 with
+  the full suite from bd4c883ee1 (same proofs content, older base) once it finishes.
 - MP1 candidate (not recorded until its full suite finishes): rw/proofs at bd4c883ee1 = merge of
   rewrite/first-principles (88515afed6, clean) + the backup import fix. Frozen copy tmp/proofs/mp1 moved there
   22:45. Its first full run had in fact taken a slot at 22:32 on the old tree (92604c0533), so moving the tree
@@ -45,6 +71,19 @@ nothing left running; formal models (TLA+, formal/) for critical state machines.
           and the card order (main: insertion order).
     - [x] after-coverage on the worktree: 61.3 -> 65.4 branches (runs-wt2); shuffled 22/33/44/55/66 clean (runs-wt2,
           runs-wt3): 0 failed, nothing left running. Kanban again on mp1 in the shuffle queue.
+  - kanban (again, 23:55): [x] 394e8fe13b the workspace-cleanup property test found a counterexample in a
+    shuffled mp1 run: archiving a card whose scratch folder holds an archived parent's folder (child still working)
+    removed the parent's folder. cleanup._live counts waited-on parents; counterexample pinned as @example; red
+    before, green after; kanban area + verbs differential 98 passed.
+  - store (00:20): [x] 56abc49123 state.db, -wal, -shm owner-only (main 1916cb249d; ours were 0644 under umask 022, every
+    conversation readable by other local users); planted/dangling links refused with ELOOP (main 924004b1d7,
+    bdc2e44140); the operator's own link followed and left alone (main #145075). tests/integration/
+    test_store_owner_only.py: 5 red before, 6 green after. Store area set 937: 930 passed, 2F/5E = main's side
+    hung in the host sync (t5/store-area.log). Told core-v1, users.
+    [x] 3c5331ce1c follow-up: a refused link is store.db.UnsafeLink (an sqlite3.OperationalError), so the CLI
+    answers one plain line (it printed a traceback); the operator's linked store is tightened to 0600 as main's
+    registry does (main probed: 0644 target read 600); unwritable folder / another user's file open as before.
+    7 tests. Store own set + checks.sh at 3c5331ce1c running (tmp/proofs/t7/store.log, checks5.log): then MP2.
   - model: [x] 8a8f28568e vertex rotation test; 5 replays red.
   - rpc: [x] 5 replays red (existing tests; no new code).
 - [x] 3. Formal model: held message queue -> `formal/held_queue` (503e35ab5e). Found 2 gaps in Live at 87288d4c0f,
@@ -62,6 +101,24 @@ nothing left running; formal models (TLA+, formal/) for critical state machines.
       tmp/proofs/restart-cron-repro.diff, red), app-server sends not gated at the verdict. Handed to gateway-v1
       ("From proofs" in plans/gateway-v1.md). INVARIANTS.md rows 84d6224ae1.
 - [ ] 7. Merge rewrite/first-principles before each merge point; checks.sh + area suites; record merge point.
+
+## Verdict table (2026-12-15 00:50 UTC; own set, branches only; combined in brackets; >= 75% passes)
+| pkg | replays >= 5 | own-set branch cov | shuffled x3 (mp1 unless noted) | verdict |
+|---|---|---|---|---|
+| agent | yes (agent.md) | 73.1 [82.9] | snap s1 clean; mp1 s2: 461 passed, 6 teardown errors = host sync leftovers | cov 1.9 short |
+| cli | yes (cli-v1.md) | 56.2 [65.9] (copied-source runs remapped) | snap s1 env-only failures; mp1 queued | BELOW |
+| core | yes (core.md) | 73.2 [82.0] (v2, children counted) | snap s1 running when stopped; mp1 queued | cov 1.8 short; yaml counterexample -> core-v1 |
+| cron | yes (cron.md) | 81.1 [87.7] | mp1 s1 clean | cov passes; s2/s3 queued |
+| gateway | yes (gateway-v1.md, bots.md) | 71.9 [81.9] lower bound; v2 running | snap s1: base/env/host only | short |
+| kanban | yes (proofs) | 65.4 [78.1] | 5 clean on wt; mp1 s1 found a real bug (fixed 394e8fe13b) | BELOW |
+| model | yes (proofs) | 69.0 [79.9] | snap s1 clean; mp1 s1 clean (816 passed) | BELOW |
+| plugins | yes (plugins-v1.md) | 63.8 [75.2] | mp1 s1: 335 passed; 3F/8E = browser setup timeouts at load ~95, bubblewrap host/env, AF_UNIX; recheck test_plugins_bubblewrap doctor rows | BELOW |
+| rpc | yes (proofs) | 74.2 [84.8] | snap s1 clean; mp1 s1 clean (975 passed) | cov 0.8 short |
+| services | yes (shipping.md) | 50.7 [61.9] (mp1) | mp1 s1-s3: setup differential env/timing only, 0 left | BELOW |
+| slash | yes (slash.md) | 45.5 [59.1]; wide 64.3 [75.2] | snap s1 clean; mp1 s1: 2 teardown errors = host sync hang | BELOW |
+| store | yes (core5 + proofs) | 54.2 [67.2]; wide 78.6 [88.0] (mp1, 132 files) | s1-s3 queued on the worktree at 56abc49123 (runs-wt4) | own BELOW, wide passes |
+| tools | yes (tools.md) | 62.4 [72.4] | snap s1 clean; mp1 queued | BELOW |
+Own-set figures undercount surface-tested code (see the second-pass notes and overall.md "From proofs" 23:40).
 
 ## Measurement table (snapshot 87288d4c0f unless marked; updated as runs finish)
 Coverage = coverage.py branch measurement of `hermes.<pkg>` in the pytest process and every Python child, under
@@ -132,14 +189,18 @@ reads the setting from the nearest ancestor (runs-v2, runs-wt2, runs-b2 use it).
   `bin/covreport.sh PKG [N]` combines and prints totals. A job with `rc` is skipped on re-run of queue.sh.
 
 ## Next (for whoever resumes this plan)
-1. Full suite: `tail full/mp1.out` (tmp/proofs/full/mp1.out; homes full/mp1). If it passes apart from failures the
-   base already has, record MP1 above with its numbers; else reproduce on the worktree. Then delete full/mp1 homes.
-2. Shuffled runs: tmp/proofs/bin/queue2.sh (detached) works through jobs.txt; tmp/proofs/bin/table.sh prints the
-   table rows (coverage + s1..s3 with processes/threads left). Copy them into the table. queue3.sh runs jobs-v2.txt.
-3. Below the bar under own tests: slash 59.1, store 67.2, cli (v2 pending), tools (v2 pending). Raise with
-   behaviour tests at their own interfaces (store: delegations ledger, approval_history, routes; slash: the probes).
-4. Cleanup when done: `git worktree remove` tmp/proofs/snap and tmp/proofs/mp1; delete runs*/; remove
-   `zz_proofs_coverage.pth` from the worktree's and snap's venvs.
+1. Queues run detached (`bash tmp/proofs/bin/bars.sh` for bars): jobs-shuf-mp1.txt on mp1 (bd4c883ee1) and
+   jobs-wt4.txt (kanban, store x3) on the worktree, at most 5 runs at once (load was 60-95). Triage each finished
+   run as host (D-state / main's leftovers), env, load (rerun alone), or real (reproduce on the worktree, fix, pin).
+   Wide runs for rpc/agent/model/plugins/tools/cli are deferred (load); jobs-wide.txt lists them.
+0. MP2 recorded. Note: runs-wt4 use the live worktree, which moved to 3c5331ce1c during them.
+2. Raise the packages still below 75% on their own set with tests at their own interfaces where no test exists
+   (grep the user-facing entry first: most modules are covered under another package's name). Candidates with
+   no test found yet: store.worktree_pins dangling/foreign-profile reads, store.skill_turns, store.session_rows.
+3. Lead decision pending (overall.md "From proofs" 23:40): own-set vs whole-suite coverage; bin/fullcov.sh ready.
+4. Before MP2: merge rewrite/first-principles, checks.sh, area suites; the full suite only if the lead wants it.
+5. Cleanup when done: `git worktree remove` tmp/proofs/snap and tmp/proofs/mp1; delete runs*/ and full/mp1*;
+   remove `zz_proofs_coverage.pth` from the worktree's, snap's and mp1's venvs.
 
 ## Log
 - 18:20 worktree made; plan created; measurement queue started 18:24 (51 jobs, 5 at a time).
@@ -177,3 +238,13 @@ Integration batch 15 carries 4e7a7c249d (same fix as your bd4c883ee1, made befor
 the staged files 32 at a time after staging. Measured on a 3,000-file home at load ~32: serial per-file fsync (your
 version) 30-38 s, the pooled one 1.9-2.8 s, no flush 1.2 s. When you merge rewrite/first-principles, resolve
 restore.py to the integration's side.
+
+## From gateway (W5, 2026-12-15 00:35 UTC): restart when idle now waits for running cron jobs
+Your 19:10 item 1 (cron half) and item 2 (cron half) are on rw/gateway-v1-next5 7a6612746b: `Host.work` names each
+running cron job of every served profile (`cron(job=<id>)`, from `hermes.cron.scheduler.Inflight`, start to last
+write); a run past main's allowance (max(cron.inflight_max_minutes or 30 min, 2 x interval), 69266ecb42) is not
+waited for; the idle verdict stops the profile's scheduler from claiming more. Your repro test is in
+tests/integration/test_gateway_restart_when_idle.py (red before). f1a3d0688c: a run counts from its claim and the
+verdict closes cron claims before its last read (tests/integration/test_cron_restart_claims.py). I have not run
+formal/gateway_restart against it (not in my tree): please do. Not yet: background delegations and refusing
+app-server `turn.send` after the verdict. Lands with my MP6.

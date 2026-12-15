@@ -86,10 +86,9 @@ class Policy:
             deny = ()
         readable = (isinstance(raw, Mapping) and isinstance(deny, (list, tuple))
                     and all(isinstance(g, str) for g in deny))
-        timeout = parse_int(approvals.get("timeout"), 300)
         return cls(
             mode=parse_mode(approvals.get("mode", "manual")),
-            timeout=min(max(timeout, 0), MAX_TIMEOUT_S),
+            timeout=read_timeout(config),
             deny=tuple(g.strip() for g in deny if g.strip()) if readable else (),
             deny_readable=readable,
             allowlist=read_allowlist(config.get("command_allowlist")),
@@ -103,6 +102,14 @@ class Policy:
             protected=runtime_paths(),
             context=Context(home=environ.get("HOME", ""), hermes_home=hermes_home, cwd=cwd),
         )
+
+
+def read_timeout(config: Config) -> int:
+    """`approvals.timeout`: seconds a prompt waits for its answer (300 when unset or unreadable), clamped to what a
+    platform timer accepts (`main` clamps at the config read, #83220)."""
+    raw = config.get("approvals", {})
+    timeout = parse_int(raw.get("timeout") if isinstance(raw, Mapping) else None, 300)
+    return min(max(timeout, 0), MAX_TIMEOUT_S)
 
 
 def read_allowlist(raw: object) -> frozenset[str]:

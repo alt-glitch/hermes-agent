@@ -37,6 +37,10 @@ _SECRET_SHAPED = re.compile(r"(TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY
 _PROXIES = frozenset(f"{n}_PROXY" for n in ("HTTP", "HTTPS", "FTP", "ALL", "NO"))
 # The environment of Hermes's own interpreter, not the user's project.
 _NEVER = frozenset(("VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONHOME", "NOTIFY_SOCKET", "WATCHDOG_USEC", "WATCHDOG_PID"))
+# A secret source's machine token unlocks every other secret; no child needs it (each source hands it to its own
+# CLI), so not even a grant passes it (main's Tier 1, local_env_policy._secret_source_bootstrap_env). A renamed one
+# is refused where grants are read from config (`hermes.tools.exec.grants.permitted`).
+_NEVER_GRANTED = frozenset(("BWS_ACCESS_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN"))
 _SANE_PATH = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
 
 
@@ -52,7 +56,7 @@ def allowed(name: str) -> bool:
 def child_environ(environ: Mapping[str, str], grants: Iterable[str] = ()) -> dict[str, str]:
     """The environment for a child: allowed names, granted names, a PATH that still finds the
     system tools, and the temp variables agreeing with TMPDIR."""
-    granted = {g for g in grants if isinstance(g, str) and g}
+    granted = {g for g in grants if isinstance(g, str) and g and g.upper() not in _NEVER_GRANTED}
     env = {k: v for k, v in environ.items() if (k in granted or allowed(k)) and "\0" not in v and "=" not in k}
     parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
     if os.name == "posix":

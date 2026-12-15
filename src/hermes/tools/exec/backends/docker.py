@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core import layout
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJob
+from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJobs
 from hermes.tools.exec.egress import daemon, sandbox
 from hermes.tools.exec.egress.state import ProxyState, read_mappings
 from hermes.tools.exec.policy import docker_binary, docker_host_access
@@ -36,7 +36,7 @@ _GONE = ("No such container", "is not running", "no such container")
 _INSTALL_HINT = "Install Docker (or fix PATH) and retry, or run `hermes setup terminal` to switch to Local."
 
 
-class Docker:
+class Docker(FileJobs):
     name = "docker"
     scratch = "/tmp"
 
@@ -98,9 +98,6 @@ class Docker:
         """The daemon's word on the container (`docker inspect`), never a command's output."""
         code, out = _call([self._docker, "inspect", "-f", "{{.State.Running}}", self.container], self._env, 30)
         return code == 0 and out.strip() == "true"
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
-        return FileJob(self, script, cwd)
 
     def close(self) -> None:
         if not self._keep:

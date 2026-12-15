@@ -5,8 +5,9 @@ earlier messages unchanged, so the provider's prompt cache always hits.
 Drives a real `Session` over a real home and `state.db`, real tool handlers and real HTTP to the
 scripted provider, through generated conversations: one or two user turns, each a run of replies
 with single and parallel tool calls (unknown and misspelt names, deferred tools called by name,
-missing and malformed arguments) ending in text, and the second turn sometimes in a resumed
-session (a new process continuing from `state.db`).
+missing and malformed arguments, a memory write, a skill created) ending in text, and the second turn sometimes
+in a resumed session (a new process continuing from `state.db`). Messages are compared as values (a provider
+renders them through its chat template, so key order is not part of the cached prefix); tools[] as bytes.
 """
 
 import itertools
@@ -32,6 +33,13 @@ CALLS = st.sampled_from([
     {"name": "search_files", "arguments": {"pattern": "zzz", "path": "."}},
     {"name": "todo_list", "arguments": {"todos": []}},
     {"name": "no_such_tool", "arguments": {"x": "é"}},
+    # what the prompt shows: a memory write and a new skill change nothing in this conversation's prefix (main's
+    # frozen snapshot; the B-cache audit's mutant M1, a prompt rebuilt every turn, survived without these)
+    {"name": "memory", "arguments": {"target": "memory", "operations": [{"action": "add",
+                                                                          "content": "The user likes green tea."}]}},
+    {"name": "skill_manage", "arguments": {"operations": [{"name": "tea-notes", "action": "create", "content": (
+        "---\nname: tea-notes\ndescription: Use when brewing tea. Steep times.\n---\n\n"
+        "Steep green tea 2 minutes.\n")}]}},
 ])
 TOOL_STEP = st.builds(lambda calls: {"tool_calls": calls}, st.lists(CALLS, min_size=1, max_size=3))
 TURN = st.builds(lambda tools, text: [*tools, {"text": text}], st.lists(TOOL_STEP, max_size=3),

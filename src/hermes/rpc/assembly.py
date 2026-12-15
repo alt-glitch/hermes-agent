@@ -23,8 +23,10 @@ from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.program import Program
 from hermes.rpc import events as ev
 from hermes.rpc import methods
+from hermes.rpc.device import DeviceRoutes
+from hermes.rpc.device import check as device_check
 from hermes.rpc.handlers import config_files
-from hermes.rpc.handlers.records import session_of
+from hermes.rpc.handlers.records import session_of, session_ref
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
@@ -32,6 +34,7 @@ from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, Ses
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
     from hermes.agent import Session as Conversation
+    from hermes.agent.notices import Notice
     from hermes.core.home import Home
     from hermes.model import Cancel
     from hermes.model.local.service import LocalModels
@@ -74,6 +77,7 @@ class Services:
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
+    devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))  # routes to the users' computers
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
@@ -150,13 +154,15 @@ class App:
 
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
           platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
-          environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None) -> App:
+          environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None,
+          first_contact: Callable[[SessionId], str | None] | None = None) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
     host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
-    a session's inputs run in arrival order whichever of the two stores kept them."""
+    a session's inputs run in arrival order whichever of the two stores kept them. *first_contact* (an in-process
+    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`)."""
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import local_models, table
     from hermes.rpc.handlers.attachments import Attachments
@@ -193,8 +199,9 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
         live.completion(key)
 
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, completion)
-    agent.bot_door = bot_door
+    devices = DeviceRoutes(home.profile.name)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, completion, devices)
+    agent.bot_door, agent.first_contact = bot_door, first_contact
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -205,7 +212,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
-                        engine=agent, attachments=attachments, version=_version(), metrics=metrics)
+                        engine=agent, attachments=attachments, version=_version(), metrics=metrics,
+                        devices=devices)
     live.after_answered = goal_loop.after_turn(services, notice)
     estop = Estop.of(home)
     live.paused = lambda: paused_reply(estop)
@@ -217,6 +225,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
+    live.hold_behind_lost = platform_of is None   # the messaging gateway has no words for it in a chat yet
     live.orphans()
     if recover:
         live.recover()
@@ -234,14 +243,16 @@ class _Engine:
                  notice: Callable[[SessionId, str], None] | None = None,
                  background: Callable[[SessionId, Process | OutputChunk | Delegation | Program], None] | None = None,
                  metrics: Recorder = DISCARD, environ: Mapping[str, str] | None = None,
-                 completions: Callable[[SessionId], None] = lambda _key: None) -> None:
+                 completions: Callable[[SessionId], None] = lambda _key: None,
+                 devices: DeviceRoutes | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
-        self.completions = completions
+        self.completions, self.devices = completions, devices
         self.environ = environ   # the host's for this profile (a gateway's served profile); None: the process's
         self.notice, self.background, self.metrics = notice, background, metrics
         self._engine: AgentEngine | None = None
         self.bot_door: Callable[[SessionId], BotDoor] | None = None
         """Bot Mode's door per conversation (`start(bot_door=)`), handed to the engine when it loads."""
+        self.first_contact: Callable[[SessionId], str | None] | None = None   # `start(first_contact=)`, likewise
         self._lock = threading.Lock()
 
     def run(self, job: Job, host: Host) -> Ended:
@@ -256,6 +267,12 @@ class _Engine:
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
 
+    def model_switched(self, key: SessionId, old: str, new: str, provider: str) -> None:
+        self._loaded().model_switched(key, old, new, provider)
+
+    def note_next(self, key: SessionId, note: Notice) -> None:
+        self._loaded().note_next(key, note)
+
     def use[T](self, key: SessionId, act: Callable[[Conversation], T]) -> T:
         return self._loaded().use(key, act)
 
@@ -265,6 +282,9 @@ class _Engine:
     def ended(self, key: SessionId, reason: str) -> None:
         """The conversation ended (`reset`, `deleted`, `expired`): its plugins hear `session.end`."""
         self._loaded().ended(key, reason)
+
+    def end(self, key: SessionId, reason: str) -> bool:
+        return self._loaded().end(key, reason)
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None
@@ -301,8 +321,12 @@ class _Engine:
                             background=self.background, completions=self.completions, environ=self.environ))
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
+                if self.devices is not None:
+                    self._engine.devices = self.devices
                 if self.bot_door is not None:
                     self._engine.bot_door = self.bot_door
+                if self.first_contact is not None:
+                    self._engine.first_contact = self.first_contact
             return self._engine
 
     def close(self) -> None:
@@ -325,6 +349,16 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
     def ping(call: Call[Services], params: methods.Empty) -> methods.Ok:
         return methods.Ok()
 
+    @handlers.add(methods.DEVICE_DECLARE)
+    def declare_device(call: Call[Services], params: methods.DeviceDeclare) -> methods.Ok:
+        connection = call.connection
+        if not connection.authenticated_socket or connection.client != "desktop":
+            raise Fail("unsupported", "Only the Hermes Desktop app on an authenticated connection declares a device.")
+        if params.device is not None:
+            device_check(params.device)
+        call.services.devices.declare(connection, params.device)
+        return methods.Ok()
+
     @handlers.add(methods.SESSION_FOLLOW)
     def follow(call: Call[Services], params: methods.Follow) -> methods.Following:
         streams = call.services.streams
@@ -333,7 +367,17 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
 
     @handlers.add(methods.SESSION_UNFOLLOW)
     def unfollow(call: Call[Services], params: methods.Unfollow) -> methods.Ok:
-        call.services.streams.unfollow(params.session, call.connection)
+        services = call.services
+        services.streams.unfollow(params.session, call.connection)
+        if params.session is not None and params.end_reason is not None:
+            row = services.catalog.get(params.session)
+            key = session_ref(row.id) if row is not None else params.session
+            # `main` ends the view's session once no other viewer remains (ui-tui useSessionLifecycle, tui_gateway
+            # session.detach); only a terminal UI conversation, never a chat or a desktop one
+            if (row is not None and row.source == "tui" and not row.ended
+                    and not services.streams.followed(params.session) and not services.streams.followed(key)
+                    and services.live.idle(key)):
+                services.engine.end(key, params.end_reason)
         return methods.Ok()
 
 

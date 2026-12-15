@@ -12,6 +12,8 @@ Behaviour is chosen by `--mode` (comma-separated):
 - `sample`: tool `summarize` asks the client's model through `sampling/createMessage`.
 - `photo`: tool `photo` returns a text block and a whole 4x3 PNG (`image`'s PNG does not decode).
 - `count=FILE`: append one line per `tools/call` to FILE (to count executions).
+- `paged`: `tools/list` answers three tools a page, chained by `nextCursor`.
+- `paged-loop`: as `paged`, but the last page names the first page's cursor again (a server that never ends).
 """
 
 import argparse
@@ -145,7 +147,13 @@ class Server:
         if method == "ping":
             return {}
         if method == "tools/list":
-            return {"tools": self.tools}
+            if "paged" not in self.modes and "paged-loop" not in self.modes:
+                return {"tools": self.tools}
+            start = int(params.get("cursor") or 0)
+            page, after = self.tools[start:start + 3], start + 3
+            if after < len(self.tools):
+                return {"tools": page, "nextCursor": str(after)}
+            return {"tools": page, "nextCursor": "3"} if "paged-loop" in self.modes else {"tools": page}
         if method == "tools/call":
             if self.count:
                 with open(self.count, "a") as handle:

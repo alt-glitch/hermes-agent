@@ -123,7 +123,7 @@ def test_joined_input_preserves_the_requester_only_for_one_author(
             if mode == "steer":
                 update = self.host.take_steer()
                 assert update
-                self.host.steer_landed(update[0])
+                self.host.steer_landed(update.request)
             return ApprovalPrompt(id=pid, turn=turn, call=None, title="Review", detail="Proposed change")
 
     async def scenario() -> None:

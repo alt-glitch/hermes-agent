@@ -181,6 +181,13 @@ class Processes:
         job = backend.start(script, cwd=launch.cwd, pty=launch.pty)
         return self._track(Proc(new_proc_id(), launch, job, self.owner, backend.name))
 
+    def hand(self, job: Job, launch: Launch, printed: bytes, backend: str) -> Proc:
+        """Take over a foreground command that is still running (a person's message arrived while it ran: `main`'s
+        yield to the background, 463292351f): tracked like one started in the background, its output so far kept."""
+        proc = Proc(new_proc_id(), launch, job, self.owner, backend)
+        proc.tail.feed(printed)
+        return self._track(proc)
+
     def adopt(self, orphan: Orphan) -> Proc:
         """Take over a process a dead program left running (`claim`): watched and stoppable like any other, ending
         `Lost(exit_unseen)` when it ends by itself (its exit status went to the dead program). It prints to nobody

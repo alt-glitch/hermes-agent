@@ -234,15 +234,23 @@ def _miss_hint(ctx: ToolContext, raw: str, resolved: str, err: str) -> str | Non
     return "old_string not found. Use read_file to verify the current content, or search_files to locate the text."
 
 
-def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
+def is_v4a(args: Mapping[str, object]) -> bool | None:
+    """Which edit a `patch` call carries: True for a V4A body, False for a replace, None when the arguments fit
+    neither shape, or both and no `mode` of "replace" or "patch" picks one (`main`'s patch_shape)."""
     body = args.get("patch")
     v4a = isinstance(body, str) and bool(body) and not body.isspace()
     single = bool(args.get("path")) or bool(args.get("old_string"))
-    if v4a == single:
-        mode = args.get("mode")
-        if not v4a or mode not in ("patch", "replace"):
-            return error(SHAPE_ERROR)
-        v4a = mode == "patch"
+    if v4a != single:
+        return v4a
+    mode = args.get("mode")
+    return mode == "patch" if v4a and mode in ("patch", "replace") else None
+
+
+def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
+    v4a = is_v4a(args)
+    if v4a is None:
+        return error(SHAPE_ERROR)
+    body = args.get("patch")
     if (result := route("batch" if v4a else "replace", args, ctx)) is not None:
         return result
     before_write("patch", args.get("path"), ctx)

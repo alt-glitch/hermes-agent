@@ -87,6 +87,7 @@ from hermes.store.rooms import (
     RoomId,
 )
 from hermes.store.session_dump import SessionMatch
+from hermes.tools.device.descriptor import UserDevice
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -150,8 +151,10 @@ class HelloParams:
     """"tui", "desktop", "web", "acp", ..."""
     version: str = ""
     desktop: tuple[Literal["preview.open", "preview.close", "preview.read", "terminal.read", "terminal.close",
-                           "pane.reveal", "tip.show", "tour"], ...] = ()
-    """The Desktop requests this renderer answers on the socket that sent the turn."""
+                           "pane.reveal", "tip.show", "tour", "device.authorize", "device.exec", "device.cancel",
+                           "device.release"], ...] = ()
+    """The Desktop requests this renderer answers on the socket that sent the turn (the `device.*` ones on the
+    socket that declared the user's computer, `device.declare`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -165,6 +168,29 @@ class Hello:
 
 
 HELLO = Method("hello", HelloParams, Hello, "Must be the first call on a connection.", Lane.CONTROL)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeviceOff:
+    """The Desktop's "Execution on this computer" is Off: only the install id, never the computer's facts. A
+    conversation that had the device keeps it withdrawn (its calls are refused); one that had none never gets it."""
+
+    device_id: str
+    mode: Literal["off"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeviceDeclare:
+    device: UserDevice | DeviceOff | None = None
+    """The computer this Desktop runs on, which this backend on another machine may act on (`main`'s
+    UserDeviceDescriptor); None or `DeviceOff` withdraws it."""
+
+
+DEVICE_DECLARE = Method(
+    "device.declare", DeviceDeclare, Ok,
+    "The user's own computer this Desktop connection can act on (`device=\"user\"`), sent after `hello` and again "
+    "on every change; only an authenticated Desktop socket may declare one. Its `device.*` requests come to this "
+    "socket alone.", Lane.CONTROL)
 PING = Method("ping", Empty, Ok, "Liveness check; answered without touching any state.", Lane.CONTROL)
 
 
@@ -836,6 +862,10 @@ class Following:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Unfollow:
     session: SessionId | None
+    end_reason: Literal["tui_close", "tui_shutdown"] | None = None
+    """The terminal UI leaves this conversation for good (`tui_close`: /new or a switch; `tui_shutdown`: exit): once
+    no other client follows it and nothing runs or waits in it, it is ended with this reason (`sessions.end_reason`,
+    `main`'s `session.detach` stamp). Ignored for a conversation another surface owns (a chat, the desktop)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -880,7 +910,10 @@ class Send:
     create: NewSession | None = None
     """Create the session with these settings if it does not exist."""
     instructions: str = ""
-    """Extra system instructions for this turn alone, including its tool follow-ups."""
+    """Extra system instructions for this turn alone, including its tool follow-ups (an API client's system message)."""
+    guidance: str = ""
+    """How to answer this one message (a spoken turn's transcript and answer contract): it rides on the model's copy
+    of the message, never in the system prompt, so the cached prefix holds (`main`'s `_prepend_note`)."""
     skill: bool = False
     """Resolve the leading /skill command(s) in the active profile for this turn."""
     notice: bool = False
@@ -898,8 +931,10 @@ class Send:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Receipt:
     request: RequestId
-    status: Literal["started", "queued", "steered", "redirected", "done"]
-    """"done": a duplicate of a request whose turn already finished."""
+    status: Literal["started", "queued", "steered", "redirected", "done", "unknown"]
+    """"done": a duplicate of a request whose turn already finished. "unknown": a duplicate of a request whose turn
+    was lost with a server that died while it ran; it is never run again here (what it did before is unknown), so a
+    person who wants it again sends it as a new request (harness 34; `main` fences such a turn `unknown`)."""
     turn: TurnId | None = None
     duplicate: bool = False
     """This request id was seen before; nothing new was done."""
@@ -2038,6 +2073,19 @@ class VaultRef:
     id: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RealProfileSupport:
+    """Whether `browser.use_real_profile` can work on the machine running Hermes (main's `/api/status`
+    `real_browser_profile` and `real_browser_profile_blocker`)."""
+
+    available: bool
+    blocker: Literal["no_default_browser", "no_profile"] | None = None
+    """`no_default_browser`: the default browser is no installed stable Chromium; `no_profile`: it was never
+    launched, so it has no profile to copy. None when available."""
+
+
+BROWSER_REAL_PROFILE = Method("browser.real_profile", Empty, RealProfileSupport,
+                              "Whether browsing with the user's own signed-in browser profile can work here.")
 VAULT_LIST = Method("vault.list", Empty, VaultItems, "List this profile's encrypted vault items.")
 VAULT_ADD = Method("vault.add", AddVaultItem, VaultItem, "Store an encrypted browser credential.", Lane.WRITE)
 VAULT_UPDATE = Method("vault.update", UpdateVaultItem, VaultItem, "Edit a saved browser credential.", Lane.WRITE)
@@ -2825,7 +2873,7 @@ LOCAL_MODELS_SIDELOAD = Method("local_models.sideload", lm.LocalSideload, lm.Loc
 
 
 METHODS: tuple[Method, ...] = (
-    HELLO, PING,
+    HELLO, PING, DEVICE_DECLARE,
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
@@ -2863,7 +2911,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_UPDATES, SKILLS_UPDATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     MEMORY_STATUS,
-    VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
+    VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE, BROWSER_REAL_PROFILE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,

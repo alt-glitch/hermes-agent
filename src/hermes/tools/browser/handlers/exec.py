@@ -21,10 +21,17 @@ from urllib.parse import urlsplit
 
 from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
-from hermes.tools.browser import harness, screenshot
+from hermes.tools.browser import harness, real_profile, screenshot
 from hermes.tools.browser import session as _state
 from hermes.tools.browser.local import LaunchError
-from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserConnection, BrowserState, Kind
+from hermes.tools.browser.session import (
+    LOCAL_SUFFIX,
+    PROVIDER_CLASS,
+    REAL_PROFILE_SUFFIX,
+    BrowserConnection,
+    BrowserState,
+    Kind,
+)
 from hermes.tools.browser.settings import BROWSER_USE, Settings
 from hermes.tools.browser.urls import CODE_URL, PRIVATE, Gate
 from hermes.tools.exec.environment import active
@@ -79,6 +86,7 @@ class Route:
     private_browser: bool = False       # the browser serves only this session name
     supervise: str = ""                 # the ws endpoint the supervisor attaches to
     note: str | None = None
+    real_profile: bool = False          # `local=true` under a cloud provider got the user's own browser
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -92,6 +100,14 @@ def _session_route(ctx: ToolContext, state: BrowserConnection, settings: Setting
     try:
         session = state.session(ctx, settings, key)
     except LaunchError as exc:
+        if key.endswith(REAL_PROFILE_SUFFIX):
+            # `local=true` promised the user's own machine: a profile that cannot load runs on a fresh LOCAL
+            # browser (the sidecar, which never loads the profile), never the cloud one.
+            base = key.removesuffix(REAL_PROFILE_SUFFIX)
+            logger.warning("real-profile unavailable for %s, using a fresh local browser: %s", base, exc)
+            state.real_profile_fell_back.add(base)
+            route.note, route.sidecar = real_profile.fallback_note(str(exc)), True
+            return _session_route(ctx, state, settings, base + LOCAL_SUFFIX, route)
         if settings.engine == "lightpanda" and (cloud is None or key.endswith(LOCAL_SUFFIX)):
             return (f"Lightpanda could not be started: {exc} Set browser.engine to auto to use local Chrome, or switch "
                     "backends via `hermes tools` → Browser Automation.")
@@ -105,7 +121,11 @@ def _session_route(ctx: ToolContext, state: BrowserConnection, settings: Setting
         route.activate = screenshot.ALWAYS
         route.private_browser = bool(route.env.get("BU_NAME") not in (None, "default"))
     else:
-        route.private_browser = not (session.kind is Kind.CHROMIUM and session.local is None)
+        shared = session.local is None or session.shared_profile
+        route.private_browser = not (session.kind is Kind.CHROMIUM and shared)
+    if session.real_profile_note:
+        route.note = session.real_profile_note
+    route.real_profile = key.endswith(REAL_PROFILE_SUFFIX)
     if session.fallback_reason:
         logger.warning("browser_exec: %s failed (%s); using local Chromium for this session",
                        PROVIDER_CLASS.get(cloud.name if cloud else "", ""), session.fallback_reason)
@@ -122,10 +142,6 @@ def _route(ctx: ToolContext, state: BrowserConnection, settings: Settings, name:
     if local and not settings.real_profile:
         return route, ("local=true was requested but browser.use_real_profile is off. Enable it in config.yaml "
                        "(browser.use_real_profile: true) or the desktop Settings → Browser section, then retry.")
-    if settings.real_profile and not settings.cdp_override and (local or settings.cloud is None):
-        route.note = ("Real-profile browsing is not available in this build. Using a fresh browser without the "
-                      "user's logins for this session instead; tell the user if the task needs their accounts.")
-        route.sidecar = route.sidecar or (local and settings.cloud is not None)
     if settings.cdp_override:
         url = _state.resolve_cdp(settings.cdp_override, ctx)
         _cdp_env(env, url)
@@ -133,6 +149,12 @@ def _route(ctx: ToolContext, state: BrowserConnection, settings: Settings, name:
         route.supervise = url if url.startswith(("ws://", "wss://")) else ""
         return route, None
     base = f"bu-named-{name}" if name else ctx.session_id or "browser-exec-default"
+    if local and settings.cloud is not None:
+        # The user's own browser even under a cloud backend (the consent-gated `local`); without `local` the
+        # session layer makes the one real-profile-or-fresh decision for a local backend.
+        if base not in state.real_profile_fell_back:
+            return route, _session_route(ctx, state, settings, base + REAL_PROFILE_SUFFIX, route)
+        route.sidecar = True
     if route.sidecar:
         return route, _session_route(ctx, state, settings, base + LOCAL_SUFFIX, route)
     cloud = settings.cloud
@@ -252,7 +274,9 @@ def _drive(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settin
     if error:
         return _error(error)
     run.sidecar_routes[route_key] = route.sidecar
-    if route.sidecar:
+    if route.real_profile:     # its own daemons: the cloud route's must stay on the cloud browser
+        env["BU_NAME"] = f"_rp_{name or 'default'}"[:64]
+    elif route.sidecar:
         env["BU_NAME"] = f"_local_{name or 'default'}"[:64]
     if name and not route.private_browser:
         code = _OWN_TAB + code

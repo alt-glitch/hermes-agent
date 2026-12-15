@@ -4,11 +4,12 @@ because nobody was asked (harness invariant 42).
 Real `Session`s, real homes, the real approval gate and terminal, the scripted provider (one script per
 conversation). `main` asks the parent's person for a child's flagged command (its child threads share the
 parent's approval callback and session context), judges a cron or unattended parent's child by that parent's
-`approvals.<ctx>_mode`, and refuses a background child's request no chat can show (`approval/notify_lease.py`,
-#133514).
+`approvals.<ctx>_mode`, asks a background child's request through whichever turn of the parent runs then, and
+refuses it when no chat can show it (`approval/notify_lease.py`, #133514).
 """
 
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -37,9 +38,11 @@ class Person:
     def __init__(self, decision: Decision) -> None:
         self.decision = decision
         self.asked: list[OpenQuestion] = []
+        self.shown = threading.Event()
 
     def __call__(self, pending: OpenQuestion) -> None:
         self.asked.append(pending)
+        self.shown.set()
         pending.answer(ApprovalReply(self.decision))
 
 
@@ -68,25 +71,107 @@ def test_a_waiting_childs_command_runs_once_the_parents_person_allows_it(tmp_pat
     assert len(person.asked) == 1 and not target.exists()
 
 
+def _read(fifo: Path) -> dict:
+    return {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat {fifo}"}}]}
+
+
+class Background:
+    """A parent that dispatches one background child and, in a later turn, waits in a command the test releases.
+
+    The child first reads FIFO `child` (it goes on when the test opens and closes it), then tries `rm -rf build`.
+    The parent's second turn reads FIFO `parent`: the test opening it for writing returns once that turn is running,
+    and closing it lets the turn end. So the child asks at a moment the test chose: between the parent's turns, or
+    while a later one runs."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.work = tmp_path / "work"
+        self.target = self.work / "build"
+        self.target.mkdir(parents=True)
+        self.child, self.parent = tmp_path / "child", tmp_path / "parent"
+        os.mkfifo(self.child)
+        os.mkfifo(self.parent)
+        self.queues = {"": [delegate(tasks=[{"goal": "Clean the build folder"}]), {"text": "Dispatched."},
+                            _read(self.parent), {"text": "Turn two is done."}, {"text": "Noted."}],
+                       "Clean the build": [_read(self.child), _remove(self.target), {"text": "Finished."}]}
+
+    @staticmethod
+    def release(fifo: Path) -> None:
+        with fifo.open("w"):
+            pass
+
+    def child_results(self, log: Path) -> list[str]:
+        bodies = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+        return [m["content"] for b in bodies if "Clean the build folder" in json.dumps(b.get("messages", [])[:2])
+                for m in b.get("messages", []) if m.get("role") == "tool"]
+
+
 def test_a_background_child_nobody_can_be_asked_for_is_refused_in_mains_words(tmp_path: Path) -> None:
-    target = tmp_path / "work" / "build"
-    target.mkdir(parents=True)
-    person = Person("once")
-    queues = {"": [delegate(tasks=[{"goal": "Clean the build folder"}]), {"text": "Dispatched."},
-                   {"text": "It could not."}],
-              "Clean the build": [_remove(target), {"text": "I was refused."}]}
-    with provider(tmp_path, queues) as (home, environ, work, log):
+    """Between the parent's turns no chat shows a question: refused in `main`'s stranded words, nothing asked."""
+    world, person = Background(tmp_path), Person("once")
+    with provider(tmp_path, world.queues) as (home, environ, work, log):
         with Session.open(home, environ=environ, cwd=work, ask=person) as session:
             done = threading.Event()
             session.on_completion(lambda _event: done.set())
             session.run_turn("Clean up the build folder.")
+            world.release(world.child)
             assert done.wait(60), "the background child never finished"
-        child_requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
-    sent = [m["content"] for body in child_requests for m in body.get("messages", []) if m.get("role") == "tool"]
+        sent = world.child_results(log)
     refusal = next(json.loads(c) for c in sent if "approval channel" in c)
     assert refusal["status"] == "blocked" and refusal["error"].startswith(
         "BLOCKED: no approval channel is available to ask the user")
-    assert person.asked == [] and target.exists()
+    assert person.asked == [] and world.target.exists()
+
+
+def _while_a_later_turn_runs(tmp_path: Path, person: Person | Silent) -> tuple[Background, str, list[str]]:
+    world = Background(tmp_path)
+    with provider(tmp_path, world.queues) as (home, environ, work, log):
+        with Session.open(home, environ=environ, cwd=work, ask=person) as session:
+            done = threading.Event()
+            session.on_completion(lambda _event: done.set())
+            session.run_turn("Clean up the build folder.")
+            later = threading.Thread(target=session.run_turn, args=("Anything else?",), daemon=True)
+            later.start()
+            with world.parent.open("w"):          # returns once the later turn is running its command
+                world.release(world.child)
+                assert person.shown.wait(60), "the background child's question never reached the person"
+            later.join(60)
+            assert done.wait(60), "the background child never finished"
+            sid = session.id
+        return world, sid, world.child_results(log)
+
+
+def test_a_background_child_asks_through_a_later_turn_of_the_parent(tmp_path: Path) -> None:
+    """`main`'s notify lease (#133514): a background child's prompt goes to the parent's chat through whichever turn
+    is running there, not only the one that dispatched it."""
+    person = Person("once")
+    world, sid, _sent = _while_a_later_turn_runs(tmp_path, person)
+    (asked,) = person.asked
+    assert isinstance(asked.question, Approval) and f"rm -rf {world.target}" in asked.question.detail
+    assert asked.id.startswith(f"{sid}:")     # shown in the parent's conversation
+    assert not world.target.exists()
+
+
+class Silent:
+    """A parent's host that shows the question and never answers it."""
+
+    def __init__(self) -> None:
+        self.asked: list[OpenQuestion] = []
+        self.shown = threading.Event()
+
+    def __call__(self, pending: OpenQuestion) -> None:
+        self.asked.append(pending)
+        self.shown.set()
+
+
+def test_a_background_childs_question_closes_with_the_turn_it_was_shown_in(tmp_path: Path) -> None:
+    """`main`'s unregister_gateway_notify at the end of a turn on a surface with no background transport: the
+    question shown in that turn is withdrawn, so the child's command is refused and nothing runs."""
+    person = Silent()
+    world, _sid, sent = _while_a_later_turn_runs(tmp_path, person)
+    (asked,) = person.asked
+    assert asked.closed and world.target.exists()
+    refusal = next(json.loads(c) for c in sent if "BLOCKED" in c)
+    assert "the turn it was shown in ended" in refusal["error"]
 
 
 def test_an_unattended_parents_child_is_judged_by_the_parents_setting(tmp_path: Path) -> None:

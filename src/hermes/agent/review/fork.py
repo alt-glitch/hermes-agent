@@ -38,6 +38,7 @@ class Plan:
     memory_on: bool
     extra: frozenset[str] = frozenset()
     budget: int | None = _BUDGET_UNKNOWN
+    focus: str = ""                    # what the person asked this review (`/refine <focus>`) to prioritise
     allowed: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -48,7 +49,10 @@ class Plan:
         kind = "both" if self.due.memory and self.due.skills else "memory" if self.due.memory else "skills"
         tools = text("only_tools", "memory" if "memory" in self.allowed else "skills")
         extra = text("only_extra").format(tools=self._extra_list()) if self.extra else ""
-        return text("prompts", kind) + text("only").format(tools=tools, extra=extra)
+        prompt = text("prompts", kind) + text("only").format(tools=tools, extra=extra)
+        # `main`'s /refine (agent/background_review.py spawn_background_review_thread), word for word
+        return (f"{prompt}\n\nThe user explicitly requested this review with the following focus — prioritize it "
+                f"over the general instructions above:\n{self.focus.strip()}") if self.focus.strip() else prompt
 
     def refusal(self, tool: str) -> str:
         memory = text("denied_memory") if "memory" in self.allowed else ""
