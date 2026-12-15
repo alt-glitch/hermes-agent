@@ -1,11 +1,14 @@
-"""Read-only Nous account overview. Credentials and checkout stay out of renderer processes."""
+"""The Nous account's billing: the overview and the money writes (buy credits, a charge's status, auto-reload, keep
+going on credits). Credentials stay out of renderer processes; every call goes through `hermes.model.nous_portal`."""
 
+import uuid
 from decimal import Decimal, InvalidOperation
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
 from hermes.core.json import JsonObject
 from hermes.model import nous_portal
+from hermes.rpc import billing_types as bl
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
@@ -16,6 +19,10 @@ if TYPE_CHECKING:
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.BILLING_STATE)(state)
+    handlers.add(m.BILLING_CHARGE)(charge)
+    handlers.add(m.BILLING_CHARGE_STATUS)(charge_status)
+    handlers.add(m.BILLING_AUTO_RELOAD)(auto_reload)
+    handlers.add(m.BILLING_KEEP_GOING)(keep_going)
 
 
 def _money(raw: object) -> str | None:
@@ -93,3 +100,91 @@ def state(call: Call[Services], _params: m.Empty) -> m.BillingState:
     except nous_portal.Refused as refused:
         expired = refused.refusal.status == 401 and not refused.refusal.retryable  # the credential was refused
         return m.BillingState(status="expired" if expired else "unavailable")
+
+
+# --- writes (main's _billing_route rows, tui_gateway/methods_session.py) ------------------------------------------
+
+
+def _portal(call: Call[Services]) -> nous_portal.Portal | bl.BillingRefusal:
+    """The account to bill, or main's not-logged-in refusal (`_billing_not_logged_in`)."""
+    home = call.services.home
+    portal = nous_portal.connect(home.path, config_files.environ(home))
+    if isinstance(portal, nous_portal.Portal):
+        return portal
+    return _refusal(nous_portal.Refusal("invalid_token", nous_portal.NOT_SIGNED_IN, status=401))
+
+
+def _refusal(refusal: nous_portal.Refusal) -> bl.BillingRefusal:
+    return bl.BillingRefusal(error=refusal.error, message=refusal.message, portal_url=refusal.portal_url,
+                             retry_after=refusal.retry_after, actor=refusal.actor, code=refusal.code,
+                             recovery=refusal.recovery)
+
+
+def _amount(raw: str, path: str) -> float:
+    """A dollar amount as the JSON number main sends (`float(amount)`); refused when it is not a finite number."""
+    if (money := _money(raw.strip())) is None:
+        raise Fail("invalid_params", "Enter an amount in dollars.", path=path)
+    return float(money)
+
+
+def _changed(call: Call[Services], method: Literal["PATCH"], path: str, body: JsonObject) -> bl.BillingChanged:
+    portal = _portal(call)
+    if isinstance(portal, bl.BillingRefusal):
+        return bl.BillingChanged(refusal=portal)
+    try:
+        portal.request(method, path, body)
+    except nous_portal.Refused as refused:
+        return bl.BillingChanged(refusal=_refusal(refused.refusal))
+    return bl.BillingChanged(refusal=None)
+
+
+def charge(call: Call[Services], params: bl.BuyCredits) -> bl.CreditsCharge:
+    """POST /api/billing/charge: 202 {chargeId}, not settled yet. The idempotency key a retry reuses is minted when
+    absent and echoed on every answer, so a lost reply is retried as the same charge (main #idempotent routes)."""
+    amount = _amount(params.amount_usd, "$.amount_usd")
+    key = params.idempotency_key.strip() or str(uuid.uuid4())
+    portal = _portal(call)
+    if isinstance(portal, bl.BillingRefusal):
+        return bl.CreditsCharge(charge_id=None, idempotency_key=key, refusal=portal)
+    try:
+        answer = portal.request("POST", "/api/billing/charge", {"amountUsd": amount}, idempotency_key=key)
+    except nous_portal.Refused as refused:
+        return bl.CreditsCharge(charge_id=None, idempotency_key=key, refusal=_refusal(refused.refusal))
+    return bl.CreditsCharge(charge_id=_text(answer.get("chargeId")), idempotency_key=key, refusal=None)
+
+
+_CHARGE_STATES: dict[str, Literal["pending", "settled", "failed"]] = {
+    "pending": "pending", "settled": "settled", "failed": "failed"}
+
+
+def charge_status(call: Call[Services], params: bl.ChargeRef) -> bl.ChargeStatus:
+    """GET /api/billing/charge/{id}: one read; the page drives the poll and its five-minute cap."""
+    charge_id = params.charge_id.strip()
+    if not charge_id:
+        raise Fail("invalid_params", "A charge id is required.", path="$.charge_id")
+    portal = _portal(call)
+    if isinstance(portal, bl.BillingRefusal):
+        return bl.ChargeStatus(status=None, amount_usd=None, settled_at=None, reason=None, refusal=portal)
+    try:
+        # A stray slash must not change the path's shape (main quotes with safe="").
+        answer = portal.request("GET", f"/api/billing/charge/{quote(charge_id, safe='')}")
+    except nous_portal.Refused as refused:
+        return bl.ChargeStatus(status=None, amount_usd=None, settled_at=None, reason=None,
+                               refusal=_refusal(refused.refusal))
+    raw = answer.get("status")
+    return bl.ChargeStatus(status=_CHARGE_STATES.get(raw) if isinstance(raw, str) else None,
+                           amount_usd=_money(answer.get("amountUsd")), settled_at=_text(answer.get("settledAt")),
+                           reason=_text(answer.get("reason")), refusal=None)
+
+
+def auto_reload(call: Call[Services], params: bl.SetAutoReload) -> bl.BillingChanged:
+    """PATCH /api/billing/auto-top-up {enabled, threshold, topUpAmount}: main's desktop sends its "reload to" amount
+    as topUpAmount."""
+    body: JsonObject = {"enabled": params.enabled, "threshold": _amount(params.threshold_usd, "$.threshold_usd"),
+                        "topUpAmount": _amount(params.reload_to_usd, "$.reload_to_usd")}
+    return _changed(call, "PATCH", "/api/billing/auto-top-up", body)
+
+
+def keep_going(call: Call[Services], params: bl.SetKeepGoing) -> bl.BillingChanged:
+    """PATCH /api/billing/keep-going-on-credits {enabled}: a plan with usage windows keeps going on credits."""
+    return _changed(call, "PATCH", "/api/billing/keep-going-on-credits", {"enabled": params.enabled})

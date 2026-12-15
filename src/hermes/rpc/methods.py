@@ -20,6 +20,7 @@ from typing import Literal
 
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
+from hermes.rpc import billing_types as bl
 from hermes.rpc import bot_types as bt
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
@@ -2184,6 +2185,14 @@ class BillingState:
 
 BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",
                        Lane.PLUGIN)
+BILLING_CHARGE = Method("billing.charge", bl.BuyCredits, bl.CreditsCharge, "Buy Nous credits with the card on file.",
+                        Lane.PLUGIN)
+BILLING_CHARGE_STATUS = Method("billing.charge_status", bl.ChargeRef, bl.ChargeStatus,
+                               "Read whether a credits charge has settled.", Lane.PLUGIN)
+BILLING_AUTO_RELOAD = Method("billing.auto_reload", bl.SetAutoReload, bl.BillingChanged,
+                             "Turn Nous credit auto-reload on or off.", Lane.PLUGIN)
+BILLING_KEEP_GOING = Method("billing.keep_going_on_credits", bl.SetKeepGoing, bl.BillingChanged,
+                            "Let a plan with usage windows keep going on credits.", Lane.PLUGIN)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2981,7 +2990,8 @@ METHODS: tuple[Method, ...] = (
     MEMORY_STATUS,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE, BROWSER_REAL_PROFILE, VAULT_SOURCES, VAULT_SOURCE_SET,
     VAULT_UNLOCK, VAULT_LOCK,
-    BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    BILLING_STATE, BILLING_CHARGE, BILLING_CHARGE_STATUS, BILLING_AUTO_RELOAD, BILLING_KEEP_GOING,
+    MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,

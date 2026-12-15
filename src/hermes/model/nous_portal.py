@@ -109,7 +109,7 @@ class Portal:
     _store: AuthStore
     _places: Places
     _environ: Mapping[str, str]
-    _refreshable: bool  # the login holds a refresh token: a 401 is retried once with a refreshed one
+    _refreshable: bool  # the login holds a refresh token: the retry after a 401 sends a refreshed one
 
     def request(self, method: Method, path: str, body: JsonObject | None = None, *,
                 idempotency_key: str | None = None, timeout: float = TIMEOUT) -> JsonObject:
@@ -139,9 +139,11 @@ class Portal:
                     return sent
 
                 response = send(token)
-                if response.status_code == 401 and self._refreshable:
-                    token = refresh(self._store, ref, failed_access_token=token, places=self._places,
-                                    spec=spec).access_token
+                if response.status_code == 401:
+                    # Once, as main does: a refreshed token, or the stored one again (a peer may have replaced it).
+                    if self._refreshable:
+                        token = refresh(self._store, ref, failed_access_token=token, places=self._places,
+                                        spec=spec).access_token
                     response = send(token)
         except SignInRequired:
             raise Refused(Refusal("invalid_token", NOT_SIGNED_IN, status=401)) from None
@@ -188,5 +190,6 @@ def connect(home: Path, environ: Mapping[str, str]) -> Portal | Absent:
     target = urlparse(portal)
     if target.username or target.password or target.query or target.fragment:
         return "unavailable"
-    return Portal(portal, store, Places(home, account_home(environ), environ), environ, bool(login.get("refresh_token")))
+    places = Places(home, account_home(environ), environ)
+    return Portal(portal, store, places, environ, bool(login.get("refresh_token")))
 
