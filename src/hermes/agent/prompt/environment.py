@@ -15,6 +15,8 @@ from hermes.agent.prompt import texts as texts
 from hermes.agent.prompt.facts import Facts
 from hermes.core import platform
 
+# Host lines a stored prompt is read back by (`hermes.agent.prompt.stored`).
+USER_HOME, CWD = "User home directory", "Current working directory"
 # Used when the live backend probe is unavailable: only what the backend choice implies.
 _BACKEND_DESCRIPTIONS = {
     "docker": "a Docker container (Linux)", "modal": "a Modal sandbox (Linux)",
@@ -28,8 +30,7 @@ _PEP668 = ("import os; print('yes' if os.path.exists(os.path.join("
 
 def _local_hints(facts: Facts) -> list[str]:
     i = facts.inputs
-    lines = [f"Host: {facts.host.name}", f"User home directory: {facts.user_home}",
-             f"Current working directory: {i.cwd}",
+    lines = [f"Host: {facts.host.name}", f"{USER_HOME}: {facts.user_home}", f"{CWD}: {i.cwd}",
              # Naming the scratch dir is what makes the TMPDIR export a habit rather than a hidden default.
              f"Scratch directory: {i.scratch} (TMPDIR points here; write temporary files "
              "and probes there, never under the system temp dir; entries idle for 24h are pruned)"]
