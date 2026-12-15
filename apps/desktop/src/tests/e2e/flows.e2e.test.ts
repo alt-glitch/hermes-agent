@@ -354,14 +354,22 @@ run(
     await window.waitFor(`${fromEnd} < 8`, 'the transcript at its end')
     await window.eval(`(() => {
       const s = document.querySelector('.thread-scroll')
-      const out = { frames: 0, worst: 0, behind: 0, grown: 0 }
+      const out = { frames: 0, worst: 0, behind: 0, grown: 0, start: s.clientHeight }
       let height = s.scrollHeight
       new ResizeObserver(() => {
         const grown = Math.max(0, s.scrollHeight - height)
         height = s.scrollHeight
         const behind = s.scrollHeight - s.scrollTop - s.clientHeight
         out.frames += 1
-        if (behind - grown > out.worst) Object.assign(out, { worst: behind - grown, behind, grown })
+        if (behind - grown > out.worst)
+          Object.assign(out, {
+            worst: behind - grown,
+            behind,
+            grown,
+            streaming: !!document.querySelector('[aria-label="Stop"]'),
+            height: s.clientHeight,
+            at: out.frames,
+          })
       }).observe(document.querySelector('.thread-body'))
       globalThis.followSample = out
       return true
