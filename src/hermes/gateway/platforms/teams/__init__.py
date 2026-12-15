@@ -32,7 +32,7 @@ import urllib.parse
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx
 import jwt
@@ -71,7 +71,8 @@ log = logging.getLogger("hermes.gateway.platforms.teams")
 
 APPROVAL_VERB = "hermes_approve"
 APPROVAL_COMMAND_BUDGET = 2000   # `main`'s _EA_CMD_BUDGET for Teams
-_APPROVAL_STYLES = {Decision.ONCE: "positive", Decision.DENY: "destructive"}
+_APPROVAL_STYLES: Final[dict[Decision, Literal["positive", "destructive"]]] = {Decision.ONCE: "positive",
+                                                                               Decision.DENY: "destructive"}
 CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True, image_links=ImageLinks.NATIVE,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.VOICE, MediaKind.AUDIO,
                                     MediaKind.DOCUMENT}))
@@ -407,7 +408,7 @@ def approval_card_of(card: OutApproval) -> sdk.AdaptiveCard:
         body.append(sdk.TextBlock(text=card.deadline, wrap=True))
     actions = [sdk.ExecuteAction(title=c.button.label, verb=APPROVAL_VERB,
                                  data={"hermes_data": c.button.data, "hermes_label": c.button.label},
-                                 **({"style": style} if (style := _APPROVAL_STYLES.get(c.decision)) else {}))
+                                 style=_APPROVAL_STYLES.get(c.decision))
                for c in card.choices]
     return sdk.AdaptiveCard(version="1.4", body=body, actions=actions or None)
 
