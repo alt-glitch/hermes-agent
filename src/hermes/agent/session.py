@@ -106,6 +106,7 @@ if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off
     from hermes.agent.review.curation import CuratorTask
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.device.route import DeviceRoute
+    from hermes.tools.mcp import Hub
     from hermes.tools.registry.types import Desktop, ToolContext
 
 logger = logging.getLogger(__name__)
@@ -769,6 +770,12 @@ class Session:
         """What the conversation's tools share (its background processes among it): a host reads processes and
         sets `observe_process` here; the tools own what is in it."""
         return self._tools.state
+
+    @property
+    def mcp(self) -> Hub | None:
+        """This conversation's MCP servers and their connections (None: the profile has none). Hosts read
+        their status; the conversation owns and closes them."""
+        return self._setup.mcp
 
     def title(self, text: str) -> tuple[str, Source] | None:
         """`main`'s title for a conversation whose user wrote *text*: one side call to the

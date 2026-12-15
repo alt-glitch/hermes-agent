@@ -1,7 +1,7 @@
 /** Manage a named profile from both Messaging routes. External services use test-owned loopback fixtures. */
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { guard } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
@@ -32,6 +32,8 @@ test('portal: manage messaging credentials, pairing, access and restart on just 
   ).toBe(0)
   const work = join(world.home, 'profiles', 'work')
   writeFileSync(join(work, 'config.yaml'), 'telegram:\n  enabled: false\n')
+  // The in-process loopback is listed once set up (main's page does not list it at all).
+  appendFileSync(join(work, '.env'), '\nLOOPBACK_ALLOWED_USERS=1\n')
   const pairing = join(work, 'platforms', 'pairing')
   mkdirSync(pairing, { recursive: true })
   writeFileSync(
@@ -82,7 +84,7 @@ test('portal: manage messaging credentials, pairing, access and restart on just 
     )
     await type(app, users + ' input', '1234')
     await click(app, users, 'Add another')
-    await type(app, users + ' .msg-line:nth-child(3) input', '5678')
+    await type(app, users + ' .msg-line:nth-child(2) input', '5678')
     await click(app, editor, 'Save changes')
     await app.waitFor(
       `document.querySelector('${password}').value==='' && !!document.querySelector('[data-field=TELEGRAM_BOT_TOKEN] button')`,
@@ -90,7 +92,7 @@ test('portal: manage messaging credentials, pairing, access and restart on just 
     )
     expect(values()).toContain(token)
     expect(values()).toContain('1234,5678')
-    await click(app, '[data-field=TELEGRAM_BOT_TOKEN]', 'Clear')
+    await app.click('[data-field=TELEGRAM_BOT_TOKEN] button[aria-label^="Clear"]')
     await click(app, '.app-dialog', 'Clear')
     await app.waitFor(
       "!document.querySelector('[data-field=TELEGRAM_BOT_TOKEN] button')",

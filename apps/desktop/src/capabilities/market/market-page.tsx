@@ -2,8 +2,8 @@
  * The Hermes Market page (main `capabilities/index.tsx` CapabilitiesView, surface "capabilities", in
  * the redesigned page shell): title, the one-line description with its inline Agent settings link, the
  * agent the page configures on the H1 row, and the Plugins and Skills tabs with their counts. Tools
- * moved to an agent's settings in main; a `?tab=toolsets` (or old `connectors`) link still opens its
- * tab here so a saved deep link keeps working.
+ * moved to an agent's settings in main; a `?tab=toolsets` link still opens its tab here so a saved deep
+ * link keeps working, and an old `?tab=connectors` link goes to Connections, where main moved apps.
  */
 
 import '../capabilities.css'
@@ -12,7 +12,7 @@ import './catalog-discovery.css'
 import './market-page.css'
 
 import type { Profile, Skill, WireClient } from '@hermes/wire'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import { useChatProfile } from '../../app/chat-profile'
 import type { PageProps } from '../../app/pages'
@@ -127,7 +127,8 @@ const MarketView = ({
     void installed.refresh()
     void slashCommands(profile).load(profile)
   }
-  const userPlugins = extensions.value?.filter(plugin => plugin.source !== 'bundled').length ?? null
+  // main's usePluginsCount: the agent's plugins that are on.
+  const userPlugins = extensions.value?.filter(plugin => plugin.enabled).length ?? null
   const tabs = [
     { id: 'plugins', label: t.t('skills.tabPlugins'), meta: userPlugins },
     { id: 'skills', label: t.t('skills.tabSkills'), meta: installed.value?.length ?? null },
@@ -155,6 +156,9 @@ const MarketView = ({
 
 export const MarketPage = ({ query }: PageProps) => {
   const { profiles, t, navigate, backends } = useServices()
+  useEffect(() => {
+    if (query['tab'] === 'connectors') navigate({ kind: 'page', page: 'connections', query })
+  }, [navigate, query])
   const current = useChatProfile()
   const roster = useStore(profiles.state)
   const name = query['agentProfile'] ?? query['profile'] ?? current

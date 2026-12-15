@@ -123,6 +123,7 @@ if TYPE_CHECKING:
     from hermes.store.catalog import Catalog
     from hermes.tools import ConversationState
     from hermes.tools.bots.message import BotDoor
+    from hermes.tools.mcp import Hub
     from hermes.tools.toolsets import Selection
 
 log = logging.getLogger("hermes.rpc.agent")
@@ -344,6 +345,13 @@ class AgentEngine:
     def active_tools(self, key: SessionId) -> ConversationState | None:
         opened = self._opened(key)
         return opened.session.tool_state if opened else None
+
+    def mcp_hubs(self) -> tuple[Hub, ...]:
+        """The MCP hubs of the conversations open here, most recently used first. Reading never opens a
+        conversation, connects or starts a sign-in (`mcp.status`)."""
+        with self._lock:
+            opened = tuple(reversed(self._open.values()))
+        return tuple(hub for o in opened if (hub := o.session.mcp) is not None)
 
     def selected_toolsets(self, key: SessionId) -> Selection | None:
         opened = self._opened(key)
