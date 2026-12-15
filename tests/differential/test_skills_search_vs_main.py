@@ -45,7 +45,15 @@ httpx.HTTPTransport.handle_request = sync
 from hermes_cli.skills_hub import _resolve_short_name, _sources, do_search
 from rich.console import Console
 case = json.load(sys.stdin)
-if case.get("resolve"):
+if case.get("browse"):
+    from hermes_cli.skills_hub import _BROWSE_LIMITS, _rank_and_page
+    from tools.skills_hub_search import parallel_search_sources
+    found, _, _ = parallel_search_sources(_sources(), query="", per_source_limits=_BROWSE_LIMITS,
+                                          source_filter=case["source"], overall_timeout=30)
+    deduped = _rank_and_page(found, 1, 20)[0]
+    print(json.dumps([{"name": r.name, "identifier": r.identifier, "source": r.source, "trust_level": r.trust_level,
+                       "description": r.description} for r in deduped]))
+elif case.get("resolve"):
     print(json.dumps(_resolve_short_name(case["query"], _sources(), Console(file=sys.stderr))))
 else:
     do_search(case["query"], source=case["source"], limit=case["limit"], as_json=True)
@@ -151,13 +159,14 @@ def optional(tmp_path: Path) -> Path:
 
 
 def _main(stand: StandIn, optional: Path, root: Path, query: str, source: str, limit: int, *,
-          resolve: bool = False) -> Any:
+          resolve: bool = False, browse: bool = False) -> Any:
     home = root / "main-home"
     home.mkdir(parents=True, exist_ok=True)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "BENCH_HOME": str(home), "BENCH_CWD": str(root),
            "STANDIN": stand.url, "HERMES_OPTIONAL_SKILLS": str(optional), "HERMES_ALLOW_PRIVATE_URLS": "1"}
     done = subprocess.run([str(launcher()), str(venv() / "bin" / "python"), "-c", DRIVER],
-                          input=json.dumps({"query": query, "source": source, "limit": limit, "resolve": resolve}),
+                          input=json.dumps({"query": query, "source": source, "limit": limit, "resolve": resolve,
+                                            "browse": browse}),
                           capture_output=True,
                           text=True, env=env, timeout=300, check=False)
     assert done.returncode == 0, done.stderr[-3000:]
@@ -247,3 +256,16 @@ def test_a_resolved_registry_slug_is_fetched_from_its_registry(stand: StandIn, o
     before = len(stand.requests)
     assert target("pdf-reader") == "official/research/pdf-reader" and len(stand.requests) == before
     assert target("anthropics/skills/skills/pdf") == "anthropics/skills/skills/pdf"
+
+
+def test_browse_lists_every_source_as_main_browses(stand: StandIn, optional: Path, tmp_path: Path) -> None:
+    """`hermes skills browse` (an empty query): `main` asks each source with its _BROWSE_LIMITS (the index whole, not
+    50 rows; #41413), one row per identifier, by trust. Compared as sets within each trust level."""
+    theirs = _main(stand, optional, tmp_path, "", "all", 0, browse=True)
+    result = hub_index.search(tmp_path / "ours-home" / "skills", {"HERMES_OPTIONAL_SKILLS": str(optional)}, "",
+                              policy=UrlPolicy(allow_private=True), each=hub_index.BROWSE,
+                              endpoints=Endpoints(stand.rebase(f"https://{host}" for host in HOSTS)))
+    ours = [{"name": r.name, "identifier": r.identifier, "source": r.source, "trust_level": r.trust,
+             "description": r.description} for r in result.rows]
+    assert len(theirs) > 50
+    assert _by_trust(ours) == _by_trust(theirs), json.dumps({"main": theirs, "ours": ours}, indent=1)

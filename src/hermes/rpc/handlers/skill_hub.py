@@ -67,7 +67,8 @@ def search(call: Call[Services], params: st.SearchSkills) -> st.SkillMatches:
     with _errors():
         env = config_files.environ(home)
         policy = UrlPolicy.from_settings(config_files.store(home).load(lookup=env.get), env)
-        result = hub_index.search(home.path / "skills", env, params.query, source=params.source, policy=policy)
+        result = hub_index.search(home.path / "skills", env, params.query, source=params.source, policy=policy,
+                                  each=hub_index.SEARCH if params.query.strip() else hub_index.BROWSE_API)
         end = params.page * params.limit
         matches = _offers(home, result.rows[end - params.limit:end])
         return st.SkillMatches(skills=matches, stale=result.stale, more=len(result.rows) > end)

@@ -174,6 +174,13 @@ TRUST_RANK = {"builtin": 2, "trusted": 1, "community": 0}
 SOURCE_IDS = frozenset({"all", "official", "hermes-index", "skills-sh", "well-known", "url", "github", "clawhub",
                         "lobehub", "browse-sh"})
 _EACH = 50
+# How many rows each source gives one search: `main`'s unified_search asks every source for 50; its CLI browse
+# (an empty query) passes _BROWSE_LIMITS, its desktop/TUI browse _BROWSE_API_LIMITS.
+SEARCH: Mapping[str, int] = {}
+BROWSE: Mapping[str, int] = {"hermes-index": 1_000_000, "official": 200, "skills-sh": 200, "well-known": 50,
+                             "github": 200, "clawhub": 500, "lobehub": 500, "browse-sh": 500}
+BROWSE_API: Mapping[str, int] = {"hermes-index": 5000, "official": 100, "skills-sh": 100, "well-known": 25,
+                                 "github": 100, "clawhub": 50, "lobehub": 50, "browse-sh": 500}
 _BROWSE_SH = "https://browse.sh/api/skills"
 _REGISTRY_TTL = 3600   # `main`'s INDEX_CACHE_TTL for a registry's catalog in the shared index cache
 
@@ -183,7 +190,7 @@ def _matches(text: str, *fields: object) -> bool:
     return text in " ".join(" ".join(map(str, f)) if isinstance(f, list | tuple) else str(f) for f in fields).lower()
 
 
-def _official(optional: Path, text: str) -> list[Offer]:
+def _official(optional: Path, text: str, most: int = _EACH) -> list[Offer]:
     """`main`'s OptionalSkillSource.search over this install's optional skills: name, description (its first 200
     characters, as listed) and tags."""
     found = []
@@ -191,7 +198,7 @@ def _official(optional: Path, text: str) -> list[Offer]:
         offer = replace(offer, description=offer.description[:200])
         if _matches(text, offer.name, offer.description, offer.tags):
             found.append(offer)
-        if len(found) >= _EACH:
+        if len(found) >= most:
             break
     return found
 
@@ -213,7 +220,7 @@ def _trust(row: Mapping[str, object], official: frozenset[str]) -> str:
     return "community"
 
 
-def _indexed(rows: Iterable[Any], text: str, official: frozenset[str]) -> list[Offer]:
+def _indexed(rows: Iterable[Any], text: str, official: frozenset[str], most: int = _EACH) -> list[Offer]:
     """`main`'s HermesIndexSource.search: the rows naming *text* in their name, description, tags, identifier or
     provider, exact name first, then name prefix, provider, a whole word, a name substring, the rest (index order
     within each); under the identifier and source the index gives them (`hermes skills install` takes each)."""
@@ -232,7 +239,7 @@ def _indexed(rows: Iterable[Any], text: str, official: frozenset[str]) -> list[O
                       rated=_trust(row, official))
         scored.append((ranks.index(True) if text else 0, i, offer))
     scored.sort(key=lambda item: (item[0], item[1]))
-    return [offer for _, _, offer in scored[:_EACH]]
+    return [offer for _, _, offer in scored[:most]]
 
 
 def _memo(cache: Path, fetch: Callable[[], bytes]) -> Any:
@@ -252,7 +259,7 @@ def _memo(cache: Path, fetch: Callable[[], bytes]) -> Any:
     return value
 
 
-def _browse_sh(local: Path, text: str, http: Http, endpoints: Endpoints) -> list[Offer]:
+def _browse_sh(local: Path, text: str, http: Http, endpoints: Endpoints, most: int = _EACH) -> list[Offer]:
     """`main`'s BrowseShSource.search: browse.sh's live catalog, matched on name, title, description, hostname,
     category and tags, in catalog order."""
     data = _memo(contained(local, ".hub/index-cache/browse_sh_catalog.json"),
@@ -272,7 +279,7 @@ def _browse_sh(local: Path, text: str, http: Http, endpoints: Endpoints) -> list
             description = description[:1021] + "..."
         found.append(Offer(f"browse-sh/{slug}", name, description, "", source="browse-sh", rated="community",
                            tags=tuple(map(str, tags))))
-        if len(found) >= _EACH:
+        if len(found) >= most:
             break
     return found
 
@@ -295,13 +302,18 @@ FALLBACK = seconds(8)     # `main`'s _INDEX_MISS_FALLBACK_BUDGET
 
 
 def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: Endpoints,
-          budget: hub_search.Budget) -> list[Offer]:
+          budget: hub_search.Budget, each: Mapping[str, int] = SEARCH) -> list[Offer]:
     """The registries in *ids* searched at once; each stops when *budget* runs out, so this returns by then."""
     cache = contained(local, ".hub/index-cache")
+    def most(name: str) -> int:
+        return each.get(name, _EACH)
+
     asks: dict[str, Callable[[], list[Offer]]] = {
-        "skills-sh": lambda: hub_search.skills_sh(text, _EACH, http, endpoints, budget),
-        "clawhub": lambda: hub_search.clawhub(text, _EACH, http, endpoints, budget, cache / "clawhub_catalog_v1.json"),
-        "lobehub": lambda: hub_search.lobehub(text, _EACH, http, endpoints, budget, cache / "lobehub_index.json"),
+        "skills-sh": lambda: hub_search.skills_sh(text, most("skills-sh"), http, endpoints, budget),
+        "clawhub": lambda: hub_search.clawhub(text, most("clawhub"), http, endpoints, budget,
+                                              cache / "clawhub_catalog_v1.json"),
+        "lobehub": lambda: hub_search.lobehub(text, most("lobehub"), http, endpoints, budget,
+                                              cache / "lobehub_index.json"),
     }
     chosen = [asks[i] for i in ids]
     with ThreadPoolExecutor(max_workers=len(chosen), thread_name_prefix="skills-search") as pool:
@@ -309,11 +321,13 @@ def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: End
 
 
 def search(local: Path, environ: Mapping[str, str], query: str, *, source: str = "all", limit: int | None = None,
-           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT, fallback: Seconds = FALLBACK) -> Results:
+           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT, fallback: Seconds = FALLBACK,
+           each: Mapping[str, int] = SEARCH) -> Results:
     """The Skills Hub's search (`main`'s unified_search). With the Skills index answering: the optional skills, the
     index and browse.sh's live catalog; the registries the index covers are asked only when it has nothing for a
     query (within *fallback* seconds). Without it: those registries, browse.sh and the taps. *limit* None keeps
-    every row (a caller pages them)."""
+    every row (a caller pages them). *each*: how many rows a source gives (`SEARCH`: 50 each; `BROWSE`: main's browse
+    limits, the index whole)."""
     text = query.lower()
     optional = optional_skills_dir(environ)
     if source in ("all", "well-known") and (index := well_known_index(query)) is not None:
@@ -328,7 +342,7 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         return Results(merged(found, limit), False)
     # `main` asks the optional skills alongside any source id; a provider (`--source nvidia`) narrows to that
     # provider's rows, which the optional skills never carry.
-    found = _official(optional, text) if source in SOURCE_IDS else []
+    found = _official(optional, text, each.get("official", _EACH)) if source in SOURCE_IDS else []
     shipped = frozenset(o.identifier for o in catalog(optional))
     stale = False
     if source != "official":
@@ -341,25 +355,25 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         except ValueError as error:
             issues.append(str(error))
         if source == "all":
-            indexed = _indexed(index_rows, text, shipped)
+            indexed = _indexed(index_rows, text, shipped, each.get("hermes-index", _EACH))
             found += indexed
         elif source not in SOURCE_IDS:
             # A provider (`--source openai`): the index narrowed to its rows before they are ranked and cut, as
             # `main` does (e75b5a2d38); no registry is asked for it (5457c48df2).
             mine = [r for r in index_rows if isinstance(r, dict) and _provider(r) == source.strip().lower()]
-            found += _indexed(mine, text, shipped)
+            found += _indexed(mine, text, shipped, each.get("hermes-index", _EACH))
         elif source not in _LIVE:
             found += _remote(index_rows, source, text.strip())
         if source in ("all", "browse-sh"):
-            found += _browse_sh(local, text, http, endpoints)
+            found += _browse_sh(local, text, http, endpoints, each.get("browse-sh", _EACH))
         # The registries' own search: one a --source names; all of them when there is no index; or, within a
         # short budget, when the index (which lags them) has nothing for the words asked.
         if source in _LIVE:
-            found += _live((source,), local, text, http, endpoints, hub_search.Budget(_OVERALL))
+            found += _live((source,), local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
         elif source == "all" and not index_rows:
-            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(_OVERALL))
+            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
         elif source == "all" and text.strip() and not indexed:
-            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(fallback))
+            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(fallback), each)
         if source == "github" or (source == "all" and not index_rows):
             for tap in taps(local):
                 try:
