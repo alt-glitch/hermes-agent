@@ -33,6 +33,8 @@ export interface ToastInput {
   readonly message: string
   readonly action?: ToastAction
   readonly secondary?: ToastAction
+  /** Stays until dismissed, like an error (main's `durationMs: 0`: the keep-awake offer). */
+  readonly persistent?: boolean
 }
 
 export interface Toasts {
@@ -73,7 +75,7 @@ export const createToasts = (timers: {
       cancels.get(id)?.()
       cancels.delete(id)
       state.update(list => [toast, ...list.filter(other => other.id !== id)])
-      if (!urgent)
+      if (!urgent && input.persistent !== true)
         cancels.set(
           id,
           timers.after(ROUTINE_MS, () => dismiss(id)),
