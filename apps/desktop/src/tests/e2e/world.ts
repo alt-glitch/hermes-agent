@@ -120,8 +120,11 @@ export class World {
   requests(): { path: string; body: Record<string, unknown> }[] {
     const log = join(this.dir, 'requests.jsonl')
     if (!existsSync(log)) return []
-    return readFileSync(log, 'utf8')
-      .split('\n')
+    // The stand-in provider appends while a test reads: a last line without its newline is still
+    // being written (a test polling for a request read half of one: "Unterminated string").
+    const lines = readFileSync(log, 'utf8').split('\n')
+    lines.pop()
+    return lines
       .filter(line => line !== '')
       .map(line => JSON.parse(line) as { path: string; body: Record<string, unknown> })
   }
