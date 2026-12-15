@@ -5,6 +5,7 @@ profile's config.yaml and .env the same afterwards, for the invoking home and ea
 Our side is the new launcher's hidden `hermes update --migrate-configs`, exactly as the updater runs it.
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -18,6 +19,8 @@ from hermes.core.config.yaml import parse
 pytestmark = requires_main
 
 NEW = Path(sys.executable).parent / "hermes"
+# A coverage run's settings reach the child (it is the code under test); unset in every other run.
+_MEASURED = {k: os.environ[k] for k in ("COVERAGE_PROCESS_START", "PYTHONPATH") if k in os.environ}
 
 _MAIN = """
 from hermes_cli import update_cmd_config, update_receipt
@@ -113,7 +116,8 @@ def test_the_update_migrates_every_profile_as_main_does(tmp_path: Path, case: st
     assert theirs.returncode == 0, theirs.stderr
 
     ours = subprocess.run([str(NEW), "update", "--migrate-configs"], cwd=ours_user, capture_output=True, text=True,
-                          env=base | {"PATH": "/usr/bin:/bin", "HOME": str(ours_user), "HERMES_HOME": str(home)},
+                          env=base | _MEASURED | {"PATH": "/usr/bin:/bin", "HOME": str(ours_user),
+                                                  "HERMES_HOME": str(home)},
                           timeout=300, check=False, stdin=subprocess.DEVNULL)
     owed = "Update follow-up 'config_migration' did not finish" in theirs.stdout
     assert ours.returncode == (1 if owed else 0), ours.stdout + ours.stderr
