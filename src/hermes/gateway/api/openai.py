@@ -28,11 +28,13 @@ from hermes.core import ids
 from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
+from hermes.gateway.api.jobs import Jobs
+from hermes.gateway.api.responses import Items
 from hermes.gateway.inbound.ledger import KEEP_DAYS
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
-from hermes.rpc.types import RequestId, SessionId, TurnId, Usage
+from hermes.rpc.types import Message, RequestId, SessionId, ToolResultPart, TurnId, Usage
 from hermes.tools.knowledge.skills.tools import skills_list
 from hermes.tools.registry.types import ConversationState, ToolContext
 
@@ -103,6 +105,8 @@ class Turn:
     messages: set[str] = field(default_factory=set)
     texts: list[str] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
+    results: dict[str, str] = field(default_factory=dict)   # a call's result as the model reads it
+    prompts: set[str] = field(default_factory=set)   # the questions this turn asked
     after_tool: bool = False
     unlisten: Callable[[], None] | None = None
 
@@ -117,6 +121,7 @@ class Api:
         self.active = 0
         self.runs = Runs(self)
         self.sessions = Sessions(self)
+        self.jobs = Jobs(runtime)
 
     async def handle(self, request: Request) -> Response | Stream:
         path = request.path
@@ -151,12 +156,19 @@ class Api:
                 return self.runs.events(path.removeprefix("/v1/runs/").removesuffix("/events"))
             case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/steer"):
                 return await self.runs.steer(path.removeprefix("/v1/runs/").removesuffix("/steer"), request)
+            case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/approval"):
+                return await self.runs.approval(path.removeprefix("/v1/runs/").removesuffix("/approval"), request)
+            case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/clarify"):
+                return await self.runs.clarify(path.removeprefix("/v1/runs/").removesuffix("/clarify"), request)
             case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/stop"):
                 return await self.runs.stop(path.removeprefix("/v1/runs/").removesuffix("/stop"))
             case "GET", _ if path.startswith("/v1/runs/") and path.count("/") == 3:
                 return self.runs.record(path.removeprefix("/v1/runs/"))
             case _, _ if path == "/api/sessions" or path.startswith("/api/sessions/"):
                 return await self.sessions.handle(request, path)
+            case _, _ if (path == "/api/jobs" or path.startswith("/api/jobs/")) and (
+                    answer := await asyncio.to_thread(self.jobs.handle, request, path)) is not None:
+                return _json(*answer)
             case "DELETE", _ if path.startswith("/v1/responses/"):
                 response_id = path.removeprefix("/v1/responses/")
                 if not self.runtime.ledger.drop_response(response_id):
@@ -276,7 +288,7 @@ class Api:
                 result = json.loads(stored)
                 return _json(200, self._completion(result["text"], result["usage"], "stop"),
                              (("X-Hermes-Session-Id", session),))
-        turn = await self.start(session, text)
+        turn = await self.start(session, text, unattended=True)
         completion = _chunk_id()
         if body.get("stream"):
             return self._chat_stream(turn, completion)
@@ -347,23 +359,30 @@ class Api:
         if previous and stored is None:
             return _not_found(str(previous))
         session = ids.stored_session_id(stored[0] if stored else str(uuid.uuid4()))
-        turn = await self.start(session, text)
+        turn = await self.start(session, text, unattended=True)
         response_id = "resp_" + uuid.uuid4().hex[:28]
         if body.get("stream"):
             return self._responses_stream(turn, response_id, body.get("store") is not False)
-        outcome, error, usage = await self._wait(turn)
-        result = self._response(response_id, "".join(turn.texts).strip(), usage,
-                                "failed" if outcome == "failed" else "completed", error)
+        items = Items(response_id)
+        outcome, error, usage = "failed", "the turn ended without an answer", _usage(None)
+        async for update in self._events(turn):
+            match update:
+                case ev.TurnFinished(outcome=outcome, error=error, usage=spent):
+                    error, usage = agent_error(error), _usage(spent)
+                case _:
+                    _feed(items, turn, update)
+        items.finish("".join(turn.texts).strip())
+        result = self._response(response_id, items.answer, usage, "failed" if outcome == "failed" else "completed",
+                                error)
         if body.get("store") is not False:
             self.runtime.ledger.keep_response(response_id, turn.session, json.dumps(result))
         return _json(200, result, (("X-Hermes-Session-Id", session),))
 
-    def _response(self, response_id: str, text: str, usage: Mapping[str, int], status: str,
+    def _response(self, response_id: str, output: list[JsonObject], usage: Mapping[str, int], status: str,
                   error: str | None = None) -> JsonObject:
         result: JsonObject = {
             "id": response_id, "object": "response", "status": status, "created_at": int(time.time()),
-            "model": self.settings.model,
-            "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]}],
+            "model": self.settings.model, "output": list(output),
             "usage": {"input_tokens": usage["prompt_tokens"], "output_tokens": usage["completion_tokens"],
                       "total_tokens": usage["total_tokens"]}}
         if error:
@@ -371,7 +390,7 @@ class Api:
         return result
 
     def _responses_stream(self, turn: Turn, response_id: str, store: bool) -> Stream:
-        created, item = int(time.time()), "msg_" + uuid.uuid4().hex[:24]
+        created, items = int(time.time()), Items(response_id)
         seq = iter(range(1_000_000))
 
         def event(name: str, data: JsonObject) -> bytes:
@@ -381,28 +400,23 @@ class Api:
             yield event("response.created", {"response": {"id": response_id, "object": "response",
                                                           "status": "in_progress", "created_at": created,
                                                           "model": self.settings.model, "output": []}})
-            yield event("response.output_item.added", {"output_index": 0, "item": {
-                "id": item, "type": "message", "status": "in_progress", "role": "assistant", "content": []}})
             async for update in self._events(turn):
                 match update:
-                    case ev.TextDelta(text=text):
-                        yield event("response.output_text.delta", {"item_id": item, "output_index": 0,
-                                                                   "content_index": 0, "delta": text, "logprobs": []})
                     case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
                         error = agent_error(error)
-                        text = "".join(turn.texts).strip()
-                        yield event("response.output_text.done", {"item_id": item, "output_index": 0,
-                                                                  "content_index": 0, "text": text, "logprobs": []})
-                        yield event("response.output_item.done", {"output_index": 0, "item": {
-                            "id": item, "type": "message", "status": "completed", "role": "assistant",
-                            "content": [{"type": "output_text", "text": text}]}})
+                        text = "".join(items.texts)
+                        for name, data in items.finish(text):
+                            yield event(name, data)
                         status = "failed" if outcome == "failed" else "completed"
-                        result = self._response(response_id, text, _usage(usage), status, error)
+                        result = self._response(response_id, items.terminal(text), _usage(usage), status, error)
                         if store:
                             self.runtime.ledger.keep_response(response_id, turn.session, json.dumps(result))
                         yield event(f"response.{status}", {"response": result})
                     case None:
                         yield b": keepalive\n\n"
+                    case _:
+                        for name, data in _feed(items, turn, update):
+                            yield event(name, data)
 
         return self._sse(turn, frames())
 
@@ -426,13 +440,17 @@ class Api:
         self._release(turn)
         self.runtime.app.services.live.cancel_request(turn.session, turn.request)
 
-    async def start(self, session: SessionId, text: str, *, instructions: str = "") -> Turn:
+    async def start(self, session: SessionId, text: str, *, instructions: str = "",
+                    unattended: bool = False) -> Turn:
+        """*unattended*: the OpenAI-shaped routes, whose request/response client can answer no question
+        (`main`'s API server has no approval notifier there); runs and session chats ask theirs."""
         turn = Turn(session=session, request=RequestId(uuid.uuid4().hex))
         turn.unlisten = self.runtime.listen(session, turn.queue.put_nowait)
         self.active += 1
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
         send = Send(session=turn.session, request=turn.request, text=text, mode="queue",
-                    create=NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions)
+                    create=NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions,
+                    unattended=unattended)
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
         except Exception:
@@ -458,10 +476,23 @@ class Api:
                     case ev.TextDelta(message=message) if message in turn.messages:
                         turn.texts.append(event.text)
                         yield event
+                    case ev.ReasoningDelta(message=message) if message in turn.messages:
+                        yield event
+                    case ev.MessageCommitted(message=Message(role="tool", parts=parts), turn=ident) \
+                            if ident == turn.turn:
+                        for part in parts:
+                            if isinstance(part, ToolResultPart):
+                                turn.results[part.call] = part.content
                     case ev.ToolStarted(turn=ident, call=call, name=name) if ident == turn.turn:
                         turn.tools[call] = name
                         yield event
                     case ev.ToolFinished(call=call) if call in turn.tools:
+                        yield event
+                    case ev.PromptOpened(prompt=prompt) if prompt.turn == turn.turn:
+                        turn.prompts.add(prompt.id)
+                        yield event
+                    case ev.PromptClosed(prompt=prompt) if prompt in turn.prompts:
+                        turn.prompts.discard(prompt)
                         yield event
                     # By its request too: a turn whose conversation could not open ends without a start.
                     case ev.TurnFinished(turn=ident, request=request) if ident == turn.turn or request == turn.request:
@@ -482,6 +513,24 @@ class Api:
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
                             ("X-Accel-Buffering", "no"), ("X-Hermes-Session-Id", turn.session)), frames,
                       lambda: self.stop(turn))
+
+
+def _feed(items: Items, turn: Turn, update: ev.Event | None) -> list[tuple[str, JsonObject]]:
+    """One turn event into the Responses items; a text after a tool starts a new paragraph, as in chat."""
+    match update:
+        case ev.ReasoningDelta(text=text):
+            return items.think(text)
+        case ev.TextDelta(text=text):
+            prefix = "\n\n" if turn.after_tool else ""
+            turn.after_tool = False
+            return items.text(prefix + text)
+        case ev.ToolStarted(name=name, call=call, arguments=arguments) if not name.startswith("_"):
+            turn.after_tool = True
+            return items.call(call, name, arguments)
+        case ev.ToolFinished(call=call) if call in turn.results:
+            return items.result(call, turn.results[call])
+        case _:
+            return []
 
 
 def _json(status: int, value: Any, headers: tuple[tuple[str, str], ...] = ()) -> Response:
@@ -512,7 +561,8 @@ def _chunk_id() -> str:
 
 
 def _usage(usage: Usage | None) -> dict[str, int]:
-    prompt = usage.input_tokens if usage is not None else 0
+    """`main`'s API counts the whole prompt (`session_prompt_tokens`: uncached input, cache reads and writes)."""
+    prompt = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens if usage is not None else 0
     completion = usage.output_tokens if usage is not None else 0
     return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
 
@@ -530,7 +580,7 @@ def _content(value: object) -> str:
 FEATURES: Final[JsonObject] = {
     "chat_completions": True, "chat_completions_streaming": True, "responses_api": True, "responses_streaming": True,
     "run_submission": True, "run_status": True, "run_events_sse": True, "run_stop": True, "run_steer": True,
-    "run_approval_response": False, "tool_progress_events": True, "approval_events": False,
+    "run_approval_response": True, "tool_progress_events": True, "approval_events": False,
     "session_resources": True, "model_options": False, "session_chat": True, "session_chat_streaming": True,
     "session_fork": True, "session_model_lock": True, "reasoning_streaming": True, "admin_config_rw": False,
     "jobs_admin": False, "memory_write_api": False, "skills_api": True, "audio_api": False, "realtime_voice": False,

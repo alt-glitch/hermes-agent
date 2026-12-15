@@ -74,7 +74,8 @@ def chat_server() -> Iterator[StandIn]:
 @pytest.fixture
 def anthropic_server() -> Iterator[StandIn]:
     events = [
-        {"type": "message_start", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 4}}},
+        {"type": "message_start", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 4,
+                                                        "cache_creation_input_tokens": 3}}},
         {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}},
         {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "plan é"}},
         {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig=="}},
@@ -103,6 +104,27 @@ def test_chat_completions_round_trip(chat_server: StandIn) -> None:
     # The provider's argument text is kept as written; requests send it back in canonical form.
     assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("call_1", "terminal", '{"command": "ls"}')]
     assert turn.usage is not None and turn.usage.total_tokens == 17
+
+
+@pytest.mark.parametrize("chunk", [
+    {"error": "upstream timeout"},
+    {"choices": None, "error_type": "invalid_request_error",
+     "error_message": "Requested token count exceeds the model's maximum context length of 8192 tokens."},
+    {"choices": [{"index": 0, "delta": {}, "finish_reason": "error_finish"}]},
+], ids=["text error", "choiceless error_type", "error_finish"])
+def test_an_error_chunk_after_text_fails_the_call_never_an_answer(chunk: dict[str, Any]) -> None:
+    """Harness 21: a provider that reports a failure inside a 200 stream, after some text, fails the call with its
+    own words where it gave some; the text before it is never taken for the answer (`main`: its SDK raises on a
+    text `error`, 48cca664c6 reads DeepInfra's choiceless chunk, `error_finish` ends the stream as an error)."""
+    from hermes.model import ModelError
+
+    events = [{"choices": [{"index": 0, "delta": {"content": "Hel"}}]}, chunk]
+    with StandIn(events, done=True) as server:
+        route = resolve(RouteRequest(provider="custom", model="m", base_url=f"{server.url}/v1", api_key="sk-1"), {})
+        with pytest.raises(ModelError) as raised:
+            complete(route, ChatRequest(MESSAGES, TOOLS, session_id="s1"), {})
+    said = str(chunk.get("error") or chunk.get("error_message") or "")
+    assert said in raised.value.classified.message
 
 
 def test_chat_reasoning_is_displayed_once_and_replayed_separately() -> None:
@@ -152,7 +174,9 @@ def test_anthropic_messages_round_trip(anthropic_server: StandIn) -> None:
     assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig=="},)
     # Stored as main stores it, json.dumps(block.input); requests send the canonical form.
     assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("toolu_1", "terminal", '{"command": "ls"}')]
-    assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
+    # Anthropic reports the uncached input apart from the cache's reads and writes (main's normalize_usage).
+    assert turn.usage is not None and turn.usage.prompt_tokens == 17 and turn.usage.cache_read_tokens == 4
+    assert turn.usage.cache_write_tokens == 3 and turn.usage.input_tokens == 10
 
 
 def test_a_subscription_token_speaks_as_claude_code(anthropic_server: StandIn) -> None:
@@ -247,7 +271,8 @@ def test_bedrock_converse_round_trip() -> None:
         ("contentBlockDelta", {"contentBlockIndex": 2, "delta": {"toolUse": {"input": "and\": \"ls\"}"}}}),
         ("contentBlockStop", {"contentBlockIndex": 2}),
         ("messageStop", {"stopReason": "tool_use"}),
-        ("metadata", {"usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 4}}))
+        ("metadata", {"usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 4,
+                                 "cacheWriteInputTokens": 2}}))
     with RawStandIn(payload, "application/vnd.amazon.eventstream") as server:
         route = resolve(RouteRequest(provider="bedrock", model="us.amazon.nova-2-lite-v1:0", base_url=BEDROCK,
                                      reasoning=Reasoning(True, "low")), {})
@@ -262,7 +287,8 @@ def test_bedrock_converse_round_trip() -> None:
     assert body["additionalModelRequestFields"] == {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "low"}}
     assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "plan é"
     assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command": "ls"}')]
-    assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
+    assert turn.usage is not None and turn.usage.prompt_tokens == 16 and turn.usage.cache_read_tokens == 4
+    assert turn.usage.cache_write_tokens == 2 and turn.usage.input_tokens == 10
     assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig"},
                                       {"type": "bedrock.native_assistant", "model": "us.amazon.nova-2-lite-v1:0"})
 

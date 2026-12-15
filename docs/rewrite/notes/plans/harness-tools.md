@@ -8,25 +8,32 @@ reports `_refs/tmp/harness-1213/A-tools.md` and `F-env.md` (audited at fbc89073d
 
 ## Merge points
 
-- MP1 at 6ad36773fb (rw/harness-tools; merged rewrite/first-principles b7ff34b396 in 0ac0b85ac8), recorded
-  2026-12-15 ~02:10Z under LEAD-1215 item 1. LANDABLE. Full suite PENDING: the integration worker's batch is the
-  evidence (queue held 14 waiters at load 70-85 for 5 h; the old queued run on 379b645665 lacked 4e7a7c249d and was
-  killed by its PID).
+- MP1 at 713965fcb0 (rw/harness-tools; merged rewrite/first-principles e9b9db51cf in 2b52f2ec3e; 713965fcb0 adds
+  one test only: device file calls ignore the agent's cd, red with own_dir=False), recorded 2026-12-15 ~03:20Z
+  under LEAD-1215 item 1. LANDABLE. Full suite PENDING: the integration worker's batch is the evidence (queue held
+  14 waiters at load 70-85 for 5 h; the old queued run on 379b645665 lacked 4e7a7c249d and was killed by its PID).
+  The e9b9db51cf merge resolved environment.py/terminal.py/remote.py/turn.py against core MP6 and the device slot
+  (device envs keep their own cwd: own_dir=True); details in the merge commit body.
+  Final batch at 2b52f2ec3e (shards.py --main, 37 files: user-device, device routes, checkpoints, slash terminal,
+  agent rounds, todo, REPL vs main, TUI prompts (bundle built), exec, workdir, MCP, browser exec, human wait):
+  283 passed, 5 xfailed, 0 failed (tmp/harness-tools/mp1b.out). checks.sh and formal turn_tool_pairing re-run green.
   Items: 51 (terminal cwd for file tools; docker staging; OUTSIDE-workspace warning), 5+7 (third-party argument
   rules; listed and bridged MCP vs main), 2+3 (round planner, re-planned per segment, writers alone off-host;
   formal Segments model), 55, 56, 57 (ssh 255), 58+59 (docker recreate, revival serialized, lost-cwd fallback,
   eviction, note), 60, 61 (journal, quiet waits), 6 (todo dropped).
-  Checks at 6ad36773fb: checks.sh: ty, ruff, boundaries, patterns clean; slop 0 rose; type counts 0 over; just
+  Checks at 6ad36773fb (and again at 2b52f2ec3e): checks.sh: ty, ruff, boundaries, patterns clean; slop 0 rose; type counts 0 over; just
   typecheck/lint/fmt-check exit 0 (TypeScript checked, after just install). formal/run.sh turn_tool_pairing ok
   (TurnPairingNewSegments 5,949 states).
-  Area run at 0ac0b85ac8 (327 files touching file/exec tools, 4 shards, area5.out): 4154 passed, 17 failed, 6 errors.
+  Area run BEFORE the e9b9db51cf merge, at 0ac0b85ac8 (327 files touching file/exec tools, 4 shards, area5.out): 4154 passed, 17 failed, 6 errors.
   Two were this branch's, both fixed: 8f5c64b495 (parallel writes vs checkpoints: safe /rollback kept both files;
   test_slash_terminal_vs_main::test_rollback_restore_answers_as_mains_server red here and green on integration
   before, 3/3 green after) and 6ad36773fb (todo differential now applies item 6's REASONS row to main's answer).
   The rest are not this branch's: 9 test_cli_repl_vs_main (main-store/runtime/facts.json briefly missing; pass on
   rerun); test_cli_tui_prompts (TUI bundle not built in that run; pass after `just tui build`; the ctrl-c case
   passes alone on both trees, flaky at load 85); test_rpc_code_mode stop, test_cli_stream_json and test_agent_memory_provider_vs_main (pass on rerun);
-  test_cli_profile_vs_main clone/import errors (same errors on the integration tree, side-by-side rerun re-int/).
+  test_cli_profile_vs_main clone/import errors (same errors on the integration tree, side-by-side rerun tmp/harness-tools/re-int.out).
+  Area re-run at 713965fcb0 (same 327 files, TUI rebuilt) RUNNING detached: tmp/harness-tools/area6.out. Read it
+  first next session; a red there that the integration tree does not share revokes LANDABLE.
   Earlier evidence at 379b645665: three shuffled single-process runs of the 10 changed test files 100/100 each.
 
 ## Shared files (agreed with core by this note; core: write under "From core" if you object)
@@ -92,7 +99,9 @@ MAX_PAGES warning), 12 (per-round budget, built by tokens), 54 (single wait on a
 - [x] **60** (agent side 8c6443e672: refusal/result note when the terminal is isolated; REASONS row. Desktop's ssh
       forward is desktop's) Localhost in the right browser: browser_navigate to loopback while the terminal backend is isolated
       says so plainly (agent side; desktop half is desktop's).
-- [ ] **36g2** (from core; waits for core's item 67 HumanWait accessor, asked in core-v1.md 19:45) A parallel segment's deadline: main's `timeouts.tools.concurrent_batch`
+- [ ] **36g2** (UNBLOCKED: Turn.human_wait_s is on the branch since e9b9db51cf; core's formula under "From core 23:00".
+      Before coding: main's handling of late workers (interrupt/abandon/join), an owned executor that does not join
+      on expiry, each late call answered once (extend Segments' EveryCallAnsweredOnce + guard mutant), no sleeps) A parallel segment's deadline: main's `timeouts.tools.concurrent_batch`
       (agent/tool_executor.py:195), human wait excluded; on expiry the late calls are answered as timed out.
 - [x] **61** (e480b1caf2: harness helper journal; timeout lists done/in-flight steps; REASONS row; real Chromium
       test. Not done: raw CDP tool timeout wording, handlers/cdp.py:218) Submit not clicked twice: action journal; timeout returns completed/in-flight, never "retry".
@@ -113,8 +122,10 @@ MAX_PAGES warning), 12 (per-round budget, built by tokens), 54 (single wait on a
   mine, next after MP1. Added to the checklist.
 
 ## Next (in order)
-1. 36g2 still blocked: `human_wait_s` is not on the integration branch (core's MP5 not landed at b7ff34b396).
-2. 36g2 once core's 67 lands. 3. 57: marker-carried exit code; vercel/modal missing code -> Unknown, not 1.
+0. Lesson (2026-12-15): run differentials through `scripts/test/shards.py --main ...` (or full-suite.sh); bare
+   pytest skips `requires_baseline` tests, which is how the todo differential stayed red from 5f400b6856 unseen.
+1. 36g2 is UNBLOCKED: `Turn.human_wait_s` arrived with e9b9db51cf (turn.py:246).
+2. 36g2: build it (core's formula under "From core 23:00"). 3. 57: marker-carried exit code; vercel/modal missing code -> Unknown, not 1.
 4. 51: ssh/daytona/modal staging sync. 5. 6: spill notice threshold (with an intended translation in
    test_tools_batch_budget_vs_main). 6. 53 opt-in deadline -> background (new config key: beyond main).
 

@@ -239,6 +239,9 @@ def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
         return _err(f"kanban: --max-retries must be >= 1 (got {retries}); use 1 to trip on the first failure.", 2)
     assignee = flags.text("assignee")
     goal_turns = flags.number("goal_max_turns")
+    # `main`'s create checks the contract first, then the model pin, and the skills last.
+    contract = completion_contract(flags.text("completion_contract"))
+    pin = model_pin(flags.text("model_override"), flags.text("provider_override"))
     workspace, project = resolve_workspace(home, board.entry, workspace, flags.text("project"))
     created = board.writer.create(
         flags.text("title") or "",
@@ -260,9 +263,10 @@ def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
         skills=skill_names(flags.words("skills")),
         workspace=workspace,
         project=project,
-        pin=model_pin(flags.text("model_override"), flags.text("provider_override")),
+        pin=pin,
         goal=Goal(goal_turns) if flags.flag("goal_mode") else None,
-        completion_contract=completion_contract(flags.text("completion_contract")),
+        turn_budget=None if flags.flag("goal_mode") else goal_turns,
+        completion_contract=contract,
     )
     task = board.store.task(created)
     if task is None:

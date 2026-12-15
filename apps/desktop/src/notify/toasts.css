@@ -95,6 +95,12 @@
   font-weight: 500;
 }
 
+.toast-action[data-secondary] {
+  border: 1px solid var(--dt-border);
+  background: transparent;
+  color: var(--color-foreground);
+}
+
 .toast-dismiss {
   display: flex;
   width: 24px;

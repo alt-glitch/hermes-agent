@@ -8,12 +8,15 @@ plain text; a second gateway with the same bot token (another profile) leaves Te
 instead of fighting over `getUpdates`; a rejected token keeps the platform down and says why.
 """
 
+import contextlib
 import importlib.util
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -187,6 +190,23 @@ PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c63f8cfc0f01f0005010201a0f6a9e70000000049454e44ae426082")
 
 
+NO_GRACE = "TELEGRAM_ALLOWED_USERS=111\nHERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS=0"
+SEEN = "onboarding:\n  seen:\n    busy_input_prompt: true\n"   # main's busy tip already shown
+
+
+def _admitted(home: Path, text: str) -> bool:
+    """Whether a message with *text* reached its conversation (an admission in the profile's state.db)."""
+    db = home / "state.db"
+    if not db.exists():
+        return False
+    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+        try:
+            rows = conn.execute("SELECT payload_json FROM session_admissions").fetchall()
+        except sqlite3.OperationalError:
+            return False
+    return any(text in str(row[0]) for row in rows)
+
+
 def _model_calls(log: Path) -> list[dict[str, Any]]:
     if not log.exists():
         return []
@@ -225,8 +245,10 @@ def test_a_photo_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model_as_a
 
 def test_a_text_sent_while_a_turn_runs_redirects_it_and_the_answer_quotes_it(world) -> None:
     """`main`'s interrupt mode for plain text: the running turn takes the new message as a correction
-    ("↪ Redirected current run..."), and its answer replies to the new message (#115001)."""
-    standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
+    ("↪ Redirected current run..."), and its answer replies to the new message (#115001). The follow-up
+    grace is off here, as `main`'s own busy-mode tests turn it off."""
+    standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}], allow=NO_GRACE,
+                               config=SEEN)   # the one-time /busy tip has its own differential
     _connected(home)
     standin.user_says("first")
     _calls_reach(log, 1)
@@ -410,3 +432,25 @@ def test_a_live_location_is_input_again_only_when_the_user_moved_or_waited(world
     asked = _asked(log)
     assert [text.splitlines()[1] for text in asked[:2]] == ["latitude: 48.0", "latitude: 48.002"]
     assert asked[2:] == ["anything else?"]
+
+
+def test_a_follow_up_inside_the_grace_window_waits_for_the_turn_it_follows(world) -> None:
+    """`main`'s Telegram follow-up grace (`_hm_in_telegram_grace`, ba3c0c2972, 277806868e): a text sent within
+    `HERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS` of the running turn's start never interrupts it (people send a
+    thought in two messages); it runs as the next turn. Here the window is wide, so the machine's speed cannot
+    decide it."""
+    release = threading.Event()
+    standin, home, log = world([{"text": "first answer", "until": release}, {"text": "second answer"}],
+                               allow="TELEGRAM_ALLOWED_USERS=111\nHERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS=120")
+    _connected(home)
+    standin.user_says("first")
+    _calls_reach(log, 1)
+    standin.user_says("one more detail")
+    until(lambda: _admitted(home, "one more detail"), timeout=20, why="the follow-up never reached its conversation")
+    release.set()
+    standin.wait(lambda: any(m["text"] == "second answer" for m in standin.sent()))
+    texts = [m["text"] for m in standin.sent()]
+    assert "first answer" in texts and not any("Redirected" in text for text in texts), texts
+    calls = _model_calls(log)
+    assert len(calls) == 2
+    assert [m for m in calls[1]["messages"] if m["role"] == "user"][-1]["content"] == "one more detail"

@@ -51,7 +51,9 @@ if TYPE_CHECKING:
     from hermes.store.metrics import Metrics
     from hermes.tools import ConversationState
     from hermes.tools.bots.message import BotDoor
+    from hermes.tools.browser.vault.sources import Sessions
     from hermes.tools.desktop.screen import Display
+    from hermes.tools.mcp import Hub
     from hermes.tools.toolsets import Selection
 
 
@@ -78,6 +80,9 @@ class Services:
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
     devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))  # routes to the users' computers
+    # Password managers unlocked in this process (handlers/vault.py); created on first use.
+    vault_sessions: Sessions | None = None
+    vault_sessions_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
@@ -294,6 +299,9 @@ class _Engine:
 
     def selected_toolsets(self, key: SessionId) -> Selection | None:
         return self._engine.selected_toolsets(key) if self._engine else None
+
+    def mcp_hubs(self) -> tuple[Hub, ...]:
+        return self._engine.mcp_hubs() if self._engine else ()
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         return self._loaded().processes(key)

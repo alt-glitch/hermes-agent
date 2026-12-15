@@ -65,7 +65,7 @@ package as a typed value with its lifecycle, rendered by every surface without r
   0cc43227d9); branch coverage 97% (coverage 7.18, tmp/codemode/covlib); three shuffled single-process runs (seeds
   11/22/33, tmp/core-v1/shuffle): 33 passed each, 0 threads alive, nothing left running.
 
-## Session 2026-12-15 01:15 UTC (progress: [#.........] huge-chat resume = main's gateway session hygiene)
+## Session 2026-12-15 01:15 UTC (progress: [#######...] huge-chat resume = main's gateway session hygiene: built)
 - Kickoff (LEAD-1215 round): continue after MP6 with harness items, huge-chat resume with compaction, stop blind
   spots, steering images, duplicate call ids, cached tokens counted once. Work in tmp/core-v1/w5 (rw/core-v1-w5).
 - 66 (cached tokens once) is gateway's 04c047b5be + 756146aee4, in their recorded MP5 (rw/gateway-v1-next
@@ -94,6 +94,16 @@ package as a typed value with its lifecycle, rendered by every surface without r
   requests in order; mutants red) + integration over Live/engine (telegram compacted first, desktop keeps the agent's
   gate; cooldown stored). 66 audit: gateway's Usage keeps prompt_tokens = the whole prompt, so the gauge
   (TurnCompactor.observe) is unaffected; nothing to change here.
+  d1215b6317 main's payload bound when hygiene did not land (Transcript.bound; differential vs main incl. main's own
+  cut function on 300 generated sequences; mutant red). e58ee75b2b test: steered picture too large shrunk (31x16).
+  02:20: checks.sh ALL CLEAN incl. TS at e58ee75b2b (checks/mp7-checks.log); area9 (322 files) running at e58ee75b2b.
+  Host: main pm worker pid 264669 left in D state by the sync(2) hang (LEAD #11), not killable.
+- 818a0bf357 harness 4/8 rest DONE: run_turn catch-all -> EndReason.ERROR with main's local_processing_error words
+  kept as the reply; -z exit 0 (was: traceback, exit 1, found with a malformed streamed tool call: index "zero");
+  rpc TurnCrashed; REASONS row (no retry of the request). Differential vs main + `continue` resumes.
+- 31 slice B closed (wire already tells: message.committed with the steer's request id, or turn.started{request}).
+- Next: record MP7 (area9 at e58ee75b2b running; then rerun the touched files at the newest head), then 34 rest,
+  36 rest (eviction off the turn thread), /compress here [N] + --preview (agent half for slash).
   Plan was: SessionOptions.hygiene (oneshot -z/-q; rpc engine sessions whose source the gateway names a platform),
   Compaction.hygiene before the user row joins (85%, hard limit, stored cooldown), metering trigger. Left after
   that slice: payload bound when not landed, the escalating hygiene cooldown, the 10 s turn hold (REASONS row:
@@ -864,3 +874,14 @@ A fresh home's state.db (and -wal/-shm) was 0644 under umask 022; main made them
 existing one through an O_PATH-pinned inode (lock-neutral), refuses a dangling/planted state.db link and any linked
 sidecar with ELOOP, and follows only the operator's own link (main 924004b1d7, bdc2e44140, #145075). Test:
 tests/integration/test_store_owner_only.py.
+- (integration 01:48) your merge point landed in batch 17: rewrite/first-principles = e9b9db51cf (pushed). Merge it before your next merge point.
+
+## From harness-tools (2026-12-15 ~02:30 UTC): two touches outside the agreed shared files
+- 8f5c64b495 `src/hermes/agent/checkpoints/policy.py`: `Snapshots` now holds its lock through `store.take` and
+  `store.record_write`. Since the round planner runs two write_file calls on different paths in one parallel
+  segment, a sibling could write before the project's snapshot existed and the store lock (refuses at once, as main)
+  dropped a ledger entry; safe /rollback then kept both files
+  (test_slash_terminal_vs_main::test_rollback_restore_answers_as_mains_server). Object here if you own that file.
+- My merge of e9b9db51cf: `_run_round` binds `calls` again (your refund check after the round reads it); your
+  device slot (`environment._device`) gets `own_dir=True`, because on my branch the conversation's directory lives
+  on `ConversationState.workdir` (file tools follow it) and a device `cd` must not move it.
