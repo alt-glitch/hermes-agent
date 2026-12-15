@@ -26,6 +26,7 @@ import {
   type Attachment,
   type Answer,
   type BusyMode,
+  type Event as WireEvent,
   type NewSession,
   type PromptId,
   type MessageId,
@@ -171,6 +172,8 @@ export const openSession = (
     readonly owner: Owner
     readonly clock: () => number
     readonly answered?: (turn: TurnId) => void
+    /** Every event the stream delivered, with the transcript before and after it. */
+    readonly observe?: (event: WireEvent, before: Transcript, after: Transcript) => void
     readonly fresh?: boolean
     readonly cwd?: string | null
     readonly project?: string | null
@@ -243,6 +246,7 @@ export const openSession = (
       ) {
         options.answered?.(event.turn)
       }
+      if (!closed) options.observe?.(event, before, store.get())
       // A reset or a stored row the stream named but did not carry: read what is missing. The
       // page to read depends on the runs and the stored rows alone (a delta changes neither).
       const after = store.get()

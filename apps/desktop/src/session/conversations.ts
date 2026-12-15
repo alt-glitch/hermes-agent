@@ -7,7 +7,7 @@
  * and a turn settling in a followed chat does too, even if its title did not change.
  */
 
-import { newSessionId, type Delegation, type SessionId } from '@hermes/wire'
+import { newSessionId, type Delegation, type Event, type SessionId } from '@hermes/wire'
 
 import type { Backends } from '../app/backends'
 import { owner as sessionOwner } from '../core/ids'
@@ -16,6 +16,7 @@ import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { openSession, type LiveSession } from './live'
 import { createStatuses, liveState, type Statuses } from './statuses'
+import type { Transcript } from '../transcript/types'
 
 export interface Conversations {
   /** Opening a selected tab is shared by its chat, context meter and other observers. */
@@ -45,6 +46,14 @@ export const createConversations = (
     readonly clock: () => number
     /** A followed turn ended answered (main's "a task finished"), in chat `session`. */
     readonly answered: (turn: string, session: SessionId) => void
+    /** Every event of a followed chat of `profile`, with its transcript before and after. */
+    readonly observe?: (
+      profile: string,
+      session: SessionId,
+      event: Event,
+      before: Transcript,
+      after: Transcript,
+    ) => void
     readonly listChanged: (profile: string) => void
     readonly turnStarted: (profile: string, cwd: string) => (() => void) | undefined
   },
@@ -111,6 +120,7 @@ export const createConversations = (
       cwd,
       project,
       answered: turn => deps.answered(turn, session),
+      observe: (event, before, after) => deps.observe?.(owner, session, event, before, after),
     })
     open.set(key, live)
     openings.get(key)?.push(session, live)

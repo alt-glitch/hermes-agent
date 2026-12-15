@@ -34,6 +34,9 @@ import { createVoice, type Voice } from '../voice/conversation'
 import { createPlayback, type Playback } from '../voice/playback'
 import { chime, completionSound } from '../notify/sounds'
 import { createToasts, type Toasts } from '../notify/toasts'
+import { createChatAlerts } from '../notify/chats'
+import { openChat } from '../menus/session-actions'
+import { chatName } from '../sessions/title'
 import { createDesktopPlugins, type DesktopPlugins } from '../plugins/runtime'
 import { createFeatureSwitches, type FeatureSwitches } from '../plugins/decisions'
 import { watchMcpHealth } from '../capabilities/mcp-health'
@@ -103,6 +106,9 @@ export interface WindowBasics {
 }
 
 type ChatRoute = Extract<Route, { kind: 'session' | 'new-chat' }>
+
+/** Windows that show chats, and so notify about the chats they follow. */
+const CHAT_WINDOWS: ReadonlySet<string> = new Set(['main', 'session', 'instance'])
 
 export interface Services extends WindowBasics {
   /** The chat beneath an overlay, including the profile that owns it. */
@@ -266,6 +272,35 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     return resource
   }
 
+  // OS notifications for the chats this window follows (notify/chats.ts); chat windows only.
+  const chatAlerts = createChatAlerts({
+    bridge: deps.bridge,
+    translator: window.translator,
+    prefs: window.prefs,
+    kv: window.kv,
+    active: () => {
+      const chat = services.chat.get()
+      return chat.kind === 'session' ? chat.session : null
+    },
+    away: () => document.hidden || !document.hasFocus(),
+    name: (profile, session) => {
+      const live = conversations.peek(profile, session)
+      return live ? chatName(live.transcript.get()) : null
+    },
+    open: (profile, session, prompt) =>
+      conversations
+        .peek(profile, session)
+        ?.transcript.get()
+        .prompts.some(p => p.id === prompt) ?? false,
+    respond: async (profile, session, prompt, answer) => {
+      const live = conversations.peek(profile, session)
+      if (!live) throw new Error('The chat is no longer open in this window.')
+      return live.respond(prompt, answer)
+    },
+    show: (profile, session) => openChat(services, { profile, session }),
+  })
+  const chatWindow = CHAT_WINDOWS.has(deps.bridge.boot.window.kind)
+
   const conversations = createConversations(backends, {
     kv: window.kv,
     clock: deps.clock,
@@ -277,6 +312,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       if (counted !== null)
         void services.writePrefs({ [LEDGER_KEY]: counted }, { [LEDGER_KEY]: before }).catch(() => undefined)
     },
+    ...(chatWindow ? { observe: chatAlerts.observe } : {}),
     listChanged: profile => void sessions(profile).load(profile),
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
   })
@@ -478,6 +514,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     markdown: createMarkdownKit(),
   }
   desktop?.attach(services)
+  if (chatWindow) chatAlerts.listen()
   window.bridge.on('git.worktreeCheck', request => {
     const uses = backends.connection === 'local' ? worktreeUsers(services) : null
     window.bridge.send('git.worktreeUsage', { request, uses })
