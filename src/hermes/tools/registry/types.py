@@ -203,6 +203,8 @@ class ToolSpec:
       round's other calls unless a claim conflicts (`hermes.tools.registry.rounds`). Empty: it runs alone.
     - `guard`: names what the approval gate must clear before the handler runs (a command line,
       a script); None means the tool needs no consent.
+    - `own_deadline`: the seconds one call may take by its author's own declaration (an MCP server's `timeout`); a
+      round's deadline never cuts it short: a call whose budget is longer runs alone (`main` f30020ed5e).
     """
 
     name: str
@@ -222,6 +224,7 @@ class ToolSpec:
     # the parameters with rules `schema` cannot carry to a provider (a root oneOf/anyOf/allOf/enum/not):
     # arguments are validated against these; None: `schema`'s parameters say everything
     rules: Mapping[str, object] | None = None
+    own_deadline: float | None = None
 
 
 class Status(enum.Enum):

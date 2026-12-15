@@ -1,8 +1,9 @@
 """Which calls of one reply may run together: the round's segments, in the order the model wrote the calls.
 
 A call's `Access` is decided from its tool and arguments (a `tool_call` by the tool it names): `Exclusive` runs
-alone; `Shared` runs beside the calls around it unless one of its path claims conflicts with a claim already in
-the run (any overlap involving a writer). The plan keeps emission order exactly: a later call never starts before
+alone (so does a call whose own declared budget outlasts a parallel segment's deadline, `registry.deadline`);
+`Shared` runs beside the calls around it unless one of its path claims conflicts with a claim already in the run
+(any overlap involving a writer). The plan keeps emission order exactly: a later call never starts before
 an earlier exclusive one has ended, so results, side effects and their order are those of running every call one
 after another (`main` agent/tool_dispatch_helpers.py `_plan_tool_batch_segments`, 271a9d8ec6: a single barrier call
 used to force the whole reply onto the sequential path; cb1e059a98: a search must not see a patch half applied)."""
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 from hermes.tools.connectors import bridge
-from hermes.tools.registry import tool_search
+from hermes.tools.registry import deadline, tool_search
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import ToolContext, ToolSpec, resolve_ref
 
@@ -84,6 +85,9 @@ def access(name: str, arguments: str, surface: ToolSurface, ctx: ToolContext) ->
 def _of(spec: ToolSpec | None, args: Mapping[str, object], ctx: ToolContext) -> Access:
     if spec is None:
         return EXCLUSIVE
+    if spec.own_deadline is not None and (limit := deadline.limit(ctx.config, ctx.environ)) is not None \
+            and spec.own_deadline > limit:
+        return EXCLUSIVE   # the segment's deadline would cut its own budget short (`main` f30020ed5e)
     if spec.claims is not None:
         claims = resolve_ref(spec.claims)(args, ctx)
         return Shared(claims) if claims else EXCLUSIVE

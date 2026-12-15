@@ -52,6 +52,27 @@ def test_a_call_that_never_returns_is_answered_timed_out_beside_its_siblings_res
     assert ours[1] == main[1] == "done\n"
 
 
+@pytest.mark.platforms("linux")
+@pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
+def test_a_call_whose_server_allows_it_longer_runs_alone_as_main(tmp_path: Path) -> None:
+    """A server's own `timeout` above the segment's deadline makes its call a barrier: it runs by itself, after the
+    call before it, and keeps its real answer (`main` f30020ed5e, `_requires_extended_tool_deadline`)."""
+    steps = [{"tool_calls": [{"name": "read_file", "arguments": {"path": "a.txt"}},
+                             {"name": "tool_call",
+                              "arguments": {"calls": [{"name": "mcp__test__slow", "arguments": {"seconds": 2}}]}}]},
+             {"text": "done"}]
+    config = ("approvals:\n  mode: off\ntimeouts:\n  tools:\n    concurrent_batch: 1\n"
+              f"mcp_servers:\n  test:\n    command: {sys.executable}\n"
+              f'    args: ["{SERVER}", "--mode", "tools"]\n    supports_parallel_tool_calls: true\n    timeout: 30\n')
+    main = oneshot.invoke("main", tmp_path, "go", steps, config, prepare)
+    ours = oneshot.invoke("ours", tmp_path, "go", steps, config, prepare)
+    assert ours[0] == main[0] == 0, (main, ours)
+    theirs = [str(m["content"]) for m in main[2][-1]["messages"] if m.get("role") == "tool"]
+    mine = [str(m["content"]) for m in ours[2][-1]["messages"] if m.get("role") == "tool"]
+    assert '"content": "1|A"' in theirs[0] and theirs[1] == '{"result": "slept"}', theirs
+    assert mine == theirs
+
+
 MAIN = """
 import json, os, sys
 import agent.deadline as resolver
