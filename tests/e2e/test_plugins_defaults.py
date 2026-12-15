@@ -12,7 +12,6 @@ import subprocess
 from pathlib import Path
 
 from ruamel.yaml import YAML
-
 from tests.e2e import fake_provider
 from tests.e2e.test_plugins_requirements import HERMES, run
 
@@ -135,3 +134,4 @@ def test_the_updates_step_gives_every_profile_the_default(tmp_path: Path) -> Non
     assert listed(work)[CONNECTOR] == "enabled"
     again = run(home, NO_INDEX, "update", "--prepare-plugins")
     assert "Installed default plugin" not in again.stdout
+
