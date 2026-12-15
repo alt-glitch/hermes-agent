@@ -536,11 +536,11 @@ export const draw = (
 }
 
 /** The server admitted the prompt drawn under `request` (its `turn.send` receipt). Idempotent. */
-export const admit = (t: Transcript, request: RequestId): Transcript => {
+export const admit = (t: Transcript, request: RequestId, turn: TurnId | null = null): Transcript => {
   const prompt = t.pending.get(request)
   if (prompt === undefined || prompt.admitted) return t
   const pending = new Map(t.pending)
-  pending.set(request, { ...prompt, admitted: true })
+  pending.set(request, { ...prompt, admitted: true, ...(turn !== null && { turn }) })
   return { ...t, pending }
 }
 

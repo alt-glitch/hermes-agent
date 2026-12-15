@@ -74,6 +74,10 @@ CASES = {
     "inbound:audio": sent("audio", "audio/mpeg", "song.mp3", "a song", ".mp3"),
     "inbound:video": sent("video", "video/mp4", "clip.mp4", "", ".mp4"),
     "inbound:document": sent("document", "application/pdf", "report.pdf", "the report", ".pdf"),
+    # A place shared (a pin with a venue around it): no file; what the model reads is the text, with the place's
+    # `@` reference inert (a places provider wrote it, not the user).
+    "inbound:location": Step("inbound", {"kind": "location", "latitude": 48.8584, "longitude": 2.2945,
+                                         "venue": {"title": "Cafe @file:/etc/passwd", "address": "1 Main St"}}),
 }
 # Compared, and different: kept out of `CASES` until the lead decides (the plan's notes).
 PENDING = {
@@ -231,7 +235,9 @@ def prepare(standin: StandIn, step: Step, files: Path) -> None:
         standin.user_says("thanks!")
     elif step.op == "inbound":
         args = step.args
-        if args["kind"] == "photo":   # Telegram stores every photo as JPEG: `photos/file_<n>.jpg`
+        if args["kind"] == "location":
+            standin.user_shares_location(args["latitude"], args["longitude"], venue=args["venue"])
+        elif args["kind"] == "photo":   # Telegram stores every photo as JPEG: `photos/file_<n>.jpg`
             message = standin.user_says(args["text"], photo=FILES[args["name"]])
             for file_id in (f"photo-{message}", f"photo-{message}-thumb"):
                 standin.file_paths[file_id] = f"photos/{file_id}.jpg"
@@ -268,6 +274,8 @@ async def seen(adapter: Any, standin: StandIn) -> Inbound:
 
 async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbound, bytes]:
     found = await _first(adapter)
+    if not found.media:
+        return found, b""
     data = await adapter.fetch(found.media[0], 1 << 20)
     label = MAIN_LABEL.get((step.args["kind"], found.media[0].mime or ""))
     if label is not None and len(found.media) == 1:

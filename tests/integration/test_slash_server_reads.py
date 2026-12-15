@@ -69,12 +69,14 @@ def test_a_cron_run_refuses_changes_in_words(server: Any) -> None:
     assert _rows(home) == before
 
 
-def test_a_queue_verb_from_the_terminal_ui_is_not_sent_as_a_prompt(server: Any) -> None:
-    """main's terminal UI lists and edits its queue in the client (`queueSlash.ts`); until ours does,
-    `/queue list` says so instead of queueing the word "list" for the model."""
+def test_a_queue_verb_is_not_sent_as_a_prompt(server: Any) -> None:
+    """main's terminal UI grammar (`queueSlash.ts`): `/queue list` and `/q clear` manage the queue (empty for a
+    conversation this server has not opened) instead of queueing the word for the model; nothing is stored."""
     app, home = server
-    assert _run(app, home, "old", "/queue list") == "/queue list is not in this build of Hermes yet."
-    assert _run(app, home, "old", "/q clear") == "/queue clear is not in this build of Hermes yet."
+    before = _rows(home)
+    assert _run(app, home, "old", "/queue list").startswith("Queue is empty.  Usage: /queue <prompt> | ")
+    assert _run(app, home, "old", "/q clear") == "Cleared 0 queued prompts."
+    assert _rows(home) == before
 
 
 def test_a_side_question_does_not_resume_an_ended_conversation(server: Any) -> None:

@@ -19,6 +19,7 @@ import type {
   BackendStatus,
   BackendStep,
   ConnectResult,
+  JsonRecord,
   Connection,
   ProfileId,
 } from '@hermes/desktop-ipc'
@@ -83,14 +84,8 @@ export const isFailure = (value: Endpoint | BackendFailure): value is BackendFai
  * --json` from a stand-in or an older backend (a reusable `token`) printed.
  */
 export function parseEnsure(stdout: string): Endpoint | BackendFailure {
-  const line = stdout
-    .trim()
-    .split('\n')
-    .toReversed()
-    .find(l => l.trim().startsWith('{'))
-  const parsed = line === undefined ? null : s.parseJsonText(s.jsonObject, line)
-  if (parsed === null || !parsed.ok) return startFailed('Hermes did not report where its backend is.')
-  const record = parsed.value
+  const record = lastRecord(stdout)
+  if (record === null) return startFailed('Hermes did not report where its backend is.')
   if (record['state'] !== 'ready') {
     if (record['reason_code'] === 'profile_runs_elsewhere') {
       const profile = record['profile']
@@ -119,6 +114,26 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
   }
   if (typeof token !== 'string' || token === '') return startFailed('Hermes reported no backend token.')
   return token === ticket ? { wsUrl, httpOrigin, token, singleUse: true } : { wsUrl, httpOrigin, token }
+}
+
+/** The last JSON object line of `gateway attach --json`'s output, or null. */
+const lastRecord = (stdout: string): JsonRecord | null => {
+  const line = stdout
+    .trim()
+    .split('\n')
+    .toReversed()
+    .find(l => l.trim().startsWith('{'))
+  const parsed = line === undefined ? null : s.parseJsonText(s.jsonObject, line)
+  return parsed === null || !parsed.ok ? null : parsed.value
+}
+
+/**
+ * Attach's deadline passed while the backend was still upgrading this profile's stored history (the first
+ * start after an update): it is starting, and the next attach finds it.
+ */
+export const upgrading = (stdout: string): boolean => {
+  const record = lastRecord(stdout)
+  return record !== null && record['state'] === 'starting' && record['reason_code'] === 'upgrading'
 }
 
 /** True when the backend answers its health probe (`GET <base>/health`, no token needed). */
@@ -218,22 +233,30 @@ export function localDialer(deps: LocalDeps): Dialer {
     deps.log.info('backend', `using hermes from ${located.source}`, { command: located.command })
     await deps.gate?.wait(hold => step(hold))
     step('ensure')
-    const run = await runCaptured(
-      deps.children,
-      `gateway attach (${profile})`,
-      located.command,
-      ['--profile', profile, 'gateway', 'attach', options.recover ? '--recover' : '--start', '--json'],
-      { env: deps.env, timeoutMs: ENSURE_TIMEOUT_MS },
-    )
-    if (run.kind === 'refused') return { kind: 'start-failed', message: run.message, retryable: false }
-    if (run.kind === 'timeout')
-      return { kind: 'timeout', message: 'The Hermes backend took too long to start.', retryable: true }
-    if (run.stderr.trim() !== '')
-      deps.log.info('backend', `ensure stderr (${profile})`, { stderr: run.stderr.slice(-4000) })
-    if (run.code !== 0 && !run.stdout.includes('{')) {
-      return startFailed(lastLine(run.stderr) ?? `hermes exited with ${run.code}`)
+    // Each attach is bounded by its own deadline; while the backend reports a history upgrade (the first start
+    // after an update: minutes for a large history) the window says so and attaches again, however long it takes.
+    const attach = async (): Promise<Endpoint | BackendFailure> => {
+      const run = await runCaptured(
+        deps.children,
+        `gateway attach (${profile})`,
+        located.command,
+        ['--profile', profile, 'gateway', 'attach', options.recover ? '--recover' : '--start', '--json'],
+        { env: deps.env, timeoutMs: ENSURE_TIMEOUT_MS },
+      )
+      if (run.kind === 'refused') return { kind: 'start-failed', message: run.message, retryable: false }
+      if (run.kind === 'timeout')
+        return { kind: 'timeout', message: 'The Hermes backend took too long to start.', retryable: true }
+      if (run.stderr.trim() !== '')
+        deps.log.info('backend', `ensure stderr (${profile})`, { stderr: run.stderr.slice(-4000) })
+      if (run.code !== 0 && !run.stdout.includes('{')) {
+        return startFailed(lastLine(run.stderr) ?? `hermes exited with ${run.code}`)
+      }
+      if (!upgrading(run.stdout)) return parseEnsure(run.stdout)
+      deps.log.info('backend', `upgrading stored history (${profile})`)
+      step('upgrade')
+      return attach()
     }
-    return parseEnsure(run.stdout)
+    return attach()
   }
 }
 

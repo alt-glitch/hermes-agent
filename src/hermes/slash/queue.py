@@ -4,10 +4,11 @@
 alone, `edit N ...`, `rm N`, `move A B`) manages the waiting prompts instead, and anything else is
 still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Literal, Protocol
 
-from hermes.slash.dispatch import not_built
-from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, Tone, indent, number
+from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, indent, number
 
 _PREVIEW = 80
 
@@ -20,14 +21,40 @@ def queue(call: Call[Queued]) -> Reply:
     payload = call.args
     if not payload:
         return _list(call, "")
+    plan = _plan(payload, str.isdigit)
+    if plan is None:
+        return _enqueue(call, payload)
+    kind, rest = plan
+    if kind == "add":
+        return _enqueue(call, rest) if rest else Reply.indented(call.host.strings("cli.queue.usage_add"))
+    return _HELD[kind](call, rest)
+
+
+type Kind = Literal["add", "list", "clear", "edit", "remove", "move"]
+
+# verb -> (what it does, takes a leading item position). A verb without a position is management only when it
+# stands alone; a numbered verb when a position follows or when it stands alone (it then shows its usage).
+_VERBS: dict[str, tuple[Kind, bool]] = {
+    "list": ("list", False), "ls": ("list", False), "show": ("list", False), "clear": ("clear", False),
+    "edit": ("edit", True), "set": ("edit", True),
+    "rm": ("remove", True), "remove": ("remove", True), "delete": ("remove", True), "del": ("remove", True),
+    "pop": ("remove", True), "move": ("move", True),
+}
+
+
+def _plan(payload: str, position: Callable[[str], bool]) -> tuple[Kind, str] | None:
+    """`main`'s rule, every surface: what *payload* (the words after `/queue`) does to the queue, and the words
+    after its verb; None when it is a prompt to queue as typed (`/queue clear the cache`). *position* says
+    whether a token is an item number (`main`'s classic CLI: `str.isdigit`; its terminal UI: ASCII digits)."""
     verb, _, rest = payload.partition(" ")
     verb, rest = verb.lower(), rest.strip()
     if verb == "add":
-        return _enqueue(call, rest) if rest else Reply.indented(call.host.strings("cli.queue.usage_add"))
-    handler, takes_index = _VERBS.get(verb, (None, False))
-    if handler is not None and (rest.split(None, 1)[0].isdigit() if takes_index and rest else not rest):
-        return handler(call, rest)
-    return _enqueue(call, payload)
+        return "add", rest
+    kind, takes_position = _VERBS.get(verb, (None, False))
+    if kind is None or not (position(rest.split(None, 1)[0]) if takes_position and rest else
+                            takes_position or not rest):
+        return None
+    return kind, rest
 
 
 def _enqueue(call: Call[Queued], text: str) -> Reply:
@@ -95,14 +122,9 @@ def _move(call: Call[Queued], rest: str) -> Reply:
     return Reply.indented(t("cli.queue.moved", source=source, destination=target))
 
 
-# verb -> (handler, takes a leading item position). A verb without a position is management only when it
-# stands alone; a numbered verb when a position follows or when it stands alone (it then shows its usage).
-_VERBS: dict[str, tuple[Callable[[Call[Queued], str], Reply], bool]] = {
-    "list": (_list, False), "ls": (_list, False), "show": (_list, False), "clear": (_clear, False),
-    "edit": (_edit, True), "set": (_edit, True),
-    "rm": (_remove, True), "remove": (_remove, True), "delete": (_remove, True), "del": (_remove, True),
-    "pop": (_remove, True), "move": (_move, True),
-}
+# What each verb does to a queue the host holds itself (the classic REPL's).
+_HELD: dict[Kind, Callable[[Call[Queued], str], Reply]] = {
+    "list": _list, "clear": _clear, "edit": _edit, "remove": _remove, "move": _move}
 
 
 def steer(call: Call[Host]) -> Reply:
@@ -117,19 +139,85 @@ def steer(call: Call[Host]) -> Reply:
                           payload=payload)
 
 
-def queue_app(call: Call[Host]) -> Reply:
-    """`/queue <prompt>` from the terminal UI or the desktop: the prompt runs after the turn in progress
-    (at once when idle), as `main`'s `command.dispatch` `_cmd_queue` hands it on. The list verbs
-    (`list`, `rm`, `edit`, `move`, `clear`) are the client's own there (`main`'s ui-tui `queueSlash.ts`)."""
+@dataclass(frozen=True, slots=True)
+class Waiting:
+    """An input the server holds for a conversation, in the order it will run (`queue.changed`'s rows)."""
+
+    request: str
+    text: str
+    held: bool          # a person's Stop holds it until it is released (`turn.resume`)
+
+
+class ServerQueue(Host, Protocol):
+    """A host whose queue is the server's: the terminal UI's and the desktop's conversations."""
+
+    def waiting(self) -> Sequence[Waiting]:
+        """What waits now, in the order it will run (nothing for a conversation this server has not opened)."""
+        ...
+
+    def drop(self, request: str) -> bool:
+        """Take *request* out of the queue; False when it already started or is gone."""
+        ...
+
+
+def queue_app(call: Call[ServerQueue]) -> Reply:
+    """`/queue` from the terminal UI or the desktop, in `main`'s terminal UI grammar (ui-tui `queueSlash.ts`
+    `planQueueSlash`): a prompt runs after the turn in progress (at once when idle), as `main`'s
+    `command.dispatch` `_cmd_queue` hands it on; bare `/queue` or `list` lists what waits (held rows marked),
+    `clear` and `rm N` take inputs back, and `edit`/`move` of a row the server holds answer `main`'s words for
+    a gateway's queue: it runs in the order sent. Releasing held rows is the client's (`turn.resume`)."""
     text = call.args.strip()
-    if not text:
-        return Reply.say("usage: /queue <prompt>", tone=Tone.ERROR)
-    verb = text.split(None, 1)[0].lower()
-    if verb in _CLIENT_VERBS:   # never sent to the model as a prompt; this client does not list the queue yet
-        return not_built(f"queue {verb}")
-    return Reply(effect=Effect.QUEUE, payload=text)
+    plan = _plan(text, _ascii_position) if text else ("list", "")
+    if plan is None:
+        return Reply(effect=Effect.QUEUE, payload=text)
+    kind, rest = plan
+    t = call.host.strings
+    rows = list(call.host.waiting()) if kind != "add" else []
+    match kind:
+        case "add":
+            return Reply(effect=Effect.QUEUE, payload=rest) if rest else Reply.say(t("cli.queue.usage_add"))
+        case "list" if not rows:
+            return Reply.say(f"{t('cli.queue.empty')}  {t('cli.queue.usage')}")
+        case "list":
+            held = " " + t("cli.queue.on_hold")
+            return Reply.say(t("cli.queue.pending_header", count=len(rows)), *(
+                f"  {at}. {_clip(row.text)}{held if row.held else ''}" for at, row in enumerate(rows, 1)))
+        case "clear":
+            count = sum(1 for row in rows if call.host.drop(row.request))
+            return Reply.say(t("cli.queue.cleared_one" if count == 1 else "cli.queue.cleared_other", count=count))
+        case "remove":
+            words = rest.split()
+            if len(words) != 1:
+                return Reply.say(t("cli.queue.usage_remove"))
+            at = int(words[0])
+            if not 1 <= at <= len(rows):
+                return Reply.say(t("cli.queue.item_not_found", index=at, size=len(rows)))
+            if not call.host.drop(rows[at - 1].request):
+                return Reply.say(t("cli.queue.already_started", index=at))
+            return Reply.say(t("cli.queue.removed", index=at, preview=_clip(rows[at - 1].text)))
+        case "edit":
+            words = rest.split(None, 1)
+            if len(words) != 2:
+                return Reply.say(t("cli.queue.usage_edit"))
+            at = int(words[0])
+            if not 1 <= at <= len(rows):
+                return Reply.say(t("cli.queue.item_not_found", index=at, size=len(rows)))
+            return Reply.say(t("cli.queue.move_gateway_fifo"))
+        case "move":
+            words = rest.split()
+            if len(words) != 2 or not _ascii_position(words[1]):
+                return Reply.say(t("cli.queue.usage_move"))
+            source, target = int(words[0]), int(words[1])
+            if not (1 <= source <= len(rows) and 1 <= target <= len(rows)):
+                return Reply.say(t("cli.queue.move_out_of_range", size=len(rows)))
+            return Reply.say(t("cli.queue.move_gateway_fifo"))
 
 
-# The words main's terminal UI client takes as queue verbs (ui-tui `queueSlash.ts`), not prompts.
-_CLIENT_VERBS = frozenset({"list", "ls", "show", "rm", "remove", "delete", "del", "pop", "edit", "set", "move",
-                           "clear"})
+def _ascii_position(token: str) -> bool:
+    return token.isascii() and token.isdigit()
+
+
+def _clip(text: str) -> str:
+    """`main`'s terminal UI row: one line, 80 characters, then an ellipsis."""
+    flat = text.replace("\n", " ")
+    return flat[:_PREVIEW] + ("…" if len(flat) > _PREVIEW else "")

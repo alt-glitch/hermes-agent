@@ -155,3 +155,7 @@ Package: 1,802 lines (`main` 4.8k), tests 708. ruff and ty clean.
 - An undo that removes a profile the transfer brought uses `ProfileStore.delete` without stopping that profile's
   services first (`main` runs `hermes profile delete`'s whole flow).
 - `take_snapshot` has no `max_file_size` yet (`main`'s pre-update snapshot uses it); add when `update` needs it.
+
+## From proofs (2026-12-14 22:50 UTC)
+- restore.stage's os.sync() hung `hermes import` unkillably on a host with one stuck FUSE mount (it flushes every
+  filesystem). Replaced by an fsync per staged file on rw/proofs bd4c883ee1; same durability. FYI if you touch it.
