@@ -98,3 +98,43 @@ def test_signed_out_is_refused_before_any_request(tmp_path: Path, portal: Portal
     finally:
         client.close()
     assert portal.seen == []
+
+
+def _signed_in_again(backend: Client, portal: PortalStandIn, grant: str) -> dict:
+    """Ask for Remote Spending, approve it in the 'browser' with *grant*, and answer the finished step."""
+    started = backend.ok("providers.login", {"id": "nous", "step_up": True})
+    attempt = started["attempt"]
+    browser = backend.until("providers.poll", lambda row: row["step"]["kind"] != "working", {"attempt": attempt})
+    assert browser["step"]["kind"] == "browser" and browser["step"]["code"] == "ABCD-EFGH"
+    portal.grant = grant
+    return backend.until("providers.poll", lambda row: row["step"]["kind"] in ("done", "failure"),
+                         {"attempt": attempt}, timeout=20)["step"]
+
+
+def test_remote_spending_step_up_asks_for_billing_manage_on_the_same_portal_and_client(
+        backend: Client, portal: PortalStandIn, tmp_path: Path) -> None:
+    done = _signed_in_again(backend, portal, "inference:invoke billing:manage")
+    assert done["kind"] == "done" and done["remote_spending"] is True
+    asked = next(r for r in portal.seen if r.path == "/api/oauth/device/code").body
+    assert asked["client_id"] == "hermes-cli"
+    assert set(asked["scope"].split()) == {"inference:invoke", "billing:manage", "cloud_agents:manage"}
+    stored = json.loads((tmp_path / "auth.json").read_text())["providers"]["nous"]
+    assert "billing:manage" in stored["scope"].split() and stored["portal_base_url"] == portal.url
+    # The replayed change goes out with the new token.
+    assert backend.ok("billing.keep_going_on_credits", {"enabled": True}) == {"refusal": None}
+    assert portal.seen[-1].bearer == stored["access_token"]
+
+
+def test_a_step_up_the_portal_narrows_reads_as_not_granted(backend: Client, portal: PortalStandIn) -> None:
+    done = _signed_in_again(backend, portal, "inference:invoke")
+    assert done["kind"] == "done" and done["remote_spending"] is False
+
+
+def test_only_a_signed_in_nous_account_steps_up(tmp_path: Path, portal: PortalStandIn) -> None:
+    client = Client(tmp_path)
+    try:
+        assert client.fails("providers.login", {"id": "nous", "step_up": True}) == "conflict"
+        assert client.fails("providers.login", {"id": "openrouter", "step_up": True}) == "invalid_params"
+    finally:
+        client.close()
+    assert portal.seen == []

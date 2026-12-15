@@ -1416,6 +1416,9 @@ class ProviderRef:
 class LoginStart(ProviderRef):
     """Only an explicit upgrade can replace the free tier and move its apps."""
     upgrade: bool = False
+    step_up: bool = False
+    """Nous only: the signed-in account signs in again asking also for `billing:manage` (main's
+    `step_up_nous_billing_scope`: Remote Spending, granted only when an admin ticks "Allow Remote Spending")."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1463,6 +1466,9 @@ class LoginDone:
     kind: Literal["done"] = "done"
     label: str
     transfer: LoginTransfer | None = None
+    remote_spending: bool | None = None
+    """A Nous step-up: whether the Portal granted `billing:manage` (it silently narrows the scope when the person
+    did not allow Remote Spending). None for every other sign-in."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

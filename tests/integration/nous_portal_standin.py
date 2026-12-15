@@ -5,8 +5,11 @@ JSON body, bearer), and lets a test script one answer per (method, path) prefix:
 str as-is) and headers.
 """
 
+import base64
 import json
 import threading
+import time
+import urllib.parse
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -36,6 +39,8 @@ class PortalStandIn:
     def __init__(self) -> None:
         self.seen: list[Seen] = []
         self.step = 0
+        # The device sign-in (a Remote Spending step-up): pending until a test sets the scope the Portal grants.
+        self.grant: str | None = None
         self.scripted: dict[tuple[str, str], Answer] = {}
         outer = self
 
@@ -53,8 +58,9 @@ class PortalStandIn:
                     self.send_response(204)
                     self.end_headers()
                     return
-                outer.seen.append(Seen(self.command, self.path, self.headers.get("Idempotency-Key"),
-                                       json.loads(raw) if raw else None,
+                form = "x-www-form-urlencoded" in (self.headers.get("Content-Type") or "")
+                body = dict(urllib.parse.parse_qsl(raw)) if form else (json.loads(raw) if raw else None)
+                outer.seen.append(Seen(self.command, self.path, self.headers.get("Idempotency-Key"), body,
                                        (self.headers.get("Authorization") or "").removeprefix("Bearer "), outer.step))
                 answer = outer.answer(self.command, self.path)
                 data = answer.body.encode() if isinstance(answer.body, str) else json.dumps(answer.body).encode()
@@ -78,6 +84,17 @@ class PortalStandIn:
             if m == method and path.startswith(prefix):
                 return scripted
         match method, path:
+            case "POST", "/api/oauth/device/code":
+                return Answer(200, {"device_code": "dev-1", "user_code": "ABCD-EFGH",
+                                    "verification_uri": f"{self.url}/device",
+                                    "verification_uri_complete": f"{self.url}/device?code=ABCD-EFGH",
+                                    "expires_in": 60, "interval": 1})
+            case "POST", "/api/oauth/token":
+                if self.grant is None:
+                    return Answer(400, {"error": "authorization_pending"})
+                return Answer(200, {"access_token": access_token(self.grant), "refresh_token": "stepped-up-refresh",
+                                    "expires_in": 7200, "token_type": "Bearer", "scope": self.grant,
+                                    "inference_base_url": f"{self.url}/v1"})
             case "GET", "/api/billing/state":
                 return Answer(200, {"org": ORG, "balanceUsd": "12.50", "autoReload": {"enabled": False}})
             case "GET", "/api/billing/subscription":
@@ -104,3 +121,12 @@ def signed_in(portal: str) -> dict[str, Any]:
         "access_token": "fictional-portal-token", "token_type": "Bearer", "scope": "inference:invoke billing:manage",
         "expires_at": "2099-01-01T00:00:00+00:00", "obtained_at": "2026-12-15T00:00:00+00:00",
         "portal_base_url": portal, "inference_base_url": f"{portal}/v1", "client_id": "hermes-cli"}}}
+
+
+def access_token(scope: str) -> str:
+    """A Portal access JWT (unsigned: nothing here verifies it) valid for two hours with *scope*."""
+    def part(value: dict[str, Any]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+
+    now = int(time.time())
+    return f"{part({'alg': 'none'})}.{part({'exp': now + 7200, 'iat': now, 'scope': scope})}.sig"
