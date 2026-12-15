@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from intended import as_intended
 from main_home import Gateway as MainGateway
 from main_home import TelegramStandIn, ensure_sites, main_python
 from main_tree import launcher, requires_main
@@ -71,12 +72,14 @@ class Chat:
         return self.shown()[before:before + answers]
 
 
-def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None) -> str:
+def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None,
+            block: dict[str, Any] | None = None) -> str:
+    """The side's config.yaml; *block* goes into its Telegram block (`main`'s `platforms.telegram.extra`)."""
     port = provider.server_address[1]
     model = {"provider": "custom", "default": "fake-model", "base_url": f"http://127.0.0.1:{port}/v1"}
     telegram = ({"platforms": {"telegram": {"enabled": True, "extra": {
-        "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot"}}}} if main
-        else {"telegram": {"base_url": standin.url}})
+        "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot", **(block or {})}}}} if main
+        else {"telegram": {"base_url": standin.url, **(block or {})}})
     return json.dumps({"model": model, **telegram, **(extra or {})}, indent=2) + "\n"   # JSON is YAML
 
 
@@ -87,7 +90,8 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
     closers: list[Callable[[], None]] = []
 
     def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: dict[str, Any] | None = None,
-              environ: dict[str, str] | None = None) -> Chat:
+              environ: dict[str, str] | None = None, *, block: dict[str, Any] | None = None,
+              home_channel: bool = True) -> Chat:
         base = tmp_path / ("main" if main else "new")
         home = base / "home"
         home.mkdir(parents=True)
@@ -95,10 +99,11 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
         closers.append(standin.close)
         provider = fake_provider.serve([dict(step) for step in script], base / "requests.jsonl")
         closers.append(lambda: (provider.shutdown(), provider.server_close()))
-        (home / "config.yaml").write_text(_config(provider, standin, main, config))
+        (home / "config.yaml").write_text(_config(provider, standin, main, config, block))
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
                                    f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_REQUIRE_MENTION=false\n"
-                                   f"TELEGRAM_HOME_CHANNEL={USER}\nHERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
+                                   + (f"TELEGRAM_HOME_CHANNEL={USER}\n" if home_channel else "")
+                                   + "HERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
         if main:
             ensure_sites()
             gateway = MainGateway(base, home, environ or {})
@@ -431,25 +436,18 @@ def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
     assert f"generate an AGENTS.md project-instructions file for the project at: {work}\n" in asked[0]
     assert ours[0] == said[0]
     assert [prompt.replace(str(ours_work), "$DIR") for prompt in ours_asked] == \
-        [_first_contact_cut(prompt).replace(str(work), "$DIR") for prompt in asked]
+        [as_intended(prompt).replace(str(work), "$DIR") for prompt in asked]
 
 
 # main appends its first-contact note to a chat's very first message (gateway/run_turn_prepare.py
-# `_hmwa_first_contact_notes`, agent/onboarding.py); the rewrite's gateway has none yet (plans/gateway-v1.md,
-# "First-contact onboarding note"): the /init row compares the prompt without it, the row below with it.
+# `_hmwa_first_contact_notes`, agent/onboarding.py); the rewrite carries it in the notice envelope (`intended`).
 FIRST_CONTACT = "\n\n[System note: This is the user's very first message ever."
 
 
-def _first_contact_cut(prompt: str) -> str:
-    return prompt.split(FIRST_CONTACT, 1)[0]
-
-
-@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'First-contact onboarding note'): main's note on "
-                          "a chat's first message", strict=True)
 def test_init_as_a_chats_first_message_carries_mains_first_contact_note(initialised: Any) -> None:
     (_, asked, _), (_, ours_asked, _) = initialised[True], initialised[False]
     assert FIRST_CONTACT in asked[0]
-    assert FIRST_CONTACT in ours_asked[0]
+    assert '<hermes-notice kind="first-contact"' in ours_asked[0]
 
 
 @pytest.fixture(scope="module")

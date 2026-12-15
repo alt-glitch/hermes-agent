@@ -35,6 +35,7 @@ from hermes.gateway.inbound.access import Access, Verdict
 from hermes.gateway.inbound.answers import Answered
 from hermes.gateway.inbound.burst import Burst, Bursts
 from hermes.gateway.inbound.chat_commands import Commands, is_command
+from hermes.gateway.inbound.first_contact import FirstContacts
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router, live_session
@@ -191,6 +192,7 @@ class Runtime:
     plugins: Plugins | None = None     # the profile's plugins, when it has any; closed with the runtime
     cwd: str | None = None             # where a new conversation runs (`config.chat_cwd`; None: the engine's)
     hooks: Hooks = field(default_factory=Hooks)   # the profile's `<home>/hooks` (`gateway.hooks`)
+    first_contacts: FirstContacts | None = None   # who gets `main`'s first-contact note (the server asks it)
     # `gateway.profile_routes` (set by `process.host`): which served runtime runs a message this one's bot got
     # (None: refused, dropped), and the bot another profile lends this one where it has none of its own.
     dispatch: Callable[[str, Inbound], Runtime | None] | None = None
@@ -535,6 +537,7 @@ class Runtime:
             route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
             if session != route.session:
                 continue   # its conversation was replaced (`/new`) since
+            self._first_contact(route, inbound)   # its turn never began: the conversation may have no message yet
             revision = self.ledger.skill_revision(request) if skill else ""
             if skill and not revision:
                 # Older inbound rows can predate the durable session queue. Consume only this
@@ -585,8 +588,10 @@ class Runtime:
                              skill_revision=skill_revision, skill_replay=skill_replay)
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
+                self._first_contact(route, inbound)
                 served = self.for_chat(inbound.chat)
-                if served is not None and served.settings.home_channel is None:
+                if served is not None and served.settings.home_channel is None and self._may_sethome(
+                        served, inbound):
                     prefix = served.adapter.caps.command_prefix
                     await self.say(route.session, target, texts.NO_HOME.format(
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
@@ -622,6 +627,18 @@ class Runtime:
             self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
         return receipt
+
+    def _first_contact(self, route: Route, inbound: Inbound) -> None:
+        if self.first_contacts is not None and inbound.chat.is_dm:
+            self.first_contacts.dm(route.live_session, inbound.chat.platform)
+
+    @staticmethod
+    def _may_sethome(served: Platform, inbound: Inbound) -> bool:
+        """The no-home-channel nudge goes only to a sender who may run `/sethome` (`main` 192a857931: on a bot
+        gated by `allow_admin_from` it would only show a customer the operator's setup)."""
+        rule = policy(served.settings.extra, inbound.chat.chat_type)
+        sender = inbound.sender
+        return rule.can_run(sender.id, "sethome") or bool(sender.id_alt and rule.can_run(sender.id_alt, "sethome"))
 
     async def _ack(self, session: SessionId, target: ReplyTarget, status: str, mode: BusyMode) -> None:
         if not self.settings.busy_ack:
