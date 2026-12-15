@@ -50,8 +50,9 @@ _FREE_TIER_NOTICE = (
     "Not saving Gemini as the default provider.")
 
 
-def _base_url(plugin: Plugin) -> str:
-    return (plugin.secret(BASE_URL_VARIABLE) or "").strip() or DEFAULT_GEMINI_BASE_URL
+def _base_url(call: ProviderCall) -> str:
+    """Where Hermes routes the request (`model.base_url`, else GEMINI_BASE_URL, else AI Studio: main's order)."""
+    return call.base_url.strip() or DEFAULT_GEMINI_BASE_URL
 
 
 def _settings(plugin: Plugin) -> Mapping[str, Any]:
@@ -74,7 +75,7 @@ def stream(call: ProviderCall) -> Iterator[dict[str, Any]]:
     """One model request on a Gemini API key."""
     if call.credential is None or not call.credential.secret:
         raise ProviderError(MISSING_KEY, reason="auth", fallback=True)
-    base_url = _base_url(call.plugin)
+    base_url = _base_url(call)
     model = bare_gemini_model_id(call.model)
     reasoning = None if call.reasoning is None else {"enabled": call.reasoning.enabled,
                                                     "effort": call.reasoning.effort}
@@ -103,7 +104,7 @@ def stream(call: ProviderCall) -> Iterator[dict[str, Any]]:
 def check_key(key: str, plugin: Plugin) -> KeyCheck:
     """main's `GeminiProfile.validate_setup_api_key`: refuse a free-tier key during setup; proceed when the probe
     cannot tell."""
-    tier = probe_gemini_tier(key, _base_url(plugin))
+    tier = probe_gemini_tier(key, (plugin.secret(BASE_URL_VARIABLE) or "").strip() or DEFAULT_GEMINI_BASE_URL)
     if tier == "free":
         return KeyCheck(ok=False, lines=("  Checking Gemini API tier...", *_FREE_TIER_NOTICE))
     verdict = "  Tier check: paid ✓" if tier == "paid" else "  Tier check: could not verify (proceeding anyway)."

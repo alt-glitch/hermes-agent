@@ -19,7 +19,7 @@ secrets = [
   { name = "GOOGLE_OAUTH_CLIENT_ID", required = false, description = "A Google Desktop OAuth client of your own (forks: Nous Research's client is for Hermes Agent only)" },
   { name = "GOOGLE_OAUTH_CLIENT_SECRET", required = false, description = "That client's secret (else Hermes fetches its own client's from Nous Portal)" },
   { name = "HERMES_GOOGLE_DESKTOP_CONFIG_URL", required = false, description = "Where the Desktop OAuth client is fetched from (`off` to use GOOGLE_OAUTH_CLIENT_SECRET only)" },
-  { name = "GEMINI_BASE_URL", required = false, description = "Another base for Gemini API key requests: a Vertex AI express base, or the native API through a proxy" },
+  { name = "GEMINI_BASE_URL", required = false, description = "Another base for Gemini API key requests (a Vertex AI express base, or the native API through a proxy); the setup's tier check probes it too" },
 ]
 
 [settings.gemini_api]
@@ -35,6 +35,8 @@ id = "gemini"
 label = "Gemini API key"
 names = ["google", "google-gemini", "google-ai-studio"]
 transport = "gemini:stream"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+base_url_env = "GEMINI_BASE_URL"
 keys = ["GOOGLE_API_KEY", "GEMINI_API_KEY"]
 check_key = "gemini:check_key"
 default_model = "gemini-3.8-flash"
