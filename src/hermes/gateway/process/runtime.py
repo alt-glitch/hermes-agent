@@ -29,7 +29,7 @@ from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.delivery.display import Display
 from hermes.gateway.delivery.feed import Feed, Retarget, Say
 from hermes.gateway.delivery.voice import ChatVoice
-from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.hooks import Hooks
 from hermes.gateway.inbound import answers
 from hermes.gateway.inbound.access import Access, Verdict
@@ -41,7 +41,8 @@ from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router, live_session
 from hermes.gateway.keys import address
-from hermes.gateway.process.supervisor import Link
+from hermes.gateway.process.supervisor import Link, LinkState
+from hermes.gateway.process.updates import Updates
 from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.slash_access import identities, policy
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, MediaKind, PlatformMessageId, ReplyTarget, Sender
@@ -204,6 +205,7 @@ class Runtime:
     cwd: str | None = None             # where a new conversation runs (`config.chat_cwd`; None: the engine's)
     hooks: Hooks = field(default_factory=Hooks)   # the profile's `<home>/hooks` (`gateway.hooks`)
     first_contacts: FirstContacts | None = None   # who gets `main`'s first-contact note (the server asks it)
+    updates: Updates | None = None     # the chat `/update` this profile runs and follows (`process.updates`)
     # `gateway.profile_routes` (set by `process.host`): which served runtime runs a message this one's bot got
     # (None: refused, dropped), and the bot another profile lends this one where it has none of its own.
     dispatch: Callable[[str, Inbound], Runtime | None] | None = None
@@ -717,13 +719,21 @@ class Runtime:
             store.set(("onboarding", "seen", "busy_input_prompt"), True)
         return True
 
+    async def shown(self, target: ReplyTarget, text: str) -> bool:
+        """Write *text* to *target*'s chat outside any conversation; False (nothing written) while its platform
+        is not served or not connected, so a caller can wait for it (an update notice after a restart)."""
+        from hermes.gateway.delivery.writes import Reply
+
+        served = self.for_chat(target.chat)
+        if served is None or served.link.state is not LinkState.CONNECTED:
+            return False
+        return await Reply(served.lane, target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
+
     async def say(self, session: SessionId | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
         """Write *text* to the chat; in the session's order when there is one."""
         if session is None:
             served = self.for_chat(target.chat)
             if served is not None:
-                from hermes.gateway.delivery.writes import Reply
-
                 await Reply(served.lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(
                     text, final=True)
             return

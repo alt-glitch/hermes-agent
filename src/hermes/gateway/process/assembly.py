@@ -52,6 +52,7 @@ from hermes.gateway.messaging import Messaging
 from hermes.gateway.pairing import PairingStore
 from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_menu
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
+from hermes.gateway.process.updates import Updates
 from hermes.gateway.relay_chat import RelayChat
 from hermes.gateway.types import Identity, Inbound
 from hermes.store.routes import Routes
@@ -171,6 +172,8 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     running.start_task("groups", drive(groups, str(account_home(environ))))
     running.start_task("bot-deliveries", watch(runtime.app, peer, account_home(environ), delivered))
     running.start_task("recover", runtime.recover())
+    runtime.updates = Updates(home.path, runtime.shown, runtime.labels)
+    running.start_task("updates", runtime.updates.run())
     running.start_task("cron", scheduler.run(runtime))
     return running
 
