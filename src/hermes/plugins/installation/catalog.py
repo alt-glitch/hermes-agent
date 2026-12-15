@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -78,7 +79,7 @@ def parse_entry(raw: Any) -> CatalogEntry | None:
 _SPEC_CLAUSE = re.compile(r"\s*(>=|<=|==|!=|>|<)\s*(\d+(?:\.\d+)*)\s*")
 
 
-def _default_here(raw: Any) -> bool:
+def _default_here(raw: object) -> bool:
     """`default: true`, or `default: ">=X"` (a default from Hermes X on: `main` uses it so a plugin replacing a
     platform an older core still bundles is a default only on the release that dropped it), judged against this
     build's version as `main` judges `requires_hermes`: a build with no release version passes."""
@@ -101,8 +102,6 @@ def _numbers(text: str) -> tuple[int, ...]:
 def _running_version() -> tuple[int, ...] | None:
     """This build's release version, or None for a build that has none (a checkout's `0.0.0`, as `main`'s
     checkouts report `unknown`)."""
-    from importlib import metadata
-
     try:
         found = re.match(r"\d+(?:\.\d+)*", metadata.version("hermes-agent"))
     except metadata.PackageNotFoundError:

@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from ruamel.yaml import YAML
+from hermes.core.config.migrations import CONFIG_VERSION
 from tests.e2e import fake_provider
 from tests.e2e.test_plugins_requirements import HERMES, run
 
@@ -73,6 +74,7 @@ def test_a_new_home_gets_the_default_at_its_first_start_and_keeps_it(tmp_path: P
     assert listed(home)[CONNECTOR] == "enabled"
     assert not (home / "plugins" / CONNECTOR).exists()   # loaded from this build: nothing copied into the profile
     assert data(home)["_default_plugins_enabled"] == [CONNECTOR]
+    assert data(home)["_config_version"] == CONFIG_VERSION   # a file Hermes creates is stamped (main's dae7cd5afd)
     assert "_default_plugins_installed" not in data(home)   # main's own record: main installs its copy itself
 
     kept = config(home)
@@ -135,3 +137,14 @@ def test_the_updates_step_gives_every_profile_the_default(tmp_path: Path) -> Non
     again = run(home, NO_INDEX, "update", "--prepare-plugins")
     assert "Installed default plugin" not in again.stdout
 
+
+def test_a_profile_another_backend_maintains_is_left_to_it(tmp_path: Path) -> None:
+    """A home with an ownership marker is not written here, as the config upgrade and the packages step leave it."""
+    from hermes.core.profiles.ownership import FOLDER
+
+    home = home_at(tmp_path)
+    (home / FOLDER).mkdir(parents=True)
+    (home / FOLDER / "default.json").write_text('{"plugin": "elsewhere"}')
+    done = run(home, NO_INDEX, "update", "--prepare-plugins")
+    assert done.returncode == 0 and "Installed default plugin" not in done.stdout, done.stdout + done.stderr
+    assert CONNECTOR not in config(home)

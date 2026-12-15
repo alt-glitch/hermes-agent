@@ -15,16 +15,13 @@ from pathlib import Path
 from string import Template
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.context import Context, NotBuilt
+from hermes.cli.context import Context
 from hermes.cli.repl.directory import pinned
 
 if TYPE_CHECKING:
     from hermes.agent import SessionOptions
     from hermes.core.ids import SessionId
     from hermes.store.sessions import SessionReader
-
-# Flags the one-query path cannot honour (the agent has no wall-clock run budget yet).
-_OTHER_LAUNCH = {"run_budget": "--run-budget"}
 
 
 class Mode(enum.Enum):
@@ -85,10 +82,6 @@ def new_session_id() -> SessionId:
 
 def parse(ctx: Context) -> Launch:
     args = ctx.args
-    other = next((flag for dest, flag in _OTHER_LAUNCH.items() if getattr(args, dest, None)), None)
-    command = "hermes chat" if ctx.invocation.command_word == "chat" else "hermes"
-    if other:
-        raise NotBuilt(f"{command} {other}")
     query, images = attachments(read_query(args), getattr(args, "image", None), ctx.environ)
     streaming = getattr(args, "output_format", None) == "stream-json"
     quiet = bool(getattr(args, "quiet", False)) or streaming
