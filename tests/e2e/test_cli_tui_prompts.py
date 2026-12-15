@@ -47,10 +47,12 @@ class Chat:
         self.term.press("enter", gap=0.15)
 
 
-def chat(root: Path, script: list[dict]) -> Iterator[Chat]:
+def chat(root: Path, script: list[dict], argv: tuple[str, ...] = ()) -> Iterator[Chat]:
+    """`hermes` (with *argv*) on a terminal in *root*'s home, the model answering *script*; again on the same
+    root, the same home."""
     home, work, log = root / "home", root / "work", root / "requests.jsonl"
-    home.mkdir()
-    work.mkdir()
+    home.mkdir(exist_ok=True)
+    work.mkdir(exist_ok=True)
     server = fake_provider.serve(script, log)
     port = server.server_address[1]
     (home / "config.yaml").write_text(
@@ -60,7 +62,7 @@ def chat(root: Path, script: list[dict]) -> Iterator[Chat]:
     env.update(HERMES_HOME=str(home), HOME=str(root), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                TZ="UTC", HERMES_NO_UPDATE_CHECK="1")
     try:
-        with Terminal.spawn([str(NEW)], env=env, cwd=work, columns=100, lines=30) as term:
+        with Terminal.spawn([str(NEW), *argv], env=env, cwd=work, columns=100, lines=30) as term:
             term.wait_text(READY, timeout=60, screen_only=True)
             yield Chat(term, log)
     finally:

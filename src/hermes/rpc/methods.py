@@ -863,10 +863,13 @@ class Following:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Unfollow:
     session: SessionId | None
-    end_reason: Literal["tui_close", "tui_shutdown"] | None = None
-    """The terminal UI leaves this conversation for good (`tui_close`: /new or a switch; `tui_shutdown`: exit): once
-    no other client follows it and nothing runs or waits in it, it is ended with this reason (`sessions.end_reason`,
-    `main`'s `session.detach` stamp). Ignored for a conversation another surface owns (a chat, the desktop)."""
+    end_reason: Literal["tui_close", "tui_shutdown", "new_session", "resumed_other", "cli_close"] | None = None
+    """The terminal UI leaves this conversation for good: once no other client follows it and nothing runs or waits
+    in it, it is ended with this reason (`sessions.end_reason`, `main`'s `session.detach` stamp). The reasons are
+    `main`'s for the row's kind: a `tui` conversation (`main`'s Ink UI) takes `tui_close` (/new or a switch) and
+    `tui_shutdown` (exit); a `cli` one (`main`'s chat at this terminal, how the terminal UI files its own) takes
+    `new_session`, `resumed_other` and `cli_close`. Ignored for any other conversation (a chat, the desktop) or a
+    reason of the other kind."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

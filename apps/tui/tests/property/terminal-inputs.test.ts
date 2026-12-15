@@ -478,7 +478,7 @@ test('after rapid navigation a delayed subscription cannot show a private prompt
     queue: [{ request: newRequestId(), text: 'current queue', mode: 'queue', attachments: [], held: false }],
   })
   expect(t.frame()).toContain('current queue')
-  t.app.stop()
+  void t.app.stop()
   expect(t.subscriptions.left).toEqual([t.session, old, newest])
 })
 

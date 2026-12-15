@@ -123,8 +123,7 @@ async function main(): Promise<void> {
   const exit = (code: number): void => {
     // A quit or Ctrl+C ends the session for the pane, so its resume record goes too; a signal from outside keeps it.
     app?.reports.close(code === 0 || code === 130)
-    app?.stop()
-    backend.stop()
+    const left = app?.stop() ?? Promise.resolve()
     // Inline, the conversation is in the scrollback already.
     const last = code === 0 && !launch.inline ? (app?.epilogue() ?? '') : ''
     renderer.destroy()
@@ -132,6 +131,9 @@ async function main(): Promise<void> {
     // screen, the last exchange stays in the scrollback after a quit.
     void (async () => {
       await Promise.race([renderer.closed, new Promise(done => setTimeout(done, 1000))]).catch(() => null)
+      // The server ends the conversation it is told this UI left (main's `tui_shutdown`) before it is stopped.
+      await Promise.race([left, new Promise(done => setTimeout(done, 1000))]).catch(() => null)
+      backend.stop()
       if (last !== '') process.stdout.write(`\n${last}`)
       // Native mode leaves a clean screen, as main's clearNativeTuiFrame (the scrollback keeps the conversation).
       if (launch.native) process.stdout.write('\x1b[2J\x1b[H')

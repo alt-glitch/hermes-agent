@@ -74,6 +74,7 @@ export class TerminalApp {
       this.inputs.route.active = this.launch.creation.model ?? null
     },
     event: e => this.onEvent(e),
+    source: () => this.create().source ?? 'cli',
     work: action => this.updateWork(action),
     note: (level, text) => this.note(level, text),
     render: () => this.render(),
@@ -193,7 +194,7 @@ export class TerminalApp {
     resume: target => this.updateWork(this.chat.open(resolveResume(this.backend.client, target))),
     openModels: args => this.updateWork(this.overlays.models(args)),
     fresh: async title => {
-      this.chat.activate(newLocalSessionId(), false)
+      this.chat.activate(newLocalSessionId(), false, 'new')
       this.chat.title = title || null
       await this.chat.follow(this.session.id)
     },
@@ -272,11 +273,13 @@ export class TerminalApp {
     trace('first-frame')
   }
 
-  stop(): void {
+  /** Stop drawing and leave the conversation for good (main's exit stamp); settles once the server has the leave. */
+  stop(): Promise<void> {
     this.stopped = true
     this.composer.disarm()
     if (this.timer !== null) clearInterval(this.timer)
-    this.stream.clear()
+    this.stream.clear(this.chat.endReason('exit'))
+    return this.backend.client.unfollowed()
   }
 
   connectionChanged(c: Connection): void {

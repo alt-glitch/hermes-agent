@@ -352,6 +352,13 @@ def _hello(services: Services, connection: Connection, params: methods.HelloPara
                          profile=services.home.profile.name, home=str(services.home.path), pid=os.getpid())
 
 
+# The stamps a terminal leaving a conversation for good writes, by the row's source: `main`'s Ink UI (`tui`,
+# ui-tui useSessionLifecycle) and `main`'s chat at this terminal (`cli`, hermes_cli cli_session_mixin /new,
+# cli_commands_mixin /resume, cli_tui_runtime_mixin exit), which is how the terminal UI files its own.
+_LEAVING: dict[str, frozenset[str]] = {"tui": frozenset({"tui_close", "tui_shutdown"}),
+                                       "cli": frozenset({"new_session", "resumed_other", "cli_close"})}
+
+
 def _connection_verbs(handlers: Handlers[Services]) -> None:
     @handlers.add(methods.PING)
     def ping(call: Call[Services], params: methods.Empty) -> methods.Ok:
@@ -382,7 +389,7 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
             key = session_ref(row.id) if row is not None else params.session
             # `main` ends the view's session once no other viewer remains (ui-tui useSessionLifecycle, tui_gateway
             # session.detach); only a terminal UI conversation, never a chat or a desktop one
-            if (row is not None and row.source == "tui" and not row.ended
+            if (row is not None and params.end_reason in _LEAVING.get(row.source, ()) and not row.ended
                     and not services.streams.followed(params.session) and not services.streams.followed(key)
                     and services.live.idle(key)):
                 services.engine.end(key, params.end_reason)
