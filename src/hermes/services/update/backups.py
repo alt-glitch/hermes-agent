@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Final
 
 from hermes.core.json import JsonValue
+from hermes.core.units import byte_count
 from hermes.services.backup import take_snapshot, write_archive
 from hermes.services.backup.commands import shown, size_text
 from hermes.services.update.state_guard import after_snapshot
@@ -116,7 +117,7 @@ def save(
     except (OSError, sqlite3.Error, ValueError) as error:  # said below, and the update goes on
         taken, detail = None, f" ({error})"
     if taken:
-        after_snapshot(home, taken, say, max_bytes=MAX_FILE)
+        after_snapshot(home, taken, say, max_bytes=byte_count(MAX_FILE))
         say(f"◆ Pre-update snapshot: {taken}")
     others: dict[str, str] = {}
     for name, sibling in siblings(root, home):

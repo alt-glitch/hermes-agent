@@ -29,11 +29,12 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Final, NamedTuple
 
+from hermes.core.units import ByteCount, byte_count
 from hermes.services.backup.snapshot import FOLDER
 
 Say = Callable[[str], None]
 
-MAX_BYTES: Final = 2 << 30
+MAX_BYTES: Final = byte_count(2 << 30)
 _HEADER: Final = b"SQLite format 3\0"
 _SIDECARS: Final = ("", "-wal", "-shm", "-journal")
 
@@ -41,13 +42,13 @@ _SIDECARS: Final = ("", "-wal", "-shm", "-journal")
 class Verdict(NamedTuple):
     valid: bool
     message: str
-    size: int | None  # None: the file could not be looked at, so nothing is known about its bytes
+    size: ByteCount | None  # None: the file could not be looked at, so nothing is known about its bytes
 
 
-def verify(path: Path, *, max_bytes: int = MAX_BYTES) -> Verdict:
+def verify(path: Path, *, max_bytes: ByteCount = MAX_BYTES) -> Verdict:
     """`main`'s `verify_sqlite_integrity`, message for message."""
     try:
-        size = path.stat().st_size
+        size = byte_count(path.stat().st_size)
     except FileNotFoundError:
         return Verdict(False, f"not found: {path}", None)
     except OSError as error:
@@ -80,7 +81,7 @@ def verify(path: Path, *, max_bytes: int = MAX_BYTES) -> Verdict:
     return Verdict(False, f"integrity check failed: {'; '.join(rows[:5])}", size)
 
 
-def after_snapshot(home: Path, snapshot: str, say: Say, *, max_bytes: int) -> None:
+def after_snapshot(home: Path, snapshot: str, say: Say, *, max_bytes: ByteCount) -> None:
     """The live `state.db` checked right after the pre-update snapshot (*max_bytes*: the snapshot's own file limit):
     one a concurrent writer damaged is said before any code moves, with whether the snapshot itself is good."""
     live = home / "state.db"
