@@ -24,11 +24,11 @@ from typing import Any
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, as_int, as_object, as_str
 from hermes.core.units import EpochSeconds
-from hermes.store import lineage, queries, retirement, skill_turns
+from hermes.store import lineage, queries, repair, retirement, skill_turns
 from hermes.store.admissions import finish_run, record_run
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.db import Database, SchemaMismatch, StoreError, inspect_database, upgrade_existing
-from hermes.store.migrate import UpgradeRefused, upgrade
+from hermes.store.migrate import UpgradeRefused, UpgradeReport, upgrade
 from hermes.store.queries import (
     Archived,
     Filter,
@@ -53,8 +53,8 @@ from hermes.store.records import (
 )
 from hermes.store.retirement import RETIRED_PREFIX as RETIRED_PREFIX
 from hermes.store.retirement import DeleteRefused
+from hermes.store.state_indexes import add as add_state_indexes
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
-from hermes.store.state_upgrade import add_indexes as add_state_indexes
 from hermes.store.state_upgrade import plan as upgrade_plan
 from hermes.store.state_upgrade_steps import history_columns_present
 
@@ -67,10 +67,38 @@ FTS_STORAGE_VERSION = 3
 
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
-    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`."""
+    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`. A damaged
+    file is repaired once first, as `main` repairs one its writer meets (`store.repair.heal_on_open`)."""
     path = home_path / "state.db"
-    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
-                         backup_dir=home_path / "backups" / "state")
+
+    def opened() -> Database:
+        return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
+                             backup_dir=home_path / "backups" / "state")
+
+    try:
+        return opened()
+    except sqlite3.DatabaseError as error:
+        if not repair.heal_on_open(path, error):
+            raise
+    return opened()
+
+
+def upgrade_state(home_path: Path, *, keep_backup: bool = True) -> UpgradeReport:
+    """The store's upgrade of a `state.db` an older Hermes wrote, run now (`hermes sessions repair` on such a
+    file): the copy first unless *keep_backup* is False, then each missing step."""
+    path = home_path / "state.db"
+    with closing(sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)) as conn:
+        conn.execute("PRAGMA busy_timeout=5000")
+        try:
+            return upgrade(path, upgrade_plan(path), conn=conn,
+                           backup_dir=home_path / "backups" / "state" if keep_backup else None)
+        except UpgradeRefused as refused:
+            raise SchemaMismatch(str(refused)) from refused
+
+
+def create_state(path: Path) -> Database:
+    """A new `state.db` of this Hermes's schema at *path* (any name: `sessions recover` writes its output there)."""
+    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION)
 
 
 def open_temporary_state() -> Database:
@@ -342,7 +370,7 @@ class SessionStore:
 
         return self.db.read(query)
 
-    def resolve_id(self, id_or_prefix: str) -> str | None:
+    def resolve_id(self, id_or_prefix: str) -> SessionId | None:
         return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
 
     def row(self, session_id: str) -> tuple[str | None, bool] | None:
@@ -387,7 +415,8 @@ _MESSAGE_COLUMNS = ("role, content, timestamp, tool_calls, tool_call_id, tool_na
 def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | None:
     row = conn.execute(
         "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
-        " s.started_at, s.billing_provider, s.model_config, s.billing_base_url"
+        " s.started_at, s.billing_provider, s.model_config, s.billing_base_url, COALESCE(s.message_count, 0),"
+        " (SELECT COUNT(*) FROM messages WHERE session_id = s.id)"
         " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
         " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
     if row is None:
@@ -395,7 +424,7 @@ def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | 
     messages = _messages(conn, session_id)
     config = decode_metadata(row[7]) or {}
     return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
-                         billing_base_url=row[8] or None,
+                         billing_base_url=row[8] or None, counted=row[9], present=row[10],
                          usage_anchor=_usage_anchor(config, messages),
                          reasoning=pinned_effort(config, row[1], row[6]),
                          preloaded_skills=as_str(config.get("_preloaded_skills")) or "")
@@ -516,9 +545,9 @@ def insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRe
         "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"
         " last_activity_at = ?, api_call_count = api_call_count + ?, input_tokens = input_tokens + ?,"
         " output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,"
-        " reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
+        " cache_write_tokens = cache_write_tokens + ?, reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
         (len(message.tool_calls), message.timestamp, usage.api_calls, usage.input_tokens, usage.output_tokens,
-         usage.cache_read_tokens, usage.reasoning_tokens, session_id))
+         usage.cache_read_tokens, usage.cache_write_tokens, usage.reasoning_tokens, session_id))
     return int(cursor.lastrowid or 0)
 
 
@@ -716,7 +745,7 @@ class SessionReader:
         one (archived too: a pin is a keep), newest-started first."""
         return self.db.read(lambda conn: _pinned(conn, admit))
 
-    def resolve_id(self, id_or_prefix: str) -> str | None:
+    def resolve_id(self, id_or_prefix: str) -> SessionId | None:
         return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
 
     # Backups (`hermes.store.session_dump`): rows as stored, every visibility.
@@ -1021,11 +1050,11 @@ def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool
     return changed > 0
 
 
-def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> str | None:
-    """The exact id, else the one session whose id starts with it."""
+def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> SessionId | None:
+    """The exact id, else the one session whose id starts with it (the file is the authority for its ids)."""
     if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (id_or_prefix,)).fetchone():
-        return id_or_prefix
+        return SessionId(id_or_prefix)
     escaped = id_or_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = conn.execute("SELECT id FROM sessions WHERE id LIKE ? ESCAPE '\\' ORDER BY started_at DESC LIMIT 2",
                         (escaped + "%",)).fetchall()
-    return rows[0][0] if len(rows) == 1 else None
+    return SessionId(str(rows[0][0])) if len(rows) == 1 else None

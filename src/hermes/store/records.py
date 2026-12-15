@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from hermes.core.json import JsonMapping, JsonObject
+from hermes.store.db import StoreError
 
 
 def tool_marker(text: object) -> bool:
@@ -107,13 +108,15 @@ class MessageRecord:
 
 @dataclass(frozen=True, slots=True)
 class UsageDelta:
-    """What one model call adds to the session's counters."""
+    """What one model call adds to the session's counters, in `main`'s disjoint buckets: `input_tokens` is the
+    prompt the cache did not serve; what it read and what it wrote are counted apart."""
 
     api_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
     reasoning_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +126,19 @@ class UsageAnchor:
     prompt: int
     completion: int
     rows: int
+
+
+class HistoryMissing(StoreError):
+    """A session's messages are missing from `state.db`: its row counts more than the file holds (a file restored
+    from an older copy, edited by hand, or partly recovered). Continuing would send the model the conversation
+    without them, so it is not resumed; nothing in the file is changed."""
+
+    def __init__(self, session_id: str, counted: int, present: int) -> None:
+        self.session_id, self.counted, self.present = session_id, counted, present
+        super().__init__(
+            f"Session {session_id} was not resumed: state.db holds {present} of its {counted} messages, so the model "
+            "would continue without the rest. Nothing was changed. Copies of state.db that Hermes kept are in the "
+            "profile's backups/state folder; `hermes sessions recover --source <copy>` looks for the session in one.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +158,15 @@ class StoredSession:
     preloaded_skills: str = ""
     reasoning: str | None = None
     billing_base_url: str | None = None
+    counted: int = 0                   # `sessions.message_count`: the rows every writer counted in
+    present: int = 0                   # the rows the file holds for it, active or not
+
+    def require_history(self) -> None:
+        """Refuse a session whose file holds fewer rows than its row counts (`HistoryMissing`). Every writer, ours
+        and `main`'s, counts a row in with its insert and recounts on an undo or a rewrite, and keeps the rows an
+        undo or a compaction retires, so the rows present are never fewer unless removed behind Hermes."""
+        if self.present < self.counted:
+            raise HistoryMissing(self.id, self.counted, self.present)
 
     def replay(self) -> tuple[list[MessageRecord], UsageAnchor | None]:
         """Repair only the model's history. Preserve the displayed rows and any exact API bytes."""

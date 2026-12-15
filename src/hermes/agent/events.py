@@ -31,6 +31,7 @@ class EndReason(enum.StrEnum):
     BUDGET = "budget"                  # `agent.max_turns` model calls were spent
     TRUNCATED = "truncated"            # the reply cannot safely be continued
     INTERRUPTED = "interrupted"        # `Session.interrupt` (or Ctrl-C) stopped it
+    REFUSED = "refused"                # a scheduled job's session runs only that job: the message was not run
 
 
 @dataclass(frozen=True, slots=True)

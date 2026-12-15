@@ -335,11 +335,11 @@ def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str
     except NotBuilt as missing:
         return _not_built(missing.what)
     except Exception as error:
-        from hermes.store import SchemaMismatch  # only on the failure path
+        from hermes.store import HistoryMissing, SchemaMismatch  # only on the failure path
 
-        if not isinstance(error, SchemaMismatch):
+        if not isinstance(error, (SchemaMismatch, HistoryMissing)):
             raise
-        # A database this version cannot open (written by a newer Hermes, or not one of ours): the
-        # message says which file and what to do; nothing in it was changed.
+        # A database this version cannot open (written by a newer Hermes, or not one of ours), or a session
+        # whose messages are missing from it: the message says which and what to do; nothing was changed.
         sys.stderr.write(f"Error: {error}\n")
         return 1
