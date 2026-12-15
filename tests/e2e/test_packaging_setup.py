@@ -374,12 +374,18 @@ def test_a_pinned_installer_is_downloaded_at_its_revision_and_fetched_again_on_r
     assert calls.read_text().splitlines()[0] == f"-Manifest -Commit {SHA}"
 
 
+# The marker as `hermes update` writes it, its owner the container's first process: written inside the container
+# once it runs, so its `ct` is not older than that process (written before the start, a container slow to start
+# under load made the owner look like a reused pid, past the 2 s tolerance).
+_LIVE_MARKER = ("sh", "-c", 'printf "1\\n2026-12-14T00:00:00+00:00\\nct:%s\\n" "$(date +%s.%N)" '
+                            "> /work/home/.hermes-update-in-progress")
+
+
 def test_an_update_holding_the_install_stops_setup_before_anything_runs(
     start: Callable[..., tuple[Window, Path]],
 ) -> None:
     """The marker as `hermes update` writes it; its owner is the container's first process, alive."""
-    files[".hermes-update-in-progress"] = f"1\n2026-12-14T00:00:00+00:00\nct:{time.time():.3f}\n"
-    window, calls = start()
+    window, calls = start(prepare=_LIVE_MARKER)
     window.wait("!document.getElementById('state').hidden")
     held = "An update is still finishing (process 1). Setup will not change Hermes while it runs"
     assert held in window.text("state")
@@ -443,8 +449,7 @@ def test_an_update_that_fails_says_why_and_try_again_runs_it_again(
 def test_an_update_holding_the_install_stops_update_mode_before_it_runs(
     start: Callable[..., tuple[Window, Path]],
 ) -> None:
-    files[".hermes-update-in-progress"] = f"1\n2026-12-14T00:00:00+00:00\nct:{time.time():.3f}\n"
-    window, calls = start(args=["--update"])
+    window, calls = start(args=["--update"], prepare=_LIVE_MARKER)
     window.wait("!document.getElementById('failure').hidden")
     assert "An update is still finishing (process 1)." in window.text("failure-reason")
     assert calls.read_text() == ""
