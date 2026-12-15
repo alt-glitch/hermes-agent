@@ -17,7 +17,7 @@ import {
   type SessionId,
 } from '@hermes/wire'
 import { ChatInputs } from './inputs'
-import { Journal } from '../app/journal'
+import { Journal } from './journal'
 import { resolveResume, type SessionStream } from '../wire/session-stream'
 import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
@@ -35,7 +35,7 @@ import { Menu } from './menu'
 import { clientCommand, palette, type ClientHost } from './commands'
 import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
-import { hasInterpolation, interpolate, shellText, spliced } from './shell'
+import { hasInterpolation, interpolate, runShell, spliced } from './shell'
 import { faces, Strings } from '../strings'
 import { Confirm } from './confirm'
 import { heard, pressed, Voice } from './voice'
@@ -47,6 +47,9 @@ import { MouseSelection } from './select'
 import { serverCommand, type ServerCommandHost } from './server-command'
 import { Conversation } from './conversation'
 import { signalOf } from '../views/turn'
+import { Reports, sessionReport } from './reports'
+import { NO_CHROME, type Chrome } from './chrome'
+import { InlineScrollback } from './inline'
 
 export class TerminalApp {
   private readonly reminder = new PruneReminder()
@@ -141,6 +144,9 @@ export class TerminalApp {
   private lastTick = 0
   private everReady = false
   private readonly launched = new LaunchLatency()
+  /** The title, program status, resume record and bells (`./reports`). */
+  readonly reports: Reports
+  private readonly inlined: InlineScrollback | null
   /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
   private stopped = false
   constructor(
@@ -150,22 +156,10 @@ export class TerminalApp {
     private readonly size: () => { readonly cols: number; readonly rows: number },
     private readonly draw: (s: Screen, over: Over) => void,
     private readonly quit: (code: number) => void,
-    private readonly chrome: {
-      readonly title: (text: string) => void
-      readonly notify: (text: string) => void
-      readonly copy: (text: string) => boolean
-      /** Stop the process as a shell's job (Ctrl+Z); the terminal is restored first and taken back on `fg`. */
-      readonly suspend: () => void
-      /** The draft in `$VISUAL`/`$EDITOR`; the edited text, or null when the editor failed. */
-      readonly edit: (text: string) => Promise<string | null>
-      /** Mouse tracking on or off (`/mouse`); whether it is now on. */
-      readonly mouse?: (on?: boolean) => boolean
-      /** `hermes ARGS` in this terminal with the UI suspended (`/setup`): its exit code, or why it did not start. */
-      readonly hermes?: (
-        args: readonly string[],
-      ) => Promise<{ readonly code: number | null; readonly error?: string }>
-    } = { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit: async () => null },
+    private readonly chrome: Chrome = NO_CHROME,
   ) {
+    this.reports = new Reports(launch, chrome)
+    this.inlined = launch.inline ? new InlineScrollback(rows => chrome.scrollback?.(rows)) : null
     this.journal = new Journal(launch.home, Date.now, () => backend.client.hello?.profile)
     this.history = new History(join(launch.home, '.hermes_history'))
   }
@@ -341,6 +335,7 @@ export class TerminalApp {
     if (this.stopped) return
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
+    this.reports.config = profile.settings.reports
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
     // The launch's profile turns mouse tracking off (`/mouse off` kept it); it never turns on what the launch
     // turned off. Later reads leave it to `/mouse`: a read its own save started could land after the next
@@ -392,9 +387,10 @@ export class TerminalApp {
   private onEvent(e: Event): void {
     if (e.kind === 'config.changed') void this.readProfile()
     this.secret.focus(this.session.prompts[0])
-    const signal = signalOf(e, this.session.info?.title ?? 'Hermes')
-    if (signal.title !== undefined) this.chrome.title(signal.title)
-    if (signal.notify !== undefined) this.chrome.notify(signal.notify)
+    const notify = signalOf(e)
+    if (notify !== null) this.chrome.notify(notify)
+    if (e.kind === 'turn.finished')
+      this.reports.turnEnded(e.outcome !== 'interrupted' && e.outcome !== 'failed')
     this.render()
   }
 
@@ -453,8 +449,7 @@ export class TerminalApp {
     this.selecting.clear()
     if (this.voice.on && pressed(k, this.settings.recordKey)) return void this.talk()
     if (k.alt && k.name === 'g' && !k.ctrl) {
-      void this.inputs.editDraft(this.chrome.edit).then(() => this.render()) // main's fallback where Ctrl+G is taken
-      return
+      return void this.editor() // main's fallback where Ctrl+G is taken
     }
     if (k.alt && k.name === 'k' && this.inputs.reminder) {
       if (this.stream.problem) return
@@ -495,8 +490,7 @@ export class TerminalApp {
         case 'f':
           return this.overlays.find('')
         case 'g':
-          void this.inputs.editDraft(this.chrome.edit).then(() => this.render())
-          return
+          return void this.editor()
         case 'l':
           break
         default:
@@ -581,6 +575,21 @@ export class TerminalApp {
       .catch(() => null)
   }
 
+  /** Whether `chat` is still the conversation on screen; if so it is drawn again. */
+  private readonly shown = (chat: SessionState): boolean => {
+    if (chat !== this.session || this.stopped) return false
+    this.render()
+    return true
+  }
+
+  /** Ctrl+G: the draft in `$EDITOR`; what it saves is sent, as main's openEditor submits it. Saved for a chat no
+   * longer on screen, it stays that chat's draft. */
+  private async editor(): Promise<void> {
+    const inputs = this.inputs
+    if ((await inputs.editDraft(this.chrome.edit)) && inputs === this.inputs) await this.submit()
+    this.render()
+  }
+
   private async submit(): Promise<void> {
     this.editingQueued = false
     const text = this.draft.text()
@@ -613,7 +622,7 @@ export class TerminalApp {
     }
     if (shell !== '') {
       this.draft.clear()
-      return this.shell(shell)
+      return runShell(this.session, this.backend.client, this.launch.cwd, shell, this.shown)
     }
     const clarify = this.session.prompts.find(p => p.kind === 'clarify')
     const typed = clarify === undefined ? null : this.asking.typed(clarify, text)
@@ -636,19 +645,6 @@ export class TerminalApp {
       if (session !== this.session || this.stopped || this.draft.text() !== text) return
     }
     await this.inputs.send(this.create(), false, undefined, prepared)
-    this.render()
-  }
-
-  /** `!command`: run in a shell here (`shell.exec`); it and what it printed stay on this screen only. */
-  private async shell(command: string): Promise<void> {
-    const session = this.session
-    session.addLocal('user', `!${command}`, Date.now() / 1000)
-    this.render()
-    const result = await this.backend.client
-      .call('shell.exec', { command, cwd: this.launch.cwd })
-      .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
-    if (session !== this.session || this.stopped) return
-    session.addLocal('system', shellText(result), Date.now() / 1000)
     this.render()
   }
 
@@ -718,6 +714,7 @@ export class TerminalApp {
   render(): void {
     if (this.stopped) return
     const { cols, rows } = this.size()
+    this.inlined?.settle(this.session, this.viewport, this.layout(), optionsKey(this.look))
     const o = this.secret.active ? null : this.overlays.current
     const picker = o?.kind === 'menu' ? o.menu : null
     const work = o?.kind === 'work' ? o.panel.view(this.session.activity) : null
@@ -774,6 +771,7 @@ export class TerminalApp {
       }),
       attachments: this.inputs.attachmentLabels,
       busyMode: this.settings.busyMode,
+      inline: this.launch.inline,
     })
     this.drawn = s
     this.draw(
@@ -790,6 +788,8 @@ export class TerminalApp {
         help: o === null && draft.text() === '?' ? this.strings : null,
       }),
     )
+    const [cwd, model, stored] = [this.launch.cwd, this.inputs.route.active?.model ?? null, this.stored]
+    this.reports.update(sessionReport(this.session, { cwd, model, stored, asked: p => this.asking.state(p) }))
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
       const win = this.viewport.window(rows, this.layout(), optionsKey(this.look))
       if (win.wantsOlder) void this.chat.older()

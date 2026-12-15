@@ -121,6 +121,22 @@ export const historyBefore = (t: Transcript): MessageId | null => {
   return next && isHistory(t, next.before) ? next.before : null
 }
 
+/**
+ * `historyBefore` for a subscriber asked on every change of the transcript. It depends on the runs
+ * and the stored rows only, and reading it walks every message id: a streamed delta changes
+ * neither, so this reads again only when one of them did (a long reply in a 3,600-message chat is
+ * tens of thousands of deltas).
+ */
+export const historyBeforeReader = (): ((t: Transcript) => MessageId | null) => {
+  let seen: Transcript | null = null
+  let value: MessageId | null = null
+  return t => {
+    if (seen === null || t.runs !== seen.runs || t.stored !== seen.stored) value = historyBefore(t)
+    seen = t
+    return value
+  }
+}
+
 const reason = (error: unknown): string =>
   error instanceof RpcError || error instanceof Error ? error.message : String(error)
 
@@ -227,8 +243,14 @@ export const openSession = (
       ) {
         options.answered?.(event.turn)
       }
-      // A reset or a stored row the stream named but did not carry: read what is missing.
-      if (frame.event.kind === 'reset' || paging(store.get()).next?.before !== paging(before).next?.before)
+      // A reset or a stored row the stream named but did not carry: read what is missing. The
+      // page to read depends on the runs and the stored rows alone (a delta changes neither).
+      const after = store.get()
+      const moved = after.runs !== before.runs || after.stored !== before.stored
+      if (
+        frame.event.kind === 'reset' ||
+        (moved && paging(after).next?.before !== paging(before).next?.before)
+      )
         void refill().catch(() => undefined)
     })
     if (closed) return unfollow()
@@ -310,7 +332,7 @@ export const openSession = (
       return { refused: message, ...(uncertain && { unconfirmed: true }) }
     }
     known = true
-    store.update(t => admit(t, request))
+    store.update(t => admit(t, request, receipt.status === 'started' ? receipt.turn : null))
     recovery.settle(request, 'admitted')
     return receipt
   }

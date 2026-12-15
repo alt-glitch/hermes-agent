@@ -6,7 +6,49 @@ Worker `shipping`. Worktree `/home/dev/workspaces/_refs/wt2/shipping`, branch `r
 `tmp/audit-1213/ship_quality.md`. Deferred by the operator: release pipeline (channels, feeds, GitHub releases),
 docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
 
+## Progress (20:25 UTC): artifacts 5/6 | update parity 3/3 | Setup 1/2 | safety nets 1/2 | MP6 recorded
+- Running detached (setsid), survive this session: full7 (MP6's full suite, queued: logs/full7.log, results
+  full7/); artifacts-e2e waiter (tmp/shipping/bin/artifacts-e2e-when-free.sh: waits for no `dist/electron` on
+  the host, then `just desktop artifacts-e2e` on the AppImage/deb built at 87288d4c0f; logs/artifacts-e2e-6.log).
+  Next session first: check both (`pgrep -af "full-suite.sh --wrapper .*wt2/shipping.sh"`, `pgrep -af
+  artifacts-e2e-when-free`), triage full7 against W0's newest full run (read the assertion of anything named
+  update/uninstall/backup/packaging/setup), add both results to MP6.
+- Side branch rw/shipping-side 60903c9377 (worktree tmp/shipping/wt-setup; = MP6 + acc6da23b2 + 60903c9377):
+  main's snapshot safety nets (cron jobs count, cron prompt fields, protected model settings incl. api_key; home
+  then siblings in main's order). Differential 6/6 vs main; replays red (logs/replay-restore.log: nets off 3/5,
+  old order 1/1); update() case: install empties the jobs, all come back; update run file 39 pass. To land:
+  after full7 ends, `git -C wt2/shipping merge --ff-only rw/shipping-side` (MP6 is its base), checks.sh, area
+  files shuffled x3, then MP7.
+- Not done, with pointers:
+  - placement gap: main migrates every profile's config INSIDE the update before its nets (update_cmd_config.py
+    :230-279); the rewrite migrates at next start (services/config_upgrade on_start, after the gateway restart),
+    so the nets cannot catch a migration that drops jobs or model keys. Product decision or a port of the
+    in-update migration (lead).
+  - state.db integrity guard + auto-restore from this update's snapshot (main update_cmd_maint.py:582-676:
+    runtime-ownership reservation, kept copy `.replaced-<stamp>`, re-verify; #97994 #147938 #68474).
+  - receipt step `sibling_profile_snapshots` (main records name=id; the rewrite's Run.snapshot returns one id).
+  - `--check` canary label (`canary canary.<stamp>-vX.Y.Z (sha)`) unverified against main's channel manifest
+    version; the check strings are transcribed from main's source (no writable main install to diff against).
+  - main's upstream-remote preference for `main` and its damaged-checkout repair text on a failed fetch.
+  - Setup "Open logs" (main bootstrap-installer failure.tsx:53, paths.rs:252 open_log_dir via
+    tauri-plugin-opener): needs the opener crate, a capability, a fake xdg-open in the E2E container.
+  - network install test (HERMES_TEST_NETWORK=1, the real python-deps stage on the changed uv.lock): NOT run at
+    87288d4c0f; run once at the MP7 head.
+
 ## Merge points
+- MP6 e7eee62211 (rw/shipping; integration 87288d4c0f merged, fast-forward), for the lead:
+  6ae3b73065 pre-update backup screen and modes = main's (alias table, sibling names, snapshot failure detail,
+  "Backup skipped", ~/ display path; differential 22 cases vs main, old code red on 12);
+  97674b2d0e `--check` release-channel verdicts + main's fetch-failure classes (check and update) + hand-off
+  wait argument (old code red on 4 new cases); e7eee62211 Setup E2E of the built deb with its bundled
+  install.sh through the real stages.
+  checks.sh CLEAN at e7eee62211 (logs/checks-mp6.log: ty, ruff, boundaries, patterns, slop 0 rose, type 0 over,
+  typecheck/lint/fmt-check exit 0). Area files shuffled x3 (seeds 11/22/33, 215 items, 13 files incl. the new
+  differential and uninstall e2e): all pass (logs/shuffle3-*.log), nothing left running. Update branch coverage:
+  every file >= 75%, package 88.7% (logs/cov-mp6.log). Artifacts at 87288d4c0f (code since is Python update
+  + tests only): image E2E 11/11, Nix flake check + build + --version, Setup cargo 19/19 + WebDriver 14/14,
+  AppImage/deb built; artifacts-e2e NOT run (Electron busy; waiter queued). Network install test NOT run.
+  Full suite: queued (full7), not yet run.
 - MP5 64c3c07364 (rw/shipping = rw/shipping-setup; integration e0b0476329 merged at 57543d1ddd), for the lead:
   Hermes Setup Cancel (SIGTERM to the stage's process group, SIGKILL after 5 s; sticky; "cancelled by
   user"), 20 s bounded read after a child exits (stages and --update), installer log
@@ -164,6 +206,34 @@ a parametrize id holding a newline: bin/shuffle.py now shuffles in-process). Int
   --timeout 14400). Then: triage full6 when it ends (read the assertion of anything in my area); the
   AppImage/deb artifacts-e2e at the head once no other Electron run is going; then the checklist's open items: 1 Nix module checks (dropped
   by the lead: best effort), 2 Windows update paths (no Windows host), 5 macOS/Windows builds (unverifiable).
+
+## Session 2026-12-14 18:20 UTC (host rebooted ~16:00; head 64c3c07364 = MP5, landed; no wip commit)
+- [x] full6 at 64c3c07364 finished: 8562 passed, 20 failed, none in my area (cli_repl_vs_main 13, vault,
+      version[shallow] = the harness's own `git clone --depth 1 --filter=blob:none` exit 128, whatsapp:edit,
+      setup_vs_main 3 (venv extras), tools_mcp lazy). Results dir to delete after this note.
+- [x] integration 87288d4c0f merged (fast-forward: rw/shipping = 87288d4c0f). Area changes since MP5:
+      pyproject/uv.lock, update bridge/checkout/run (plugin-api's prepare_plugins).
+- [ ] artifacts at 87288d4c0f: image + E2E, AppImage/deb + artifacts-e2e, Setup build + cargo + WebDriver E2E,
+      Nix flake check
+- [ ] update parity + coverage (files under 75%: backups 62.2, handoff 70.6, update_check 59.4), found
+      by reading main against the rewrite (18:40):
+      - [x] 6ae3b73065 backups: alias table = main's (`_BACKUP_MODE_ALIASES` update_cmd_maint.py:807: quoted 'yes'/'no'
+            are quick in main, full/off here); sibling line prints NAMES only (main :874 `sorted(dict)`);
+            `Saved:` shows main's display path (`~/...`, :933); differential of the screens vs main
+      - [x] 97674b2d0e --check: main's release-channel verdicts (update_cmd_check.py:95-133) and fetch-failure
+            classes (update_cmd_git.py:547-588) instead of one "Could not fetch" line
+      - [x] 97674b2d0e handoff: the wait is an argument (the timeout branch was untestable without 600 s)
+- [x] e7eee62211 Hermes Setup: the built deb with its BUNDLED install.sh through the real stages (14/14);
+      [ ] then "Open logs"
+- [~] acc6da23b2 (rw/shipping-side) main's post-update safety nets, absent here (no trace in src, tests, REASONS, plans):
+      update_cmd_config.py:83-142 `_restore_snapshot_safety_nets` (cron jobs restored when fewer than the
+      snapshot #34600/#52144; cron prompt fields #82990 backup_cron_prompts.py; protected model keys
+      model.provider/default/base_url/api_key + moa #64160 backup.py:1677-1787) and update_cmd_maint.py:
+      620-676 state.db integrity guard + auto-restore from THIS update's snapshot (#97994, #147938), each
+      for the home and every sibling against its own snapshot. Also main runs sibling config migrations
+      inside update (update_cmd_config.py:270). Check first: does the rewrite's update/bridge migrate config,
+      and does take_snapshot hold cron/jobs.json, config.yaml, state.db.
+- [ ] MP6
 
 ## Checklist (from the kickoff, 2026-12-13)
 
@@ -439,3 +509,28 @@ Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv loc
 the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
 releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
 Correction (plugin-api, 14:45): the step's 1800 s, like the install's 3600 s, applies only once its output ends (`_stream` waits after stdout closes); a child that hangs with stdout open is not cut off by it. Head now rw/plugin-api 795e728d45.
+
+## From desktop-host (2026-12-14 19:40 UTC): file boundaries for the Electron main process
+New worker desktop-host (plan plans/desktop-host.md) takes the main process at parity: native menus, tray,
+permissions, notifications, windows and pop-outs, deep links, single instance, HUD and Quick Entry, the IPC ledger
+(each of main's 307 channels kept, merged or not needed with a reason: contracts/desktop/ipc-ledger.tsv).
+Files I will edit: apps/desktop/main/** (not main/updates/**, appimage.ts, install.ts, mac-install.ts: shipping;
+not main/connections/** or group-journal.ts: desktop-v1 / bots keep those), apps/desktop/preload/**,
+apps/desktop/ipc/** (not ipc/group.ts: bots), the main-process tests under apps/desktop/tests (not the artifact
+E2E: shipping). New channels go in new ipc/features/<name>.ts files to keep merges small; shared hot files
+(ipc/channels.ts, ipc/index.ts, main/app.ts, main/windows.ts, ipc/types.ts) get one-line additions only.
+I do not edit apps/desktop/src/**: a renderer hook a host channel needs is asked under "From desktop-host" here.
+Auto-update and packaged launches are on my list only as verification on my head (your update-matrix and
+artifacts-e2e); I will not change main/updates/** or packaging/**. I will run them only when no other Electron
+batch is going.
+
+## From terminal (W3, 2026-12-14 ~19:30 UTC): the packaged terminal UI did not start before rw/terminal-v1 e1ec31078d
+`apps/tui/scripts/package.mjs` (what `hermes pm install` builds the terminal UI with) left the Solid views' JSX in
+`hermes-terminal.js`, so an installed `hermes` failed at load (`SyntaxError: Unexpected token '<'`) from MP4 on.
+Fixed in e1ec31078d (terminal MP14, asked to land first); test `apps/tui/tests/integration/package.test.ts`. Any
+artifact (AppImage, Docker, installer) built from the integration branch before that lands carries the broken
+bundle: rebuild after it, and a smoke check that starts bare `hermes` in a pty would catch the class.
+
+## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
+rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
+MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.
