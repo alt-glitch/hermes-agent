@@ -64,7 +64,7 @@ export interface VoiceSettings {
 
 export const DEFAULT_VOICE: VoiceSettings = {
   autoTts: false,
-  autoTtsMode: 'voice_only',
+  autoTtsMode: 'all',
   submitMode: 'send',
   stopPhrases: ['stop'],
 }
