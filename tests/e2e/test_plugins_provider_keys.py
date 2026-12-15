@@ -81,3 +81,28 @@ def test_a_transport_with_neither_keys_nor_sign_in_never_asks_for_a_key(tmp_path
     done = run(home, "auth", "add", "bareprov", stdin="typed-key\n")
     assert done.returncode != 0 and "Paste your API key" not in done.stdout + done.stderr
     assert not (home / "auth.json").exists() or "typed-key" not in (home / "auth.json").read_text()
+
+
+ENDPOINT_CODE = """\
+def stream(call):
+    said = "none" if call.credential is None else call.credential.secret
+    yield {"choices": [{"index": 0, "delta": {"content": said + "@" + call.base_url}, "finish_reason": "stop"}]}
+"""
+
+
+def test_a_transport_naming_its_endpoint_gets_it_and_the_keys_stored_for_it(tmp_path: Path) -> None:
+    """(1.6) `base_url` + `base_url_env` on a transport: `call.base_url` follows the variable; `auth add` stores the
+    key for that endpoint (as `main` stored a Gemini key for generativelanguage), and a key stored for another
+    endpoint is not handed over there."""
+    home = keyed_home(tmp_path / "home")
+    manifest = (home / "plugins" / "keyprov" / "plugin.toml")
+    manifest.write_text(manifest.read_text() + 'base_url = "https://api.keyprov.example/v1"\n'
+                        'base_url_env = "KEYPROV_BASE_URL"\n')
+    (home / "plugins" / "keyprov" / "prov.py").write_text(ENDPOINT_CODE)
+    added = run(home, "auth", "add", "keyprov", stdin="stored-key-value\n")
+    assert added.returncode == 0, added.stdout + added.stderr
+    rows = json.loads((home / "auth.json").read_text())["credential_pool"]["keyprov"]
+    assert [r["base_url"] for r in rows] == ["https://api.keyprov.example/v1"]
+    assert turn(home) == "stored-key-value@https://api.keyprov.example/v1"
+    (home / ".env").write_text("KEYPROV_BASE_URL=https://proxy.example/v1\n")
+    assert turn(home) == "none@https://proxy.example/v1"   # the stored key was for the other endpoint

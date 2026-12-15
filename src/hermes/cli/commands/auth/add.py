@@ -44,6 +44,8 @@ def base_url_for(auth: pool.Auth, provider: str) -> str:
         entry = known.custom_entry(provider, auth.config)
         return str((entry or {}).get("base_url") or "").strip()
     row = known.auth_row(provider)
+    if row is None and (plugin := pool.plugin_provider(auth, provider)) is not None:
+        return plugin.declared.base_url   # (1.6) the endpoint a plugin's transport reaches, as main stored it
     return row.base_url if row else ""
 
 
