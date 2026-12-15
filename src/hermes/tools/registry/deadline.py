@@ -10,6 +10,13 @@ spent inside the approval step let a wedged plugin hook push the deadline out fo
 
 A call still running at the deadline is answered with `main`'s words (`timed_out`); a result that arrived before the
 answer is written wins over them (`main` 22a137ed40).
+
+A call run alone has its own deadline (`for_call`, `main` ededa8c4f1): `timeouts.tools.sequential_call`, else the
+segment's value. It clears what the call itself declares it may block for (`ToolSpec.deadline_floor` + 5 s, so the
+tool's own timeout fires first and returns what it collected, `main` e1ac37eba1; an MCP server's own `timeout`,
+`ToolSpec.own_deadline`, f30020ed5e). A delegated task and a connection being set up watch their own liveness and
+get none (`main`'s `_SEQUENTIAL_DEADLINE_EXEMPT_TOOLS`), nor does a question to the person (clarify waits as long as
+`agent.clarify_timeout` says).
 """
 
 import logging
@@ -21,10 +28,18 @@ from typing import Final
 
 from hermes.core.config.store import Config
 from hermes.core.units import Seconds
+from hermes.tools.registry.types import ToolContext, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 
 BATCH_KEY: Final = "concurrent_batch"
+SEQUENTIAL_KEY: Final = "sequential_call"
+# Added to what a call declares it blocks for (`main`'s _DECLARED_DEADLINE_GRACE_S).
+GRACE: Final = Seconds(5.0)
+# Calls that run alone with no deadline of ours: they supervise their own wait (`main` ededa8c4f1: under the batch
+# deadline every real delegate batch "timed out" while its children ran on; manage_connections waits on its own
+# operation's deadline; clarify, main's inline tools, on agent.clarify_timeout).
+UNBOUNDED: Final = frozenset({"delegate_task", "manage_connections", "clarify"})
 BATCH_ENV: Final = "HERMES_CONCURRENT_TOOL_TIMEOUT_S"
 DEFAULT_BATCH: Final = Seconds(420.0)
 # The longest wait every platform's timers accept (`main`'s MAX_SAFE_TIMEOUT_S): a year, or what fits a DWORD of
@@ -63,6 +78,21 @@ def limit(config: Config, environ: Mapping[str, str], key: str = BATCH_KEY, env:
             return _clamped(value)   # NaN here turns the deadline off, as in `main`
         logger.warning("invalid %s=%r; ignoring", env, text)
     return None if default is None else _clamped(default)
+
+
+def for_call(spec: ToolSpec, args: Mapping[str, object], ctx: ToolContext) -> Seconds | None:
+    """The deadline of one call of *spec* run alone (None: none)."""
+    if spec.name in UNBOUNDED:
+        return None
+    base = limit(ctx.config, ctx.environ, SEQUENTIAL_KEY, env=None, default=limit(ctx.config, ctx.environ))
+    if base is None:
+        return None   # a floor only ever lengthens a deadline, it never brings one in
+    floor = resolve_ref(spec.deadline_floor)(args, ctx) if spec.deadline_floor is not None else None
+    if floor is not None:
+        base = Seconds(max(base, floor + GRACE))
+    if spec.own_deadline is not None:
+        base = Seconds(max(base, spec.own_deadline))
+    return base
 
 
 @dataclass(frozen=True, slots=True)

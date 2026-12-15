@@ -73,6 +73,29 @@ def test_a_call_whose_server_allows_it_longer_runs_alone_as_main(tmp_path: Path)
     assert mine == theirs
 
 
+@pytest.mark.platforms("linux")
+@pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
+def test_a_call_run_alone_has_its_own_deadline_and_a_command_keeps_its_timeout_as_main(tmp_path: Path) -> None:
+    """`timeouts.tools.sequential_call` bounds a call run alone (`main` ededa8c4f1); a foreground command's deadline
+    clears its own timeout + 5 s, so the command's own limit answers with what it printed (`main` e1ac37eba1)."""
+    steps = [{"tool_calls": [{"name": "tool_call", "arguments": {"calls": [{"name": "mcp__test__hang",
+                                                                           "arguments": {}}]}}]},
+             {"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 3; echo slept"}}]},
+             {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo started; sleep 8; echo late",
+                                                                "timeout": 1}}]},
+             {"text": "done"}]
+    config = ("approvals:\n  mode: off\ntimeouts:\n  tools:\n    sequential_call: 2\n"
+              f"mcp_servers:\n  test:\n    command: {sys.executable}\n"
+              f'    args: ["{SERVER}", "--mode", "tools,hang"]\n')
+    main = oneshot.invoke("main", tmp_path, "go", steps, config, prepare)
+    ours = oneshot.invoke("ours", tmp_path, "go", steps, config, prepare)
+    assert ours[0] == main[0] == 0, (main, ours)
+    theirs = [str(m["content"]) for m in main[2][-1]["messages"] if m.get("role") == "tool"]
+    mine = [str(m["content"]) for m in ours[2][-1]["messages"] if m.get("role") == "tool"]
+    assert "timed out after 2.0s" in theirs[0] and "slept" in theirs[1] and "started" in theirs[2], theirs
+    assert mine == theirs
+
+
 MAIN = """
 import json, os, sys
 import agent.deadline as resolver

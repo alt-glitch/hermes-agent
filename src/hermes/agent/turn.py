@@ -701,7 +701,7 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
             for call in group:
                 transcript.start(call.id)
                 turn.emit(ToolStarted(call))
-            runs = _run_together(turn, state, group)
+            runs = _run_together(turn, state, group, deadline.limit(turn.tools.config, turn.tools.environ))
             fitted = fit_batch([(call, ran.outcome) for call, ran in zip(group, runs, strict=True)], turn.tools,
                                settled)
             for call, ran, outcome in zip(group, runs, fitted, strict=True):
@@ -713,7 +713,7 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
                 break
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            ran = _run(turn, state, call)
+            ran = _run_alone(turn, state, call)
             outcome = fit_batch([(call, ran.outcome)], turn.tools, settled)[0]
             settled += result_chars(outcome)
             _answer(turn, state, call, _fitted(ran, outcome))
@@ -745,13 +745,21 @@ def _guard_halt(turn: Turn, halt: loop_guard.Decision) -> TurnResult:
 _TOGETHER = 8
 
 
-def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall]) -> list[Ran]:
-    """Run a parallel segment's calls at once, each on a thread of the segment's own owner, under one deadline
-    (`registry.deadline`). A call still running at the deadline is answered as timed out and told to stop (its own
-    `Cancel`, never the turn's: the turn goes on); its thread is left to end by itself, reported by the owner, never
-    joined, and whatever it does after is not heard: a progress line is dropped, its result is never answered. A call
-    still waiting for a slot then never starts (`main` 042a2cf3d7)."""
-    limit = deadline.limit(turn.tools.config, turn.tools.environ)
+def _run_alone(turn: Turn, state: _State, call: ToolCall) -> Ran:
+    """A call of a sequential segment: on the turn's own thread when it has no deadline (`deadline.for_call`: none
+    configured, or a tool that watches its own wait), else as a segment of one under its own (`main` ededa8c4f1)."""
+    name, args = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
+    spec = turn.surface.lookup(name)
+    limit = deadline.for_call(spec, args, turn.tools) if spec is not None else None
+    return _run(turn, state, call) if limit is None else _run_together(turn, state, [call], limit)[0]
+
+
+def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall], limit: units.Seconds | None) -> list[Ran]:
+    """Run a segment's calls at once, each on a thread of the segment's own owner, under one deadline of *limit*
+    seconds (`registry.deadline`; None: none). A call still running at the deadline is answered as timed out and told
+    to stop (its own `Cancel`, never the turn's: the turn goes on); its thread is left to end by itself, reported by
+    the owner, never joined, and whatever it does after is not heard: a progress line is dropped, its result is never
+    answered. A call still waiting for a slot then never starts (`main` 042a2cf3d7)."""
     due = None if limit is None else deadline.Deadline(time.monotonic(), limit, turn.human_wait_s())
     slots = threading.Semaphore(_TOGETHER)
     own = [Cancel() for _ in group]

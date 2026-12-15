@@ -205,6 +205,9 @@ class ToolSpec:
       a script); None means the tool needs no consent.
     - `own_deadline`: the seconds one call may take by its author's own declaration (an MCP server's `timeout`); a
       round's deadline never cuts it short: a call whose budget is longer runs alone (`main` f30020ed5e).
+    - `deadline_floor(args, ctx) -> float | None`: how long this call blocks by its own arguments (a foreground
+      command's timeout); the deadline of a call run alone clears it, so the tool's own timeout fires first and
+      returns what it collected (`main` e1ac37eba1).
     """
 
     name: str
@@ -225,6 +228,7 @@ class ToolSpec:
     # arguments are validated against these; None: `schema`'s parameters say everything
     rules: Mapping[str, object] | None = None
     own_deadline: float | None = None
+    deadline_floor: Ref | None = None
 
 
 class Status(enum.Enum):
