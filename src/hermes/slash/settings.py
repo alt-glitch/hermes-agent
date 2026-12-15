@@ -60,13 +60,16 @@ def busy_app(call: Call[Host]) -> Reply:
     """What Enter does while a turn runs: queue it, steer it in, or interrupt (`main`'s CLI
     `_handle_busy_command`, which its terminal UI prints from its slash worker; its REPL, attached to the
     gateway, answers in the gateway's words: `busy`). The mode is the one
-    saved in config.yaml (`display.busy_input_mode`) unless this surface holds a newer one."""
+    saved in config.yaml (`display.busy_input_mode`) unless this surface holds a newer one. Unset, the
+    terminal UI queues and every other surface interrupts (`main`'s `session_busy_mode`, from its Ink
+    TUI_BUSY_DEFAULT: a full-screen composer writes the next prompt while the agent streams)."""
     t, arg = call.host.strings, call.args.strip().lower()
     usage = _dim(t("cli.commands.busy.usage"))
     if not arg or arg == "status":
+        fallback = "queue" if call.host.setting("platform") == "tui" else "interrupt"
         mode = str(call.host.setting("busy_input_mode") or current(call.host, ("display", "busy_input_mode"), "")
-                   or "interrupt")
-        shown = mode if mode in _BUSY else "interrupt"
+                   or fallback)
+        shown = mode if mode in _BUSY else fallback
         return Reply((_accent(t("cli.commands.busy.status", mode=mode)),
                       _dim(t("cli.commands.busy.enter_while_busy", behavior=t(f"cli.commands.busy.short_{shown}"))),
                       usage))

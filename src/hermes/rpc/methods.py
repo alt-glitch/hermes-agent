@@ -592,6 +592,39 @@ class RollbackDiff:
     diff: str
     """The diff itself, cut at 4000 characters (main's `rollback.diff`)."""
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RollbackRestoreRequest:
+    session: SessionId
+    hash: str
+    """A checkpoint's hash (a prefix is enough) or its number in `rollback.list` (1 = newest)."""
+    file_path: str = ""
+    """One file to put back (relative to the conversation's folder); empty restores the whole folder."""
+    all: bool = False
+    """A whole-folder restore also puts back files someone else changed since the agent wrote them (`--all`)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RollbackRestored:
+    """`main`'s `rollback.restore` answer: a restore that could not be done is `success: false` with `error`."""
+
+    success: bool
+    error: str = ""
+    restored_to: str = ""
+    """The snapshot's first 8 hex digits."""
+    reason: str = ""
+    """The snapshot's subject (why it was taken)."""
+    file: str = ""
+    restored_files: tuple[str, ...] = ()
+    """What a whole-folder restore put back (empty when it restored everything the snapshot holds)."""
+    skipped_user_edits: tuple[str, ...] = ()
+    """Kept as they are: changed by someone else since the agent wrote them (no `all`)."""
+    skipped_oversize: tuple[str, ...] = ()
+    failed_deletes: tuple[str, ...] = ()
+    history_removed: int = 0
+    """Messages taken back with the newest turn, when it made or followed the snapshot (the model would
+    otherwise remember edits that are gone); 0 for one file."""
+
+
 SESSIONS_PRUNE_ADVICE = Method("sessions.prune_advice", Empty, PruneAdvice,
                                "Check for a low-disk reminder for this profile.")
 SESSIONS_PRUNE_DECIDE = Method("sessions.prune_decide", PruneDecision, Ok,
@@ -601,6 +634,10 @@ ROLLBACK_LIST = Method("rollback.list", SessionRef, RollbackList,
                        "The checkpoints of a conversation's folder (`/rollback`), newest first.")
 ROLLBACK_DIFF = Method("rollback.diff", RollbackDiffRequest, RollbackDiff,
                        "What changed in the conversation's folder since a checkpoint (`/rollback diff`).")
+ROLLBACK_RESTORE = Method("rollback.restore", RollbackRestoreRequest, RollbackRestored,
+                          "Put the conversation's folder, or one file, back as a checkpoint holds it. A whole-folder "
+                          "restore waits for an idle conversation and takes back the newest turn when it made or "
+                          "followed the checkpoint.", Lane.WRITE, (ev.HistoryRewound,))
 PROCESSES_LIST = Method("processes.list", SessionRef, ProcessList,
                         "The session's background processes as values (state, output tail, watch).")
 PROCESSES_STOP = Method("processes.stop", StopProcess, Process,
@@ -2860,7 +2897,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, PROCESSES_FOLLOW,
     DELEGATIONS_LIST,
-    DELEGATIONS_CONTROL, ROLLBACK_LIST, ROLLBACK_DIFF, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
+    DELEGATIONS_CONTROL, ROLLBACK_LIST, ROLLBACK_DIFF, ROLLBACK_RESTORE, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
     SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_PRUNE, SESSION_FOLLOW, SESSION_UNFOLLOW,

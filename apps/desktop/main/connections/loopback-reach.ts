@@ -48,6 +48,8 @@ export class LoopbackLeases {
   readonly #open: (remotePort: number) => Promise<ReachForward | null>
   readonly #now: () => number
   readonly #leases = new Map<number, Lease>()
+  /** The local ports of the forwards open now. */
+  readonly #locals = new Set<number>()
 
   /** `open` forwards a remote port and resolves once it listens; null when the connection is gone.
    * A failed forward rejects: the caller decides whether a dead tunnel is worth saying. */
@@ -61,6 +63,9 @@ export class LoopbackLeases {
   async resolve(rawUrl: string): Promise<string | null> {
     const target = loopbackTarget(rawUrl)
     if (target === null) return null
+    // Already this machine's end of one of these forwards (the page's own address after a forwarded
+    // load, reloaded or popped out): it loads as it is, never forwarded to that port on the host.
+    if (this.#locals.has(target.port)) return null
     let lease = this.#leases.get(target.port)
     if (lease !== undefined && lease.expiresAt <= this.#now()) {
       this.#drop(target.port, lease)
@@ -81,7 +86,9 @@ export class LoopbackLeases {
       )
     }
     const opened = await lease.forward
-    return opened === null ? null : rewriteToLocalPort(rawUrl, opened.localPort)
+    if (opened === null) return null
+    if (this.#leases.get(target.port) === lease) this.#locals.add(opened.localPort)
+    return rewriteToLocalPort(rawUrl, opened.localPort)
   }
 
   /** Stop every forward: the connection changed or went away. */
@@ -98,7 +105,11 @@ export class LoopbackLeases {
     this.#leases.delete(port)
     clearTimeout(lease.timer)
     void lease.forward.then(
-      opened => opened?.close(),
+      opened => {
+        if (opened === null) return undefined
+        this.#locals.delete(opened.localPort)
+        return opened.close()
+      },
       () => undefined,
     )
   }

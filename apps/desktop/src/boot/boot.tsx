@@ -34,7 +34,7 @@ const Screen = <S,>({
     case 'connecting':
       if (state.hold !== null) return <HoldScreen bridge={bridge} hold={state.hold} t={t} />
       return state.retrying === null ? (
-        <ConnectingScreen t={t} />
+        <ConnectingScreen step={state.step} t={t} />
       ) : (
         <FailureScreen
           bridge={bridge}

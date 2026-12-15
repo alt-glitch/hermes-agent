@@ -789,6 +789,7 @@
       "ready": "Hermes Desktop 已就緒",
       "loadingDesktopHeadline": "正在載入桌面應用程式…",
       "loadingSubtitle": "代理程式就緒後即可在此開啟。這可能需要一點時間。",
+      "upgradingSubtitle": "Hermes 正在為此版本更新你的聊天記錄。只需進行一次；記錄較多時可能需要幾分鐘。",
       "desktopBootFailedWithMessage": "桌面啟動失敗：{message}",
       "steps": {
         "connectingGateway": "正在連線桌面閘道",

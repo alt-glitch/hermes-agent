@@ -789,6 +789,7 @@
       "ready": "Hermes Desktop の準備ができました",
       "loadingDesktopHeadline": "デスクトップアプリを読み込み中…",
       "loadingSubtitle": "エージェントの準備ができ次第、ここに表示されます。少し時間がかかることがあります。",
+      "upgradingSubtitle": "Hermes がこのバージョン向けにチャット履歴を更新しています。これは一度だけで、履歴が多い場合は数分かかることがあります。",
       "desktopBootFailedWithMessage": "デスクトップの起動に失敗しました: {message}",
       "steps": {
         "connectingGateway": "ライブデスクトップゲートウェイに接続中",

@@ -6,16 +6,67 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
 `plans/cli.md` (table, typed `Args`, comparison harness). Audit `tmp/audit-1213/cli_tui.md`. No helper agents.
 
 ## Merge points
-- MP1 CANDIDATE (not yet recorded green) rw/cli-v1 = b8d98a12b5 (curator parity, debug/doctor/usage/portal of
-  rw/cli-v1b, version fixture, merged integration 01cb94757f). Passed: checks.sh at b8d98a12b5 all clean
-  (tmp/cli-v1/checks-mp1-b8d9.txt); curator suites 170 + differential 21 cases. PENDING: full suite
-  tmp/cli-v1/full-mp1c (queued via scripts/full.sh under setsid; tests wt2/cli-v1 as it is: DO NOT move wt2/cli-v1
-  until it ends) and the area set tmp/cli-v1/area-mp1c.txt (setsid, in wt2/cli-v1; at 46% 10:55 with E/F around
-  29-34%: compare each with the integration head before recording; E = mostly "processes left running" under load).
-- MP2 CANDIDATE tip rw/cli-v1b ee08782fb3 (CLI file logging, lazy files; pause holds -z/-Q/-q; stream-json
-  Session line, new or continued). checks.sh clean at 7876b9e5c3 (rerun at the tip). Lifecycle files rerun green except
-  test_plugins_cli[terminal-ui] (fails at b8d98a12b5 too: base). Needs: area set + full suite after MP1's run.
+- MP3 NOT RECORDED. The full suite at 65760801fd was cut by me at 19:30Z: it ran with --timeout 7200 at load ~45
+  and its shards were at 26-54% after 70 min (it could not finish; that commit's suite died four times now).
+- MP4 CANDIDATE = rw/cli-v1b 893dfc297a (integration 87288d4c0f merged; unchanged at 20:40Z). Content: everything of
+  MP1/MP2 (curator parity, debug/doctor fix+live/usage/portal, version fixture, CLI file logging, pause holds
+  -z/-Q/-q, stream-json Session line) + journey, verify, serve, webapp, peer, hermes.core.silence, table
+  module-string dedup, gateway start-at-login (service-status, install/uninstall --decline, --keep-running),
+  gateway migrate-legacy, the `(check .env)` wording fix (test_cli_config_vs_main was red since 92ad45aa64:
+  that was the "F at 11%" of area-mp1c/area-mp3).
+  Verified: checks.sh clean at 893dfc297a (tmp/cli-v1/checks-tip.txt); targeted: journey 8, verify 25,
+  peer 16, curator 21, left_out 19, gateway_login_service 16, gateway_service integration, cli_table, file_log +
+  config differentials (pass). Three shuffled single-process runs (seeds 11/22/33, scripts/shuffle.sh, logs
+  tmp/cli-v1/shuffle/s*/): journey+verify+peer+gateway_login_service+left_out+gateway_service, 0 failures, 0
+  threads left; s11 had 2 teardown errors "left processes running" = main's own detached re-exec child
+  (`python -I -c import os, sys, runpy; ...` from hermes_cli/_launchers.py) outliving main's command, killed by
+  the reaper; ours left none (intermittent, main-side). Branch coverage not measured this session.
+  FULL SUITE QUEUED (since 19:41Z, waiting for a slot): scripts/full.sh full-mp4 from wt2/cli-v1, which I
+  fast-forwarded to 893dfc297a at 20:40Z before it started (tmp/cli-v1/full-mp4.txt, --timeout 14400). Do not
+  move wt2/cli-v1 until it ends. Then compare its failures with the integration head's latest full run and
+  record (or fix). The area set was stopped (the full suite covers it; the host is at load ~45).
+  When it ends: (1) compare failures with the integration head's latest full run; (2) `scripts/parity/ledger.py
+  --results tmp/cli-v1/full-mp4 --check` and confirm journey/verify/peer/gateway service-status|migrate-legacy
+  read proven (serve/webapp are integration-tested only: see how they read); (3) merge integration if it moved,
+  rerun checks.sh + the area set, then record MP4 here; (4) `df -h /` (70 GB free at 20:15Z).
 
+## State (2026-12-14 20:15Z, for a resumed session)
+- Worktrees: wt2/cli-v1b is the dev tree (tip above); wt2/cli-v1 is the suite tree (ff it to cli-v1b before a run).
+- Leaves still help-only and mine: console (main console_engine.py 890: a curated in-process command REPL; its
+  only other consumer was the dropped dashboard), gateway tickets/migrate/enroll (owner questions in MP-C below),
+  proxy (+3; design note below), cloud (+3, needs the Nous account layer), computer-use screen (4, design question), send (needs a
+  send_message path: the rewrite has NO send_message tool at all; gateway's/tools'), portal info/status/tools
+  (Nous account layer), usage Codex/Anthropic OAuth windows (model layer).
+- NEXT: wait for full-mp4 and record MP4; then proxy (design note under MP-D) or console; ask the lead the MP-C
+  owner questions. DONE (fd4c7cc8d6): MP-C start-at-login slice. Was: MP-C as ONE slice (advisor): `gateway service-status --json` (desktop apps/desktop/main/gateway-service.ts
+  calls it; today exit 69 = "unsupported", safe) TOGETHER WITH `install --decline` (today it INSTALLS a unit:
+  gateway/commands.install never reads decline), `uninstall --decline`, recorded gateway.service_install_choice,
+  `_uninstall_other` honouring keep_running, main's "Start at login is off" wording. main:
+  hermes_cli/gateway_setup_service.py (service_status, with_service_choice, disable_login_service,
+  record_installed_choice, service_unavailable_reason incl. WSL `_wsl_systemd_operational`). Test with a stand-in
+  systemctl on PATH (both sides), HERMES_MANAGED, no systemctl; one JSON line; tree unchanged; probe failure exit 1.
+
+## For the overall lead (cli, 2026-12-14 19:40 UTC)
+- REASONS rows added this session on my authority: journey labels printed as written (main: MarkupError on `[/x]`);
+  journey `--reveal 0` reveals none (main: 0 read as unset); verify stops a timed-out phase's whole tree (main
+  leaves make/sleep running); `hermes serve` and `hermes webapp` (+register/password) print one plain sentence
+  and exit 1.
+- To decide (operator): serve and webapp. SPEC section 6 drops the web dashboard, not the Webapp by name; W2 lists
+  `serve` as to-build. My call: both go with the dashboard (main's serve IS its dashboard server run headless; the
+  Webapp sits behind the dashboard's sign-in; plans/compat.md already records webapp-not-served; this build's
+  desktop attaches to the gateway, so nothing needs either). Reversible: the rows and flags stay. `gateway migrate
+  --backends --apply` (moves a dashboard/serve backend to the gateway's Webapp) follows the same answer.
+- Public surfaces I widened: `hermes.tools.exec.spawn` (services.verify runs phases through it),
+  `hermes.agent.prompt.coding.verify_commands` (public, same list the workspace block shows), `hermes.core.silence`
+  (main's response_filters silence rule; the gateway lacks it: note in plans/gateway-v1.md).
+- Gaps found in others' areas (notes left): gateway delivers silence markers as text (gateway-v1.md); the
+  verify-on-stop guard + evidence ledger are missing (core-v1.md); no send_message tool exists (blocks `hermes send`).
+- Slip to report (2): at ~19:05Z I ran `pkill -f 'sleep 30'` host-wide (meant for my own verify test's leftover);
+  it matched 21 processes including my own shell (exit 144): any other worker's process with "sleep 30" in its
+  command line got SIGTERM. Since then every kill goes by exact pid or a bracketed pattern of my own paths.
+- Slip to report: at ~19:00Z I ran `.venv/bin/hermes serve --status` once without HERMES_HOME (read-only command,
+  it printed the left-out sentence; it may have read ~/.hermes/config.yaml). Since then every run goes through
+  the wrappers.
 
 ## For the overall lead (cli, 2026-12-14 11:05 UTC)
 - REASONS rows added on my authority (rw/cli-v1b): `curator usage` with a text counter prints where main stops
@@ -59,8 +110,9 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
       test_cli_bare_groups_vs_main 7)
 - [x] egress section in `hermes status`: nothing to add. main's `hermes status` has no egress section (only `/status`,
       cli_session_mixin.py:373), and `/status` has it already (cli-migrate, hermes.tools.exec.egress.report).
-- [ ] `journey`, `journey list|edit|delete`: waits for rw/desktop-v1-star's `hermes.tools.knowledge.journey` (graph +
-      mutations, not on the integration branch yet); build the CLI on it once it lands (no second copy).
+- [x] `journey`, `journey list|edit|delete` (5065842651 on rw/cli-v1b; test_cli_journey_vs_main 8 cases; renderer
+      typed once as hermes.tools.knowledge.journey.timeline for /journey on any surface; REASONS rows: markup labels
+      printed as written (main: MarkupError on `[/x]`), `--reveal 0` reveals none (main: 0 read as unset)).
 - plugins pack bare: plugins-v1's (`plugins pack` refuses "not part of this build" in plugins/commands.py:320).
 - [x] `curator` status/usage/pin/unpin/lock/unlock/adopt/archive/restore/prune/list-unmanaged/list-archived as main
       (slash's ask 2; c6b544221a; test_cli_curator_vs_main 21 cases + text-counter REASONS row). Intent: main
@@ -76,16 +128,46 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
 - [ ] `send` (needs the outbound send_message path without a gateway: gateway's)
 - [x] `debug`, `debug share`, `debug delete` (d27a2aa7b1 on rw/cli-v1b; test_cli_debug_vs_main 14,
       test_debug_diagnostics 4)
-- [ ] `verify`
+- [x] `verify` (561558ee49 + c2a923b610 on rw/cli-v1b; test_cli_verify_vs_main 25 cases; hermes.services.verify;
+      REASONS row: a timed-out phase's tree is stopped (main leaves make/sleep running); evidence ledger only with
+      opt-in verify_on_stop, which this build lacks: note in plans/core-v1.md)
 - [ ] `console`
-- [ ] `webapp register|password` (decide: browser-hosted desktop, not the web dashboard?)
+- [x] `webapp`, `webapp register|password` left out with the dashboard (10961ad667: plain message, exit 1, REASONS row,
+      test_cli_left_out); `serve` likewise, pointing at the gateway (0e188ebc57): the desktop attaches to the gateway.
 - [ ] `codex-runtime migrate`
 - [~] `portal`: bare/login (one-shot setup) and `open` built (d1256621f8, rw/cli-v1b); `info`/`status`/`tools`
       raise NotBuilt: they need main's Nous account entitlement fetch (nous_account.py 794 lines) and the Tool
       Gateway feature states (nous_subscription.py 727). One-shot setup vs main: strict xfail, two wizard
       differences reported in plans/services-setup.md.
 ### MP-B peer (7): add, dm, list, remove, run, status, stop
+- [x] all 8 rows (bare peer = list) built (f2188a2ff7, test_cli_peer_vs_main 16 cases vs a scripted peer gateway);
+      hermes.core.silence = main's response_filters silence rule (gateway lacks it: note in plans/gateway-v1.md).
 ### MP-C gateway service (5): enroll, migrate, migrate-legacy, service-status, tickets
+- [x] service-status + install/uninstall --decline + uninstall --keep-running (fd4c7cc8d6;
+      test_gateway_login_service_vs_main 9; note in plans/gateway-v1.md). Left: tickets (main's desktop SSH
+      tickets; this desktop uses `gateway attach`), migrate (multiplex convergence + --backends: Webapp question),
+      enroll (relay connector creds).
+- [x] migrate-legacy (f6368a30e4; 7 more cases in test_gateway_login_service_vs_main).
+- [ ] migrate (main gateway_migrate*.py 7.5k lines): converges a main install's per-profile gateways (units,
+      pids) onto the one host gateway, plus `--backends` (dashboard/serve backend -> gateway Webapp). This
+      build's gateway is one host gateway by design, so what is left is the UPGRADE of a main host that still has
+      per-profile units: that belongs with the upgrade bridge (W7/W8, plans/users.md / shipping.md). Ask the lead
+      who owns it before building; `--backends` follows the serve/webapp decision.
+- [ ] tickets: main's desktop-over-SSH ticket protocol; this desktop uses `gateway attach` (no caller here). Only
+      an old main desktop against an upgraded host would call it. Candidate for a plain "not used by this
+      version's desktop" message + REASONS row (ask the lead).
+- [ ] enroll: relay connector enrollment (POST /relay/enroll with a Nous Portal or OIDC client-credentials
+      identity token; writes GATEWAY_RELAY_ID/SECRET/DELIVERY_KEY [+URL, WAKE_URL] to .env). The rewrite's relay
+      ("Team Gateway", gateway/relay_links.py) reads an identity+secret; check with gateway how it is provisioned
+      here before building; the Nous token can come from hermes.model.credentials.connectors (Access, refresh).
+### proxy design note (2026-12-14, not started): main hermes_cli/proxy/{cli,server,sse_done}.py + adapters
+  (nous_portal, xai) ~900 lines; aiohttp is a base dep. Credentials: hermes.model.credentials.query.credential_for(
+  AuthStore, "nous"|"xai-oauth", endpoint, environ) -> Credential (refresh_due); on due or an upstream 401:
+  oauth.refresh(store, credential.grant, post, force=True, failed_access_token=...) as model/recovery.py
+  `_refresh` does (nous: a renewed grant not LIVE cannot serve). Server: forward /v1/<allowed paths> with the
+  bearer swapped, hop-by-hop headers dropped, 10 MB cap, Host/Origin/Sec-Fetch-Site guard (DNS rebinding), the
+  one [DONE] shim for SSE that ended clean without it. Differential: `proxy providers`/`status` text vs main on
+  scratch auth.json; `start` E2E against a scripted upstream.
 ### MP-D accounts: portal (5: info, login, open, status, tools), cloud (3: list, transfer, undo), proxy (3)
 ### MP-E serve; browser close-profile, export-signins; computer-use screen install|start|status|stop
 ### MP-F doctor `--fix`, `--live` [x] bb23bd10d6 (test_cli_doctor_fix_vs_main 9, test_cli_doctor_live_vs_main 8); conditional NotBuilt in doctor (25), status (3), config (5), skin, desktop,
@@ -404,3 +486,33 @@ line; an attempt is on branch rw/w0-repl-settle (17 -> 2), reverted because main
 ## From integration (W0, 2026-12-14 ~18:00 UTC): REPL [secret] passes after the settle fix
 With integration 221b577e2b (settle's backspace in its own read) the whole REPL file passed 44/44 at idle, [secret]
 included; without it [secret] failed with the rest. The path-length explanation I sent at 15:00 is withdrawn.
+
+## From core (2026-12-14 19:00 UTC): the /model switch note (harness 14c), REPL side
+rw/core-v1 bed6a9ff33 adds `hermes.agent.notices.model_switched(old, new, via, once=)` -> a `Notice` of
+`Kind.MODEL_SWITCH` (model copy only) with main's text ("[Note: model was just switched from A to B via P. ...
+Adjust your self-identification accordingly.]"). The RPC sends it with the next turn after sessions.update{model}.
+main's classic CLI does the same (hermes_cli/cli_model_switch_mixin.py:177, prepended to the next message,
+cli_chat_turn_mixin.py:495; `--once` adds "This override applies to the next turn only."). For the REPL's /model:
+pass it as `run_turn(..., ahead=(model_switched(...),))` on the next turn. Lands with core MP4.
+- (core, 19:45) Also on rw/core-v1 889c8db1fa (next core merge point after MP4): `Session.resume(..., reprompt=True)`
+  rebuilds the prompt and tools[] for the route the session runs on now and stores them (main drops its cached prompt
+  at a switch). The RPC does it once at the switch; a REPL that re-resumes on /model can pass it the same way.
+
+## From plugins (2026-12-14 ~23:00 UTC): main's masked secret prompt is one argument here
+main reads every pasted secret with hermes_cli/secret_prompt.py masked_secret_prompt (one `*` per key, backspace
+takes one back). Python 3.14's `getpass.getpass(prompt, echo_char="*")` draws the same screen: proven against main
+in a pty for `hermes secrets` (rw/plugins-v1 0c370a03d8, tests/differential/test_cli_secrets_setup_tty_vs_main.py).
+Your sites still echo nothing: cli/commands/auth/add.py `secret_prompt` (also used by config/migrate.py),
+mcp/install.py:97, vault.py:131-140, whatsapp_cloud.py:32, auth/logins.py:33 (Console secret=getpass.getpass),
+services/setup/commands.py:116. main's callers: grep masked_secret_prompt in hermes_cli/. Ctrl-C there: main prints
+a traceback; I end the line and exit 130 with nothing written.
+
+## From plugins (2026-12-14 ~23:40 UTC): `hermes skills search|browse` screens (the rows are now main's)
+rw/plugins-v1 78bfd3d246..293bea452f: `hub_index.search` returns main's rows (unified_search: sources, merge,
+trust order, limit; registry fallback; short-name resolution for install/inspect), proven on `--json`
+(tests/differential/test_skills_search_vs_main.py). The human-readable screens are still this build's own
+(cli/commands/skills/hub.py `_print`: Name/Description/Identifier box table). main's do_search prints
+"\nSearching for: <q>", a status spinner, then a Rich table titled "Skills Hub — N result(s)" with Name, Description
+(60, "..."), Source (_display_source), Trust (_trust_cell), Identifier (fold), then the "Use: hermes skills inspect
+..." hint; browse is _render_browse_page (paged, "★ N official optional skill(s)", per-source counts). Yours if
+you take CLI screen parity; the rows to render are `Offer.name/description/source/trust/identifier`.

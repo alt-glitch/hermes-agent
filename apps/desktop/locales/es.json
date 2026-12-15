@@ -789,6 +789,7 @@
       "ready": "Hermes Desktop está listo",
       "loadingDesktopHeadline": "Cargando la app de escritorio…",
       "loadingSubtitle": "Se abrirá aquí en cuanto tu agente esté listo. Esto puede tardar un momento.",
+      "upgradingSubtitle": "Hermes está actualizando tu historial de chats para esta versión. Solo ocurre una vez; un historial grande puede tardar unos minutos.",
       "desktopBootFailedWithMessage": "Falló el arranque del escritorio: {message}",
       "steps": {
         "connectingGateway": "Conectando el gateway de escritorio en vivo",

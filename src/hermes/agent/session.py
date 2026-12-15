@@ -781,8 +781,13 @@ class Session:
         changed since the agent wrote them, unless *everything*. When the newest chat turn made or
         followed that snapshot it is taken back too (as `/undo`), so the model does not remember
         edits that are gone; not when *rewind* is False (`main`'s messaging `/rollback` restores
-        files only). Raises `CheckpointsOff`, `CheckpointError`, `SessionBusy`."""
+        files only). One *file* is put back even while a turn runs: it touches only the disk (`main`'s
+        `rollback.restore`). Raises `CheckpointsOff`, `CheckpointError`, `SessionBusy`."""
+        from hermes.agent.checkpoints.store import Rollback
+
         store = self._checkpoint_store()
+        if file is not None:
+            return Rollback(store.restore(self._cwd, self._checkpoint_ref(store, target), file=file, safe=False), False)
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -794,8 +799,6 @@ class Session:
             self._lock.release()
         rewind = rewind and stamps is not None and (taken is None or not stamps or max(stamps) >= (
             taken[0] if taken[1] else int(taken[0]) + 1))
-        from hermes.agent.checkpoints.store import Rollback
-
         return Rollback(restored, rewind and self.undo(1) is not None)
 
     def undo_changes(self, turns: int = 1) -> list[str]:

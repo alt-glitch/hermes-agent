@@ -33,6 +33,20 @@ afterEach(() => {
 const has = (text: string): string => `document.body.innerText.includes(${JSON.stringify(text)})`
 
 /**
+ * A reader's scroll up begins with a wheel turn (or a touch): use-stick-to-bottom, main's follower,
+ * lets go of the end on that event at once. A script's scrollTop alone reaches the library only as
+ * a scroll event it ignores while the content is resizing (the windowed list measuring the turns
+ * the scroll mounts), and the follower takes the reader back to the end. Not within 64 px of the top,
+ * where a wheel turn up reads the previous page in.
+ */
+const upFirst = (view: string): string =>
+  `if (${view}.scrollTop >= 64) ${view}.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true }))`
+
+/** Scroll the thread to `top` as a reader does (`upFirst`). */
+const readTo = (top: number): string =>
+  `(() => { const view = document.querySelector('.thread-scroll'); ${upFirst('view')}; view.scrollTop = ${top}; return true })()`
+
+/**
  * Every prompt the open thread holds, in order, read as a reader would: the thread is windowed (only
  * the turns near the viewport are drawn), so scroll it from its top to its end half a view at a time
  * and collect the prompts each view draws, by their stored id. Leaves the thread scrolled to its end.
@@ -42,6 +56,7 @@ const allPrompts = (window: AppWindow): Promise<string[]> =>
     const view = document.querySelector('.thread-scroll')
     const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     const seen = new Map()
+    ${upFirst('view')}
     view.scrollTop = 0
     for (let step = 0; step < 400; step++) {
       await settle()
@@ -83,6 +98,18 @@ const run = (
     world = w
     setup?.(w)
     const window = await w.launch()
+    if (process.env['E2E_SCROLL_TRACE'])
+      await window.eval(`(() => {
+        const proto = Element.prototype
+        const desc = Object.getOwnPropertyDescriptor(proto, 'scrollTop')
+        const note = (el, how, v) => { if (el.classList?.contains('thread-scroll')) console.warn('SCROLLW ' + how + ' ' + Math.round(el.scrollTop) + '->' + Math.round(v) + ' ' + (new Error().stack || '').split('\\n').slice(2, 7).map(l => l.trim()).join(' | ')) }
+        Object.defineProperty(proto, 'scrollTop', { get: desc.get, set(v) { note(this, 'set', v); desc.set.call(this, v) }, configurable: true })
+        const to = proto.scrollTo
+        proto.scrollTo = function (...a) { note(this, 'to', typeof a[0] === 'object' ? a[0].top : a[1]); return to.apply(this, a) }
+        const by = proto.scrollBy
+        proto.scrollBy = function (...a) { note(this, 'by', this.scrollTop + (typeof a[0] === 'object' ? a[0].top : a[1])); return by.apply(this, a) }
+        return true
+      })()`)
     await guard(w, window, `${name.replaceAll(' ', '-')}-portal`, () => body(w, window))
   }, 120_000)
 }
@@ -231,7 +258,7 @@ test('portal: context meter confirms once, refreshes and keeps earlier messages 
     await resumed.click('.timeline-tick[aria-label="Show earlier messages"]')
     await resumed.waitFor(has('Question 13'), 'previous page')
     expect(await allPrompts(resumed)).toHaveLength(50)
-    await resumed.eval("document.querySelector('.thread-scroll').scrollTop = 0")
+    await resumed.eval(readTo(0))
     await resumed.click('.thread-earlier button')
     await resumed.waitFor(`!document.querySelector('.thread-earlier')`, 'oldest page')
     expect(await allPrompts(resumed)).toEqual([
@@ -279,7 +306,7 @@ run(
         `(() => { const s = document.querySelector('.thread-scroll'); return s.scrollHeight - s.clientHeight })()`,
       ),
     ).toBeGreaterThan(200)
-    expect(await window.eval<number>(fromEnd)).toBeLessThan(8)
+    await window.waitFor(`${fromEnd} < 8`, 'the transcript at its end')
     await window.eval(
       `(() => { const s = document.querySelector('.thread-scroll'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: -2000, bubbles: true })); s.scrollTop = 0; return true })()`,
     )
@@ -297,7 +324,9 @@ run(
   async (_w, window) => {
     await sendPrompt(window, 'Write a tall answer')
     await window.waitFor(has('para100'), 'the reply to fill the view')
-    expect(await window.eval<number>(fromEnd)).toBeLessThan(8)
+    // At the end in a drawn frame: read between a redraw and the next frame, the end has grown and the
+    // follower has not moved yet (it moves before that frame is painted).
+    await window.waitFor(`${fromEnd} < 8`, 'the transcript at its end')
     const top = await window.eval<number>(
       `(() => { const s = document.querySelector('.thread-scroll'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true })); s.scrollTop -= 40; return s.scrollTop })()`,
     )
@@ -1057,7 +1086,7 @@ run(
     // The earlier page shows from its start: its first prompt is at the top of the view.
     await window.waitFor(`${has('Question 13')} && ${viewport}.scrollTop < 1`, 'the previous page')
     expect(await allPrompts(window)).toHaveLength(50)
-    await window.eval(`${viewport}.scrollTop = 0`)
+    await window.eval(readTo(0))
     await window.click('.thread-earlier button')
     await window.waitFor(`!document.querySelector('.thread-earlier')`, 'all three pages')
     expect(await allPrompts(window)).toEqual([
@@ -1107,7 +1136,7 @@ run(
       const row = rows[0]
       return row ? [row.querySelector('.prompt-text').innerText, Math.round(row.getBoundingClientRect().top - top)] : null
     })()`
-    await window.eval(`${viewport}.scrollTop = 20`)
+    await window.eval(readTo(20))
     await window.waitFor(`${reading} !== null`, 'a prompt in view')
     const before = await window.eval<[string, number]>(reading)
     expect(before[0]).toBe('Question 38')
@@ -1213,7 +1242,7 @@ run(
       'the reply',
     )
     const route = await window.eval<string>('location.hash')
-    await window.eval("document.querySelector('.thread-scroll').scrollTop = 0")
+    await window.eval(readTo(0))
     await window.waitFor("!!document.querySelector('a[data-footnote-ref]')", 'the reference')
     await window.eval("document.querySelector('a[data-footnote-ref]').click()")
     await window.waitFor(inView('a[data-footnote-backref]'), 'the note in view')

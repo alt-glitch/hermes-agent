@@ -1,9 +1,9 @@
 /**
- * The real UI (the built bundle, under Node) in a pseudo-terminal against the real backend
+ * The terminal UI (`hermes-terminal.js`) in a pseudo-terminal against the real backend
  * (`python -m hermes.rpc --stdio` from this tree) with `tests/e2e/fake_provider.py` as the model:
- * a tool turn, a clarifying question answered from the keyboard, an interrupt, a resumed session,
- * a resize mid-stream, `/new` and deleting a stored session. What is asserted is what a user sees
- * on the screen.
+ * a clarifying question answered from the keyboard, an interrupt, a resumed session, a resize
+ * mid-stream, `/new` while a reply streams. What is asserted is what a user sees on the screen.
+ * (A tool turn, `/new` asking first and deleting from the switcher are in terminal.test.ts.)
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -12,7 +12,7 @@ import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
 import { makeWorld, type World } from '../../judge/world'
 
-const READY = '· /help for commands'
+const READY = '● '
 const worlds: World[] = []
 const ptys: Pty[] = []
 
@@ -56,20 +56,6 @@ async function type(pty: Pty, text: string): Promise<void> {
 }
 
 describe('the terminal UI against the real backend', () => {
-  test('a tool turn: the prompt once, the tool row, the reply once', async () => {
-    const { pty } = await start('tool', [
-      { tool_calls: [{ name: 'terminal', arguments: { command: 'echo hello-from-tool' } }] },
-      { text: 'The tool printed **hello-from-tool**.' },
-    ])
-    await waitFor(pty, READY)
-    await type(pty, 'Run echo for me\r')
-    const text = await waitFor(pty, 'The tool printed hello-from-tool.')
-    expect(text.split('❯ Run echo for me').length - 1).toBe(1)
-    expect(text).toContain('Terminal("echo hello-from-tool")')
-    expect(text.split('The tool printed').length - 1).toBe(1)
-    await waitFor(pty, '─ ready │')
-  }, 60_000)
-
   test('a clarifying question answered with Down and Enter', async () => {
     const { world, pty } = await start('clarify', [
       {
@@ -101,14 +87,15 @@ describe('the terminal UI against the real backend', () => {
   test('Ctrl+C while a reply streams stops it and the next turn runs', async () => {
     const { pty } = await start('interrupt', [
       { text: 'A long answer that streams slowly and is interrupted early.', chunk_delay: 1.0 },
+      { text: 'The second go.' },
     ])
     await waitFor(pty, READY)
     await type(pty, 'long one\r')
     await waitFor(pty, 'A long')
     pty.write('\x03')
-    await waitFor(pty, '[interrupted]')
+    await waitFor(pty, '■ stopped by you')
     await type(pty, 'again\r')
-    const text = await waitFor(pty, /┊ {2}done/)
+    const text = await waitFor(pty, 'The second go.')
     expect(text).not.toContain('interrupted early')
   }, 60_000)
 
@@ -117,7 +104,7 @@ describe('the terminal UI against the real backend', () => {
     await waitFor(pty, READY)
     await type(pty, 'remember a word\r')
     await waitFor(pty, 'tangerine')
-    await waitFor(pty, '─ ready │')
+    await waitFor(pty, /✓ [0-9.]+s/)
     await pty.stop()
     ptys.pop()
     const again = new Pty(launchFor('new', world, ['--continue'], [100, 30]))
@@ -152,52 +139,5 @@ describe('the terminal UI against the real backend', () => {
     const text = await waitFor(pty, 'the previous one keeps running in the background')
     expect(text).not.toContain('Start a new session?')
     expect(text).not.toContain('A long answer')
-  }, 60_000)
-
-  test('/new asks first; the ended session is deleted from the switcher with d, d', async () => {
-    const { pty } = await start('new-delete', [{ text: 'First answer.' }])
-    await waitFor(pty, READY)
-    await type(pty, 'hello\r')
-    await waitFor(pty, '─ ready │')
-    await waitFor(pty, 'First answer.')
-    // The initial ready row can still be on screen immediately after Enter.
-    // An answer can also be visible before the final turn event clears the busy state.
-    await waitFor(pty, '─ ready │')
-    await type(pty, '/new\r')
-    await waitFor(pty, 'Start a new session?')
-    pty.write('n')
-    await Bun.sleep(300)
-    let text = await screenText(pty)
-    expect(text).not.toContain('Start a new session?')
-    expect(text).toContain('First answer.')
-    await type(pty, '/new\r')
-    await waitFor(pty, '▸ No, keep going')
-    pty.write('\x1b[B')
-    await Bun.sleep(100)
-    pty.write('\r')
-    text = await waitFor(pty, 'new session started')
-    expect(text).not.toContain('First answer.')
-    pty.write('\x18') // Ctrl+X: the session switcher
-    text = await waitFor(pty, '1 resumable')
-    expect(text).toMatch(/today +2 msgs +\S/)
-    pty.write('\x1b[B')
-    await waitFor(pty, 'd delete')
-    // An armed delete is taken back by any other key, which does nothing else.
-    pty.write('d')
-    await waitFor(pty, 'press d again to delete')
-    pty.write('x')
-    await Bun.sleep(300)
-    text = await screenText(pty)
-    expect(text).not.toContain('press d again')
-    expect(text).toContain('1 resumable')
-    pty.write('d')
-    await waitFor(pty, 'press d again to delete')
-    pty.write('d')
-    await waitFor(pty, '0 resumable')
-    // Read again from the store: the session is gone.
-    pty.write('\x1b')
-    await Bun.sleep(400)
-    pty.write('\x18')
-    await waitFor(pty, '0 resumable')
   }, 60_000)
 })

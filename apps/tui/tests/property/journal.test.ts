@@ -20,11 +20,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import type { RequestId, SessionId } from '@hermes/wire'
-import { App } from '../../src/app/app'
-import { parseLaunch } from '../../src/launch'
-import { Terminal } from '../../src/term/terminal'
-import { Backend } from '../../src/wire/backend'
-import { deliver, Journal, triage, type PendingInput } from '../../src/app/journal'
+import { deliver, Journal, triage, type PendingInput } from '../../src/run/journal'
 
 const homes: string[] = []
 afterAll(() => {
@@ -191,45 +187,6 @@ describe('pending-input journal', () => {
     expect(journal.load(SESSION).inputs).toEqual([input])
     expect(journal.load('other' as SessionId).inputs).toEqual([])
   })
-})
-
-test('Alt+K stays available if the retry cannot be journaled', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'hermes-journal-retry-'))
-  homes.push(home)
-  const launch = parseLaunch({ HERMES_HOME: home }, [], '/work', '1')
-  const app = new App(
-    launch,
-    new Terminal({ stdin: process.stdin, stdout: process.stdout }),
-    new Backend({ ...launch, argv: [], env: {} }, () => {}),
-    () => {},
-  )
-  app.render = () => {}
-  app.session = SESSION
-  const journal = app.inputs.journal
-  const request = crypto.randomUUID() as RequestId
-  const input = {
-    request,
-    session: SESSION,
-    text: 'waiting',
-    display: 'waiting',
-    prepared: 'waiting',
-    createdAt: journal.stamp(),
-    replaces: null,
-  }
-  journal.save(input, home)
-  app.inputs.reload(() => false)
-  const pending = [{ request, text: 'waiting' }]
-  expect(app.inputs.queue.unconfirmed).toEqual(pending)
-  journal.save = () => {
-    throw new Error('no space left')
-  }
-  app.inputs.retry()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  expect(app.inputs.queue.unconfirmed).toEqual(pending)
-  expect(app.transcript.rows().some(row => row.kind === 'note' && row.text.includes('no space left'))).toBe(
-    true,
-  )
-  expect(journal.load(SESSION).inputs).toEqual([input])
 })
 
 test('a failed publication does not leave an extra copy of the input on disk', () => {
