@@ -54,7 +54,7 @@ hermes:connections:update-managed	kept	ipc:connections.updateManaged	guess	Same.
 hermes:context-menu-spellcheck	kept	ipc:edit.spelling	guess	Same: the misspelling under the pointer.
 hermes:context-menu:copy-image	merged	ipc:edit.run	guess	Copy image is an edit action.
 hermes:context-menu:edit	kept	ipc:edit.run	guess	Same.
-hermes:context-menu:guest-add-word	missing		-	main adds a word to the dictionary from a guest page's menu; not traced yet.
+hermes:context-menu:guest-add-word	missing		-	main's preview pane draws a context menu for its webview guest (preview-pane.tsx:1260: edit verbs, inspect, spelling with add-to-dictionary in the guest's session); the rewrite's browser pane has no guest context menu at all (renderer first).
 hermes:context-menu:spellcheck	kept	ipc:edit.spell	guess	Same.
 hermes:data-url-read-max:get	merged	ipc:settings.get	guess	dataUrlReadMaxMb is a desktop setting.
 hermes:data-url-read-max:set	merged	ipc:settings.set	guess	As data-url-read-max:get.
@@ -238,7 +238,7 @@ hermes:setting:defaultProjectDir:get	merged	ipc:settings.get	guess	projectDir is
 hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open;ipc:settings.set	guess	Pick a folder, then store it.
 hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	guess	As defaultProjectDir:get.
 hermes:skin:local	missing		-	main hands the first paint the local skin before the gateway answers; not traced yet.
-hermes:spellcheck:dictionary	missing		-	main lists the custom dictionary; not traced yet.
+hermes:spellcheck:dictionary	merged	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:66	Add or remove one word in the caller's own session dictionary (learn/forget, same word pattern). main's plugin SDK door host.spellcheck has no counterpart in the rewrite's plugin SDK yet.
 hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	guess	Same.
 hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	guess	Same.
 hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	guess	Same.
