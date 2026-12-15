@@ -108,21 +108,30 @@ class Compaction:
         when it holds 85% of the window or `compression.hygiene_hard_message_limit` rows. Its figure
         is the last reading (plus an estimate of the rows since), else an estimate of the rows, never
         deferred: an estimate runs high, which only compacts early. Held while a failed summary's
-        stored cooldown runs. The surface to send next (the same one when nothing changed)."""
+        stored cooldown runs. When it did not shrink the history (compaction off, held, failed), the
+        turn's requests send at most the hard limit's newest rows (`Transcript.bound`). The surface to
+        send next (the same one when nothing changed)."""
         rows = self.transcript.messages
+        section = self.setup.config.view(CompressionSection)
+        limit = section.hygiene_hard_message_limit
         if len(rows) < _MIN_MESSAGES:
+            return surface
+        if not self.policy.enabled:
+            self.transcript.bound(unsent(rows, limit))
             return surface
         cost, gauge = self.policy.image_cost, self.gauge
         if gauge.tokens and gauge.rows <= len(rows):
             tokens = gauge.tokens + rough_rows(rows, cost, start=gauge.rows)
         else:
             tokens = rough_rows(rows, cost)
-        section = self.setup.config.view(CompressionSection)
-        if tokens < int(self.policy.context_length * _HYGIENE_SHARE) and len(rows) < section.hygiene_hard_message_limit:
+        if tokens < int(self.policy.context_length * _HYGIENE_SHARE) and len(rows) < limit:
             return surface
         if self.guard.cooldown_until > time.time():
+            self.transcript.bound(unsent(rows, limit))
             return surface
         result, new = self.run(tokens, "hygiene", (), None, surface, emit, cancel)
+        if new is surface:
+            self.transcript.bound(unsent(self.transcript.messages, limit))
         if result.outcome not in (Outcome.COMPACTED, Outcome.NOTHING):
             # A summary model that keeps failing is asked again after 1x, 3x, then 9x the configured
             # cooldown, at most an hour (`main` c0d974b19f, #79624: five days of retries every 300 s).
@@ -279,6 +288,18 @@ class Compaction:
             emit(CompactionWarning(CompactionNotice.BLOCKED, texts()["notices"]["blocked"].format(
                 tokens=tokens, threshold=self.policy.threshold, reason=reason)))
         return True
+
+
+def unsent(rows: Sequence[Mapping[str, Any]], limit: int) -> int:
+    """How many of the oldest *rows* a request leaves out so that at most *limit* go (`main`'s
+    `bound_model_input_without_hygiene`, #111988: a history hygiene did not shrink, cut for the model only). The
+    kept rows never start on a tool result, whose call would be left out with the rows before it."""
+    if len(rows) <= limit:
+        return 0
+    start = len(rows) - limit
+    while start < len(rows) and rows[start].get("role") == "tool":
+        start += 1
+    return start
 
 
 def _metadata(entry: Entry, uid: str) -> RowMeta:

@@ -18,6 +18,7 @@ import json
 import os
 import random
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -25,8 +26,10 @@ from pathlib import Path
 import pytest
 from tests.differential import oneshot
 from tests.differential.intended import as_intended
-from tests.differential.test_agent_compaction_vs_main import MAIN_PYTHON, comparable, normalized
+from tests.differential.test_agent_compaction_vs_main import CHECKOUT, MAIN_PYTHON, comparable, normalized
 from tests.e2e import fake_provider
+
+from hermes.agent.compacting import unsent
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
@@ -73,18 +76,19 @@ def stored_by_main(root: Path, pairs: int) -> Path:
     return home / "state.db"
 
 
-def resumed(side: str, root: Path, db: Path, launch: tuple[str, ...]) -> tuple[int, str, list[dict]]:
+def resumed(side: str, root: Path, db: Path, launch: tuple[str, ...], *, window: int | None = WINDOW,
+            config: str = "") -> tuple[int, str, list[dict]]:
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
     shutil.copyfile(db, home / "state.db")
     server = fake_provider.serve([{"text": "Here is the latest answer."}], log, SUMMARY, measured=True,
-                                 prefix_tokens=PREFIX_TOKENS, window=WINDOW)
+                                 prefix_tokens=PREFIX_TOKENS, window=window)
     try:
         (home / "config.yaml").write_text(
             "model:\n  provider: custom\n  default: fake-model\n"
             f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n  context_length: {WINDOW}\n"
-            "auxiliary:\n  background_review:\n    enabled: false\n")
+            "auxiliary:\n  background_review:\n    enabled: false\n" + config)
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC",
                    NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
@@ -122,3 +126,54 @@ def test_a_huge_unmetered_chat_is_compacted_before_its_first_request_as_main_doe
     assert len(mine) == len(main)
     for n, (a, b) in enumerate(zip(mine, main, strict=True), start=1):
         assert a == as_intended(b), f"request {n} differs"
+
+
+def test_a_history_hygiene_did_not_shrink_is_cut_to_the_hard_limit_for_the_model_as_main_cuts_it(
+        tmp_path: Path) -> None:
+    """Compaction off, so hygiene cannot land: `main` sends only the newest `compression.hygiene_hard_message_limit`
+    rows of the history (`gateway/run_turn.py` `bound_model_input_without_hygiene`, 5ae06d38d3, #111988) and stores
+    nothing different. 60 stored rows, a limit of 25: an odd cut, so the kept rows start on an answer."""
+    db = stored_by_main(tmp_path, 30)
+    config = "compression:\n  enabled: false\n  hygiene_hard_message_limit: 25\n"
+    theirs_code, theirs_out, theirs = resumed("main", tmp_path, db, ("-z",), window=None, config=config)
+    ours_code, ours_out, ours = resumed("ours", tmp_path, db, ("-z",), window=None, config=config)
+    assert (theirs_code, theirs_out.strip()) == (0, "Here is the latest answer.")
+    [request] = theirs
+    assert len(request["messages"]) == 1 + 25 + 1          # the system row, the kept rows, the new message
+    assert request["messages"][1]["content"].startswith("Answer 17:")
+    assert (ours_code, ours_out.strip()) == (theirs_code, theirs_out.strip())
+    mine, main = comparable(ours), comparable(theirs)
+    assert mine == [as_intended(b) for b in main]
+    for side in ("main", "ours"):  # the store keeps every row
+        conn = sqlite3.connect(tmp_path / side / "home" / "state.db")
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (SID,)).fetchone()[0] == 62
+        finally:
+            conn.close()
+
+
+BOUND = """
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from gateway.run_turn import bound_model_input_without_hygiene
+cases = json.load(open(sys.argv[1]))
+print(json.dumps([len(rows) - len(bound_model_input_without_hygiene(rows, limit)) for rows, limit in cases]))
+"""
+
+
+def test_the_rows_left_out_are_mains_for_any_roles_and_limit(tmp_path: Path) -> None:
+    """`unsent` against `main`'s own cut on 300 generated histories (tool rows where a cut may land among them)."""
+    rng = random.Random(5)
+    cases = []
+    for _ in range(300):
+        rows = [{"role": rng.choice(["user", "assistant", "tool", "tool"])} for _ in range(rng.randint(0, 40))]
+        cases.append((rows, rng.randint(1, 45)))
+    spec, script = tmp_path / "cases.json", tmp_path / "bound.py"
+    spec.write_text(json.dumps(cases))
+    script.write_text(BOUND)
+    env = dict(os.environ, BENCH_HOME=str(tmp_path / "home"), BENCH_CWD=str(tmp_path), TZ="UTC")
+    env.pop("PYTHONPATH", None)
+    done = subprocess.run([str(oneshot.BSH), str(MAIN_PYTHON), str(script), str(spec), str(CHECKOUT)], env=env,
+                          capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert [unsent(rows, limit) for rows, limit in cases] == json.loads(done.stdout.strip().splitlines()[-1])

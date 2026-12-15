@@ -444,7 +444,7 @@ class Session:
             if isinstance(asking, Asking):
                 self._showing = Showing(asking, Cancel())
             self._turns += 1
-            if self._setup.options.hygiene and self._compaction.policy.enabled:
+            if self._setup.options.hygiene:
                 self.surface = self._compaction.hygiene(self.surface, emit, cancel)
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
@@ -496,6 +496,7 @@ class Session:
             self.last_stop = self._cancel.stop if self._cancel is not None else None
             self._cancel = self._live = None
             self._emit = _ignore
+            self.transcript.bound(0)   # hygiene's cut holds for one turn: the next decides again
             if lease is not None:
                 lease.release()
             self._lock.release()
