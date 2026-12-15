@@ -67,9 +67,13 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
         choice = _mapping(choice)
         name = _text(choice.get("name"))
         if name and choice.get("isEnabled") is not False:
+            order = choice.get("tierOrder")
             tiers.append(m.BillingTier(name=name, price_usd=_money(choice.get("dollarsPerMonthDisplay")),
                                        monthly_credits=_money(choice.get("monthlyCredits")),
-                                       current=choice.get("isCurrent") is True))
+                                       current=choice.get("isCurrent") is True,
+                                       tier_id=_text(choice.get("tierId")) or _text(choice.get("id")) or "",
+                                       tier_order=order if isinstance(order, int) and not isinstance(order, bool)
+                                       else 0))
     return m.BillingState(
         status="ready", portal_url=url, organization=_text(org.get("name")), role=_text(org.get("role")),
         balance_usd=_money(billing.get("balanceUsd")),
@@ -79,7 +83,22 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
         plan=_text(current.get("tierName")) or _text(current.get("name")),
         subscribed=bool(current) if "current" in plans else None, monthly_credits=_money(current.get("monthlyCredits")),
         credits_remaining=_money(current.get("creditsRemaining")), cycle_ends_at=_text(current.get("cycleEndsAt")),
-        cancel_at_period_end=_boolean(current.get("cancelAtPeriodEnd")), tiers=tuple(tiers))
+        cancel_at_period_end=_boolean(current.get("cancelAtPeriodEnd")), tiers=tuple(tiers),
+        can_change_plan=_can_change_plan(billing, plans, org), team=plans.get("context") == "team",
+        pending_tier_name=_text(current.get("pendingDowngradeTierName")) or "",
+        pending_at=_text(current.get("pendingDowngradeAt")) or "",
+        cancellation_effective_at=_text(current.get("cancellationEffectiveAt")) or "")
+
+
+def _can_change_plan(billing: JsonObject, plans: JsonObject, org: JsonObject) -> bool:
+    """main's OrgRoleCapability.can_change_plan: the Portal's canChangePlan when it sends one (the subscription
+    read's, else the billing read's), otherwise the legacy OWNER/ADMIN role (of the subscription read when there is
+    one: the plans view acts on it)."""
+    for answer in (plans, billing):
+        if isinstance(said := answer.get("canChangePlan"), bool):
+            return said
+    role = _mapping(plans.get("org")).get("role") if plans else org.get("role")
+    return str(role or "").upper() in ("OWNER", "ADMIN")
 
 
 def state(call: Call[Services], _params: m.Empty) -> m.BillingState:

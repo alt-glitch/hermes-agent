@@ -2166,6 +2166,10 @@ class BillingTier:
     price_usd: str | None
     monthly_credits: str | None
     current: bool
+    tier_id: str = ""
+    """The stable id `subscription.preview` / `change` / `upgrade` take ("" when the Portal sent none)."""
+    tier_order: int = 0
+    """Ranks the tiers: above the current one is an upgrade (charges now), below a scheduled downgrade."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2187,6 +2191,14 @@ class BillingState:
     cycle_ends_at: str | None = None
     cancel_at_period_end: bool | None = None
     tiers: tuple[BillingTier, ...] = ()
+    can_change_plan: bool = False
+    """main's can_change_plan: the Portal's own answer when it sends one, else an OWNER or ADMIN role."""
+    team: bool = False
+    """A team plan: changed on the Portal by its admins, not here."""
+    pending_tier_name: str = ""
+    """A scheduled downgrade's tier ("" when none); `subscription.resume` clears it, or a cancellation."""
+    pending_at: str = ""
+    cancellation_effective_at: str = ""
 
 
 BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",

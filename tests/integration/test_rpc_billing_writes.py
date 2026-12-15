@@ -140,3 +140,25 @@ def test_only_a_signed_in_nous_account_steps_up(tmp_path: Path, portal: PortalSt
     finally:
         client.close()
     assert portal.seen == []
+
+
+def test_the_overview_carries_what_the_plans_view_acts_on(backend: Client, portal: PortalStandIn) -> None:
+    """Tier ids and order (upgrade vs scheduled downgrade), the pending change, and who may change the plan
+    (main's subscription_state_from_payload and OrgRoleCapability)."""
+    org = {"id": "org-1", "slug": "acme", "name": "Acme", "role": "MEMBER"}
+    portal.scripted[("GET", "/api/billing/subscription")] = Answer(200, {
+        "org": org, "canChangePlan": True, "context": "personal",
+        "current": {"tierId": "super", "tierName": "Super", "pendingDowngradeTierName": "Plus",
+                    "pendingDowngradeAt": "2027-01-01T00:00:00Z", "cancelAtPeriodEnd": False},
+        "tiers": [{"tierId": "plus", "name": "Plus", "tierOrder": 1, "dollarsPerMonthDisplay": "20"},
+                  {"tierId": "super", "name": "Super", "tierOrder": 2, "isCurrent": True},
+                  {"tierId": "old", "name": "Legacy", "tierOrder": 3, "isEnabled": False}]})
+    state = backend.ok("billing.state")
+    assert [(t["tier_id"], t["tier_order"], t["current"]) for t in state["tiers"]] == [
+        ("plus", 1, False), ("super", 2, True)]
+    assert (state["pending_tier_name"], state["pending_at"]) == ("Plus", "2027-01-01T00:00:00Z")
+    assert state["can_change_plan"] is True and state["team"] is False
+    # Without the Portal's answer a MEMBER may not change the plan (main's legacy role rule).
+    portal.scripted[("GET", "/api/billing/subscription")] = Answer(200, {"org": org, "context": "team"})
+    state = backend.ok("billing.state")
+    assert state["can_change_plan"] is False and state["team"] is True
