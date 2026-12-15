@@ -24,6 +24,7 @@ import { prompts, shownStatus } from '../transcript/view'
 import { Thread, type ThreadDensity } from './thread'
 import { ActivityStack } from './activity'
 import { useCommandOutcome } from './command-outcome'
+import { rollbackAnswer } from './rollback'
 import { emptyDraft, insertText } from '../composer/draft'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
@@ -199,7 +200,20 @@ const SessionChat = ({
   const card = useStore(live.transcript, t => prompts(t).length > 0)
   useReadReceipt(live, profile)
   const applyCommand = useCommandOutcome(live)
-  const onCommand = async (line: string): Promise<void> => applyCommand(await live.command(line))
+  const onCommand = async (line: string): Promise<void> => {
+    const [name = ''] = line.trim().split(/\s/, 1)
+    // main's desktop draws /rollback from the conversation's rollback.* calls itself.
+    if (name === '/rollback') {
+      const answer = await rollbackAnswer(
+        await backends.client(profile),
+        live.id,
+        copy,
+        line.trim().slice(name.length),
+      )
+      return live.say(name, answer.text, answer.failed ? 'error' : 'info')
+    }
+    applyCommand(await live.command(line))
+  }
   return (
     <>
       <Thread density={density} header={header} live={live} />

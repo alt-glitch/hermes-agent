@@ -105,6 +105,8 @@ export interface LiveSession {
    * leaves the window to do (null when it failed).
    */
   command(line: string): Promise<CommandOutcome | null>
+  /** Show a command this window ran itself (`/rollback`) with its output, as a server command's. */
+  say(command: string, text: string, level: 'info' | 'error'): void
   /** The question a command typed here waits on. */
   readonly question: ReadStore<CommandQuestion | null>
   /** Answer `question` with a choice's key; null cancels. */
@@ -486,6 +488,7 @@ export const openSession = (
     },
     unqueue: async request => (await client.call('turn.unqueue', { session: id, request })).removed,
     command: line => runCommand(line, {}),
+    say: (command, text, level) => store.update(t => notify(t, { id: newRequestId(), level, text, command })),
     question,
     answer: async key => {
       const asked = question.get()

@@ -113,3 +113,31 @@ test("portal: a plugin command's pickers are answered one at a time from the car
     expect(readFileSync(join(w.home, 'config.yaml'), 'utf8')).toContain('backend: model_map')
   })
 }, 120_000)
+
+// main's desktop draws /rollback itself from rollback.list / diff / restore (slash-desktop-commands.ts);
+// commands.run has none for the desktop, so the window answered "not in this build".
+test('portal: /rollback lists the chat checkpoints in main words, and says its usage', async () => {
+  const w = await World.create([{ text: 'The first answer.' }])
+  world = w
+  appendFileSync(join(w.home, 'config.yaml'), '\ncheckpoints:\n  enabled: true\n')
+  const window = await w.launch()
+  await guard(w, window, 'rollback', async () => {
+    await sendPrompt(window, 'Hello there')
+    await window.waitFor(has('The first answer.'), 'the answer')
+    const run = async (line: string): Promise<void> => {
+      await window.eval(`document.querySelector('${BOX}').focus()`)
+      await window.type(line)
+      // Past the command's name the list of commands has closed: Enter runs the line.
+      await window.waitFor(`!document.querySelector('[role="listbox"]')`, 'the command list closed')
+      await window.press('Enter')
+    }
+    await run('/rollback list')
+    await window.waitFor(has('No checkpoints yet for this working directory.'), 'the empty list')
+    await run('/rollback diff')
+    await window.waitFor(
+      has('usage: /rollback [list] | diff <n|hash> | <n|hash> [file] [--all]'),
+      'the usage',
+    )
+    expect(await window.eval<boolean>(has('not in this build'))).toBe(false)
+  })
+}, 120_000)
