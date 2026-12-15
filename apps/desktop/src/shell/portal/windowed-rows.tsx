@@ -25,10 +25,10 @@ const ROW_ESTIMATE = 40
 
 type Options = VirtualizerOptions<HTMLElement, Element>
 
-/** The sidebar's own scroller (main's portal-sidebar-content); outside it, the nearest scrolling ancestor.
- * The sections column between them is overflow:auto too but never scrolls, so it cannot be the one. */
+/** The sidebar's own scroller (main's agents portal-section-scroll); outside it, the nearest scrolling
+ * ancestor. */
 const nearestScroller = (node: HTMLElement | null): HTMLElement | null => {
-  const sidebar = node?.closest<HTMLElement>('[data-slot=sidebar-content]')
+  const sidebar = node?.closest<HTMLElement>('[data-slot=sidebar-scroll]')
   if (sidebar) return sidebar
   for (let at = node?.parentElement ?? null; at !== null; at = at.parentElement) {
     const { overflowY } = getComputedStyle(at)
