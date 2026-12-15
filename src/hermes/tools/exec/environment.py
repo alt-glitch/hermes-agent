@@ -22,7 +22,7 @@ from hermes.core.redact import Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
 from hermes.tools.device.backend import DeviceBackend
 from hermes.tools.device.route import DeviceCall
-from hermes.tools.exec import shell
+from hermes.tools.exec import shell, staging
 from hermes.tools.exec.backends import local
 from hermes.tools.exec.backends.contract import Backend
 from hermes.tools.exec.child_env import child_environ
@@ -71,6 +71,9 @@ class Environment:
         self.snapshot = shell.snapshot_path(backend.scratch)
         self.lock = threading.Lock()
         self._clients = contextlib.ExitStack()
+        # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
+        self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \
+            backend.staging.base if isinstance(backend, staging.Staged) else None
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         """Dispose of clients that still need the backend when this environment is replaced."""
@@ -161,14 +164,15 @@ def _account_home(environ: Mapping[str, str], home: Path) -> str:
     return user_home({}) or os.path.expanduser("~")
 
 
-def in_sandbox(path: Path, home: Path) -> str | None:
-    """Where a docker sandbox sees *path*, a file under one of the home's staged directories
-    (`layout.SANDBOX_STAGING`, mounted at `layout.SANDBOX_HOME`), else None. Matched as spelled and through symlinks
-    (a staged path may arrive resolved while the home is spelled through a link: `main` #103147)."""
+def in_sandbox(path: Path, home: Path, base: str = layout.SANDBOX_HOME) -> str | None:
+    """Where a sandbox sees *path*, a file under one of the home's staged directories (`layout.SANDBOX_STAGING`,
+    mounted by docker at `layout.SANDBOX_HOME`, copied to a remote machine's *base* by `staging`), else None. Matched
+    as spelled and through symlinks (a staged path may arrive resolved while the home is spelled through a link:
+    `main` #103147)."""
     for candidate, root in ((path, home), (path.resolve(), home.resolve())):
         for name in layout.SANDBOX_STAGING:
-            if candidate.is_relative_to(base := root / name):
-                return posixpath.join(layout.SANDBOX_HOME, name, candidate.relative_to(base).as_posix())
+            if candidate.is_relative_to(staged := root / name):
+                return posixpath.join(base, name, candidate.relative_to(staged).as_posix())
     return None
 
 
@@ -227,6 +231,11 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         built = setup(ctx, policy)
         backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
                             else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
+        try:
+            backend = staging.staged(backend, built.home)
+        except BaseException:
+            backend.close()
+            raise
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)

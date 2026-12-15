@@ -1,6 +1,7 @@
 """The terminal on the ssh backend against a real sshd run by this user on a loopback port (no root).
 The `ssh` on PATH is a stand-in that adds only a private known_hosts file and an empty client config,
-so the test never writes under the user's real ~/.ssh."""
+so the test never writes under the user's real ~/.ssh. The sshd gives its sessions a home of their own (`SetEnv
+HOME=`), so what the backend copies to the remote `~/.hermes` lands in the test's directory, never the user's."""
 
 import json
 import os
@@ -41,7 +42,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, int
     (base / "sshd_config").write_text(
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {base / 'host_key'}\nPidFile {base / 'sshd.pid'}\n"
         f"AuthorizedKeysFile {base / 'authorized_keys'}\nStrictModes no\nPasswordAuthentication no\n"
-        "KbdInteractiveAuthentication no\nAcceptEnv DEMO_STAGE DEMO_SECRET\nUsePAM no\n")
+        "KbdInteractiveAuthentication no\nAcceptEnv DEMO_STAGE DEMO_SECRET\nUsePAM no\n"
+        f"SetEnv HOME={base / 'remote-home'}\n")
+    (base / "remote-home").mkdir()
     daemon = subprocess.Popen([SSHD, "-D", "-e", "-f", str(base / "sshd_config")], stderr=subprocess.PIPE)
     bindir = base / "bin"
     bindir.mkdir()
@@ -84,7 +87,7 @@ def run(ctx: ToolContext, **args: object) -> dict:
 def test_remote_shell_keeps_directory_and_exports(server: tuple[Path, int], tmp_path: Path) -> None:
     ctx = _context(tmp_path, *server)
     try:
-        assert run(ctx, command="pwd")["output"] == os.path.expanduser("~")
+        assert run(ctx, command="pwd")["output"] == str(server[0] / "remote-home")
         moved = run(ctx, command=f"cd {tmp_path} && export REMOTE=yes")
         assert moved["cwd"] == str(tmp_path)
         assert run(ctx, command='echo "$REMOTE $PWD"')["output"] == f"yes {tmp_path}"
@@ -161,5 +164,44 @@ def test_a_command_that_exits_255_is_its_own_result(server: tuple[Path, int], tm
         own = run(ctx, command="echo mine; exit 255")
         assert (own["exit_code"], own["output"], own.get("status")) == (255, "mine", None), own
         assert run(ctx, command="echo next")["output"] == "next"
+    finally:
+        ctx.state.close()
+
+
+def test_the_profiles_skills_and_staged_files_reach_the_remote_home(server: tuple[Path, int], tmp_path: Path) -> None:
+    """Item 51 (`main` terminal_backends/file_sync.py): the profile's skills and what the agent was handed
+    (attachments, caches) are copied to the remote `~/.hermes` before the first command, kept in step after a change
+    or a removal, and a host path to a staged file opens there through the file tools. Trees discovery skips
+    (`node_modules`) and symlinks stay behind."""
+    from hermes.tools.exec.environment import active
+    from hermes.tools.exec.staging import Staged
+    from hermes.tools.files.read import read_file
+
+    ctx = _context(tmp_path, *server)
+    home, remote = Path(os.fspath(ctx.home)), server[0] / "remote-home" / ".hermes"
+    skill = home / "skills" / "demo"
+    (skill / "scripts").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nfirst\n")
+    (skill / "scripts" / "go.sh").write_text("echo go\n")
+    (skill / "node_modules").mkdir()
+    (skill / "node_modules" / "big.js").write_text("x")
+    (skill / "linked").symlink_to(tmp_path)
+    (home / "attachments").mkdir()
+    (attached := home / "attachments" / "notes.txt").write_text("ATTACHED\n")
+    try:
+        shown = run(ctx, command="cat ~/.hermes/skills/demo/SKILL.md ~/.hermes/attachments/notes.txt; "
+                                 "bash ~/.hermes/skills/demo/scripts/go.sh")
+        assert shown["output"] == "---\nname: demo\n---\nfirst\nATTACHED\ngo", shown
+        assert not (remote / "skills" / "demo" / "node_modules").exists()
+        assert not (remote / "skills" / "demo" / "linked").exists()
+        assert (remote / "skills" / "demo" / "scripts" / "go.sh").read_text() == "echo go\n"
+        assert "ATTACHED" in json.loads(read_file({"path": str(attached)}, ctx))["content"]
+        (skill / "SKILL.md").write_text("---\nname: demo\n---\nsecond, longer\n")
+        attached.unlink()
+        env = active(ctx.state)
+        assert env is not None and isinstance(env.backend, Staged)
+        env.backend.staging.sync(force=True)   # the next round, without waiting out its 5 s
+        assert (remote / "skills" / "demo" / "SKILL.md").read_text().endswith("second, longer\n")
+        assert not (remote / "attachments" / "notes.txt").exists()
     finally:
         ctx.state.close()
