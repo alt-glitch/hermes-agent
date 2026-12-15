@@ -19,6 +19,13 @@ Three spec pairs, one per state machine:
 - `FollowUpsDeliveredOnceInOrder` (`GatewaySession*`): the model receives the chat's messages in
   arrival order, each once, and when the session is at rest (no turn, nothing queued, nothing to
   send) every message that arrived was delivered to the model or cancelled by a Stop that said so.
+  In `GatewaySessionNew` (harness invariant 33, the operator's hold design) a person's Stop cancels
+  nothing: it holds what was queued in place, input sent after it may overtake what it holds, and
+  at rest every message was delivered, is still held for the person, or was removed by them.
+- `NothingHeldRuns` (`GatewaySessionNew`): nothing a Stop held reaches the model until the person
+  releases it (`turn.resume`; chats `/queue`). Mutants checked by hand (2026-12-14): a turn that
+  takes a held entry, and a Stop that empties the queue, both violate `FollowUpsDeliveredOnceInOrder`.
+  The `chart/` drawing predates the hold (Stop, Resume and Remove are not in it).
 - `NoStaleOutput` (`GatewaySession*`): once a Stop is accepted, nothing written by a turn of the
   superseded generation reaches the chat.
 - `OneBusyOwner` (`TuiClaim*`): at most one turn body runs on a session's agent, and a running body

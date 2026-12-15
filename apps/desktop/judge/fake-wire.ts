@@ -1026,6 +1026,7 @@ export class FakeBackend {
           turn: push.turn as TurnId,
           call: null,
           questions: [{ id: 'q0', question: push.question, choices: push.choices, multi_select: false }],
+          expires_at: null,
         }
         live?.prompts.add(prompt.id)
         this.emit(session, { kind: 'prompt.opened', prompt })
@@ -1070,6 +1071,7 @@ export class FakeBackend {
           error: null,
           usage: noUsage,
           failure: null,
+          stopped_by: push.type === 'turn.completed' ? 'nobody' : 'user',
         })
         return
       }

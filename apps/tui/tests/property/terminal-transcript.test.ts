@@ -311,7 +311,16 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
     model_seconds: 0,
   }
   state.apply(
-    { kind: 'turn.finished', turn, request, outcome: 'interrupted', error: null, failure: null, usage },
+    {
+      kind: 'turn.finished',
+      turn,
+      request,
+      outcome: 'interrupted',
+      error: null,
+      failure: null,
+      stopped_by: 'user',
+      usage,
+    },
     4,
   )
   const after = rows()

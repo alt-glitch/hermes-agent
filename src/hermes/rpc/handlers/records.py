@@ -94,8 +94,11 @@ def _stored_parts(row: StoredMessage) -> tuple[tuple[Part, ...], str | None]:
     return parts_of(row), None
 
 
-def tool_end(status: Status) -> ToolEnd:
-    """One translation for both the live event and a later reading of its result."""
+def tool_end(status: Status, *, stopped: bool = False) -> ToolEnd:
+    """One translation for both the live event and a later reading of its result; a call that returned because its
+    turn was stopped ended `interrupted`, whatever its result read as."""
+    if stopped:
+        return "interrupted"
     match status:
         case Status.OK:
             return "succeeded"
@@ -139,11 +142,12 @@ def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
         ended = codec.decode_tool(row.display_metadata, row.content or "").ended
         status = ended.status if ended is not None else None
-        end = tool_end(status) if status is not None else None
+        end = tool_end(status, stopped=ended.stopped) if ended is not None and status is not None else None
         failed = end not in (None, "succeeded")
         name, content = row.tool_name or "", row.content or ""
         changes = codec.file_edits(name, content, row.display_metadata, status)
-        ending = None if ended is None else ToolEnding(end=tool_end(ended.status), duration_s=ended.took,
+        ending = None if ended is None else ToolEnding(end=tool_end(ended.status, stopped=ended.stopped),
+                                                       duration_s=ended.took,
                                                        refused_by=refused_by(ended.status, ended.denied_by))
         result = ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
                                 is_error=failed, edits=changes, ending=ending)

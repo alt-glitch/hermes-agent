@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes import secrets as secret_sources
 from hermes.core import liveness, tls
 from hermes.core.config.store import ConfigStore
 from hermes.core.environ import AMBIENT_IDENTITY, SERVED_PROFILE
@@ -107,9 +108,9 @@ def profile_environ(home: Home, environ: Mapping[str, str], *, served: bool = Fa
     except OSError:
         dotenv = {}
     if not served:
-        return {**environ, **dotenv}
+        return secret_sources.for_home(home.path, {**environ, **dotenv})
     shared = {name: value for name, value in environ.items() if name not in AMBIENT_IDENTITY}
-    return {**shared, **dotenv, SERVED_PROFILE.name: home.profile.name}
+    return secret_sources.for_home(home.path, {**shared, **dotenv, SERVED_PROFILE.name: home.profile.name})
 
 
 def load_config(home: Home, environ: Mapping[str, str], *, quiet: bool = False

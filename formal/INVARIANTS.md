@@ -8,6 +8,9 @@ Run all models with `formal/run.sh`.
 
 ## Summary
 
+Added 2026-12-14 (proofs): `held_queue`, `background_process`, `delegation_child`, `gateway_restart` (the rows
+below the earlier table; 16 invariants). The counts in the next paragraph predate them.
+
 42 invariants in 12 models (`formal/run.sh`: all 12 as expected in 41 s from a clean shell).
 Old design: 36 broken by a TLC counterexample that a replay reproduced on the real baseline code;
 none is model-only; 4 hold (`AtMostOneOpenRun`, `NoLiveTakeover`, `GcKeepsInUse`,
@@ -63,6 +66,15 @@ re-POSTing).
 | `QuitStopsEveryChild`: once the app process has quit, no child it spawned is still running | `desktop_lifecycle` | T20, T19 | reproduced on real code (`runGatewayEnsure` spawns `hermes gateway ensure` outside any registry; the app exits while the client runs on and starts the gateway 2 s later) | holds (one child registry that quit drains) | fast-check `fc.commands` over the app lifecycle with a fake `ChildRegistry`: at quit every child is stopped exactly once and none is alive |
 | `QuitIsOneWay`: once the quit teardown has begun, the app is never back in the running state | `desktop_lifecycle` | T19 | reproduced on real code (quit with an SSH backend, a turn starts during the SSH teardown, the re-entered quit's "still working" prompt resets the quit flags and Cancel leaves an open app that refuses every backend start with "Hermes Desktop is quitting."; `main.ts` quit path evaluated from the baseline source with Electron stubbed) | holds (`running -> quitting -> quit`, checked by every respawn path) | same `fc.commands`: the phase never returns to running once teardown starts |
 | `NoSpawnAfterQuit`: no child is spawned after the quit teardown has begun | `desktop_lifecycle` | T19, T20 | holds (the aborted lifecycle signal refuses new spawns) | holds | same `fc.commands`: spawn is refused unless the phase is running |
+| `HeldNeverRuns`: what a person's Stop held never starts a turn by itself until they resume or remove it, across crashes and restarts | `held_queue` | harness 33, #159085 | fails for `main`'s terminal UI (a Stop holds nothing) and `main`'s desktop (the hold is in memory; a restart releases it); model only | holds (after 503e35ab5e; the tree at 87288d4c0f failed twice, both reproduced on the real `Live`) | `tests/property/test_rpc_stop_holds.py` (Hypothesis machine over the real `Live` and `state.db`; the two gap schedules as cases) |
+| `RunsAtMostOnce`, `NothingLost`, `InboxIsLedger`: an input runs at most once across restarts; one waiting in the ledger is queued, held, taken or still to be adopted | `held_queue` | T10 | holds | holds | `tests/property/test_rpc_turn_claim.py`, `test_rpc_stop_holds.py` |
+| `OneEnd`, `ReceiptIsTold`: everyone told how a background process ended (surfaces, the model, the receipt) was told the same end | `background_process` | TS14 | fails for `main` before b730652c3b (a later observer rewrote the published result); model only | holds | `tests/property/test_tools_exec_completion.py` |
+| `EndedMeansGone`: no value says ended while the process runs | `background_process` | TS14 | fails for `main` before 7550800d8b (a failed start-time check on a re-adopted pid read as an exit); model only | holds | `tests/e2e/test_rpc_process_restart.py` |
+| `OneOwner`, `NeverForgotten`, `EndAlwaysRecorded`: one live owner; a running process is tracked or listed for the next owner; an end with no owner and no row left has a receipt | `background_process` | product §5 | `EndAlwaysRecorded` fails for `main`'s `recover_from_checkpoint` (a dead owner's row dropped, nothing recorded); model only | holds | `tests/property/test_tools_exec_owner_death.py` |
+| `EndsOnce`, `InterruptedSaysWho`: a delegated child ends once; an interrupted one names who stopped it | `delegation_child` | AC14 | holds | holds | `tests/integration/test_agent_delegation_control.py` |
+| `StoppedBeforeStartNeverRuns`: a child stopped while queued ends interrupted without working | `delegation_child` | 92ede4c93e | fails for `main` before 92ede4c93e (a stop accepted before the child registered was lost); model only | holds | none yet |
+| `DeliveredOnce`, `EveryResultDelivered`: a unit's result reaches the parent once, also after its owner died | `delegation_child` | AC14, harness 37 | holds | holds (model-only variants without the claim's compare-and-set or boot recovery fail) | `tests/property/test_agent_delegation_delivery.py` |
+| `NothingCutOff`: a restart that waits for idle never cuts off running work | `gateway_restart` | #60432, 3fed600eba | fails for `main` before 3fed600eba (admission closed a step after the verdict); model only | FAILS at 87288d4c0f: cron runs and background delegations are not counted (reproduced on a real gateway), app-server sends are not gated; handed to gateway-v1 | `tests/integration/test_gateway_restart_when_idle.py` (chat turns only) |
 
 ## What ARCHITECTURE.md must add for the new designs to hold
 

@@ -8,6 +8,8 @@
 
 import type { PluginInfo, PluginOffer } from '@hermes/wire'
 
+import { BUILT_IN_FEATURES, type BuiltInFeature } from '../../plugins/decisions'
+
 export type CatalogKind = 'plugins' | 'skills'
 
 export interface CatalogEntry {
@@ -28,7 +30,13 @@ export interface CatalogEntry {
   readonly installed: PluginInfo | null
   /** The catalogue's offer, when the release lists it. */
   readonly offer: PluginOffer | null
+  /** A built-in desktop feature main shipped as a bundled desktop plugin (Agents, Kanban), with its switch. */
+  readonly feature: { readonly id: BuiltInFeature; readonly on: boolean } | null
 }
+
+/** Installed for this machine or agent: a plugin the agent has, or a built-in feature. */
+export const isInstalled = (entry: CatalogEntry): boolean =>
+  entry.installed !== null || entry.feature !== null
 
 /** main's catalogLabel: a slug as words ("disk-cleanup" -> "Disk Cleanup"); dotted names stay. */
 export const catalogLabel = (value: string): string =>
@@ -62,6 +70,7 @@ const fromInstalled = (plugin: PluginInfo, offer: PluginOffer | null): CatalogEn
   repository: offer?.repository ?? '',
   installed: plugin,
   offer,
+  feature: null,
 })
 
 const fromOffer = (offer: PluginOffer): CatalogEntry => ({
@@ -77,17 +86,37 @@ const fromOffer = (offer: PluginOffer): CatalogEntry => ({
   repository: offer.repository,
   installed: null,
   offer,
+  feature: null,
 })
 
-/** Installed plugins first take the catalogue's facts for the same id; offers not installed follow. */
+const fromFeature = (id: BuiltInFeature, on: boolean): CatalogEntry => ({
+  id,
+  name: BUILT_IN_FEATURES[id].name,
+  title: BUILT_IN_FEATURES[id].name,
+  description: BUILT_IN_FEATURES[id].description,
+  category: '',
+  source: 'bundled',
+  author: '',
+  version: '',
+  tools: [],
+  repository: '',
+  installed: null,
+  offer: null,
+  feature: { id, on },
+})
+
+/** Installed plugins with the catalogue's facts for the same id, then the built-in features (main merges its
+ *  bundled desktop plugins after the agent's, so the hero pick stays an agent plugin), then offers not installed. */
 export const mergeEntries = (
   installed: readonly PluginInfo[],
   offers: readonly PluginOffer[],
+  features: readonly (readonly [BuiltInFeature, boolean])[] = [],
 ): CatalogEntry[] => {
   const byId = new Map(offers.map(offer => [offer.id, offer]))
   const mine = new Set(installed.map(plugin => plugin.id))
   return [
     ...installed.map(plugin => fromInstalled(plugin, byId.get(plugin.id) ?? null)),
+    ...features.map(([id, on]) => fromFeature(id, on)),
     ...offers.filter(offer => !mine.has(offer.id)).map(fromOffer),
   ]
 }
@@ -132,9 +161,26 @@ export const sortEntries = (
       ? entries.toSorted((a, b) => relevance(a, query) - relevance(b, query) || a.name.localeCompare(b.name))
       : [...entries]
 
-/** The hero slides (main featuredPicks): no curated ranks reach the desktop from the release
- *  catalogue, so it is main's fallback, the first official entry. */
-export const featuredPicks = (entries: readonly CatalogEntry[]): CatalogEntry[] => {
+/** main's curated hero picks for plugins (apps/shared/src/catalog-curation.json `featured.plugins`), in
+ *  rank order; the hero rotates through those the feed holds, weekly. */
+const CURATED = [
+  'claude-subscription-directsdk',
+  'hermes-memory-wiki',
+  'blender',
+  'touchdesigner',
+  'hermes-telegram-business',
+] as const
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
+/** The hero slides (main featuredPicks): the curated picks starting at this week's; with none in the
+ *  feed, main's fallback, the first official entry. */
+export const featuredPicks = (entries: readonly CatalogEntry[], now = Date.now()): CatalogEntry[] => {
+  const curated = CURATED.flatMap(name => entries.filter(entry => entry.name === name))
+  if (curated.length) {
+    const start = Math.floor(now / WEEK_MS) % curated.length
+    return [...curated.slice(start), ...curated.slice(0, start)]
+  }
   const official = entries.find(entry => pluginTier(entry) === 'official')
   return official === undefined ? [] : [official]
 }

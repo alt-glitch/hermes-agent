@@ -1,0 +1,57 @@
+{
+ "type": "object",
+ "properties": {
+  "title": {
+   "type": "string"
+  },
+  "due": {
+   "type": "string",
+   "description": "ISO 8601 date and time with timezone"
+  },
+  "due_date": {
+   "type": "string",
+   "description": "A date as YYYY-MM-DD: an all-day reminder, with no time and no alert"
+  },
+  "notes": {
+   "type": "string"
+  },
+  "list_id": {
+   "type": "string",
+   "description": "The id of a Reminders list from lists in a mobile_reminders_list result"
+  },
+  "list": {
+   "type": "string",
+   "description": "The title of a Reminders list, matched case-insensitively. Use list_id when a list result named it."
+  },
+  "priority": {
+   "type": "string",
+   "enum": [
+    "high",
+    "low",
+    "medium",
+    "none"
+   ]
+  },
+  "device_id": {
+   "type": "string"
+  },
+  "wait_seconds": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 20
+  },
+  "notify_when_ready": {
+   "type": "boolean",
+   "description": "Default true. When pending and push is configured, schedule one Hermes reply after data arrives or expires."
+  },
+  "idempotency_key": {
+   "type": "string",
+   "description": "Unique key for this action. Reuse the same key for retries; never create a new key to retry."
+  }
+ },
+ "required": [
+  "title",
+  "idempotency_key"
+ ],
+ "additionalProperties": false
+}

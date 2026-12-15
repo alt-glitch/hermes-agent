@@ -19,6 +19,7 @@ export const useChannels = (profile: string) => {
       const previous = platforms.state.get().value
       if (previous)
         platforms.push(profile, {
+          ...previous,
           channels: previous.channels.map(c => (c.platform === row.platform ? row : c)),
         })
       await gateway.load(profile)

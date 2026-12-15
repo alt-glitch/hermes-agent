@@ -43,6 +43,8 @@ API 1.6 (declare `api = "1.6"`) adds what the ports of `main`'s official plugins
   setup command the person ran.
 - **`CommandCall.surface`** and **`CommandCall.ask_choice(title, choices)`** (None where nothing can ask: answer
   with text then); **`CliContext.ui`** (`choose`, `checklist`, `ask`, `confirm`; None without a terminal).
+- **`plugin.sessions.silent_runs(limit=)`**: the scheduled and webhook runs whose final reply was a silence marker,
+  by Hermes' own rule (the mobile app connector's `/sessions/silent`).
 
 API 1.5 adds HTTP routes on the gateway's listener: `[[http]]` rows served at `/api/plugins/<id><path>`, where
 `main`'s dashboard served a plugin's REST routes (the mobile apps call them there). Hermes checks the caller's
@@ -139,14 +141,14 @@ not offered (and `hermes plugins doctor` says so).
 
 | Name | |
 |---|---|
-| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout, temperature, images) -> Completion`, (1.6) `check_url(url, *, private_ok) -> UrlVerdict`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), (1.6) `python_child() -> ChildPython`, `on_close(fn)` |
+| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `profiles()` (1.6: names and the active one), `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout, temperature, images) -> Completion`, (1.6) `check_url(url, *, private_ok) -> UrlVerdict`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), (1.6) `python_child() -> ChildPython`, `on_close(fn)` |
 | `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)`; (1.6) `surface`, `redact(text)` |
 | `UrlVerdict`, `UrlRefusal` | (1.6) `check_url`'s answer: `url`, `refusal` (`message`, `host`, `rule`, `source`) or None |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |
 | `CliContext` | `plugin`, `hermes` (argv that runs this Hermes for this profile), `environ`, `home`, `new_worktree(cwd) -> Path` when the launcher supports isolated checkouts; (1.6) `ui`, `install_program(name) -> Path` |
 | `PromptFacts` | `session_id`, `platform`, `source`, `client`, `cwd`, `model` |
-| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder; (1.6) `record(source, title, text) -> id` files a delivery the plugin made as a stored conversation of one assistant row (`source`: `cron` or one of the plugin's platform names) |
+| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder; (1.6) `record(source, title, text) -> id` files a delivery the plugin made as a stored conversation of one assistant row (`source`: `cron` or one of the plugin's platform names), (1.6) `silent_runs(*, limit=1000) -> ids or None` |
 | `SessionFacts` | `id`, `source`, `title`, `cwd`, `parent`, `delegated`, `client`, `started_at` |
 | `Completion` | `text`, `model`, `data` (the JSON object when `json=True` and the answer is one) |
 | `PluginError`, `ToolError`, `RpcError`, `NoModel` | what handlers raise / what `complete` raises |
