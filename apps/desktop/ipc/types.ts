@@ -114,7 +114,11 @@ export interface BackendFailure {
   readonly retryable: boolean
 }
 
-export type BackendStep = 'locate' | 'ensure' | 'connect'
+/**
+ * Where a start is. `upgrade`: the backend is bringing this profile's stored history up to this version first
+ * (once after an update; minutes for a large history), so the wait is progress, not a stuck start.
+ */
+export type BackendStep = 'locate' | 'ensure' | 'upgrade' | 'connect'
 
 /** A Desktop preference for one gateway, independently of its CLI default. */
 export interface ProfileChoiceView {

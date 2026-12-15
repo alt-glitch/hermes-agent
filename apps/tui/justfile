@@ -1,6 +1,6 @@
 # The terminal UI: `just tui <recipe>` from the repository root.
 
-# Bundle the UI into dist/hermes-tui.js (one file, Node 22+).
+# Bundle the UI into dist/hermes-terminal.js (one file; Node with --experimental-ffi runs it).
 build:
     bun --no-install scripts/build.ts
 

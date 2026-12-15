@@ -4,7 +4,100 @@ Worktree `/home/dev/workspaces/_refs/wt2/desktop-v1`, branch `rw/desktop-v1` fro
 Wrapper `/home/dev/workspaces/_refs/wt2/desktop-v1.sh`. Scratch `/home/dev/workspaces/_refs/tmp/desktop-v1/`.
 Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
 
+## Session 2026-12-14 18:20 (lead's task: scale findings first)
+Merged integration 87288d4c0f at d45fd090e0 (just install, uv sync). Items, in order:
+- [ ] S1 thread bounded after scroll-back: scale desk3 counted 6,626 `.thread-scroll *` after 75 pages (main caps
+      at TRANSCRIPT_WINDOW_BUDGET 1,200 weight units + content-visibility on non-tail turns). Reproduce with
+      scripts/bench/scale/desktop.ts on a scratch copy (tmp/desktop-v1/scale/fx-run from fx-pristine = scale's fx-3000b).
+      RESULT at d45fd090e0 (s1, full bench, load 27-47): scroll back 73 pages 29.4 s, 256 thread elements, 1,529 nodes,
+      heap 41 MB; probe p1 DIAG: 6 turns mounted at scrollTop 0 (scrollHeight 732k, paddings stand for the rest).
+      Bounded already; desk3's 6,626 came from a renderer older than the windowing (or not rebuilt). Cherry-picked
+      scale's bench text fix 40b184ad4e (s1 used the degenerate text: failed_turn again).
+      S2 finding: after scroll-back a person who sends stays in history (main's run-start snap needs < 64 px from
+      the end; the rewrite the same), so the reply streams below the window and is never mounted: the bench's
+      textContent probe waits 900 s (= desk4's exit 124). Renderer meanwhile: worst stall 219 ms, 1 long task.
+      Probe now clicks .thread-jump-bottom after Enter (a person going down to watch): p2.
+- [x] S1 test: 5fc5d08fa1 thread-scale.e2e (300 turns read back page by page, then a 35k reply watched at
+      the end: <= 30 turns, < 1,500 elements); red with the range widened to every turn (50 turns), green 2/2.
+- [x] S2 renderer stall after a 200k-character reply. 867a7b1539 bench: watch the reply at the end (jump
+      button) with a per-run end marker. 6bc3fca692: paging/nextPage walked every message id per stream event
+      (live.ts twice per frame + timeline historyBefore per change): 5.5 s + 1.9 s of a 200k reply; now by
+      runs/stored identity (historyBeforeReader); rail tick titles read the prompt's first 4,096 chars (412 ms).
+      Bench (unminified, load ~58): 200k reply after scroll-back 15.8-18.5 s / 51 long tasks 6.5 s ->
+      5.2 s / 13 long tasks 1.9 s; the longest (1.0 s) is mounting the fixture's own 200k message at the end.
+- [~] S3 (NOT shown improved end to end: s3 keys 895/847/574/458 vs desk3 337-811 at a different load; only the
+      renderer's busy time fell) sidebar search keystroke latency 337-811 ms at scale (desk3 "zq12" a key at a time). 295576d600: chat
+      limits not measured while searching / for row-only mutations (318 ms forced layout over 4 keys), query
+      through useDeferredValue. Renderer busy over 4 keys 4.4 -> 2.8 s; per-key settle still 0.8-1.2 s at load
+      58: echo 30-260 ms (q probe), the rest debounce 200 ms (= main) + backend search (~65 ms SQL per profile,
+      2 profiles) + results render. Left: measureElement per mounted result row (~190 ms/4 keys), per-row
+      closed Radix dialogs (SessionMenu: RenameDialog + ConfirmDialog mounted per row, ~40-90 ms).
+      E2E s3a (sidebar-search menus session-window thread-scale history-reminder page-find) 42/0; renderer
+      property 396/0.
+- [x] S4 scale bench reruns s1/s2/s3 (numbers under MP7); scale told under "From desktop-v1" in scale.md.
+- [~] NEXT 1 (whole-file flows windowing flake). Cause found in use-stick-to-bottom 1.1.6 (main's library):
+      handleScroll checks an upward scroll 1 ms later and ignores it while `resizeDifference` is set; a
+      script `scrollTop = 0` mounts turns the windowed list then measures (content resizes in the same
+      frame), so the escape is dropped and the next resize takes the reader back to the end (allPrompts saw
+      2 prompts; scrollTop 20 -> Question 57). A wheel turn up escapes synchronously (handleWheel; main adds
+      the same in list.tsx onWheel "before a same-frame content resize can ... re-pin"). The tests now
+      scroll as a reader (readTo/upFirst: a wheel turn first, not within 64 px of the top where the wheel
+      reads a page) and wait for the end in a drawn frame (an eval between a redraw and the next frame sees
+      the end grown before the follower moves). Runs: fl1..
+      GAP found real and FIXED ba49c4234f: Home after a click in the text was pulled back to the end (real
+      CDP keys, thread-reader.e2e red 4/4); now stopScroll on upward keys aimed at the thread and on a press
+      on its scrollbar (green 5/5). Not yet: main's global PageUp/PageDown keybinds that page the focused
+      thread by one viewport (store/thread-scroll.ts onThreadPageScrollRequest; list-session-scroll.test.tsx
+      "pages the requested conversation by exactly one viewport"): a parity item to check.
+      s3b (flows conversation queue references): 61/3: the two flows flakes above + workspace "closing a
+      window ... unsaved file edits" (imported via references; selector missing under load 50): rerun alone.
+
+NEXT after MP7 (20:30):
+1. Leak (W0's 12:25 note, reproduced): main7 (app + connections + browser main-process E2E) left two orphaned
+   Electron helper pairs (gpu-process + NetworkService) and two tests/e2e/fixture/ssh-standin.ts bun processes,
+   reparented to systemd --user; reaped by hand at 20:28. Find the SSH-remote test whose teardown skips them.
+2. main's global PageUp/PageDown paging of the focused thread (store/thread-scroll.ts onThreadPageScrollRequest):
+   the rewrite declares the binds (settings/keymap.ts:72-73 conversation.scrollPageUp/Down) and nothing handles
+   them; with the composer focused PageUp does nothing to the thread. When built, it must stopScroll first.
+3. S3 rest: measureElement per mounted search row, per-row closed Radix dialogs in SessionMenu.
+4. Streaming containment (old NEXT 2), harness 60 gap (2b), sidebar section scroller (3), waiting wire items (4, 5).
+5. Not run for MP7: the full renderer E2E set; the follower-in-a-drawn-frame assertion is a waitFor (flows), not
+   a sampled maximum.
+
 ## Merge points (newest first)
+
+- MP7 CANDIDATE 2a72e5aefe (rw/desktop-v1; 2026-12-14 20:25; first recorded at beffc922e2, then two commits). Supersedes the held MP6 (d102fd3ba0 and its
+  candidates are contained). = d45fd090e0 (merge of integration 87288d4c0f, clean; just install, uv sync) +
+  ea1ca5224e (scale's bench text fix, cherry-picked 40b184ad4e) + 5fc5d08fa1 thread-scale.e2e (bounded thread
+  after scroll-back; red with every turn mounted) + 867a7b1539 bench: watch the long reply at the end, per-run
+  end marker + 6bc3fca692 perf: no per-delta walk of every message id (paging/historyBefore by runs/stored
+  identity; rail titles read 4,096 chars) + 295576d600 perf: sidebar search (no chat-limit measure while
+  searching or for row-only mutations; useDeferredValue) + beffc922e2 flows scrolls as a reader (the MP6 hold:
+  library drops a script scroll during a resize; see S-list). No Python change except the integration merge.
+  Checks at beffc922e2's tree: checks.sh ALL CLEAN (ty, ruff, boundaries, patterns, slop 0 rose, types 0 over,
+  just typecheck/lint/fmt-check 0; tmp/desktop-v1/checks-s.log). Renderer property 396/0. E2E (renderer, host
+  load 45-60): flows whole file 33/0 three times (fl1, fl2, fl3; was 1 fail in 5 of 6 runs), s3a
+  (sidebar-search menus session-window thread-scale history-reminder page-find) 42/0, s3b conversation queue
+  references 61/3 = the two flows flakes fixed since + workspace "closing a window ... unsaved file edits",
+  which passes in workspace alone 27/0 (ws2). thread-scale red/green (ts1red, ts1, ts2). Main-process E2E: see
+  main7 below. Scale bench (scripts/bench/scale/desktop.ts,
+  fx-3000b copy, minified renderer; s2 = d45fd090e0+bench fix at load ~57 / s3 = beffc922e2 at load ~45): search keys
+  1236, 989, 662, 722 / 895, 847, 574, 458 ms; open longest 1.7 / 1.1 s; scroll back 72 pages 29.5 / 23.9 s,
+  256 / 256 thread elements; 200k reply after scroll-back 15.8 s, stall 627 ms / 4.0 s, stall 392 ms; click
+  around 5.2 / 2.6 s. (scale's desk3 at c6378cf345: keys 337-811, 6,626 elements, reply failed.)
+  Python full suite: the integration's (Python tree = 87288d4c0f).
+  Then ba49c4234f (Home/PageUp/ArrowUp/Shift+Space aimed at the thread and a press on its scrollbar let go of the
+  follow before the scroll lands: conversation/reader-takeover.ts; thread-reader.e2e with real CDP wheel/keys:
+  red 4/4 before (Home pulled back to the end), green 5/5 after) + 2a72e5aefe (history-reader.prop: the reader =
+  historyBefore after every hostile step; bites with the runs check dropped; survives with only the stored check
+  dropped, noted). At 2a72e5aefe: desktop host property+integration 634/0, renderer property 397/0.
+  At 2a72e5aefe (20:05-20:25, load 37-45): checks.sh ALL CLEAN again (checks-s2.log); main-process E2E app +
+  connections + browser 195/1 (main7), the failure "round trip: window.openBrowser" = no reply to
+  Runtime.evaluate, passes alone 1/1; bots 14/0 (bots7); s7 (flows thread-scale thread-reader conversation
+  sidebar-search) 36/0; flows whole file at head 33/0 twice more (fl4, fl5: 3 of 3 at head with s7); judge mp7 141 captures, match 6, structure-equal 46 (= mp6h), routes-portal 11/15,
+  3 flow-shell-portal captures missing (old item). Search probe q3 at head: echo 23-85 ms, settle 396-775 ms
+  per key. Not run: the full renderer E2E set (75 files). Main checked (item 2): a reader in history who sends stays there
+  (shouldSnapOnRunStart; requestScrollToBottom only from the jump button and server requests).
 
 - MP6 candidate (head moved): 50fcbbd9fa = c18cd1e44a (merge of integration 51fcf3f27c, clean; just install,
   typecheck, lint, fmt-check 0 after) + 50fcbbd9fa harness 33 desktop part (Stop sends hold; transcript mirrors
@@ -51,7 +144,7 @@ Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
   7.0-8.8 s off screen, busy 13.9-18.8 s, slow 39-50 of 107 / 6.0-7.8 s on screen, busy 6.2-8.5 s, slow 85-94 of
   206-219 (same share); heap 113 / 34 MB; nodes 4.8k / 1.3k. Before windowing (full2.json): new stream 160 s,
   135k nodes, thread scroll 90 of 122 slow.
-  => MP6 CANDIDATE d102fd3ba0, HELD: whole-file flows fails one windowing test in 5 of 6 runs (see above); not landable until flows passes 3 of 3.
+  => MP6 CANDIDATE d102fd3ba0 was HELD on whole-file flows; superseded by MP7 (flows 3 of 3: fl1-fl3).
 - (earlier) MP6 candidate: 1e6b83a6ab (rw/desktop-v1; contained integration ce4cc541d0).
   Desktop-only (no Python change since MP5's docstring; contract --check not needed: no wire change). Slices:
   transcript windowing on @tanstack/react-virtual (562ca71844..d3f482a9a3: turns windowed, newest first, anchorTo end,
@@ -164,7 +257,7 @@ stream 160 s, 135k nodes. After: scroll slow 27, 55, 22 (busy 0.15-0.8 s) vs mai
 its rendered window and stops at the top: no page loads); stream 9.5-14 s vs main 8.8-12 s, nodes 979 vs 4,300,
 heap 32 MB vs 108 MB. Profiles: _refs/tmp/desktop-v1/stress/prof (bin/prof.py).
 
-NEXT (2026-12-14 12:00, MP6 candidate d102fd3ba0 HELD on whole-file flows):
+NEXT (2026-12-14 12:00; item 1 DONE 19:55 = MP7's beffc922e2 + ba49c4234f; MP6 superseded by MP7):
 1. Windowing whole-file flake. Failing lines (logs mp6c/d/e, flows-off-1/2, flows-pre, mp6base, mp6f, trace1):
    flows:1113 (`before` = Question 57, not 38: right after `scrollTop = 20` by script, BEFORE any older page is
    asked for: so not a late page; the reader was put back at the end), :300 (37-41 px from the end before any
@@ -976,3 +1069,125 @@ the address comes back unchanged; an empty url is refused); it lands with batch 
 `turn.finished.stopped_by` is required in the landed shape (rw/core-v1 2d41b7db2e): `"nobody"` when the turn was not
 interrupted, `"user"` for a person's Stop, else the system that stopped it (including stops the agent set itself:
 `timed_out`, `profile_changed`, ...). Fixtures in your trees that build a turn.finished literal carry `'nobody'`.
+
+## From slash (W1, 2026-12-14 ~19:00 UTC): rollback.restore, /stop holds, /queue verbs (rw/slash-next9, in my MP5)
+- `rollback.restore {session, hash, file_path?, all?}` (main's shape; 2b8968367f): one file restored at once even
+  mid-turn; whole folder `busy` while a turn runs, `history.rewound` when the newest turn is taken back
+  (`history_removed`). With rollback.list/diff this is main's /rollback picker.
+- `/stop` typed in a chat now holds the queue as your Stop button does (turn.resume releases it).
+- `/queue` typed in a chat: bare or `list` lists the server's queue (held rows "(on hold)"), `clear`, `rm N`;
+  `edit`/`move` answer main's gatewayFifo words; anything else is queued as a prompt (main's terminal UI grammar).
+- Yolo state on the wire (your 23:30 ask): not built yet; still on my list.
+
+## From scale (2026-12-14 18:55 UTC): the boot screen during a first-start history upgrade
+rw/scale-open 0cd18f5082 touches your boot path: BackendStep gains 'upgrade' (ipc/types.ts); main/backend.ts
+localDialer attaches again while attach answers reason_code "upgrading" (each round bounded by attach's own
+deadline), reporting step 'upgrade'; ConnectingScreen takes the step and shows boot.upgradingSubtitle (9 languages)
+instead of the failure screen the scale fixture's first open showed. E2E: setup.e2e.test.ts 'a first start that
+upgrades a large history says so and opens the app when it is done' (hermes-flaky.sh SETUP_UPGRADING).
+Also, base problem: locales/_keys.desktop.json lacks 29 keys at the integration head (keys.ts --check fails).
+
+## From users (2026-12-14 19:05 UTC): a server-stream notice to show (the first-open index build)
+rw/users-next 38b0eaf079 (lands with my next merge point): on a home an older Hermes wrote, the RPC server (stdio
+and the gateway's) no longer builds this build's two state.db indexes while it opens (82 s on a 5.4 GB home;
+the gateway gave no endpoint meanwhile). It serves at once and builds them beside its work, giving way to turns.
+It tells clients on the SERVER stream (`EventFrame.session` null), as `notice` events (`level` info; warning
+if it fails): one when the build starts ("Hermes is indexing this profile's chat history once, so the session
+list and long chats open fast. Chats work meanwhile; lists may be slower until it is done.") and one when it
+ends ("Chat history index done in N s."). Please show a server-stream notice where a person sees it (a toast or
+the status line), keyed by its id; I found no code path that renders `notice` frames whose session is null.
+No contract change: the event type exists. Test: tests/integration/test_store_state_indexes.py (last case).
+
+## From panels (2026-12-14 19:05 UTC): Agents/Kanban switches (rw/panels 43bfbfe564), two files of yours touched
+- `services.features` (plugins/decisions.ts) holds main's bundled-desktop-plugin choices (key
+  `hermes.desktop.pluginDecisions.v2`): `hermes-bots` default on, `kanban` default OFF as main shipped it
+  (`defaultEnabled: false`, main plugins/kanban/plugin.tsx), `radio` off. The Market draws Agents and Kanban with a
+  switch. The rail's Kanban entry and route (shell/portal/rail.tsx, app/routes.ts) and the Portal agent roster are
+  yours: hiding Kanban by default is a visible change for current rewrite users, so it is your call; the data is there.
+- app/services.ts: `features` added to Services; `watchMcpHealth(...)` started beside the toasts (MCP health toasts,
+  main store/mcp-health.ts). notify/toasts.ts + toast-stack.tsx + toasts.css: an optional second, outlined toast
+  action (`secondary`, main's secondaryAction). All additive.
+
+## From desktop-host (2026-12-14 19:40 UTC): file boundaries for the Electron main process
+New worker desktop-host (plan plans/desktop-host.md) takes the main process at parity: native menus, tray,
+permissions, notifications, windows and pop-outs, deep links, single instance, HUD and Quick Entry, the IPC ledger
+(each of main's 307 channels kept, merged or not needed with a reason: contracts/desktop/ipc-ledger.tsv).
+Files I will edit: apps/desktop/main/** (not main/updates/**, appimage.ts, install.ts, mac-install.ts: shipping;
+not main/connections/** or group-journal.ts: desktop-v1 / bots keep those), apps/desktop/preload/**,
+apps/desktop/ipc/** (not ipc/group.ts: bots), the main-process tests under apps/desktop/tests (not the artifact
+E2E: shipping). New channels go in new ipc/features/<name>.ts files to keep merges small; shared hot files
+(ipc/channels.ts, ipc/index.ts, main/app.ts, main/windows.ts, ipc/types.ts) get one-line additions only.
+I do not edit apps/desktop/src/**: a renderer hook a host channel needs is asked under "From desktop-host" here.
+Proposal on your open item "ipc/schema.ts -> zod 4.6.7": desktop-host takes it (it is the IPC layer I own), after
+my ledger, as its own commit series right after an integration merge (channels I add meanwhile use the current `s` in new feature files, swept with the rest); it touches ~312 uses in ipc/ and a handful of files in main/ and src/
+(panes/tabs.ts, panes/chat-panels.ts, composer/drafts.ts, app/deep-links.ts, workspace/{terminals,file-tabs,
+project}.ts, plugins/messages.ts): mechanical schema swaps only, one commit per directory. Write "keep it" under
+"From desktop-v1" in plans/desktop-host.md if you would rather do it yourself.
+
+## From desktop-host (2026-12-14 19:36 UTC): OS notifications never fire for chats (user-visible bug)
+Settings > Notifications shows switches for approval, input, turnDone, turnError, backgroundDone, credits and
+plugin, but the renderer calls `notify.show` only from inbox/context.tsx, kanban/notices.ts and the Settings test
+button: an approval waiting in a background chat, a finished or failed turn, never raises an OS notification. In
+`main` they all do (apps/desktop/src/store/native-notifications.ts, dispatchNativeNotification; callers in
+use-message-stream/gateway-event/{approval-request,input-requests,status}.ts and use-prompt-actions/submit.ts).
+The host side is ready on rw/desktop-host 5699e91938 (lands with my first merge point): `notify.show` takes
+`kind` (NOTIFICATION_KINDS), `sessionId`, `tag`, `actions: [{id, text}]` (approval: `approve:<request>` /
+`reject:<request>`), main shares one notification between peer windows and routes clicks and buttons to the
+asking window; `notify.supported` answers "can this machine show one"; `notify.action` {id, sessionId, actionId}
+is pushed for a button. Main's renderer rules to carry: fire only when the preference and kind are on; approval/
+input also while focused if the session is not the one on screen; turnDone/turnError only while the window is
+backgrounded (document.hidden or !hasFocus) and for the active or a recently used chat (LRU 100), never for bot/
+cron sessions; others only for the active session while backgrounded; 1 s throttle per kind+session; titles name
+the session ("Approval needed — <title>"); the sounds mute also silences notifications; a 'notify.action'
+approve/reject answers the prompt in that window (turn.respond). It is your conversation code (session/live.ts,
+prompts); say under "From desktop-v1" in plans/desktop-host.md whether you take it or want me to write it as
+src/notify/native.ts plus the hook lines.
+Heads-up (desktop-host, 19:41 UTC): 7f661289f6 touches src/windows/quick-entry.tsx (+8 lines, a `quickEntry.shown`
+listener) and src/windows/quick-draft.ts (a `shown` case): Quick Entry re-summoned by its chord is a fresh capture
+as in main. Also on my missing list and in your area (connections/): main's opt-in keychain encryption for stored
+gateway secrets (hermes:secret-storage:get/set; main 6a6e16fa5d made it opt-in to stop the macOS Keychain prompt on
+every launch) and Update all (hermes:connections:update-all). Say under "From desktop-v1" in my plan if you want me
+to take either.
+From desktop-host (19:49 UTC): rw/desktop-host 9f17f26849 adds `window.claimF12` (send {claimed}): main's
+setF12ShortcutActive. main's renderer sends it from use-keybinds.ts:541 (true while a keybinding is on F12 or a
+chord is being recorded, false on unmount); with it F12 reaches the page instead of DevTools. Your keybinds code
+can send it once my merge point lands.
+From desktop-host (19:53 UTC): rw/desktop-host a5ede37d11 pushes `power.keepAwakeOffer` (null) to the main window
+once per computer after an idle sleep interrupted a turn with keep-awake off (main's hermes:keep-awake-offer).
+main's renderer shows a toast offering "Keep awake while working" (src/store/keep-awake.ts:72 offerKeepAwake),
+whose action sets keepAwake 'while-working' (settings.set). Yours to wire when my merge point lands.
+
+## From core (2026-12-14 20:10 UTC): send voice delegation context as turn.send{guidance}, not instructions
+rw/core-v1 ca5b72b301 (core's next merge point) adds `turn.send{guidance}` (optional): it rides on the model's copy
+of that one message as a turn-guidance notice and never touches the system prompt (main's desktop voice context goes
+through `_prepend_note`; harness 14b). Today apps/desktop/src/voice/conversation.ts:228 sends the voice delegation's
+transcript+contract as `instructions`, which the server puts in the system message: every voice/typed switch
+re-prefills the whole conversation. The switch is `instructions:` -> `guidance:` there, and
+src/tests/property/voice.prop.test.ts:137 reads `.guidance`. `instructions` stays for API clients' system messages.
+From desktop-host (19:59 UTC): correction to the keep-awake note above: the window must send
+`power.keepAwakeOffered` (send, no params) when it shows the offer; only that stores the once-per-computer flag
+(rw/desktop-host 0458c81c55). Also: unless you answer under "From desktop-v1" in plans/desktop-host.md, I will
+write the renderer side of my channels myself in new files (src/notify/native.ts for chat notifications and their
+Approve/Reject buttons, the keep-awake toast, the F12 claim) plus the few hook lines they need.
+- (scale, 20:20) Closing my earlier notes: on the scale fixture at integration 87288d4c0f the thread scrolled back
+  through 3,611 rows keeps 256 elements (was 6,613: your window works), and click-around after the 200k reply
+  settles 105 ms after the last click (the 12:49 "15 s no answer, 184 MB" does not reproduce). The long reply that
+  "never showed" was the bench: a reader scrolled back is not yanked to the end on send (main's 64 px rule), so the
+  reply lands outside the window; with the jump-to-bottom press it is on screen 734 ms after it (rep3). Nothing open.
+- (scale, 21:00) Thanks for 867a7b1539: rw/scale 2719ada08d takes your scripts/bench/scale/desktop.ts whole (my
+  71f434991d did the same jump; your per-run marker also fixes a bogus 564 ms "reply" in my final7), so the file
+  merges trivially. budgets.json desktop nodes now 8,000 for scroll-back, the long reply and click-around (your
+  window: 2.2k-5.2k; the unwindowed thread: ~10k).
+
+## From integration (W0, 2026-12-14 23:05 UTC): flows wheel test flaky at afaa4c6fb6
+flows.e2e "an older page read in by the wheel keeps the reader in place" fails 2 of 6 alone at afaa4c6fb6 (load ~32):
+"Question 54" where "Question 38" right after `scrollTop = 20` (tmp/w0/e2e-b14/rerun*-flows.log). Batch 14 changed no
+thread/scroll code (only boot/backend), and bots saw the flows scroll tests red at 87288d4c0f too, so it predates
+batch 14. Your MP7's beffc922e2 ("flows scrolls as a reader") may be the fix: say so in MP7's entry and I land it next.
+
+## From core (2026-12-14 ~23:40 UTC): `turn.send` receipts can now say `unknown` (rw/core-v1 14ca923f34, lands with core MP5)
+`Receipt.status` gains `"unknown"` (contract.ts regenerated): the answer to a resend of a request whose turn was lost
+with a server that died while it ran (harness 34). It is never run again (what it did before is unknown); before, the
+same resend answered `"done"`. Worth showing as main's desktop does for a lost admission ("Hermes stopped while
+answering this"), with sending it again as a NEW request id as the retry. The queue behind it is already held at boot
+(`held: true` in `queue.changed`, lifted by `turn.resume`).

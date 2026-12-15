@@ -105,12 +105,8 @@ test(`portal: a Stop that reaches the server after its turn ended leaves the nex
   const window = await w.launch()
   await guard(w, window, `late-stop`, async () => {
     await sendPrompt(window, 'First prompt')
-    // The turn has started (the prompt is stored): until then the window has no turn to name, and
-    // a Stop names none (it stops whatever runs, as before).
-    await window.waitFor(
-      `[...document.querySelectorAll('.prompt-row')].some(r => r.innerText.includes('First prompt') && r.dataset.pending === 'false')`,
-      'the first turn to start',
-    )
+    // The turn has started: the receipt names it, before its turn.started reaches the stream.
+    await window.waitFor(busy, 'the first turn to run')
     await typeInto(window, 'Queued prompt')
     await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
     await window.click('[aria-label="Queue message"]')
