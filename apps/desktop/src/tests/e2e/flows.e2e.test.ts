@@ -378,6 +378,52 @@ run(
   },
 )
 
+/** A reply of tall blocks (code fences of 24 lines): four of them are taller than the view. */
+const BLOCKS = Array.from(
+  { length: 14 },
+  (_block, b) =>
+    '```\n' + Array.from({ length: 24 }, (_line, l) => `block ${b} line ${l}`).join('\n') + '\n```',
+).join('\n\n')
+
+// A streaming reply lays out its last four blocks and lets older ones skip layout while out of view
+// (85b364bfd3): a block that leaves the last four above a reader who stopped a little short of the
+// end must keep the height it was drawn at, or what the reader looks at jumps up (the thread does not
+// anchor its scroll: overflow-anchor is off for the windowed list).
+run(
+  'a reader a little short of a streaming end sees nothing above them move',
+  [{ text: BLOCKS, chunk_delay: 0.03 }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Write tall blocks')
+    await window.waitFor(has('block 6 line 23'), 'the reply to fill the view')
+    await window.waitFor(`${fromEnd} < 8`, 'the transcript at its end')
+    // A little short of the end, inside the last blocks: the block above the viewport leaves the
+    // last four while the reader stays here.
+    await window.eval(`(() => {
+      const s = document.querySelector('.thread-scroll')
+      s.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
+      s.scrollTop -= 120
+      const top = s.getBoundingClientRect().top
+      const blocks = [...document.querySelectorAll('.reply-live > *')]
+      const seen = blocks.find(b => b.getBoundingClientRect().bottom > top + 40)
+      const out = { frames: 0, moved: 0, from: seen.getBoundingClientRect().top - top }
+      const look = () => {
+        if (!seen.isConnected || !document.querySelector('.reply-live')) return
+        out.frames += 1
+        out.moved = Math.max(out.moved, Math.abs(seen.getBoundingClientRect().top - top - out.from))
+        requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+      globalThis.anchorSample = out
+      return true
+    })()`)
+    await window.waitFor(has('block 13 line 23'), 'the reply to finish')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    const sample = await window.eval<{ frames: number; moved: number }>('globalThis.anchorSample')
+    expect(sample.frames).toBeGreaterThan(5)
+    expect(sample.moved < 2 ? null : sample).toBeNull()
+  },
+)
+
 run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window) => {
   await sendPrompt(window, 'Write a long answer')
   await window.waitFor(has('word2'), 'the reply to start streaming')
