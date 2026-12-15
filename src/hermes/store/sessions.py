@@ -27,7 +27,7 @@ from hermes.core.units import EpochSeconds
 from hermes.store import lineage, queries, repair, retirement, skill_turns
 from hermes.store.admissions import finish_run, record_run
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
-from hermes.store.db import Database, SchemaMismatch, StoreError, inspect_database, upgrade_existing
+from hermes.store.db import Database, SchemaMismatch, StoreError, UnsafeLink, inspect_database, upgrade_existing
 from hermes.store.migrate import UpgradeRefused, UpgradeReport, upgrade
 from hermes.store.queries import (
     Archived,
@@ -89,6 +89,8 @@ def open_state(home_path: Path) -> Database:
 
     try:
         return opened()
+    except UnsafeLink:
+        raise  # refused before SQLite opened anything: not damage
     except sqlite3.DatabaseError as error:
         if not repair.heal_on_open(path, error):
             raise
