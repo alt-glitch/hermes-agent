@@ -9,10 +9,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.agent import setup as _open
-from hermes.agent.compaction.attempt import Outcome, Place, Result, Summarize, SummaryFailed, compact
 from hermes.agent.compaction.guard import Gauge, Guard
 from hermes.agent.compaction.media import image_cost, learn
 from hermes.agent.compaction.policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
@@ -50,6 +49,9 @@ from hermes.model import (
 from hermes.store import CompactionGuard, MessageRecord
 from hermes.store.records import UsageAnchor
 from hermes.tools import ToolSurface
+
+if TYPE_CHECKING:
+    from hermes.agent.compaction.attempt import Place, Result, Summarize
 
 _TERMINAL = {Reason.auth, Reason.auth_permanent, Reason.billing, Reason.model_entitlement, Reason.overloaded,
              Reason.server_error, Reason.data_policy_denied}
@@ -111,6 +113,8 @@ class Compaction:
         stored cooldown runs. When it did not shrink the history (compaction off, held, failed), the
         turn's requests send at most the hard limit's newest rows (`Transcript.bound`). The surface to
         send next (the same one when nothing changed)."""
+        from hermes.agent.compaction.attempt import Outcome
+
         rows = self.transcript.messages
         section = self.setup.config.view(CompressionSection)
         limit = section.hygiene_hard_message_limit
@@ -145,6 +149,8 @@ class Compaction:
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink,
                cancel: Cancel) -> tuple[CompactionReport, ToolSurface]:
         """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
+        from hermes.agent.compaction.attempt import Outcome
+
         rows = self.transcript.messages
         tokens = request_tokens(self.transcript.system, rows, surface.tools, self.policy.image_cost)
         if len(rows) < _MIN_MESSAGES:
@@ -165,6 +171,8 @@ class Compaction:
 
     def _attempt(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
                  emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface, CompactionWhy]:
+        from hermes.agent.compaction.attempt import Outcome, Result, compact
+
         def refuse(reason: str, why: CompactionWhy) -> tuple[Result, ToolSurface, CompactionWhy]:
             emit(CompactionWarning(CompactionNotice.ABORTED, reason))
             return Result(Outcome.ABORTED, error=reason), surface, why
@@ -221,6 +229,8 @@ class Compaction:
         return result, new, "summary" if result.outcome in (Outcome.FALLBACK, Outcome.ABORTED) else ""
 
     def _place(self) -> Place:
+        from hermes.agent.compaction.attempt import Place
+
         home = self.setup.home.path
         try:
             display = "~/" + home.resolve().relative_to(Path(self.setup.environ.get("HOME") or Path.home())).as_posix()
@@ -229,6 +239,8 @@ class Compaction:
         return Place(home, display, self.session_id, datetime.now().astimezone().strftime("%Y-%m-%d"))
 
     def _summarizer(self, cancel: Cancel) -> Summarize:
+        from hermes.agent.compaction.attempt import SummaryFailed
+
         timeouts = replace(self.setup.route.timeouts, total=units.seconds(120.0))
         route = replace(self.setup.route, reasoning=None, timeouts=timeouts)
         where = texts()["notices"]
@@ -359,6 +371,8 @@ class TurnCompactor:
         return surface
 
     def _run(self, tokens: int, trigger: str, line: str) -> ToolSurface | None:
+        from hermes.agent.compaction.attempt import Outcome
+
         self.attempts += 1
         result, surface = self.owner.run(tokens, trigger, (line,) if line else (), None, self.surface, self.emit,
                                          self.cancel)
