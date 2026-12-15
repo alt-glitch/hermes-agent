@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, ReactionObserver, Sink
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
 from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Recent, Workspace
@@ -48,12 +49,14 @@ from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
     ChatRef,
+    Decision,
     Identity,
     ImageLinks,
     Inbound,
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     PlatformMessageId,
     ReplyTarget,
@@ -68,6 +71,9 @@ log = logging.getLogger("hermes.gateway.platforms.slack")
 
 MAX_LEN = 39_000   # Slack takes 40 000 characters; `main` kept a margin
 SECTION_MAX = 3000
+APPROVAL_FALLBACK = "⚠️ Command approval required: {command}"   # platform.slack.approval.fallback_text
+APPROVAL_REASON_BUDGET = 500                                    # `main`'s _EA_REASON_BUDGET for Slack
+_APPROVAL_STYLES = {Decision.ONCE: "primary", Decision.DENY: "danger"}
 MARKDOWN_BLOCK_MAX = 11_500
 THINKING = "is thinking..."                       # platform.slack.status.thinking
 STILL_WORKING = "still working… ({elapsed})"      # platform.slack.status.still_working
@@ -241,7 +247,8 @@ class SlackAdapter:
             return await self._ephemeral(self._slash.pop(out.target.reply_to), out.text)
         if out.file is not None:
             return await self._send_file(out)
-        text = to_mrkdwn(out.text)
+        card = out.native if isinstance(out.native, OutApproval) else None
+        text = APPROVAL_FALLBACK.format(command=card.command[:100]) if card is not None else to_mrkdwn(out.text)
         if not text.strip():
             return SendResult.ok(None)   # Slack refuses an empty message; there is nothing to show
         space, channel = await self._place(chat)
@@ -261,6 +268,8 @@ class SlackAdapter:
         return result
 
     def _blocks(self, out: Outbound, text: str) -> dict[str, Any]:
+        if isinstance(out.native, OutApproval):
+            return {"blocks": approval_blocks(out.native)}
         if out.buttons:
             return {"blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text[:SECTION_MAX]}},
                                *_actions(out.buttons)]}
@@ -453,6 +462,25 @@ def _actions(buttons: Buttons) -> list[dict[str, Any]]:
             elements.append(element)
         blocks.append({"type": "actions", "elements": elements})
     return blocks
+
+
+def approval_blocks(card: OutApproval) -> list[dict[str, Any]]:
+    """The approval card as `main`'s Slack drew it: a mrkdwn section (the header in bold, the command in a
+    fence its backticks cannot close, the reason cut to 500 characters, the deadline line) over one row of
+    buttons, Allow Once in the primary style and Deny in the danger one."""
+    code = approval_card.fence(card.command)
+    text = (f":warning: *{card.header}*\n{code}\n{card.command}\n{code}\n"
+            f"{card.reason_label}: {approval_card.fit(card.reason, APPROVAL_REASON_BUDGET)}")
+    text += f"\n\n{card.deadline}" if card.deadline else ""
+    elements: list[dict[str, Any]] = []
+    for choice in card.choices:
+        element: dict[str, Any] = {"type": "button", "text": {"type": "plain_text", "text": choice.button.label[:75]}}
+        if style := _APPROVAL_STYLES.get(choice.decision):
+            element["style"] = style
+        elements.append(element | {"action_id": f"{BUTTON_PREFIX}_{choice.decision.value}",
+                                   "value": choice.button.data[:2000]})
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": text[:SECTION_MAX]}},
+            {"type": "actions", "elements": elements}]
 
 
 def _status(elapsed: float) -> str:

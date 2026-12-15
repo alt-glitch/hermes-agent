@@ -72,6 +72,7 @@ from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.telegram import location
 from hermes.gateway.platforms.telegram.album import WAIT_SECONDS, Album, wait_seconds
 from hermes.gateway.platforms.telegram.location import LiveShares
@@ -537,8 +538,9 @@ REASON_BUDGET: Final = 500   # `main`'s `_EA_REASON_BUDGET`: UTF-16 units of the
 def approval_html(card: OutApproval) -> str:
     """The approval card as `main`'s Telegram drew it: the header in bold, the command in `<pre>`, the
     reason cut to `REASON_BUDGET` after escaping (`...` when cut), the deadline line."""
+    reason = approval_card.fit(card.reason, REASON_BUDGET, _escaped_units)
     text = (f"⚠️ <b>{html.escape(card.header)}</b>\n\n<pre>{html.escape(card.command)}</pre>\n\n"
-            f"{html.escape(card.reason_label)}: {html.escape(_fit(card.reason, REASON_BUDGET))}")
+            f"{html.escape(card.reason_label)}: {html.escape(reason)}")
     return text + (f"\n\n{html.escape(card.deadline)}" if card.deadline else "")
 
 
@@ -550,19 +552,9 @@ def approval_buttons(card: OutApproval) -> Buttons:
     return tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))
 
 
-def _fit(text: str, budget: int) -> str:
-    """The longest prefix of *text* whose escaped form is at most *budget* UTF-16 units, `...` after it when
-    cut (`main`'s `fit_prefix` under `_ea_escape`)."""
-    def units(part: str) -> int:
-        return len(html.escape(part).encode("utf-16-le")) // 2
-
-    if units(text) <= budget:
-        return text
-    low, high = 0, len(text)
-    while low < high:
-        middle = (low + high + 1) // 2
-        low, high = (middle, high) if units(text[:middle]) <= budget else (low, middle - 1)
-    return text[:low] + "..."
+def _escaped_units(text: str) -> int:
+    """UTF-16 units of *text* once HTML-escaped (what Telegram counts of the card)."""
+    return len(html.escape(text).encode("utf-16-le")) // 2
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

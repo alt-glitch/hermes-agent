@@ -38,10 +38,10 @@ from typing import Any
 
 from tests.integration.slack_standin import TEAM, StandIn
 
-from capabilities.harness import DELETE, EDIT, FILES, REACT, Rig, Step, digest, file, inbound, linked
+from capabilities.harness import DELETE, EDIT, FILES, REACT, Rig, Step, approval, digest, file, inbound, linked
 from hermes.core.home import Home
 from hermes.core.secret import Secret
-from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget, texts
+from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.slack import SlackAdapter, create
 from hermes.gateway.types import Outcome, ids
 
@@ -49,7 +49,6 @@ PLATFORM = "slack"
 BOT, APP = "xoxb-capabilities", "xapp-capabilities"
 DM = "D1"
 COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
-APPROVAL = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
 CAPABILITY_METHODS = frozenset({"chat.postMessage", "chat.update", "chat.delete", "reactions.add",
                                 "reactions.remove", "agents.sessions.setStatus", "assistant.threads.setStatus",
                                 "files.getUploadURLExternal", "files.completeUploadExternal"})
@@ -70,10 +69,10 @@ CASES = {
     "inbound:voice": inbound("audio/ogg", "voice.ogg"),
     "inbound:video": inbound("video/mp4", "clip.mp4"),
     "inbound:document": inbound("application/pdf", "report.pdf", "the report"),
+    "buttons": Step("approval"),
 }
 # Compared, and different, or no common action: kept out of `CASES` (the plan's notes).
 PENDING = {
-    "buttons": Step("approval"),
     # `main`'s row is `create_handoff_thread` (a new thread for a session handed off from the CLI); the
     # rewrite has no such action (it answers in the thread a message came from).
     "threads": Step("handoff"),
@@ -184,7 +183,27 @@ def received(standin: StandIn, step: Step) -> dict[str, Any]:
     seen = [_call(method, args) for method, args in calls if method in CAPABILITY_METHODS]
     if step.op == "linked":
         seen = [_batch_named(call, step.args["name"]) for call in seen]
+    if step.op == "approval":
+        seen = [_decided(call) for call in seen]
     return {"calls": seen, "uploads": uploads, "downloads": downloads}
+
+
+_MAIN_ACTIONS = {"hermes_approve_once": "once", "hermes_approve_session": "session",
+                 "hermes_approve_always": "always", "hermes_deny": "deny"}
+
+
+def _decided(call: dict[str, Any]) -> dict[str, Any]:
+    """An approval card's buttons with what each decides in place of the ids each side mints (`main`: the
+    action id names the choice and the value is the session key; the rewrite: the value is the gateway's
+    `ea:<choice>:<prompt>`)."""
+    def button(element: dict[str, Any]) -> dict[str, Any]:
+        value = str(element.get("value", ""))
+        decision = _MAIN_ACTIONS.get(str(element.get("action_id"))) or value.split(":")[1]
+        return {k: v for k, v in element.items() if k not in ("action_id", "value")} | {"decides": decision}
+
+    blocks = [block | {"elements": [button(e) for e in block["elements"]]} if block.get("type") == "actions"
+              else block for block in call.get("blocks", ())]
+    return call | {"blocks": blocks} if blocks else call
 
 
 _BATCH_NAME = re.compile(r"image_\d+\.(?:png|jpg|gif|webp)")
@@ -240,10 +259,7 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             await adapter.typing((await _first(adapter)).chat)
             return {"ok": True}
         case "approval":
-            row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
-            card = texts.approval_buttons_card(COMMAND, REASON, "5 minutes")   # main's default approvals.timeout
-            result = await adapter.send(Outbound(ReplyTarget(RIG_CHAT), card,
-                                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))))
+            result = await adapter.send(approval(ReplyTarget(RIG_CHAT), COMMAND, REASON))
             return {"ok": result.outcome is Outcome.OK}
     raise AssertionError(step.op)
 
