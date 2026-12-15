@@ -1,6 +1,7 @@
 """`Session.redirect` on a real session (real home, `state.db`, the scripted provider over real
 HTTP): what it answers in each phase of a turn, what it stores, and what a resumed session sends."""
 
+import json
 import sqlite3
 import threading
 import time
@@ -8,8 +9,9 @@ from pathlib import Path
 
 import pytest
 from tests.integration.test_agent_session import bodies, provider
+from tests.integration.waiting import until
 
-from hermes.agent import EndReason, Event, MessageStarted, Session, TextDelta, ToolStarted
+from hermes.agent import EndReason, Event, Kind, MessageStarted, Session, TextDelta, ToolStarted
 from hermes.model.cancel import Stop
 
 SLOW_TEXT = {"text": "Using SQLite for this database.", "chunk_delay": 1.5}
@@ -153,3 +155,29 @@ def test_interrupted_checkpoint_keeps_distinct_rows_and_omits_unfinished_thought
         session.run_turn("continue")
         expected = prefix.split("<", 1)[0].strip()
         assert bodies(log)[-1]["messages"][-2] == {"role": "assistant", "content": expected}
+
+
+def test_a_redirect_while_a_command_runs_hands_it_to_the_background_without_stopping_it(tmp_path: Path) -> None:
+    """`main` 463292351f: a message sent while a foreground command runs is not held behind it. The command goes on in
+    the background (never killed), the tool returns at once with `yielded_to_background`, the correction joins the
+    turn, and the command's end comes back as a notice with its own output only (no wrapper lines)."""
+    command = "echo started; sleep 3; echo slow-done"
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": command}}]}, {"text": "On it."}]
+    with provider(tmp_path, steps) as (home, environ, log), \
+            Session.open(home, environ=environ, cwd=tmp_path) as session:
+        def sink(event: Event) -> None:
+            if isinstance(event, ToolStarted):
+                assert session.redirect("also check the session ids")
+
+        started = time.monotonic()
+        result = session.run_turn("watch it", sink)
+        took = time.monotonic() - started
+        tool, steer = bodies(log)[-1]["messages"][-2:]
+        until(lambda: any(n.kind is Kind.PROCESS for n in session.notices()), timeout=15)
+        [notice] = [n for n in session.notices() if n.kind is Kind.PROCESS]
+    yielded = json.loads(tool["content"])
+    assert result.reason is EndReason.ANSWER and took < 3.0, "the turn waited for the command"
+    assert yielded["status"] == "yielded_to_background" and yielded["exit_code"] is None
+    assert yielded["notify_on_complete"] is True and yielded["session_id"].startswith("proc_")
+    assert "also check the session ids" in steer["content"]
+    assert "slow-done" in notice.body and "exit code 0" in notice.body and "__HERMES" not in notice.body

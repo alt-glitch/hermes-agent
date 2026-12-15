@@ -158,6 +158,7 @@ class StoredSession:
     preloaded_skills: str = ""
     reasoning: str | None = None
     billing_base_url: str | None = None
+    stable_prompt_chars: int = 0       # the prompt's stable head, its own cache breakpoint (0: none recorded)
     counted: int = 0                   # `sessions.message_count`: the rows every writer counted in
     present: int = 0                   # the rows the file holds for it, active or not
 

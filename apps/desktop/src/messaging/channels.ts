@@ -60,13 +60,19 @@ export function changes(row: MessagingChannel, values: Draft): ChannelEdit[] {
   return edits
 }
 
+/** A setting's words: the locale's own (main `messaging.fieldCopy`), else main's prompt and help the
+ *  platform sends, else its name as words. */
 export function fieldCopy(field: ChannelField, t: Translator) {
   const key = `messaging.fieldCopy.${field.name}`
-  const name = key + '.label'
-  const help = key + '.help'
-  const label = field.name.toLowerCase().replaceAll('_', ' ')
+  const lookup = (suffix: string): string | null => {
+    const name = key + suffix
+    return t.has(name) ? t.t(name) : null
+  }
+  const words = field.name.toLowerCase().replaceAll('_', ' ')
+  const label = lookup('.label') ?? (field.label || words.charAt(0).toUpperCase() + words.slice(1))
   return {
-    label: t.has(name) ? t.t(name) : label.charAt(0).toUpperCase() + label.slice(1),
-    help: t.has(help) ? t.t(help) : '',
+    label,
+    help: lookup('.help') ?? field.help,
+    placeholder: lookup('.placeholder') ?? (field.label || field.name),
   }
 }

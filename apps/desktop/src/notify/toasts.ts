@@ -20,6 +20,8 @@ export interface Toast {
   readonly title: string | null
   readonly message: string
   readonly action: ToastAction | null
+  /** A second, outlined button beside the action (main's `secondaryAction`: Disable on an MCP health toast). */
+  readonly secondary: ToastAction | null
   readonly placement: 'top' | 'corner'
 }
 
@@ -30,6 +32,7 @@ export interface ToastInput {
   readonly title?: string
   readonly message: string
   readonly action?: ToastAction
+  readonly secondary?: ToastAction
 }
 
 export interface Toasts {
@@ -64,6 +67,7 @@ export const createToasts = (timers: {
         title: input.title ?? null,
         message: input.message,
         action: input.action ?? null,
+        secondary: input.secondary ?? null,
         placement: urgent || input.action !== undefined ? 'top' : 'corner',
       }
       cancels.get(id)?.()

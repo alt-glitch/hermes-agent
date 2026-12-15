@@ -34,6 +34,7 @@ from hermes.agent.events import (
     EndReason,
     Event,
     EventSink,
+    LoopGuarded,
     MessageStarted,
     Replied,
     Retrying,
@@ -43,6 +44,7 @@ from hermes.agent.events import (
     TurnEnded,
     TurnResult,
 )
+from hermes.agent.loop_guard import Mark
 from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.core import metrics as m
 from hermes.core import units
@@ -304,9 +306,9 @@ def _schema_tokens(surface: ToolSurface) -> int:
 
 
 def _tokens(usage: Usage) -> tuple[tuple[m.TokenType, int], ...]:
-    cached = max(0, usage.cache_read_tokens)
-    return (("input", max(0, usage.prompt_tokens - cached)), ("output", max(0, usage.completion_tokens)),
-            ("cache_read", cached), ("reasoning", max(0, usage.reasoning_tokens)))
+    return (("input", usage.input_tokens), ("output", max(0, usage.completion_tokens)),
+            ("cache_read", max(0, usage.cache_read_tokens)), ("cache_write", max(0, usage.cache_write_tokens)),
+            ("reasoning", max(0, usage.reasoning_tokens)))
 
 
 @dataclass
@@ -350,6 +352,7 @@ class _Turn:
     approvals: dict[str, m.ApprovalOutcome] = field(default_factory=dict)   # tool call -> its prompt's answer
     round: list[tuple[str, bool]] = field(default_factory=list)   # this reply's tool results: (tool, failed)
     failing: list[str] = field(default_factory=list)   # the previous round's failed tools, awaiting what came next
+    guarded: set[Mark] = field(default_factory=set)   # loop-guard marks metered this turn (once each)
 
 
 Clock = Callable[[], float]
@@ -417,6 +420,13 @@ class Meter:
                 self._replied(turn, event)
             case ToolStarted():
                 turn.tool_starts[event.call.id] = self._clock()
+            case LoopGuarded(marks=marks):
+                # a detector that keeps firing is one stuck turn, not N (`main`'s _record_guard)
+                provider, model = turn.route or self._configured()
+                for signal, detector in marks:
+                    if (signal, detector) not in turn.guarded:
+                        turn.guarded.add((signal, detector))
+                        self._recorder.record(m.LoopGuard(detector, model, provider, signal))
             case QuestionOpened(question=pending) if isinstance(pending.question, Approval):
                 turn.asking[pending.id] = pending.call.id if pending.call is not None else None
             case QuestionClosed() if event.id in turn.asking:

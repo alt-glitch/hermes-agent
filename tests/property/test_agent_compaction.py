@@ -102,6 +102,11 @@ FAILED_FIRST = [[reads("40-0"), reads("40-0"), reads("40-0"), DONE], [DONE],
 # of its end line (found by the pooled shuffled run of round 5, seed 85391245117738885667771148913790454981).
 RESTATED_TWICE = [[OVERFLOW, reads("40-0", "2500-0", "9000-0"), OVERFLOW, reads("9000-3", steer=True), OVERFLOW,
                    reads("40-0"), OVERFLOW, DONE], [DONE]]
+# The request restated on a row of its own by one compaction, then summarized by the next: the second must find
+# it on that row, not take the previous turn's request (the generator found it; terminal W3 saw it too).
+RESTATED_ROW_SUMMARIZED = [[OVERFLOW, reads("2500-0", "9000-0"), OVERFLOW, reads("40-0", "40-1", "9000-3"),
+                            reads("9000-0", "40-0", steer=True), reads("2500-0", "2500-3", "40-0", steer=True), DONE],
+                           [DONE]]
 
 
 def scratch(factory) -> Path:
@@ -197,6 +202,7 @@ def made(row: dict) -> bool:
 @example(turns=STEERED_LATE)
 @example(turns=FAILED_FIRST)
 @example(turns=RESTATED_TWICE)
+@example(turns=RESTATED_ROW_SUMMARIZED)
 def test_ac10_every_request_stays_valid_through_compaction(tmp_path_factory, turns: list[list[dict]]) -> None:
     bodies, _events, texts = converse(scratch(tmp_path_factory), turns)
     agent = [b for b in bodies if b.get("tools")]

@@ -65,14 +65,14 @@ class Gate:
 
 COMMAND = Gate(
     "command",
-    denied="BLOCKED: User denied this command." + STOP_COMMAND + "{breaker}",
+    denied="BLOCKED: User denied this command.{reason_addendum}" + STOP_COMMAND + "{breaker}",
     timeout="BLOCKED: Command timed out without user response." + STOP_COMMAND + " Silence is not consent.{breaker}",
     refused="BLOCKED: Command {reason}." + STOP_COMMAND + " Silence is not consent.{breaker}",
 )
 CODE = Gate(
     "code",
-    denied=("BLOCKED: User denied execute_code script execution (matched '{description}'). Do NOT retry — the user "
-            "has explicitly rejected it.{breaker}"),
+    denied=("BLOCKED: User denied execute_code script execution (matched '{description}').{reason_addendum} Do NOT "
+            "retry — the user has explicitly rejected it.{breaker}"),
     timeout="BLOCKED: Action timed out without user response." + STOP_ACTION + " Silence is not consent.{breaker}",
     refused=("BLOCKED: execute_code script {reason}. The user has NOT consented to running this code. Do NOT retry, "
              "do NOT rephrase the script, and do NOT attempt the same outcome via a different tool. Silence is not "

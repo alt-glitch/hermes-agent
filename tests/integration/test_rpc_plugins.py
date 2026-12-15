@@ -190,9 +190,49 @@ def test_offline_catalog_never_resolves_to_a_namesake_working_directory(tmp_path
         installed = client.ok("plugins.install", {**source, "enabled": False, "revision": review["revision"]})
         assert installed["id"] == review["id"] and not installed["enabled"]
         assert (tmp_path / "plugins" / "hermes-tern" / "frontend" / "dist" / "entry.js").is_file()
-        upstream = client.ok("plugins.search", {"query": "accent-picker", "tier": "official"})
+        # An official catalog plugin this version can install (accent-picker, used before, is left out of v1.0).
+        upstream = client.ok("plugins.search", {"query": "singularity", "tier": "official"})
         row = upstream["plugins"][0]
-        assert row["id"] == "accent-picker" and len(row["ref"]) == 40
-        assert client.fails("plugins.inspect", {"source": "catalog:accent-picker", "ref": "a" * 40}) == "conflict"
+        assert row["id"] == "singularity" and len(row["ref"]) == 40
+        assert client.fails("plugins.inspect", {"source": "catalog:singularity", "ref": "a" * 40}) == "conflict"
+    finally:
+        client.close()
+
+
+def test_the_market_gets_each_offers_art_and_an_included_port_its_catalogue_category(tmp_path: Path) -> None:
+    """The Market draws main's card art, docs link and screenshots from the catalogue (catalog-card.tsx
+    CatalogImage); an included port whose manifest declares no category lists under its catalogue entry's, so Home
+    Assistant shows among the messaging platforms as on main."""
+    client = Client(tmp_path)
+    try:
+        hits = client.ok("plugins.search", {"query": "abeyance"})["plugins"]
+        offer = next(item for item in hits if item["id"] == "abeyance")
+        assert offer["image"].startswith("https://") and offer["image"].endswith("/assets/cover.jpg")
+        assert offer["docs_url"] == "https://github.com/0xkinno/abeyance#readme" and len(offer["screenshots"]) == 3
+        port = next(item for item in client.ok("plugins.search", {"query": "homeassistant"})["plugins"]
+                    if item["id"] == "homeassistant")
+        assert port["tier"] == "included" and port["category"] == "platform"
+        assert port["image"].endswith("/assets/homeassistant.jpg") and port["docs_url"].endswith("/homeassistant")
+    finally:
+        client.close()
+
+
+def test_a_plugin_left_out_of_this_version_is_offered_as_such_and_never_fetched(tmp_path: Path) -> None:
+    """Operator 2026-12-13: a left-out plugin says so in one plain sentence. The Market's row carries it (so the
+    card can say why instead of offering an install), and inspect/install over the wire refuse with it before
+    anything is fetched, as `hermes plugins install feishu` does."""
+    sentence = ("The Feishu/Lark chat platform is not available in this version of Hermes: the plugin stays off. "
+                "Its folder, settings and data are kept as they are.")
+    client = Client(tmp_path)
+    try:
+        row = next(item for item in client.ok("plugins.search", {"query": "feishu"})["plugins"]
+                   if item["id"] == "feishu")
+        assert row["unavailable"] == sentence
+        assert all(not item["unavailable"] for item in client.ok("plugins.search", {"tier": "included"})["plugins"])
+        for method, params in (("plugins.inspect", {"source": "catalog:feishu"}),
+                               ("plugins.install", {"source": "catalog:feishu", "revision": "r", "enabled": True})):
+            reply = client.call(method, params)
+            assert reply["error"]["message"] == sentence and reply["error"]["data"]["kind"] == "invalid_params"
+        assert not (tmp_path / "plugins" / "feishu").exists()
     finally:
         client.close()

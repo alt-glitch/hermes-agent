@@ -87,15 +87,18 @@ class _Tally:
     input: int = 0
     output: int = 0
     cache_read: int = 0
+    cache_write: int = 0
     reasoning: int = 0
 
     def __call__(self, event: Event) -> None:
         if isinstance(event, UsageReported):
             usage = event.usage
-            # `main`'s input tokens leave out what the cache served (`usage_pricing.normalize_usage`).
-            self.input += max(0, usage.prompt_tokens - usage.cache_read_tokens)
+            # `main`'s report counts the whole prompt as input, the cache's reads and writes beside it (its
+            # sessions row leaves them out: `Usage.input_tokens`); measured against `main`, item 66's differential.
+            self.input += usage.prompt_tokens
             self.output += usage.completion_tokens
             self.cache_read += usage.cache_read_tokens
+            self.cache_write += usage.cache_write_tokens
             self.reasoning += usage.reasoning_tokens
 
     def report(self, session: Session, result: TurnResult) -> dict[str, Any]:
@@ -112,8 +115,9 @@ class _Tally:
         else:
             counters = {
                 "estimated_cost_usd": 0.0, "cost_status": "unknown", "cost_source": "none", "input_tokens": self.input,
-                "output_tokens": self.output, "cache_read_tokens": self.cache_read, "cache_write_tokens": 0,
-                "reasoning_tokens": self.reasoning, "total_tokens": self.input + self.output}
+                "output_tokens": self.output, "cache_read_tokens": self.cache_read,
+                "cache_write_tokens": self.cache_write, "reasoning_tokens": self.reasoning,
+                "total_tokens": self.input + self.output}
         report: dict[str, Any] = {
             **counters, "api_calls": result.api_calls + (1 if failed else 0), "model": route.model,
             "provider": route.provider or "custom", "session_id": session.id,

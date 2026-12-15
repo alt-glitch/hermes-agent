@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dia
 import { Switch } from '../ui/switch'
 import { Controls, order } from './controls'
 import type { Inventory } from './inventory'
+import { TerminalBackendPanel } from './terminal-backends'
 
 // Keep adapter-only and internal rows out of Desktop's switch-all operation.
 const hidden = new Set(['discord', 'discord_admin', 'yuanbao', 'context_engine', 'moa'])
@@ -118,6 +119,7 @@ export const Tools = ({ profile, catalog, needle }: Props) => {
                 onCheckedChange={enabled => void change([detail.name], enabled)}
               />
             </div>
+            {detail.name === 'terminal' && <TerminalBackendPanel key={profile} profile={profile} />}
             {detail.tools.map(tool => (
               <div key={tool} className="cap-actions text-xs select-text">
                 <code>{tool}</code>

@@ -10,6 +10,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from hermes.core.config.store import Config
 from hermes.tools.questions.types import Clarify, ClarifyQuestion, ClarifyReply, NoReply, Outcome
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
@@ -29,7 +30,7 @@ def clarify(args: Mapping[str, Any], ctx: ToolContext) -> str:
     offered = [choices for _text, (choices, _multi) in parsed]
     shown = _Shown(ctx)
     question = Clarify(tuple(ClarifyQuestion(f"q{i}", shown.one(text), _recommended(shown.labels(choices)), multi)
-                             for i, (text, (choices, multi)) in enumerate(parsed)))
+                             for i, (text, (choices, multi)) in enumerate(parsed)), timeout=wait(ctx.config))
     try:
         reply = ctx.ask(question)
     except Exception as error:  # a host bug ends this call, not the turn
@@ -38,7 +39,9 @@ def clarify(args: Mapping[str, Any], ctx: ToolContext) -> str:
     responses = [_response(q, text, choices, answers)
                  for q, (text, _), choices in zip(question.questions, parsed, offered, strict=True)]
     result: dict[str, object] = {"responses": responses, "outcome": _outcome(reply)}
-    if isinstance(reply, NoReply) and reply.notice:
+    if isinstance(reply, NoReply) and reply.notice and reply.outcome is not Outcome.CANCELLED:
+        # A surface's own reason (an undelivered question) is relayed; a stopped turn's is not: main answers a
+        # cancelled clarify with no notice (gateway/session_clarify_batch.py), and its model sees only the outcome.
         result["notice"] = reply.notice
     return json.dumps(result, ensure_ascii=False)
 
@@ -74,12 +77,13 @@ def _questions(raw: object) -> list[tuple[str, tuple[tuple[str, ...], bool]]] | 
 
 
 def _recommended(choices: tuple[str, ...]) -> tuple[str, ...]:
-    if len(choices) < 2 or _unmarked(choices[0]) != choices[0]:
+    if len(choices) < 2 or unmarked(choices[0]) != choices[0]:
         return choices
     return (f"{choices[0]} {RECOMMENDED}", *choices[1:])
 
 
-def _unmarked(text: str) -> str:
+def unmarked(text: str) -> str:
+    """*text* without the recommendation mark the first choice carries (presentation, never an answer)."""
     stripped = str(text).strip()
     if stripped.casefold().endswith(RECOMMENDED.casefold()):
         return stripped[:-len(RECOMMENDED)].strip()
@@ -114,7 +118,7 @@ def _response(question: ClarifyQuestion, text: str, offered: Sequence[str],
               answers: Mapping[str, str | tuple[str, ...] | None]) -> dict[str, object]:
     raw = answers.get(question.id)
     value = _clean(raw, question.multi_select) if raw not in (None, "") else None
-    back = dict(zip((_unmarked(c) for c in question.choices), offered, strict=True))
+    back = dict(zip((unmarked(c) for c in question.choices), offered, strict=True))
     if back and value:
         value = [back.get(v, v) for v in value] if isinstance(value, list) else back.get(value, value)
     status = "answered" if value else ("skipped" if question.id in answers else "unanswered")
@@ -126,7 +130,7 @@ def _clean(raw: str | tuple[str, ...] | None, multi: bool) -> str | list[str]:
     """The answer without presentation: no recommendation mark; a multi-select answer is a list
     (sent as a list, a JSON array, or one typed answer)."""
     if not multi:
-        return _unmarked(raw if isinstance(raw, str) else ", ".join(raw or ()))
+        return unmarked(raw if isinstance(raw, str) else ", ".join(raw or ()))
     items: Sequence[object]
     if isinstance(raw, str):
         try:
@@ -136,10 +140,23 @@ def _clean(raw: str | tuple[str, ...] | None, multi: bool) -> str | list[str]:
         items = decoded if isinstance(decoded, list) else [raw]
     else:
         items = raw or ()
-    return [_unmarked(str(item)) for item in items if str(item).strip()]
+    return [unmarked(str(item)) for item in items if str(item).strip()]
 
 
 def _outcome(reply: object) -> str:
     if isinstance(reply, NoReply) and reply.outcome is not Outcome.ANSWERED:
         return reply.outcome.value
     return "submitted"
+
+
+def wait(config: Config) -> float | None:
+    """How long every surface waits for an answer (`main`'s resolve_clarify_timeout): `clarify.timeout` when set,
+    else `agent.clarify_timeout`, else 90; not a number: 90; zero or less: no limit."""
+    raw = config.get(("clarify", "timeout"))
+    if raw is None:
+        raw = config.get(("agent", "clarify_timeout"), 90)
+    try:
+        seconds = int(raw)
+    except (TypeError, ValueError):
+        seconds = 90
+    return float(seconds) if seconds > 0 else None

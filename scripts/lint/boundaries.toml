@@ -41,6 +41,12 @@ owner = "model"
 layer = 2
 owner = "tools"
 
+# External secret sources (Bitwarden, 1Password) applied to a profile's environment after `.env`: kept out of
+# hermes.tools so the CLI's config commands, the gateway and ACP reach it without loading the tool catalogue.
+[package."hermes.secrets"]
+layer = 2
+owner = "plugins"
+
 # ARCHITECTURE.md: plugins "sit beside layer 2 to 4": the host binds plugins into the surfaces (CLI commands,
 # gateway platforms, RPC methods, slash commands), so it imports up to layer 4, and layers 2 to 4 import it.
 [package."hermes.plugins"]
@@ -85,7 +91,8 @@ owner = "cli"
 
 [sideways]
 # Kanban tools resolve the same shared board and workspace as the CLI and desktop.
-"hermes.tools" = ["hermes.model", "hermes.kanban"]
+# The egress proxy's `credential_source: bitwarden` reads the same `bws` the start-up secret source does.
+"hermes.tools" = ["hermes.model", "hermes.kanban", "hermes.secrets"]
 "hermes.plugins" = ["hermes.model", "hermes.tools"]
 "hermes.telemetry" = ["hermes.model", "hermes.tools"]
 "hermes.rpc" = ["hermes.slash"]

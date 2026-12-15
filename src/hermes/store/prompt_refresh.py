@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from hermes.core.ids import SessionId
 from hermes.store.db import Database
-from hermes.store.sessions import text_hash
+from hermes.store.sessions import STABLE_PROMPT_CHARS, STABLE_PROMPT_OF, text_hash
 
 PROFILE_KEY = "prompt_refresh.epoch"
 SESSION_PREFIX = "prompt_refresh.epoch:"
@@ -60,15 +60,17 @@ def has_prompt(db: Database, session_id: SessionId) -> bool:
         (session_id,)).fetchone()))
 
 
-def repin(db: Database, session_id: SessionId, prompt: str, epoch_number: int) -> None:
-    """Store *prompt* as the session's prompt and, when *epoch_number* is not 0, record that it satisfies that
-    refresh epoch, in one transaction (`main` stamps no epoch when none was requested)."""
+def repin(db: Database, session_id: SessionId, prompt: str, epoch_number: int, stable_chars: int) -> None:
+    """Store *prompt* as the session's prompt, its first *stable_chars* characters its stable tier (`stable_prompt`),
+    and, when *epoch_number* is not 0, record that it satisfies that refresh epoch, in one transaction (`main` stamps
+    no epoch when none was requested)."""
     digest = text_hash(prompt)
 
     def write(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (digest, prompt))
-        conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ? WHERE id = ?",
-                     (digest, session_id))
+        conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, model_config = json_set(CASE "
+                     "WHEN json_valid(model_config) THEN model_config ELSE '{}' END, ?, ?, ?, ?) WHERE id = ?",
+                     (digest, f"$.{STABLE_PROMPT_CHARS}", stable_chars, f"$.{STABLE_PROMPT_OF}", digest, session_id))
         if epoch_number:
             conn.execute("UPDATE sessions SET model_config = json_set(CASE WHEN json_valid(model_config) THEN "
                          "model_config ELSE '{}' END, ?, ?) WHERE id = ?", (f"$.{APPLIED}", epoch_number, session_id))

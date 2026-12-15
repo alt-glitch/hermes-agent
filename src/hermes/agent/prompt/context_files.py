@@ -11,13 +11,14 @@ import os
 import queue
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.agent.compaction.policy import rough
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import ContextFile
+from hermes.core import units
 from hermes.tools.knowledge import threats
 
 logger = logging.getLogger(__name__)
@@ -34,8 +35,17 @@ _HEADING = re.compile(r"#{1,6} \S")
 def read_text(path: Path, facts: Facts) -> str | None:
     """`path.read_text()` on a daemon thread: a network filesystem can block a cold read forever,
     which would stall the first turn. None after `context_file_read_timeout` seconds."""
-    timeout = facts.inputs.config.get("context_file_read_timeout")
-    timeout = float(timeout) if isinstance(timeout, (int, float)) and timeout > 0 else 5.0
+    return read_within(path, read_seconds(facts.inputs.config.data))
+
+
+def read_seconds(config: Mapping[str, object]) -> units.Seconds:
+    """`context_file_read_timeout` (default five seconds)."""
+    timeout = config.get("context_file_read_timeout")
+    return units.seconds(timeout if isinstance(timeout, (int, float)) and timeout > 0 else 5.0)
+
+
+def read_within(path: Path, timeout: units.Seconds) -> str | None:
+    """`path.read_text()` on a daemon thread; None after *timeout* seconds."""
     result: queue.Queue[str | Exception] = queue.Queue(maxsize=1)
 
     def reader() -> None:
@@ -55,7 +65,8 @@ def read_text(path: Path, facts: Facts) -> str | None:
     return value
 
 
-def _cap(facts: Facts) -> int:
+def cap(facts: Facts) -> int:
+    """The prompt's limit for one context file: `context_file_max_chars`, else scaled to the window."""
     configured = facts.inputs.config.get("context_file_max_chars")
     if isinstance(configured, (int, float)) and not isinstance(configured, bool) and configured > 0:
         return int(configured)
@@ -64,9 +75,9 @@ def _cap(facts: Facts) -> int:
     return max(_MAX_CHARS, min(int(facts.context_length * _CHARS_PER_TOKEN * _WINDOW_FRACTION), _CEILING))
 
 
-def truncate(content: str, filename: str, facts: Facts, *, read_path: str) -> str:
-    """Head and tail kept around a marker naming the omitted headings and the file to read."""
-    limit = _cap(facts)
+def truncate(content: str, filename: str, limit: int, *, read_path: str) -> str:
+    """*content* within *limit* characters (`cap` for the prompt's files): head and tail kept around a marker naming
+    the omitted headings and the file to read; unchanged when it fits."""
     if len(content) <= limit:
         return content
     logger.warning("Context file %s TRUNCATED: %d chars exceeds limit of %d", filename, len(content), limit)
@@ -111,7 +122,7 @@ def scanned(source: str, label: str, facts: Facts, files: list[ContextFile] | No
         if findings:
             files.append(ContextFile(label, rough(source), "flagged" if user_authored else "blocked"))
         else:
-            files.append(ContextFile(label, rough(source), "truncated" if size > _cap(facts) else "loaded"))
+            files.append(ContextFile(label, rough(source), "truncated" if size > cap(facts) else "loaded"))
     if not findings:
         return content
     if user_authored:
@@ -273,13 +284,13 @@ def render(facts: Facts, files: list[ContextFile] | None = None) -> str:
                 sections.append(section + "\n\n")
             else:
                 name = label if family == "AGENTS.md" else family
-                sections.append(truncate(section, name, facts, read_path=str(path)))
+                sections.append(truncate(section, name, cap(facts), read_path=str(path)))
         if not sections:
             continue
         if family == ".cursorrules":
-            project = truncate("".join(sections), ".cursorrules", facts, read_path=str(cwd / ".cursorrules"))
+            project = truncate("".join(sections), ".cursorrules", cap(facts), read_path=str(cwd / ".cursorrules"))
         elif len(sections) > 1:
-            project = truncate("\n\n".join(sections), "AGENTS.md (directory chain)", facts,
+            project = truncate("\n\n".join(sections), "AGENTS.md (directory chain)", cap(facts),
                                read_path=str(cwd / "AGENTS.md"))
         else:
             project = sections[0]

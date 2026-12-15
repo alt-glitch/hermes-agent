@@ -28,6 +28,11 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 
+_log = logging.getLogger(__name__)
+_NT = os.name == "nt"
+_O_PATH = getattr(os, "O_PATH", 0)  # Linux: a descriptor that pins an inode and holds no POSIX locks
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
 BUSY_TIMEOUT_MS = Millis(5000)
 INSPECT_TIMEOUT = Seconds(5.0)  # how long a diagnostic read waits on a live writer
 WRITE_ATTEMPTS = 4
@@ -45,6 +50,10 @@ def wanted_lock(path: Path) -> str:
 
 class StoreError(Exception):
     pass
+
+
+class UnsafeLink(sqlite3.OperationalError):
+    """A database name that is a link Hermes does not follow (`owner_only`): it fails like any other open."""
 
 
 class StoreBusy(StoreError):
@@ -128,6 +137,71 @@ def _identity(path: Path) -> tuple[int, int] | None:
     return info.st_dev, info.st_ino
 
 
+def owner_only(path: Path) -> None:
+    """Make a database about to be opened for writing, and its `-wal`/`-shm`, mode 0600 (`main`'s
+    `_secure_state_db_files`, 1916cb249d): a new file is created 0600, so SQLite gives its sidecars the
+    same mode; an existing one is tightened through an inode pinned without a lock-bearing descriptor
+    (closing an ordinary one would drop this process's POSIX locks on the file, a live connection's
+    included). A link is refused (`UnsafeLink`) before SQLite can follow it (#109857), except the
+    operator's own link from the database's name to an existing store of theirs (#145075), which is
+    followed; the store it names is tightened too, as `main`'s registry does (it resolves the name before
+    the store is secured)."""
+    if _NT:
+        return
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | os.O_CLOEXEC, 0o600))
+    except FileExistsError:  # an existing file, or a link (O_EXCL never follows one)
+        pass
+    except (IsADirectoryError, PermissionError):
+        return  # not a database, or a folder this user cannot write: SQLite's own open error says so
+    for name in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        try:
+            found = os.lstat(name)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(found.st_mode):
+            if name == path and _operators_link(path, found):
+                target = path.resolve()  # main's registry resolves the name first, so the store is tightened
+                if stat.S_IMODE(os.lstat(target).st_mode) != 0o600:
+                    _chmod_pinned(target, 0o600)
+                continue
+            raise UnsafeLink(f"{name} is a symbolic link Hermes does not follow: a database here must be a file, "
+                             "or your own link to a store of your own")
+        if stat.S_ISREG(found.st_mode) and stat.S_IMODE(found.st_mode) != 0o600:
+            try:
+                _chmod_pinned(name, 0o600)
+            except PermissionError:  # another user's file this user may still write: open it as before
+                _log.warning("%s belongs to another user; its mode stays %o", name, stat.S_IMODE(found.st_mode))
+
+
+def _operators_link(link: Path, found: os.stat_result) -> bool:
+    """A link this user owns to an existing file this user owns. A dangling one is refused: SQLite would
+    create the store wherever it points, such as an unmounted volume's mount point."""
+    try:
+        target = os.stat(link)
+    except OSError:
+        return False
+    return found.st_uid == os.geteuid() and target.st_uid == os.geteuid() and stat.S_ISREG(target.st_mode)
+
+
+def _chmod_pinned(path: Path, mode: int) -> None:
+    """chmod the inode `lstat` saw, never a link swapped in since: pinned with O_PATH on Linux, else a
+    chmod that does not follow links."""
+    if not _O_PATH:
+        os.chmod(path, mode, follow_symlinks=False)
+        return
+    fd = os.open(path, _O_PATH | _O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        if stat.S_ISLNK(os.fstat(fd).st_mode):  # swapped in since the lstat
+            raise UnsafeLink(f"{path} became a symbolic link while it was being opened")
+        try:
+            os.chmod(f"/proc/self/fd/{fd}", mode)
+        except FileNotFoundError:  # no /proc (a minimal sandbox): leave the mode rather than chmod a name
+            _log.debug("no /proc: %s keeps its mode", path)
+    finally:
+        os.close(fd)
+
+
 class Database:
     def __init__(self, path: Path, conn: sqlite3.Connection, upgraded: UpgradeReport | None = None) -> None:
         self.path = path
@@ -144,14 +218,18 @@ class Database:
     @classmethod
     def open(cls, path: Path, schema: str, init: Callable[[sqlite3.Connection], None], plan: Plan,
              current: int | None, *, backup_dir: Path | None = None, busy_ms: Millis = BUSY_TIMEOUT_MS,
-             known: Callable[[sqlite3.Connection], bool] = lambda conn: False) -> Database:
+             known: Callable[[sqlite3.Connection], bool] = lambda conn: False,
+             private: bool = False) -> Database:
         """Open (creating if new) the file at *path*. *schema* names a DDL file in
         `src/hermes/store/schema/`; *init* writes the rows a fresh file starts with, in the
         same transaction as the DDL. An existing file is first brought up to date by *plan*
         (a copy goes to *backup_dir* before its first change), unless *known* says the caller
         already saw this very file up to date, and must then say *current* (None: a file with no
-        version, as `main` writes several)."""
+        version, as `main` writes several). *private*: the file and its sidecars are the owner's
+        alone (`owner_only`)."""
         path.parent.mkdir(parents=True, exist_ok=True)
+        if private:
+            owner_only(path)
         conn = sqlite3.connect(path, timeout=to_seconds(busy_ms), isolation_level=None, check_same_thread=False)
         try:
             conn.execute(f"PRAGMA busy_timeout={busy_ms}")

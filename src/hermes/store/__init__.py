@@ -33,12 +33,27 @@ from hermes.store.records import (
     StoredSession,
     UsageDelta,
 )
-from hermes.store.sessions import SessionStore, open_state
+from hermes.store.sessions import SessionStore, open_state, stable_prompt
 
 __all__ = [
-    "ChatColumns", "CompactionGuard", "Database", "HistoryMissing", "IdentityCollision", "MessageRecord",
-    "SchemaMismatch", "SessionRecord", "SessionStore", "StoreBusy", "StoreError", "StoredSession", "UsageDelta",
-    "open_existing_state", "open_state", "purge_profile", "rekey_profile",
+    "ChatColumns",
+    "CompactionGuard",
+    "Database",
+    "HistoryMissing",
+    "IdentityCollision",
+    "MessageRecord",
+    "SchemaMismatch",
+    "SessionRecord",
+    "SessionStore",
+    "StoreBusy",
+    "StoreError",
+    "StoredSession",
+    "UsageDelta",
+    "open_existing_state",
+    "open_state",
+    "purge_profile",
+    "rekey_profile",
+    "stable_prompt",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

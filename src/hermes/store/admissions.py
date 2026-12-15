@@ -256,11 +256,17 @@ class Admissions:
                 found[key[len(HOLD_PREFIX):]] = frozenset(r for r in requests if isinstance(r, str))
         return found
 
-    def abandon_started(self, epoch: int) -> int:
-        """Inputs another process started and never finished: their outcome is unknown."""
-        return self.db.write(lambda conn: conn.execute(
-            "UPDATE session_admissions SET status = 'unknown' WHERE principal_id = ? AND status = 'started'"
-            " AND owner_epoch IS NOT ?", (PRINCIPAL, epoch)).rowcount)
+    def abandon_started(self, epoch: int) -> list[Admission]:
+        """Inputs another process started and never finished: their outcome is unknown. Returns them (as they were
+        before, oldest first)."""
+        def write(conn: sqlite3.Connection) -> list[Admission]:
+            where = "principal_id = ? AND status = 'started' AND owner_epoch IS NOT ?"
+            rows = conn.execute(f"SELECT {_COLUMNS} FROM session_admissions WHERE {where} ORDER BY seq",
+                                (PRINCIPAL, epoch)).fetchall()
+            conn.execute(f"UPDATE session_admissions SET status = 'unknown' WHERE {where}", (PRINCIPAL, epoch))
+            return [_admission(row) for row in rows]
+
+        return self.db.write(write)
 
 
 _COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, outcome, payload_json, lineage_json"

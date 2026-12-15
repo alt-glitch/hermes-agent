@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 from hermes.agent.context_usage import ContextOccupancy
 from hermes.agent.conversation.parts import Message
+from hermes.agent.loop_guard import Mark
 from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.model import AssistantTurn, Classified, ReasoningDelta, Route, TextDelta, ToolCall, Usage
 from hermes.tools import DeniedBy, Status
@@ -73,6 +74,7 @@ class ToolFinished:
     produced: int | None = None        # characters the tool produced before the result cap (None: not run)
     capped: bool = False               # the cap replaced the result with a summary and a saved file
     denied_by: DeniedBy | None = None  # who refused a DENIED call
+    stopped: bool = False              # it returned because the turn was stopped (the wire shows it interrupted)
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,8 +247,16 @@ class MemoryUnavailable:
     notice: str
 
 
+@dataclass(frozen=True, slots=True)
+class LoopGuarded:
+    """The tool-loop guard spoke about one call: each mark is (signal, detector) as `main` meters it
+    (`repeated_tool_call` for a warning or notice, `loop_detected` for a refusal or a halt)."""
+
+    marks: tuple[Mark, ...]
+
+
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
          | QuestionClosed | Retrying | UsageReported | Replied | RowStored | CompactionStarted | CompactionWarning
          | Compacted | CompactionEnded | CompletionReady | RouteChanged | SteersLanded | TurnEnded
-         | ImagesAttached | ImageNoted | MemoryUnavailable)
+         | ImagesAttached | ImageNoted | MemoryUnavailable | LoopGuarded)
 EventSink = Callable[[Event], None]

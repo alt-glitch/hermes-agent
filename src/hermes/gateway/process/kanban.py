@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 
 log = logging.getLogger(__name__)
+TICK = 5.0   # `main`'s notifier interval and first delay (gateway/kanban_watchers.py): each tick opens every board
 _WAKE = {
     "completed",
     "gave_up",
@@ -162,6 +163,7 @@ async def notify(runtime: Runtime, env: Mapping[str, str], *, legacy: bool) -> N
         return
     clean = 0.0
     seen = Reconciled()  # each board's schema is checked on its first open, not on every tick (`main` the same)
+    await asyncio.sleep(TICK)   # the adapters connect first
     while True:
         try:
             listed = await asyncio.to_thread(boards.listed, include_archived=False)
@@ -185,4 +187,4 @@ async def notify(runtime: Runtime, env: Mapping[str, str], *, legacy: bool) -> N
                         log.exception("kanban: could not deliver %s event %d", board.slug, delivery.event.id)
         except (OSError, ValueError):
             log.exception("kanban: could not list boards")
-        await asyncio.sleep(2)
+        await asyncio.sleep(TICK)

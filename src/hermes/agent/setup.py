@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes_plugin.memory import is_core_memory_provider
 
+from hermes import secrets as secret_sources
 from hermes.agent.conversation import codec
 from hermes.agent.conversation.parts import Message, ToolResult, stub_of
 from hermes.agent.delegation import backends as delegation_backends
@@ -33,7 +34,7 @@ from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
-from hermes.core.config.views import AgentSection, CompressionSection, MemorySection, SkillsSection
+from hermes.core.config.views import AgentSection, CompressionSection, MemorySection, SecretsSection, SkillsSection
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
@@ -68,6 +69,7 @@ from hermes.plugins import (
     profile_skill_dirs,
     skill_dirs,
 )
+from hermes.secrets.redaction import SecretPairs, exact_secrets
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state, rescue
 from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
@@ -84,6 +86,7 @@ from hermes.tools import (
 )
 from hermes.tools.bots.message import with_message_agent
 from hermes.tools.bots.roster import BOT_CHAT_TITLE, Roster
+from hermes.tools.device.dispatch import run_on_device
 from hermes.tools.exec import PolicyError
 from hermes.tools.exec import policy as terminal_policy
 from hermes.tools.knowledge.skills import preload
@@ -134,6 +137,7 @@ class Setup:
     skills: SkillLaunch = field(default_factory=SkillLaunch)
     state: ConversationState = field(default_factory=ConversationState, repr=False)
     launch_environ: Mapping[str, str] = field(default_factory=dict, repr=False)  # before the home's .env
+    source_secrets: SecretPairs = field(default=(), repr=False)  # what a secret source set: masked in results
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,10 +178,12 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     if isolated and options.skills:
         raise preload.Unavailable("--skills cannot preload profile skills in an isolated session.")
     launch_environ, environ = environ, _with_dotenv(home, environ)
+    source_secrets: SecretPairs = ()
     if options.ignore_user_config:
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get, keep_good=True)
+        environ, config, source_secrets = _with_secret_sources(home, config, environ)
     plugins = _plugins(home, environ, options)
     table = _providers(plugins)
     try:
@@ -211,7 +217,7 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     # review. Do not expose chat hooks, prompt insertions or third-party tools.
     return Setup(home, environ, config, route, store, packages, options, owner, memory,
                  None if task else plugins, memory_notice=notice, providers=table, skills=skills, state=state,
-                 launch_environ=launch_environ)
+                 launch_environ=launch_environ, source_secrets=source_secrets)
 
 
 def _memory(home: Home, options: SessionOptions, config: Config,
@@ -279,6 +285,23 @@ def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) ->
     from hermes.plugins.runtime.shared import shared
 
     return shared(home, environ, Path.cwd())
+
+
+def _with_secret_sources(home: Home, config: Config, environ: dict[str, str]) -> tuple[dict[str, str], Config,
+                                                                                         SecretPairs]:
+    """The enabled external secret sources (`secrets.*`: Bitwarden, 1Password) over `.env`, as `main` applies them
+    at start-up; a failing source is logged and the session goes on. The config is read again when a source set
+    a variable, since config.yaml may name it (`${VAR}`). Last: the applied values every tool result masks."""
+    section = config.view(SecretsSection)
+    if not secret_sources.any_enabled(section):
+        return environ, config, ()
+    applied, report = secret_sources.overlay(home.path, section, environ)
+    for line in report.warnings():
+        log.info("secret source: %s", line)
+    exact = exact_secrets(report.in_effect(applied))
+    if not report.provenance:
+        return applied, config, exact
+    return applied, ConfigStore(home.path).load(lookup=applied.get, keep_good=True), exact
 
 
 def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
@@ -562,7 +585,8 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
         model=setup.route.model, provider=setup.route.provider, platform=options.platform,
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
         Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=tools.live_toolsets,
-               skip_context_files=options.ignore_rules or options.child is not None, explain_files=explain_files,
+               skip_context_files=not context_files(options), explain_files=explain_files,
+               load_soul=not (options.ignore_rules or options.child is not None),
                skip_memory=options.child is not None or options.curator is not None,
                toolchain=toolchain, preloaded_skills=skills.text,
                now=Instant(now) if now is not None else None,
@@ -625,7 +649,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                            setup.home, setup.config, setup.environ, cwd,
                            accept=options.accept_hooks, delegated=options.child is not None),
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
-                       bots=options.bot_door,
+                       bots=options.bot_door, exact_secrets=setup.source_secrets, device_dispatch=run_on_device,
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
 
@@ -735,9 +759,9 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
 def _delta(usage: Usage | None) -> UsageDelta | None:
     if usage is None:
         return None
-    # `main`'s input tokens leave out what the cache served (`usage_pricing.normalize_usage`); reports add it back.
-    return UsageDelta(api_calls=1, input_tokens=max(0, usage.prompt_tokens - usage.cache_read_tokens),
-                      output_tokens=usage.completion_tokens, cache_read_tokens=usage.cache_read_tokens,
+    # `main`'s input tokens leave out what the cache served or wrote (`usage_pricing.normalize_usage`).
+    return UsageDelta(api_calls=1, input_tokens=usage.input_tokens, output_tokens=usage.completion_tokens,
+                      cache_read_tokens=usage.cache_read_tokens, cache_write_tokens=usage.cache_write_tokens,
                       reasoning_tokens=usage.reasoning_tokens)
 
 
@@ -780,3 +804,10 @@ class Sink:
             self.created = True
         withheld = "withheld_prompt" in (meta.metadata or {})
         self.stored(row, message_id, message.uid or "", meta.message, withheld)
+
+
+def context_files(options: SessionOptions) -> bool:
+    """Whether the conversation reads project context files (AGENTS.md, ...): into its prompt at the start, and those
+    of the directories its tools reach into their results (`prompt.hints`). Not for `--ignore-rules` (and safe
+    mode), a delegated child, or a conversation opened without them (`project_files`)."""
+    return options.project_files and not (options.ignore_rules or options.child is not None)
