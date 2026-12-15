@@ -189,11 +189,11 @@ class Api:
             case _:
                 return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
 
-    async def _member_run(self, request: Request, path: str) -> Response | Stream:
+    async def _member_run(self, request: Request, route: str) -> Response | Stream:
         """The run routes under a room grant (main's `_check_run_auth`): a member turn a group on another install
         starts here, and its status, events, approvals and stop, each needing its own permission of the grant and
         seeing only the seat's own runs."""
-        run_id, _, action = path.removeprefix("/v1/runs").strip("/").partition("/")
+        run_id, _, action = route.removeprefix("/v1/runs").strip("/").partition("/")
         permission: Permission = (
             "stop" if action in ("stop", "resolve-unknown") else "approve" if action in ("approval", "clarify")
             else "status" if request.method == "GET" else "dispatch")

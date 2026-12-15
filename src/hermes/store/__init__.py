@@ -79,6 +79,7 @@ __all__ += [
     "records",
     "retention",
     "room_files",
+    "room_grants",
     "room_sessions",
     "rooms",
     "routes",

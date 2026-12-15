@@ -32,6 +32,7 @@ from hermes.gateway.bots import grants
 from hermes.gateway.bots.grants import GrantError, Permission
 from hermes.gateway.inbound.ledger import ROOM_RUN_PREFIX
 from hermes.gateway.listener.server import Request, Response
+from hermes.rpc.group_types import InviteRoomMember, NotThisSeat, RoomLink, RoomLinkOff, RoomLinkOn, RoomMemberGrant
 from hermes.store.room_grants import Outranked, RoomGrants, Scope
 from hermes.store.room_sessions import remote_member_session
 from hermes.tools.toolsets import Facts, Table, platform_toolsets
@@ -43,6 +44,9 @@ PREFIX = "/v1/room-members/"
 _IDENTITY = ("room_id", "home_install_id", "authority_gateway_id", "authority_epoch", "member_id")
 _SEAT = (*_IDENTITY, "target_install_id", "target_profile")
 _STORE_FAILURES = (sqlite3.Error, OSError)
+_GRANT_FAILURES = (ValueError, KeyError, TypeError, RuntimeError, *_STORE_FAILURES)
+"""Every way a grant check fails (forged, expired, fenced, another seat's, a store or secret that cannot be read): the
+grant's own answer, as main's routes give it."""
 
 
 class Renew(ValueError):
@@ -97,10 +101,10 @@ class RoomMembers:
         self._json = answer
         self.grants = RoomGrants(runtime.home.root)
 
-    async def handle(self, request: Request, path: str, *, keyed: bool) -> Response | None:
+    async def handle(self, request: Request, route: str, *, keyed: bool) -> Response | None:
         """The answer for a room-member route, or None for a path that is not one. *keyed*: the request carries the
         API key (only an invitation needs it; the rest authenticate with their grant)."""
-        match request.method, path.removeprefix(PREFIX):
+        match request.method, route.removeprefix(PREFIX):
             case "POST", "invitations":
                 return await self._invitation(request, keyed=keyed)
             case "GET", "capabilities":
@@ -111,6 +115,49 @@ class RoomMembers:
                 return await asyncio.to_thread(self._revoke, request)
             case _:
                 return None
+
+    # -- the operator's side (groups.roomLink / groups.peer.invite / groups.peer.revoke) -----------------------------
+
+    def link(self) -> RoomLink:
+        """Whether a room hosted elsewhere can seat this profile's agent now (main's `room_link`)."""
+        if not grants.secret_available(self.runtime.home.root):
+            return RoomLinkOff(reason="gateway_roomlink_secret_unavailable")
+        try:
+            catalog = self._catalog(self._local(None))
+        except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError):   # approvals off, among others
+            return RoomLinkOff(reason="execution_policy_unsupported")
+        endpoint = catalog.endpoint or {}
+        url = endpoint.get("url")
+        if endpoint.get("available") is not True or not isinstance(url, str):
+            return RoomLinkOff(reason="endpoint_required")
+        return RoomLinkOn(profile=self.runtime.home.profile.name,
+                        catalog=grants.canonical(catalog.mapping()).decode("ascii"), endpoint_url=url)
+
+    def invite(self, params: InviteRoomMember) -> RoomMemberGrant:
+        """`groups.peer.invite`: the same grant and seat an invitation over HTTP mints."""
+        body: dict[str, Any] = {"room_id": params.room_id, "home_install_id": params.home_install_id,
+                                "authority_gateway_id": params.authority_gateway_id,
+                                "authority_epoch": params.authority_epoch, "member_id": params.member_id,
+                                "ttl_seconds": params.ttl_seconds}
+        if params.status_ttl_seconds is not None:
+            body["status_ttl_seconds"] = params.status_ttl_seconds
+        minted = self.mint(body)
+        catalog = grants.Catalog.parse(minted["catalog"])
+        url = (catalog.endpoint or {}).get("url")
+        return RoomMemberGrant(grant=str(minted["grant"]), target_profile=str(minted["target_profile"]),
+                               catalog=grants.canonical(catalog.mapping()).decode("ascii"),
+                               endpoint_url=url if isinstance(url, str) else "",
+                               expires_at=_time(minted, "expires_at"),
+                               status_expires_at=_time(minted, "status_expires_at"))
+
+    def revoke(self, grant: str) -> None:
+        """`groups.peer.revoke`: fence the seat a grant of this profile names (main's `session_group_peers._revoke`)."""
+        claims = grants.decode(self._secret(create=False), grant, "status", time.time())
+        try:
+            self._local(claims)
+        except ValueError as error:
+            raise NotThisSeat(str(error)) from error
+        self.grants.revoke(_scope(claims), _hard_expiry(claims), time.time())
 
     # -- member turns (the run routes under a grant) ------------------------------------------------------------------
 
@@ -126,7 +173,7 @@ class RoomMembers:
         try:
             claims = self._claims(request, permission)
             self._local(claims)
-        except Exception as error:  # every failure of a grant check is the grant's answer, as main's run routes give it
+        except _GRANT_FAILURES as error:
             raise Refused(self._refused(error)) from error
         return _run_scope(claims)
 
@@ -160,7 +207,7 @@ class RoomMembers:
             session = remote_member_session(self.runtime.app.services.catalog.db,
                                             home_install_id=dispatch.home_install_id, room_id=dispatch.room_id,
                                             member_id=dispatch.member_id, profile=local.profile)
-        except Exception as error:  # main answers every dispatch failure with its own text, as a 403
+        except _GRANT_FAILURES as error:  # main answers each with its own text, as a 403
             raise Refused(self._dispatch_refused(error)) from error
         fingerprint = hashlib.sha256(grants.canonical(
             {"input": dispatch.prompt, "hosted_room_dispatch": dispatch.mapping(),
@@ -221,12 +268,12 @@ class RoomMembers:
             return self._error(400, "Invitation is missing required room authority fields.", "invalid_request_error",
                                "invalid_room_invitation")
         try:
-            invitation = await asyncio.to_thread(self.invite, body)
+            invitation = await asyncio.to_thread(self.mint, body)
         except (*_STORE_FAILURES, RuntimeError, TypeError, ValueError, Outranked) as error:
             return self._error(400, str(error), "invalid_request_error", "invalid_room_invitation")
         return self._json(201, {"object": "hermes.room_member.invitation", **invitation})
 
-    def invite(self, body: Mapping[str, Any]) -> JsonObject:
+    def mint(self, body: Mapping[str, Any]) -> JsonObject:
         """Mint and reserve one grant for this profile (main's `_issue_invitation`; also `groups.peer.invite`)."""
         local = self._local(None)
         ttl = float(body.get("ttl_seconds", 3600))
@@ -254,7 +301,7 @@ class RoomMembers:
             claims = self._claims(request, "status")
             local = self._local(claims)
             catalog = self._catalog(local)
-        except Exception as error:  # every failure of a grant check is the grant's answer, as main's route gives it
+        except _GRANT_FAILURES as error:
             return self._refused(error)
         return self._json(200, {"object": "hermes.room_member.capabilities", **{k: claims[k] for k in _IDENTITY},
                                 "target_profile": local.profile, "catalog": catalog.mapping()})
@@ -283,7 +330,7 @@ class RoomMembers:
                                  grant_id=f"grant-refresh-{uuid.uuid4().hex}", policy_digest=policy.policy_digest,
                                  issued_at=now, ttl=ttl, status_expires_at=horizon,
                                  permissions=_permissions(claims))
-        except Exception as error:  # as above: the grant's own answer
+        except _GRANT_FAILURES as error:
             return self._refused(error)
         return self._json(200, {"object": "hermes.room_member.grant", "grant": token, "expires_at": now + ttl,
                                 "status_expires_at": horizon, "execution_policy": policy.mapping()})

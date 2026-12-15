@@ -1719,6 +1719,12 @@ GROUPS_UPLOAD = Method("groups.upload", gt.UploadGroupFile, GroupAttachment,
                        "Keep a composer file for the next message.", Lane.WRITE)
 GROUPS_APPROVE = Method("groups.approve", gt.ApproveGroupTurn, Ok,
                         "Allow once or deny a member's pending tool call.", Lane.WRITE)
+GROUPS_ROOM_LINK = Method("groups.roomLink", Empty, gt.RoomLinkState,
+                          "Whether a group on another install can seat this profile's agent.")
+GROUPS_PEER_INVITE = Method("groups.peer.invite", gt.InviteRoomMember, gt.RoomMemberGrant,
+                            "Seat this profile's agent in a group hosted on another install.", Lane.WRITE)
+GROUPS_PEER_REVOKE = Method("groups.peer.revoke", gt.RevokeRoomMember, Ok,
+                            "Take back a seat this gateway granted.", Lane.WRITE)
 
 
 # Agent Screen.

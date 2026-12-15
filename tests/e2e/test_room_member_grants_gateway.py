@@ -192,3 +192,46 @@ def test_main_verifies_the_grant_catalog_and_seat_this_gateway_minted(gateway) -
     assert client.call("POST", "/v1/room-members/grants/revoke", {}, grant=invitation["grant"])[0] == 200
     after = run_baseline(MAIN_READS, invitation, home=str(home))
     assert after["current"] is False and after["revoked"] is True
+
+
+def _rpc(home: Path, method: str, **params: object) -> dict[str, Any]:
+    """One call as the desktop makes it on this gateway's socket: the whole JSON-RPC reply."""
+    from tests.e2e.test_bot_relay_gateway import _rpc as desktop_call
+
+    return desktop_call(home, method, **params)
+
+
+def test_the_operator_lends_an_agent_to_a_group_on_another_computer_and_takes_it_back(gateway) -> None:
+    """main's groups.peer.invite / groups.peer.revoke (gateway/session_group_peers.py): the desktop asks the member's
+    gateway for a grant, carries it to the room's home, and can fence the seat again."""
+    client, home = gateway("approvals:\n  mode: manual\n" + LINK)
+    link = _rpc(home, "groups.roomLink")["result"]["link"]
+    assert link["enabled"] is True and link["profile"] == "default"
+    assert link["endpoint_url"] == "https://member.example.test/hermes"
+    catalog = json.loads(link["catalog"])
+
+    refused = _rpc(home, "groups.peer.invite", **{**ROOM, "authority_epoch": 0})["error"]
+    assert refused["data"]["reason"] == "invalid_params"
+    granted = _rpc(home, "groups.peer.invite", **ROOM, ttl_seconds=600)["result"]
+    assert granted["target_profile"] == "default" and granted["endpoint_url"] == link["endpoint_url"]
+    assert json.loads(granted["catalog"]) == catalog   # the catalog the room's home pins, byte for byte
+    assert 0 < granted["expires_at"] - time.time() <= 600 and granted["status_expires_at"] == granted["expires_at"]
+
+    # The grant is the one the HTTP routes honour: the room's home reads the same catalog with it.
+    status, read = client.call("GET", "/v1/room-members/capabilities", grant=granted["grant"])
+    assert status == 200 and read["catalog"] == catalog and read["member_id"] == ROOM["member_id"]
+
+    assert _rpc(home, "groups.peer.revoke", grant="x.y")["error"]["data"]["reason"] == "invalid_room_grant"
+    assert _rpc(home, "groups.peer.revoke", grant=granted["grant"])["result"] == {"ok": True}
+    assert client.call("GET", "/v1/room-members/capabilities", grant=granted["grant"]) == (403, RENEW)
+
+
+@pytest.mark.parametrize(("config", "reason"), [
+    ("approvals:\n  mode: \"off\"\n" + LINK, "execution_policy_unsupported"),   # a remote turn never runs unprompted
+    ("approvals:\n  mode: manual\n", "endpoint_required"),                      # nowhere for the room to reach it
+])
+def test_a_gateway_that_cannot_seat_its_agent_says_why(gateway, config: str, reason: str) -> None:
+    _client, home = gateway(config)
+    assert _rpc(home, "groups.roomLink")["result"]["link"] == {"enabled": False, "reason": reason}
+    refused = _rpc(home, "groups.peer.invite", **ROOM)["error"]
+    assert refused["data"]["reason"] == "room_link_unavailable" and reason in refused["message"]
