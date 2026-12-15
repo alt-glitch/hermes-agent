@@ -10,8 +10,9 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
   (goal: missing 0 and guess 0; UNPROVEN_AT_MOST 292, only goes down)
 - Features verified end to end: 0/10 (6 in progress: notifications, quick entry, windows, permissions,
   keep-awake, F12; E2E pending)
-- Merge points recorded: 0 landable; MP1 HELD at 0458c81c55 until E2E batch b3 passes (49855907ac after it is
-  ledger-only)
+- Merge points recorded: 0 landable; MP1 HELD at 0458c81c55: E2E batch b3 FAILED 200/1 (2026-12-14 20:40Z)
+  on `round trip: window.claimF12` (timed out waiting for F12 in the page, tests/e2e/rows/windows.ts:229, load 34).
+  Branch is 14 commits ahead of integration and behind it (b7ff34b396 not merged yet).
 
 ## Merge points (newest first)
 - MP1 HELD (E2E pending) at 0458c81c55 (integration 87288d4c0f, unchanged). Slices: IPC ledger (25ee4b0f97,
@@ -119,3 +120,16 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
 - 20:06 ledger: boot-fact rows read (49855907ac, unproven 292). Waiter b3 still waiting (scale Electron batch).
   NEXT: when b3.log ends, read it; if green, MP1 = 0458c81c55 (+49855907ac ledger) is landable: move it to the
   top as MP1 with the b3 result. Then the order under "Missing rows by owner".
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+- 2026-12-15 session 2 (status-only: the operator's request was a status question, so no code changed): b3.log read:
+  200 pass / 1 fail (window.claimF12 round trip). No waiters left running; disk 89 GB free.
+  NEXT: merge rewrite/first-principles (b7ff34b396: sync(2) fix + desktop-v1 MP7) into rw/desktop-host; read
+  desktop-v1.md for answers to the four asks (zod, F12 from keybinds, keep-awake toast, notify dispatch); diagnose
+  claimF12 on the merged head (alone, Electron quiet; then check before-input-event swallowing F12 vs main), no
+  loosened waits; rerun checks.sh + desktop suites + E2E from a fresh snapshot; record MP1 at the merged head
+  (full suite pending if no slot in 45 min). Then guess->read ledger rows (hermes:api, user-device:*, sendSync),
+  then missing rows in the listed order.

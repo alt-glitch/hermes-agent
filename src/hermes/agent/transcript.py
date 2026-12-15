@@ -320,7 +320,7 @@ class Transcript:
         else:
             row = {"role": "tool", "content": content, "tool_call_id": call_id}
         result = ToolResult(call_id, call.name, Output(content if isinstance(content, str) else tuple(content)),
-                            Ending(outcome.status, outcome.denied_by, took), outcome.edits, outcome.program)
+                            Ending(outcome.status, outcome.denied_by, took, outcome.stopped), outcome.edits, outcome.program)
         self._append(row, RowMeta(message=result), result)
         if not self._round.open_ids():
             self._round = None

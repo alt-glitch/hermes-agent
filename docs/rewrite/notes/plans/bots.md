@@ -7,6 +7,19 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
 
 ## Merge points (newest first)
 
+- 2026-12-15 00:50 MERGE POINT (slice 6b, desktop relay loop + slice 4 foundations) = 37926acb63, FULL SUITE PENDING
+  (LEAD-1215 item 1: my waiter sat 4.5 h without a slot; the integration batch's full run is the evidence).
+  = 6df372e23b + integration b7ff34b396 merged (old TUI files deleted upstream; the new TUI already ignores
+  bot_relay.outbox.pending; contract.ts regenerated; tern bundle rebuilt, build.ts --check clean).
+  At 37926acb63: checks.sh rc=0, ty/ruff/boundaries/patterns clean, slop 0 rose, type rows 0, just
+  typecheck/lint/fmt-check 0 (tmp/bots/checks-37926acb63.txt); bots area suites 27 files rc=0
+  (tmp/bots/area-37926acb63.log, now incl. the two grants differentials); just desktop test 646/0 at f5e0770404
+  (tmp/bots/desktop-unit-f5e07.log; no desktop file differs from 37926acb63). Carried from 6df372e23b (no bots file
+  changed by the merge): bots Electron file 15/15, relay property 12/12, replays 8/8 red, shuffled x3 clean.
+  A user can now: message an agent on another saved machine from Bot Chat and be woken with its answer.
+  Optional ride-along (test only, no source): 827c21bfaa main takes over a shared-state.db the rewrite created.
+- 2026-12-15 00:15 session start (round 3): stopped my stale full-suite waiter (pid 2471198; its tree lacked
+  4e7a7c249d, the sync(2) hang); merged integration b7ff34b396.
 - 2026-12-14 20:15 MP CANDIDATE (slice 6b) = 6df372e23b, wt2/bots-mp re-pointed and rebuilt (the detached full-suite
   waiter, tmp/bots/full-mp6b.sh -> full-mp6b.out, runs there when it gets a slot; ~10 workers queued). At 6df372e23b:
   checks.sh clean (tmp/bots/checks-mp-6df372e23b.txt); bots Electron file 15/15 (tmp/bots/e2e-mp6b.log, 20:14);
@@ -378,50 +391,34 @@ table, own `case` arms); (c) groups.peer.invite/revoke/register + RemoteSeat in 
 "needs a gateway with peer support" refusals); (d) the home's peer transport running a member turn; (e) desktop
 invite flow over connections.dial (mint on the member's connection, register on the home's); E2E two installs.
 
-## Resume here (next steps, in order) -- rewritten 2026-12-14 19:15
-1. MP candidate 6df372e23b (slice 6b; top of file; was df7b67ddab). Pending: the queued full suite (tmp/bots/full-mp6b.out, run in
-   wt2/bots-mp; compare failures with the base list in full-mp1b.out: vault, version, setup x5, TUI metrics,
-   kanban, approval-detect timing are base) and Python shuffled x3 (shuffle/s6b.out). Both clean -> mark it
-   MERGE POINT at the top.
-2. Slice 4 (remote seats), started. Done (gateway/bots/grants.py, tests/differential/test_bot_grants_vs_main.py,
-   4 tests green, each with a mutation shown red): token issue/decode/unverified reads, catalog, execution policy,
-   link URL rules (b468b90ba2 and before); signing key derived as main + install_id file interop (b468b90ba2);
-   policy_for(profile, config, toolsets) (approvals.mode, agent.max_turns as main); served_endpoint (default /
-   own / override / multiplexed /p/<profile> mirror, bb18fc3f10). NOT yet wired: no caller; the config key
-   gateway.room_link_url is not in core/config/table.py yet (add with step c; main reads it from the gateway
-   section, gateway/config.py:856); the toolsets argument comes from platform_toolsets(table, config,
-   "api_server", facts) at the call site. Next, in order:
-   b. DONE (store/room_grants.py, b670932f02 + 6c2a83ec8c; differential test_room_grants_vs_main.py: same answers
-      on a seeded 160-step sequence + cross-reads of each side's file; 2 mutations red). Was: main gateway/hosted_rooms.py:717-790 (revoke_room_grant_scope, reserve_peer_room,
-      peer_room_grant_is_current, room_grant_is_revoked) over persistence/gateway/hosted_rooms.py's
-      hosted_room_peers protocol (docstrings at :670-695 state each write) in the "shared" placement. Tables
-      (persistence/sqlite/gateway/_hosted_rooms_schema.py:94-124): hosted_room_revoked_grants (scope_key PK =
-      sha256(compact_json of the 7 scope claims), expires_at, revoked_before), hosted_room_peer_reservations
-      (room_id, member_id, target_profile PK, authority_gateway_id, authority_epoch>=1, expires_at, revoked_at,
-      created/updated_at), hosted_room_owed_revokes (home side). The "shared" placement is the install's
-      hosted-room file (gateway/platforms/api_server_room_grants.py `_room_store`: open_persistence(profile_scope())
-      'shared') = `<root>/shared-state.db` (persistence/sqlite/gateway/_hosted_store.py:39 shared_state_path; a
-      named profile's is the root's). SQL to reproduce: persistence/sqlite/gateway/hosted_room_peers.py:157-235
-      (revoke: purge expired, upsert scope row with MAX(expires_at)/MAX(revoked_before), revoke the matching
-      reservation; reserve: purge expired, refuse when a live reservation of room+profile or the member's own row
-      outranks (AuthorityConflictError 'peer room reservation authority changed'), revoke lower epochs, upsert with
-      MAX(expires_at), revoked_at NULL) and :384-403 (is_revoked: issued_at <= revoked_before of an unexpired
-      scope row; is_current: live unrevoked reservation with the exact authority). Plan: store/room_grants.py on
-      `<root>/shared-state.db` with main's two tables (CREATE IF NOT EXISTS, main's DDL), differential: main's
-      store and ours on the same file, alternating writers.
-   BEFORE wiring c: store/room_grants.py creates <root>/shared-state.db with only its two tables; main branches on
-      that file existing (persistence/sqlite/gateway/hosted_room_driver.py:891) and a read-only handle never
-      migrates a partial schema. Add a differential: on a home where only the rewrite created shared-state.db, main
-      lists and creates a room and reads the grant tables; fix (full main DDL or main's schema steps) if it fails.
-   c. member side: groups.peer.invite / groups.peer.revoke rpc + POST /v1/room-members/invitations, GET
-      .../capabilities, POST .../grants/refresh, .../grants/revoke, .../runs/close (own `case` arms in
-      gateway/api/openai.py + ENDPOINTS rows; gateway-v1 agreed), HermesRoom auth on /v1/runs with the policy.
-   d. home side: groups.peer.register + RemoteSeat in store/rooms.py; the peer transport (main
-      tui_gateway/hosted_room_peer_http.py + peer_transport.py) running a member turn; owed revokes.
-   e. desktop: invite flow over connections.dial (mint on the member's connection, register on the home's).
+## Resume here (next steps, in order) -- rewritten 2026-12-15 01:00
+1. MP 37926acb63 recorded (top of file, full suite pending per LEAD-1215). Nothing to do unless the integration
+   batch's full run sends a failure back here.
+2. Slice 4 (remote seats). DONE: (a) grants.py + differential; (b) store/room_grants.py + differential, and
+   827c21bfaa main takes over a shared-state.db only the rewrite created (writes + reads, mutation red);
+   (c1) f5e0770404 gateway/bots/room_members.py: POST /v1/room-members/invitations, GET .../capabilities,
+   POST .../grants/refresh, .../grants/revoke, routed in gateway/api/openai.py before the API-key check (only
+   invitations need the key). E2E tests/e2e/test_room_member_grants_gateway.py 3/3 (main verifies our grant,
+   catalog and seat). gateway.room_link_url is read raw from the gateway section (main has no default for it;
+   no table row added, so `config` output stays main's).
+   NEXT, in order:
+   c2. The member turn itself: HermesRoom auth on POST /v1/runs (+ /events, /stop, approvals) with the grant's
+       execution policy (toolsets, approval mode, max_iterations), run namespace room_run_scope(claims), idempotency
+       key `room:<task>:<generation>`; POST /v1/room-members/runs/close (find_or_close on the run idempotency
+       store; main api_server_room_grants.py:278, api_server_runs.room_run_scope). Read main's api_server_runs.py
+       room paths first.
+   c3. groups.peer.invite / groups.peer.revoke RPC (main tui_gateway/methods_groups.py:282-327; codes 4120/4122;
+       capability session:operator; invite refuses without durable run idempotency storage) reusing
+       RoomMembers.invite; contract.ts regenerated; test_rpc_contract.
+   d. home side: groups.peer.register (live probe of capabilities, pin the catalog digest) + RemoteSeat in
+      store/rooms.py; the peer transport (main tui_gateway/hosted_room_peer_http.py + peer_transport.py) running a
+      member turn; owed revokes (192f308159 ceiling), the fixes listed under "Slice 4 intent".
+   e. desktop invite flow over connections.dial (mint on the member's connection, register on the home's); E2E
+      with two installs.
 3. Slice 3 (replication), slice 7 (display.install/observe/switchSandboxImage), slice 2 Electron confirmation.
 4. Open small items: cross-connection roster rows in the desktop (other machines' agents; main's attention
-   badge), notify-only/relayed author records pruning by age.
+   badge), notify-only/relayed author records pruning by age, hide Bot Mode surfaces when panels' `hermes-bots`
+   feature switch is off (services.features.state; panels built the switch 43bfbfe564).
 
 ## From gateway (W5, 2026-12-14 00:00 UTC): the API route table
 I am editing `src/hermes/gateway/api/openai.py` (route `match` and `ENDPOINTS`/`FEATURES`) on rw/gateway-v1-next for
@@ -479,3 +476,8 @@ main's `gateway/relay/adapter.py` (the "relay" platform: one generic adapter fro
 negotiated per descriptor) has 12 capability rows unproven (media, edit, delete, buttons, reactions, threads, drafts,
 typing). The rewrite's `src/hermes/gateway/platforms/relay.py` is text only. Is it yours (team relay, 2026-12-12
 commits 196dd15be8..17c0ded0c4)? If not, I take it; answer under "From bots" in plans/gateway-platforms.md.
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

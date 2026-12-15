@@ -40,7 +40,10 @@ def normalize(text: str) -> str:
 
 
 def golden_page(path: tuple[str, ...]) -> str:
-    return (GOLDEN / "cli" / ("hermes" + "".join(f" {p}" for p in path) + ".txt").replace(" ", "__")).read_text()
+    """`main`'s help page, or its intended copy (a difference with a row in `contracts/intended/REASONS.md`)."""
+    name = ("hermes" + "".join(f" {p}" for p in path) + ".txt").replace(" ", "__")
+    intended = GOLDEN / "intended" / "cli" / name
+    return (intended if intended.is_file() else GOLDEN / "cli" / name).read_text()
 
 
 @pytest.mark.parametrize("path", PATHS, ids=lambda p: " ".join(p) or "hermes")

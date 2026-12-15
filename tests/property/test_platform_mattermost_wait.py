@@ -22,6 +22,7 @@ HEADERS = st.one_of(st.none(), st.text(max_size=12),
 @settings(max_examples=2000, deadline=None)
 @given(HEADERS, HEADERS, st.sampled_from([429, 403, 404, 500]), st.binary(max_size=40))
 @example("1e400", None, 429, b"{}")
+@example("0\x1f", None, 429, b"")   # the counterexample the oracle itself could not read
 def test_any_wait_hint_is_finite_and_capped(retry: str | None, reset: str | None, status: int, body: bytes) -> None:
     headers = {k: v for k, v in (("retry-after", retry), ("x-ratelimit-reset", reset)) if v is not None}
     result = _refused(Reply(status, headers, body))
@@ -31,5 +32,7 @@ def test_any_wait_hint_is_finite_and_capped(retry: str | None, reset: str | None
         assert wait is None
     elif wait is not None:
         assert math.isfinite(wait.seconds) and 0 <= wait.seconds <= 3600
-    if status == 429 and retry is not None and retry.isascii() and retry.strip().isdigit() and int(retry) <= 3600:
-        assert wait is not None and wait.seconds == float(retry)
+    # The oracle reads the header as the parser does: stripped (`str.strip` also takes \x1c-\x1f, which `int` keeps).
+    if status == 429 and retry is not None and retry.isascii() and retry.strip().isdigit() \
+            and int(retry.strip()) <= 3600:
+        assert wait is not None and wait.seconds == float(retry.strip())

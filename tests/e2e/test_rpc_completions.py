@@ -92,3 +92,43 @@ def test_a_result_that_arrives_while_the_person_is_asked_waits_for_the_answer(wo
     assert [t["outcome"] for t in _turns(peer)] == ["answered", "answered"] and target.exists()
     history = peer.call("sessions.messages", {"session": "ask"})["messages"]
     assert history[-1]["parts"][0]["text"] == "The count came back: 3."
+
+
+def test_a_result_left_by_a_killed_server_runs_when_the_conversation_is_opened_again(world: Any) -> None:
+    """A background child whose server was killed mid-run is recorded `unknown` by the next server, and that result
+    runs as the conversation's next turn as soon as the conversation is opened there (no message from the person
+    needed). main replays undelivered completions at process start for the session that owns them
+    (agent/subagents/background.py `restore_undelivered_completions`, `recover_abandoned_delegations`; #97202, a
+    desktop reload). Before: the result waited until something else woke the conversation."""
+    from tests.e2e.test_rpc_stop_holds import _serve
+    from tests.integration.waiting import until
+
+    home, log = world([
+        {"when": "Survey the notes", "tool_calls": [{"name": "delegate_task",
+                                                     "arguments": {"goal": "Count the lines of notes.txt"}}]},
+        {"when": "Survey the notes", "text": "One subagent is on it."},
+        {"when": "Count the lines", "text": "word " * 100, "chunk_delay": 0.2},   # still streaming when killed
+        {"when": "Survey the notes", "text": "The subagent was lost; I will count them myself."}])
+    server, peer = _serve(home)
+    try:
+        peer.call("session.follow", {"session": "bg"})
+        peer.call("turn.send", {"session": "bg", "request": "bg-1", "text": "Survey the notes.",
+                                "create": {"source": "tui"}})
+        peer.pump(lambda: [t["outcome"] for t in _turns(peer)] == ["answered"], timeout=60)
+        until(lambda: any("Count the lines" in json.dumps(body["messages"]) for body in _requests(log)), timeout=30)
+    finally:
+        server.kill()
+        server.wait(timeout=10)
+    server, peer = _serve(home)
+    try:
+        peer.call("session.follow", {"session": "bg"})
+        peer.call("session.info", {"session": "bg"})
+        peer.pump(lambda: len(_turns(peer)) >= 1, timeout=60)
+        assert [t["outcome"] for t in _turns(peer)] == ["answered"]
+        last = _requests(log)[-1]["messages"][-1]
+        assert last["role"] == "user" and "outcome unknown" in json.dumps(last["content"])
+        history = peer.call("sessions.messages", {"session": "bg"})["messages"]
+        assert history[-1]["parts"][0]["text"] == "The subagent was lost; I will count them myself."
+    finally:
+        server.kill()
+        server.wait(timeout=10)

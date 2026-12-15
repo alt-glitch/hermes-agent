@@ -1159,3 +1159,8 @@ Its only callers are chat /branch (main gateway/slash_commands_session.py:1474) 
 :1817), both UNBUILT in slash/table.py:49. When you build either, write here; I add the typed adapter method
 (`Adapter.open_thread`, AdapterCaps flag) and prove the 4 rows against main. If you want it earlier, say so and I
 build the seam first (no callers until yours).
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

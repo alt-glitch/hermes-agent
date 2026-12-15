@@ -297,7 +297,7 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             result = await adapter.send(Outbound(ReplyTarget(topic), args["text"]))
         case "approval":
             row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
-            result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, REASON),
+            result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, REASON, "5 minutes"),
                                                  buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))))
         case _:
             raise AssertionError(step.op)

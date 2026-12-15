@@ -51,8 +51,10 @@ class Settings:
     launch_timeout: float
     inactivity_timeout: units.Seconds
     dialog_policy: DialogPolicy
-    dialog_timeout: float
+    dialog_timeout: units.Seconds
     real_profile: bool         # `browser.use_real_profile` consent
+    real_profile_pin: str      # the source profile folder to snapshot ("" = the browser's last used)
+    real_profile_autoclose: bool  # a locked-profile error offers `hermes browser close-profile`
     terminal_local: bool
 
     @property
@@ -137,7 +139,9 @@ def read(ctx: ToolContext, live_cdp: str = "") -> Settings:
         inactivity_timeout=units.seconds(max(parse_int(_user_browser(ctx).get("inactivity_timeout")
                                                        or _env(ctx, "BROWSER_INACTIVITY_TIMEOUT"), 120), 30)),
         dialog_policy=next((p for p in DialogPolicy if p.value == policy), DialogPolicy.MUST_RESPOND),
-        dialog_timeout=dialog_timeout if dialog_timeout > 0 else 300.0,
+        dialog_timeout=units.seconds(dialog_timeout if dialog_timeout > 0 else 300.0),
         real_profile=parse_bool(b.get("use_real_profile"), False),
+        real_profile_pin=str(b.get("real_profile_pin") or "").strip(),
+        real_profile_autoclose=parse_bool(b.get("real_profile_autoclose"), False),
         terminal_local=_terminal_local(ctx),
     )

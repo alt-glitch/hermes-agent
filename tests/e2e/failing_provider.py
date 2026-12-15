@@ -37,6 +37,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
+# The headers that pin a conversation to one backend (Codex, xAI, a quirk's session header), logged per request.
+AFFINITY = ("session_id", "x-client-request-id", "x-grok-conv-id", "x-session-id")
+
 CREDENTIAL_HEADERS = ("authorization", "x-api-key", "api-key")
 
 
@@ -119,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
                             "stream_options": "stream_options" in body,
                             "status": step.get("status", 200), "drop": step.get("drop", ""),
                             "tail": (body.get("messages") or [None])[-2:],
+                            "affinity": {name: self.headers.get(name) for name in AFFINITY if self.headers.get(name)}
+                            | ({"prompt_cache_key": body["prompt_cache_key"]} if "prompt_cache_key" in body else {}),
                             "at": received})
         if "status" in step:
             raw = step.get("body", {"error": {"message": "error"}})

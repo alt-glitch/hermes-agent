@@ -8105,7 +8105,6 @@
       "settings.vault.sources.blurb",
       "settings.vault.sources.disabledDesc",
       "settings.vault.sources.lock",
-      "settings.vault.sources.lockedDesc",
       "settings.vault.sources.masterPasswordPlaceholder",
       "settings.vault.sources.notInstalled",
       "settings.vault.sources.statusLocked",

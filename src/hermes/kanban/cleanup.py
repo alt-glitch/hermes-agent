@@ -33,9 +33,15 @@ def scratch_directory(root: Path, task: Task) -> Path | None:
 
 
 def _live(store: KanbanStore, root: Path) -> set[Path]:
+    """Workspaces still in use: a live card's, and a finished parent's while a child still works (`main`'s
+    9405cd0812 keeps that one for the child; another card's release must not take it either)."""
+    tasks = store.tasks(include_archived=True)
+    status = {task.id: task.status for task in tasks}
+    waited_on = {link.parent_id for link in store.links()
+                 if link.child_id not in status or status[link.child_id] not in _TERMINAL}
     live = set()
-    for task in store.tasks():
-        if task.status in _TERMINAL:
+    for task in tasks:
+        if task.status in _TERMINAL and task.id not in waited_on:
             continue
         if task.workspace_path:
             live.add(Path(task.workspace_path).expanduser().resolve())

@@ -226,7 +226,9 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
         return
     decision = reply.decision if isinstance(reply, ApprovalReply) else ""
     if decision == "deny":
-        refuse(gate.denied, "denied", "person")
+        why = reply.reason if isinstance(reply, ApprovalReply) else None
+        # main's `/deny <reason>` (approval/gate.py `reason_addendum`), so the agent can adapt
+        refuse(gate.denied, "denied", "person", reason_addendum=f' Reason given by the user: "{why}".' if why else "")
         return
     if decision not in ("once", "session", "always"):
         run.fire(Event.REFUSED, Block(text.UNRECOGNIZED, "unrecognized_answer", by="person"))
