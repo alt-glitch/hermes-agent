@@ -9,11 +9,11 @@ hermes:backend:recycle	kept	ipc:backend.recycle	guess	Same: Restart Hermes.
 hermes:boot-progress	merged	ipc:backend.changed;ipc:runtime.changed	guess	Boot steps travel in BackendStatus.step and the installer's status.
 hermes:boot-progress:get	merged	ipc:backend.status;ipc:runtime.status	guess	The current boot step is read with the backend's status.
 hermes:bootstrap:cancel	kept	ipc:runtime.cancel	guess	Same: cancel the first-run install.
-hermes:bootstrap:continue-local	missing		-	main lets a user on the remote-or-local choice continue with a local install; not traced yet.
+hermes:bootstrap:continue-local	merged	ipc:runtime.install	read:main electron/main.ts:13719	Continue on this computer starts the first-run install (main's continueFirstRunLocalBootstrap); here runtime.install starts it or joins the running one (ipc/features/runtime.ts).
 hermes:bootstrap:event	merged	ipc:runtime.line;ipc:runtime.changed	guess	Installer output lines and stage changes are two pushes.
 hermes:bootstrap:get	kept	ipc:runtime.status	guess	Same: the installer's state after a reload.
 hermes:bootstrap:repair	kept	ipc:runtime.repair	guess	Same: repair the install.
-hermes:bootstrap:reset	missing		-	main resets the bootstrap state to start over; not traced yet.
+hermes:bootstrap:reset	merged	ipc:backend.retry	read:main electron/main.ts:13631	Reload and retry: main tore down the primary backend, cleared the latched failures and started again; backend.retry retries the primary backend (main/handlers.ts backend.retry).
 hermes:browser-popout:closed	kept	ipc:window.browserClosed	guess	Same: a browser pop-out closed, the tab docks again.
 hermes:capturePreview	kept	ipc:browser.capture	guess	Same: capture the preview page.
 hermes:close-preview-requested	missing		-	main asks the renderer to close the preview (a shortcut caught in main); not traced yet.
