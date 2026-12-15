@@ -118,7 +118,7 @@ class PortalStandIn:
 def signed_in(portal: str) -> dict[str, Any]:
     """auth.json for a Nous account signed in to `portal` (a fixed, far-future grant: no refresh is needed)."""
     return {"version": 1, "active_provider": "nous", "providers": {"nous": {
-        "access_token": "fictional-portal-token", "token_type": "Bearer", "scope": "inference:invoke billing:manage",
+        "access_token": "fictional-portal-token", "token_type": "Bearer", "scope": "inference:invoke",
         "expires_at": "2099-01-01T00:00:00+00:00", "obtained_at": "2026-12-15T00:00:00+00:00",
         "portal_base_url": portal, "inference_base_url": f"{portal}/v1", "client_id": "hermes-cli"}}}
 
