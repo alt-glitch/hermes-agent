@@ -1,7 +1,9 @@
 """Config and pairing for the connected profile, provided by the running gateway."""
 
-from typing import TYPE_CHECKING, Protocol
+from dataclasses import replace
+from typing import TYPE_CHECKING, Literal, Protocol
 
+from hermes.plugins import management
 from hermes.rpc import messaging as msg
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
@@ -59,7 +61,25 @@ def _host(call: Call[Services]) -> MessagingHost:
 
 
 def channels(call: Call[Services], params: m.Empty) -> msg.MessagingChannels:
-    return _host(call).channels()
+    listing = _host(call).channels()
+    return replace(listing, available=_available(call, listing))
+
+
+_BADGES: dict[str, Literal["official", "verified"]] = {"included": "official", "official": "official",
+                                                       "verified": "verified"}
+
+
+def _available(call: Call[Services], listing: msg.MessagingChannels) -> tuple[msg.CatalogPlatform, ...]:
+    """main's "Available to install": the catalogue's official and verified messaging platforms that are
+    neither installed for the profile nor one of the platforms listed above. A plugin left out of this
+    version stays in the list; installing it says so (the plugin host's refusal)."""
+    shown = {channel.platform for channel in listing.channels}
+    installed = {row.id for row in management.installed(call.services.home)}
+    return tuple(msg.CatalogPlatform(name=row.name, title=row.title or row.name, summary=row.description,
+                                     badge=_BADGES[row.tier])
+                 for row in management.offers("", "all")
+                 if row.category == "platform" and row.tier in _BADGES
+                 and row.name not in installed and row.name not in shown)
 
 
 def update(call: Call[Services], params: msg.UpdateChannel) -> msg.MessagingChannel:

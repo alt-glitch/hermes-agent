@@ -6,6 +6,19 @@ Gallery `/home/dev/workspaces/_refs/tmp/panels/gallery/` (each finished screen b
 Judge: `_refs/tmp/panels/bin/judge.sh NAME [scenario...]` (logs `_refs/tmp/panels/judge/NAME.log`).
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes from this file plus `git log rw/panels`.
 
+## Resume 2026-12-15 00:25 (session 4, short: the operator asked for status)
+- No wip(power-checkpoint). Merged rewrite/first-principles b7ff34b396 (restore fsync fix 4e7a7c249d, gateway-platforms
+  MP1, desktop-v1 MP7) -> b5e264f305 (only generated files conflicted: contract.ts regenerated, --check 0; tern
+  rebuilt, --check 0).
+- full5 (queued 19:06 at 3771097560, never got a slot in 5.5 h, and its tree lacked the sync(2) fix so it would have
+  hung) KILLED by its own PIDs. full6 queued at b5e264f305: mpwt moved there (uv sync --all-extras --group dev, just
+  install), detached bin/full6.sh -> tmp/panels/full6.out (ends "rc=N"; results tmp/panels/full6/homes). A resumed
+  agent reads it, classifies failures against the integration's full run 14 and the known ENV rows, records the
+  result in MP6 below, deletes full6/.
+- Next, in order: Settings > Execution backend dropdown (main reads the same probes); MCP oauth session flows +
+  status pills; onboarding chat run (needs an RPC; size first, then wire desktop-host's window.size); Skills tab on
+  main's catalogue; billing 1/11; voice 7/17; pet.thumb url; toolset config panel; SSH Update all; telemetry check.
+
 ## Resume 2026-12-14 18:20 (session 3)
 - MP4 held by W0 (integration.md 16:2x: "full4 23 failed unclassified"). full4 (9f37785b66 on base 01cb94757f) is
   UNCLASSIFIED pending full5 vs W0's full13 (both at 87288d4c0f-based heads). Rows proved so far:
@@ -31,10 +44,20 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
 
 ## Merge points (newest first)
 
-- MP6 (open, after the MP5 pin): c48a2198f9 mcp.status config wins over stale hubs (test config_wins), abe569159e
-  terminal picker refuses a profile run elsewhere (test), 06806c856d dialog status re-read per revision.
+- MP6 RECORDED (full suite pending, per LEAD-1215 item 1), head b5e264f305 = MP5 b8fc753167 + c48a2198f9 mcp.status:
+  config.yaml wins over a conversation's stale hub (config disabled/removed no longer read as connected/plugin) +
+  abe569159e terminal picker neither probes nor changes a profile run elsewhere + 06806c856d MCP dialog status re-read
+  after a switch or edit + merge of rewrite/first-principles b7ff34b396. SUPERSEDES MP5 (land this, not b8fc753167).
+  Checks at b5e264f305: checks.sh s11 ALL CLEAN (ty, ruff, boundaries, patterns, slop 0 rose, types 0 over,
+  just typecheck/lint/fmt-check 0; tmp/panels/checks-s11.log); contract --check 0; tern build --check 0; area py
+  69 passed 0 failed with main set (mcp, mcp keys/status, memory status, terminal backends, vault, vault sources +
+  4 differentials vs main; tmp/panels/py-m9.log); just desktop test 656/1, the 1 = connections-store T18 stale-lock
+  property (desktop-v1's file, untouched here; 1 of 3 alone fails at host load 103, same row seen at MP5 at load 60).
+  Electron E2E: none rerun at this head (MP5's tb1/st1/fe2/mp7 sets stand; MP6's three commits are a backend status
+  merge, a backend guard and a dialog re-read, each with its own test). Full suite: full6 queued (see Resume).
+  The plain-speech list (a)-(e) under MP5 still applies; (f) is fixed here.
 
-- MP5 candidate, PINNED at b8fc753167 (session 3; supersedes MP4): MP4 re-cut + MCP slice (key, status, health toasts, bearer field, dialog
+- MP5 (SUPERSEDED by MP6, do not land alone), was PINNED at b8fc753167 (session 3; supersedes MP4): MP4 re-cut + MCP slice (key, status, health toasts, bearer field, dialog
   status) + terminal backend picker + Agents/Kanban switches. HEAD 3771097560 (merged 87288d4c0f = integration
   head at 19:20). At 3771097560: checks.sh s10 ALL CLEAN (ty, ruff, boundaries, patterns, slop 0, types 0,
   typecheck/lint/fmt-check 0); contract --check ok; tern build --check ok; just desktop test 656/0; just tui
@@ -338,3 +361,8 @@ main's `chatOnboarding.size`: first-run onboarding's setup chat size, and back. 
 components/onboarding/first-run/assembly.ts (lines 53, 76, 88, 148): 'onboarding' when the setup chat opens,
 'normal' when it ends, is skipped or replayed from Settings. Your onboarding code: wire those calls when my merge
 point lands (until then the channel does not exist on integration).
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.

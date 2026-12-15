@@ -175,11 +175,20 @@ class Finish(enum.StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Usage:
+    """One reply's tokens. `prompt_tokens` counts the whole prompt, the cache's part included (each wire's
+    parse adds what its provider reports apart); `input_tokens` is the part neither read from nor written to
+    the cache, what `main` stores as `input_tokens` (`agent/usage_pricing.py` `normalize_usage`)."""
+
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
     cache_read_tokens: int = 0
     reasoning_tokens: int = 0
+    cache_write_tokens: int = 0
+
+    @property
+    def input_tokens(self) -> int:
+        return max(0, self.prompt_tokens - self.cache_read_tokens - self.cache_write_tokens)
 
 
 @dataclass(frozen=True, slots=True)

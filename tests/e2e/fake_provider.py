@@ -40,8 +40,10 @@ mid-stream; a client that closes the stream meanwhile is noticed within 5 ms and
 `<log>.closed`).
 Any step may carry `delay` (seconds before the reply starts), `until` (a `threading.Event` the reply waits
 for, when the provider is served in-process: the test releases a turn it holds open), `finish` (the chat wire's
-`finish_reason`, e.g. `"length"` for a reply the output cap cut) and `cached` (prompt tokens the
-provider's cache served, as `usage.prompt_tokens_details.cached_tokens`).
+`finish_reason`, e.g. `"length"` for a reply the output cap cut), `cached` (prompt tokens the
+provider's cache served, as `usage.prompt_tokens_details.cached_tokens`) and `cache_write` (prompt tokens it
+stored, as `cache_write_tokens`; on the Messages wire both as Anthropic's `cache_*_input_tokens`, with
+`input_tokens` the rest).
 
 `POST .../v1/messages` is answered in Anthropic's Messages stream with the same steps; there
 `"reasoning"` is a thinking block and `"signature"` its signature. Every request is logged with its
@@ -158,9 +160,16 @@ def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
 
 def usage_of(step: dict, prompt: int) -> dict:
     usage: dict = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
-    if cached := step.get("cached"):
-        usage["prompt_tokens_details"] = {"cached_tokens": min(int(cached), prompt)}
+    read, write = _cache(step, prompt)
+    if read or write:
+        usage["prompt_tokens_details"] = {"cached_tokens": read, **({"cache_write_tokens": write} if write else {})}
     return usage
+
+
+def _cache(step: dict, prompt: int) -> tuple[int, int]:
+    """The prompt tokens the cache served (`cached`) and stored (`cache_write`), within the prompt."""
+    read = min(int(step.get("cached") or 0), prompt)
+    return read, min(int(step.get("cache_write") or 0), prompt - read)
 
 
 def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[dict]:
@@ -196,9 +205,12 @@ def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[di
 
 def message_events(step: dict, model: str, seq: int, prompt: int = 10) -> list[dict]:
     """One step as Anthropic Messages stream events."""
+    read, write = _cache(step, prompt)
+    usage = {"input_tokens": prompt - read - write, "output_tokens": 0,
+             **({"cache_read_input_tokens": read, "cache_creation_input_tokens": write} if read or write else {})}
     events: list[dict] = [{"type": "message_start", "message": {
         "id": f"msg_{seq}", "type": "message", "role": "assistant", "model": model, "content": [],
-        "usage": {"input_tokens": prompt, "output_tokens": 0}}}]
+        "usage": usage}}]
     blocks: list[tuple[dict, list[dict]]] = []
     if reasoning := step.get("reasoning"):
         deltas = [{"type": "thinking_delta", "thinking": reasoning[i:i + 7]} for i in range(0, len(reasoning), 7)]

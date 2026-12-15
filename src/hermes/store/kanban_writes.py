@@ -419,9 +419,11 @@ class BoardWriter:
         goal: Goal | None = None,
         session: SessionId | None = None,
         completion_contract: str | None = None,
+        turn_budget: int | None = None,
     ) -> TaskId:
         """A new task, linked under `parents` (an existing non-archived task with `idempotency_key` is
-        returned instead of a duplicate)."""
+        returned instead of a duplicate). *turn_budget*: a goal turn budget given without goal mode, stored as
+        `main` stores `--goal-max-turns` alone (the dispatcher reads it only in goal mode)."""
         if not title.strip():
             raise KanbanRefused("title is required")
         task = new_task_id()
@@ -445,7 +447,7 @@ class BoardWriter:
             "provider_override": pin.provider if pin else None,
             "reasoning_effort": effort,
             "goal_mode": 1 if goal else 0,
-            "goal_max_turns": goal.max_turns if goal else None,
+            "goal_max_turns": goal.max_turns if goal else turn_budget,
             "session_id": session,
             "completion_contract": completion_contract,
         }

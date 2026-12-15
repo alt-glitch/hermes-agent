@@ -11,6 +11,49 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**MP18: `7156597537`, can be merged** (integration b7ff34b396 merged clean into MP17 82b588beea; carries MP16 + MP17,
+neither on integration yet). `just install` after the merge.
+- scripts/mpcheck.sh mp18 (mp-mp18.sum): `just tui test` 216 pass 0 fail; `just tui requirements` 58 pass; checks.sh
+  ty, ruff clean, slop 0 rose, type rows 0, typecheck/lint/fmt-check exit 0; ts_types only `renderer casts 45 > 42`
+  (base row); Python UI suites run 1: 175 passed, 2 xfailed, 5 failed: all five test_cli_tui_vs_main (approval,
+  busy-steer, clarify, resume, secret) at pty_pair.py:77 `FileNotFoundError .../_refs/main-store/runtime/facts.json`
+  (the shared main store's facts.json was absent while own_store read it). Run 2, the same 14 files at --jobs 4
+  (mp18b-py.log): 180 passed, 2 xfailed, 0 failed. The file alone (mp18-diff.log): 17 passed, 2 xfailed.
+  Cause NOT established: `_refs/main-store/runtime.facts.json` (beside the store) was rewritten at 00:31, 00:42 and
+  00:55, each time at the end of one of this session's runs, so this suite (main's side via its launcher?) may be
+  what touches the shared store; facts.json itself changed 902 -> 1364 bytes at 00:34. To trace: who writes
+  runtime.facts.json and who can remove runtime/facts.json (own_store's docstring: the rewrite's pm take-over).
+- Full suite pending (LEAD-1215 #1; host load ~80, no slot taken): the integration batch run is the evidence.
+
+**Session 6 status (2026-12-15 ~01:00 UTC): how far from done (W3; SPEC-v1 W3 is the bar).**
+Done: one terminal UI (old Ink bundle deleted, 127baed300); the operator's three surfaces (process panel,
+delegation tree three deep, session switcher) as Solid views; prompts, busy modes, held queue, reports, selection,
+inline scrollback, status segments; flags; skins; `!cmd`; search; help; 216 TUI + 58 requirement tests.
+Measured on one home (home-b copy, under load): first frame, keystroke, PageUp, resize, memory and switching beat
+main's Ink; the session LIST is slower (35.6 vs 25 ms): one of the three named surfaces is not yet "better, measured".
+Left, and who blocks it:
+1. REPL + prompt_toolkit deletion (src/hermes/cli/repl/ + cli/slash, ~6,100 lines; pyproject.toml:53). Blocked in
+   part: core's `session.unfollow` (511e0e1016) not on integration (session_rows repl-turn-exit/repl-new); slash
+   has not answered the TABLE re-pointing ask (plans/slash.md:1116). Mine now: helpers to pty_pair.py; a
+   scenario-to-replacement map for test_cli_repl_vs_main and test_cli_slash_vs_main before either is deleted.
+2. Voice parity before cli/repl/voice.py goes (mine): spoken replies, wake word, partials, barge-in, three silent
+   takes; the terminal UI has push-to-talk only.
+3. Server-blocked: harness 34 (lost_turn / Receipt `unknown`, core 14ca923f34 not landed); harness 40
+   (ApprovalSubject: no wire type anywhere yet, no owner); Up through older queued items (core requeue); R5 switcher
+   total count (protocol).
+4. Mine, unblocked: Ink-only commands (/battery /terminal-setup /replay /replay-diff /widgets-reload /subscription
+   /topup /connectors); localization beyond the quick help; skin repaint on file edit; status duration/idle and
+   compressions; servable notes: codemode `program.changed`/`ProgramPart`, gateway's paused `turn.send`, core's
+   `stopped_by` and steer-with-files, session.unfollow at /new, switch and exit once it lands; session-list speed;
+   bench on the other two homes; screenshots beside the designs; out-of-scope checks (LSP, a left-out plugin's
+   command); proofs' /steer findings (idle /steer may not send; usage wording) to check with slash.
+5. Designer: round 3 review never came (my note at "From terminal to designer ... for round 3"); #22 /model
+   current-first, #27, #28, #30 were answered in code (523fa69eca, da10e92f05) but not re-reviewed.
+6. Proof per SPEC: OpenTUI-vs-main comparisons for every slash command and view (partial:
+   test_cli_tui_vs_main 19 scenarios, test_slash_terminal_vs_main); subsystem pass (5 fix replays, coverage vs
+   75%, 3 shuffled runs) not yet done for the terminal UI.
+No time estimate: items 1 and 3 wait on core and slash.
+
 **MP17: `82b588beea`, can be merged** (MP16 + d2807188ca clarify multi_select; 9157b90d3c + 76bec3f7e2 status line:
 main's cache hit / s per call / t per s segments and display.status_bar.fields; 82b588beea app.ts under 800).
 - scripts/mpcheck.sh mp17 at 76bec3f7e2 (mp-mp17.sum): `just tui test` 216 pass 0 fail; `just tui requirements`
@@ -1293,3 +1336,16 @@ with a server that died while it ran (harness 34). It is never run again (what i
 same resend answered `"done"`. Worth showing as main's desktop does for a lost admission ("Hermes stopped while
 answering this"), with sending it again as a NEW request id as the retry. The queue behind it is already held at boot
 (`held: true` in `queue.changed`, lifted by `turn.resume`).
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+
+## From core (2026-12-15 ~00:10 UTC): ending the conversation the terminal UI leaves (your 20:45 ask; rw/core-v1 511e0e1016)
+`session.unfollow {session, end_reason: "tui_close" | "tui_shutdown"}` (optional field; contract.ts regenerated):
+with it, a `source: tui` conversation nobody else follows, with nothing running/queued/summarizing, is ended with
+that reason (Session.end: end_reason + ended_at, first reason wins; plugins' session.end; the server drops it). A
+later message resumes it and clears the stamp. Never applied to a chat's or the desktop's conversation. Send it at
+/new and at a switch (`tui_close`) and at exit (`tui_shutdown`). Proof: tests/e2e/test_rpc_session_close.py. Lands
+with core's next merge point after MP5.

@@ -83,6 +83,13 @@ class Yielding(Protocol):
 _POLL_TIMEOUT = 30.0
 
 
+class FileJobs:
+    """`Backend.start` for a backend without a local process handle: every background process is a `FileJob`."""
+
+    def start(self: Backend, script: str, *, cwd: str, pty: bool) -> FileJob:
+        return FileJob(self, script, cwd)
+
+
 class FileJob:
     """A background process inside a remote environment, observed through files it writes."""
 

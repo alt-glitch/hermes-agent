@@ -25,6 +25,9 @@ from hermes.store.admissions import CRON_OWNER
 from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionFilter, SessionStore, TitleRefused, open_state, resolve_id
+from hermes.tools.scheduling.replies import silent
+
+AUTOMATED = ("cron", "webhook", "msgraph_webhook")  # the sources of runs nobody typed into (`main`'s list)
 
 
 class StoredSessions:
@@ -100,6 +103,25 @@ class StoredSessions:
                 return tip["id"] if tip else found
         except sqlite3.Error:
             return None
+
+    def silent_runs(self, *, limit: int = 1000) -> tuple[str, ...] | None:
+        """The newest automated runs whose last conversation row is a reply Hermes did not deliver because it
+        was a silence marker (`hermes.tools.scheduling.replies.silent`, the rule the cron and webhook lanes use)."""
+        if not self.db.is_file():
+            return ()
+        found = []
+        try:
+            with self._conn() as conn:
+                runs = conn.execute(f"SELECT id FROM sessions WHERE source IN ({','.join('?' * len(AUTOMATED))}) "
+                                    "ORDER BY started_at DESC, id DESC LIMIT ?", (*AUTOMATED, max(0, limit)))
+                for (run,) in runs.fetchall():
+                    last = conn.execute("SELECT role, content FROM messages WHERE session_id = ? AND role IN "
+                                        "('user', 'assistant', 'tool') ORDER BY id DESC LIMIT 1", (run,)).fetchone()
+                    if last is not None and last["role"] == "assistant" and silent(str(last["content"] or "")):
+                        found.append(run)
+        except sqlite3.Error:
+            return None
+        return tuple(found)
 
     def record(self, source: str, title: str, text: str) -> str:
         return _record(self, source, title, text)

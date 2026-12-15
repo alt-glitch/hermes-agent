@@ -60,8 +60,10 @@ class ToolLabel:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Usage:
     input_tokens: int = 0
+    """Prompt tokens neither read from nor written to the provider's cache (`main`'s session input)."""
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     reasoning_tokens: int = 0
     api_calls: int = 0
     cost_usd: float | None = None
@@ -300,6 +302,8 @@ type ApprovalDecision = Literal["once", "session", "always", "deny"]
 class ApprovalAnswer:
     kind: Literal["approval"] = "approval"
     decision: ApprovalDecision
+    reason: str | None = None
+    """With a deny: the person's words for why (a chat's `/deny <reason>`), relayed to the agent."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -77,6 +77,8 @@ interface PageSearchShellProps extends Omit<ComponentProps<'section'>, 'children
   readonly secondaryAction?: ReactNode
   /** A control at the end of the bar's main row, after the page's own controls (an inventory's agent). */
   readonly searchTrailingAction?: ReactNode
+  /** The page's own search field (main's header search): it lives in the bar's main row. */
+  readonly search?: ReactNode
 }
 
 export const PageSearchShell = ({
@@ -87,6 +89,7 @@ export const PageSearchShell = ({
   pageActions,
   pageDescription,
   pageTitle,
+  search,
   searchTrailingAction,
   secondaryAction,
   tabs,
@@ -98,7 +101,7 @@ export const PageSearchShell = ({
   const [secondarySlot, setSecondarySlot] = useState<HTMLElement | null>(null)
   const [tabTrailingSlot, setTabTrailingSlot] = useState<HTMLElement | null>(null)
   const titleCollapsed = usePageStickyTitle(scrollNode, sentinelNode)
-  const showStickyBar = Boolean(tabs?.length) || secondaryAction !== undefined
+  const showStickyBar = Boolean(tabs?.length) || secondaryAction !== undefined || Boolean(search)
   const showSecondary = showStickyBar && secondaryAction !== undefined
 
   // Switching tabs while pinned keeps the bar pinned and starts the new tab at its top.
@@ -174,6 +177,7 @@ export const PageSearchShell = ({
               title={pageTitle}
             >
               <div className="page-sticky-slot" ref={setStickySlot} />
+              {search && <div className="page-header-search">{search}</div>}
               {searchTrailingAction}
               <div
                 className="page-sticky-tab-actions"

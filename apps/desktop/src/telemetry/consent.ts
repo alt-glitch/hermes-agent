@@ -17,10 +17,10 @@ import { useEffect, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { needsRouteCheck, SKIPPED_KEY } from '../onboarding/flow'
+import { LEDGER_KEY } from '../onboarding/guidance'
 
 export const DOCS_URL = 'https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics'
-export const LEDGER_KEY = 'hermes.desktop.guidance.v1'
+export { LEDGER_KEY }
 
 /** The offer's two answers, each the two opt-ins `hermes setup` writes. */
 export type Choice = 'share' | 'off'
@@ -53,14 +53,10 @@ export const offerPlace = (consent: MetricsConsent | null, mark: OfferMark | nul
 
 /**
  * The question belongs to the moment after setup: never while the first-run provider setup is on
- * screen (`main` 90c5e8c7ab). Settled once the home catalog has a usable route, or the person chose
- * to set one up later.
+ * screen (`main` 90c5e8c7ab). Settled once the setup card is off screen for good this launch: a
+ * usable route, a runtime choice, or the person chose to set one up later (SetupLayer's phase).
  */
-export const useOnboardingSettled = (): boolean => {
-  const { models, kv } = useServices()
-  const catalog = useStore(models.state, state => state.value)
-  return catalog !== null && (kv.get(SKIPPED_KEY) === '1' || !needsRouteCheck(catalog))
-}
+export const useOnboardingSettled = (): boolean => useStore(useServices().setupPhase) === 'settled'
 
 export interface ConsentState {
   /** The answer as the backend read it; null while unread, or when the backend could not say. */

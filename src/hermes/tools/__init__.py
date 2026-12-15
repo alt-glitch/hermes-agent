@@ -120,6 +120,7 @@ __all__ += [
     "connectors",
     "delegation",
     "desktop",
+    "device",
     "discord",
     "exec",
     "files",

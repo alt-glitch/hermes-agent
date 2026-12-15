@@ -83,6 +83,7 @@ from hermes.model.credentials.providers import display_name
 from hermes.model.runtimes import left_out_notice
 from hermes.rpc import events as ev
 from hermes.rpc import prompt_context
+from hermes.rpc.device import DeviceRoutes
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
@@ -124,6 +125,7 @@ if TYPE_CHECKING:
     from hermes.store.catalog import Catalog
     from hermes.tools import ConversationState
     from hermes.tools.bots.message import BotDoor
+    from hermes.tools.mcp import Hub
     from hermes.tools.toolsets import Selection
 
 log = logging.getLogger("hermes.rpc.agent")
@@ -185,6 +187,8 @@ class AgentEngine:
     background delegation's result, a background process's completion or watch match): the registry queues it
     (`Live.completion`), and a job with `completion` set runs it here. The default drops the call: a host that
     runs no turns between the user's leaves the notification waiting for the next one."""
+    devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))
+    """Each conversation's route to the user's computer (`device.declare`); empty until a Desktop declares one."""
     bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
@@ -295,9 +299,11 @@ class AgentEngine:
                     first = (None if job.notice or opened.session.started
                              else self.first_contact(job.session))
                     behind = (Notice(Kind.FIRST_CONTACT, first),) if first else ()
+                    device = self.devices.route(job.session)
                     result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead, behind=behind,
                                                      images=self._pictures(job.attachments),
-                                                     instructions=job.instructions, desktop=desktop)
+                                                     instructions=job.instructions, desktop=desktop, device=device,
+                                                     unattended=job.unattended)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -355,6 +361,13 @@ class AgentEngine:
     def active_tools(self, key: SessionId) -> ConversationState | None:
         opened = self._opened(key)
         return opened.session.tool_state if opened else None
+
+    def mcp_hubs(self) -> tuple[Hub, ...]:
+        """The MCP hubs of the conversations open here, most recently used first. Reading never opens a
+        conversation, connects or starts a sign-in (`mcp.status`)."""
+        with self._lock:
+            opened = tuple(reversed(self._open.values()))
+        return tuple(hub for o in opened if (hub := o.session.mcp) is not None)
 
     def selected_toolsets(self, key: SessionId) -> Selection | None:
         opened = self._opened(key)
@@ -480,12 +493,11 @@ class AgentEngine:
 
     def close(self) -> None:
         """The process is ending: the plugins of every open conversation that has messages hear `session.end`
-        (`closed`); one opened ahead and never used never started."""
+        (`closed`; `Session.finish` skips one opened ahead and never used)."""
         with self._lock:
             opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
-            if entry.session.started:
-                entry.session.finish("closed")
+            entry.session.finish("closed")
             entry.session.close()
 
     def end(self, key: SessionId, reason: str) -> bool:
@@ -740,8 +752,9 @@ class _Relay:
                 if prompt is not None:
                     self.host.close_prompt(prompt, _WITHDRAWN.get(outcome.value, "cancelled"))
             case UsageReported(usage):
-                self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
+                self.host.usage(Usage(input_tokens=usage.input_tokens, output_tokens=usage.completion_tokens,
                                       cache_read_tokens=usage.cache_read_tokens,
+                                      cache_write_tokens=usage.cache_write_tokens,
                                       reasoning_tokens=usage.reasoning_tokens, api_calls=1,
                                       context_tokens=usage.prompt_tokens,
                                       model_seconds=time.monotonic() - self.asked))
@@ -861,8 +874,8 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
 
 def _reply(answer: Answer | Unanswered) -> Reply:
     match answer:
-        case ApprovalAnswer(decision=decision):
-            return ApprovalReply(decision)
+        case ApprovalAnswer(decision=decision, reason=reason):
+            return ApprovalReply(decision, reason)
         case ClarifyAnswer(answers=answers):
             return ClarifyReply(dict(answers))
         case SecretAnswer(value=value):
@@ -871,6 +884,8 @@ def _reply(answer: Answer | Unanswered) -> Reply:
             return NoReply(Outcome.TIMED_OUT, "nobody answered in time")
         case "withdrawn":
             return NoReply(Outcome.CANCELLED, "the question was withdrawn")
+        case "undelivered":
+            return NoReply(Outcome.UNDELIVERED, "the question cannot be shown where the user is")
 
 
 def _ask(_question: OpenQuestion) -> None:

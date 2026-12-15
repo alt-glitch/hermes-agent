@@ -154,6 +154,17 @@ test(`portal: plugin review rejects changed files, settings survive restart and 
     const config = readFileSync(join(w.home, 'config.yaml'), 'utf8')
     expect(config).toContain(configured)
     expect(config).not.toContain(secret)
+    // Settings > Plugins lists the plugins that declare settings and opens the same saved form.
+    await app.eval('location.hash="#/settings?tab=plugins"')
+    const row = '[data-testid="plugin-settings-row-trail"]'
+    await app.waitFor(`!!document.querySelector('${row}')`, 'plugin settings row')
+    await app.click(row)
+    await app.waitFor(
+      `document.querySelector('[role=dialog] input[name=title]')?.value===${JSON.stringify(configured)}`,
+      'saved value in Settings > Plugins',
+    )
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('[role=dialog]')", 'settings form closed')
     await app.eval('location.hash="#/capabilities?tab=skills"')
     await app.waitFor(`!!document.querySelector('[data-skill="trail:map"]')`, 'plugin skill')
     await app.click('[data-skill="trail:map"] .cap-open')
