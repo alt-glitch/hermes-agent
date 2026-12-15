@@ -223,6 +223,26 @@ def test_a_photo_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model_as_a
     assert any(part["type"] == "text" and "what about this?" in part["text"] for part in user)
 
 
+def test_photos_sent_one_by_one_reach_the_model_as_one_turn(world) -> None:
+    """`main`'s photo bursts (4ae1334287, `HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS`): single photos sent in a row
+    are held for more and become one turn with every picture and both captions, instead of the second photo
+    starting (or interrupting) a turn of its own. The window is widened here so a loaded host cannot close it."""
+    standin, home, log = world([{"text": "two dots"}], config="agent:\n  image_input_mode: native\n",
+                               allow="TELEGRAM_ALLOWED_USERS=111\nHERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS=3")
+    _connected(home)
+    standin.user_says("first", photo=PNG)
+    standin.wait(lambda: any(method == "getFile" for method, _params in standin.calls))
+    time.sleep(0.6)   # the user picks the next photo: longer than a text burst waits (0.18 s), inside the window
+    standin.user_says("second", photo=PNG)
+    standin.wait(lambda: any(m["text"] == "two dots" for m in standin.sent()))
+    calls = _model_calls(log)
+    assert len(calls) == 1, [c["messages"][-1] for c in calls]
+    user = [m for m in calls[0]["messages"] if m["role"] == "user"][-1]["content"]
+    assert [part["type"] for part in user].count("image_url") == 2, user
+    texts = "\n".join(part["text"] for part in user if part["type"] == "text")
+    assert "first" in texts and "second" in texts and texts.index("first") < texts.index("second")
+
+
 def test_a_text_sent_while_a_turn_runs_redirects_it_and_the_answer_quotes_it(world) -> None:
     """`main`'s interrupt mode for plain text: the running turn takes the new message as a correction
     ("↪ Redirected current run..."), and its answer replies to the new message (#115001)."""
