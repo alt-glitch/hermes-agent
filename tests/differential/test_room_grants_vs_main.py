@@ -118,3 +118,15 @@ def test_each_side_reads_the_seats_the_other_wrote(tmp_path: Path) -> None:
     run_baseline(MAIN, {"root": str(theirs), "ops": writes})
     _ours(ours, writes)
     assert _ours(theirs, reads) == run_baseline(MAIN, {"root": str(ours), "ops": reads})
+
+
+def test_main_takes_over_a_shared_file_only_the_rewrite_created(tmp_path: Path) -> None:
+    """A downgrade after the rewrite created `shared-state.db` with only its two grant tables: main's writer sets up
+    the rest of its schema on that file and keeps answering as it does on a file it created itself."""
+    first, then = _ops(random.Random(3)), _ops(random.Random(4))
+    later = [[op, claims, expires, now + 10_000] for op, claims, expires, now in then]
+    ours, theirs = tmp_path / "ours", tmp_path / "theirs"
+    _ours(ours, [op for op in first if op[0] in ("reserve", "revoke")])
+    run_baseline(MAIN, {"root": str(theirs), "ops": [op for op in first if op[0] in ("reserve", "revoke")]})
+    assert run_baseline(MAIN, {"root": str(ours), "ops": later}) == run_baseline(
+        MAIN, {"root": str(theirs), "ops": later})
