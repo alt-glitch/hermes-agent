@@ -68,6 +68,16 @@ async function quit(app: App, page: Page): Promise<void> {
   expect(await app.exited).toBe(0)
 }
 
+/** Whether `pid` started its own session (setsid: a daemon, detached from whoever started it). */
+const leadsSession = (pid: number): boolean => {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[3]) === pid
+  } catch {
+    return false
+  }
+}
+
 /** A process's full argument list (describeProcess shortens it). */
 const commandLine = (pid: number): string[] => {
   try {
@@ -197,6 +207,26 @@ describe('connections', () => {
       () => (forwards.some(alive) ? null : true),
       5000,
       `the ssh forward to stop (${forwards.filter(alive).map(describeProcess).join('; ')})`,
+    )
+  }, 60_000)
+
+  // A test's teardown kills the app rather than quitting it: what it started must go with it. A
+  // SIGKILL to the main process alone left the GPU and network helpers and the ssh stand-ins running.
+  test('an app killed while it holds an SSH forward leaves no process of its own behind', async () => {
+    const dir = scratch()
+    writeList(dir, [{ id: 'box', kind: 'ssh', label: 'Box', host: 'alice@box.test' }], 'box')
+    const { app, d } = await launch({ dir, env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}` } })
+    const result = await d.invoke<Connect>('backend.connect', {})
+    if (!result.ok) throw new Error(result.failure.message)
+    // Not a backend that detached itself on purpose (it leads its own session, as the real gateway does).
+    const started = app.descendants().filter(pid => !leadsSession(pid))
+    expect(started.some(pid => commandLine(pid).some(a => a.endsWith('ssh-standin.ts')))).toBe(true)
+    expect(started.some(pid => commandLine(pid).some(a => a.startsWith('--type=gpu-process')))).toBe(true)
+    await app.kill()
+    await until(
+      () => (started.some(alive) ? null : true),
+      5000,
+      `every process the app started to stop (${started.filter(alive).map(describeProcess).join('; ')})`,
     )
   }, 60_000)
 

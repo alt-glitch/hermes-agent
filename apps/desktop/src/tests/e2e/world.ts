@@ -17,7 +17,7 @@ import { createInterface } from 'node:readline'
 import { field, parseJson } from '@hermes/wire'
 
 import { stopGateways } from '../../../tests/e2e/fixture/real-backend.ts'
-import { freePort, until } from '../../../tests/e2e/harness.ts'
+import { freePort, killGroup, until } from '../../../tests/e2e/harness.ts'
 
 export { until }
 
@@ -146,6 +146,8 @@ export class World {
         ...(options.deepLink ? [options.deepLink] : []),
       ],
       {
+        // Its own process group: close() takes Chromium's helpers with it.
+        detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
@@ -173,6 +175,7 @@ export class World {
   /** Run the regular second-instance handoff to this world's running Electron. */
   openLink(link: string): void {
     const child = spawn(ELECTRON, [DESKTOP, link], {
+      detached: true,
       stdio: 'ignore',
       env: {
         ...process.env,
@@ -194,7 +197,9 @@ export class World {
 
   /** Quits every app, its gateways and the provider. */
   close(): void {
-    for (const app of this.#apps) if (app.exitCode === null) app.kill('SIGKILL')
+    // The whole group of each app, quit or not: a SIGKILL to the main process alone left its GPU and
+    // network helpers running, re-parented to init.
+    for (const app of this.#apps) killGroup(app)
     try {
       stopGateways(this.dir)
     } finally {
