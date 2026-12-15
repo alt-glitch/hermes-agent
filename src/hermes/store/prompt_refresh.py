@@ -68,9 +68,14 @@ def repin(db: Database, session_id: SessionId, prompt: str, epoch_number: int, s
 
     def write(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)", (digest, prompt))
-        conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ?, model_config = json_set(CASE "
-                     "WHEN json_valid(model_config) THEN model_config ELSE '{}' END, ?, ?, ?, ?) WHERE id = ?",
-                     (digest, f"$.{STABLE_PROMPT_CHARS}", stable_chars, f"$.{STABLE_PROMPT_OF}", digest, session_id))
+        conn.execute("UPDATE sessions SET system_prompt = NULL, system_prompt_hash = ? WHERE id = ?",
+                     (digest, session_id))
+        # The stable head goes beside the session's settings only where they read as an object: a value this
+        # build cannot read is left as it is, and the prompt is then sent whole on later resumes.
+        conn.execute("UPDATE sessions SET model_config = json_set(COALESCE(model_config, '{}'), ?, ?, ?, ?) "
+                     "WHERE id = ? AND (model_config IS NULL OR (json_valid(model_config) "
+                     "AND json_type(model_config) = 'object'))",
+                     (f"$.{STABLE_PROMPT_CHARS}", stable_chars, f"$.{STABLE_PROMPT_OF}", digest, session_id))
         if epoch_number:
             conn.execute("UPDATE sessions SET model_config = json_set(CASE WHEN json_valid(model_config) THEN "
                          "model_config ELSE '{}' END, ?, ?) WHERE id = ?", (f"$.{APPLIED}", epoch_number, session_id))
