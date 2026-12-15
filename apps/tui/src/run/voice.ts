@@ -58,15 +58,15 @@ export interface VoiceSettings {
   readonly autoTtsMode: string
   /** `voice.submit_mode`: `draft` puts what was heard in the composer (and takes stay one at a time). */
   readonly submitMode: string
-  /** `voice.stop_phrases`' first phrase, for the hint (empty: the feature is off). */
-  readonly stopHint: string
+  /** `voice.stop_phrases`, lowercased (empty: the feature is off); the first is the hint's. */
+  readonly stopPhrases: readonly string[]
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
   autoTts: false,
   autoTtsMode: 'voice_only',
   submitMode: 'send',
-  stopHint: 'stop',
+  stopPhrases: ['stop'],
 }
 
 export function voiceSettings(
@@ -75,15 +75,31 @@ export function voiceSettings(
   submit: unknown,
   stops: unknown,
 ): VoiceSettings {
+  // main's `_load_voice_stop_phrases`: one string is one phrase, a list its strings and numbers, else `stop`
   const phrases: readonly unknown[] =
     typeof stops === 'string' ? [stops] : Array.isArray(stops) ? stops : ['stop']
-  const first = phrases.find(p => typeof p === 'string' && p.trim() !== '')
   return {
     autoTts: autoTts === true,
     autoTtsMode: typeof mode === 'string' ? mode : DEFAULT_VOICE.autoTtsMode,
     submitMode: typeof submit === 'string' ? submit : DEFAULT_VOICE.submitMode,
-    stopHint: typeof first === 'string' ? first.trim() : '',
+    stopPhrases: phrases
+      .filter(p => typeof p === 'string' || typeof p === 'number')
+      .map(p => String(p).trim().toLowerCase())
+      .filter(p => p !== ''),
   }
+}
+
+/**
+ * A typed message that is exactly a stop phrase ends the voice chat instead of reaching the agent (main's
+ * `is_voice_stop_phrase`, applied to typed text while voice mode is on): the whole line, lowercased, with
+ * surrounding punctuation and quotes stripped, must equal a phrase.
+ */
+export function isStopPhrase(text: string, phrases: readonly string[]): boolean {
+  const cleaned = text
+    .trim()
+    .toLowerCase()
+    .replace(/^[.,!?;:\s"']+|[.,!?;:\s"']+$/g, '')
+  return cleaned !== '' && phrases.includes(cleaned)
 }
 
 /** The spoken turn's note to the model (rides on its copy of the message, not the system prompt). */
@@ -151,6 +167,14 @@ export class Voice {
   toggleTts(): void {
     this.tts = !this.tts
     if (!this.tts && this.phase === 'speaking') void this.silence()
+  }
+
+  /** A typed message while the mode is on: a bare stop phrase ends the voice chat (and is not sent). */
+  typed(text: string): boolean {
+    if (!this.on || !isStopPhrase(text, this.host.settings().stopPhrases)) return false
+    this.disable()
+    this.host.note('info', this.host.strings().t('gatewayMsg.voice.stopPhrase'))
+    return true
   }
 
   /** The record key: a take starts (cutting in on a reply), or the take that runs ends and is transcribed. */

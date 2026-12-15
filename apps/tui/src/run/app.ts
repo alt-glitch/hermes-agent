@@ -114,7 +114,7 @@ export class TerminalApp {
     settings: () => this.settings.voice,
     strings: () => this.strings,
     send: text => this.inputs.send(this.create(), false, text, undefined, SPOKEN_GUIDANCE),
-    draft: text => this.draft.set(text),
+    draft: text => this.draft.set(this.draft.empty ? text : `${this.draft.text()} ${text}`),
     note: (level, text) => this.note(level, text),
     ready: () => this.session.turn.kind === 'idle' && this.session.prompts.length === 0 && !this.stopped,
     render: () => this.render(),
@@ -266,7 +266,7 @@ export class TerminalApp {
     voice: () => ({
       state: this.voice,
       key: this.settings.recordKey.label,
-      stopHint: this.settings.voice.stopHint,
+      stopHint: this.settings.voice.stopPhrases[0] ?? '',
     }),
   }
 
@@ -628,6 +628,7 @@ export class TerminalApp {
       return
     }
     if (text.trim() === '' || (this.stream.problem && !here)) return
+    if (this.voice.typed(text)) return this.draft.clear() // a typed stop phrase is not sent
     const pending = this.stream.pending
     if (pending && !here) {
       const session = this.session

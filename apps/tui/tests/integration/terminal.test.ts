@@ -805,6 +805,35 @@ test('voice chat: a spoken message is answered aloud, the next take starts itsel
   rmSync(dir, { recursive: true, force: true })
 }, 90_000)
 
+test('voice chat: in draft mode what was heard joins the typed draft; a typed stop phrase is not sent', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tui-voice-'))
+  writeFileSync(join(dir, 'words'), 'new text')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
+    '  submit_mode: draft\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: cat '${join(dir, 'words')}'\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'voice-draft',
+    [{ text: 'Never asked.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE: 'speech' },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, '/voice on\r')
+  await waitFor(pty, 'Voice mode enabled')
+  await type(pty, 'typed')
+  pty.write('\x12')
+  await waitFor(pty, '❯ typed new text')
+  pty.write('\x15') // Ctrl+U: clear the draft
+  await type(pty, 'Stop.\r')
+  await waitFor(pty, 'voice: stop phrase — voice chat ended')
+  expect(await text(pty)).toContain('voice off')
+  expect(existsSync(world.requests) ? readFileSync(world.requests, 'utf8') : '').not.toContain('Stop.')
+  rmSync(dir, { recursive: true, force: true })
+}, 90_000)
+
 test('voice chat: three takes in a row that hear nothing end continuous mode', async () => {
   const config =
     'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 1\n  record_key: ctrl+r\n' +
