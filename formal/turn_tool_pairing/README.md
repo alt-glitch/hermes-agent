@@ -48,8 +48,16 @@ Baseline `/home/dev/workspaces/_refs/hermes-baseline` at 770108ef16.
 `hermes.tools.registry.rounds.plan` runs them: the first two in one concurrent segment, the third
 alone and only after both are answered (`agent/turn.py` `_run_round`). Every fault is on, so a stop
 lands before, inside and between segments. `NoCallOvertakes`: a started call never overtook an
-earlier call outside its segment (that call had its result first). It holds (5,949 states); with
-`ToolStarts`' segment guard removed TLC breaks it at once.
+earlier call outside its segment (that call had its result first). With `ToolStarts`' segment guard
+removed TLC breaks it at once.
+
+`Deadline = TRUE` adds `DeadlinePasses` (harness 36, `main`'s `timeouts.tools.concurrent_batch`,
+`agent/turn.py` `_run_together`): while a call of the concurrent segment runs, the deadline may pass,
+and every call of the segment still without a result is answered `timedOut` at once; nothing waits
+for the running ones, and the turn goes on. Their late results are refused by the transcript like any
+result of a closed call. `TurnPairingNewSegments.cfg` holds every invariant (35,917 states);
+`TurnPairingNewSegments_LateResult.cfg` (`LateAppends = TRUE`: a late result appended after its call
+was answered `timedOut`) breaks `EveryCallAnsweredOnce` (about 1,000 states).
 
 ## Bounds
 

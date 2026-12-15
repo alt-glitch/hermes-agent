@@ -19,21 +19,29 @@
 (*    (`hermes.tools.registry.rounds.plan`): the first two together, the  *)
 (*    third only after both are answered; a stop between or inside        *)
 (*    segments still leaves exactly one result per call.                  *)
+(*  - Deadline: the concurrent segment's deadline may pass (harness 36,   *)
+(*    `main`'s timeouts.tools.concurrent_batch). Every call of it still   *)
+(*    without a result is answered "timed out" at once; a running one is *)
+(*    left to finish and its late result is refused; one not started     *)
+(*    never starts. The turn goes on.                                     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxRounds,   \* tool rounds in the turn (1 or 2)
           Concurrent,  \* TRUE: a round's parallel-safe calls run as a concurrent batch
-          Segmented    \* TRUE: three calls a round, a concurrent segment of two then one alone
+          Segmented,   \* TRUE: three calls a round, a concurrent segment of two then one alone
+          Deadline,    \* TRUE: the concurrent segment's deadline may pass (DeadlinePasses)
+          LateAppends  \* mutant: a late result is appended after its call was answered "timed out"
 
-ASSUME MaxRounds \in 1..2 /\ Concurrent \in BOOLEAN /\ Segmented \in BOOLEAN
+ASSUME MaxRounds \in 1..2 /\ Concurrent \in BOOLEAN /\ Segmented \in BOOLEAN /\ Deadline \in BOOLEAN
+ASSUME LateAppends \in BOOLEAN
 
 K == IF Segmented THEN 3 ELSE 2          \* calls per round
 Calls == 1..(K * MaxRounds)
 CallsOf(r) == (K * (r - 1) + 1)..(K * r)
 Pos(c) == c - K * ((c - 1) \div K)      \* 1..K: the call's place in its round
 Kinds == {"U", "A", "C", "R", "S", "Q"}
-Verdicts == {"none", "real", "error", "notRun", "unknown"}
+Verdicts == {"none", "real", "error", "notRun", "unknown", "timedOut"}
 Row == [k : Kinds, c : 0..(K * MaxRounds), v : Verdicts]
 MaxLen == 3 + (K + 2) * MaxRounds
 
@@ -143,13 +151,25 @@ ToolStarts(c) ==
 
 \* The executor offers the result to the Transcript; if the call was already closed the
 \* append is refused and nothing is replaced.
+TimedOut(c) == \E i \in 1..Len(t) : t[i] = ResultRow(c, "timedOut")
 ToolReturns(c, v) ==
   /\ ex[c] = "running"
   /\ v = "error" => "toolRaises" \notin used
   /\ ex' = [ex EXCEPT ![c] = "done"]
   /\ used' = IF v = "error" THEN used \cup {"toolRaises"} ELSE used
-  /\ t' = IF phase # "Exited" /\ Legal(ResultRow(c, v)) THEN Append1(ResultRow(c, v)) ELSE t
+  /\ t' = IF phase # "Exited" /\ (Legal(ResultRow(c, v)) \/ (LateAppends /\ TimedOut(c)))
+           THEN Append1(ResultRow(c, v)) ELSE t
   /\ UNCHANGED <<phase, outcome, round, conc>>
+
+\* The concurrent segment's deadline passes while one of its calls runs: each of its calls still without a result
+\* is answered "timed out", in call order (`agent/turn.py` `_run_together`). Nothing waits for the running ones.
+SegmentCalls == {c \in Pending : ~Segmented \/ Pos(c) <= 2}
+DeadlinePasses ==
+  /\ Deadline /\ phase = "Tools" /\ InTurn /\ conc /\ "deadline" \notin used
+  /\ \E c \in SegmentCalls : ex[c] = "running"
+  /\ LET late == Ordered(SegmentCalls) IN t' = t \o [i \in 1..Len(late) |-> ResultRow(late[i], "timedOut")]
+  /\ used' = used \cup {"deadline"}
+  /\ UNCHANGED <<phase, outcome, round, conc, ex>>
 
 RoundCompletes ==
   /\ phase = "Tools" /\ InTurn /\ round > 0 /\ Pending = {}
@@ -192,6 +212,7 @@ Next ==
   \/ \E c \in Calls : ToolStarts(c)
   \/ \E c \in Calls, v \in {"real", "error"} : ToolReturns(c, v)
   \/ UserInterrupts
+  \/ DeadlinePasses
   \/ RoundCompletes
   \/ PersistFails
   \/ CompressorRuns
@@ -212,7 +233,8 @@ TypeOK ==
   /\ round \in 0..MaxRounds
   /\ conc \in BOOLEAN
   /\ ex \in [Calls -> {"idle", "running", "done"}]
-  /\ used \subseteq {"interrupt", "apiError", "truncate", "invalidName", "toolRaises", "persistFail", "compress"}
+  /\ used \subseteq {"interrupt", "apiError", "truncate", "invalidName", "toolRaises", "persistFail", "compress",
+                    "deadline"}
 
 RunAfter(s, i) == {j \in (i + 1)..Len(s) : \A m \in (i + 1)..j : s[m].k = "R"}
 InOwnRun(s, j) == \E i \in 1..(j - 1) : s[i].k = "C" /\ s[j].c \in CallsOf(s[i].c) /\ j \in RunAfter(s, i)
