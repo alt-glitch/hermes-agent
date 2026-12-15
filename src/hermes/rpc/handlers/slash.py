@@ -104,6 +104,7 @@ class ServerHost:
         self._services = services
         self._session = session
         self._settings: dict[str, Any] = {}
+        self.side_source = "tui"   # what a `/bg` conversation is stored as (a chat's: its platform)
 
     @property
     def busy(self) -> bool:
@@ -301,9 +302,9 @@ class ServerHost:
 
         def answer() -> None:
             try:
-                said = SideAnswer(services.engine.use(key, lambda session: session.side_question(question)))
+                said = SideAnswer(task, services.engine.use(key, lambda session: session.side_question(question)))
             except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
-                said = SideAnswer(str(error), failed=True)
+                said = SideAnswer(task, error=str(error), raised=True)
             self.later(words(said))
 
         services.live.aside(key, answer)
@@ -374,20 +375,19 @@ class ServerHost:
         except SessionBusy:
             raise ValueError("A turn is running: wait for it to finish, then /rollback.") from None
 
-    def background(self, prompt: str) -> str | None:
+    def background(self, prompt: str, words: Callable[[SideAnswer], str]) -> str | None:
         """`/bg`: *prompt* as the first message of a conversation of its own (id `bg_<hex>`, stored like any
-        other, on this conversation's route and in its directory), run on a thread this server owns beside
-        this conversation's turns. Its answer arrives on this conversation's stream as a notice
-        `[bg <task>] <answer>` (`main`'s terminal UI prints `background.complete` so; a failure says
-        `error: <why>`). The task's id; None without a conversation."""
+        other, on this conversation's route and in its directory, as `side_source`), run on a thread this server
+        owns beside this conversation's turns; *words* makes the line `later` sends when it ends. The task's id;
+        None without a conversation."""
         key = self._session
         if key is None:
             return None
         services, environ = self._services, self.environ
         parent = services.engine.peek(key)
         route = parent.route if parent is not None else None
-        options = SessionOptions(source="tui", platform="tui", model=route.model if route else None,
-                                 provider=route.provider if route else None)
+        options = SessionOptions(source=self.side_source, platform=self.side_source,
+                                 model=route.model if route else None, provider=route.provider if route else None)
         cwd = parent.cwd if parent is not None else self.cwd
         task = f"bg_{uuid.uuid4().hex[:6]}"
 
@@ -395,11 +395,10 @@ class ServerHost:
             try:
                 with Session.open(services.home, environ=environ, cwd=cwd, options=options, session_id=task) as side:
                     result = side.run_turn(prompt)
-                text = result.text or result.notice or result.error
+                said = SideAnswer(task, result.text or result.notice or "", result.error or "")
             except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
-                text = f"error: {error}"
-            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
-                                                 text=f"[bg {task}] {text}"))
+                said = SideAnswer(task, error=str(error), raised=True)
+            self.later(words(said))
 
         services.live.aside(key, run)
         return task

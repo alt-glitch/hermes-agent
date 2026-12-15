@@ -18,7 +18,6 @@ from hermes.gateway.inbound.routing import live_session
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
 from hermes.slash import Surface, bind, groups
-from hermes.slash.table import NOT_BUILT
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -51,6 +50,7 @@ class GatewayHost(ServerHost):
         self.inbound = inbound
         # a line for the chat that sent the command, later and from any thread (`chat_commands._deliverer`)
         self.deliver: Callable[[str], None] | None = None
+        self.side_source = platform
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
@@ -106,11 +106,8 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
-                                groups.REFINE, groups.CHAT_ASIDE,
-                                elsewhere=CHAT,
-                                # A background run's answer needs the gateway to deliver turns it did not
-                                # start (asked in plans/gateway-v1.md); built for the terminal UI.
-                                refused={"bg": NOT_BUILT})
+                                groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND,
+                                elsewhere=CHAT)
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:
