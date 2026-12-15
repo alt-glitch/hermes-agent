@@ -338,6 +338,46 @@ run(
   },
 )
 
+// The follower moves in the frame after the reply grows (use-stick-to-bottom scrolls on the next
+// animation frame, as in main), so a frame may show the reader behind the end by what that frame
+// added; never by more, or the follower has let go or the end it keeps sits short of the real one.
+// Sampled in every frame the content resizes, after the follower's own observer, before paint.
+run(
+  'a reply streamed at the end is followed in every drawn frame',
+  [{ text: TALL, chunk_delay: 0.03 }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Write a tall answer')
+    await window.waitFor(
+      `(() => { const s = document.querySelector('.thread-scroll'); return !!s && s.scrollHeight - s.clientHeight > 200 })()`,
+      'the reply to fill the view',
+    )
+    await window.waitFor(`${fromEnd} < 8`, 'the transcript at its end')
+    await window.eval(`(() => {
+      const s = document.querySelector('.thread-scroll')
+      const out = { frames: 0, worst: 0, behind: 0, grown: 0 }
+      let height = s.scrollHeight
+      new ResizeObserver(() => {
+        const grown = Math.max(0, s.scrollHeight - height)
+        height = s.scrollHeight
+        const behind = s.scrollHeight - s.scrollTop - s.clientHeight
+        out.frames += 1
+        if (behind - grown > out.worst) Object.assign(out, { worst: behind - grown, behind, grown })
+      }).observe(document.querySelector('.thread-body'))
+      globalThis.followSample = out
+      return true
+    })()`)
+    await window.waitFor(has('para149'), 'the reply to finish')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    const sample = await window.eval<{ frames: number; worst: number; behind: number; grown: number }>(
+      'globalThis.followSample',
+    )
+    expect(sample.frames).toBeGreaterThan(5)
+    // The worst frame, whole, when it fails.
+    expect(sample.worst < 8 ? null : sample).toBeNull()
+    await window.waitFor(`${fromEnd} < 8`, 'the last line in view')
+  },
+)
+
 run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window) => {
   await sendPrompt(window, 'Write a long answer')
   await window.waitFor(has('word2'), 'the reply to start streaming')
