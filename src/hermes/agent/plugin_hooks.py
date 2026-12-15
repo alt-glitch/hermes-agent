@@ -95,5 +95,5 @@ def _usage(reply: AssistantTurn) -> Any:
     usage = reply.usage
     if usage is None:
         return Usage()
-    return Usage(input=usage.prompt_tokens, output=usage.completion_tokens, cache_read=usage.cache_read_tokens,
-                 reasoning=usage.reasoning_tokens)
+    return Usage(input=usage.input_tokens, output=usage.completion_tokens, cache_read=usage.cache_read_tokens,
+                 cache_write=usage.cache_write_tokens, reasoning=usage.reasoning_tokens)

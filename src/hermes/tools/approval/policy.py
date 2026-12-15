@@ -39,6 +39,12 @@ def parse_mode(value: Any) -> Mode:
     return Mode.MANUAL
 
 
+
+def timeout_of(approvals: Mapping[str, object]) -> int:
+    """The `approvals` section's `timeout`: how long a person's approval is waited for, in seconds (300 unless
+    set; clamped to a year)."""
+    return min(max(parse_int(approvals.get("timeout"), 300), 0), MAX_TIMEOUT_S)
+
 @dataclass(frozen=True, slots=True)
 class Unattended:
     """A context with nobody to answer a prompt, and what its `approvals.<key>` setting says."""
@@ -88,7 +94,7 @@ class Policy:
                     and all(isinstance(g, str) for g in deny))
         return cls(
             mode=parse_mode(approvals.get("mode", "manual")),
-            timeout=read_timeout(config),
+            timeout=timeout_of(approvals),
             deny=tuple(g.strip() for g in deny if g.strip()) if readable else (),
             deny_readable=readable,
             allowlist=read_allowlist(config.get("command_allowlist")),
@@ -108,8 +114,7 @@ def read_timeout(config: Config) -> int:
     """`approvals.timeout`: seconds a prompt waits for its answer (300 when unset or unreadable), clamped to what a
     platform timer accepts (`main` clamps at the config read, #83220)."""
     raw = config.get("approvals", {})
-    timeout = parse_int(raw.get("timeout") if isinstance(raw, Mapping) else None, 300)
-    return min(max(timeout, 0), MAX_TIMEOUT_S)
+    return timeout_of(raw if isinstance(raw, Mapping) else {})
 
 
 def read_allowlist(raw: object) -> frozenset[str]:

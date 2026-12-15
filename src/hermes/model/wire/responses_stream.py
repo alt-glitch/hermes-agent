@@ -289,4 +289,5 @@ def _usage(raw: Mapping[str, Any]) -> Usage:
     return Usage(prompt_tokens=int(raw.get("input_tokens") or 0), completion_tokens=int(raw.get("output_tokens") or 0),
                  total_tokens=int(raw.get("total_tokens") or 0),
                  cache_read_tokens=int(details.get("cached_tokens") or 0),
+                 cache_write_tokens=int(details.get("cache_write_tokens") or details.get("cache_creation_tokens") or 0),
                  reasoning_tokens=int(output.get("reasoning_tokens") or 0))

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from hermes.core import proc
 from hermes.core.ids import JobId
+from hermes.core.json import JsonObject
 from hermes.tools.scheduling.cancellation import request_cancel as request_cancel
 
 # Start times read on one host can drift by a few ticks between readings.
@@ -46,6 +47,36 @@ def live_execution(cron_dir: Path, job_id: JobId) -> Active | None:
             return next((Active(row["id"], row["status"], row["pid"]) for row in rows if _owner_live(row)), None)
     except (sqlite3.Error, ValueError):
         return None
+
+
+def newest(cron_dir: Path, job_ids: list[str]) -> tuple[dict[str, JsonObject], dict[str, JsonObject]]:
+    """Each job's newest attempt and its newest claimed or running one under a live owner, as stored rows
+    (`main`'s `latest_executions` / `live_executions`, which its job list carries)."""
+    db, clean = cron_dir / "executions.db", list(dict.fromkeys(i for i in job_ids if i))
+    if not clean or not db.exists():
+        return {}, {}
+    marks = ",".join("?" for _ in clean)
+    order = "ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC"
+    try:
+        with contextlib.closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=5)) as conn:
+            conn.row_factory = sqlite3.Row
+            latest = conn.execute(
+                f"SELECT * FROM executions WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER "
+                f"(PARTITION BY job_id {order}) AS rn FROM executions WHERE job_id IN ({marks})) WHERE rn=1)",
+                clean).fetchall()
+            running = conn.execute(f"SELECT * FROM executions WHERE job_id IN ({marks}) AND status IN "
+                                   f"('claimed', 'running') {order}", clean).fetchall()
+    except (sqlite3.Error, ValueError):
+        return {}, {}
+    live: dict[str, JsonObject] = {}
+    for row in running:
+        if row["job_id"] not in live and _owner_live(row):
+            live[row["job_id"]] = _row(row)
+    return {row["job_id"]: _row(row) for row in latest}, live
+
+
+def _row(row: sqlite3.Row) -> JsonObject:
+    return {key: row[key] for key in row.keys()}
 
 
 def clear_notepad(cron_dir: Path, job_id: JobId) -> None:

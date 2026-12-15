@@ -284,7 +284,8 @@ class AgentEngine:
                     device = self.devices.route(job.session)
                     result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead, behind=behind,
                                                      images=self._pictures(job.attachments),
-                                                     instructions=job.instructions, desktop=desktop, device=device)
+                                                     instructions=job.instructions, desktop=desktop, device=device,
+                                                     unattended=job.unattended)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -721,8 +722,9 @@ class _Relay:
                 if prompt is not None:
                     self.host.close_prompt(prompt, _WITHDRAWN.get(outcome.value, "cancelled"))
             case UsageReported(usage):
-                self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
+                self.host.usage(Usage(input_tokens=usage.input_tokens, output_tokens=usage.completion_tokens,
                                       cache_read_tokens=usage.cache_read_tokens,
+                                      cache_write_tokens=usage.cache_write_tokens,
                                       reasoning_tokens=usage.reasoning_tokens, api_calls=1,
                                       context_tokens=usage.prompt_tokens,
                                       model_seconds=time.monotonic() - self.asked))
@@ -842,8 +844,8 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
 
 def _reply(answer: Answer | Unanswered) -> Reply:
     match answer:
-        case ApprovalAnswer(decision=decision):
-            return ApprovalReply(decision)
+        case ApprovalAnswer(decision=decision, reason=reason):
+            return ApprovalReply(decision, reason)
         case ClarifyAnswer(answers=answers):
             return ClarifyReply(dict(answers))
         case SecretAnswer(value=value):
@@ -852,6 +854,8 @@ def _reply(answer: Answer | Unanswered) -> Reply:
             return NoReply(Outcome.TIMED_OUT, "nobody answered in time")
         case "withdrawn":
             return NoReply(Outcome.CANCELLED, "the question was withdrawn")
+        case "undelivered":
+            return NoReply(Outcome.UNDELIVERED, "the question cannot be shown where the user is")
 
 
 def _ask(_question: OpenQuestion) -> None:

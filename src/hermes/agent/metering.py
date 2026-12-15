@@ -306,9 +306,9 @@ def _schema_tokens(surface: ToolSurface) -> int:
 
 
 def _tokens(usage: Usage) -> tuple[tuple[m.TokenType, int], ...]:
-    cached = max(0, usage.cache_read_tokens)
-    return (("input", max(0, usage.prompt_tokens - cached)), ("output", max(0, usage.completion_tokens)),
-            ("cache_read", cached), ("reasoning", max(0, usage.reasoning_tokens)))
+    return (("input", usage.input_tokens), ("output", max(0, usage.completion_tokens)),
+            ("cache_read", max(0, usage.cache_read_tokens)), ("cache_write", max(0, usage.cache_write_tokens)),
+            ("reasoning", max(0, usage.reasoning_tokens)))
 
 
 @dataclass

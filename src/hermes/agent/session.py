@@ -406,7 +406,7 @@ class Session:
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
                  behind: Sequence[Notice] = (),
                  cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None,
-                 device: DeviceRoute | None = None) -> TurnResult:
+                 device: DeviceRoute | None = None, unattended: bool = False) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -419,7 +419,9 @@ class Session:
         model's copy after the words (the first-contact note, `Kind.FIRST_CONTACT`). A caller that
         owns the work before the turn begins can supply its stop signal, including a stop already
         requested. *device*: the user's own
-        computer a Desktop declared for this conversation (its tools gain `device`, the request names it)."""
+        computer a Desktop declared for this conversation (its tools gain `device`, the request names it).
+        *unattended*: nobody can answer a question during this turn (an HTTP request/response client), so
+        its tools ask no one and the approval policy's unattended rules decide at once."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
@@ -443,7 +445,8 @@ class Session:
         try:
             cancel = self._cancel = cancel if cancel is not None else Cancel()
             live = self._live = Live(cancel)
-            asking = (replace(self._channel, cancel=cancel) if self._channel is not None
+            asking = (None if unattended
+                      else replace(self._channel, cancel=cancel) if self._channel is not None
                       else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._waits, self._fired)
                       if self._ask is not None else None)
             if isinstance(asking, Asking):

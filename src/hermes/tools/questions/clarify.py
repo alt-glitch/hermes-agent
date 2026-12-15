@@ -77,12 +77,13 @@ def _questions(raw: object) -> list[tuple[str, tuple[tuple[str, ...], bool]]] | 
 
 
 def _recommended(choices: tuple[str, ...]) -> tuple[str, ...]:
-    if len(choices) < 2 or _unmarked(choices[0]) != choices[0]:
+    if len(choices) < 2 or unmarked(choices[0]) != choices[0]:
         return choices
     return (f"{choices[0]} {RECOMMENDED}", *choices[1:])
 
 
-def _unmarked(text: str) -> str:
+def unmarked(text: str) -> str:
+    """*text* without the recommendation mark the first choice carries (presentation, never an answer)."""
     stripped = str(text).strip()
     if stripped.casefold().endswith(RECOMMENDED.casefold()):
         return stripped[:-len(RECOMMENDED)].strip()
@@ -117,7 +118,7 @@ def _response(question: ClarifyQuestion, text: str, offered: Sequence[str],
               answers: Mapping[str, str | tuple[str, ...] | None]) -> dict[str, object]:
     raw = answers.get(question.id)
     value = _clean(raw, question.multi_select) if raw not in (None, "") else None
-    back = dict(zip((_unmarked(c) for c in question.choices), offered, strict=True))
+    back = dict(zip((unmarked(c) for c in question.choices), offered, strict=True))
     if back and value:
         value = [back.get(v, v) for v in value] if isinstance(value, list) else back.get(value, value)
     status = "answered" if value else ("skipped" if question.id in answers else "unanswered")
@@ -129,7 +130,7 @@ def _clean(raw: str | tuple[str, ...] | None, multi: bool) -> str | list[str]:
     """The answer without presentation: no recommendation mark; a multi-select answer is a list
     (sent as a list, a JSON array, or one typed answer)."""
     if not multi:
-        return _unmarked(raw if isinstance(raw, str) else ", ".join(raw or ()))
+        return unmarked(raw if isinstance(raw, str) else ", ".join(raw or ()))
     items: Sequence[object]
     if isinstance(raw, str):
         try:
@@ -139,7 +140,7 @@ def _clean(raw: str | tuple[str, ...] | None, multi: bool) -> str | list[str]:
         items = decoded if isinstance(decoded, list) else [raw]
     else:
         items = raw or ()
-    return [_unmarked(str(item)) for item in items if str(item).strip()]
+    return [unmarked(str(item)) for item in items if str(item).strip()]
 
 
 def _outcome(reply: object) -> str:

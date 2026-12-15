@@ -37,10 +37,10 @@ CAPTURES = Path(os.environ.get("HERMES_API_CAPTURES") or Path(
     os.environ.get("HERMES_MAIN") or "/home/dev/workspaces/_refs/hermes-baseline").parent / "tmp/gateway-api/captures")
 HEADERS = ("content-type", "x-hermes-session-id", "x-hermes-session-key", "retry-after")
 SCRIPT: list[dict[str, Any]] = [
-    {"text": "Hi there."},
+    {"text": "Hi there.", "cached": 4},   # the cache's part is still prompt to the API (main: session_prompt_tokens)
     {"text": "Streaming reply."},
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]},
-    {"text": "It printed hi."},
+    {"text": "It printed hi.", "cached": 3, "cache_write": 2},
     {"text": "Created reply."},
     {"text": "Bonjour à vous."},
 ]
