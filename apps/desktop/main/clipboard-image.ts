@@ -35,7 +35,7 @@ export interface ClipboardSource {
 export type Run = (file: string, args: readonly string[]) => Promise<string>
 
 /** The first of `items` that holds a PNG with bytes in it, or null. */
-const firstPng = async (items: readonly ClipboardItemLike[]): Promise<Uint8Array | null> => {
+const firstPng = async (items: readonly ClipboardItemLike[]): Promise<Uint8Array<ArrayBuffer> | null> => {
   const [item, ...rest] = items
   if (item === undefined) return null
   const blob = item.types.includes(PNG) ? await item.getType(PNG).catch(() => null) : null
@@ -43,7 +43,7 @@ const firstPng = async (items: readonly ClipboardItemLike[]): Promise<Uint8Array
   return bytes !== null && bytes.length > 0 ? bytes : firstPng(rest)
 }
 
-const fromClipboard = async (clipboard: ClipboardSource): Promise<Uint8Array | null> =>
+const fromClipboard = async (clipboard: ClipboardSource): Promise<Uint8Array<ArrayBuffer> | null> =>
   firstPng((await clipboard.read().catch(() => null)) ?? [])
 
 /** Windows Forms' clipboard image as base64 PNG on stdout; nothing when there is none. */
@@ -70,13 +70,13 @@ const ARGS = [
 ]
 
 /** PNG bytes from PowerShell's output, or null for anything that is not a whole PNG. */
-export const pngFromBase64 = (stdout: string): Uint8Array | null => {
+export const pngFromBase64 = (stdout: string): Uint8Array<ArrayBuffer> | null => {
   const bytes = new Uint8Array(Buffer.from(stdout.trim(), 'base64'))
   if (bytes.length < PNG_SIGNATURE.length) return null
   return PNG_SIGNATURE.every((byte, i) => bytes[i] === byte) ? bytes : null
 }
 
-const fromWindows = async (run: Run, candidates: readonly string[]): Promise<Uint8Array | null> => {
+const fromWindows = async (run: Run, candidates: readonly string[]): Promise<Uint8Array<ArrayBuffer> | null> => {
   const [powershell, ...rest] = candidates
   if (powershell === undefined) return null
   const stdout = await run(powershell, ARGS).catch(() => null)
@@ -90,7 +90,7 @@ const fromWindows = async (run: Run, candidates: readonly string[]): Promise<Uin
 export const readClipboardPng = async (
   clipboard: ClipboardSource,
   windows: { readonly run: Run; readonly candidates?: readonly string[] } | null,
-): Promise<Uint8Array | null> =>
+): Promise<Uint8Array<ArrayBuffer> | null> =>
   (await fromClipboard(clipboard)) ??
   (windows === null ? null : fromWindows(windows.run, windows.candidates ?? POWERSHELL))
 

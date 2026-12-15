@@ -177,7 +177,7 @@ export const coreChannels = {
    * The clipboard's image as PNG bytes, null when it has none (main's `saveClipboardImage`; under WSL
    * the Windows clipboard's): the composer attaches it as a pasted file.
    */
-  'clipboard.readImage': invoke(s.none, out<Uint8Array | null>()),
+  'clipboard.readImage': invoke(s.none, out<Uint8Array<ArrayBuffer> | null>()),
   'clipboard.writeImage': invoke(
     s.object({ dataUrl: s.string({ max: 64 << 20, pattern: /^data:image\/(png|jpeg|webp|gif);base64,/ }) }),
     out<void>(),

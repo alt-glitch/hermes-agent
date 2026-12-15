@@ -86,6 +86,19 @@ export const useAttachments = () => {
     },
     [bridge, enqueue],
   )
+  /**
+   * A paste that arrived with neither files nor text: under WSL2 a Windows screenshot pastes as
+   * nothing (WSLg bridges text, not images), so main reads the clipboard's image (main's
+   * pasteClipboardImage({ silent: true }): no warning when there is truly nothing).
+   */
+  const pasteClipboardImage = useCallback(async (): Promise<void> => {
+    try {
+      const png = await bridge.invoke('clipboard.readImage')
+      if (png !== null) add([new File([png], 'clipboard.png', { type: 'image/png' })])
+    } catch (error) {
+      report(error)
+    }
+  }, [bridge, add, report])
   const pick = useCallback(async (): Promise<void> => {
     try {
       const picked = await bridge.invoke('dialog.open', { mode: 'files', multiple: true, filters: [] })
@@ -107,6 +120,7 @@ export const useAttachments = () => {
     uploads: buffer.uploads,
     reference: (token: string) => workspace.fileDrag.take(token, tab),
     add,
+    pasteClipboardImage,
     pick,
     remove: (id: Attachment['id']) => {
       try {
@@ -304,7 +318,10 @@ export const dropHandlers = (attachments: Attachments) => ({
     attachments.add([...event.dataTransfer.files])
   },
   onPaste: (event: React.ClipboardEvent) => {
-    if (event.clipboardData.files.length === 0) return
+    if (event.clipboardData.files.length === 0) {
+      if (event.clipboardData.getData('text/plain').trim() === '') void attachments.pasteClipboardImage()
+      return
+    }
     event.preventDefault()
     attachments.add([...event.clipboardData.files])
   },
