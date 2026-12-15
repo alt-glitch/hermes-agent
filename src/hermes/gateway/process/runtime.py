@@ -12,6 +12,7 @@ reads nothing ambient (GD-16).
 import asyncio
 import contextlib
 import logging
+import os
 import sqlite3
 import time
 from collections.abc import Callable, Coroutine, Mapping
@@ -60,6 +61,7 @@ from hermes.rpc.types import (
 )
 from hermes.slash import registry
 from hermes.store.db import StoreError
+from hermes.store.delegations import DelegationLedger
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -400,6 +402,11 @@ class Runtime:
         units = [f"turn(session={key})" for key in self.app.services.live.working()]
         if self.chains or self.bursts.held:
             units.append(f"inbound(chats={len(self.chains)})")
+        # A background delegation this process runs: a restart would cut its child off mid-run (`main`'s
+        # `delegation_units`, proofs' formal/gateway_restart). Its result then wakes the parent as a turn of its own.
+        pid = os.getpid()
+        units += [f"delegation(id={row.delegation_id}, session={row.origin_session})"
+                  for row in DelegationLedger(self.app.services.state).running() if row.owner_pid == pid]
         return units
 
     async def drain(self, timeout: float) -> None:
