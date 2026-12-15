@@ -6,6 +6,8 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow } from './world'
@@ -59,5 +61,55 @@ test('portal: /undo asks first; cancel keeps the turn, once takes it back into t
       'the taken-back prompt in the composer',
     )
     await window.waitFor(`!${has('The first answer.')}`, 'the exchange to leave the thread')
+  })
+}, 120_000)
+
+/** main's advanced-delegation, as tests/e2e/test_rpc_command_pick.py sets it up. */
+const DELEGATION = `
+plugins:
+  enabled: [advanced-delegation]
+delegation:
+  model: helper-model
+  backends:
+    model_map:
+      options:
+        - {name: fast, description: Cheap and quick., provider: openrouter, model: google/gemini-3-flash-preview}
+        - {name: deep, description: Slow and careful., provider: openrouter, model: anthropic/claude-opus-5}
+      default: fast
+`
+
+test("portal: a plugin command's pickers are answered one at a time from the card", async () => {
+  const w = await World.create([{ text: 'Unused.' }])
+  world = w
+  appendFileSync(join(w.home, 'config.yaml'), DELEGATION)
+  mkdirSync(join(w.home, 'plugins', 'advanced-delegation'), { recursive: true })
+  writeFileSync(
+    join(w.home, 'plugins', 'advanced-delegation', 'plugin.yaml'),
+    'name: advanced-delegation\nversion: 1.2.1\nkind: standalone\n',
+  )
+  const window = await w.launch()
+  await guard(w, window, 'command-pick', async () => {
+    await window.waitFor(`!!document.querySelector('${BOX}')`, 'the composer')
+    await window.eval(`document.querySelector('${BOX}').focus()`)
+    await window.type('/delegation')
+    await window.waitFor(
+      `[...document.querySelectorAll('[role="listbox"] button')].some(b => b.innerText.startsWith('/delegation'))`,
+      'the /delegation row',
+    )
+    await window.press('Enter')
+    await window.waitFor(`!document.querySelector('[role="listbox"]')`, 'the list to close on the pick')
+    await window.press('Enter')
+    const labels = `${buttons}.map(b => b.innerText.trim())`
+    await window.waitFor(
+      `${has('Delegation mode: Default. Switch to:')} && ${buttons}.length === 3`,
+      'the mode picker',
+    )
+    expect(await window.eval<string[]>(labels)).toEqual(['Default (current)', 'Model routes', 'Cancel'])
+    await window.eval(`${buttons}[1].click()`)
+    await window.waitFor(has('Use Model routes from:'), 'the second question')
+    await window.eval(`${buttons}[0].click()`)
+    await window.waitFor(has('Delegation mode: Model routes, saved.'), 'the answer')
+    expect(await window.eval<boolean>(`!document.querySelector('${CARD}')`)).toBe(true)
+    expect(readFileSync(join(w.home, 'config.yaml'), 'utf8')).toContain('backend: model_map')
   })
 }, 120_000)

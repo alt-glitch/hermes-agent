@@ -434,9 +434,13 @@ export const openSession = (
     }
     const { effect } = result
     const asks = effect?.kind === 'confirm' || effect?.kind === 'pick'
-    // A question's own words show on its card; what the command printed before it, as output.
+    // A question's own words show on its card (a picker's title is also its reply's line); what the
+    // command printed before it, as output.
     const text = asks
-      ? result.lines.map(spans => spans.map(span => span.text).join('')).join('\n')
+      ? result.lines
+          .map(spans => spans.map(span => span.text).join(''))
+          .filter(said => said !== effect.title)
+          .join('\n')
       : result.output
     if (!asks || text.trim() !== '')
       store.update(t => notify(t, { id: request, level: 'info', text, command }))
