@@ -35,6 +35,7 @@ from hermes.model.credentials import (
 )
 from hermes.model.credentials.login import nous, xai
 from hermes.model.credentials.singletons import is_guest
+from hermes.model.views import turn_request
 
 
 class Unready(Exception):
@@ -239,15 +240,9 @@ class XaiUpstream(Upstream):
 
 
 def _configured_version(config: Mapping[str, object]) -> str:
-    """`x-grok-client-version` from `model.extra_headers` / `model.default_headers`, if set."""
-    model = config.get("model")
-    for key in ("extra_headers", "default_headers"):
-        headers = model.get(key) if isinstance(model, Mapping) else None
-        if isinstance(headers, Mapping):
-            for name, value in headers.items():
-                if str(name).lower() == "x-grok-client-version" and value is not None and str(value).strip():
-                    return str(value).strip()
-    return ""
+    """`x-grok-client-version` from `model.default_headers` / `extra_headers`, as a turn reads them."""
+    return next((value.strip() for name, value in turn_request(config).headers
+                 if name.lower() == "x-grok-client-version" and value.strip()), "")
 
 
 UPSTREAMS: Mapping[str, type[Upstream]] = {"nous": NousUpstream, "xai": XaiUpstream}

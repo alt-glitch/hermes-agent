@@ -100,9 +100,9 @@ def _kept(headers: Mapping[str, str], drop: frozenset[str]) -> dict[str, str]:
     return {name: value for name, value in headers.items() if name.lower() not in drop}
 
 
-async def _send(request: web.Request, path: str, body: bytes, bearer: Bearer
+async def _send(request: web.Request, route: str, body: bytes, bearer: Bearer
                 ) -> tuple[aiohttp.ClientSession, aiohttp.ClientResponse] | web.Response:
-    url = f"{bearer.base_url.rstrip('/')}{path}"
+    url = f"{bearer.base_url.rstrip('/')}{route}"
     if request.query_string:
         url = f"{url}?{request.query_string}"
     headers = _kept(request.headers, _HOP_BY_HOP)
@@ -173,10 +173,10 @@ def app(upstream: Upstream, bound_host: str = DEFAULT_HOST) -> web.Application:
         return web.json_response({"status": "ok", "upstream": upstream.display, "authenticated": ready})
 
     async def forward(request: web.Request) -> web.StreamResponse:
-        path = "/" + request.match_info.get("tail", "").lstrip("/")
-        if path not in upstream.paths:
+        route = "/" + request.match_info.get("tail", "").lstrip("/")
+        if route not in upstream.paths:
             allowed = ", ".join(sorted(upstream.paths))
-            return _error(404, f"Path /v1{path} is not forwarded by this proxy. Allowed: {allowed}",
+            return _error(404, f"Path /v1{route} is not forwarded by this proxy. Allowed: {allowed}",
                           "path_not_allowed")
         # Every upstream call blocks (locks, refreshes): never on the loop that streams other replies
         # (`main` 5b63c6174b, 8f6df4a82a).
@@ -186,7 +186,7 @@ def app(upstream: Upstream, bound_host: str = DEFAULT_HOST) -> web.Application:
             logger.warning("proxy: credential resolution failed: %s", error)
             return _error(401, str(error), "upstream_auth_failed")
         body = await request.read()
-        sent = await _send(request, path, body, bearer)
+        sent = await _send(request, route, body, bearer)
         if isinstance(sent, web.Response):
             return sent
         session, response = sent
@@ -199,7 +199,7 @@ def app(upstream: Upstream, bound_host: str = DEFAULT_HOST) -> web.Application:
             if again is not None:
                 response.release()
                 await session.close()
-                sent = await _send(request, path, body, again)
+                sent = await _send(request, route, body, again)
                 if isinstance(sent, web.Response):
                     return sent
                 session, response = sent

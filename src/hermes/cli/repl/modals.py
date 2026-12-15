@@ -13,7 +13,6 @@ below), and replies are built through `agent_reply`, which imports that module o
 first answer is given: the chat's first frame never pays for the tools package.
 """
 
-import importlib
 import json
 import re
 import textwrap
@@ -21,9 +20,10 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from hermes.cli.repl.display.chrome import prompt_styles as style
+from hermes.tools.questions import types as ask
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
@@ -44,7 +44,7 @@ CURSOR = "\u276f"  # the highlighted row's mark, and the default prompt glyph
 class ApprovalShape(Protocol):
     title: str                         # why it needs permission
     detail: str                        # what will run
-    choices: tuple[str, ...]
+    choices: tuple[ask.Decision, ...]
 
 
 class ClarifyQuestionShape(Protocol):
@@ -82,7 +82,7 @@ class OpenQuestionShape(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Decided:
-    decision: str                      # "once" | "session" | "always" | "deny"
+    decision: ask.Decision
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,9 +106,7 @@ Finished = Decided | Answered | Revealed | Unanswered
 
 
 def agent_reply(finished: Finished) -> object:
-    """The agent's `Reply` for *finished*. `hermes.tools.questions.types` is imported here, at the first answer,
-    so the module costs nothing at start-up."""
-    ask: Any = importlib.import_module("hermes.tools.questions.types")
+    """The agent's `Reply` for *finished* (the REPL has loaded `hermes.tools` by the time this module loads)."""
     match finished:
         case Decided(decision):
             return ask.ApprovalReply(decision)
@@ -127,7 +125,7 @@ def agent_reply(finished: Finished) -> object:
 class ApprovalState:
     command: str
     description: str
-    choices: tuple[str, ...]           # decisions in the agent's order, "view" last for a long command
+    choices: tuple[ask.Decision | Literal["view"], ...]   # the agent's order, "view" last for a long command
     selected: int = 0
     full: bool = False                 # the whole command is shown
 
