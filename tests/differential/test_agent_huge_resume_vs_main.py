@@ -1,9 +1,10 @@
 """A huge stored chat resumed after the upgrade answers, as `main` answers it. The scale fixture's case: a
 conversation of thousands of rows, many times the model's window, stored by `main` without token counts
-(nothing anchors an estimate), resumed with `hermes -z ... --resume <id>`. `main`'s gateway runtime, which runs
-every `-z` turn, compacts such a history before the turn (its session hygiene: 85% of the window, whatever
-the estimate's anchor), so the model gets one summary request and then one agent request that fits; the oversized
-history is never sent. (Its terminal UI and desktop run the agent's own gate, which waits for a reading.)
+(nothing anchors an estimate), resumed with `hermes -z ... --resume <id>` and with `hermes chat -q`. `main`'s
+gateway runtime, which runs every `-z` and `chat -q` turn, compacts such a history before the turn (its session
+hygiene: 85% of the window, whatever the estimate's anchor), so the model gets one summary request and then one
+agent request that fits; the oversized history is never sent. (Its terminal UI and desktop run the agent's own
+gate, which waits for a reading.)
 
 The provider is the scripted one with a real window: every request over it, the agent's or the summarizer's,
 is refused with the context-length 400 and consumes no step. Both sides start from the same `state.db`, which
@@ -72,7 +73,7 @@ def stored_by_main(root: Path, pairs: int) -> Path:
     return home / "state.db"
 
 
-def resumed(side: str, root: Path, db: Path) -> tuple[int, str, list[dict]]:
+def resumed(side: str, root: Path, db: Path, launch: tuple[str, ...]) -> tuple[int, str, list[dict]]:
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
@@ -89,7 +90,7 @@ def resumed(side: str, root: Path, db: Path) -> tuple[int, str, list[dict]]:
                    NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
         argv = [str(oneshot.BSH), str(oneshot.MAIN_BIN)] if side == "main" else [
             str(Path(sys.executable).parent / "hermes")]
-        done = subprocess.run([*argv, "-z", "And the latest question?", "--resume", SID], env=env, cwd=work,
+        done = subprocess.run([*argv, *launch, "And the latest question?", "--resume", SID], env=env, cwd=work,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
     finally:
         server.shutdown()
@@ -103,16 +104,20 @@ def _title(body: dict) -> bool:
     return (body.get("response_format") or {}).get("json_schema", {}).get("name") == "session_title"
 
 
-def test_a_huge_unmetered_chat_is_compacted_before_its_first_request_as_main_does(tmp_path: Path) -> None:
+@pytest.mark.parametrize("launch", [("-z",), ("chat", "-q")], ids=["oneshot", "chat-q"])
+def test_a_huge_unmetered_chat_is_compacted_before_its_first_request_as_main_does(
+        tmp_path: Path, launch: tuple[str, ...]) -> None:
     db = stored_by_main(tmp_path, 750)  # 1,500 rows, about 3 MB: some 12 windows
-    theirs_code, theirs_out, theirs = resumed("main", tmp_path, db)
-    ours_code, ours_out, ours = resumed("ours", tmp_path, db)
-    assert (theirs_code, theirs_out.strip()) == (0, "Here is the latest answer.")
+    theirs_code, theirs_out, theirs = resumed("main", tmp_path, db, launch)
+    ours_code, ours_out, ours = resumed("ours", tmp_path, db, launch)
+    assert theirs_code == 0 and "Here is the latest answer." in theirs_out
     # main: the history summarized before the turn (its input sampled to the cap), then one request that fits
     assert [bool(b.get("tools")) for b in theirs][:2] == [False, True]
     assert "chars elided" in json.dumps(theirs[0]["messages"])
     assert fake_provider.prompt_tokens(theirs[1], True, PREFIX_TOKENS) <= WINDOW
-    assert (ours_code, ours_out.strip()) == (theirs_code, theirs_out.strip())
+    assert ours_code == theirs_code
+    if launch == ("-z",):  # `chat -q` frames its answer, which its own differential compares
+        assert ours_out.strip() == theirs_out.strip()
     mine, main = comparable(ours), comparable(theirs)
     assert len(mine) == len(main)
     for n, (a, b) in enumerate(zip(mine, main, strict=True), start=1):
