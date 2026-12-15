@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -775,6 +776,29 @@ def test_refine_answers_as_mains_terminal_ui(sides: Any) -> None:
                               "memory/skill updates will be reported when done.")
     assert found[True][2].startswith("💾 Self-improvement review: ")
     assert "focus — prioritize it over the general instructions above:\nremember my drinks" in found[True][3]
+    assert found[False] == found[True]
+
+
+def test_refine_while_a_turn_runs_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/refine` while the conversation's turn runs is refused until it ends, in main's words."""
+    found = {}
+    for main in (True, False):
+        hold = threading.Event()
+        side, _home, _log = sides(main, [{"text": "Held.", "until": hold}])
+        server = side.server
+        try:
+            if main:
+                server.send("prompt.submit", {"session_id": side.session, "text": "hello"})
+            else:
+                server.send("turn.send", {"session": side.session, "request": "t-held", "text": "hello", "create": {}})
+                side.created = True
+            until(lambda: "Agent Running: Yes" in shown(server.main, side.command("/status"))[0], timeout=60,
+                  why="the turn never started")
+            found[main] = shown(server.main, side.command("/refine"))
+        finally:
+            hold.set()
+        server.wait("message.complete" if main else "turn.finished")
+    assert found[True] == ("Agent is running — wait for the turn to finish, then /refine.", None, None)
     assert found[False] == found[True]
 
 

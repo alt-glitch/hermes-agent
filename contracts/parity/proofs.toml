@@ -147,7 +147,7 @@
 "/diff@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_diff_in_a_chat_reads_its_folder_as_main_does", "tests/differential/test_slash_gateway_vs_main.py::test_rollback_answers_as_mains_gateway", "tests/differential/test_slash_chat_diff_vs_main.py"]
 "/init@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_init_in_a_chat_asks_as_main_does", "tests/integration/test_slash_diff.py"]
 "/kanban@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_kanban_in_a_chat_answers_as_mains_gateway", "tests/differential/test_slash_gateway_vs_main.py::test_a_card_created_from_a_chat_notifies_and_wakes_it_as_in_main"]
-"/refine@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_refine_answers_as_mains_terminal_ui"]
+"/refine@cli" = ["tests/differential/test_slash_terminal_vs_main.py::test_refine_answers_as_mains_terminal_ui", "tests/differential/test_slash_terminal_vs_main.py::test_refine_while_a_turn_runs_answers_as_mains_terminal_ui"]
 "/refine@desktop" = ["tests/differential/test_slash_terminal_vs_main.py::test_refine_answers_as_mains_terminal_ui"]
 "/refine@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_refine_in_a_chat_answers_as_mains_gateway"]
 "/bg@gateway" = ["tests/differential/test_slash_gateway_vs_main.py::test_bg_in_a_chat_answers_as_mains_gateway"]
