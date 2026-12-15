@@ -283,6 +283,8 @@ test('a resend the server answers unknown (lost with a server that died) says so
   expect(t.journal()).toHaveLength(0)
   expect(t.frame()).toContain('Hermes stopped while answering this')
   expect(t.frame()).not.toContain('Alt+K')
+  t.key('up') // what the notice says: ↑ brings the message back to send as a new one
+  expect(t.frame()).toMatch(/❯ lost one/)
 })
 
 test('Alt+K stays available if the retry cannot be journaled', async () => {
