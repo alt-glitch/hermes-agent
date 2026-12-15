@@ -234,6 +234,7 @@ class Status(enum.Enum):
     UNKNOWN_TOOL = "unknown_tool"      # no such tool on this surface or in the catalog
     NOT_RUN = "not_run"                # never started (stop, failed save): synthetic result
     OUTCOME_UNKNOWN = "outcome_unknown"  # started, result lost (stop while running): synthetic
+    TIMED_OUT = "timed_out"            # started, still running at the round's deadline (`registry.deadline`)
 
 
 type DeniedBy = Literal["person", "expired", "withdrawn", "policy", "hard_block", "hook"]

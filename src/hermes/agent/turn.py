@@ -8,10 +8,13 @@ exception leave through one exit that closes the open tool calls from their own 
 
 import enum
 import json
+import threading
+import time
 import uuid
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -43,6 +46,8 @@ from hermes.agent.questions import Channel
 from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live, checkpoint
 from hermes.agent.transcript import Transcript
 from hermes.core import ids, units
+from hermes.core.owner import Background, Job, Raised, Returned
+from hermes.core.owner import Stop as Abandoned
 from hermes.model import (
     Action,
     AssistantTurn,
@@ -62,7 +67,7 @@ from hermes.model import (
     Waiting,
     repetition,
 )
-from hermes.model.cancel import Stop
+from hermes.model.cancel import Stop, StopIssuer
 from hermes.model.pictures import PictureLimit
 from hermes.tools import (
     ImagePart,
@@ -80,7 +85,7 @@ from hermes.tools import (
     run_tool,
 )
 from hermes.tools.files.paths import read_block_error
-from hermes.tools.registry import tool_search
+from hermes.tools.registry import deadline, tool_search
 
 
 class Phase(enum.Enum):
@@ -696,8 +701,7 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
             for call in group:
                 transcript.start(call.id)
                 turn.emit(ToolStarted(call))
-            with ThreadPoolExecutor(max_workers=min(len(group), 8)) as pool:
-                runs = list(pool.map(lambda call: _run(turn, state, call), group))
+            runs = _run_together(turn, state, group)
             fitted = fit_batch([(call, ran.outcome) for call, ran in zip(group, runs, strict=True)], turn.tools,
                                settled)
             for call, ran, outcome in zip(group, runs, fitted, strict=True):
@@ -737,7 +741,76 @@ def _guard_halt(turn: Turn, halt: loop_guard.Decision) -> TurnResult:
     return TurnResult(EndReason.ANSWER, text, exit_reason="guardrail_halt")
 
 
-def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
+# At most this many calls of one parallel segment run at once; the rest wait for a slot (`main`'s _MAX_TOOL_WORKERS).
+_TOGETHER = 8
+
+
+def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall]) -> list[Ran]:
+    """Run a parallel segment's calls at once, each on a thread of the segment's own owner, under one deadline
+    (`registry.deadline`). A call still running at the deadline is answered as timed out and told to stop (its own
+    `Cancel`, never the turn's: the turn goes on); its thread is left to end by itself, reported by the owner, never
+    joined, and whatever it does after is not heard: a progress line is dropped, its result is never answered. A call
+    still waiting for a slot then never starts (`main` 042a2cf3d7)."""
+    limit = deadline.limit(turn.tools.config, turn.tools.environ)
+    due = None if limit is None else deadline.Deadline(time.monotonic(), limit, turn.human_wait_s())
+    slots = threading.Semaphore(_TOGETHER)
+    own = [Cancel() for _ in group]
+
+    def work(abandoned: Abandoned, call: ToolCall, cancel: Cancel) -> Ran | None:
+        with slots:
+            if abandoned.stopped:
+                return None
+            return _run(turn, state, call, cancel, abandoned)
+
+    jobs = Background("tool round")
+    with ExitStack() as linked:
+        for cancel in own:   # a stop of the turn reaches every call
+            linked.enter_context(turn.cancel.on_cancel(partial(_follow, cancel, turn.cancel)))
+        started = [jobs.thread(call.name, work, call, cancel) for call, cancel in zip(group, own, strict=True)]
+        for job in started:
+            if not _settled(job, due, turn):
+                break
+        ended = [job.outcome() for job in started]   # a result that landed by now wins over the timeout's words
+    runs: list[Ran] = []
+    for call, cancel, end in zip(group, own, ended, strict=True):
+        match end:
+            case Returned(value=Ran() as ran):
+                runs.append(ran)
+            case Raised():
+                pass   # raised below, once every late call is told to stop
+            case _:
+                assert limit is not None, "only a deadline leaves a call running"
+                name, _ = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
+                cancel.set(Stop.by(StopIssuer.TIMED_OUT, f"{name} timed out after {limit:.1f}s"))
+                runs.append(Ran(ToolOutcome(deadline.timed_out(name, limit), Status.TIMED_OUT,
+                                            deferred_tool=name if name != call.name else None), 0, False, limit))
+    jobs.close(units.seconds(0) if any(end is None for end in ended) else None)
+    for end in ended:
+        if isinstance(end, Raised):
+            raise end.error
+    return runs
+
+
+def _follow(cancel: Cancel, turn: Cancel) -> None:
+    """Stop *cancel* for the reason the turn stopped."""
+    cancel.set(turn.stop or Stop())
+
+
+def _settled(job: Job, due: deadline.Deadline | None, turn: Turn) -> bool:
+    """Wait for *job* until *due* (None: as long as it takes); whether it ended. A person's waiting meanwhile moves
+    the deadline out, so a wait that ran out is measured again before the job is given up on."""
+    def left() -> units.Seconds | None:
+        return None if due is None else units.seconds(max(0.0, due.left(time.monotonic(), turn.human_wait_s())))
+    while job.wait(left()) is None:
+        if not left():
+            return False
+    return True
+
+
+def _run(turn: Turn, state: _State, call: ToolCall, cancel: Cancel | None = None,
+         abandoned: Abandoned | None = None) -> Ran:
+    """*call* run through the registry; *cancel* stops it alone (else the turn's stop does), and once *abandoned* is
+    set its progress lines are not heard."""
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
     decision = state.guard.before(*_target(turn, call.name, _arguments(written.arguments)))
     if not decision.runs:   # a replay refused with a steer, or a per-turn cap reached: the call is not run
@@ -747,7 +820,7 @@ def _run(turn: Turn, state: _State, call: ToolCall) -> Ran:
         steer = decision.action is loop_guard.Action.STEER
         return Ran(ToolOutcome(decision.refusal(), Status.OK if steer else Status.DENIED,
                                denied_by=None if steer else "policy"), 0, False, 0.0)
-    return run_tool(written, turn.surface, _context(turn, call))
+    return run_tool(written, turn.surface, _context(turn, call, cancel, abandoned))
 
 
 def _arguments(text: str) -> dict[str, object]:
@@ -774,7 +847,7 @@ def _guarded(state: _State, turn: Turn, call: ToolCall, outcome: ToolOutcome) ->
     """*outcome* with what the loop guard adds to a call that ran: a stub for a byte-identical repeat, the warning
     or halt line, the identical-call notice (`main` observes the result as the tool returned it). A call that never
     reached its tool (stopped, refused by a hook or by the guard itself) is not observed."""
-    if call.id in state.guarded or outcome.status in (Status.NOT_RUN, Status.OUTCOME_UNKNOWN) \
+    if call.id in state.guarded or outcome.status in (Status.NOT_RUN, Status.OUTCOME_UNKNOWN, Status.TIMED_OUT) \
             or outcome.denied_by == "hook":
         return outcome
     name, args = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
@@ -794,10 +867,15 @@ def _fitted(ran: Ran, outcome: ToolOutcome) -> Ran:
     return ran if outcome is ran.outcome else replace(ran, outcome=outcome, capped=True)
 
 
-def _context(turn: Turn, call: ToolCall) -> ToolContext:
+def _context(turn: Turn, call: ToolCall, cancel: Cancel | None = None, abandoned: Abandoned | None = None,
+             ) -> ToolContext:
     """The handler's context for *call*: its questions and progress lines name the call."""
     asker = turn.asking.for_call(call) if turn.asking is not None else None
-    return replace(turn.tools, ask=asker, progress=lambda text: turn.emit(ToolProgress(call, text)))
+
+    def progress(text: str) -> None:
+        if abandoned is None or not abandoned.stopped:
+            turn.emit(ToolProgress(call, text))
+    return replace(turn.tools, ask=asker, progress=progress, cancel=cancel or turn.tools.cancel)
 
 
 def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
