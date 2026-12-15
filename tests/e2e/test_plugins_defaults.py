@@ -12,9 +12,10 @@ import subprocess
 from pathlib import Path
 
 from ruamel.yaml import YAML
-from hermes.core.config.migrations import CONFIG_VERSION
 from tests.e2e import fake_provider
 from tests.e2e.test_plugins_requirements import HERMES, run
+
+from hermes.core.config.migrations import CONFIG_VERSION
 
 CONNECTOR = "hermes-mobile-app-connector"
 NO_INDEX = "http://127.0.0.1:9/simple"
