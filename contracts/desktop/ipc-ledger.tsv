@@ -244,8 +244,8 @@ hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	guess	Same.
 hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	guess	Same.
 hermes:stop-find-in-page	kept	ipc:window.stopFind	guess	Same.
 hermes:stopPreviewFileWatch	merged	ipc:watch.stop	guess	File watches are one channel.
-hermes:stream-work-ready	missing		-	main's functional wake for a hidden window that streams (stream-work-clock.ts); not traced yet.
-hermes:stream-work-wake	missing		-	As stream-work-ready.
+hermes:stream-work-ready	missing		-	The wake's answer to the window (main stream-work-clock.ts); see stream-work-wake.
+hermes:stream-work-wake	missing		-	main (1c75623ca1, stream-work-clock.ts): a hidden chat window asks main for one bounded wake (<= 400 ms) so stream flushes and the in-flight journal run while Chromium throttles its timers, without painting. The rewrite's chat windows keep default throttling and have no wake; with stream-throttle.ts (visible chat windows unthrottled while a turn runs, fed by active-work) this is one slice.
 hermes:terminal:attach	kept	ipc:terminal.attach	guess	Same.
 hermes:terminal:cwd	kept	ipc:terminal.cwd	guess	Same.
 hermes:terminal:dispose	kept	ipc:terminal.dispose	guess	Same.
