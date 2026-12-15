@@ -775,8 +775,8 @@ def bg_chat(call: Call[Backgrounds]) -> Reply:
         return header + t("gateway.background.no_response")
 
     task = call.host.background(prompt, words)
-    if task is None:
-        return Reply.say(t("gateway.btw.no_history"))
+    if task is None:   # a chat always has its conversation's id; kept for the type (main has no such case)
+        return Reply.say("no active session for /bg", tone=Tone.ERROR)
     return Reply.say(t("gateway.background.started", preview=shown, task_id=task))
 
 

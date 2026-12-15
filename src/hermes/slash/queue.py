@@ -150,7 +150,8 @@ def steer_app(call: Call[Host]) -> Reply:
     if call.host.busy:
         return Reply.say(f"⏩ Steer queued — arrives after the next tool call: {shown}", effect=Effect.STEER,
                          payload=payload)
-    return Reply.say(f"No agent running; sent as next turn: {shown}", effect=Effect.QUEUE, payload=payload)
+    # sent as a message is (SUBMIT carries a draft conversation's `create`, so the first line may be a steer)
+    return Reply.say(f"No agent running; sent as next turn: {shown}", effect=Effect.SUBMIT, payload=payload)
 
 
 @dataclass(frozen=True, slots=True)
