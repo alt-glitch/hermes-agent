@@ -28,7 +28,7 @@ import tempfile
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from hermes.core.platform import Search, which
 from hermes.core.secret import Secret
@@ -39,12 +39,15 @@ from hermes.gateway.platforms.whatsapp.markup import render
 from hermes.gateway.platforms.whatsapp_cloud.inbound import Gate, messages, translate
 from hermes.gateway.types import (
     AdapterCaps,
+    Button,
     Buttons,
     ChatRef,
+    Decision,
     Identity,
     ImageLinks,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     OutFile,
     OutImage,
@@ -62,6 +65,8 @@ log = logging.getLogger("hermes.gateway.platforms.whatsapp_cloud")
 
 GRAPH = "https://graph.facebook.com"
 MAX_BODY = 3 * 1024 * 1024
+# platform.whatsapp.approve_button / deny_button
+APPROVAL_LABELS: Final = {Decision.ONCE: "✅ Approve", Decision.DENY: "❌ Deny"}
 RETRY = Wait(2.0)   # Graph names no wait; `main` backed off 2 s before resending
 _RATE_CODES = frozenset({4, 613, 80007, 130429, 131048, 131056})
 _KIND = {MediaKind.IMAGE: "image", MediaKind.STICKER: "image", MediaKind.VIDEO: "video", MediaKind.VOICE: "audio",
@@ -208,8 +213,9 @@ class WhatsAppCloudAdapter:
             block = {"link": out.native.url} | ({"caption": out.native.alt} if out.native.alt else {})
             return await self._message(out, "image", block)
         text = render(out.text)
-        if out.buttons:
-            return await self._message(out, "interactive", _interactive(text, out.buttons))
+        buttons = approval_buttons(out.native) if isinstance(out.native, OutApproval) else out.buttons
+        if buttons:
+            return await self._message(out, "interactive", _interactive(text, buttons))
         if not text.strip():
             return SendResult.ok(None)
         return await self._message(out, "text", {"body": text, "preview_url": True})
@@ -301,6 +307,14 @@ def _plain(status: int, text: str) -> Response:
 def _label(text: str, limit: int) -> str:
     text = text.strip()
     return text if len(text) <= limit else text[: max(1, limit - 1)] + "…"
+
+
+def approval_buttons(card: OutApproval) -> Buttons:
+    """The approval card's quick replies as `main`'s WhatsApp Cloud offered them: "✅ Approve" (once) and
+    "❌ Deny", one tap to answer; three quick replies leave no room for the session and always tiers
+    (984e6cb5b8), so they are not offered here."""
+    return (tuple(Button(APPROVAL_LABELS[c.decision], c.button.data) for c in card.choices
+                  if c.decision in APPROVAL_LABELS),)
 
 
 def _interactive(text: str, buttons: Buttons) -> dict[str, Any]:

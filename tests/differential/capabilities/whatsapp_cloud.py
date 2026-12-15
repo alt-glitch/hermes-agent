@@ -17,8 +17,7 @@ case gives each side the user's message (`main`'s `_build_message_event_from_clo
 signed webhook) and then asks for the indicator. Inbound: one Cloud message with media through `main`'s
 handler and the rewrite's `translate`, the file through each side's two-step Graph download.
 
-`buttons` is not a case yet: the approval prompt differs where a user sees it (`PENDING`, below; the
-fix belongs to the gateway, not the adapter).
+`buttons`: the approval card, its quick replies compared by the choice each carries.
 """
 
 import asyncio
@@ -33,8 +32,8 @@ from typing import Any
 from tests.integration.whatsapp_cloud_standin import PHONE_ID, VERSION, StandIn, deliver
 from tests.integration.whatsapp_standin import free_port
 
-from capabilities.harness import FILES, Rig, Step, file, inbound, linked
-from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, Outcome, PlatformSettings, ReplyTarget, texts
+from capabilities.harness import FILES, Rig, Step, approval, file, inbound, linked
+from hermes.gateway import ChatRef, ChatType, Inbound, Outcome, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.whatsapp_cloud import WhatsAppCloudAdapter, create
 from hermes.gateway.platforms.whatsapp_cloud.inbound import translate
 from hermes.gateway.types import ids
@@ -59,13 +58,10 @@ CASES = {
     "inbound:voice": inbound("audio/ogg; codecs=opus", "voice.ogg"),
     "inbound:video": inbound("video/mp4", "clip.mp4", "the clip"),
     "inbound:document": inbound("application/pdf", "report.pdf"),
+    # `main` offers two quick replies, "✅ Approve" and "❌ Deny" (984e6cb5b8: "a 3-button cap leaves no room
+    # for the session/always tiers", one tap to answer); the gateway offers four, the adapter draws main's two.
+    "buttons": APPROVAL,
 }
-# Compared, and different where the user sees it, so not yet a row of this test: `main` sends two quick-reply
-# buttons, "✅ Approve" and "❌ Deny" (984e6cb5b8: "a 3-button cap leaves no room for the session/always tiers",
-# one tap to answer); the rewrite gets four buttons from the gateway (Allow Once, Session, Always, Deny) and so
-# sends a list behind a "Choose" button, two taps. The card's text is the same on both sides.
-# Move it into `CASES` once the gateway offers this platform only what fits in quick replies.
-PENDING = {"buttons": APPROVAL}
 # Meta's message type for each inbound case (a voice note is `audio` with `voice: true`).
 _KIND = {"image/jpeg": "image", "audio/ogg; codecs=opus": "audio", "video/mp4": "video", "application/pdf": "document"}
 
@@ -236,10 +232,7 @@ async def own_step(adapter: Any, graph: Graph, step: Step, files: Path) -> dict[
         await adapter.typing(RIG_CHAT)
         return {"ok": True}
     if step.op == "approval":
-        labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
-        row = [Button(labels[c], f"ea:{c}:prompt-1") for c in ("once", "session", "always", "deny")]
-        out = Outbound(target, texts.approval_buttons_card(step.args["command"], step.args["reason"], "5 minutes"),
-                       buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
+        out = approval(target, step.args["command"], step.args["reason"])
         return {"ok": (await adapter.send(out)).outcome is Outcome.OK}
     raise AssertionError(step.op)
 
