@@ -23,11 +23,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import IO, TYPE_CHECKING
 
+from hermes.cli.commands import cron
+from hermes.cli.context import Context
 from hermes.cli.parser import node
 from hermes.cli.spec import Arg
 
 if TYPE_CHECKING:
-    from hermes.cli.context import Context
     from hermes.core.home import Home
 
 OUTPUT_LIMIT = 20000
@@ -131,6 +132,7 @@ class Command:
     question: str = ""                       # non-empty: it changes something and asks first
     answered: bool = False                   # a yes also answers the command's own questions
     strip_footer: bool = False               # `status`: without its "Run 'hermes doctor'" footer
+    own: Callable[[Context[object], list[str]], str] | None = None   # done here, in `main`'s words
 
 
 def split_line(line: str) -> list[str]:
@@ -205,12 +207,39 @@ def _config_set(args: list[str]) -> list[str]:
     return ["config", "set", args[0], " ".join(args[1:])]
 
 
-def _one_job(usage: str, verb: str) -> Words:
-    def words(args: list[str]) -> list[str]:
+def _job_line(job: Mapping[str, object], verb: str) -> str:
+    return f"{verb} job: {job.get('name') or '(unnamed)'} ({job.get('job_id') or '?'}) [{job.get('state')}]"
+
+
+def _job_action(usage: str, action: str, verb: str) -> Callable[[Context[object], list[str]], str]:
+    """`cron pause|run <job>`: one job, its new state in the line (`main`'s console `_cron_job_action`; a
+    paused or disabled job is not run: 69b049bc4a)."""
+    def act(ctx: Context[object], args: list[str]) -> str:
         if len(args) != 1:
             raise Refused(f"Usage: {usage}")
-        return ["cron", verb, args[0]]
-    return words
+        result = cron.manage(ctx, action=action, job_id=args[0])
+        if not result.get("success"):
+            raise Refused(str(result.get("error") or f"Job not found: {args[0]}"))
+        return _job_line(result.get("job") or {}, verb)
+    return act
+
+
+def _cron_resume(ctx: Context[object], args: list[str]) -> str:
+    """`cron resume <job> [--at TIME | --run-now]`: a plain resume in `main`'s console words; a re-arm
+    (one-shot jobs) is the CLI's own."""
+    if "--at" in args or "--run-now" in args:
+        if "--at" in args and "--run-now" in args:
+            raise Refused("Use exactly one of --at or --run-now.")
+        raise _Delegate(["cron", "resume", *args])
+    return _job_action("cron resume <job>", "resume", "Resumed")(ctx, args)
+
+
+class _Delegate(Exception):
+    """Run these words as a `hermes` command after all."""
+
+    def __init__(self, argv: list[str]) -> None:
+        super().__init__(argv)
+        self.argv = argv
 
 
 BUILTINS: tuple[Command, ...] = (
@@ -232,12 +261,12 @@ BUILTINS: tuple[Command, ...] = (
     Command(("profile",), "profile", "Show active profile status.", _no_args("profile", ["profile"])),
     Command(("config", "set"), "config set <key> <value>", "Set a configuration value.", _config_set,
             "Update Hermes configuration?"),
-    Command(("cron", "pause"), "cron pause <job>", "Pause a scheduled job.", _one_job("cron pause <job>", "pause"),
-            "Pause this cron job?"),
+    Command(("cron", "pause"), "cron pause <job>", "Pause a scheduled job.", _passing(["cron", "pause"]),
+            "Pause this cron job?", own=_job_action("cron pause <job>", "pause", "Paused")),
     Command(("cron", "resume"), "cron resume <job>", "Resume a paused cron job.", _passing(["cron", "resume"]),
-            "Resume this cron job?"),
-    Command(("cron", "run"), "cron run <job>", "Run a job on the next scheduler tick.",
-            _one_job("cron run <job>", "run"), "Trigger this cron job?"),
+            "Resume this cron job?", own=_cron_resume),
+    Command(("cron", "run"), "cron run <job>", "Run a job on the next scheduler tick.", _passing(["cron", "run"]),
+            "Trigger this cron job?", own=_job_action("cron run <job>", "run", "Triggered")),
     Command(("config", "migrate"), "config migrate", "Update config with new options.",
             _no_args("config migrate", ["config", "migrate"]), "Update Hermes configuration with missing defaults?"),
     Command(("sessions", "export"), "sessions export <output> [--source SOURCE] [--session-id ID]",
@@ -303,6 +332,7 @@ class Engine:
     """One console's commands and history; `run` is how a command's words reach `hermes`."""
 
     run: Callable[[list[str]], tuple[int, str]]
+    context: Context[object] | None = None          # for the commands done here (`Command.own`)
     history: list[str] = field(default_factory=list)
     commands: dict[tuple[str, ...], Command] = field(default_factory=dict)
 
@@ -335,6 +365,14 @@ class Engine:
             argv = command.argv(args)
             if confirmed and command.answered:
                 argv = _answers(command.path, argv)
+            if command.own is not None and self.context is not None:
+                try:
+                    text = command.own(self.context, args)
+                except _Delegate as delegated:
+                    argv = delegated.argv
+                else:
+                    self.history.append(raw)
+                    return Result(Status.OK, _capped(text), raw)
             code, text = self.run(argv)
             if code:
                 raise Refused(text.strip() or f"Command exited with status {code}")
@@ -434,7 +472,7 @@ def repl(engine: Engine, stdin: IO[str], stdout: IO[str], stderr: IO[str], *, in
 
 
 def main(ctx: Context[object]) -> int:
-    return repl(Engine(runner(ctx.home, ctx.environ)), sys.stdin, sys.stdout, sys.stderr,
+    return repl(Engine(runner(ctx.home, ctx.environ), ctx), sys.stdin, sys.stdout, sys.stderr,
                 interactive=sys.stdin.isatty())
 
 
