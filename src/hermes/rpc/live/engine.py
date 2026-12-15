@@ -37,6 +37,7 @@ from hermes.agent import (
     ClarifyReply,
     Compacted,
     CompactionReport,
+    EndReason,
     Event,
     MemoryUnavailable,
     MessageStarted,
@@ -135,8 +136,11 @@ def _unavailable(what: Literal["attachment", "skill", "context"], words: str) ->
     return Ended("failed", words, ev.InputUnavailable(input=what, message=words))
 
 
-def _model_failed(result: TurnResult) -> ev.ModelFailed | None:
-    """The agent's classified model failure as the wire's value (None for every turn that did not fail on it)."""
+def _model_failed(result: TurnResult) -> ev.ModelFailed | ev.TurnCrashed | None:
+    """Why the turn failed as the wire's value: the agent's classified model failure, or an error of its own (the
+    words it was told in); None for every turn that did not fail on either."""
+    if result.reason is EndReason.ERROR:
+        return ev.TurnCrashed(message=result.notice)
     failure, route = result.failure, result.failed_on
     if failure is None or route is None:
         return None

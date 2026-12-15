@@ -645,5 +645,5 @@ def _terminal(result: TurnResult) -> tuple[m.TaskOutcome, m.EndReason, m.Termina
             return "failed", "iteration_limit", "system_aborted"
         case EndReason.ANSWER:
             return "success", "completed", "none"
-        case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
+        case EndReason.MODEL_ERROR | EndReason.TRUNCATED | EndReason.ERROR:
             return "failed", "failed", "none"

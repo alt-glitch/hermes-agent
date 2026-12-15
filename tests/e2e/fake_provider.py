@@ -33,7 +33,8 @@ is its brief), so each gets its own script. Steps are otherwise served in order.
 
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
-and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream; a client that
+`"chunks": [...]` (streamed as given, each a `data:` line, then `[DONE]`: a malformed stream from a broken
+provider or proxy) and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream; a client that
 closes the stream meanwhile is noticed within 5 ms and the moment appended to `<log>.closed`).
 Any step may carry `delay` (seconds before the reply starts), `until` (a `threading.Event` the reply waits
 for, when the provider is served in-process: the test releases a turn it holds open), `finish` (the chat wire's
@@ -157,6 +158,9 @@ def usage_of(step: dict, prompt: int) -> dict:
 
 
 def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[dict]:
+    if (given := step.get("chunks")) is not None:
+        return list(given)
+
     def chunk(delta: dict, finish: str | None = None) -> dict:
         return {"id": f"chatcmpl-{seq}", "object": "chat.completion.chunk", "created": 0, "model": model,
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}

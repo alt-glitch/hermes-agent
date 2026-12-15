@@ -8,6 +8,7 @@ exception leave through one exit that closes the open tool calls from their own 
 
 import enum
 import json
+import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -79,6 +80,8 @@ from hermes.tools import (
 )
 from hermes.tools.files.paths import read_block_error
 from hermes.tools.registry import tool_search
+
+log = logging.getLogger(__name__)
 
 
 class Phase(enum.Enum):
@@ -318,10 +321,16 @@ def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnRe
                     result = outcome
     except (Cancelled, KeyboardInterrupt):
         result = _interrupted(turn, state)
+    except Exception as error:   # an error of the agent's own: the turn ends, the conversation goes on (harness 4)
+        result = _crashed(state, error)
     finally:
         reason = result.reason.value if result else "error"
         for call, outcome in turn.transcript.close_open(reason):
             turn.emit(ToolFinished(call, outcome.status, outcome.content))
+        if result is not None and result.reason is EndReason.ERROR \
+                and turn.transcript.messages[-1].get("role") in ("user", "tool"):
+            # `main` keeps its words as the turn's reply, so `continue` answers them (finalize_turn)
+            turn.transcript.append_assistant(AssistantTurn(result.notice, (), Finish.STOP))
         if result is not None and result.reason is EndReason.INTERRUPTED:
             result = replace(result, interrupted_text=checkpoint(state.last_text) or "")
             messages = turn.transcript.messages
@@ -344,6 +353,17 @@ def _interrupted(turn: Turn, state: _State) -> TurnResult:
     stop = turn.cancel.stop or Stop()
     return TurnResult(EndReason.INTERRUPTED, error=stop.reason, api_calls=state.api_calls,
                       exit_reason=stop.exit_reason(during_call=state.stopped_in_call))
+
+
+def _crashed(state: _State, error: Exception) -> TurnResult:
+    """`main`'s `local_processing_error` (agent/turn_loop_errors.py): the error is logged with its traceback, the
+    person is told in `main`'s words that the message is saved and how to go on, and the open calls are closed
+    (the one exit). `main` retries an error it traces to its API helpers up to 8 times first; here the model
+    layer has already retried what it can, so what escapes it is a defect and is not sent again."""
+    log.error("turn stopped by an internal error after API call #%d", state.api_calls, exc_info=error)
+    words = f"Error during local message processing after API call #{state.api_calls}: {error!s}"
+    return TurnResult(EndReason.ERROR, error=words, notice=failures.internal_error(error), api_calls=state.api_calls,
+                      exit_reason=f"local_processing_error({words[:80]})")
 
 
 def _step(turn: Turn, state: _State, phase: Phase) -> Outcome:
