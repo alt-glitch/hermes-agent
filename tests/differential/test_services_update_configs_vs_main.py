@@ -6,6 +6,7 @@ Our side is the new launcher's hidden `hermes update --migrate-configs`, exactly
 """
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,8 @@ from main_tree import environment, launcher, requires_main
 
 from hermes.core.config.env import EnvFile
 from hermes.core.config.yaml import parse
+from hermes.services.update.backups import Mode, PreUpdate
+from hermes.services.update.restore import restore
 
 pytestmark = requires_main
 
@@ -124,3 +127,79 @@ def test_the_update_migrates_every_profile_as_main_does(tmp_path: Path, case: st
 
     assert _screen(ours.stdout, ours_user) == _screen(theirs.stdout, main_user), theirs.stderr
     assert _state(home) == _state(main_home)
+
+
+_MAIN_WITH_NETS = """
+import argparse
+from hermes_cli import update_cmd_config, update_cmd_maint, update_receipt
+snapshot = update_cmd_maint._run_pre_update_backup(argparse.Namespace(no_backup=False, backup=False))
+try:
+    update_cmd_config._check_and_apply_config_migration(assume_yes=False, gateway_mode=False,
+                                                        pre_update_snapshot_id=snapshot)
+except RuntimeError as owed:
+    update_receipt.record_followup("config_migration", str(owed))
+"""
+
+# What the ladder legitimately changes inside settings the safety nets protect: a MoA preset's retired Codex
+# advisor (v56) and a model block with its key inline; jobs for the cron nets. Invoking home and a sibling.
+_PROTECTED = """_config_version: 55
+model:
+  default: pinned-model
+  provider: anthropic
+  api_key: sk-inline-key
+moa:
+  presets:
+    default:
+      reference_models:
+        - provider: openai-codex
+          model: gpt-5.5
+        - provider: anthropic
+          model: claude-pick
+"""
+_JOBS = '{"jobs": [{"id": "j0", "name": "digest", "prompt": "summarise", "schedule": "every 1h"}]}'
+
+
+def test_the_ladder_then_the_nets_end_where_mains_do(tmp_path: Path) -> None:
+    """`main`'s sequence inside its update: the pre-update snapshot, every profile's migration, then the safety
+    nets against that snapshot. A step that rewrites a protected setting (the v56 MoA move) must come out the same
+    on both sides, and the nets must say the same about it (nothing, or the same restore)."""
+    files = {"config.yaml": _PROTECTED, "cron/jobs.json": _JOBS, "profiles/alpha/config.yaml": _PROTECTED,
+             "profiles/alpha/cron/jobs.json": _JOBS}
+    main_user, ours_user = tmp_path / "main", tmp_path / "ours"
+    main_home, home = _home(main_user, files), _home(ours_user, files)
+    base = {"LC_ALL": "C.UTF-8", "NO_COLOR": "1", "TZ": "UTC", "TERM": "dumb", "COLUMNS": "100",
+            "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"}
+    env = environment() | base | {"BENCH_HOME": str(main_home), "BENCH_CWD": str(main_user), "HOME": str(main_user),
+                                  "HERMES_HOME": str(main_home)}
+    theirs = subprocess.run([str(launcher()), "python", "-c", _MAIN_WITH_NETS], env=env, capture_output=True,
+                            text=True, timeout=300, check=False, stdin=subprocess.DEVNULL)
+    assert theirs.returncode == 0, theirs.stderr
+
+    lines: list[str] = []
+    backup = PreUpdate(home, home, Mode.QUICK, 5, {"HOME": str(ours_user)})
+    backup.take(lines.append)
+    ours = subprocess.run([str(NEW), "update", "--migrate-configs"], cwd=ours_user, capture_output=True, text=True,
+                          env=base | _MEASURED | {"PATH": "/usr/bin:/bin", "HOME": str(ours_user),
+                                                  "HERMES_HOME": str(home)},
+                          timeout=300, check=False, stdin=subprocess.DEVNULL)
+    assert ours.returncode == 0, ours.stdout + ours.stderr
+    lines += ours.stdout.splitlines()
+    assert backup.saved is not None
+    restore(home, home, backup.saved, lines.append)
+
+    masked = [re.sub(r"\d{8}-\d{6}-pre-update", "<snapshot>", line) for line in _screen("\n".join(lines), ours_user)]
+    expected = [re.sub(r"\d{8}-\d{6}-pre-update", "<snapshot>", line) for line in _screen(theirs.stdout, main_user)]
+    assert masked == expected
+    assert _effective(home) == _effective(main_home)
+
+
+def _effective(home: Path) -> dict[str, object]:
+    """Each config as data with a `${NAME}` the rewrite's store keeps in `.env` resolved (main writes the key inline,
+    this tree beside it; both mean the same key)."""
+    found: dict[str, object] = {}
+    for config in (home / "config.yaml", home / "profiles" / "alpha" / "config.yaml"):
+        env_file = config.parent / ".env"
+        values = EnvFile.parse(env_file.read_bytes()).raw if env_file.exists() else {}
+        text = re.sub(r"\$\{(\w+)\}", lambda m, known=values: known.get(m[1], m[0]), config.read_text())
+        found[config.relative_to(home).as_posix()] = parse(text)
+    return found

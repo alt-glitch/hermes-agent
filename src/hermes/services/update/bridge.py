@@ -129,6 +129,9 @@ def complete_from_main(request_path: Path, result_path: Path, environ: Mapping[s
         installed = Outcome(False, "the installer did not publish the new launcher")
     if installed.ok:
         saved.discard()
+        # main's completion migrates every profile's config before its gateway restarts; the new code's pass does
+        # it here (a home main left at its own schema has nothing due), then reads the enabled plugins.
+        tree.migrate_configs(request.home, environ, say)
         prepared = tree.prepare_plugins(request.home, environ, say)   # main's enabled plugins, before its gateway restarts
         if not prepared.ok:
             say(f"  ⚠ {prepared.detail}")
