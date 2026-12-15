@@ -8,7 +8,7 @@ included: `main`'s `count_at_least(2)`). The words and the one-time offer are `h
 
 import threading
 
-from hermes.agent.onboarding import FirstContact
+from hermes.agent import FirstContact
 from hermes.core.home import Home
 from hermes.rpc.types import SessionId
 from hermes.store.catalog import Catalog

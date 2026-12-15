@@ -36,6 +36,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from hermes.core.ids import stored_session_id
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.rpc import events as ev
 from hermes.rpc.artifacts import WidgetOrigin
@@ -782,7 +783,7 @@ class Live:
                 self.ledger.hold(key, holds[key])
         with self._lock:
             self._orphans, self._holds = found, holds
-            self._lost = {SessionId(a.session): RequestId(a.request) for a in people}
+            self._lost = {stored_session_id(a.session): RequestId(a.request) for a in people}
 
     def lost(self) -> dict[SessionId, RequestId]:
         """Each session whose person's turn the dead process lost (found at start, `orphans`), and that turn's
