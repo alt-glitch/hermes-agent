@@ -10,7 +10,8 @@ summary lists every FAILED and ERROR line, the totals, and why tests were skippe
 --homes for reading.
 
 --main is the original's checkout (with `b.sh` and `baseline.env` beside it, as
-scripts/audit/main-setup.sh leaves them). About 1,300 tests compare against the original and skip
+scripts/audit/main-setup.sh leaves them, and `bridge/`, the real install of it the upgrade-bridge tests
+update: `scripts/compat/bridge_fixture.py`). About 1,300 tests compare against the original and skip
 silently without it, so a run without --main says so loudly.
 Exit status is 0 only when every shard passed.
 """

@@ -19,7 +19,7 @@ from hermes.core.json import JsonObject
 from hermes.store import bot_chat, lineage, retirement
 from hermes.store.db import Database, StoreError
 from hermes.store.records import decode_metadata, effort_pin, pinned_effort
-from hermes.store.state_upgrade import UID_INDEX
+from hermes.store.state_indexes import UID_INDEX
 from hermes.store.titles import next_title_in_lineage
 
 CONTENT_JSON_PREFIX: Final = "\x00json:"
