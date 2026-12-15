@@ -2,9 +2,9 @@
 this directory first on that process's PYTHONPATH. A microphone stream, once started, plays a script from
 `FAKE_MICROPHONE`: `speech` (a second of voice, then silence), `silence`, or `forever` (voice until the stream
 stops), or from the file `FAKE_MICROPHONE_SCRIPT` names, read at every block. `FAKE_MICROPHONE_OPENED`, when set,
-names a file written as a stream opens (a test can wait for the take to be recording). Speakers swallow what they are given, at once, or as fast as a real one plays it with
-`FAKE_SPEAKER=realtime`; `FAKE_SPEAKER_OPENED` names a file written as an output stream opens (a test can wait for
-a reply to be playing).
+names a file written as a stream opens (a test can wait for the take to be recording). Speakers swallow what
+they are given, at once, or as fast as a real one plays it with `FAKE_SPEAKER=realtime`; `FAKE_SPEAKER_OPENED`
+names a file written as an output stream opens (a test can wait for a reply to be playing).
 """
 
 import os
