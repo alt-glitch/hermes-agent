@@ -219,7 +219,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     forward = Forward(asyncio.get_running_loop())
     first_contacts = FirstContacts(home)
     app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of,
-                                  recover=False, environ=environ, bot_door=bot_door, first_contact=first_contacts.note)
+                                  recover=False, environ=environ, bot_door=bot_door, first_contact=first_contacts.note,
+                                  hold_behind_lost=True)
     first_contacts.bind(app.services.state)
     sessions = (home.path / "sessions").resolve()
     scope = routing.scope or str(sessions)

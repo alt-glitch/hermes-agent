@@ -167,6 +167,15 @@ class Forward:
         runtime.feed(key).push(Say(target, notice))
 
 
+QUOTE_CHARS = 60
+
+
+def _quote(words: str | None) -> str:
+    """A message's words as a short quote: one line, cut at `QUOTE_CHARS`."""
+    line = " ".join((words or "").split())
+    return line if len(line) <= QUOTE_CHARS else line[:QUOTE_CHARS - 1].rstrip() + "…"
+
+
 @dataclass(slots=True)
 class Runtime:
     home: Home
@@ -518,6 +527,28 @@ class Runtime:
         finally:
             await asyncio.to_thread(self.app.services.live.recover)
             self.recovered.set()
+        await self._tell_lost()
+
+    async def _tell_lost(self) -> None:
+        """Each chat whose turn the last process lost (it died mid-turn) is told once, now: its message by its
+        words, that `/retry` runs it again, and what it queued behind it, which waits, held, for `/queue` (harness
+        34; `main` pauses the chat's queue behind a lost turn and says so, gateway/session_ingress.py
+        `pause_notice`). Nothing runs it again by itself: what the lost turn did is unknown."""
+        live, catalog = self.app.services.live, self.app.services.catalog
+        for session, request in (await asyncio.to_thread(live.lost)).items():
+            target = await asyncio.to_thread(self.ledger.target, request)
+            served = self.for_chat(target.chat) if target is not None else None
+            if target is None or served is None:
+                continue   # not a chat's turn (another client of this server), or its platform is gone
+            stored = await asyncio.to_thread(catalog.visible_message, session, request)
+            prefix = served.adapter.caps.command_prefix
+            text = self.labels("gateway.lost.interrupted", quote=_quote(stored.content if stored else None),
+                               prefix=prefix)
+            held = sum(item.held for item in await asyncio.to_thread(live.queued, session))
+            if held:
+                text += "\n" + self.labels("gateway.stop.held_one" if held == 1 else "gateway.stop.held_other",
+                                           count=held, prefix=prefix)
+            await self.say(session, target, text)
 
     async def replay(self) -> None:
         """Send again what an earlier process admitted whose turn never began (held in a burst, or

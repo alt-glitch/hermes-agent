@@ -362,6 +362,7 @@ class Live:
         self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self._holds: dict[str, frozenset[str]] = {}   # what a dead process's Stops held: adopted as held
+        self._lost: dict[SessionId, RequestId] = {}   # a person's turn a dead process lost, per session (`lost`)
         self.closed = False
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
         # when the turn started (the standing goal's judge, `goal_loop`).
@@ -373,7 +374,7 @@ class Live:
         # row finished, and `held` tells its sender (after `turn.finished` of the turn it waited for).
         self.paused: Callable[[], str | None] = lambda: None
         # What a person queued behind their turn that a dead process lost waits, held, for them (harness 34). A
-        # host that cannot tell its people so yet (the messaging gateway) keeps the old order: it runs on.
+        # host that cannot tell its people so keeps the old order: it runs on (`assembly.start(hold_behind_lost=)`).
         self.hold_behind_lost = True
         self.held: Callable[[SessionId, RequestId, str], None] | None = None
 
@@ -767,8 +768,9 @@ class Live:
         """At start: inputs a dead process started have an unknown outcome; the inputs it queued
         wait to be adopted, by their resend (a host that kept them resends them in the order they
         arrived) or by `recover`."""
-        lost = {a.session for a in self.ledger.abandon_started(self.epoch)
-                if a.payload.get("completion") is not True and a.payload.get("note") is not True}
+        people = [a for a in self.ledger.abandon_started(self.epoch)
+                  if a.payload.get("completion") is not True and a.payload.get("note") is not True]
+        lost = {a.session for a in people}
         found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
         holds = self.ledger.holds()
         # A person's turn lost with the dead process: what was queued behind it waits for them (harness 34; `main`
@@ -780,6 +782,14 @@ class Live:
                 self.ledger.hold(key, holds[key])
         with self._lock:
             self._orphans, self._holds = found, holds
+            self._lost = {SessionId(a.session): RequestId(a.request) for a in people}
+
+    def lost(self) -> dict[SessionId, RequestId]:
+        """Each session whose person's turn the dead process lost (found at start, `orphans`), and that turn's
+        request (the newest, when it lost more than one): a host tells the person, who decides whether to run it
+        again (harness 34)."""
+        with self._lock:
+            return dict(self._lost)
 
     def recover(self) -> None:
         """Run every input a dead process queued that no resend has adopted yet, oldest first. Each stays an orphan
