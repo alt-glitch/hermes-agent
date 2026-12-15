@@ -46,13 +46,23 @@ function measure(panel: HTMLElement, active: string, cards: boolean) {
   return chatLimits(Math.floor((space - 8) / (cards ? 84 : 40)), agents, active)
 }
 
-export const useChatLimits = (active: string) => {
+/** Rows mounted or dropped inside a loose chat list: they change the list's height and the content's
+ * end by the same amount, which `measure` adds back, so they cannot change the limits. */
+const withinLooseList = (record: MutationRecord): boolean =>
+  record.type === 'childList' &&
+  record.target instanceof Element &&
+  record.target.closest('[data-loose-chats]') !== null
+
+/** The chat lists' row limits from the sidebar's free space. While a search shows its results the
+ * limits are not used: the panel is not measured until the search ends (each keystroke's results
+ * would otherwise force a layout per commit). */
+export const useChatLimits = (active: string, paused = false) => {
   const panel = useRef<HTMLDivElement>(null)
   const cards = useStore(useServices().sessionView, view => view.cards)
   const [limits, setLimits] = useState<ReadonlyMap<string, number>>(new Map())
   useLayoutEffect(() => {
     const element = panel.current
-    if (!element) return undefined
+    if (!element || paused) return undefined
     const update = () => {
       const next = measure(element, active, cards)
       setLimits(last =>
@@ -68,7 +78,7 @@ export const useChatLimits = (active: string) => {
     }
     const changes = new MutationObserver(records => {
       if (records.some(record => record.target === element)) observe()
-      else update()
+      else if (!records.every(withinLooseList)) update()
     })
     changes.observe(element, {
       childList: true,
@@ -80,7 +90,7 @@ export const useChatLimits = (active: string) => {
       changes.disconnect()
       resize.disconnect()
     }
-  }, [active, cards])
+  }, [active, cards, paused])
   return { panel, limits }
 }
 

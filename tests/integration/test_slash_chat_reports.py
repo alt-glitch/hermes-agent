@@ -13,7 +13,8 @@ from hermes.core.home import Home
 from hermes.core.i18n import Strings
 from hermes.gateway.inbound.slash_host import TABLE
 from hermes.rpc import assembly
-from hermes.rpc.handlers.slash import PROFILE_FOLDER, ServerHost
+from hermes.rpc.handlers.processes import PROFILE_FOLDER
+from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
 from hermes.slash import Surface, dispatch
 from hermes.store.records import MessageRecord, SessionRecord

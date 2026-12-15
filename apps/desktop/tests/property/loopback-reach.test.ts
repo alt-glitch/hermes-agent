@@ -9,7 +9,8 @@
  * - one forward per remote port while its 15-minute lease lasts (pages of one dev server share a
  *   tunnel), a new one after it expires, and the expired one closed;
  * - a forward that failed, or found the connection gone, is not kept: the next load asks again;
- * - closeAll closes every forward it opened; no forward is ever closed twice or left open.
+ * - closeAll closes every forward it opened; no forward is ever closed twice or left open;
+ * - the local end of an open forward (the page's address after a forwarded load) is never forwarded.
  */
 
 import { describe, expect, test } from 'bun:test'
@@ -133,6 +134,11 @@ describe('loopback reach', () => {
               `${asked.pathname}${asked.search}${asked.hash}`,
             )
             live.set(s.port, { local: Number(reached.port), until: now + REACH_LEASE_MS })
+            // The page's own address after the load (a reload, a pop-out) is this machine's end of
+            // the forward: never forwarded again to that port on the host.
+            const again = opens
+            expect(await leases.resolve(reached.toString())).toBeNull()
+            expect(opens).toBe(again)
           }
           // At most one forward per remote port is open, and it is a live lease's.
           expect(open.size).toBe(live.size)

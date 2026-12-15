@@ -6,11 +6,13 @@ the checkout already contains is "up to date" (a stable tag behind a checkout on
 """
 
 import re
+from collections.abc import Callable
 from enum import Enum
 from typing import NamedTuple
 
 from hermes.services.update.checkout import Tree
 
+RELEASES = ("stable", "canary")  # channels whose target is a published release tag, not a branch tip
 _STABLE = re.compile(r"v(0|[1-9]\d{0,2})\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 _CANARY = re.compile(r"canary\.(20\d{6}T\d{6}Z)-v(0|[1-9]\d{0,2})\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
@@ -63,10 +65,50 @@ def place(tree: Tree, target: Target) -> Target:
     return target._replace(relation=relation, behind=behind)
 
 
+def _http(stderr: str, *codes: str) -> bool:
+    return any(f"HTTP {code}" in stderr or f"returned error: {code}" in stderr for code in codes)
+
+
+# `main`'s `_FETCH_FAILURE_RULES` (update_cmd_git.py): the first that matches git's stderr names the cause.
+_FETCH_FAILURES: tuple[tuple[Callable[[str], bool], str], ...] = (
+    (
+        lambda s: _http(s, "429") or "rate limit" in s.lower(),
+        "GitHub is rate limiting requests or having an outage (HTTP 429) — try again in 5 minutes.",
+    ),
+    (
+        lambda s: _http(s, "500", "502", "503", "504"),
+        "GitHub appears to be having an outage — try again in a few minutes (https://www.githubstatus.com).",
+    ),
+    (
+        lambda s: "Could not resolve host" in s or "unable to access" in s,
+        "Network error — cannot reach the remote repository.",
+    ),
+    (
+        lambda s: "could not read Username" in s or "terminal prompts disabled" in s,
+        "GitHub rejected the anonymous fetch (asked for a login) — this usually means a GitHub outage;"
+        " try again in a few minutes (https://www.githubstatus.com). If it persists, check"
+        " `git remote -v` points at a public repo.",
+    ),
+    (lambda s: "Authentication failed" in s, "Authentication failed — check your git credentials or SSH key."),
+    (
+        lambda s: "Permission denied (publickey)" in s or "Host key verification failed" in s,
+        "SSH authentication failed — check your SSH key is added to GitHub, or switch"
+        " `origin` to HTTPS: `git remote set-url origin https://github.com/NousResearch/hermes-agent.git`.",
+    ),
+)
+
+
 def _fetched_or_raise(code: int, stderr: str) -> None:
-    if code != 0:
-        detail = next((line for line in reversed(stderr.strip().splitlines()) if line.strip()), "")
-        raise SourceError(f"Could not fetch from origin: {detail or f'git exited {code}'}")
+    """`main`'s `_print_fetch_failure`: the cause, then git's own words (15 lines at most)."""
+    if code == 0:
+        return
+    stderr = stderr.strip()
+    cause = next((text for matches, text in _FETCH_FAILURES if matches(stderr)), "Failed to fetch updates from origin.")
+    lines = stderr.splitlines()
+    shown = [f"  {line}" for line in lines[:15]]
+    if len(lines) > 15:
+        shown.append(f"  ... ({len(lines) - 15} more lines omitted)")
+    raise SourceError("\n".join([cause, *shown]))
 
 
 def _sha(tree: Tree, ref: str) -> str:

@@ -456,3 +456,10 @@ rewrite/first-principles = fea2c64632 (pushed) holds your merge point. Merge it 
 Also in it: uv.lock now records main's [options] exclude-newer-span (run `uv lock` WITHOUT UV_NO_CONFIG, which
 the wt2/*.sh wrappers export: under it uv ignores [tool.uv] and drops the block); three packages moved back to
 releases older than 3 days (python-engineio 4.15.2, python-socketio 5.19.0, vercel-cache 0.8.1).
+
+## From core (2026-12-14 ~23:00 UTC): ProgramRun's question-time counter is now the shared HumanWaits
+rw/core-v1 1c36950b46 (harness 67) adds `hermes.tools.questions.waits.HumanWaits` (main's human_wait: overlapping
+waits once, one wait at most approvals.timeout + 60 s). `ProgramRun._asker`/`waited()` in tools/exec/code/program.py
+use it instead of their own `_open/_held/_held_since` copy (same rule; it gains main's ceiling). Your test
+`test_time_at_a_prompt_does_not_count_against_the_programs_timeout` passes unchanged. Expect a small conflict there
+if you touch those lines.

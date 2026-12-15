@@ -4,22 +4,27 @@ refusal, session verbs on a real `state.db`, `ensure` reusing one background ser
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 from websockets.typing import Subprotocol
 
+from hermes.core.fs import FileLock
 from hermes.core.home import Home, ProfileId, ProfileRetired
 from hermes.rpc.transport import daemon
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
+from hermes.store.state_upgrade import TIMESTAMP_INDEX
 
 SUBPROTOCOL = Subprotocol("hermes.wire.v1")
 
@@ -227,6 +232,36 @@ def test_ensure_starts_one_server_and_attach_hands_out_single_use_tickets(home: 
     finally:
         os.kill(record["process"]["pid"], signal.SIGTERM)
         time.sleep(0.2)
+
+
+def test_a_start_held_by_a_store_upgrade_says_upgrading_then_serves(home: Path) -> None:
+    """The first start after an update builds this version's history indexes before the gateway publishes its
+    endpoint: 90 s cold on the scale fixture (12k conversations, 975k messages), past every dial's deadline. A
+    dial that times out meanwhile hears `upgrading` (the desktop waits and dials again), not `deadline` (the
+    desktop's failure screen); the next dial gets the same gateway once the upgrade is done."""
+    seed(home, 2)
+    with closing(sqlite3.connect(home / "state.db")) as conn:
+        conn.execute(f"DROP INDEX {TIMESTAMP_INDEX}")  # what a file from before this version lacks
+    upgrade = FileLock(f"{home / 'state.db'}.upgrade.lock", timeout=5)
+    upgrade.acquire()  # another process is upgrading the file: the gateway's open waits for it
+    try:
+        held = daemon.attach(Home.at(home), start=True, timeout=3)
+    finally:
+        upgrade.release()
+    try:
+        assert held["state"] == "starting" and held["reason_code"] == "upgrading", held
+        assert held["endpoint"] is None and "ticket" not in held
+        ready = daemon.attach(Home.at(home), start=True, timeout=60)
+        assert ready["state"] == "ready", ready
+        with closing(sqlite3.connect(home / "state.db")) as conn:
+            assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (TIMESTAMP_INDEX,)).fetchone()
+        assert daemon.attach(Home.at(home), start=True, timeout=3)["state"] == "ready"
+    finally:
+        record = home / "rpc" / "endpoint.json"
+        if record.exists():
+            server = psutil.Process(json.loads(record.read_text())["process"]["pid"])
+            server.terminate()
+            server.wait(timeout=30)
 
 
 def test_renamed_profile_stays_gone_for_stale_clients_and_servers(home: Path) -> None:

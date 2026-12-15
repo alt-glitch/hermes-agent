@@ -15,7 +15,8 @@ import shutil
 import stat
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -154,10 +155,27 @@ def stage(zf: zipfile.ZipFile, members: list[Member], folder: Path) -> dict[str,
         staged[member.name] = path
     if bad:
         raise Damaged(bad)
-    # On disk before any rename publishes them (a crash must not leave a renamed, empty file);
-    # one sync for the whole stage costs what one fsync per file would, once.
-    os.sync()
+    durable(staged.values())
     return staged
+
+
+def durable(paths: Iterable[Path]) -> None:
+    """Every staged file on disk before any rename publishes it (a crash must not leave a renamed,
+    empty file). One fsync per file, many at once: the file system commits concurrent fsyncs
+    together (3,000 files: ~2.8 s, against ~30 s one by one). Not sync(2): it waits on every mount
+    on the machine, so one unresponsive mount (a dead share, a stuck FUSE or WSL file system) left
+    the import unkillable; and os.sync does not exist on Windows."""
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        for _ in pool.map(_fsync, paths):
+            pass
+
+
+def _fsync(path: Path) -> None:
+    fd = os.open(path, os.O_RDWR)  # Windows flushes only a handle open for writing
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def needed_bytes(zf: zipfile.ZipFile, members: list[Member]) -> int:
