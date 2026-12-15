@@ -600,6 +600,8 @@ def _failed(error: TelegramError) -> SendResult:
             return SendResult.refused(str(error), retry_after=Wait.parse(_seconds(error.retry_after)))
         case Forbidden():
             return SendResult.refused(str(error), gone=True)
+        case BadRequest():   # Telegram answered 400: nothing was sent (the library derives it from NetworkError)
+            return SendResult.refused(str(error), gone=any(reason in str(error).lower() for reason in _GONE))
         case TimedOut() | NetworkError() if isinstance(error.__cause__, _NOT_SENT):
             return SendResult.refused(str(error))
         case TimedOut() | NetworkError():
