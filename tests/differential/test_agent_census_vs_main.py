@@ -115,8 +115,8 @@ def _home(root: Path, case: dict) -> Path:
 
 
 def _environ(case: dict) -> dict[str, str]:
-    return {key: value for key, value in (("HERMES_HOSTING", case["hosting"]), ("HERMES_LANGUAGE", case["language_env"]))
-            if value}
+    pairs = (("HERMES_HOSTING", case["hosting"]), ("HERMES_LANGUAGE", case["language_env"]))
+    return {key: value for key, value in pairs if value}
 
 
 @given(cases=st.lists(_case, min_size=6, max_size=6))

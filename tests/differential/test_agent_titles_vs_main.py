@@ -37,7 +37,8 @@ print(json.dumps(out))
 
 # Titles as a user of each script would get them, and the opener they were asked for.
 _TITLES = (("Salutation amicale à Hugo", "Dis bonjour à Hugo de ma part"),
-           ("Arkadaşımla buluşma planı", "Arkadaşımla buluşma planı yapalım"),
+           # Turkish, its dotless i (U+0131) spelled as an escape
+           ("Arkadaş\u0131mla buluşma plan\u0131", "Arkadaş\u0131mla buluşma plan\u0131 yapal\u0131m"),
            ("Ăştia sunt prietenii mei", "Ăştia sunt prietenii mei, ajută-mă"),
            ("Sửa lỗi đăng nhập", "Sửa lỗi đăng nhập trên điện thoại"),
            ("Größe der Datei prüfen", "Bitte die Größe der Datei prüfen"),
@@ -78,14 +79,14 @@ def _case(draw: st.DrawFn) -> dict[str, str]:
     if draw(st.booleans()):
         title = draw(st.sampled_from((title, "Fix login button on mobile", "(Code changes)", "Friendly greeting",
                                       "I don't have any context on that, but here is what you could try first",
-                                      "这是一个很长的回答，因为模型没有给出标题而是直接回答了用户的问题。我们来看看吧",
+                                      "这是一个很长的回答\uff0c因为模型没有给出标题而是直接回答了用户的问题。我们来看看吧",
                                       "这是一个很长的标题没有任何标点符号但是它的字数超过了允许的范围很多很多很多字",
                                       "a" * 90, "")))
     wrap = draw(st.sampled_from(('{"title": "%s"}', '```json\n{"title": "%s"}\n```', "Title: %s", '"%s"',
                                  "<think>let me think</think>\n%s", '{"title": "%s', "%s.", "prose\n%s",
                                  '{"other": 1, "title": "%s"}', "")))
-    content = wrap % title.replace('"', '\\"') if "%s" in wrap else wrap
-    reasoning = draw(st.sampled_from(("", '{"title": "%s"}' % title, "thinking about it")))
+    content = wrap.replace("%s", title.replace('"', '\\"'))
+    reasoning = draw(st.sampled_from(("", '{"title": "%s"}'.replace("%s", title), "thinking about it")))
     return {"content": content, "reasoning": reasoning, "source": opener}
 
 
