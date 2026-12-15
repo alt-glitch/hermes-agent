@@ -12,8 +12,8 @@ import hermes.plugins as plugins
 from hermes.core import fs
 from hermes.core.json import JsonValue
 from hermes.services import install
-from hermes.services.update import configs
-from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, mode_of
+from hermes.services.update import configs, state_guard
+from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, mode_of, siblings
 from hermes.services.update.parked import Policy
 from hermes.services.update.restore import restore
 
@@ -84,6 +84,7 @@ def main(ctx: Context) -> int:
         snapshot=backup.take if backup is not None else None,
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
         maintenance=lambda say: _maintenance(home, backup, say),
+        checks=lambda say: _state_guard(home, backup, say),
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -174,6 +175,16 @@ def _maintenance(home: Home, backup: PreUpdate | None, say: Callable[[str], None
     migrate_profiles(home)
     if backup is not None and backup.saved is not None:
         restore(home.root, home.path, backup.saved, say)
+
+
+def _state_guard(home: Home, backup: PreUpdate | None, say: Callable[[str], None]) -> None:
+    """`main`'s post-update state.db guard: the invoking home ("default home", `main`'s label), then each sibling,
+    each against this update's own snapshot of it (none when the backup was off: a damaged one is only said)."""
+    saved = backup.saved if backup is not None else None
+    others = saved.siblings if saved is not None else {}
+    state_guard.guard([("default home", home.path, saved.snapshot if saved is not None else None),
+                       *((f"profile {name}", path, others.get(name)) for name, path in siblings(home.root, home.path))],
+                      say)
 
 
 def _backup(args: object, home: Home, environ: Mapping[str, str]) -> PreUpdate | None:

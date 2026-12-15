@@ -2,7 +2,8 @@
 
     lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> (current: done) ->
     park local edits -> move the checkout ->
-    the new tree's own `pm install` -> its launcher answers -> restore local edits -> the new tree migrates
+    the new tree's own `pm install` -> its launcher answers -> restore local edits -> every profile's state.db
+    checked (one damaged restored from this update's snapshot) -> the new tree migrates
     every profile's config -> the profiles' post-update maintenance (relay, then the safety nets) -> the new
     tree prepares enabled plugins' packages -> restart a running gateway -> receipt
 
@@ -71,6 +72,9 @@ class Run(NamedTuple):
     #: Once the new code answers and before the gateway restarts: what `main`'s post-update maintenance
     #: migrates in every profile (the Relay exporter variables). Best effort: it never fails the update.
     maintenance: Callable[[Say], None] | None = None
+    #: Once the new code answers, before its config pass: `main`'s state.db integrity guard (every profile's
+    #: database checked, one this update damaged restored from this update's snapshot). Never fails the update.
+    checks: Callable[[Say], None] | None = None
 
 
 class Receipt:
@@ -246,7 +250,10 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
 
 def _complete(run: Run, receipt: Receipt, say: Say) -> None:
     """Once the new code answers: it migrates every profile's config, then the maintenance runs (its safety nets
-    after the migration, so they catch one that lost jobs or model settings). Neither fails the update."""
+    after the migration, so they catch one that lost jobs or model settings), `main`'s order with its state.db guard
+    first. None of them fails the update."""
+    if run.checks is not None:
+        run.checks(say)
     receipt.step(Phase.CONFIG, run.tree.migrate_configs(run.home, run.environ, say))
     if run.maintenance is not None:
         try:

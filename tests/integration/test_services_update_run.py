@@ -816,9 +816,12 @@ def test_the_new_code_migrates_every_profile_before_the_safety_nets(setup: tuple
     lines: list[str] = []
     run = _run(tree, home)._replace(snapshot=backup.take,
                                     maintenance=lambda say: restore(home, home, backup.saved, say)
-                                    if backup.saved is not None else None)
+                                    if backup.saved is not None else None,
+                                    checks=lambda say: say("state.db checked"))
     assert update(run, lines.append) == 0, lines
     assert [job["id"] for job in json.loads((home / "cron" / "jobs.json").read_text())["jobs"]] == ["j0", "j1"]
+    # main's order: the state.db guard, then the config pass
+    assert lines.index("✓ Code updated!") < lines.index("state.db checked") < lines.index("drop-jobs-on-migrate")
     calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
     assert calls[:2] == [" --ignore-user-config config path", f"{home} update --migrate-configs"], calls
     assert "drop-jobs-on-migrate" in lines  # the child's own lines, unindented (main's screen)

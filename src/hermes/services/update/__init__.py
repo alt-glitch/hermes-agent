@@ -13,12 +13,13 @@
 - ``chat``: a chat's `/update`: `hermes update --gateway` started detached, its output and exit status.
 - ``backups``: the pre-update backup (`updates.pre_update_backup`): the snapshots this update takes.
 - ``configs``: the new build's pass over every profile's config.yaml (`update --migrate-configs`).
+- ``state_guard``: `main`'s state.db integrity guard, after the snapshot and after the update.
 - ``restore``: `main`'s safety nets: what those snapshots prove the update window lost, put back.
 
 Every module this package imports is standard library only (plus `pm` and `hermes.core.fs`, also standard
 library only): the bridge and the net run in a bare interpreter before this tree has an environment.
-``backups``, ``configs`` and ``restore`` read the home through the config and job stores, so only the command
-imports them.
+``backups``, ``configs``, ``restore`` and ``state_guard`` read the home (the config, job and SQLite stores), so only
+the command imports them.
 """
 
 from hermes.services.update.bridge import main as bridge_main
@@ -32,4 +33,4 @@ from hermes.services.update.update_check import check
 __all__ = ["EXIT_HELD", "Run", "SourceError", "Tree", "bridge_main", "check", "hand_off", "handover_main", "update"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backups", "chat", "checkout", "configs", "parked", "restore"]
+__all__ += ["backups", "chat", "checkout", "configs", "parked", "restore", "state_guard"]
