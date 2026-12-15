@@ -114,3 +114,16 @@ def test_console_confirms_on_a_terminal(tmp_path: Path) -> None:
     assert seen["new"][1] == seen["main"][1] == 0
     assert seen["new"][2] == seen["main"][2]
     assert "skin: mono" in seen["new"][2] and "Cancelled." in seen["new"][0]
+
+
+@pytest.mark.xfail(strict=True, reason="console cron pause/resume/run print the CLI's lines here; main's console "
+                   "prints '<Action> job: <name> (<id>) [<state>]' (plans/cli-v1.md, console entry)")
+def test_console_cron_actions_on_a_terminal(tmp_path: Path) -> None:
+    seen = {}
+    for side in ("main", "new"):
+        root = tmp_path / _DIR[side]
+        made = run(side, ["cron", "create", "every 1h", "say hi", "--name", "j1"], root)
+        assert made.code == 0, made
+        seen[side] = _on_a_terminal(side, root, "cron pause j1\ny\ncron resume j1\ny\nexit\n")[0]
+    masked = [re.sub(r"Next run: \S+", "Next run: <time>", seen[s]) for s in ("main", "new")]
+    assert masked[1] == masked[0]
