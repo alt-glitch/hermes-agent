@@ -70,7 +70,7 @@ def open_state(home_path: Path) -> Database:
     brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`."""
     path = home_path / "state.db"
     return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
-                         backup_dir=home_path / "backups" / "state")
+                         backup_dir=home_path / "backups" / "state", private=True)
 
 
 def open_temporary_state() -> Database:
