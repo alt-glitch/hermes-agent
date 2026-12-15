@@ -30,16 +30,17 @@ from typing import Any
 
 from tests.integration.matrix_standin import BOT, TOKEN, StandIn
 
-from capabilities.harness import EDIT, FILES, TYPING, Rig, Step, file, inbound, linked
+from capabilities.harness import EDIT, FILES, TYPING, Rig, Step, approval, file, inbound, linked
 from hermes.core.home import Home
-from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
+from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms import BY_NAME
 from hermes.gateway.platforms.matrix import MatrixAdapter, create
-from hermes.gateway.types import ids
+from hermes.gateway.types import Outcome, ids
 
 PLATFORM = "matrix"
 ROOM, ALICE = "!dm:local", "@alice:local"
 FROM_ALICE = "mxc://local/from-alice-"
+COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
@@ -55,6 +56,7 @@ CASES = {
     "inbound:audio": inbound("audio/mpeg", "song.mp3"),
     "inbound:video": inbound("video/mp4", "clip.mp4"),
     "inbound:document": inbound("application/pdf", "report.pdf"),
+    "buttons": Step("approval"),
 }
 PENDING: dict[str, Step] = {}
 
@@ -97,8 +99,12 @@ async def custom(adapter, case):
         await adapter.on_processing_complete(event, ProcessingOutcome.SUCCESS)
         await asyncio.gather(*list(adapter._reaction_redaction_tasks))
         return {"ok": True}
+    if op == "approval":
+        result = await adapter.send_exec_approval(case["chat"], COMMAND, "agent:main:matrix:dm:" + case["chat"],
+                                                  description=REASON)
+        return {"ok": result.success}
     raise AssertionError(op)
-'''
+'''.replace("COMMAND", repr(COMMAND)).replace("REASON", repr(REASON))
 
 
 class Homeserver(StandIn):
@@ -196,11 +202,15 @@ async def step_ours(adapter: Any, standin: Homeserver, step: Step, files: Path) 
             await adapter.react(seen.chat, seen.message_id, done)
             await asyncio.to_thread(standin.wait, lambda: _redacted(standin), 15)
             return {"ok": True}
+        case "approval":
+            result = await adapter.send(approval(ReplyTarget(RIG_CHAT), COMMAND, REASON))
+            return {"ok": result.outcome is Outcome.OK}
     raise AssertionError(step.op)
 
 
+RIG_CHAT = ChatRef(PLATFORM, ids.chat_id(ROOM), ChatType.DM)
 RIG: Rig | None = Rig(
     platform=PLATFORM, cases=CASES, standin=Homeserver, url=lambda s: s.url, main_setup=MAIN, ours=ours,
-    chat=ChatRef(PLATFORM, ids.chat_id(ROOM), ChatType.DM), received=received, prepare=prepare,
+    chat=RIG_CHAT, received=received, prepare=prepare,
     ours_inbound=read_inbound, ours_step=step_ours,
 )

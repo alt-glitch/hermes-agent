@@ -3,8 +3,9 @@
 A reply names the message it answers (`m.in_reply_to`); inside a thread it is an `m.thread`
 relation to the root with the reply fallback pointing at the answered message, or at the root
 (`main`'s shape, `is_falling_back` set). Matrix has no buttons: `main` offered choices as
-reactions the bot seeds on its own message (✅ once, 🌀 session, ♾️ always, ❌ deny or cancel, keycaps
-for other choices) with a legend in the text; a user's reaction with one of them is the press.
+reactions the bot seeds on its own message (✅ once or approve, 🌀 session, ♾️ always, ❌ deny or cancel,
+keycaps for other choices) with a legend in the text (an approval card's is `main`'s own, `approval`); a
+user's reaction with one of them is the press.
 A file is uploaded to the content repository and sent as `m.image`, `m.video`, `m.audio` or
 `m.file`; a voice message is Ogg/Opus (transcoded with ffmpeg when it is not) carrying the MSC3245
 voice flag, its duration and a 30-bar waveform, so Element draws a voice bubble.
@@ -21,7 +22,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from hermes.gateway.types import Buttons, MediaKind
+from hermes.gateway.platforms import approval_card
+from hermes.gateway.types import Buttons, Decision, MediaKind, OutApproval
 
 log = logging.getLogger("hermes.gateway.platforms.matrix")
 
@@ -29,9 +31,19 @@ MSGTYPES = {MediaKind.IMAGE: "m.image", MediaKind.VIDEO: "m.video", MediaKind.AU
             MediaKind.VOICE: "m.audio", MediaKind.DOCUMENT: "m.file", MediaKind.STICKER: "m.image"}
 CHOICE_EMOJI = {"once": "✅", "approve": "✅", "session": "🌀", "always": "♾️", "deny": "❌", "cancel": "❌"}
 KEYCAPS = (*(f"{d}️⃣" for d in "123456789"), "\U0001f51f", "\U0001f170️", "\U0001f171️")
+APPROVAL_EMOJI = {Decision.ONCE: "✅", Decision.SESSION: "🌀", Decision.ALWAYS: "♾️", Decision.DENY: "❌"}
 APPROVAL_INTRO = "You can also click the reaction to approve:"          # platform.matrix.approval.legend_intro
-APPROVAL_LEGEND = {"once": "✅ = approve once", "session": "🌀 = approve for this session",
-                   "always": "♾️ = approve always", "deny": "❎ = deny"}  # platform.matrix.approval.legend_*
+APPROVAL_LEGEND = {Decision.ONCE: "✅ = approve once", Decision.SESSION: "🌀 = approve for this session",
+                   Decision.ALWAYS: "♾️ = approve always", Decision.DENY: "❎ = deny"}  # ...approval.legend_*
+# platform.matrix.approval.typed_hint_*: one whole sentence for the highest tier offered
+TYPED_HINT = {
+    Decision.ONCE: "Reply `!approve` to execute once, or `!deny` to cancel.",
+    Decision.SESSION: ("Reply `!approve session` to approve this pattern for the session, `!approve` to execute "
+                       "once, or `!deny` to cancel."),
+    Decision.ALWAYS: ("Reply `!approve session` to approve this pattern for the session, `!approve always` to "
+                      "approve permanently, `!approve` to execute once, or `!deny` to cancel."),
+}
+APPROVAL_COMMAND_BUDGET = 2000   # `main`'s _EA_CMD_BUDGET for Matrix
 REACT_CHOICE = "React to choose."                                       # platform.matrix.picker.react_choice
 WAVEFORM_BARS = 30
 
@@ -52,9 +64,7 @@ def controls(buttons: Buttons) -> tuple[str, dict[str, str]]:
     choices: dict[str, str] = {}
     lines: list[str] = []
     spare = iter(KEYCAPS)
-    flat = [button for row in buttons for button in row]
-    approval = bool(flat) and all(b.data.startswith("ea:") for b in flat)
-    for button in flat:
+    for button in (button for row in buttons for button in row):
         choice = button.data.split(":")[1] if button.data.count(":") >= 1 else ""
         emoji = CHOICE_EMOJI.get(choice)
         if emoji is None or emoji in choices:
@@ -62,15 +72,28 @@ def controls(buttons: Buttons) -> tuple[str, dict[str, str]]:
             if emoji is None:
                 break
         choices[emoji] = button.data
-        if approval and choice in APPROVAL_LEGEND:
-            lines.append(APPROVAL_LEGEND[choice])
-        else:
-            lines.append(f"{emoji} {re.sub(r'^[^\w]+', '', button.label) or button.label}")   # its own emoji
+        lines.append(f"{emoji} {re.sub(r'^[^\w]+', '', button.label) or button.label}")   # its own emoji
     if not lines:
         return "", choices
-    legend = f"\n\n{APPROVAL_INTRO}\n" + "\n".join(lines) if approval else "\n\n" + "\n".join(lines) + \
-        f"\n\n{REACT_CHOICE}"
-    return legend, choices
+    return "\n\n" + "\n".join(lines) + f"\n\n{REACT_CHOICE}", choices
+
+
+def approval(card: OutApproval) -> tuple[str, dict[str, str]]:
+    """The approval card as `main`'s Matrix sent it, and the emoji -> button data its reactions stand for:
+    the header in bold, the command in a fence its backticks cannot close (cut at 2000 characters), the
+    reason, the deadline line, how to answer by typing (for the highest tier offered; none on a card that
+    offers only Deny), then the reaction legend; the bot seeds ✅ 🌀 ♾️ ❌ for the choices offered."""
+    command = card.command if len(card.command) <= APPROVAL_COMMAND_BUDGET else \
+        card.command[:APPROVAL_COMMAND_BUDGET] + approval_card.CUT
+    code = approval_card.fence(command)
+    text = f"⚠️ **{card.header}**\n{code}\n{command}\n{code}\n{card.reason_label}: {card.reason}"
+    text += f"\n\n{card.deadline}" if card.deadline else ""
+    offered = [c.decision for c in card.choices]
+    tier = next((d for d in (Decision.ALWAYS, Decision.SESSION, Decision.ONCE) if d in offered), None)
+    if Decision.ONCE in offered and tier is not None:
+        text += f"\n\n{TYPED_HINT[tier]}"
+    text += f"\n\n{APPROVAL_INTRO}\n" + "\n".join(APPROVAL_LEGEND[d] for d in offered)
+    return text, {APPROVAL_EMOJI[c.decision]: c.button.data for c in card.choices}
 
 
 def key(emoji: str) -> str:

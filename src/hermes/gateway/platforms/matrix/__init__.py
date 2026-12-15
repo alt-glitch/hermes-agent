@@ -55,6 +55,7 @@ from hermes.gateway.types import (
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     PlatformMessageId,
     ReplyTarget,
@@ -378,8 +379,12 @@ class MatrixAdapter:
         chat = out.target.chat
         if out.file is not None:
             return await self._send_file(out)
-        legend, choices = outbound.controls(out.buttons) if out.buttons else ("", {})
-        content = message_html.content(out.text + legend, room_mentions=self.options.room_mentions)
+        if isinstance(out.native, OutApproval):
+            text, choices = outbound.approval(out.native)
+        else:
+            legend, choices = outbound.controls(out.buttons) if out.buttons else ("", {})
+            text = out.text + legend
+        content = message_html.content(text, room_mentions=self.options.room_mentions)
         outbound.relate(content, out.target.reply_to, chat.thread_id)
         result = await self._put(chat.chat_id, "m.room.message", content, out.key)
         if result.outcome.value == "ok" and result.message_id:
