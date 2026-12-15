@@ -19,7 +19,7 @@ from hermes.tools.knowledge.skills.catalog import is_excluded_path
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest, read_manifest
 from hermes.tools.net import DIRECT, Blocked, Endpoints, Http, HttpError, TooLarge, UrlPolicy, url_carries_secret
 
-_TRUSTED = frozenset({"openai/skills", "anthropics/skills", "huggingface/skills", "nvidia/skills",
+TRUSTED_REPOS = frozenset({"openai/skills", "anthropics/skills", "huggingface/skills", "nvidia/skills",
                       "wandb/skills", "qdrant/skills", "pinecone-io/skills", "makenotion/skills",
                       "airtable/skills", "shopify/shopify-ai-toolkit"})
 
@@ -34,12 +34,16 @@ class Offer:
     path: str = ""
     source: str = "official"
     metadata: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)  # lock row `metadata`
+    tags: tuple[str, ...] = dataclasses.field(default=(), compare=False)   # `metadata.hermes.tags`
+    rated: str = ""   # the trust a search source states for it (the Skills index, a registry); "" to derive it
 
     @property
     def trust(self) -> str:
+        if self.rated:
+            return self.rated
         if self.source == "official":
             return "trusted" if self.upstream else "builtin"
-        return "trusted" if self.upstream.lower() in _TRUSTED else "community"
+        return "trusted" if self.upstream.lower() in TRUSTED_REPOS else "community"
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,8 +118,10 @@ def _offer(optional: Path, path: Path) -> Offer | None:
     repo, folder = "", ""
     if isinstance(raw, dict) and raw.get("repo") and raw.get("path"):
         repo, folder = str(raw["repo"]).strip("/"), str(raw["path"]).strip("/")
+    tags = manifest.hermes.get("tags")
     return Offer(f"official/{rel}", manifest.name or path.parent.name, manifest.description,
-                 rel.rpartition("/")[0], repo, folder)
+                 rel.rpartition("/")[0], repo, folder,
+                 tags=tuple(str(t) for t in tags) if isinstance(tags, list) else ())
 
 
 def catalog(optional: Path) -> Iterator[Offer]:
@@ -202,12 +208,67 @@ def github_offer(identifier: str, name: str = "", description: str = "") -> Offe
     return Offer(f"{source}/{body}", name or parts[-1], description, "", repo, path, source)
 
 
-def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", offer.upstream):
+def _archive(repo: str, http: Http, endpoints: Endpoints) -> bytes:
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
         raise ValueError("Invalid upstream repository in the skill catalog.")
-    relative_path(offer.upstream)
-    archive = http.get(endpoints.url(f"https://codeload.github.com/{offer.upstream}/zip/HEAD")).body
-    return from_archive(archive, offer.path, discover=offer.source == "skills-sh")
+    relative_path(repo)
+    return http.get(endpoints.url(f"https://codeload.github.com/{repo}/zip/HEAD")).body
+
+
+def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
+    return from_archive(_archive(offer.upstream, http, endpoints), offer.path, discover=offer.source == "skills-sh")
+
+
+_GENERIC = (["skills"], [".agents/skills"], [".claude/skills"])
+
+
+class Repositories:
+    """GitHub repositories read for one fetch, each archive downloaded once."""
+
+    def __init__(self, http: Http, endpoints: Endpoints) -> None:
+        self.http, self.endpoints = http, endpoints
+        self.archives: dict[str, bytes | HttpError] = {}
+
+    def archive(self, repo: str) -> bytes:
+        """The repository's archive; one that could not be downloaded is not asked for again in this fetch."""
+        if repo not in self.archives:
+            try:
+                self.archives[repo] = _archive(repo, self.http, self.endpoints)
+            except HttpError as error:
+                self.archives[repo] = error
+        kept = self.archives[repo]
+        if isinstance(kept, HttpError):
+            raise kept
+        return kept
+
+    def folder(self, github_id: str) -> tuple[str, str, dict[str, bytes]] | None:
+        """`owner/repo/path` (`owner/repo/` is the repository root): (repo, path, files), or None when that folder
+        holds no SKILL.md (`main`'s GitHubSource.fetch)."""
+        offer = github_offer("github/" + github_id.rstrip("/"))
+        try:
+            files = from_archive(self.archive(offer.upstream), offer.path)
+        except HttpError:
+            return None
+        return (offer.upstream, offer.path, files) if files.get("SKILL.md") else None
+
+    def find(self, repo: str, slug: str) -> str | None:
+        """Where a skills.sh skill sits in its repository (`main`'s _find_skill_in_repo_tree, then
+        _find_repo_root_skill): the first folder named *slug*, else a lone generic folder (`skills/`), else a
+        SKILL.md that is the only one and sits at the root. A lone folder with another name is another skill."""
+        try:
+            with zipfile.ZipFile(io.BytesIO(self.archive(repo))) as package:
+                skill_mds = sorted(m.filename.partition("/")[2] for m in package.infolist()
+                                   if not m.is_dir() and not stat.S_ISLNK(m.external_attr >> 16)
+                                   and ("/" + m.filename.partition("/")[2]).endswith("/SKILL.md"))
+        except (HttpError, zipfile.BadZipFile):
+            return None
+        for path in skill_mds:
+            if path == f"{slug}/SKILL.md" or path.endswith(f"/{slug}/SKILL.md"):
+                return f"{repo}/{path.removesuffix('/SKILL.md')}"
+        folders = [path.removesuffix("SKILL.md").rstrip("/") for path in skill_mds]
+        if folders in _GENERIC:
+            return f"{repo}/{folders[0]}"
+        return f"{repo}/" if skill_mds == ["SKILL.md"] else None
 
 
 WELL_KNOWN = "/.well-known/skills"
@@ -356,6 +417,11 @@ def fetch(optional: Path, identifier: str, environ: Mapping[str, str], *, name: 
             files = _fetch(offer, http, endpoints) if offer.upstream else _local(folder)
     except (Blocked, HttpError, TooLarge, zipfile.BadZipFile) as error:
         raise ValueError(f"Unable to fetch skill: {error}") from None
+    return package(offer, files, name)
+
+
+def package(offer: Offer, files: Mapping[str, bytes], name: str = "") -> Package:
+    """The package of *offer*'s *files*, installed under *name* when one is given."""
     if not files.get("SKILL.md"):
         raise ValueError("Skill package has no SKILL.md.")
     # Keep main's 16-hex content hash for check/update. The review digest also binds

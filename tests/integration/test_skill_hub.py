@@ -21,7 +21,9 @@ CONTENT = "---\nname: river-walk\ndescription: Write down your walk\n---\nRecord
 def source(home: Path) -> Path:
     index = home / "skills/.hub/index-cache/hermes-index.json"
     index.parent.mkdir(parents=True)
-    index.write_text('{"skills":[]}')
+    # An index that answers (main reads an empty one as no index and asks every registry over the network).
+    index.write_text('{"skills":[{"name":"unrelated","source":"github","identifier":"someone/else/x"}]}')
+    (index.parent / "browse_sh_catalog.json").write_text('{"skills":[]}')  # browse.sh's live catalog, fresh
     optional = home / "optional"
     path = optional / IDENT.removeprefix("official/")
     (path / "scripts").mkdir(parents=True)
@@ -135,20 +137,33 @@ def test_hub_search_uses_profile_cache_and_never_grants_trust_from_catalog(tmp_p
     index = tmp_path / "skills/.hub/index-cache/hermes-index.json"
     index.write_text(json.dumps({"skills": [
         {"name": "walk-guide", "source": "github", "description": "A guide", "extra": {"provider": "Example"},
-         "repo": "examples/library", "path": "guides/walk", "trust_level": "builtin"},
-        {"name": "walk", "source": "skills.sh", "description": "Exact", "resolved_github_id": "other/repo/apps/walk"},
+         "identifier": "examples/library/guides/walk", "repo": "examples/library", "path": "guides/walk",
+         "trust_level": "builtin"},
+        {"name": "walk", "source": "skills.sh", "description": "Exact", "identifier": "skills-sh/other/repo/walk",
+         "repo": "other/repo", "resolved_github_id": "other/repo/apps/walk", "trust_level": "community"},
         {"name": "walk", "source": "github", "repo": "bad/evil", "path": "../escape"},
     ]}))
     client = Client(tmp_path)
     try:
+        # main's order: the trust level first (the shipped optional skill is builtin), then the index's own rank
+        # (the exact name before a name prefix). The index's "builtin" for a GitHub row is not taken: community.
+        # A row without an identifier is not offered.
         first = client.ok("skills.search", {"query": "walk", "limit": 1})
         assert first["more"] and not first["stale"]
-        assert first["skills"][0]["identifier"] == "github/other/repo/apps/walk"
+        assert first["skills"][0]["identifier"] == IDENT
+        rows = client.ok("skills.search", {"query": "walk", "limit": 10})["skills"]
+        assert [row["identifier"] for row in rows] == [IDENT, "skills-sh/other/repo/walk",
+                                                       "examples/library/guides/walk"]
+        listed = json.loads(cli(tmp_path, "search", "walk", "--json").stdout)
+        assert [(r["identifier"], r["trust_level"]) for r in listed] == [
+            (IDENT, "builtin"), ("skills-sh/other/repo/walk", "community"),
+            ("examples/library/guides/walk", "community")]
         result = client.ok("skills.search", {"query": "walk", "source": "example"})
-        assert [row["identifier"] for row in result["skills"]] == ["github/examples/library/guides/walk"]
+        assert [row["identifier"] for row in result["skills"]] == ["examples/library/guides/walk"]
         assert client.fails("skills.search", {"query": "", "limit": 0}) == "invalid_params"
-        remote = json.loads(cli(tmp_path, "search", "walk", "--source", "github", "--json").stdout)
-        assert len(remote) == 1 and remote[0]["trust_level"] == "community"
+        # A source filter still lists the optional skills beside that source's rows, as main does.
+        remote = client.ok("skills.search", {"query": "walk", "source": "hermes-index"})["skills"]
+        assert [r["source"] for r in remote] == ["official", "skills.sh", "github"]
     finally:
         client.close()
 
@@ -355,16 +370,18 @@ def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
     hub_index.change_tap(local, "examples/notes")
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as output:
-        output.writestr("notes-abc/skills/travel/river-walk/SKILL.md", CONTENT)
+        output.writestr("notes-abc/skills/river-walk/SKILL.md", CONTENT)
+        output.writestr("notes-abc/skills/travel/deeper/SKILL.md", CONTENT)   # main lists one folder deep only
         output.writestr("notes-abc/other/else/SKILL.md", CONTENT)
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             calls.append(self.path)
-            self.send_response(200)
+            mine = self.path == "/examples/notes/zip/HEAD"
+            self.send_response(200 if mine else 404)
             self.end_headers()
-            self.wfile.write(archive.getvalue())
+            self.wfile.write(archive.getvalue() if mine else b"Not Found")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     origin = f"http://127.0.0.1:{server.server_port}"
@@ -373,16 +390,23 @@ def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
         result = hub_index.search(local, {}, "weather", source="github", policy=UrlPolicy(allow_private=True),
                                   endpoints=Endpoints({"https://codeload.github.com": origin}))
         assert not result.rows
-        assert calls == ["/examples/notes/zip/HEAD"]
+        # main's default taps, then the user's; a repository several taps share is downloaded once.
+        assert calls[-1] == "/examples/notes/zip/HEAD" and "/anthropics/skills/zip/HEAD" in calls
+        assert len(calls) == len(set(calls)) == len({t["repo"] for t in hub_index.DEFAULT_TAPS}) + 1
+        calls.clear()
+        # The user's tap answers from its cache now; the default taps that could not be read are asked again.
+        results = hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
+                                   endpoints=Endpoints({"https://codeload.github.com": origin}))
+        skill, = results.rows
+        assert skill.identifier == "examples/notes/skills/river-walk"
+        assert skill.trust == "community"
+        assert "/examples/notes/zip/HEAD" not in calls
+        hub_index.change_tap(local, "examples/notes", remove=True)
+        assert not hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
+                                    endpoints=Endpoints({"https://codeload.github.com": origin})).rows
     finally:
         server.shutdown()
         server.server_close()
-    results = hub_index.search(local, {}, "walk", source="github")
-    skill, = results.rows
-    assert skill.identifier == "github/examples/notes/skills/travel/river-walk"
-    assert skill.trust == "community"
-    hub_index.change_tap(local, "examples/notes", remove=True)
-    assert not hub_index.search(local, {}, "walk", source="github").rows
 
 
 def test_official_repair_only_adopts_identical_copies_and_saves_edits(tmp_path: Path) -> None:
@@ -430,3 +454,29 @@ def test_repair_will_not_adopt_symlinks_or_a_foreign_hub_skill(tmp_path: Path) -
     before = lock.read_bytes()
     assert cli(tmp_path, "repair-official", NAME, "--restore", "--yes").returncode == 0
     assert lock.read_bytes() == before and (canonical / "SKILL.md").read_text() == "Original."
+
+
+def test_search_rows_read_as_installed_whatever_spelling_the_lock_has(tmp_path: Path) -> None:
+    """main f73b3147f3 / 82d7e2dba7: the hub search marks a skill installed when the lock holds it, though the index
+    names it `owner/repo/path` or a bare ClawHub slug and an install records `github/owner/repo/path` or
+    `@owner/slug`. A same-named skill of another registry is not the installed one."""
+    source(tmp_path)
+    cache = tmp_path / "skills/.hub/index-cache/hermes-index.json"
+    cache.write_text(json.dumps({"skills": [
+        {"name": "pdf", "source": "github", "identifier": "anthropics/skills/skills/pdf", "repo": "anthropics/skills"},
+        {"name": "PDF Signer", "source": "clawhub", "identifier": "pdf-signer"},
+        {"name": "pdf-signer", "source": "lobehub", "identifier": "lobehub/pdf-signer"},
+        {"name": "pdf-merge", "source": "skills.sh", "identifier": "skills-sh/acme/docs/pdf-merge"},
+    ]}))
+    (tmp_path / "skills/.hub/lock.json").write_text(json.dumps({"version": 1, "installed": {
+        "pdf": {"identifier": "github/anthropics/skills/skills/pdf", "source": "github"},
+        "pdf-signer": {"identifier": "@zed/pdf-signer", "source": "clawhub"},
+    }}))
+    client = Client(tmp_path)
+    try:
+        rows = client.ok("skills.search", {"query": "pdf", "limit": 20})["skills"]
+        assert {row["identifier"]: row["installed"] for row in rows} == {
+            "anthropics/skills/skills/pdf": True, "pdf-signer": True, "lobehub/pdf-signer": False,
+            "skills-sh/acme/docs/pdf-merge": False}
+    finally:
+        client.close()
