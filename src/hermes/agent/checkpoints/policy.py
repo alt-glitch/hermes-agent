@@ -61,7 +61,8 @@ class CheckpointPolicy:
 
 
 class Snapshots:
-    """One conversation's watch: snapshots before changes, and notes what the agent wrote."""
+    """One conversation's watch: snapshots before changes, and notes what the agent wrote. Safe to call from
+    the parallel calls of one segment: its store operations run one at a time."""
 
     def __init__(self, store: CheckpointStore) -> None:
         self.store = store
@@ -93,14 +94,20 @@ class Snapshots:
             else f"before {mutation.tool}"
         if self.store.too_broad(work):
             return
+        # Held through the snapshot: a sibling write of the same parallel segment waits until the project's
+        # snapshot exists, so the snapshot never holds that sibling's change (main takes every snapshot before
+        # its batch starts).
         with self._lock:
             if work in self._done:
                 return
             self._done.add(work)
-        self.store.take(work, reason)
+            self.store.take(work, reason)
 
     def landed(self, path: Path) -> None:
-        self.store.record_write(path)
+        # One at a time: the store lock refuses at once when held, so a parallel sibling's ledger entry would be
+        # lost (main records every landed write on the agent's thread after its batch).
+        with self._lock:
+            self.store.record_write(path)
 
     def watching(self, sink: EventSink) -> EventSink:
         """*sink*, with each `MessageStarted` first starting a new response here."""
