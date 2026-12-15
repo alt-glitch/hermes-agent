@@ -38,18 +38,25 @@ const ToastCard = ({ toast }: { readonly toast: Toast }) => {
           </div>
         )}
         <p className="toast-message">{toast.message}</p>
-        {toast.action !== null && (
+        {(toast.action !== null || toast.secondary !== null) && (
           <div className="toast-actions">
-            <button
-              className="toast-action"
-              onClick={() => {
-                toasts.dismiss(toast.id)
-                toast.action?.run()
-              }}
-              type="button"
-            >
-              {toast.action.label}
-            </button>
+            {[toast.action, toast.secondary].map(
+              (action, index) =>
+                action !== null && (
+                  <button
+                    className="toast-action"
+                    data-secondary={index === 1 || undefined}
+                    key={action.label}
+                    onClick={() => {
+                      toasts.dismiss(toast.id)
+                      action.run()
+                    }}
+                    type="button"
+                  >
+                    {action.label}
+                  </button>
+                ),
+            )}
           </div>
         )}
       </div>

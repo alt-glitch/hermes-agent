@@ -303,6 +303,7 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
     input_tokens: 0,
     output_tokens: 0,
     cache_read_tokens: 0,
+    cache_write_tokens: 0,
     reasoning_tokens: 0,
     api_calls: 1,
     cost_usd: null,

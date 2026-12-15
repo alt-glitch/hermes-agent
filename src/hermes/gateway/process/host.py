@@ -14,8 +14,10 @@ and one parked by `hermes -p <name> gateway stop` (a `gateway.parked` file in it
 whose home another live gateway holds is not served and is listed in `parked_profiles`. The set
 follows the root while the process runs: new, deleted, parked and unparked profiles every
 `MARKERS` seconds, a changed `config.yaml` or `.env` of a named profile every `RESCAN` seconds
-(that profile alone is rebuilt; the launch profile's is read again only by a restart, as in
-`main`). Two profiles configuring one bot token: the first served keeps it and the other's
+(that profile alone is rebuilt). The launch profile is never rebuilt in place (`main` leaves it out
+of this re-scan too); its changed config is read again by a restart. Not built: `main`'s per-adapter
+platform reconcile, which applies a served profile's platform changes live, the launch profile's
+included (gateway/run_platform_reconcile.py). Two profiles configuring one bot token: the first served keeps it and the other's
 adapter is refused with `main`'s message, as `main` does once it multiplexes.
 """
 
@@ -30,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
 from hermes.gateway.inbound.profile_routes import ProfileRoute
@@ -64,20 +67,34 @@ class Scope:
     home: Home
     running: Running
     lease: Lease | None                 # None: the launch profile, whose lock the process holds
-    signature: tuple[float, ...]
+    signature: tuple[object, ...]
     restart_seen: float
     states: dict[str, PlatformState] = field(default_factory=dict)
 
 
-def signature(home: Home) -> tuple[float, ...]:
-    out: list[float] = []
-    for name in ("config.yaml", ".env"):
+# What a served profile writes into its own config.yaml while it serves (`main`'s one-time hints, latched under
+# `onboarding.seen`): a change there is no reason to rebuild the profile, which would stop its running turns
+# (`main`'s reconcile skips such writes too, gateway/run_platform_reconcile.py).
+_RUNTIME_KEYS = frozenset({"onboarding"})
+
+
+def signature(home: Home) -> tuple[object, ...]:
+    """What the re-scan compares: `config.yaml` as its settings read (without `_RUNTIME_KEYS`), then `.env`'s
+    stat. A config.yaml that does not parse is compared by its bytes."""
+    try:
+        settings = {key: value for key, value in ConfigStore(home.path).user().items() if key not in _RUNTIME_KEYS}
+        config: object = hashlib.sha256(repr(sorted(settings.items(), key=lambda item: item[0])).encode()).hexdigest()
+    except Unreadable:
         try:
-            stat = (home.path / name).stat()
-            out += [stat.st_mtime_ns, stat.st_size]
+            config = hashlib.sha256((home.path / "config.yaml").read_bytes()).hexdigest()
         except OSError:
-            out += [0, -1]
-    return tuple(out)
+            config = None
+    try:
+        stat = (home.path / ".env").stat()
+        env: tuple[int, int] = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        env = (0, -1)
+    return (config, *env)
 
 
 def _mtime(path: Path) -> float:
@@ -235,7 +252,7 @@ class Host:
                     await self._serve(name)
             elif name == self.launch.profile.name:
                 # It holds the process's lock, the listener and the route table: never rebuilt in place (`main`
-                # leaves the active profile out of its re-scan; a restart of the process reloads it).
+                # leaves the active profile out of its profile re-scan). A restart of the process reloads it.
                 continue
             elif _mtime(scope.home.path / RESTART) > scope.restart_seen:
                 await self._unserve(name, why="restarting")

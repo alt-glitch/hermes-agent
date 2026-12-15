@@ -6,6 +6,7 @@ import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { DialogDescription, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
+import { SegmentedControl } from '../ui/segmented-control'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
 
@@ -14,8 +15,12 @@ interface Props {
   readonly profile: string
   readonly revision: string
   readonly disabled: boolean
-  readonly onAdd: (params: AddMcp) => void
+  /** `bearer`: the token typed for an HTTP server, saved to the agent's .env after the server is added. */
+  readonly onAdd: (params: AddMcp, bearer: string) => void
 }
+
+type Auth = 'none' | 'oauth' | 'bearer'
+const AUTH_OPTIONS: readonly Auth[] = ['none', 'oauth', 'bearer']
 
 /** Each line is a single argv element. Neither the UI nor Hermes runs it through a shell. */
 const lines = (raw: string) => raw.split(/\r?\n/).filter(line => line.trim() !== '')
@@ -39,7 +44,8 @@ const entriesText = (value?: Readonly<Record<string, string>>) =>
 export const McpAdd = ({ profile, revision, disabled, onAdd, draft }: Props) => {
   const { t, backends } = useServices()
   const [local, setLocal] = useState(!draft?.url)
-  const [oauth, setOauth] = useState(draft?.oauth ?? false)
+  const [auth, setAuth] = useState<Auth>(draft?.oauth ? 'oauth' : 'none')
+  const [bearer, setBearer] = useState('')
   const [enabled, setEnabled] = useState(!draft)
   const [name, setName] = useState(draft?.name ?? '')
   const [command, setCommand] = useState(draft?.command ?? '')
@@ -69,8 +75,11 @@ export const McpAdd = ({ profile, revision, disabled, onAdd, draft }: Props) => 
           if (!ready || !entries) return
           const connection = local
             ? { command: command.trim(), args: lines(args), env: entries }
-            : { url: url.trim(), headers: entries, oauth }
-          onAdd({ name: name.trim(), revision, enabled, ...connection })
+            : { url: url.trim(), headers: entries, oauth: auth === 'oauth' }
+          onAdd(
+            { name: name.trim(), revision, enabled, ...connection },
+            local || auth !== 'bearer' ? '' : bearer.trim(),
+          )
         }}
       >
         <label className="grid gap-1">
@@ -131,10 +140,35 @@ export const McpAdd = ({ profile, revision, disabled, onAdd, draft }: Props) => 
                 placeholder="https://example.org/mcp"
               />
             </label>
-            <label className="flex items-center gap-2">
-              <Switch checked={oauth} onCheckedChange={setOauth} size="xs" />
-              {t.t('connectorsPage.add.authOauth')}
-            </label>
+            <div className="grid gap-1" role="group" aria-label={t.t('connectorsPage.add.auth')}>
+              {t.t('connectorsPage.add.auth')}
+              <SegmentedControl
+                onChange={setAuth}
+                options={AUTH_OPTIONS.map(id => ({
+                  id,
+                  label: t.t(
+                    id === 'none'
+                      ? 'connectorsPage.add.authNone'
+                      : id === 'oauth'
+                        ? 'connectorsPage.add.authOauth'
+                        : 'connectorsPage.add.authBearer',
+                  ),
+                }))}
+                value={auth}
+              />
+            </div>
+            {auth === 'bearer' && (
+              <label className="grid gap-1">
+                {t.t('connectorsPage.add.authBearer')}
+                <Input
+                  autoComplete="off"
+                  name="bearer"
+                  onChange={e => setBearer(e.currentTarget.value)}
+                  type="password"
+                  value={bearer}
+                />
+              </label>
+            )}
           </>
         )}
         <label className="grid gap-1">

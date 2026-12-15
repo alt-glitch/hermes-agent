@@ -3,13 +3,32 @@ import { useEffect } from 'react'
 import { deepLinkAction, type InstallRequest } from './deep-links'
 import { useServices } from './services'
 
-/** Only the main window owns OS links. Bind a review to this window and the
- * profile that was active when it arrived. Only an opaque ID enters history. */
 /** Where an install link is reviewed: MCP servers on Connections (main's Apps tab), plugins and
  *  skills in the Hermes Market. */
 const installPage = (tab: InstallRequest['tab']): 'connections' | 'capabilities' =>
   tab === 'connectors' ? 'connections' : 'capabilities'
 
+type Services = ReturnType<typeof useServices>
+
+/** Open the review of an install for one profile on this connection: the page that reviews it reads
+ *  the request once (`useInstallLink`); only an opaque id enters history. */
+export const reviewInstall = (
+  { incomingInstall, navigate, backends }: Pick<Services, 'incomingInstall' | 'navigate' | 'backends'>,
+  profile: string,
+  request: InstallRequest,
+): void => {
+  const id = crypto.randomUUID()
+  const connection = backends.connection
+  incomingInstall.set({ id, profile, connection, request })
+  navigate({
+    kind: 'page',
+    page: installPage(request.tab),
+    query: { tab: request.tab, connection, agentProfile: profile, review: id },
+  })
+}
+
+/** Only the main window owns OS links. Bind a review to this window and the
+ * profile that was active when it arrived. Only an opaque ID enters history. */
 export const DeepLinkRelay = () => {
   const { bridge, backends, workspace, toasts, incomingInstall, route, navigate } = useServices()
   useEffect(() => {
@@ -38,15 +57,7 @@ export const DeepLinkRelay = () => {
         navigate(action.route)
         return
       }
-      const id = crypto.randomUUID()
-      const profile = workspace.tabs.active.get().profile
-      const connection = backends.connection
-      incomingInstall.set({ id, profile, connection, request: action })
-      navigate({
-        kind: 'page',
-        page: installPage(action.tab),
-        query: { tab: action.tab, connection, agentProfile: profile, review: id },
-      })
+      reviewInstall({ incomingInstall, navigate, backends }, workspace.tabs.active.get().profile, action)
     })
     bridge.send('app.deepLinkReady')
     return () => {

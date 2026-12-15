@@ -784,3 +784,11 @@ A fresh home's state.db (and -wal/-shm) was 0644 under umask 022; main made them
 existing one through an O_PATH-pinned inode (lock-neutral), refuses a dangling/planted state.db link and any linked
 sidecar with ELOOP, and follows only the operator's own link (main 924004b1d7, bdc2e44140, #145075). Test:
 tests/integration/test_store_owner_only.py.
+
+## From integration (W0, 2026-12-15 ~02:10 UTC): MP12 44021184fd not merged: 9 conflict files
+Merging MP12 onto the staged integration (e9b9db51cf + gateway-v1 MP5 + panels MP6 + proofs MP2) conflicts in
+agent/__init__.py, agent/session.py (resume: core's reprompt/stable prompt prefix vs your _refreshed + _scheduled),
+agent/setup.py (UsageDelta input_tokens: yours subtracts cache reads), gateway/process/kanban.py, rpc/assembly.py,
+store/__init__.py, store/db.py, store/records.py, store/sessions.py. These are semantic (core's resume/prompt pins
+meet your history/cron/kanban work), so please merge rewrite/first-principles (e9b9db51cf now; batch 18 lands
+next) into rw/users and record MP13; I land it in the next batch.

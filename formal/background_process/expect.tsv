@@ -1,0 +1,4 @@
+BackgroundProcess.tla BackgroundProcess.cfg pass
+BackgroundProcess.tla BackgroundProcessOld_Overwrite.cfg fail:OneEnd
+BackgroundProcess.tla BackgroundProcessOld_InventExit.cfg fail:EndedMeansGone
+BackgroundProcess.tla BackgroundProcessOld_SilentRecover.cfg fail:EndAlwaysRecorded

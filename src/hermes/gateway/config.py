@@ -293,6 +293,7 @@ class GatewaySettings:
     model: str = ""                     # `model.default` (or a bare `model:`), for `/status` and `/new`
     provider: str = ""                  # `model.provider`
     approvals: Approvals = field(default_factory=Approvals)
+    followup_grace: float = 3.0         # `HERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS`: a Telegram follow-up waits (0: off)
 
     @classmethod
     def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
@@ -331,7 +332,16 @@ class GatewaySettings:
             model=str(chosen.get("default") or chosen.get("model") or "") if isinstance(model, Mapping)
             else str(model or ""),
             provider=str(chosen.get("provider") or ""),
+            followup_grace=_seconds(secrets.get("HERMES_TELEGRAM_FOLLOWUP_GRACE_SECONDS"), 3.0),
         )
+
+
+def _seconds(raw: str | None, default: float) -> float:
+    """`main`'s `_float_env`: a number, else (unset, empty, malformed) *default*; never an error."""
+    try:
+        return float(raw) if raw else default
+    except ValueError:
+        return default
 
 
 type Stranger = Literal["pair", "decline", "ignore"]

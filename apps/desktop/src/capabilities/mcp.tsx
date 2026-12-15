@@ -1,7 +1,7 @@
 /** A configured server can run a command on the agent host. Opening the page or
  * inspecting a card never connects. Only the user's explicit test starts a probe. */
-import type { McpProbe, McpServer, McpServers, WireClient } from '@hermes/wire'
-import { useState } from 'react'
+import type { McpProbe, McpServer, McpServers, McpServerStatus, WireClient } from '@hermes/wire'
+import { useEffect, useRef, useState } from 'react'
 
 import { useInstallLink } from '../app/deep-link-relay'
 import type { ServerDraft } from '../app/deep-links'
@@ -14,14 +14,16 @@ import { McpAdd } from './mcp-add'
 import { McpTools } from './mcp-tools'
 
 export type McpPanel =
-  | { readonly name: string; readonly revision: string }
-  | { readonly add: ServerDraft | null }
+  /** `revision` null: whatever is current when the dialog opens (the page was opened for this server). */
+  { readonly name: string; readonly revision: string | null } | { readonly add: ServerDraft | null }
 
 /** The MCP dialogs a Connections card or Add your own opens; `useInstallLink` opens the add review a
- *  `hermes://mcp/install` link asked for. */
-export const useMcpPanel = (profile: string) => {
+ *  `hermes://mcp/install` link asked for, and `server` the server an MCP health toast named. */
+export const useMcpPanel = (profile: string, server?: string) => {
   const link = useInstallLink(profile, 'connectors')
-  return useState<McpPanel | null>(link?.tab === 'connectors' ? { add: link.server } : null)
+  return useState<McpPanel | null>(
+    link?.tab === 'connectors' ? { add: link.server } : server ? { name: server, revision: null } : null,
+  )
 }
 
 export const McpDialog = ({
@@ -57,9 +59,18 @@ export const McpDialog = ({
             profile={profile}
             revision={revision}
             disabled={catalog.disabled}
-            onAdd={params => void write(client => client.call('mcp.add', params))}
+            onAdd={(params, bearer) =>
+              void write(async client => {
+                await client.call('mcp.add', params)
+                if (!bearer) return
+                // main's add dialog: the server first, then its token into the agent's .env (only a
+                // reference reaches config.yaml), against the revision the add made.
+                const { revision: added } = await client.call('mcp.list')
+                await client.call('mcp.set_key', { name: params.name, revision: added, value: bearer })
+              })
+            }
           />
-        ) : !selected || panel.revision !== revision ? (
+        ) : !selected || (panel.revision !== null && panel.revision !== revision) ? (
           <>
             <DialogTitle>{panel.name}</DialogTitle>
             <DialogDescription>{t.t('connectorsPage.tools.conflictTitle')}</DialogDescription>
@@ -109,11 +120,62 @@ interface DetailProps {
   readonly refresh: () => Promise<void>
 }
 
+/** What the agent's own conversations last saw of this server (`mcp.status`: never a probe of its own). */
+const useRuntime = (profile: string, name: string, revision: string): McpServerStatus | null => {
+  const { backends } = useServices()
+  const [row, setRow] = useState<McpServerStatus | null>(null)
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      const { servers } = await (await backends.client(profile)).call('mcp.status')
+      if (live) setRow(servers.find(item => item.name === name) ?? null)
+    })().catch(() => undefined) // an older backend without the method: no status line
+    return () => {
+      live = false
+    }
+  }, [backends, profile, name, revision]) // read again after a switch or edit (a new revision)
+  return row
+}
+
+/** The status line's words: lazy, configured and unknown states have nothing to say yet. */
+const runtimeCopy = (row: McpServerStatus | null) => {
+  if (row?.needs_auth) return 'settings.mcp.statusNeedsAuth'
+  switch (row?.status) {
+    case 'connected':
+      return 'connectors.connected'
+    case 'connecting':
+      return 'settings.mcp.statusConnecting'
+    case 'failed':
+      return 'settings.mcp.statusError'
+    case 'disabled':
+      return 'settings.mcp.statusOff'
+    default:
+      return null
+  }
+}
+
 const Details = ({ profile, server, revision, disabled, write, toggle, refresh }: DetailProps) => {
   const { t, backends, bridge } = useServices()
+  const runtime = useRuntime(profile, server.name, revision)
+  const said = runtimeCopy(runtime)
   const [result, setResult] = useState<McpProbe | null>(null)
   const [pending, setPending] = useState(false)
   const [waiting, setWaiting] = useState(false)
+  // main polls its sign-in flow (mcp.servers.oauth.poll) until the browser comes back: read the listing every
+  // two seconds while the person signs in, for at most five minutes; Refresh stays for a slower sign-in. The
+  // listing's refresh is a new function each render, so the poll reads the latest through a ref.
+  const latest = useRef(refresh)
+  latest.current = refresh
+  useEffect(() => {
+    if (!waiting || server.signed_in) return
+    let polls = 0
+    const timer = setInterval(() => {
+      polls += 1
+      if (polls > 150) clearInterval(timer)
+      else void latest.current()
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [waiting, server.signed_in])
   const [error, setError] = useState('')
   const [removing, setRemoving] = useState(false)
   const { name, transport, target, problem, oauth, signed_in, enabled } = server
@@ -166,6 +228,17 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
       <DialogDescription className="wrap-anywhere">
         {profile} · {transport.toUpperCase()} · {target}
       </DialogDescription>
+      {said && (
+        <p
+          className="text-xs"
+          data-mcp-runtime={runtime?.needs_auth ? 'needs_auth' : runtime?.status}
+          role="status"
+        >
+          {t.t(said)}
+          {runtime?.status === 'connected' &&
+            ` · ${t.t('catalog.toolsets.toolCount', { count: runtime.tools })}`}
+        </p>
+      )}
       {problem && (
         <p className="cap-error" role="alert">
           {problem}
