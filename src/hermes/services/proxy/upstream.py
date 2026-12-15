@@ -87,6 +87,12 @@ class Upstream(abc.ABC):
     def retry(self, failed: Bearer, status: int) -> Bearer | None:
         return None
 
+    def _seed_pool(self, provider: str) -> None:
+        """The provider's pool as `main`'s `load_pool` leaves it: each login's mirror row seeded."""
+        profile = self.profile
+        seed.load(profile.store, provider, seed.Sources(profile.environ, profile.config, profile.home,
+                                                        account_home(profile.environ)))
+
 
 class NousUpstream(Upstream):
     """The Nous Portal login: its access token is the inference JWT."""
@@ -117,13 +123,18 @@ class NousUpstream(Upstream):
             if state is None or is_guest(state):
                 raise Unready("Not logged into Nous Portal. Run `hermes auth add nous` first.")
             store = self.profile.store
+            held = state.get("access_token")
             try:
                 grant = refresh(store, GrantRef("nous"), force=force, failed_access_token=failed,
-                                places=self.profile.places)
+                                places=self.profile.places, reason="runtime_access_refresh_failure")
             except RefreshError as error:
                 # A refused refresh is recorded by `refresh` inside the store's own transaction;
                 # nothing is written back here (`main` 49ef0e9772).
-                raise Unready(f"Failed to refresh Nous Portal credentials: {error}") from error
+                raise Unready(f"Failed to refresh Nous Portal credentials: {error.detail}") from error
+            if grant.access_token != held:
+                # A refresh happened: the pool's mirror row follows the login (`main`'s
+                # `_sync_nous_pool_from_auth_store` after a persisted refresh).
+                self._seed_pool("nous")
             now = epoch_seconds(time.time())
             settled = store.read().provider_state("nous") or {}
             if not grant.access_token or nous.invoke_problem(grant.access_token, settled, now):
@@ -156,11 +167,8 @@ class XaiUpstream(Upstream):
         return Endpoint.parse(configured or row.base_url)
 
     def _pool(self) -> Pool:
-        """The pool as `main`'s `load_pool` leaves it: the login's mirror row seeded first."""
-        store, profile = self.profile.store, self.profile
-        seed.load(store, self.provider, seed.Sources(profile.environ, profile.config, profile.home,
-                                                     account_home(profile.environ)))
-        return Pool(store, self.provider, profile.environ)
+        self._seed_pool(self.provider)
+        return Pool(self.profile.store, self.provider, self.profile.environ)
 
     def ready(self) -> bool:
         return bool(self._pool().available())

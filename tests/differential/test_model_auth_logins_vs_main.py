@@ -39,8 +39,11 @@ CLOCK = {
     "updated_at",
     "last_status_at",
     "status_cleared_at",
+    "at",
 }
 RANDOM_FIELDS = {"code_challenge", "code_verifier", "state", "x-request-id"}
+# The store's per-row write counter (`credentials/store.py`), which `main` neither writes nor reads.
+NOT_JUDGED = {"row_version"}
 
 
 def ok(payload: Any, status: int = 200, headers: dict[str, str] | None = None):
@@ -80,7 +83,7 @@ def clean(value: Any) -> Any:
         return {
             k: ("<new>" if k == "id" and v not in base.FIXED_IDS else clean(v))
             for k, v in value.items()
-            if k not in CLOCK and v is not None
+            if k not in CLOCK and k not in NOT_JUDGED and v is not None
         }
     if isinstance(value, list):
         return [clean(v) for v in value]
