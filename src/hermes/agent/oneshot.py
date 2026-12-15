@@ -16,10 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
+from hermes.agent.failures import closed
 from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
 from hermes.core.ids import new_local_session_id
-from hermes.model import RouteError
+from hermes.model import RouteError, RouteProblem
+from hermes.plugins import left_core_hint
 from hermes.tools.knowledge.skills.preload import Unavailable
 
 
@@ -37,6 +39,12 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         _write_usage(options.usage_file, {"failed": True, "failure": str(error)})
         return 2
     except RouteError as error:
+        if error.problem is RouteProblem.UNSUPPORTED and (hint := left_core_hint(home, error.provider)):
+            # A provider that left `main`'s core with no plugin here: `main`'s words, on stdout, exit 2.
+            told = closed(f"⚠️ Unknown provider '{error.provider}'.\n\n{hint}", partial=False)
+            sys.stdout.write(told + "\n")
+            _write_usage(options.usage_file, {"failed": True, "failure": told})
+            return 2
         message = str(error)  # names an unloaded previous-API plugin the provider comes from (`setup`)
         sys.stderr.write(f"hermes: {message}\n")
         _write_usage(options.usage_file, {"failed": True, "failure": message})

@@ -23,7 +23,6 @@ class ApiMode(enum.StrEnum):
     ANTHROPIC = "anthropic_messages"
     RESPONSES = "codex_responses"
     BEDROCK = "bedrock_converse"
-    GEMINI = "gemini_native"
 
 
 class Purpose(enum.StrEnum):

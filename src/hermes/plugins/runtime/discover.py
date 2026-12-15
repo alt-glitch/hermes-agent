@@ -21,7 +21,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import CorruptFile, update_json
 from hermes.core.scalars import parse_bool
 from hermes.plugins.resources import release_root
-from hermes.plugins.scope import left_out, plugin_id
+from hermes.plugins.scope import left_core_sentence, left_out, plugin_id
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -301,3 +301,21 @@ def read(path: Path, origin: Origin) -> Found | None:
         return Found(name, path, origin, manifest,
                      (f"the directory is named {name!r} but plugin.toml says id = {manifest.id!r}; they must match",))
     return Found(name, path, origin, manifest)
+
+
+def left_core_hint(home: Home, provider: str) -> str:
+    """`main`'s sentence for a provider that left its core when no plugin of the profile serves it (its
+    `left_core_migration/hints.py` `provider_install_hint`): install the plugin; enable it when the profile has it
+    disabled; update it when the profile has it on but it did not load. "" for any other provider."""
+    found = left_core_sentence(provider)
+    if found is None:
+        return ""
+    label, plugin = found
+    moved = f"{label} moved out of core into the '{plugin}' plugin"
+    present = (plugins_root(home) / plugin).is_dir() or port_of(plugin) is not None
+    if present and plugin in enabled_names(home, "disabled"):
+        return f"{moved}, which is installed but disabled: run `hermes plugins enable {plugin}`."
+    if (plugins_root(home) / plugin).is_dir() and plugin in enabled_names(home):
+        return (f"{moved}, which is installed but failed to load: run `hermes plugins update {plugin}`, or see "
+                "`hermes logs` for the cause.")
+    return f"{moved}: install it with `hermes plugins install {plugin}`."

@@ -259,6 +259,11 @@ def build_interactions_request(
     return request
 
 
+def continuation_request(request: dict[str, Any], interaction_id: str, token: str) -> dict[str, Any]:
+    """The next long-decode hop: the same request continued from the stored hop."""
+    return {**request, "previous_interaction_id": interaction_id, "continuation_token": token}
+
+
 # ── Interaction -> OpenAI response ───────────────────────────────────────────
 def _count(usage: dict[str, Any], key: str) -> int:
     try:
@@ -561,6 +566,12 @@ def translate_stream_event(event: dict[str, Any], model: str, state: StreamState
     finish chunk (usage attached); a ``requires_continuation`` completion only records the hop."""
     handler = _EVENTS.get(event.get("event_type"))
     return handler(event, model, state) if handler else []
+
+
+def event_token(event: dict[str, Any]) -> Optional[str]:
+    """The continuation token an event carries: a mid-stream checkpoint (``interaction.status_update``) or a
+    hop's end (``interaction.completed`` with ``requires_continuation``)."""
+    return _token(event) or _token(event.get("interaction") or {})
 
 
 def finish_ceiling(model: str, state: StreamState) -> Any:

@@ -51,7 +51,7 @@ def supported_efforts(provider: str, model: str) -> tuple[str, ...]:
         if CLAUDE.match(model):
             return _anthropic(model)
         return rules.LOW_MEDIUM_HIGH if "amazon.nova-2-lite" in model.lower() else ()
-    if target.wire == ApiMode.GEMINI or target.reasoning in ("gemini", "gemini_openai_nested"):
+    if target.reasoning == "gemini_openai_nested":
         return _gemini(model)
     dialect = target.reasoning
     if dialect in ("none", "lmstudio") or target.supports_reasoning == "probe":

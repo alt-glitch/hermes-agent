@@ -46,7 +46,7 @@ _WHERE = {
     "disable": "installation.ops", "enable": "installation.ops", "install": "installation.ops",
     "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
     "CatalogPin": "installation.records", "Record": "installation.records",
-    "left_out": "scope", "left_out_command": "scope",
+    "left_out": "scope", "left_out_command": "scope", "left_core_hint": "runtime.discover",
     "prepare_at_start": "installation.prepared", "prepare_every_profile": "installation.prepared",
     "enable_defaults_at_start": "installation.defaults",
 }
@@ -79,6 +79,7 @@ __all__ = [
     "enable",
     "has_any",
     "install",
+    "left_core_hint",
     "left_out",
     "left_out_command",
     "mcp_servers",
@@ -144,7 +145,14 @@ if TYPE_CHECKING:
     from hermes.plugins.installation.prepared import prepare_at_start, prepare_every_profile
     from hermes.plugins.installation.records import CatalogPin, Record
     from hermes.plugins.runtime.call import Failed
-    from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
+    from hermes.plugins.runtime.discover import (
+        Origin,
+        has_any,
+        left_core_hint,
+        previous_api,
+        previous_api_notice,
+        unloaded,
+    )
     from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
     from hermes.plugins.runtime.load import Phase, Unavailable
     from hermes.plugins.scope import left_out, left_out_command

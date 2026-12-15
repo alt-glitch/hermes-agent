@@ -11,6 +11,11 @@ trust the CA), so the google port and main's plugin both run unchanged against i
 - `generativelanguage.googleapis.com/v1beta/interactions:createPerUserQuota`: each request (body and headers) in
   `requests`; the reply is the next of `replies` (a list of SSE events, or `(status, body)` for an error), else a
   short text answer.
+- The Gemini API key routes on the same host: `/v1beta/interactions` (Interactions) and
+  `/v1beta/models/<model>:streamGenerateContent` / `:generateContent`, keyed by `x-goog-api-key` (one of
+  `api_keys`, else 400 API_KEY_INVALID): each request in `requests` with its `path`; the reply is the next of
+  `replies`, else a short text answer in that API's shape. `tier_limit` is the per-day request limit header a
+  generateContent answer carries (main's tier probe reads it).
 """
 
 import base64
@@ -108,6 +113,13 @@ def call_reply(name: str, arguments: dict[str, Any], *, call_id: str = "fc-1",
     ]
 
 
+def content_reply(text: str, *, stream: bool = True) -> Any:
+    """generateContent's answer: one SSE event per part when streamed, else the whole response."""
+    event = {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP"}],
+             "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "totalTokenCount": 13}}
+    return [event] if stream else event
+
+
 class StandIn:
     def __init__(self, *, expires_in: int = 3600) -> None:
         self.lock = threading.Lock()
@@ -124,6 +136,8 @@ class StandIn:
         self.live_refresh = ""
         self.issued = 0
         self.live_access: set[str] = set()            # bearer tokens Google still honours (the latest two)
+        self.api_keys: set[str] = set()               # Gemini API keys Google accepts
+        self.tier_limit = ""                          # x-ratelimit-limit-requests-per-day on generateContent
         self._folder = tempfile.TemporaryDirectory(prefix="google-standin-")
         self.ca_file, self._tls = _certificates(Path(self._folder.name))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
@@ -211,6 +225,8 @@ class StandIn:
                 elif self.host == "generativelanguage.googleapis.com" and self.path.endswith(
                         "/interactions:createPerUserQuota"):
                     self._interaction(json.loads(body or b"{}"))
+                elif self.host == "generativelanguage.googleapis.com":
+                    self._keyed(json.loads(body or b"{}"))
                 else:
                     self._json(404, {"error": {"code": 404, "message": f"no route {self.host}{self.path}"}})
 
@@ -249,6 +265,36 @@ class StandIn:
                     self._json(reply[0], reply[1], reply[2] if len(reply) > 2 else {})
                     return
                 data = "".join(f"data: {json.dumps(event)}\n\n" for event in reply).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _keyed(self, body: dict[str, Any]) -> None:
+                """A Gemini API key request: Interactions (`/interactions`) or generateContent (`/models/...`)."""
+                key = self.headers.get("x-goog-api-key", "")
+                with standin.lock:
+                    standin.requests.append({"body": body, "path": self.path,
+                                             "headers": {k.lower(): v for k, v in self.headers.items()}})
+                    if key not in standin.api_keys:
+                        self._json(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT",
+                                                   "message": "API key not valid. Please pass a valid API key.",
+                                                   "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                                                                "reason": "API_KEY_INVALID"}]}})
+                        return
+                    reply = standin.replies.pop(0) if standin.replies else None
+                if isinstance(reply, tuple):
+                    self._json(reply[0], reply[1], reply[2] if len(reply) > 2 else {})
+                    return
+                path = self.path.split("?", 1)[0]
+                if path.endswith(":generateContent"):
+                    extra = {"x-ratelimit-limit-requests-per-day": standin.tier_limit} if standin.tier_limit else {}
+                    self._json(200, reply or content_reply("Hello from Gemini.", stream=False), extra)
+                    return
+                events = reply or (text_reply("Hello from Gemini.") if path.endswith("/interactions")
+                                   else content_reply("Hello from Gemini."))
+                data = "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Content-Length", str(len(data)))

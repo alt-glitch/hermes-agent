@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
+from hermes.core.home import Home
 from hermes.model.credentials import providers as known
 
 if TYPE_CHECKING:
@@ -55,7 +56,7 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
         _add_plugin_login(auth, args, plugin)
         return
     if not pool.is_known_pool(auth, provider):
-        if hint := status.left_core_hint(provider):
+        if hint := status.left_core_hint(Home.at(auth.home), provider):
             raise Exit(f"Unknown provider '{provider}'. {hint}")
         raise pool.unknown_provider(auth, provider)
     custom = provider.startswith(known.CUSTOM_PREFIX)

@@ -17,7 +17,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from hermes.cli.commands.auth.status import left_core_hint
 from hermes.cli.commands.fallback.chain import Read, Say, read, say_dropped
 from hermes.cli.context import Context
 from hermes.cli.entry import placeholders
@@ -32,7 +31,7 @@ from hermes.model.errors import ModelError
 from hermes.model.fallback import fallback_chain
 from hermes.model.routing import RouteError, RouteProblem, RouteRequest, fallback_ready, is_local, resolve
 from hermes.model.types import ApiMode, ChatRequest, Route
-from hermes.plugins import Plugins, has_any, unloaded
+from hermes.plugins import Plugins, has_any, left_core_hint, unloaded
 from hermes.plugins.providers import catalog as with_plugins
 
 _LIVE_PROMPT = ({"role": "user", "content": "Reply with exactly: OK"},)
@@ -217,7 +216,7 @@ def _unknown(home: Home, provider: str) -> str:
     else `main`'s words (with where it went, for a provider that left core for a plugin)."""
     if note := unloaded(home, provider):
         return f"Unknown provider '{provider}' ({note})."
-    hint = left_core_hint(provider)
+    hint = left_core_hint(home, provider)
     return f"Unknown provider '{provider}'." + (f"\n\n{hint}" if hint else _UNKNOWN_TAIL)
 
 

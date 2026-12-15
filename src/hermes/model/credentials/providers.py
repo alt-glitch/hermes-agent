@@ -10,7 +10,7 @@ from typing import Any
 
 from hermes.model.provider_table import Provider, catalog
 
-NOT_AUTH = frozenset({"custom", "gemini", "openrouter"})
+NOT_AUTH = frozenset({"custom", "openrouter"})
 # Names `main`'s auth table spells differently from the provider table.
 NAMES = {"meta-ai": "Meta Model API"}
 ALIASES = {

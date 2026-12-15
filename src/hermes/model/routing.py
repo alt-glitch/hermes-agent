@@ -334,8 +334,6 @@ def _wire(quirks: Provider, endpoint: Endpoint, model: str) -> ApiMode:
         return ApiMode.CHAT
     if quirks.rule_wire:
         return quirks.wire
-    if quirks.wire is ApiMode.GEMINI and not _native_gemini(endpoint):
-        return ApiMode.CHAT  # AI Studio's `/openai` surface and proxies speak chat completions
     if (host == "api.kimi.com" and "/coding" in path) or host == "api.anthropic.com" or path.endswith(
             ("/anthropic", "/anthropic/v1")):
         return ApiMode.ANTHROPIC
@@ -349,14 +347,6 @@ def _wire(quirks: Provider, endpoint: Endpoint, model: str) -> ApiMode:
             and model.lower().rsplit("/", 1)[-1].startswith("gpt-5"):
         return ApiMode.RESPONSES  # GPT-5 refuses chat completions; a named provider decides for itself
     return quirks.wire
-
-
-def _native_gemini(endpoint: Endpoint) -> bool:
-    """AI Studio off its `/openai` path, or a Vertex express base (the OAuth `/endpoints/` one is not)."""
-    path = endpoint.path.rstrip("/").lower()
-    if endpoint.host == "generativelanguage.googleapis.com":
-        return not path.endswith("/openai")
-    return endpoint.host == "aiplatform.googleapis.com" and "/endpoints/" not in path
 
 
 def _own_endpoint(quirks: Provider, endpoint: Endpoint) -> bool:

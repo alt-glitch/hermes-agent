@@ -246,7 +246,6 @@ _GROUPS: Final[dict[str, tuple[str, ...]]] = {
     "deepinfra": ("deep-infra", "deepinfra-ai"),
     "deepseek": ("deep-seek", "deepseek-chat"),
     "fireworks": ("fireworks-ai", "fw"),
-    "gemini": ("google", "google-ai-studio", "google-gemini"),
     "gmi": ("gmi-cloud", "gmicloud"),
     "huggingface": ("hf", "hugging-face", "huggingface-hub"),
     "kilocode": ("kilo", "kilo-code", "kilo-gateway"),

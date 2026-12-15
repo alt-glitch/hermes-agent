@@ -538,15 +538,6 @@ hosts = ["upstage.ai"]
 reasoning = "upstage"
 
 # Gemini's native REST API on Google's hosts; its `/openai` surface and any proxy take chat completions.
-[gemini]
-display = "Google AI Studio"
-wire = "gemini"
-base_url = "https://generativelanguage.googleapis.com/v1beta"
-keys = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
-hosts = ["generativelanguage.googleapis.com"]
-models = "strip_own"
-reasoning = "gemini"
-
 [custom]
 display = "Custom endpoint"
 wire = "chat"

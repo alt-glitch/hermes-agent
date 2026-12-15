@@ -55,9 +55,9 @@ def _base_url(plugin: Plugin) -> str:
 
 
 def _settings(plugin: Plugin) -> Mapping[str, Any]:
-    """`providers.gemini` of config.yaml (main's `gemini_api` choice, per model too), read where main read it."""
-    value = plugin.settings.get("providers")
-    return value if isinstance(value, Mapping) else {}
+    """main's `providers.gemini.gemini_api` (the `gemini_api` setting reads it there), in the shape main's client
+    reads. main's per-model `providers.gemini.models.<model>.gemini_api` is not read (PORTING.md)."""
+    return {"gemini_api": plugin.settings.get("gemini_api") or "auto"}
 
 
 def _extra_body(model: str, reasoning: Any) -> dict[str, Any]:

@@ -81,3 +81,38 @@ def left_out_command(word: str) -> str | None:
     if what is None:
         return None
     return f"{what} is not available in this version of Hermes, so nothing was done."
+
+LEFT_CORE_PROVIDERS: Mapping[str, tuple[str, str]] = {
+    **dict.fromkeys(
+        (
+            "copilot",
+            "github-copilot",
+            "github-models",
+            "github-model",
+            "github",
+            "copilot-acp",
+            "github-copilot-acp",
+            "copilot-acp-agent",
+        ),
+        ("GitHub Copilot", "github-copilot"),
+    ),
+    **dict.fromkeys(
+        (
+            "gemini",
+            "google",
+            "google-gemini",
+            "google-ai-studio",
+            "google-ai-ultra",
+            "google-account",
+            "solstice",
+            "solstice-oauth",
+        ),
+        ("Google (Gemini & Google AI Ultra)", "google"),
+    ),
+}
+"""Model providers that left `main`'s core for a plugin, by every name `main` read them under: (label, plugin)."""
+
+
+def left_core_sentence(provider: str) -> tuple[str, str] | None:
+    """(label, plugin) of a provider that left `main`'s core, by any name `main` read it under, else None."""
+    return LEFT_CORE_PROVIDERS.get(provider.strip().lower())

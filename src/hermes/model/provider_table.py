@@ -44,7 +44,7 @@ class PrepareMessages(Protocol):
 
 WIRES: Mapping[str, ApiMode] = {
     "chat": ApiMode.CHAT, "anthropic": ApiMode.ANTHROPIC, "responses": ApiMode.RESPONSES,
-    "bedrock": ApiMode.BEDROCK, "gemini": ApiMode.GEMINI,
+    "bedrock": ApiMode.BEDROCK,
 }
 
 

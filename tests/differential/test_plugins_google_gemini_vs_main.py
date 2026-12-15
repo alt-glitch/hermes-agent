@@ -1,0 +1,87 @@
+"""The google port's Gemini API key provider (`gemini`) against `main`'s google plugin (hermes-official-plugins@b108680
+google 1.0.2, run by `main` through b.sh), both against the stand-in Google (tests/integration/google_standin.py).
+
+- Without the plugin: the same words, stream and exit code for a turn on `provider: gemini`.
+- With it: the same key (GOOGLE_API_KEY before GEMINI_API_KEY), API (Interactions for Gemini 3+, generateContent
+  for 2.x), model and generation settings (the long-decode budget at xhigh) in the request.
+- `hermes auth add gemini`: the same prompt and the same pool row; each build then uses the other's row.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.differential.test_plugins_google_ai_ultra_vs_main import google as google  # noqa: F401 (fixture)
+from tests.differential.test_plugins_google_ai_ultra_vs_main import mains_home, run
+from tests.integration.google_standin import StandIn
+
+GOOGLE_KEY = "AIzaSyGOOGLEgoogleGOOGLEgoogleGOOGLE5678"
+GEMINI_KEY = "AIzaSyGEMINIgeminiGEMINIgeminiGEMINI1234"
+
+
+def home_for(root: Path, model: str, *, plugin: bool = True, extra: str = "", env: str = "") -> Path:
+    home = mains_home(root)
+    listed = "plugins:\n  enabled: [google]\n" if plugin else "plugins:\n  disabled: [google]\n"
+    (home / "config.yaml").write_text(f"{listed}model:\n  provider: gemini\n  default: {model}\n{extra}")
+    if env:
+        (home / ".env").write_text(env)
+    return home
+
+
+def sent(google: StandIn) -> dict[str, Any]:
+    """The plugin's part of the last request: where it went, the key, the model and the generation settings."""
+    last = google.requests[-1]
+    body = last["body"]
+    generation = body.get("generation_config") or body.get("generationConfig") or {}
+    return {"path": last["path"].split("?")[0], "key": last["headers"].get("x-goog-api-key"),
+            "model": body.get("model", ""), "generation": generation}
+
+
+def test_without_the_plugin_a_turn_says_gemini_left_core(tmp_path: Path, google: StandIn) -> None:
+    done = {}
+    for side in ("main", "ours"):
+        home = home_for(tmp_path / side, "gemini-3.8-flash", plugin=False, env=f"GEMINI_API_KEY={GEMINI_KEY}\n")
+        got = run(side, home, google, "-z", "Hello")
+        done[side] = (got.returncode, got.stdout)
+    assert done["ours"] == done["main"]
+    assert "moved out of core into the 'google' plugin" in done["main"][1]
+    assert google.requests == []
+
+
+@pytest.mark.parametrize("model, extra", [
+    ("gemini-3.8-flash", ""),
+    ("gemini-2.5-flash", ""),
+    ("gemini-3.8-flash", "providers:\n  gemini:\n    gemini_api: generate_content\n"),
+    ("gemini-4-hydrogen", "agent:\n  reasoning_effort: xhigh\n"),
+])
+def test_a_turn_sends_what_main_sends(tmp_path: Path, google: StandIn, model: str, extra: str) -> None:
+    google.api_keys = {GOOGLE_KEY, GEMINI_KEY}
+    seen = {}
+    for side in ("main", "ours"):
+        home = home_for(tmp_path / side, model, extra=extra,
+                        env=f"GEMINI_API_KEY={GEMINI_KEY}\nGOOGLE_API_KEY={GOOGLE_KEY}\n")
+        done = run(side, home, google, "-z", "Hello")
+        assert done.returncode == 0, (side, done.stdout + done.stderr)
+        assert done.stdout.strip() == "Hello from Gemini.", side
+        seen[side] = sent(google)
+    assert seen["ours"] == seen["main"]
+    assert seen["main"]["key"] == GOOGLE_KEY
+
+
+def test_auth_add_gemini_stores_mains_row_and_each_build_uses_the_others(tmp_path: Path, google: StandIn) -> None:
+    google.api_keys = {GOOGLE_KEY}
+    rows = {}
+    for side in ("main", "ours"):
+        home = home_for(tmp_path / side, "gemini-3.8-flash")
+        done = run(side, home, google, "auth", "add", "gemini", "--api-key", GOOGLE_KEY, "--label", "studio")
+        assert done.returncode == 0, (side, done.stdout + done.stderr)
+        stored = json.loads((home / "auth.json").read_text())["credential_pool"]["gemini"]
+        rows[side] = [{k: r.get(k) for k in ("label", "auth_type", "source", "access_token", "priority")}
+                      for r in stored]
+    assert rows["ours"] == rows["main"]
+    for side, other in (("main", "ours"), ("ours", "main")):
+        home = tmp_path / other / "home"
+        done = run(side, home, google, "-z", "Hello")
+        assert done.returncode == 0 and done.stdout.strip() == "Hello from Gemini.", (side, done.stdout + done.stderr)
+        assert google.requests[-1]["headers"]["x-goog-api-key"] == GOOGLE_KEY

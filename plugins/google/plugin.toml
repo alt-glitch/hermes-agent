@@ -1,8 +1,9 @@
-# Google AI Ultra plan under plugin API 1.6 (port of hermes-official-plugins@b108680 google 1.0.2, `kind:
+# Google Gemini under plugin API 1.6 (port of hermes-official-plugins@b108680 google 1.0.2, `kind:
 # model-provider`, one of main's default plugins). It stands in for the `google` plugin main installed in
-# <profile>/plugins/google. Only `google-ai-ultra` is carried: Hermes' core serves `gemini` (a Gemini API key) on
-# its own native wire (PORTING.md). Sign-ins stay where the previous Hermes kept them: the pool rows of
-# `credential_pool.google-ai-ultra` and <profile>/credentials/google_accounts.json (or the OS keychain).
+# <profile>/plugins/google: the Gemini API key provider (`gemini`) and the Google AI Ultra plan (`google-ai-ultra`).
+# Sign-ins and keys stay where the previous Hermes kept them: the pool rows of `credential_pool.gemini` and
+# `credential_pool.google-ai-ultra`, GOOGLE_API_KEY / GEMINI_API_KEY in .env, and
+# <profile>/credentials/google_accounts.json (or the OS keychain).
 
 [plugin]
 id = "google"
@@ -12,13 +13,35 @@ api = "1.6"
 author = "Nous Research"
 license = "MIT"
 homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/google"
-description = "Google Gemini with your Google AI Ultra plan: sign in with your Google Account (`hermes auth add google-ai-ultra`)."
+description = "Google Gemini: a Gemini API key (`gemini`, GOOGLE_API_KEY or GEMINI_API_KEY) or your Google AI Ultra plan (`hermes auth add google-ai-ultra`)."
 tags = ["model-provider", "google", "gemini"]
 secrets = [
   { name = "GOOGLE_OAUTH_CLIENT_ID", required = false, description = "A Google Desktop OAuth client of your own (forks: Nous Research's client is for Hermes Agent only)" },
   { name = "GOOGLE_OAUTH_CLIENT_SECRET", required = false, description = "That client's secret (else Hermes fetches its own client's from Nous Portal)" },
   { name = "HERMES_GOOGLE_DESKTOP_CONFIG_URL", required = false, description = "Where the Desktop OAuth client is fetched from (`off` to use GOOGLE_OAUTH_CLIENT_SECRET only)" },
+  { name = "GEMINI_BASE_URL", required = false, description = "Another base for Gemini API key requests: a Vertex AI express base, or the native API through a proxy" },
 ]
+
+[settings.gemini_api]
+type = "string"
+label = "Gemini API"
+description = "Which Google API Gemini API key requests use: interactions, generate_content, or auto (Interactions for Gemini 3 and later on AI Studio)"
+default = "auto"
+choices = ["auto", "interactions", "generate_content"]
+config = "providers.gemini.gemini_api"
+
+[[provider]]
+id = "gemini"
+label = "Gemini API key"
+names = ["google", "google-gemini", "google-ai-studio"]
+transport = "gemini:stream"
+keys = ["GOOGLE_API_KEY", "GEMINI_API_KEY"]
+check_key = "gemini:check_key"
+default_model = "gemini-3.8-flash"
+aux_model = "gemini-3.6-flash"
+models = ["gemini-3.8-flash", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon",
+          "gemini-3.7-flash", "gemini-3.1-pro-preview", "gemini-3-pro-preview", "gemini-3.6-flash",
+          "gemini-3.1-flash-lite-preview"]
 
 [[provider]]
 id = "google-ai-ultra"

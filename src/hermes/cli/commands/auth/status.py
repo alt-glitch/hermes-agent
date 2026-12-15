@@ -17,6 +17,7 @@ from hermes.cli.commands.auth.pool import Exit
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.model.credentials import providers as known
 from hermes.model.credentials.store import PoolRow
+from hermes.plugins import left_core_hint as left_core_hint
 from hermes.plugins import signin
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
@@ -24,46 +25,9 @@ NOT_SIGNED_IN = (
     "You're not signed in. Free inference and connectors are always on. "
     "Run `hermes auth` to sign in with a Nous account."
 )
-# Providers and commands that left `main`'s core for plugins: (label, plugin).
-LEFT_CORE = {
-    **dict.fromkeys(
-        (
-            "copilot",
-            "github-copilot",
-            "github-models",
-            "github-model",
-            "github",
-            "copilot-acp",
-            "github-copilot-acp",
-            "copilot-acp-agent",
-        ),
-        ("GitHub Copilot", "github-copilot"),
-    ),
-    **dict.fromkeys(
-        (
-            "gemini",
-            "google",
-            "google-gemini",
-            "google-ai-studio",
-            "google-ai-ultra",
-            "google-account",
-            "solstice",
-            "solstice-oauth",
-        ),
-        ("Google (Gemini & Google AI Ultra)", "google"),
-    ),
-}
 MOVED_AUTH_CLI = {"spotify": ("Spotify", "spotify")}
 STATUS_KEYS = ("auth_type", "client_id", "redirect_uri", "scope", "expires_at", "api_base_url")
 SINGLE_USE = frozenset({"nous", "openai-codex", "xai-oauth", "anthropic"})
-
-
-def left_core_hint(provider: str) -> str:
-    found = LEFT_CORE.get(provider.strip().lower())
-    if found is None:
-        return ""
-    label, plugin = found
-    return f"{label} moved out of core into the '{plugin}' plugin: install it with `hermes plugins install {plugin}`."
 
 
 def moved_auth_hint(action: str, provider: str) -> str:

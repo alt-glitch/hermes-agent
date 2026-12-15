@@ -481,16 +481,6 @@ def _snake(config: Mapping[str, Any]) -> dict[str, Any]:
     return {names[key]: value for key, value in config.items() if key in names}
 
 
-def gemini(reasoning: Reasoning | None, model: str, context: Context) -> dict[str, Any]:
-    """AI Studio: the native REST shape, or nested `google` options on its `/openai` surface."""
-    config = gemini_thinking(reasoning, model)
-    if not config:
-        return {}
-    if context.path.rstrip("/").endswith("/openai"):
-        return {"extra_body": {"google": {"thinking_config": _snake(config)}}}
-    return {"thinking_config": config}
-
-
 def gemini_openai_nested(reasoning: Reasoning | None, model: str, context: Context) -> dict[str, Any]:
     """Vertex AI's OpenAI-compatible endpoint takes Gemini options nested under `google`."""
     config = gemini_thinking(reasoning, model)
@@ -520,7 +510,7 @@ def supports_reasoning(gate: str, model: str) -> bool:
 
 
 DIALECTS: Mapping[str, Dialect] = {
-    "gemini": gemini, "gemini_openai_nested": gemini_openai_nested, "lmstudio": lmstudio,
+    "gemini_openai_nested": gemini_openai_nested, "lmstudio": lmstudio,
     "none": nothing, "custom": custom, "passthrough": passthrough, "deepinfra": deepinfra, "nebius": nebius,
     "upstage": upstage, "tokenhub": tokenhub, "deepseek": deepseek, "deepseek_relay": deepseek_relay,
     "kimi": kimi, "kimi_k2_relay": kimi_k2_relay, "actual": actual, "zai": zai, "glm52_relay": glm52_relay,

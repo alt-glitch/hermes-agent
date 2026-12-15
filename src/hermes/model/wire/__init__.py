@@ -5,7 +5,6 @@
 - `responses`: OpenAI Responses and the Codex backend (OpenAI, Codex, xAI, Ramp Router, Meta): the request.
 - `responses_stream`: the Responses stream accumulator.
 - `bedrock`: Bedrock Converse (every Bedrock model but Claude, which speaks Messages there).
-- `gemini`: Gemini's native REST API (AI Studio, Vertex express).
 - `eventstream`: the AWS event stream framing (server-sent events are httpx-sse's, in `model.client`).
 - `retry_repair`: `repair`, what the retry after a refused request sends (the REPAIR step).
 """
@@ -58,10 +57,6 @@ def build_request(route: Route, request: ChatRequest, *, stream: bool = True) ->
         from hermes.model.wire import bedrock
 
         return bedrock.build(route, request, stream=stream)
-    if route.api_mode is ApiMode.GEMINI:
-        from hermes.model.wire import gemini
-
-        return gemini.build(route, request, stream=stream)
     raise NotImplementedError(f"the {route.api_mode} wire is not built yet")
 
 
@@ -84,11 +79,7 @@ def accumulator(route: Route, request: ChatRequest) -> Accumulator:
         from hermes.model.wire import bedrock
 
         return bedrock.Accumulator(model=route.model)
-    if route.api_mode is ApiMode.GEMINI:
-        from hermes.model.wire import gemini
-
-        return gemini.Accumulator()
     raise NotImplementedError(f"the {route.api_mode} wire is not built yet")
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["anthropic", "bedrock", "chat", "gemini", "responses", "responses_stream"]
+__all__ += ["anthropic", "bedrock", "chat", "responses", "responses_stream"]
