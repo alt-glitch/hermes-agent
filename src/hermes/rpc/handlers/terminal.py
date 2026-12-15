@@ -8,7 +8,13 @@ default), as `main`'s TUI gateway sends it at start and on `skin.changed`.
 
 `voice.record`: push-to-talk on this machine's microphone, as `main`'s TUI gateway records (`voice.record`): one
 take at a time, ended by silence (`voice.silence_threshold`, `silence_duration`, `max_recording_seconds`) or by
-`stop`, transcribed by the profile's provider; the client sends what was heard as a message.
+`stop`, transcribed by the profile's provider; the client sends what was heard as a message. What `main` filters
+before a message goes out is filtered here: a bare stop phrase (`voice.stop_phrases`) ends the voice chat, and a
+phrase Whisper invents on silence or the last spoken reply heard back over the microphone within ten seconds is
+silence (`speech/voice_mode_transcript.py`). `peek` reports the take's phase and partial words while it runs.
+
+`voice.play`: a reply read aloud on this machine's speakers (the classic REPL's `/voice tts`); a take starting
+silences it first, so the person can cut in (`main` #40010).
 
 `shell.exec`: the terminal's `!command`, as `main`'s TUI gateway runs it (`tui_gateway/methods_tools.py`
 `shell.exec`): a person typed it, so it runs in a shell (pipes and redirects are the feature) in the terminal's
@@ -17,21 +23,25 @@ dangerous-command rules flag is refused with the rule's description (the agent r
 printed is masked for secrets before it crosses to the client and tailed to 4,000 and 2,000 characters.
 """
 
+import math
 import subprocess
 import threading
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Literal
 
 from hermes.core import skins
 from hermes.core.i18n import Strings
 from hermes.core.redact import Mode, Redactor
-from hermes.model import Cancel
+from hermes.model import Cancel, Cancelled
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Fail
 from hermes.tools.approval.detect import Context, scan
 from hermes.tools.exec import child_environ
 from hermes.tools.media import microphone
+from hermes.tools.media.stt import hallucination, is_reply_echo, stop_phrase
 from hermes.tools.media.stt.cache import LocalModels
+from hermes.tools.media.tts import SynthesisError, section
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -42,15 +52,29 @@ TIMEOUT_S = 30
 _MASK = Mode(force=True, urls=True)
 
 
+ECHO_WINDOW_S = 10.0   # a take this soon after a spoken reply may be that reply coming back over the microphone
+
+
 class Microphone:
-    """The one take that runs on this machine's microphone, and the transcription models it keeps warm."""
+    """This machine's microphone and speakers: one take at a time, one spoken reply at a time, and what was said
+    last (to tell the person's words from the speakers' echo)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._stop: threading.Event | None = None
+        self._phase: Literal["recording", "transcribing"] = "recording"
+        self._partial = ""
+        self._speech: Cancel | None = None
+        self._speaker = threading.Lock()
+        self._said, self._said_at = "", -math.inf
         self._models = LocalModels()
 
     def record(self, call: Call[Services], params: m.VoiceRecord) -> m.Take:
+        if params.action == "peek":
+            with self._lock:
+                live = self._stop is not None
+                return m.Take(outcome=m.TakeLive(phase=self._phase if live else "idle",
+                                                 partial=self._partial if live else ""))
         if params.action == "stop":
             with self._lock:
                 running = self._stop is not None
@@ -61,6 +85,10 @@ class Microphone:
             if self._stop is not None:
                 return m.Take(outcome=m.TakeBusy())
             stop = self._stop = threading.Event()
+            self._phase, self._partial = "recording", ""
+            playing, self._speech = self._speech, None
+        if playing is not None:  # the person cuts in: the reply stops before the microphone opens
+            playing.set()
         try:
             return m.Take(outcome=self._take(call.services.home, stop))
         finally:
@@ -73,11 +101,59 @@ class Microphone:
         try:
             speech = microphone.context(home, environ, Cancel())
             microphone.check(speech, strings)
-            text = microphone.record(speech, self._models, stop, started=_nothing, partial=_nothing,
-                                     processing=_nothing)
+            text = microphone.record(speech, self._models, stop, started=_nothing, partial=self._heard_so_far,
+                                     processing=self._transcribing)
         except microphone.AudioError as error:
             return m.TakeFailed(reason=str(error))
-        return m.Heard(text=text) if text else m.Silent()
+        text = text.strip()
+        if text and stop_phrase(text, section(speech.config.data, "voice").get("stop_phrases", ["stop"])):
+            return m.StopPhrase(text=text)
+        with self._lock:
+            said = self._said if time.monotonic() - self._said_at < ECHO_WINDOW_S else ""
+        if not text or (said and is_reply_echo(text, said)) or (hallucination(text) and
+                                                                 text.lower().rstrip(".!") != "bye"):
+            return m.Silent()
+        return m.Heard(text=text)
+
+    def _heard_so_far(self, text: str) -> None:
+        with self._lock:
+            self._partial = " ".join(text.split())
+
+    def _transcribing(self) -> None:
+        with self._lock:
+            self._phase = "transcribing"
+
+    def play(self, call: Call[Services], params: m.Play) -> m.Played:
+        if params.action == "stop":
+            with self._lock:
+                playing, self._speech = self._speech, None
+            if playing is not None:
+                playing.set()
+            return m.Played(outcome="stopped" if playing is not None else "played")
+        cancel = Cancel()
+        with self._lock:
+            if self._stop is not None:
+                return m.Played(outcome="busy")
+            before, self._speech = self._speech, cancel
+        if before is not None:  # a newer reply replaces the one still playing
+            before.set()
+        home = call.services.home
+        try:
+            with self._speaker:
+                cancel.check()
+                speech = microphone.context(home, config_files.environ(home), cancel)
+                said = microphone.speak(speech, params.text, threading.Event())
+        except Cancelled:
+            return m.Played(outcome="stopped")
+        except (microphone.AudioError, SynthesisError) as error:
+            return m.Played(outcome="failed", reason=str(error))
+        finally:
+            with self._lock:
+                if self._speech is cancel:
+                    self._speech = None
+        with self._lock:
+            self._said, self._said_at = said, time.monotonic()
+        return m.Played(outcome="played")
 
 
 def _nothing(*_: object) -> None:
@@ -85,7 +161,9 @@ def _nothing(*_: object) -> None:
 
 
 def register(handlers: Handlers[Services]) -> None:
-    handlers.add(m.VOICE_RECORD)(Microphone().record)
+    machine = Microphone()
+    handlers.add(m.VOICE_RECORD)(machine.record)
+    handlers.add(m.VOICE_PLAY)(machine.play)
     handlers.add(m.SKIN_GET)(skin)
     handlers.add(m.I18N_CATALOG)(catalog)
     handlers.add(m.SHELL_EXEC)(shell_exec)
