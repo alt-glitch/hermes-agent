@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.cli.context import NotBuilt
 from hermes.cli.gateway_demand import ensure_behind
 from hermes.cli.repl import directory
 from hermes.cli.repl.launch import QueryError, attachments, options, read_query
@@ -76,8 +75,6 @@ def _config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
 
 def main(ctx: Context) -> int:
     args = ctx.args
-    if getattr(args, "run_budget", None) is not None:
-        raise NotBuilt("hermes --run-budget")  # the agent has no wall-clock budget yet (agent.run_budget_seconds)
     tui_dir = ctx.environ.get("HERMES_TUI_DIR")
     if getattr(args, "tui_dev", False) and tui_dir:
         sys.stderr.write(f"Error: --dev is incompatible with HERMES_TUI_DIR={tui_dir}\n"

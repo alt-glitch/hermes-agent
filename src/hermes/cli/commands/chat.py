@@ -6,6 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import hermes.plugins as plugins
+from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -29,13 +30,18 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         return 1 if stream else code
     if getattr(ctx.args, "create_if_missing", False) and getattr(ctx.args, "continue_last", None) is True:
         print("--create-if-missing requires a session name: `-c <name> --create-if-missing`", file=sys.stderr)
+    in_ui = stream is None and tui.interactive(ctx)
+    if getattr(ctx.args, "run_budget", None) is not None:   # refused before anything is written to the profile
+        # The agent has no wall-clock budget yet (agent.run_budget_seconds); the terminal UI names the bare flag.
+        command = "hermes chat" if not in_ui and ctx.invocation.command_word == "chat" else "hermes"
+        raise NotBuilt(f"{command} --run-budget")
     # Before the first turn: the catalog's default plugins the profile never had, then enabled plugins' packages
     # this build has not prepared (a profile with no plugins never imports the plugin host for it).
     if not ctx.ignores_user_config:
         plugins.enable_defaults_at_start(ctx.home, ctx.environ)
     if not ctx.ignores_user_config and plugins.has_any(ctx.home):
         plugins.prepare_at_start(ctx.home, ctx.environ)
-    if stream is None and tui.interactive(ctx):
+    if in_ui:
         return tui.main(ctx)
     if in_dir := getattr(ctx.args, "in_dir", None):
         if not directory.enter(in_dir):

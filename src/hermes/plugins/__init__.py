@@ -138,9 +138,9 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.terminal import BoundTerminal, plugin_terminals, terminal_choices
     from hermes.plugins.bindings.tools import plugin_table, plugin_toolsets, tool_specs
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
+    from hermes.plugins.installation.defaults import enable_defaults_at_start
     from hermes.plugins.installation.fetch import FetchError, Source
     from hermes.plugins.installation.ops import PluginOpError, disable, enable, install, remove, repair, update
-    from hermes.plugins.installation.defaults import enable_defaults_at_start
     from hermes.plugins.installation.prepared import prepare_at_start, prepare_every_profile
     from hermes.plugins.installation.records import CatalogPin, Record
     from hermes.plugins.runtime.call import Failed

@@ -12,6 +12,9 @@ the left-core migrator's `_left_core_installed`): a default either Hermes gave t
 away stays away. Nothing is recorded under `main`'s key, so `main` opened on this home later installs its own
 copy of the plugin (the profile names it but has no folder for it), as it would for a new home.
 
+A config.yaml this creates is stamped with `_config_version` (`main`'s dae7cd5afd: an unstamped one reads as
+older than every migration). A home a backend maintains (an ownership marker) is left to that backend.
+
 A default the home already has a say on is recorded without being touched: one the user listed in
 `plugins.enabled` or `plugins.disabled` (`main`'s core-era keys included), or one with a folder under
 `<home>/plugins` (the user's, or the one `main` installed, which loads through its port).
@@ -27,9 +30,11 @@ import logging
 import re
 import sys
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from hermes.core.config.migrations import CONFIG_VERSION
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.profiles.ownership import marker
 from hermes.plugins import scope
 from hermes.plugins.installation import catalog
 from hermes.plugins.runtime import discover
@@ -70,7 +75,7 @@ def _runs_here(entry: catalog.CatalogEntry) -> bool:
     return not entry.platforms or _SYSTEMS.get(sys.platform, sys.platform) in entry.platforms
 
 
-def allowed(user: Mapping[str, Any], environ: Mapping[str, str]) -> bool:
+def allowed(user: Mapping[str, object], environ: Mapping[str, str]) -> bool:
     """`main`'s opt-out: `HERMES_DISABLE_LAZY_INSTALLS`, or `security.allow_lazy_installs` set to anything but true."""
     if environ.get("HERMES_DISABLE_LAZY_INSTALLS", "").strip().lower() in ("1", "true", "yes"):
         return False
@@ -78,15 +83,21 @@ def allowed(user: Mapping[str, Any], environ: Mapping[str, str]) -> bool:
     return (security if isinstance(security, dict) else {}).get("allow_lazy_installs", True) is True
 
 
-def recorded(user: Mapping[str, Any]) -> set[str]:
+def recorded(user: Mapping[str, object]) -> set[str]:
     """The defaults this home already got from this build or from `main` (either installer's record)."""
-    return {scope.plugin_id(name) for key in (RECORD, *MAINS_RECORDS)
-            for name in (user.get(key) if isinstance(user.get(key), list) else ()) if isinstance(name, str)}
+    names: set[str] = set()
+    for key in (RECORD, *MAINS_RECORDS):
+        listed = user.get(key)
+        if isinstance(listed, list):
+            names.update(scope.plugin_id(name) for name in listed if isinstance(name, str))
+    return names
 
 
 def enable_defaults(home: Home, environ: Mapping[str, str]) -> tuple[str, ...]:
     """Enable every default *home* never had and record each one it now has; the ids it enabled. Raises
     `Unreadable` when the profile's config cannot be read (nothing is written then)."""
+    if marker(home):
+        return ()   # a home a backend maintains (its ownership marker) is left to it, as the config upgrade leaves it
     store = ConfigStore(home.path)
     user = store.user()
     if not allowed(user, environ):
@@ -100,6 +111,8 @@ def enable_defaults(home: Home, environ: Mapping[str, str]) -> tuple[str, ...]:
     fresh = [name for name in pending if name not in settled]
 
     def change(doc: Document) -> None:
+        if not store.config_path.is_file():
+            doc.set(("_config_version",), CONFIG_VERSION)   # a file Hermes creates is stamped (main's dae7cd5afd)
         section = doc.data.get("plugins")
         listed = section.get("enabled") if isinstance(section, dict) else None
         current = list(listed) if isinstance(listed, list) else []
