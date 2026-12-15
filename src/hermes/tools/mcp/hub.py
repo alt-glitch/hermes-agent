@@ -270,11 +270,17 @@ class Hub:
             hit = self._specs.get(name)
             if hit is not None and hit[0] is discovered:
                 return hit[1]
+        live = discovered is not None
         if discovered is None and cached:
             discovered = self._read_cache(cfg)
         if discovered is None:
             return ()
         specs = self._build(cfg, discovered)
+        if live:
+            # Offered from the live server: the cache holds it before the surface does, whatever the connection's
+            # own write (`_changed`, on its thread) is doing, so a caller that exits at once leaves it for a lazy
+            # session (harness 11: the cache write raced `hub.close()`).
+            self._write_cache(cfg, discovered)
         with self._lock:
             # A relist or reload can finish while schemas are being converted.
             if self._conns.get(name) is conn and conn.config is cfg and conn.discovered is discovered:
@@ -360,6 +366,11 @@ class Hub:
             logger.debug("MCP schema cache write failed for %s", cfg.name, exc_info=True)
 
     # --- status ---------------------------------------------------------------------------------
+
+    @property
+    def plugin_servers(self) -> frozenset[str]:
+        """The servers enabled plugins declared (the rest come from config.yaml)."""
+        return frozenset(self._plugins)
 
     def status(self) -> list[dict[str, Any]]:
         """One row per configured server, in config order."""

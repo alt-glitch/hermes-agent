@@ -81,7 +81,7 @@ def test_failed_spawn_does_not_leave_a_temporary_profile(browser: ToolContext, m
 ])
 def test_invalid_startup_file_is_not_an_endpoint(tmp_path: Path, data: bytes) -> None:
     (tmp_path / "DevToolsActivePort").write_bytes(data)
-    assert local._devtools(tmp_path) is None
+    assert local.devtools(tmp_path) is None
 
 
 @pytest.mark.platforms("posix")
@@ -89,7 +89,7 @@ def test_endpoint_is_read_from_the_browser_folder_itself(tmp_path: Path) -> None
     target = tmp_path / "other"
     target.write_text("12345\n/devtools/browser/another")
     (tmp_path / "DevToolsActivePort").symlink_to(target)
-    assert local._devtools(tmp_path) is None
+    assert local.devtools(tmp_path) is None
 
 
 def test_still_running_browser_keeps_its_profile(browser: ToolContext, monkeypatch: pytest.MonkeyPatch) -> None:

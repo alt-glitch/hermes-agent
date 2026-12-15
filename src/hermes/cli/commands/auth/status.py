@@ -41,12 +41,16 @@ LEFT_CORE = {
     ),
     **dict.fromkeys(
         (
+            "gemini",
+            "google",
+            "google-gemini",
+            "google-ai-studio",
             "google-ai-ultra",
             "google-account",
             "solstice",
             "solstice-oauth",
         ),
-        ("Google AI Ultra plan", "google"),
+        ("Google (Gemini & Google AI Ultra)", "google"),
     ),
 }
 MOVED_AUTH_CLI = {"spotify": ("Spotify", "spotify")}

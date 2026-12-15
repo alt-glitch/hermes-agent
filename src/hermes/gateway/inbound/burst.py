@@ -46,6 +46,7 @@ class Burst:
     attachments: list[str] = field(default_factory=list)
     absorbed: list[str] = field(default_factory=list)
     timer: asyncio.TimerHandle | None = None
+    waits: bool = False   # a part may not cut into the running turn: the burst is queued behind it
 
     def deadline(self) -> float:
         due = self.first
@@ -84,7 +85,8 @@ class Bursts:
         return bool(self._held)
 
     async def hold(self, session: str, inbound: Inbound, target: ReplyTarget, request: str, text: str, *,
-                   settle: Settle | None, busy: Busy | None, attachments: tuple[str, ...] = ()) -> None:
+                   settle: Settle | None, busy: Busy | None, attachments: tuple[str, ...] = (),
+                   waits: bool = False) -> None:
         now = self._clock()
         burst = self._held.get(session)
         if burst is not None and burst.takes(inbound):
@@ -93,12 +95,13 @@ class Bursts:
             burst.absorbed.append(request)
             burst.last, burst.last_len = now, len(text)
             burst.settle, burst.busy = burst.settle or settle, burst.busy or busy
+            burst.waits = burst.waits or waits
             self._arm(burst)
             return
         if burst is not None:
             await self.release(session)
         burst = Burst(session, sender_of(inbound), inbound, target, request, text, settle, busy, now, now, len(text),
-                      list(attachments))
+                      list(attachments), waits=waits)
         self._held[session] = burst
         self._arm(burst)
 

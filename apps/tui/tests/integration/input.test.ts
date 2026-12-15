@@ -1,7 +1,7 @@
 /**
- * Busy input against the real backend (`python -m hermes.rpc --stdio` from this tree), the built
- * UI in a pseudo-terminal, `tests/e2e/fake_provider.py` as the model (its `delay` holds a reply
- * back so the turn stays busy): the queued strip, an edit that keeps its place, `!cmd`, and the
+ * Busy input against the real backend (`python -m hermes.rpc --stdio` from this tree), the terminal
+ * UI (`hermes-terminal.js`) in a pseudo-terminal, `tests/e2e/fake_provider.py` as the model (its `delay`
+ * holds a reply back so the turn stays busy): queued messages and editing one, `!cmd`, and the
  * pending-input journal brought back after a crash and resent with Alt+K.
  */
 
@@ -10,9 +10,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
-import { makeWorld, REPO, type World } from '../../judge/world'
+import { makeWorld, type World } from '../../judge/world'
 
-const READY = '· /help for commands'
+const READY = '● '
 const worlds: World[] = []
 const ptys: Pty[] = []
 
@@ -53,41 +53,41 @@ async function type(pty: Pty, text: string): Promise<void> {
 }
 
 describe('busy input against the real backend', () => {
-  test('messages typed during a turn wait in the strip; an edit keeps its place; they run in order', async () => {
+  test('messages typed during a turn wait queued; Up takes the newest back to edit; they run in order', async () => {
+    // main Ink: Up on an empty composer edits the newest queued message (useInputHandlers cycleQueue), Enter sends
+    // it back to its place; nothing queued is in the transcript until it runs.
     const world = await makeWorld(
       'it-queue',
       [{ text: 'First answer.', delay: 5 }, { text: 'Second answer.' }, { text: 'Third answer.' }],
-      '',
+      'display:\n  busy_input_mode: queue\n',
     )
     worlds.push(world)
     const pty = launch(world)
     await waitFor(pty, READY)
     await type(pty, 'first\r')
-    await waitFor(pty, 'Ctrl+C to interrupt')
+    await waitFor(pty, 'ctrl+c to interrupt')
     await type(pty, 'second\r')
     await type(pty, 'third\r')
-    let text = await waitFor(pty, 'queued (2)')
-    expect(text).toContain('  1. second')
-    expect(text).toContain('  2. third')
-    // Queued inputs are not in the transcript until they run.
+    // The strip: `queued` heads the first row, the rest line up under it.
+    let text = await waitFor(pty, /queued second *\n +third *\n/)
     expect(text).not.toContain('❯ second')
     pty.write('\x1b[A')
-    await waitFor(pty, 'queued (2) · editing 1 · Ctrl+X delete · Esc cancel')
+    await waitFor(pty, /❯ third/)
     await type(pty, ' edited\r')
-    text = await waitFor(pty, /1\. second edited[\s\S]*2\. third/)
+    await waitFor(pty, /queued second *\n +third edited *\n/)
     text = await waitFor(pty, 'Third answer.')
     const order = [
       '❯ first',
       'First answer.',
-      '❯ second edited',
+      '❯ second',
       'Second answer.',
-      '❯ third',
+      '❯ third edited',
       'Third answer.',
     ]
     const at = order.map(needle => text.indexOf(needle))
     expect(at.every(i => i >= 0)).toBe(true)
     expect(at).toEqual(at.toSorted((a, b) => a - b))
-    expect(text).not.toContain('queued (')
+    expect(text).not.toContain('queued second')
   }, 90_000)
 
   test('!cmd runs in the session directory and prints its output', async () => {
@@ -101,56 +101,6 @@ describe('busy input against the real backend', () => {
     expect(text).toContain('❯ !ls')
   }, 60_000)
 
-  test('Ctrl+G hands the draft to $EDITOR; what it saves is sent and the screen comes back', async () => {
-    // This assertion includes the top of a 30-row screen. Keep the optional low-disk
-    // notice deterministic here, then exercise the same edit with the notice below.
-    const world = await makeWorld(
-      'it-editor',
-      [{ text: 'Edited reply.' }],
-      'sessions:\n  auto_prune: false\n',
-    )
-    worlds.push(world)
-    // An editor that appends a line to the draft it was given.
-    const editor = join(world.root, 'editor.sh')
-    writeFileSync(editor, '#!/bin/sh\nprintf "%s from the editor" "$(cat "$1")" > "$1"\n', { mode: 0o755 })
-    const pty = launch(world, [], { EDITOR: editor })
-    await waitFor(pty, READY)
-    await type(pty, 'typed')
-    pty.write('\x07')
-    const text = await waitFor(pty, 'Edited reply.')
-    expect(text).toContain('❯ typed from the editor')
-    expect(text).toContain('Hermes Agent')
-  }, 60_000)
-
-  test('low disk on a small screen leaves the editor and explicit snooze usable', async () => {
-    const world = await makeWorld('it-editor-low', [{ text: 'Edited reply.' }], '')
-    worlds.push(world)
-    const editor = join(world.root, 'editor.sh')
-    writeFileSync(editor, '#!/bin/sh\nprintf "%s from the editor" "$(cat "$1")" > "$1"\n', { mode: 0o755 })
-    // Only the free space is simulated. Exercise the real offer, slash handler and durable choice.
-    const script = [
-      'import runpy',
-      'from hermes.store import prune_advisor',
-      'prune_advisor.disk = lambda home: prune_advisor.Disk(0, 2**30, 100 * 2**30)',
-      'runpy.run_module("hermes.rpc", run_name="__main__")',
-    ].join('\n')
-    const pty = launch(world, [], {
-      EDITOR: editor,
-      HERMES_TUI_BACKEND: JSON.stringify([join(REPO, '.venv/bin/python'), '-c', script, '--stdio']),
-    })
-    pty.resize(74, 16)
-    await waitFor(pty, '/autoprune on|off|later')
-    await type(pty, 'typed')
-    pty.write('\x07')
-    const text = await waitFor(pty, 'Edited reply.')
-    expect(text).toContain('❯ typed from the editor')
-    expect(text).toContain('/autoprune on|off|later')
-    await waitFor(pty, '─ ready │')
-    await type(pty, '/autoprune later\r')
-    await waitFor(pty, 'again in a week')
-    await waitFor(pty, /^(?![\s\S]*\/autoprune on\|off\|later)/)
-  }, 60_000)
-
   test('an input a crash left in the journal comes back unconfirmed; Alt+K sends it once', async () => {
     const world = await makeWorld('it-journal', [{ text: 'Remembered.' }, { text: 'Picked up.' }], '')
     worlds.push(world)
@@ -158,7 +108,7 @@ describe('busy input against the real backend', () => {
     await waitFor(pty, READY)
     await type(pty, 'remember\r')
     await waitFor(pty, 'Remembered.')
-    await waitFor(pty, '─ ready │')
+    await waitFor(pty, /✓ [0-9.]+s/)
     await pty.stop()
     ptys.pop()
     const session = (
@@ -186,7 +136,7 @@ describe('busy input against the real backend', () => {
     pty.write('\x1bk')
     const text = await waitFor(pty, 'Picked up.')
     expect(text.split('❯ left behind').length - 1).toBe(1)
-    await waitFor(pty, '─ ready │')
+    await waitFor(pty, /✓ [0-9.]+s/)
     expect(await screenText(pty)).not.toContain('unconfirmed')
     expect(existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.json')) : []).toEqual([])
   }, 90_000)

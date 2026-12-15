@@ -1,6 +1,8 @@
 /**
- * Bundles the terminal UI into `dist/hermes-tui.js`: one ESM file for Node 22+ (Bun runs it too),
- * minified, with `@hermes/wire` inlined, so a cold start loads one module.
+ * Bundles the terminal UI into `dist/hermes-terminal.js`: one minified ESM file with `@hermes/wire`
+ * and the Solid views inlined, so a cold start loads one module; OpenTUI stays a package beside it,
+ * since its native library is found through its platform package. Run with `node --experimental-ffi`.
+ * (`scripts/package.mjs` builds the same bundle for `hermes pm install`, with Node and rolldown.)
  */
 
 import { rmSync } from 'node:fs'
@@ -10,6 +12,7 @@ import type { BunPlugin } from 'bun'
 
 const root = join(import.meta.dir, '..')
 const out = join(root, 'dist')
+// The earlier bundle, gone with its sources: an old build left in dist/ is not run by mistake.
 rmSync(join(out, 'hermes-tui.js'), { force: true })
 
 /**
@@ -30,25 +33,7 @@ const oneSolid: BunPlugin = {
 }
 
 const version = process.env['HERMES_TUI_VERSION'] ?? '0.0.0'
-const result = await Bun.build({
-  entrypoints: [join(root, 'src', 'entry.ts')],
-  outdir: out,
-  naming: { entry: 'hermes-tui.js' },
-  target: 'node',
-  format: 'esm',
-  minify: true,
-  define: { HERMES_TUI_BUILD: JSON.stringify(version) },
-})
-if (!result.success) {
-  for (const log of result.logs) process.stderr.write(`${log.message}\n`)
-  process.exit(1)
-}
-const size = (await Bun.file(join(out, 'hermes-tui.js')).arrayBuffer()).byteLength
-process.stdout.write(`built dist/hermes-tui.js (${(size / 1024).toFixed(0)} KB)\n`)
-
-// The new terminal UI (bare `hermes` from MP7 on): OpenTUI stays a package next to the bundle, since
-// its native library is found through its platform package. Run with `node --experimental-ffi`.
-// Its views around the transcript are Solid components: @opentui/solid's transform compiles the .tsx
+// The views around the transcript are Solid components: @opentui/solid's transform compiles the .tsx
 // and points solid-js at its client build (the `node` condition would pick the server one).
 const next = await Bun.build({
   entrypoints: [join(root, 'src', 'main.ts')],

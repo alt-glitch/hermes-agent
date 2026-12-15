@@ -34,7 +34,8 @@ def command(request: Request) -> int:
     only, severity = request.args.task, request.args.severity
     _, store = _open(request)
     with closing(store):
-        tasks = {t.id: t for t in store.tasks(include_archived=True)}
+        # `main` reports the board in the order its cards were added (its rows unsorted), not by priority.
+        tasks = {t.id: t for t in store.tasks(include_archived=True, order="created")}
         if only and only not in tasks:
             return _err(f"no such task: {only}")
         events: defaultdict[str, list[TaskEvent]] = defaultdict(list)

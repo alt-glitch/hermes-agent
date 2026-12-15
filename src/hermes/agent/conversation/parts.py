@@ -414,6 +414,7 @@ class Ending:
     status: Status
     denied_by: DeniedBy | None = None
     took: float | None = None
+    stopped: bool = False   # it returned because its turn was stopped
 
 
 @dataclass(frozen=True, slots=True)

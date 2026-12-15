@@ -34,6 +34,13 @@ class Finding:
     run_id: int | None = None
 
 
+def _snippet(error: str | None) -> str:
+    """The first 500 characters of an error, with an ellipsis when cut; "" when there is none (`main`'s
+    `_error_snippet`)."""
+    text = (error or "").strip()
+    return text[:500] + ("…" if len(text) > 500 else "")
+
+
 def _cli(label: str, command: str, suggested: bool = False) -> Action:
     return Action("cli_hint", label, {"command": f"hermes {command}"}, suggested)
 
@@ -86,7 +93,13 @@ def _triage(task: Task, config: Config, now: int) -> Iterable[Finding]:
         actions.append(_cli(f"Specify manually: hermes kanban specify {task.id}", f"kanban specify {task.id}"))
     yield Finding(
         "triage_aux_unavailable", "warning", f"Triage {'decomposer' if auto else 'specifier'} has no usable model",
-        f"Configure {primary} directly or set a main model that the automatic provider can use.",
+        "This task is still in triage and no working auxiliary model is visible to the dispatcher. "
+        + ("Auto-decompose is on, so the dispatcher needs auxiliary.kanban_decomposer (with "
+           "auxiliary.triage_specifier as a fallback for non-fan-out tasks)." if auto else
+           "Auto-decompose is off, so triage tasks need `hermes kanban specify`, which uses "
+           "auxiliary.triage_specifier.")
+        + " The default slot uses `provider: auto` which falls back to the main model, but no main model is "
+        "configured either. Configure the slot directly or set a main model so the auto fallback can take over.",
         actions, now, now, {"task_id": task.id, "auto_decompose": auto, "primary_slot": primary,
                             "main_model_visible": False},
     )
@@ -97,7 +110,9 @@ def _references(task: Task, events: list[TaskEvent]) -> Iterable[Finding]:
     for event, kind, field_name, title, detail in (
         ("completion_blocked_hallucination", "hallucinated_cards", "phantom_cards",
          "Worker claimed cards that don't exist",
-         "Completion was blocked. Check that each new card was created by this worker and has a valid id."),
+         "The completing worker declared created_cards that either didn't exist or weren't created by its "
+         "profile. The completion was blocked and the task stayed in its prior state. Usually means the worker "
+         "hallucinated ids instead of capturing return values from kanban_create."),
         ("suspected_hallucinated_references", "prose_phantom_refs", "phantom_refs",
          "Completion summary references unknown task ids",
          "The completion summary mentions task ids that don't resolve in this board's database. "
@@ -144,14 +159,25 @@ def _failures(
             ]
         elif outcome in {"timed_out", "crashed"}:
             actions = [log]
-        error = (task.last_failure_error or "").strip()
-        title = f"Agent {label} x{count}" + (f": {error.splitlines()[0][:160]}" if error else " (no error recorded)")
+        snippet = _snippet(task.last_failure_error)
         if terminal:
             title = "Provider rejected this profile's credential or model — blocked after one attempt"
+            detail = ("The worker's provider call failed with an error a retry cannot fix (revoked or invalid API "
+                      f"key, model not found), so the dispatcher blocked the task instead of spending the "
+                      f"{limit}-attempt retry budget on it. Full last error:\n\n{snippet}\n\n"
+                      "Fix the assignee profile's provider credentials/model, then unblock the task.")
+        elif snippet:
+            title = f"Agent {label} x{count}: {snippet.splitlines()[0][:160]}"
+            detail = (f"This task has failed {count} times in a row (most recent: {label}). Full last error:\n\n"
+                      f"{snippet}\n\nThe dispatcher circuit breaker is configured for {limit} consecutive "
+                      "non-success attempts. Fix the root cause and reclaim or unblock the task to retry.")
+        else:
+            title = f"Agent {label} x{count} (no error recorded)"
+            detail = (f"This task has failed {count} times in a row (most recent: {label}) but no error text was "
+                      "captured. Check the suggested command or the worker log.")
         yield Finding(
-            "repeated_failures", "critical" if count >= threshold * 2 else "error", title,
-            f"The dispatcher blocks after {limit} consecutive failures. Check the worker profile and log "
-            f"before retrying. {error[:500]}".strip(), actions + _recover(task), now, now,
+            "repeated_failures", "critical" if count >= threshold * 2 else "error", title, detail,
+            actions + _recover(task), now, now,
             {"consecutive_failures": count, "most_recent_outcome": outcome, "last_error": task.last_failure_error,
              "failure_threshold": threshold, "failure_limit": limit}, count,
         )
@@ -166,10 +192,16 @@ def _failures(
     threshold = int(_number(settings.get("crash_threshold"), 2)) or 2
     if len(crashes) >= threshold:
         error = next((run.error for run in crashes if run.error), None)
-        summary = f": {error.splitlines()[0][:160]}" if error else " (no error recorded)"
+        snippet = _snippet(error)
+        if snippet:
+            title = f"Agent crashed {len(crashes)}x: {snippet.splitlines()[0][:160]}"
+            detail = f"The last {len(crashes)} runs ended with outcome=crashed. Full last error:\n\n{snippet}"
+        else:
+            title = f"Agent crashed {len(crashes)}x (no error recorded)"
+            detail = (f"The last {len(crashes)} runs ended with outcome=crashed but no error text was captured. "
+                      "Check the worker log for more.")
         yield Finding(
-            "repeated_crashes", "critical" if len(crashes) >= threshold * 2 else "error",
-            f"Agent crashed {len(crashes)}x{summary}", "Check the worker log before retrying the task.",
+            "repeated_crashes", "critical" if len(crashes) >= threshold * 2 else "error", title, detail,
             [log, *_recover(task)], now, now, {"consecutive_crashes": len(crashes), "last_error": error}, len(crashes),
         )
 
@@ -184,7 +216,9 @@ def _blocked(
         if waiting and reason.lower().startswith("review-required:"):
             yield Finding(
                 "review_dependency_deadlock", "error", f"Review handoff blocks {len(waiting)} dependent task(s)",
-                "A reviewer cannot start until its dependency finishes. Check the link and finish the implementation.",
+                "This implementation is sticky-blocked for review while its downstream task(s) require the "
+                "implementation to be done or archived before they can run. Complete the finished phase, unlink "
+                "the incorrect dependency, or migrate this workflow to the first-class review lifecycle.",
                 [_cli("Complete the finished implementation phase", f"kanban complete {task.id}", True),
                  _cli("Or unlink the incorrectly gated reviewer", f"kanban unlink {task.id} {waiting[0]}")],
                 latest.created_at or now, latest.created_at or now,
@@ -220,8 +254,10 @@ def _blocked(
     if cycles >= (_number(cfg.get("block_cycle_threshold"), 3) or 3):
         yield Finding(
             "block_unblock_cycling", "warning", f"Task block→unblock cycled {cycles}x in {int(window / 3600)}h",
-            "Check why the worker keeps blocking after each unblock. Consider reassigning or changing scope.",
-            [_cli(f"Check block reasons: hermes kanban show {task.id}", f"kanban show {task.id}", True)],
+            f"This task has been blocked {cycles} times after being unblocked, suggesting the unblock is not "
+            "addressing the root cause and the worker keeps hitting the same wall. Review the block reasons in "
+            "the event history; a different intervention (reassign, change scope, archive) may be needed.",
+            [_cli(f"Check block reasons: hermes kanban events {task.id}", f"kanban events {task.id}", True)],
             first or now, recent or now, {"cycles": cycles, "window_seconds": int(window)}, cycles,
         )
 
@@ -233,9 +269,10 @@ def _running(
     if pending:
         yield Finding(
             "running_with_open_parents", "warning", f"Running while {len(pending)} parent(s) are not done",
-            "Verify the dependencies before allowing the worker to finish.",
-            [_cli("Unlink the parent that should not gate this run",
-                  f"kanban unlink {pending[0]['id']} {task.id}", True)],
+            "This card is running concurrently with a parent it declares a dependency on, so the parent's work "
+            "is not serialised ahead of it and completion will be refused until every parent is done or "
+            "archived. Finish the parent, or unlink the edge if it was never meant to gate this run.",
+            [_cli("Unlink the parent that should not gate this run", f"kanban unlink {pending[0]['id']} {task.id}")],
             task.started_at or now, now, {"open_parents": pending}, len(pending),
         )
     grace = _number(cfg.get("stale_running_grace_seconds"), 3600)
@@ -260,8 +297,11 @@ def _running(
     pids = sorted({pid for pid, _ in receipts if pid})
     yield Finding(
         "stale_running", severity, f"Running {age} past its expired claim with no live worker",
-        f"The claim expired {age} ago. No recent heartbeat or live worker was found for this run. "
-        "Check the log and reclaim the worker slot.",
+        f"Nothing is executing this card and nothing has reclaimed it: the claim expired {age} ago, no heartbeat "
+        f"arrived inside the last hour, and no pid recorded for the run ({', '.join(map(str, pids)) or 'none'}) "
+        "is alive. The dispatcher declines a reclaim when the run's owner receipt never resolved, so the card can "
+        "hold its profile's worker slot indefinitely while every card queued behind it stays deferred. Check the "
+        "card's log, then reclaim it.",
         [Action("reclaim", "Reclaim the dead claim", suggested=True),
          _cli("Reclaim from the CLI", f"kanban reclaim {task.id}")], expires, expires,
         {"claim_expires": expires, "expired_seconds": now - expires, "recorded_pids": pids,

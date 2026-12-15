@@ -773,8 +773,9 @@ def _turn_message(row: MessageColumns) -> JsonObject:
 
 
 def _usage(usage: Usage) -> JsonObject:
-    return {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
-            "total_tokens": usage.input_tokens + usage.output_tokens}
+    """`main`'s turn usage: the whole prompt as input (`session_prompt_tokens`, the cache's reads and writes in it)."""
+    prompt = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
+    return {"input_tokens": prompt, "output_tokens": usage.output_tokens, "total_tokens": prompt + usage.output_tokens}
 
 
 def _runtime(route: Route, provider: str = "", model: str = "") -> JsonObject:

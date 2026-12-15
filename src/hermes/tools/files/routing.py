@@ -20,7 +20,7 @@ def route(action: str, args: Mapping[str, object], ctx: ToolContext) -> str | No
     """Only a local terminal permits ordinary host file I/O, including when backend setup fails."""
     try:
         selected = policy(ctx.config, ctx.environ)
-        if selected.backend == "local" and active(ctx.state) is None:
+        if selected.backend == "local" and active(ctx.state) is None and ctx.device_call is None:
             return None
         env = environment(ctx, selected)
         if selected.backend == "local" and env.backend.caps.host_files:

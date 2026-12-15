@@ -76,6 +76,11 @@ def _conversation(chat: Chat, release: threading.Event, mode: str) -> Shown:
         chat.say("second")
     if mode != "interrupt":   # a redirect abandons the held call; letting it go would only race main's retry of it
         release.set()
+    else:
+        # The redirect's answer belongs to this step: under load `main` shows it after its /status already
+        # reads idle, and the next step would collect it (seen as ['Second answer.', NOTICE] vs [NOTICE]).
+        until(lambda: "Second answer." in chat.shown()[before:], timeout=120,
+              why="the redirected turn never answered")
     shown: Shown = [("first, second", _since(chat, before))]
     shown += [(text, _step(chat, text)) for text in ("hello", "/whoami", "/not-a-command", "/systematic-debugging",
                                                       "/retry")]

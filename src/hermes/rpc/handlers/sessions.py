@@ -351,6 +351,7 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
         require_project(services.home.path, project)
     pin = effort.change(_row(services.catalog, params.session), params) if params.reasoning is not None else None
     switched = _switch(call, params.session, params.model) if params.model is not None else None
+    left = _row(services.catalog, params.session).model if switched is not None else None
 
     def write() -> Session:
         row = call.services.catalog.update(
@@ -362,6 +363,8 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
         if switched is not None:
             for metric in switched:
                 services.metrics.record(metric)
+            if left and params.model is not None:   # the model is told at its next message (`main`'s switch note)
+                services.engine.model_switched(row.id, left, params.model.model, params.model.provider)
         services.streams.emit(session.id, ev.SessionUpdated(session=session))
         services.streams.emit(None, ev.SessionsChanged(session=session.id, change="updated"))
         return session

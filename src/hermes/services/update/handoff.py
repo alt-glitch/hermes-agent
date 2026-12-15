@@ -12,14 +12,21 @@ import time
 from hermes.services.update.checkout import Say, clean_environment
 from hermes.services.update.run import Run, update
 
-_WAIT_SECONDS = 600
+WAIT_SECONDS = 600
 
 
-def hand_off(run: Run, pid: int | None, relaunch: str | None, relaunch_args: tuple[str, ...], say: Say) -> int:
-    if pid is not None and not _gone(pid, _WAIT_SECONDS):
-        say(
-            f"✗ The desktop app (process {pid}) did not exit within {_WAIT_SECONDS // 60} minutes; nothing was updated."
-        )
+def hand_off(
+    run: Run,
+    pid: int | None,
+    relaunch: str | None,
+    relaunch_args: tuple[str, ...],
+    say: Say,
+    *,
+    wait: float = WAIT_SECONDS,
+) -> int:
+    """Wait up to `wait` seconds for the app's process `pid` to be gone, update, start `relaunch` again."""
+    if pid is not None and not _gone(pid, wait):
+        say(f"✗ The desktop app (process {pid}) did not exit within {wait:.0f} seconds; nothing was updated.")
         code = 1
     else:
         code = update(run, say)
@@ -40,12 +47,13 @@ def hand_off(run: Run, pid: int | None, relaunch: str | None, relaunch_args: tup
 
 def _gone(pid: int, timeout: float) -> bool:
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while True:
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return True
         except PermissionError:
             pass  # alive under another user
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(0.25)
-    return False

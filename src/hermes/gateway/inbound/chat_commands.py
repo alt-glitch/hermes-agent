@@ -17,11 +17,15 @@ import datetime
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.background import ProcId
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.ids import SessionId
 from hermes.gateway.config import HomeChannel
+from hermes.gateway.delivery.feed import Say
 from hermes.gateway.inbound import slash_host
 from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
@@ -116,24 +120,25 @@ class Commands:
             case "start":
                 return
             case "stop":
-                stopped = await asyncio.to_thread(rt.app.services.live.interrupt, route.live_session, None)
-                if stopped is not None:
-                    self.stopping[session] = stopped
-                key = "gateway.stop.stopped" if stopped else "gateway.stop.no_active"
-                await rt.say(session, target, rt.labels(key))
+                await self._stop(served, target, route)
             case "new":
                 await self._new(served, inbound, target, route, typed, rest, running=running)
             case "queue":
                 await self._queue(served, inbound, target, route, request, rest, running=running)
             case "steer":
                 await self._steer(served, inbound, target, route, request, rest, running=running)
-            case "approve" | "deny":
-                word = "approve" if name == "approve" else "deny"
-                if rest.lower() in ("session", "always") and name == "approve":
-                    word = rest.lower()
-                if not await rt._answer_prompt(session, served, inbound, target, word):
-                    key = "gateway.approve.no_pending" if name == "approve" else "gateway.deny.no_pending"
-                    await rt.say(session, target, rt.labels(key))
+            case "approve":
+                # `main`'s arguments: "all", "session", "always" in any order ("always" beats "session")
+                words = rest.lower().split()
+                choice = "always" if "always" in words else "session" if "session" in words else "once"
+                await rt.answer_approvals(session, served, inbound, target, choice, every="all" in words)
+            case "deny":
+                # a leading "all" denies every open approval; the rest is the reason relayed to the agent
+                tokens = rest.split()
+                every = bool(tokens) and tokens[0].lower() == "all"
+                reason = (rest[len(tokens[0]):].strip() if every else rest)[:280].strip()
+                await rt.answer_approvals(session, served, inbound, target, "deny", every=every,
+                                          reason=reason or None)
             case "voice" if served.voice is not None:
                 reply = await asyncio.to_thread(served.voice.command, inbound.chat, rest)
                 await rt.say(session, target, reply)
@@ -165,7 +170,8 @@ class Commands:
             case _:
                 answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
                                                              f"/{typed} {rest}".rstrip(), running=running,
-                                                             admin=self._admin(served, inbound))
+                                                             admin=self._admin(served, inbound),
+                                                             deliver=self._deliverer(session, target))
                 if asked is not None:
                     await self._ask(served, inbound, target, route, Confirm(
                         secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
@@ -281,8 +287,18 @@ class Commands:
             return
         running = rt.app.services.live.running(route.live_session) is not None
         answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
-                                                        running=running)
+                                                        running=running, deliver=self._deliverer(route.session, target))
         await rt.say(route.session, target, answer + suffix)
+
+    def _deliverer(self, session: SessionId, target: ReplyTarget) -> Callable[[str], None]:
+        """A line for the chat that sent a command, sent later from any thread (a `/btw` answer, a `/background`
+        result): it goes through the conversation's feed, in its order, to that chat, whatever turn runs then."""
+        loop, feed = asyncio.get_running_loop(), self.runtime.feed(session)
+
+        def deliver(text: str) -> None:
+            loop.call_soon_threadsafe(feed.push, Say(target, text))
+
+        return deliver
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
                      suffix: str = "") -> None:
@@ -305,21 +321,87 @@ class Commands:
         # the old conversation's answer may still be on the wire: the new one's writes come after it
         rt.feed(new.session).follow(rt.feed(route.session))   # (the new row is stored with its first turn)
 
-    # --- queue and steer ------------------------------------------------------------------------
+    # --- stop, queue and steer ------------------------------------------------------------------
+
+    async def _stop(self, served: Platform, target: ReplyTarget, route: Route) -> None:
+        """Stop the running turn and the background processes this chat's conversation started (`main`'s
+        gateway/stop_processes.py: the set is taken before the stop, so a turn that starts after it keeps its
+        own); what the chat queued is held, never run by itself, until `/queue` runs it or `/queue clear` drops
+        it (`main` cancelled it: REASONS.md); a new message goes first."""
+        rt = self.runtime
+        services, key = rt.app.services, route.live_session
+
+        def stop() -> tuple[TurnId | None, list[ProcId]]:
+            running = [process.id for process in services.engine.processes(key) if not process.finished]
+            return services.live.interrupt(key, None, hold=True), running
+
+        stopped, running = await asyncio.to_thread(stop)
+        ended = [await asyncio.to_thread(services.engine.stop_process, key, process) for process in running]
+        killed = sum(1 for process in ended if process is not None and process.finished)
+        if stopped is None and not killed:
+            await rt.say(route.session, target, rt.labels("gateway.stop.no_active"))
+            return
+        if stopped is not None:
+            self.stopping[route.session] = stopped
+        said = rt.labels("gateway.stop.stopped")
+        if killed:
+            said += "\n" + rt.labels("gateway.stop.processes_stopped", count=killed)
+        held = sum(item.held for item in await asyncio.to_thread(services.live.queued, key))
+        if held:
+            prefix = served.adapter.caps.command_prefix
+            said += "\n" + rt.labels("gateway.stop.held_one" if held == 1 else "gateway.stop.held_other",
+                                     count=held, prefix=prefix)
+        await rt.say(route.session, target, said)
 
     async def _queue(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:
         rt = self.runtime
-        if not rest:
+        if not rest and not inbound.media:   # a bare caption on a photo is a turn (`main` cb77a97eef)
+            await self._release(target, route)
+            return
+        if rest.lower() == "clear" and not inbound.media:   # the verb in its exact form only (`main`'s registry)
+            await self._clear(target, route)
+            return
+        text, attachments = await rt.prepared(served, inbound, rest) if inbound.media else (rest, ())
+        # while a Stop holds the chat's queue, this joins it (held too); with nothing held it is sent as usual
+        receipt = await rt._send(route, inbound, target, [request], text, "queue", attachments, hold=True)
+        if receipt is None or receipt.status != "queued" or receipt.duplicate:
+            return
+        if running:
+            await rt.say(route.session, target, rt.labels("gateway.queue.queued"))
+        elif any(item.request == receipt.request and item.held
+                 for item in await asyncio.to_thread(rt.app.services.live.queued, route.live_session)):
+            await rt.say(route.session, target, rt.labels("gateway.queue.queued_held",
+                                                          prefix=served.adapter.caps.command_prefix))
+
+    async def _release(self, target: ReplyTarget, route: Route) -> None:
+        """Bare `/queue`: run what a Stop held, oldest first; with nothing held, `main`'s usage line."""
+        rt, live = self.runtime, self.runtime.app.services.live
+        held = sum(item.held for item in await asyncio.to_thread(live.queued, route.live_session))
+        if not held:
             await rt.say(route.session, target, rt.labels("gateway.queue.usage"))
             return
-        receipt = await rt._send(route, inbound, target, [request], rest, "queue")
-        if running and receipt is not None and receipt.status == "queued" and not receipt.duplicate:
-            await rt.say(route.session, target, rt.labels("gateway.queue.queued"))
+        await rt.say(route.session, target, rt.labels(
+            "gateway.queue.released_one" if held == 1 else "gateway.queue.released_other", count=held))
+        await asyncio.to_thread(live.resume, route.live_session)
+
+    async def _clear(self, target: ReplyTarget, route: Route) -> None:
+        """`/queue clear`: drop every message the chat queued, held or not (`main`'s terminal UI words)."""
+        rt, live = self.runtime, self.runtime.app.services.live
+        waiting = await asyncio.to_thread(live.queued, route.live_session)
+        dropped = 0
+        for item in waiting:
+            dropped += await asyncio.to_thread(live.unqueue, route.live_session, item.request)
+        key = ("cli.queue.empty" if not dropped else "cli.queue.cleared_one" if dropped == 1
+               else "cli.queue.cleared_other")
+        await rt.say(route.session, target, rt.labels(key, count=dropped))
 
     async def _steer(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:
         rt = self.runtime
+        if inbound.media:   # a steer carries words only: it all goes as the next turn (`main` 01c3262c4e)
+            await self._queue(served, inbound, target, route, request, rest, running=running)
+            return
         if not rest:
             await rt.say(route.session, target, rt.labels("gateway.steer.usage_idle"))
             return

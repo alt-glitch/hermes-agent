@@ -789,6 +789,7 @@
       "ready": "Hermes Desktop の準備ができました",
       "loadingDesktopHeadline": "デスクトップアプリを読み込み中…",
       "loadingSubtitle": "エージェントの準備ができ次第、ここに表示されます。少し時間がかかることがあります。",
+      "upgradingSubtitle": "Hermes がこのバージョン向けにチャット履歴を更新しています。これは一度だけで、履歴が多い場合は数分かかることがあります。",
       "desktopBootFailedWithMessage": "デスクトップの起動に失敗しました: {message}",
       "steps": {
         "connectingGateway": "ライブデスクトップゲートウェイに接続中",
@@ -1538,7 +1539,7 @@
           "toggleFailed": "パスワードマネージャーの設定を更新できませんでした",
           "notInstalled": "未検出です。{name} のコマンドラインツールをインストールしてサインインすると、Hermes が自動的に検出します。",
           "disabledDesc": "検出済みですが、Hermes では無効になっています。",
-          "lockedDesc": "検出済み。エージェントがログイン情報を必要とするときにロック解除を求めます。今すぐ解除することもできます。",
+          "lockedDesc": "検出済み。ロックを解除すると、ここにログイン情報が表示されます。",
           "unlockedDesc": "このセッションでロック解除済み。30分間操作がないか Hermes を閉じると自動的にロックされます。",
           "statusLocked": "ロック中",
           "statusNotDetected": "未検出",
@@ -8817,7 +8818,7 @@
           "credentials": "保存済みの認証情報",
           "credentialsDesc": "ログイン、カード、住所を暗号化して保存します。モデルがパスワードを見ることはありません。",
           "managers": "パスワードマネージャー",
-          "managersDesc": "セッションごとに一度ロックを解除すると、エージェントが利用できます。",
+          "managersDesc": "ロックを解除すると、ここにログイン情報が表示されます。このバージョンでは、エージェントが入力するのは Hermes に保存したログイン情報だけです。",
           "offline": "Hermes はオフラインです。再接続すると保存済みの認証情報が表示されます。"
         },
         "configuration": {

@@ -5,10 +5,11 @@
  * and the Developer Mode banner.
  */
 
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
 import { Button } from '../../ui/button'
+import { cn } from '../../ui/cn'
 import { Codicon } from '../../ui/icon'
 import {
   BENTO_COLUMNS,
@@ -58,6 +59,105 @@ const Bento = ({ tiles, card }: { readonly tiles: readonly BentoTile[]; readonly
     )}
   </div>
 )
+
+/** How long a slide holds before the hero advances on its own. */
+const SLIDE_MS = 7000
+
+const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** main's CatalogFeaturedSlider: one pick renders bare; more become native scroll-snap slides with
+ *  previous/next and dots, advancing every SLIDE_MS unless the pointer or focus is inside, the window
+ *  is hidden, or the person prefers reduced motion. */
+const FeaturedSlider = ({ slides }: { readonly slides: readonly ReactNode[] }) => {
+  const { t } = useServices()
+  const track = useRef<HTMLDivElement>(null)
+  const [index, setIndex] = useState(0)
+  const [held, setHeld] = useState(false)
+  const count = slides.length
+  const go = useCallback(
+    (next: number) => {
+      const node = track.current
+      if (!node) return
+      const target = (next + count) % count
+      node.scrollTo({ left: target * node.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' })
+      setIndex(target)
+    },
+    [count],
+  )
+  useEffect(() => {
+    if (count < 2 || held || reducedMotion()) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) go(index + 1)
+    }, SLIDE_MS)
+    return () => window.clearInterval(timer)
+  }, [count, go, held, index])
+  if (count < 2) return <>{slides[0]}</>
+  return (
+    <div
+      aria-label={t.t('catalog.featured')}
+      aria-roledescription="carousel"
+      className="catalog-featured-slider"
+      onBlur={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      role="region"
+    >
+      <div
+        className="catalog-featured-track"
+        onScroll={() => {
+          const node = track.current
+          if (node?.clientWidth) setIndex(Math.round(node.scrollLeft / node.clientWidth))
+        }}
+        ref={track}
+      >
+        {slides.map((slide, slideIndex) => (
+          <div
+            aria-hidden={slideIndex !== index || undefined}
+            aria-label={t.t('catalog.slideOf', { index: slideIndex + 1, count })}
+            aria-roledescription="slide"
+            className="catalog-featured-slide"
+            inert={slideIndex !== index || undefined}
+            key={slideIndex}
+            role="group"
+          >
+            {slide}
+          </div>
+        ))}
+      </div>
+      <div className="catalog-featured-controls">
+        <Button
+          aria-label={t.t('catalog.previousSlide')}
+          onClick={() => go(index - 1)}
+          size="icon-xs"
+          variant="secondary"
+        >
+          <Codicon name="chevron-left" />
+        </Button>
+        <div className="catalog-featured-dots">
+          {slides.map((_, slideIndex) => (
+            <button
+              aria-current={slideIndex === index || undefined}
+              aria-label={t.t('catalog.slideOf', { index: slideIndex + 1, count })}
+              className={cn('catalog-featured-dot', slideIndex === index && 'is-active')}
+              key={slideIndex}
+              onClick={() => go(slideIndex)}
+              type="button"
+            />
+          ))}
+        </div>
+        <Button
+          aria-label={t.t('catalog.nextSlide')}
+          onClick={() => go(index + 1)}
+          size="icon-xs"
+          variant="secondary"
+        >
+          <Codicon name="chevron-right" />
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 export const CatalogDeveloper = ({ kind }: { readonly kind: CatalogKind }) => {
   const { t, bridge } = useServices()
@@ -131,7 +231,7 @@ export const CatalogDiscovery = ({
           <header className="catalog-section-heading">
             <h2>{t.t('catalog.discoverKind', { kind: title })}</h2>
           </header>
-          {featured.map((entry, index) => card(entry, index, 'hero'))}
+          <FeaturedSlider slides={featured.map((entry, index) => card(entry, index, 'hero'))} />
         </section>
       )}
       {tiers.map(({ tier, items }) => {

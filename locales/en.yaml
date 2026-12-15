@@ -489,6 +489,8 @@ gateway:
     no_active: "No active task to stop."
     force_stopped_pending: "⚡ Force-stopped. The agent was still starting — session unlocked."
     processes_stopped: "Also stopped {count} background process(es) this chat started."
+    held_one: "1 message is on hold: {prefix}queue runs it, {prefix}queue clear drops it. A new message goes first."
+    held_other: "{count} messages are on hold: {prefix}queue runs them in order, {prefix}queue clear drops them. A new message goes first."
   title:
     db_unavailable: "Session database not available."
     warn_prefix: "⚠️ {error}"
@@ -808,6 +810,9 @@ gateway:
     usage: "Usage: /queue <prompt>"
     queued: "Queued for the next turn."
     queued_depth: " ({depth} queued)"
+    queued_held: "Queued behind the messages on hold: {prefix}queue runs them in order."
+    released_one: "Running the message on hold."
+    released_other: "Running {count} messages on hold, oldest first."
 
   steer:
     usage: "Usage: /steer <prompt>"
@@ -2519,6 +2524,7 @@ cli:
     queued_next_turn: "Queued for the next turn: {preview}"
     empty: "Queue is empty."
     pending_header: "Queue ({count} pending):"
+    on_hold: "(on hold)"
     cleared_one: "Cleared {count} queued prompt."
     cleared_other: "Cleared {count} queued prompts."
     removed: "Removed queue item {index}: {preview}"

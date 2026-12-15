@@ -24,7 +24,7 @@ from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway import platforms
-from hermes.gateway.adapter import Fatal
+from hermes.gateway.adapter import Fatal, ObservesReactions
 from hermes.gateway.bots import GatewayDoor, LocalGroups, Waits, drive, lanes, watch
 from hermes.gateway.bots.chain import Chains, settings_of
 from hermes.gateway.bots.rooms import discussion_limits
@@ -257,6 +257,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                 down[spec.name] = served
         else:
             served.voice = voice
+            if isinstance(served.adapter, ObservesReactions):
+                served.adapter.observe_reactions(partial(_reacted, runtime.hooks))
             runtime.platforms[spec.name] = served
     named = {spec.name for spec in specs}
     for slot in platforms.LEFT_OUT:   # main's plugin platforms this version does not ship
@@ -266,6 +268,11 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
             if down is not None:
                 down[slot.name] = slot.notice()
     return runtime
+
+
+async def _reacted(hooks: Hooks, context: dict[str, Any]) -> None:
+    """A reaction the adapter heard, to the profile's hooks (`main`'s `_handle_reaction_event`)."""
+    await hooks.emit(str(context.get("event_name") or "reaction:added"), context)
 
 
 def _teams_pipeline(home: Home, user: Mapping[str, Any]) -> bool:

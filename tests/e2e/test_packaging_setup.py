@@ -20,7 +20,11 @@ WebKitGTK's WebDriver (`tauri-driver`) under a virtual display inside the builde
   holding its output (a started gateway) still finishes (`main` b94a1613e3). Every line the window shows is
   also in `<home>/logs/bootstrap-installer.log`, named on the failure screen.
 
-The installer is the protocol stand-in `data/setup_installer.sh` (the real installers' protocol is held by
+- The deb as built, with no override and no pin, runs the install.sh it carries: its real manifest is the
+  window's list and its real stages run (prerequisites, a clone of this tree, the config) until Cancel stops
+  the dependency download with nothing left running.
+
+Elsewhere the installer is the protocol stand-in `data/setup_installer.sh` (the real installers' protocol is held by
 test_packaging_install.py); `hermes` is the stand-in `data/setup_hermes.sh` (`hermes update` itself is held
 by the update tests). Opt-in: `HERMES_TEST_SETUP=<folder holding the built hermes-setup binary>`,
 with `HERMES_TEST_SETUP_IMAGE` the builder image (default hermes-setup-builder:1, `just setup builder`).
@@ -80,9 +84,9 @@ class Window:
         with urllib.request.urlopen(request, timeout=180) as response:
             return json.loads(response.read() or b"{}").get("value")
 
-    def open(self, args: list[str]) -> None:
+    def open(self, args: list[str], app: str) -> None:
         answer = self.call("POST", "/session", {"capabilities": {"alwaysMatch": {
-            "tauri:options": {"application": "/setup/hermes-setup", "args": args}}}})
+            "tauri:options": {"application": app, "args": args}}}})
         assert isinstance(answer, dict)
         self.session = str(answer["sessionId"])
         self.call("POST", f"/session/{self.session}/timeouts", {"script": 120_000})
@@ -138,10 +142,12 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
     names: list[str] = []
     files.clear()
 
-    def launch(args: list[str] | None = None, **env: str) -> tuple[Window, Path]:
+    def launch(args: list[str] | None = None, app: str = "/setup/hermes-setup", prepare: tuple[str, ...] = (),
+               **env: str) -> tuple[Window, Path]:
+        """`prepare`: a command run in the container before the window opens (as root)."""
         port, native = _free_port(), _free_port()
         work = tmp_path / f"run{len(names)}"
-        work.mkdir()
+        work.mkdir(exist_ok=True)  # a test may have put files there first
         shutil.copy(INSTALLER, work / "install.sh")
         shutil.copy(HERMES, work / "hermes")
         (work / "calls").touch()
@@ -170,8 +176,12 @@ def start(tmp_path: Path) -> Iterator[Callable[..., tuple[Window, Path]]]:
             capture_output=True, text=True, timeout=120, check=False)
         assert started.returncode == 0, started.stderr
         _healthy(name, since)
+        if prepare:
+            prepared = subprocess.run(["docker", "exec", name, *prepare], capture_output=True, text=True,
+                                      timeout=300, check=False)
+            assert prepared.returncode == 0, prepared.stdout + prepared.stderr
         window = Window(port, name)
-        window.open(args or [])
+        window.open(args or [], app)
         return window, work / "calls"
 
     yield launch
@@ -409,3 +419,56 @@ def test_an_update_holding_the_install_stops_update_mode_before_it_runs(
     window.wait("!document.getElementById('failure').hidden")
     assert "An update is still finishing (process 1)." in window.text("failure-reason")
     assert calls.read_text() == ""
+
+
+def _upstream(at: Path) -> tuple[Path, str]:
+    """A repository whose `main` is one commit holding this tree as committed (what a release would publish)."""
+    root = Path(__file__).resolve().parents[2]
+    work = at / "upstream-work"
+    work.mkdir()
+    archive = subprocess.Popen(["git", "-C", str(root), "archive", "HEAD"], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-x", "-C", str(work)], stdin=archive.stdout, check=True)
+    assert archive.wait() == 0
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(work)]
+    for step in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "this tree"]):
+        subprocess.run([*git, *step], check=True, capture_output=True)
+    commit = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    bare = at / "run0" / "upstream.git"
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)], check=True)
+    shutil.rmtree(work)
+    return bare, commit
+
+
+def test_the_built_app_installs_with_the_installer_it_carries(
+    start: Callable[..., tuple[Window, Path]], tmp_path: Path,
+) -> None:
+    """No override and no pin: the deb's own install.sh (`/usr/lib/Hermes Setup/installer/`) runs, its manifest
+    is the window's list, and its real stages run: prerequisites, the clone of the repository, the config.
+    Cancel then stops the dependency stage (a download) and everything it started."""
+    _bare, commit = _upstream(tmp_path)
+    deb = next(Path(BUILT).glob("*.deb"))
+    # The clone runs as root in the container: git serves only a repository root owns.
+    install = f"dpkg -i '/setup/{deb.name}' && chown -R root /work/upstream.git"
+    window, calls = start(app="/usr/bin/hermes-setup", prepare=("sh", "-c", install), HERMES_SETUP_INSTALLER="",
+                          HERMES_REPO_URL="file:///work/upstream.git")
+    window.click("#install")
+    window.wait("document.querySelectorAll('#stages li').length > 0 || !document.getElementById('failure').hidden")
+    names = window.run("[...document.querySelectorAll('#stages li')].map(li => li.dataset.stage)")
+    manifest = subprocess.run(["sh", str(Path(__file__).resolve().parents[2] / "packaging" / "install.sh"),
+                               "--manifest"], capture_output=True, text=True, check=True).stdout
+    assert names == [stage["name"] for stage in json.loads(manifest)["stages"]], window.text("output")
+    window.wait("document.querySelector('#stages li[data-stage=\"python-deps\"]').dataset.state === 'running'")
+    window.click("#cancel")
+    window.wait("!document.getElementById('failure').hidden")
+    states = dict(window.run(STATES))  # type: ignore[arg-type]
+    assert [states[name] for name in ("prerequisites", "repository", "config", "python-deps")] == [
+        "done", "done", "done", "failed"], states
+    assert window.text("failure-reason") == "cancelled by user"
+    assert calls.read_text() == ""  # the stand-in installer never ran
+    head = subprocess.run(["docker", "exec", window.container, "git", "-C", "/work/home/hermes-agent", "rev-parse",
+                           "HEAD"], capture_output=True, text=True, check=False).stdout.strip()
+    assert head == commit and (calls.parent / "home" / "config.yaml").is_file()
+    left = subprocess.run(["docker", "exec", window.container, "pgrep", "-f", "install.sh"], capture_output=True,
+                          text=True, check=False)
+    assert left.stdout == "", f"the cancelled installer left processes: {left.stdout}"

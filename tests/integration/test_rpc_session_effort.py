@@ -11,7 +11,7 @@ from tests.e2e import fake_provider
 from tests.integration.test_rpc_session_actions import ROOT, TIP, _chat
 from tests.integration.test_rpc_settings import Client
 
-from hermes.store.sessions import open_state
+from hermes.store.sessions import STABLE_PROMPT_CHARS, open_state, stable_prompt
 
 
 def _seed(home: Path) -> bytes:
@@ -45,9 +45,14 @@ def test_effort_tracks_the_model_across_resume_and_compression(tmp_path: Path) -
         assert client.ok("sessions.update", {**ROOT, "reasoning": "inherit"})["reasoning"] is None
         assert client.ok("session.info", ROOT)["reasoning"] == "medium"
     with closing(open_state(tmp_path)) as db:
-        value = db.read(lambda conn: conn.execute(
-            "SELECT model_config FROM sessions WHERE id='continued'").fetchone()[0])
-        assert json.loads(value) == {"other": [1, 2]}
+        value, prompt = db.read(lambda conn: conn.execute(
+            "SELECT s.model_config, COALESCE(s.system_prompt, p.prompt) FROM sessions s"
+            " LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash WHERE s.id='continued'").fetchone())
+    # No reasoning key is left; the keys besides stay, and the model switch's rebuilt prompt records its stable head
+    # (harness 14d: a resumed conversation keeps the cache breakpoint of the prompt it was pinned with).
+    stored = json.loads(value)
+    assert stored == {"other": [1, 2], **stable_prompt(prompt, stored[STABLE_PROMPT_CHARS])}
+    assert 0 < stored[STABLE_PROMPT_CHARS] < len(prompt)
     assert (tmp_path / "config.yaml").read_bytes() == config
 
 

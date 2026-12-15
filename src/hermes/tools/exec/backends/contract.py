@@ -9,12 +9,15 @@ import shlex
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from hermes_plugin.terminal import EXIT_UNSEEN, BackendDegraded, BackendError, Capabilities, ExitUnseen, Finished
 from hermes_plugin.terminal import Job as PluginJob
 
+from hermes.core.units import Seconds
 from hermes.tools.exec.spawn import Tree
 from hermes.tools.registry.types import Provisioner
 from pm import InstallError
@@ -57,7 +60,34 @@ class Backend(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class Yielded:
+    """A foreground command handed to the background while it ran: its job and what it printed so far."""
+
+    job: Job
+    output: bytes
+
+
+@runtime_checkable
+class Yielding(Protocol):
+    """A backend whose foreground command can be handed to the background without being stopped (a live process on
+    this host: `main` yields only on its local backend, 463292351f)."""
+
+    def run_or_yield(self, script: str, place: Path, timeout: Seconds, *, stop: Callable[[], bool],
+                     hand_off: Callable[[], bool]) -> Finished | Yielded:
+        """`Backend.run` in the host directory *place*, except that once *hand_off* answers True while the command
+        runs, it is returned running."""
+        ...
+
+
 _POLL_TIMEOUT = 30.0
+
+
+class FileJobs:
+    """`Backend.start` for a backend without a local process handle: every background process is a `FileJob`."""
+
+    def start(self: Backend, script: str, *, cwd: str, pty: bool) -> FileJob:
+        return FileJob(self, script, cwd)
 
 
 class FileJob:

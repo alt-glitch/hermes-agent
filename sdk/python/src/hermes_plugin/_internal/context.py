@@ -137,6 +137,12 @@ class Sessions(Protocol):
         """The live id of the session an id, a unique id prefix or a title names."""
         ...
 
+    def silent_runs(self, *, limit: int = 1000) -> tuple[str, ...] | None:
+        """(API 1.6) The newest scheduled and webhook runs (at most *limit*) whose final reply was a silence
+        marker such as `[SILENT]` by Hermes' own rule, so nothing was delivered: their session ids, newest
+        first. None when the store cannot be read."""
+        ...
+
     def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None,
                resumable: bool = False) -> str | None:
         """The most recently active session of *sources*. A workspace limits the search to that
