@@ -75,6 +75,12 @@ HOMES: dict[str, dict[str, str]] = {
     "newer-build": {"config.yaml": "_config_version: 99\nmodel:\n  default: future\n"},
     "unstamped-home": {"config.yaml": _UNSTAMPED},
     "no-config": {"SOUL.md": "fresh\n"},
+    # a sibling whose sections have the wrong types, swept before an old one: the later one still migrates
+    "wrong-typed-sibling-first": {
+        "config.yaml": _CURRENT,
+        "profiles/aaa/config.yaml": "_config_version: 40\nmodel: just-a-name\nmcp_servers: []\ndisplay: 3\n",
+        "profiles/bbb/config.yaml": _OLD.format(stamp=30),
+    },
 }
 
 
