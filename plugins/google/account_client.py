@@ -6,7 +6,7 @@ is one request: the output budget is capped at one request's, the request is nev
 that ends before ``interaction.completed`` is an error rather than a finished turn. There is no
 continuation, checkpoint or resume handling here; that belongs to the Gemini API key long-decode path.
 Request building, thought signature replay, stream translation, and error policy come from the sibling
-``interactions``, ``error_policy``, and ``wire_common`` modules in this package.
+``interactions``, ``error_policy``, and ``native_adapter`` modules in this package.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from .error_policy import (
     classify_google_error,
     error_from_decision,
 )
-from .wire_common import GeminiAPIError, _iter_sse_events
+from .native_adapter import GeminiAPIError, _iter_sse_events
 
 INTERACTIONS_METHOD = "interactions:createPerUserQuota"
 # The method exists only on v1beta. Credential rows minted before the move store the old

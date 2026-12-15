@@ -698,7 +698,7 @@ def error_from_decision(
     from_cooldown: bool = False,
 ) -> Any:
     """Wrap *decision* as a ``GeminiAPIError`` carrying structured policy metadata."""
-    from .wire_common import GeminiAPIError
+    from .native_adapter import GeminiAPIError
 
     retry_after = decision.reset_after_s if decision.kind == "allowance_limit" else decision.retry_after_s
     details: dict[str, Any] = {
@@ -735,7 +735,7 @@ def build_per_user_quota_error(
     model: Optional[str] = None,
 ) -> tuple[GoogleErrorDecision, Any]:
     """Classify an HTTP error response from ``interactions:createPerUserQuota``."""
-    from .wire_common import _response_text
+    from .native_adapter import _response_text
 
     status = getattr(response, "status_code", None)
     headers = getattr(response, "headers", None) or {}

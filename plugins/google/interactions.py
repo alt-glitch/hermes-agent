@@ -22,7 +22,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, Iterator, Optional
 
-from .wire_common import (
+from .native_adapter import (
     _FREE_TIER_GUIDANCE,
     _SKIP_SIGNATURE,
     GeminiAPIError,

@@ -62,7 +62,7 @@ from .account_client import GoogleAccountClient
 from .account_store import GoogleAccountStore
 from .errors import AuthError
 from .from_core import bare_gemini_model_id
-from .wire_common import GeminiAPIError
+from .native_adapter import GeminiAPIError
 
 PROVIDER = "google-ai-ultra"
 LABEL = "Google AI Ultra plan"
