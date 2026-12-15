@@ -7,22 +7,87 @@ Row count: `.venv/bin/python /home/dev/workspaces/_refs/tmp/gateway-v1-caps/coun
 Context: plans/gateway-v1.md (checklist item 2/3, status log, "From gateway-caps"), gateway-v1-caps.md.
 NEVER export BENCH_CWD. Kill by pid, never pkill -f. Full suite only via _refs/full-suite.sh.
 
-## Progress board (updated each slice; 2026-12-14 22:45 UTC)
-- Capability rows   [#########-] 192/218 on line B (188 on A; 26 left: relay 12, buttons 7, threads 4, sticker,
-                                 discord:voice, slack:drafts, api_server)
-- Merge points      [###-------] MP1 recorded (not landed), MP2 candidate ffab4d520e (checks clean, full3 queued)
-- Telegram depth    [#####-----] location, albums, text batching done; stickers, animations, photo bursts,
-                                 text+photo pairing, DM topics, clarify buttons left
-- Approval buttons  [#---------] Telegram measured; per-platform card on Outbound.approval (lands after gateway MP5)
-- Relay (12 rows)   [----------] owner asked in bots.md 19:30, no answer
-- Image URLs/anim.  [#######---] line B e592598938+: extract/preview vs main (300 cases), Telegram NATIVE,
-                                 Discord/BlueBubbles FILE, Google Chat TEXT, 4 animation rows green, gateway E2E 3/3;
-                                 left: the other adapters' modes (slack, matrix, whatsapp*, mattermost, signal,...)
-- Discord voice     [----------] OPERATOR ITEM: no released library decrypts DAVE on receive (see intent)
+## Progress board (updated each slice; 2026-12-15 02:05 UTC)
+- Capability rows   [#########-] 198/218 on line B (count.py; telegram:buttons now counted: CASES literal);
+                                 20 left: relay 12, threads 4, telegram:inbound:sticker, discord:voice, slack:drafts,
+                                 api_server
+- Merge points      [#####-----] MP1 landed. Line A: MP4 candidate b1a62d043f (= MP3 + integration b7ff34b396;
+                                 supersedes MP2/MP3; full suite pending). Line B: MP-B4 being checked (approval cards)
+- Approval buttons  [########--] telegram, slack, discord, matrix, teams, whatsapp_cloud = main's cards (bites: 5/5
+                                 red with the old adapters). Left: long-command cut (#62359: whole command sent ahead,
+                                 else Deny only), smart deny (not on the wire), relay:buttons
+- Cron pictures     [----------] main sends a cron result's MEDIA: files as attachments (scheduler_delivery_media);
+                                 rewrite's Courier._send (gateway/cron_host.py:85) sends the MEDIA: line as text
+- Pictures grouped  [----------] LEAD-1215 item 10: group as main did (Discord/Slack/Signal/email/Telegram album/
+                                 Mattermost/Matrix send_multiple_images), name files per platform as main
+- Telegram depth    [######----] left: stickers, photo bursts, text+photo pairing, DM topics, clarify buttons
+- Relay (12 rows)   [----------] nobody owns it: mine after the above
+- Discord voice     [----------] LEAD-1215 item 9: speak in voice channels (discord.py[voice] + davey), listening
+                                 = one plain "not available on Discord yet" message, typed receive seam kept
 - Slack leftovers   [----------] after gateway MP5 lands (reaction markers, grace follow-ups)
 
 ## Merge points
-### MP2 candidate (full suite queued): rw/gateway-platforms ffab4d520e (2026-12-14 22:35 UTC; = 147c01cdff + integration afaa4c6fb6)
+### MP4 candidate (line A; full4 queued 02:10 from -b; LEAD-1215 item 1): rw/gateway-platforms b1a62d043f (2026-12-15 ~01:25 UTC)
+= MP3 d2650e25ff + integration b7ff34b396 (sync(2) fix 4e7a7c249d). Supersedes MP2/MP3 (same src). checks.sh
+at b1a62d043f WITH TypeScript (just install): all clean (tmp/gateway-platforms/checks-mp4.txt). Area at
+b1a62d043f: telegram refusals/album/gateway_telegram, teams, sms, ntfy, album differential and the whole capability
+differential: 207 passed (area-mp4.txt). full4 queued ~02:10 from wt2/gateway-platforms-b (fast-forwarded to
+b1a62d043f; tmp/gateway-platforms/full4.out): DO NOT edit -b while it runs. full3 (ffab4d520e) stalled in two shards on the sync(2) hang (LEAD 11) and was killed; finished
+shards 0/3/5 had nothing in this area (cli_repl_vs_main x10, cli_vault, repl_consent x3 terminal-ui, fallback
+live_check teardown, agent_model_calls[opencode] error, profile_ownership alias error: none touch gateway/).
+### MP3 candidate (line A; full suite = full3 at ffab4d520e + this one src commit): rw/gateway-platforms d2650e25ff (2026-12-15 ~01:10 UTC)
+= MP2 ffab4d520e + d2650e25ff: a 400 from Telegram is a refused write (BadRequest derives from NetworkError in
+python-telegram-bot, so every 400 read as UNKNOWN: a photo Telegram will not take as a photo was never re-sent as a
+document, a 400 write was resent as a possible duplicate). Test tests/integration/test_platform_telegram_refusals.py
+(red before: Outcome.UNKNOWN). checks.sh clean (tmp/gateway-platforms/checks-mp3.txt); Telegram suites 40 passed
+(refusals, album, test_gateway_telegram, capability telegram rows). full3 (MP2 head) running since 00:12, ~10% at
+01:15 (host load); triage it for MP2/MP3 when it ends.
+### MP-B3 candidate (LANDS AFTER gateway MP5; supersedes MP-B2/B1; full suite queued): rw/gateway-platforms-n 03a7ff5260 (2026-12-15 ~01:10 UTC)
+= MP-B2 9f4a21c894 + line A d2650e25ff (merged) + 03a7ff5260: a linked picture falls back only on a plain refusal
+(an UNKNOWN write may have landed: never re-sent), extensionless URLs named image.<ext> from the bytes, name capped
+at 128, OSError keeping the file = not fetched. E2E linked images 5/5 (new: refused by URL on every attempt ->
+downloaded and uploaded, no link; refused as photo too -> one document); bite: no fallback -> 2 red.
+checks.sh clean (checks-n5.txt); capability differential + approvals + refusals + images differential 197 passed
+(area-n5.txt). fullb2 waiter (queued ~00:40, not started) now runs at 03a7ff5260 (-nb fast-forwarded).
+### MP-B2 (superseded by MP-B3): rw/gateway-platforms-n 9f4a21c894 (2026-12-15 ~00:40 UTC)
+= MP-B1 a1cfc08733 + Telegram's approval card drawn as main's (telegram:buttons proven; rows 193/218) + the SDK field
+reshaped: Outbound.native: OutImage | OutApproval | None (one tagged field; image/approval as two optionals made
+Outbound an optional_bag, py_types 7 > 6). What a user gets beyond MP-B1: Telegram's approval card reads exactly as
+main's (command in <pre> with no stray newline/blank line; long reasons cut at main's 500 escaped UTF-16 units).
+- checks.sh at 9f4a21c894 WITH TypeScript: all clean, type counts 0 rows over (tmp/gateway-platforms/checks-n4.txt).
+- Area at 9f4a21c894: approvals + linked-images E2E + capability rows (telegram, teams, whatsapp_cloud, email,
+  linked, animation, buttons): 69 passed; telegram rows 18/18 incl. buttons and buttons:long-reason.
+- Bites: card drawn from Markdown (to_html) -> telegram:buttons red; no '...' on a cut reason and raw-length cut ->
+  buttons:long-reason red; Reply not passing the parts -> test_gateway_approvals press test red.
+- full suite: fullb2 QUEUED ~00:40 from wt2/gateway-platforms-nb at 9f4a21c894 (tmp/gateway-platforms/fullb2.out);
+  fullb1 (a1cfc08733) was killed before it started. Do not edit -nb.
+### MP-B1 candidate (LANDS AFTER gateway MP5 3dcea6c1a4; full suite queued): rw/gateway-platforms-n a1cfc08733 (2026-12-15 ~00:10 UTC)
+= integration b7ff34b396 + gateway's rw/gateway-v1-next 3dcea6c1a4 (contract.ts regenerated) + line A ffab4d520e + image
+URLs in replies (40972e8f0a..cd6da2b63e). What a user gets: a reply's `![alt](https://...)` / `<img src>` arrives as a
+picture after the text (Telegram sendPhoto/sendAnimation by URL; Discord, Slack, Matrix, Mattermost, BlueBubbles,
+WhatsApp, Signal, SimpleX, Photon download and attach; Teams, WhatsApp Cloud, email by link as main; others the link
+text, main's base), never as raw Markdown, and streamed previews never show the tag. SDK: OutImage, ImageLinks,
+Outbound.image, AdapterCaps.image_links (additive). core.image_bytes.sniff moved from vision.source (one checker).
+Rows 188 -> 192 of 218 (telegram/discord/bluebubbles/google_chat:outbound:animation).
+- checks.sh at a1cfc08733 WITH TypeScript: ty/ruff clean, boundaries clean, slop 0, types 0, typecheck/lint/fmt-check
+  exit 0 (tmp/gateway-platforms/checks-n2.txt).
+- Area at a1cfc08733: 272 passed (linked-images E2E, test_gateway_telegram, e2e loopback, messaging, stream_close,
+  album, images differential, the whole capability differential incl. 15 linked/animation cases, teams,
+  whatsapp_cloud, tools_vision) (tmp/gateway-platforms/area-n2.txt).
+- Differential vs main's functions: 300 generated replies x (extract_images, _is_animation_url,
+  strip_image_tags_for_display, _PENDING_IMAGE_RE on every prefix): pass.
+- Bites (each red, restored with git): fal.media marker dropped; one newline after a hidden tag; no blank-line
+  collapse; query string in the GIF check; Telegram left TEXT; sendPhoto/sendDocument for a GIF; Discord TEXT;
+  fixed .png extension; preview hide removed; pending-tag hold removed (E2E).
+- Shuffled x3 (seeds 11/22/33, plugin tmp/gateway-platforms/shuffle/gp_shuffle.py, through the wrapper): 19 passed
+  each, rc 0; no gateway process left; one daemon ThreadPoolExecutor thread at session end
+  (tmp/gateway-platforms/shuffle-b-*.txt).
+- Asserted differences (REASONS row "a picture a reply links, downloaded and attached"): one naming rule (URL file
+  name) where main named per adapter; Signal keeps alt; Photon type from bytes.
+- Open (not in this MP): main batched a reply's several pictures into one message on Discord/Slack/Signal/email and
+  a Telegram album; the rewrite sends one message per picture. Email's "Image:" line is English (main: t()).
+- full suite: superseded by MP-B2 (fullb1 killed before it started).
+### MP2 candidate (full3 running since 00:12): rw/gateway-platforms ffab4d520e (2026-12-14 22:35 UTC; = 147c01cdff + integration afaa4c6fb6)
 Same content as the MP2 block below, merged with integration afaa4c6fb6 (one conflict: contracts/intended/REASONS.md,
 both rows kept: ntfy long reply + terminal UI bundle).
 - checks.sh at ffab4d520e WITH TypeScript (just install done): ty/ruff clean, slop 0, types 0, typecheck/lint/
@@ -110,6 +175,17 @@ Start (integration 87288d4c0f): 173/218 rows proven.
        one message more (strict xfail in test_platform_sms_vs_main.py). Told gateway-v1.md.
 12. [ ] Proof per finished area: 5 main fix commits replayed, platform suites x3 shuffled, coverage.
 
+## For the lead to decide (2026-12-15)
+1. Discord voice: no released library decrypts DAVE on receive (see intent notes). Options (a) pin an unmerged PR
+   of discord-ext-voice-recv, (b) voice out only (/voice join + TTS playback), (c) out of v1.0. Default if no
+   answer: (b) plus the degrade message for listening.
+2. Linked pictures, three chosen differences from main (asserted in rigs, REASONS row): one message per picture
+   where main batched a reply's pictures into one message (Discord, Slack, Signal, email, Telegram album); one
+   naming rule (the URL's file name) where main named per adapter; Signal sends the alt text main's batch dropped.
+   Batching would need a multi-file Outbound (SDK) - say if wanted for v1.0.
+3. Line B (rw/gateway-platforms-n, ~30 commits incl. SDK Outbound.native, core.image_bytes, 12 adapters) cannot
+   land before gateway MP5 (rw/gateway-v1-next 3dcea6c1a4).
+
 ## Lines (2026-12-14 22:55)
 - Line A: rw/gateway-platforms (wt2/gateway-platforms), from integration: lands now. Own dirs only.
 - Line B: rw/gateway-platforms-n (wt2/gateway-platforms-n, wrapper wt2/gateway-platforms-n.sh) = integration +
@@ -176,6 +252,25 @@ Start (integration 87288d4c0f): 173/218 rows proven.
   base default (no override) posts "caption\nurl" text. Streaming previews hide complete image tags (and a tag
   still being written) so a preview is never later retracted. An emptied reply with no attachment is recovered.
 
+- Approval cards per platform (2026-12-15 01:40 design, line B): OutApproval gains `choices` (decision + the data
+  its press returns, in the gateway's order); the gateway's generic buttons carry main's BASE labels
+  (gateway.exec_approval.action_*: Allow Once / Allow Session / Always Allow / Deny, via runtime.labels), and an
+  adapter that draws the card relabels/re-lays from `choices`. Main per platform:
+  telegram: HTML card, labels platform.telegram.approval.action_* (✅ Allow Once/✅ Session/✅ Always/❌ Deny), 2/row.
+  discord: content "⚠️ **header**\n\nDo you want Hermes to run this command?\n\n**Requested command:**\n```bash\n
+    cmd\n```\n**Why it was flagged:** reason(300 cut)\n\ndeadline" + embed {title "⚠️ header", orange
+    0xe67e22}; buttons one row: Allow Once green(3), Allow Session grey(2), Always Allow blurple(1), Deny red(4);
+    card cap 2000 (mention prefix when discord.approval_mentions).
+  slack: text "⚠️ Command approval required: {cmd[:100]}", blocks [section mrkdwn ":warning: *header*\n```\ncmd\n```
+    \nWhy it was flagged: reason\n\ndeadline", actions one row base labels, once primary / deny danger]; cap 3000.
+  matrix: text "⚠️ **header**\n```\ncmd\n```\nWhy it was flagged: reason\n\ndeadline\n\n<typed hint for the
+    highest tier>\n\nYou can also click the reaction to approve:\n<legend lines>"; reactions ✅ 🌀 ♾️ ❌.
+  teams: Adaptive Card 1.4 body [Bolder "⚠️ header", "```\ncmd\n```", subtle "Why it was flagged: reason",
+    (cut notice), deadline], actions Action.Execute verb hermes_approve, base labels, once positive/deny destructive.
+  whatsapp_cloud: interactive button body "⚠️ *header*\n\n```\ncmd\n```\n\nWhy it was flagged: reason\n\n
+    deadline" (cap 1024), buttons "✅ Approve" (once) and "❌ Deny" only (984e6cb5b8).
+  Not carried by the rewrite's wire: smart deny (ApprovalPrompt has no flag) -> open item.
+
 ## Status log
 - 18:30 created worktree; plan written.
 - 18:40 MP1 recorded (9941a2ab7c). Next: Telegram (albums/stickers need runtime.py/burst.py, after -next2), relay rows, sms/ntfy/api_server platform rows, slack:drafts.
@@ -223,3 +318,22 @@ Start (integration 87288d4c0f): 173/218 rows proven.
   feed wiring, previews), 4 animation rows pass (bites: TEXT mode, wrong method, Discord TEXT, extension), gateway
   E2E tests/integration/test_gateway_linked_images.py 3/3 (bites: preview hide, pending hold). LESSON: commit before
   any mutation check (git checkout restored an uncommitted Telegram edit once; redone in 88b0fad2f2).
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+- 00:40 MP-B2 candidate 9f4a21c894 recorded (telegram:buttons; Outbound.native). full3 (MP2) running since 00:12 in
+  slot 1; fullb2 queued. Next: approval cards on discord/slack/matrix/teams/whatsapp_cloud (main's per-adapter
+  _EA_* parts, base_exec_approval.render_exec_approval), the long-command Deny-only cut (#62359), then relay rows.
+- 01:20 new session. full3 (ffab4d520e, no sync fix) stalled in 2 shards (hermes import D state): harvested shards
+  0/3/5 (none in my area: cli_repl_vs_main x10, vault, repl_consent x3 terminal-ui, fallback teardown, opencode
+  error, profile_ownership error) and killed by pid (D-state imports 135342 3950444 3408618 3694051 left: LEAD 11).
+  fullb2 (stale base) killed. Line A merged integration b7ff34b396 -> b1a62d043f, checks clean (checks-mp4.txt).
+  Line B merged rw/gateway-v1-next a8ca782c6b -> bcf87ec718 (only the tern bundle).
+  NOTE: main's cron sends a result's text plain (no ![](url) extraction: DeliveryRouter -> adapter.send) but sends
+  its MEDIA: files as native attachments (cron/scheduler_delivery_media.py); the rewrite's Courier._send sends the
+  MEDIA: line as text. That is "pictures in cron results". Kanban: main attaches artifact files, not URLs.
+- 01:15 MP3 (line A, d2650e25ff: Telegram 400 = refused) and MP-B3 (03a7ff5260) recorded. full3 ~10%; fullb2
+  waiting. Next session: triage full3 -> MP2/MP3; approval cards discord/slack/matrix/teams/whatsapp_cloud;
+  cron/kanban linked pictures; Telegram photo bursts (line A); relay rows.
