@@ -88,3 +88,19 @@ def test_title_renames_a_stored_conversation_and_refuses_a_taken_one(home: Path)
         assert client.ok("sessions.get", {"session": "20260102_000000_bbbbbb"})["title"] == "New name"
     finally:
         client.close()
+
+
+def test_resume_refuses_a_conversation_whose_messages_are_missing_and_keeps_this_one(home: Path, server: Any) -> None:
+    """Rows removed behind Hermes (`HistoryMissing`): `/resume` says so in the store's words and does not switch."""
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(home / "state.db")) as conn, conn:
+        conn.execute("DELETE FROM messages WHERE id = (SELECT MIN(id) FROM messages WHERE session_id = ?)",
+                     ("20260102_000000_bbbbbb",))
+    host = RpcHost(server.services, SessionId("20260104_000000_dddddd"), {"HOME": str(home.parent)}, {},
+                   Strings.for_profile(home, {}, {}))
+    reply = dispatch("/resume 20260102_000000_bbbbbb", host, TABLE)
+    assert reply.effect is Effect.NONE
+    assert "Session 20260102_000000_bbbbbb was not resumed: state.db holds 2 of its 3 messages" in reply.plain()
+    assert dispatch("/resume 20260101_000000_aaaaaa", host, TABLE).effect is Effect.RESUME  # a whole one switches

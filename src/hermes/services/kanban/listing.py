@@ -4,11 +4,12 @@ import json
 import sys
 import time
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from hermes.kanban.boards import BoardError, Boards, slug_of
-from hermes.store.kanban import open_board
+from hermes.store.kanban import open_board, snapshot_board
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -68,14 +69,18 @@ class Request:
     args: Namespace
     profile: str
     home: Home
+    look: bool = False  # the command only reads: it gets a private copy of the board (`snapshot_board`)
 
 
 def _open(request: Request) -> tuple[str, KanbanStore]:
+    """The board the command means; a command that only looks gets a private copy, so the home is never
+    written (`snapshot_board`)."""
     chosen = slug_of(request.board)
     if chosen is not None and not request.boards.exists(chosen):
         raise BoardError(f"board {chosen!r} does not exist")
     slug = request.boards.resolve(chosen)
-    return slug, open_board(request.boards.database(slug, explicit=chosen is not None))
+    path = request.boards.database(slug, explicit=chosen is not None)
+    return slug, snapshot_board(path) if request.look else open_board(path)
 
 
 def task_dict(task: Task) -> dict[str, object]:
@@ -101,7 +106,11 @@ def list_tasks(request: Request, say: Say) -> int:
     try:
         from hermes.services.kanban.verbs import list_settle
 
-        list_settle(store)  # `main`: "cheap mini-dispatch so list reflects dependencies cleared since the last tick"
+        # `main`: "cheap mini-dispatch so list reflects dependencies cleared since the last tick", and the moves are
+        # kept. Asked of the private copy first, so a board with nothing to settle is only read.
+        if list_settle(store):
+            with request.boards.lock(), closing(open_board(store.db.path)) as board:
+                list_settle(board)
         tasks = store.tasks(
             status=args.status,
             assignee=assignee,
@@ -155,6 +164,9 @@ def board_stats(tasks: list[Task], now: int) -> BoardStats:
             mine = by_assignee.setdefault(task.assignee, {})
             mine[task.status] = mine.get(task.status, 0) + 1
     ready = [t.created_at for t in live if t.status == "ready" and t.created_at is not None]
+    # `main` counts with `GROUP BY status` and `GROUP BY assignee, status`: keys in SQLite's group order.
+    by_status = dict(sorted(by_status.items()))
+    by_assignee = {who: dict(sorted(counts.items())) for who, counts in sorted(by_assignee.items())}
     return {"by_status": by_status, "by_assignee": by_assignee,
             "oldest_ready_age_seconds": now - min(ready) if ready else None, "now": now}
 
@@ -189,7 +201,7 @@ def _counts(boards: Boards, slug: str) -> dict[str, int]:
     if not path.exists():
         return {}
     try:
-        store = open_board(path)
+        store = snapshot_board(path)
         try:
             counts: dict[str, int] = {}
             for task in store.tasks(include_archived=True):
@@ -242,5 +254,6 @@ def list_boards(request: Request, say: Say) -> int:
     return 0
 
 
-def request_of(home: Home, environ: Mapping[str, str], args: Namespace, profile: str) -> Request:
-    return Request(Boards.at(home.root, environ), getattr(args, "board", None), args, profile, home)
+def request_of(home: Home, environ: Mapping[str, str], args: Namespace, profile: str, *,
+               look: bool = False) -> Request:
+    return Request(Boards.at(home.root, environ), getattr(args, "board", None), args, profile, home, look)
