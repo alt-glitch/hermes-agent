@@ -211,7 +211,7 @@ class ImageLinks(enum.StrEnum):
     """How the pictures a reply links reach this platform. `TEXT`: a message with the alt text and the
     URL (the platform previews it, if it does). `FILE`: the gateway downloads the picture (guarded as
     every model-chosen URL is) and sends it as an image file. `NATIVE`: the adapter gets
-    `Outbound.image` and sends the URL itself; when that write is refused the gateway falls back to
+    `Outbound.native` (an `OutImage`) and sends the URL itself; when that write is refused the gateway falls back to
     `FILE` where the platform takes images, then to `TEXT`."""
 
     TEXT = "text"
@@ -224,7 +224,9 @@ class Outbound:
     """One platform message to send or edit into. `text` is Markdown as the model wrote it,
     already cut to fit (`AdapterCaps.max_len` after the adapter's rendering); the adapter renders
     it for its platform. `key` identifies this write for adapters that can resolve an unknown
-    outcome (`AdapterCaps.resolves`)."""
+    outcome (`AdapterCaps.resolves`). `native`: what this message is, for an adapter that draws it in its
+    platform's own way: a picture the reply links (`ImageLinks.NATIVE`, sent with no text) or an approval
+    card (`text` holds the same card as Markdown for every other adapter)."""
 
     target: ReplyTarget
     text: str = ""
@@ -232,8 +234,7 @@ class Outbound:
     buttons: Buttons = ()
     file: OutFile | None = None
     silent: bool = False
-    image: OutImage | None = None
-    approval: OutApproval | None = None
+    native: OutImage | OutApproval | None = None
 
 
 class Outcome(enum.StrEnum):

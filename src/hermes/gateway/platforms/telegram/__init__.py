@@ -382,14 +382,14 @@ class TelegramAdapter:
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
             return await self._send_file(out)
-        if out.image is not None:
-            return await self._send_linked(out, out.image)
+        if isinstance(out.native, OutImage):
+            return await self._send_linked(out, out.native)
         chat, thread = _where(out.target.chat)
         markup = InlineKeyboardMarkup([[InlineKeyboardButton(b.label, callback_data=b.data[:64]) for b in row]
                                        for row in out.buttons]) if out.buttons else None
         reply = _reply_to(out.target)
 
-        body = approval_html(out.approval) if out.approval is not None else to_html(out.text)
+        body = approval_html(out.native) if isinstance(out.native, OutApproval) else to_html(out.text)
 
         def html(thread: int | None) -> Write:
             return lambda: self.bot.send_message(chat, body, parse_mode="HTML",

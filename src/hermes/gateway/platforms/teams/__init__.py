@@ -54,6 +54,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    OutImage,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -267,9 +268,9 @@ class TeamsAdapter:
                                                     content_url=f"data:{kind};base64,{base64.b64encode(data).decode()}"))
             if out.file.caption and not text:
                 text = out.file.caption
-        if out.image is not None:   # by its URL, typed as `main`'s `send_image` typed every picture
-            activity.add_attachments(sdk.Attachment(content_type="image/png", content_url=out.image.url))
-            text = text or out.image.alt or None
+        if isinstance(out.native, OutImage):   # by its URL, typed as `main`'s `send_image` typed every picture
+            activity.add_attachments(sdk.Attachment(content_type="image/png", content_url=out.native.url))
+            text = text or out.native.alt or None
         if out.buttons:
             activity.add_card(_card(text or "", out.buttons))
             text = None

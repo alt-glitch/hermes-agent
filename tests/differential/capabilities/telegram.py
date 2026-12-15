@@ -302,7 +302,7 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             reason = args.get("reason", REASON)
             result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, reason, "5 minutes"),
                                                  buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)),
-                                                 approval=texts.approval_parts(COMMAND, reason, "5 minutes")))
+                                                 native=texts.approval_parts(COMMAND, reason, "5 minutes")))
         case _:
             raise AssertionError(step.op)
     return {"ok": result.outcome is Outcome.OK}

@@ -57,6 +57,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    OutImage,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -238,9 +239,9 @@ class EmailAdapter:
 
     async def send(self, out: Outbound) -> SendResult:
         recipient = out.target.chat.chat_id
-        if out.image is not None:   # linked in the body, never downloaded (`main`'s `send_multiple_images`)
-            line = _ENGLISH("platform.email.image_line", url=out.image.url)
-            body, attachment = "\n\n".join([out.image.alt, line] if out.image.alt else [line]), None
+        if isinstance(out.native, OutImage):   # linked in the body, never downloaded (`main`'s `send_multiple_images`)
+            line = _ENGLISH("platform.email.image_line", url=out.native.url)
+            body, attachment = "\n\n".join([out.native.alt, line] if out.native.alt else [line]), None
         elif out.file is None:
             body, attachment = out.text, None
         else:

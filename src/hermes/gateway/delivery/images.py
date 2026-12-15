@@ -12,7 +12,7 @@ write each, in the platform's way (`AdapterCaps.image_links`):
   refused as `main`'s cache refused it) and sends it as an image file named as `main`'s Matrix and
   Mattermost named it: the URL's last path segment, else `image.<ext>` from the content type; a
   picture that cannot be fetched goes as `TEXT`.
-- `NATIVE`: the adapter gets `Outbound.image` and the platform fetches the URL (Telegram); a
+- `NATIVE`: the adapter gets the picture as `Outbound.native` and the platform fetches the URL (Telegram); a
   refused write falls back to `FILE` where the platform takes images, then to `TEXT`.
 
 Streaming previews hide what `extract` will take out (`hide`), and hold a frame back while the end
@@ -213,7 +213,7 @@ async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Wri
         mode = ImageLinks.TEXT       # `main`'s Telegram checked a photo's URL before handing it over
     if mode is ImageLinks.NATIVE:
         sent = await write(Outbound(target, key=f"image:{image.url}",
-                                    image=OutImage(image.url, image.alt, image.animated)))
+                                    native=OutImage(image.url, image.alt, image.animated)))
         if sent.outcome is Outcome.OK:
             return Sent.PICTURE
         log.warning("%s: the platform refused the linked image: %s", target.chat.platform, sent.error)

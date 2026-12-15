@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from hermes.core.home import Home
-from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, Sender
+from hermes.gateway import ChatRef, ChatType, Inbound, OutApproval, Outbound, Sender
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.gateway.process.assembly import start, stop
 from hermes.gateway.types import ChatId, PlatformMessageId, UserId
@@ -109,8 +109,8 @@ def test_an_approval_card_with_buttons_is_answered_by_a_press(tmp_path: Path) ->
             card = next(out for out in sent if out.buttons)
             assert card.text.startswith("⚠️ **Hermes wants to run a command that needs your OK**\n\n```\nrm -rf /tmp/x")
             # the same card's words, for an adapter that draws it in its own markup (Telegram's HTML card)
-            assert card.approval is not None and card.approval.command.startswith("rm -rf /tmp/x")
-            assert (card.approval.header, card.approval.reason_label) == (
+            assert isinstance(card.native, OutApproval) and card.native.command.startswith("rm -rf /tmp/x")
+            assert (card.native.header, card.native.reason_label) == (
                 "Hermes wants to run a command that needs your OK", "Why it was flagged")
             assert [[b.label for b in row] for row in card.buttons] == [["✅ Allow Once", "✅ Session"],
                                                                         ["✅ Always", "❌ Deny"]]

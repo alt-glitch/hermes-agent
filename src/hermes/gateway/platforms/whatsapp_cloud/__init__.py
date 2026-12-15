@@ -47,6 +47,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     OutFile,
+    OutImage,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -203,8 +204,8 @@ class WhatsAppCloudAdapter:
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
             return await self._send_file(out)
-        if out.image is not None:   # by its link: Meta fetches it (`main`'s `send_image` with a URL)
-            block = {"link": out.image.url} | ({"caption": out.image.alt} if out.image.alt else {})
+        if isinstance(out.native, OutImage):   # by its link: Meta fetches it (`main`'s `send_image` with a URL)
+            block = {"link": out.native.url} | ({"caption": out.native.alt} if out.native.alt else {})
             return await self._message(out, "image", block)
         text = render(out.text)
         if out.buttons:

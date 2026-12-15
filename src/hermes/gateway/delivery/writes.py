@@ -280,4 +280,4 @@ class Reply:
         last = index == self.wanted - 1
         return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
                         silent=self.silent, buttons=self.buttons if last else (),
-                        approval=self.approval if self.wanted == 1 else None)
+                        native=self.approval if self.wanted == 1 else None)
