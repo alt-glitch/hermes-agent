@@ -47,11 +47,21 @@ headers (lower-cased names).
 
 import argparse
 import json
+import re
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+# The first-contact note rides after the words of a profile's very first DM (`hermes.agent.onboarding`, proven
+# against `main` in tests/differential/test_gateway_first_contact_vs_main.py); a test that reads the words drops it.
+_FIRST_CONTACT = re.compile(r'\n\n<hermes-notice kind="first-contact"[^>]*>\n.*?\n</hermes-notice>', re.DOTALL)
+
+
+def words(text: str) -> str:
+    """A user message as the model got it, without the first-contact note."""
+    return _FIRST_CONTACT.sub("", text)
 
 
 def requests(log: Path) -> list[dict]:

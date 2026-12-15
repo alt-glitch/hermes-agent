@@ -110,8 +110,8 @@ def _user_texts(log: Path) -> list[str]:
         body = json.loads(line)["body"]
         if body.get("tools"):
             content = [m for m in body["messages"] if m["role"] == "user"][-1]["content"]
-            out.append(content if isinstance(content, str) else
-                       " ".join(p.get("text", "") for p in content if p.get("type") == "text"))
+            out.append(fake_provider.words(content if isinstance(content, str) else
+                                           " ".join(p.get("text", "") for p in content if p.get("type") == "text")))
     return out
 
 

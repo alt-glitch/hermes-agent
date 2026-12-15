@@ -164,7 +164,7 @@ def test_polling_during_a_request_sees_only_complete_calls(tmp_path: Path) -> No
 def last_user(body: dict[str, Any]) -> str:
     users = [m for m in body["messages"] if m["role"] == "user"]
     content = users[-1]["content"]
-    return content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+    return fake_provider.words(content if isinstance(content, str) else "".join(p.get("text", "") for p in content))
 
 
 def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) -> None:
@@ -196,7 +196,7 @@ def test_interrupt_mode_redirects_the_running_turn_to_the_new_message(gateway) -
     assert "↪ Redirected current run. I'll adjust using your correction." in said
     assert "slow answer" not in said
     calls = model_calls(log)
-    users = [m["content"] for m in calls[-1]["messages"] if m["role"] == "user"]
+    users = [fake_provider.words(m["content"]) for m in calls[-1]["messages"] if m["role"] == "user"]
     assert len(calls) == 2 and users[0] == "first" and users[-1].endswith("\n\nactually, this")
 
 
