@@ -118,7 +118,17 @@ def _live_columns(conn: sqlite3.Connection, table: str) -> list[tuple]:
 
 
 def _tables_missing(conn: sqlite3.Connection) -> list[str]:
-    return [t for t in _declared()[0] if t not in _present(conn, "table")]
+    present = _present(conn, "table")
+    return [t for t in _declared()[0] if t not in present]
+
+
+def _live_column_names(conn: sqlite3.Connection) -> dict[str, set[str]]:
+    """Every table's column names, read in one statement (an up-to-date file is checked on every open)."""
+    live: dict[str, set[str]] = {}
+    for table, column in conn.execute("SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p "
+                                      "WHERE m.type = 'table'"):
+        live.setdefault(table, set()).add(column)
+    return live
 
 
 def _create_tables(conn: sqlite3.Connection) -> None:
@@ -128,20 +138,19 @@ def _create_tables(conn: sqlite3.Connection) -> None:
 
 def _columns_missing(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
     missing = []
+    live = _live_column_names(conn)
     for table, declared in _declared()[0].items():
-        live = {row[1] for row in _live_columns(conn, table)}
-        missing += [(table, name, kind) for name, kind in declared if live and name not in live]
+        have = live.get(table, set())
+        missing += [(table, name, kind) for name, kind in declared if have and name not in have]
     return missing
 
 
 def history_columns_present(conn: sqlite3.Connection) -> bool:
     """Lists, counts and exports do not need the gateway's lazily created tables or indexes."""
     declared, _ = _declared()
-    for table in ("sessions", "messages", "state_meta", "system_prompts", "session_model_usage"):
-        live = {row[1] for row in _live_columns(conn, table)}
-        if any(name not in live for name, _ in declared[table]):
-            return False
-    return True
+    live = _live_column_names(conn)
+    return all(name in live.get(table, set()) for table in ("sessions", "messages", "state_meta", "system_prompts",
+                                                            "session_model_usage") for name, _ in declared[table])
 
 
 def _add_columns(conn: sqlite3.Connection) -> None:
