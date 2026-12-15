@@ -268,6 +268,23 @@ test('a lost send receipt keeps text and file ids together and requires one deli
   expect(t.frame()).not.toContain('Alt+K')
 })
 
+test('a resend the server answers unknown (lost with a server that died) says so and is not retried', async () => {
+  // harness 34: the turn was stored and never answered; resent with the same id it is never run again
+  const t = await start()
+  t.send('lost one')
+  const params = t.calls.at(-1)
+  if (params === undefined) throw new Error('Missing send')
+  const request = field(params, 'request')
+  await t.reconnect()
+  expect(t.frame()).toContain('Alt+K')
+  t.key('k', true)
+  await tick()
+  await t.reply({ request: request ?? null, status: 'unknown', turn: null, duplicate: true })
+  expect(t.journal()).toHaveLength(0)
+  expect(t.frame()).toContain('Hermes stopped while answering this')
+  expect(t.frame()).not.toContain('Alt+K')
+})
+
 test('Alt+K stays available if the retry cannot be journaled', async () => {
   const t = await start()
   t.send('waiting')
