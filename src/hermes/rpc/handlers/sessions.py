@@ -58,7 +58,7 @@ from hermes.store.queries import (
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import find as find_messages
 from hermes.store.queries import query as run
-from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported
+from hermes.store.sessions import DeleteRefused, SessionStore, TitleRefused, Unsupported, clean_title
 
 if TYPE_CHECKING:
     import sqlite3
@@ -341,7 +341,11 @@ def message_page(catalog: Catalog, params: m.ReadMessages) -> m.MessagePage:
 def update(call: Call[Services], params: m.UpdateSession) -> Session:
     from hermes.store.catalog import UNSET, BotChatProtected, EffortConflict, ProjectChanged, ProjectMove, TitleTaken
 
-    title = UNSET if params.title is None else (params.title.strip() or None)
+    # stored as `main` stores a title: control and invisible characters dropped, whitespace runs collapsed
+    try:
+        title = UNSET if params.title is None else clean_title(params.title)
+    except TitleRefused as error:
+        raise Fail("invalid_params", str(error), path="$.title") from None
     services = call.services
 
     if params.seen_through is not None and params.unread is not False:
@@ -398,8 +402,8 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
         raise Fail("conflict", str(error), path="$.project") from None
     except EffortConflict as error:
         raise Fail("conflict", str(error), path="$.reasoning") from None
-    except TitleTaken:
-        raise Fail("conflict", f"another session is titled {params.title!r}", path="$.title") from None
+    except TitleTaken as taken:
+        raise Fail("conflict", str(taken), path="$.title") from None
 
 
 def delete(call: Call[Services], params: m.SessionRef) -> m.Deleted:
