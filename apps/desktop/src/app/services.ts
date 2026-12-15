@@ -16,6 +16,10 @@ import { paletteFor, type Skin } from '../profiles/skins'
 import { createLayout, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
 import type { Tutorial } from '../workspace/tour'
+import type { ShownSplash } from '../onboarding/guidance'
+import type { SetupPhase } from '../onboarding/flow'
+import { withFinishedChat } from '../onboarding/landing'
+import { LEDGER_KEY } from '../onboarding/guidance'
 import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
 import { worktreeUsers } from '../workspace/worktree-users'
@@ -31,6 +35,8 @@ import { createPlayback, type Playback } from '../voice/playback'
 import { chime, completionSound } from '../notify/sounds'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createDesktopPlugins, type DesktopPlugins } from '../plugins/runtime'
+import { createFeatureSwitches, type FeatureSwitches } from '../plugins/decisions'
+import { watchMcpHealth } from '../capabilities/mcp-health'
 import type { IncomingInstall } from './deep-links'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, pick, type SettingsStore } from '../settings/store'
@@ -104,6 +110,13 @@ export interface Services extends WindowBasics {
   readonly backends: Backends
   readonly confirmRestart: Store<boolean>
   readonly tutorial: Store<Tutorial | null>
+  /** Where the first-run provider setup stands (onboarding/layer.tsx SetupLayer writes it): `settled`
+   *  once it is off screen for good this launch (a usable route, or set up later). */
+  readonly setupPhase: Store<SetupPhase>
+  /** The check-in brought back from the notifications tray for this window (onboarding/landing.ts). */
+  readonly checkInReopened: Store<boolean>
+  /** The discovery splash over the chat area (onboarding/splash-layer.tsx), null while none is up. */
+  readonly splash: Store<ShownSplash | null>
   readonly profiles: Resource<Profiles>
   readonly choice: ReturnType<typeof profileChoice>
   /** The chat list of one profile. */
@@ -142,6 +155,8 @@ export interface Services extends WindowBasics {
   readonly skillDraft: Store<{ readonly profile: string; readonly command: string } | null>
   readonly incomingInstall: Store<IncomingInstall | null>
   readonly desktopPlugins: DesktopPlugins
+  /** The built-in features main shipped as desktop plugins (Agents, Kanban, Radio): on or off on this machine. */
+  readonly features: FeatureSwitches
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
   readonly markdown: MarkdownKit
 }
@@ -254,7 +269,14 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const conversations = createConversations(backends, {
     kv: window.kv,
     clock: deps.clock,
-    answered: turn => chime(completionSound(window.prefs.get()), turn),
+    answered: (turn, session) => {
+      chime(completionSound(window.prefs.get()), turn)
+      // A newcomer's finished-task chats (onboarding/landing.ts): the greeting and the check-in read them.
+      const before = services.prefs.get()[LEDGER_KEY] ?? null
+      const counted = withFinishedChat(before ?? undefined, session)
+      if (counted !== null)
+        void services.writePrefs({ [LEDGER_KEY]: counted }, { [LEDGER_KEY]: before }).catch(() => undefined)
+    },
     listChanged: profile => void sessions(profile).load(profile),
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
   })
@@ -365,6 +387,23 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
   })
   watchBackend(window, backends, toasts)
+  // Lives as long as the window, like the toasts it shows.
+  watchMcpHealth({
+    connection: backends.connection,
+    connected: backends.connected,
+    profile: derive(tabs.active, tab => tab.profile),
+    client: profile => backends.client(profile),
+    kv: window.kv,
+    toasts,
+    t: window.translator,
+    now: window.clock,
+    every: (ms, run) => {
+      const timer = setInterval(run, ms)
+      return () => clearInterval(timer)
+    },
+    open: (profile, server) =>
+      window.navigate({ kind: 'page', page: 'connections', query: { agentProfile: profile, server } }),
+  })
   const playback = createPlayback(async (profile, text) =>
     (await backends.client(profile)).call('voice.speak', { text }),
   )
@@ -418,6 +457,9 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     updates: createUpdates(window.bridge),
     confirmRestart: createStore(false),
     tutorial: createStore<Tutorial | null>(null),
+    splash: createStore<ShownSplash | null>(null),
+    checkInReopened: createStore(false),
+    setupPhase: createStore<SetupPhase>('unknown'),
     chat,
     chatsOpen: layout.chats,
     statusBarOpen: layout.status,
@@ -432,6 +474,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     incomingInstall: createStore<IncomingInstall | null>(null),
     desktopPlugins: createDesktopPlugins(window, backends.connected, toasts),
+    features: createFeatureSwitches(window.kv),
     markdown: createMarkdownKit(),
   }
   desktop?.attach(services)

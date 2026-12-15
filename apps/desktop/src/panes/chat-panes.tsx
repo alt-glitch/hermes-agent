@@ -15,6 +15,7 @@ import { Codicon } from '../ui/icon'
 import { TabOverflow } from './tab-overflow'
 import type { Group, ChatTab } from './tabs'
 import { leaves, type Split } from './split'
+import { SplashCover, useSplashCovering } from '../onboarding/splash-layer'
 import './chat-panes.css'
 
 const TAB_DRAG = 'application/x-hermes-chat-tab'
@@ -179,6 +180,8 @@ const Pane = ({
   const focus = () => {
     if (!focused && !page) tabs.select(tab)
   }
+  // The discovery splash covers the active pane's chat area; what it covers stays mounted, inert.
+  const covered = useSplashCovering() && focused
   return (
     <div className="portal-stage" data-pane-active={focused}>
       <div className="portal-stage-bar" data-tabs={shown}>
@@ -206,8 +209,11 @@ const Pane = ({
         {options.tools}
       </div>
       <div
+        aria-hidden={covered || undefined}
         className={chat ? 'portal-stage-body portal-stage-chat' : 'portal-stage-body'}
         data-find-surface=""
+        data-route-covered={covered || undefined}
+        inert={covered || undefined}
         onPointerDownCapture={focus}
         onFocusCapture={focus}
       >
@@ -231,6 +237,7 @@ const Pane = ({
           </ChatPane>
         )}
       </div>
+      {covered && <SplashCover />}
     </div>
   )
 }

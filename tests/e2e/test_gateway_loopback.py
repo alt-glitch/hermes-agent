@@ -34,6 +34,9 @@ HERMES = str(Path(sys.executable).parent / "hermes")
 pytestmark = pytest.mark.platforms("posix")
 
 
+SEEN = "onboarding:\n  seen:\n    busy_input_prompt: true\n"   # main's one-time /busy tip already shown
+
+
 class Chat:
     """The platform side of the loopback socket: sends messages, reads what the bot writes."""
 
@@ -183,7 +186,7 @@ def test_interrupt_mode_redirects_the_running_turn_to_the_new_message(gateway) -
     """`main`'s interrupt mode while the model is answering: the request in flight is cut and the same
     turn asks again with the new message as the user's correction (`Session.redirect`), acknowledged
     with "↪ Redirected current run"; the cut answer is never sent."""
-    chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
+    chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}], SEEN)
     chat.send("first")
     until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     chat.send("actually, this")
@@ -222,7 +225,7 @@ def test_queue_mode_merges_a_burst_sent_while_busy_into_one_turn(gateway) -> Non
 def test_steer_reaches_the_running_turn_after_its_tool_call(gateway) -> None:
     steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo done"}}]},
              {"text": "steered answer"}]
-    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n")
+    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n" + SEEN)
     chat.send("run the thing")
     until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
     time.sleep(0.3)
@@ -295,6 +298,101 @@ def test_stop_then_new(gateway, tmp_path: Path) -> None:
     assert list(mirror) == ["_README", "agent:main:loopback:dm:c1"]
     assert mirror["agent:main:loopback:dm:c1"]["session_id"] == current
     assert mirror_file.stat().st_mode & 0o777 == 0o600
+
+
+HELD_TWO = ("⚡ Stopped. You can continue this session.\n2 messages are on hold: /queue runs them in order, "
+            "/queue clear drops them. A new message goes first.")
+
+
+def _answered(chat: Chat, message: str) -> dict[str, Any]:
+    return chat.until(lambda f: f["op"] == "send" and f.get("reply_to") == message)
+
+
+def _two_held(gateway: Gateway, steps: list[dict[str, Any]]) -> tuple[Chat, Path]:
+    """A running turn, two messages `/queue`d behind it, then `/stop`: both are held."""
+    chat, log = gateway([{"text": "never shown", "delay": 3}, *steps])
+    chat.send("long task")
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
+    for text in ("first later", "second later"):
+        assert _answered(chat, chat.send(f"/queue {text}"))["text"] == "Queued for the next turn."
+    assert _answered(chat, chat.send("/stop"))["text"] == HELD_TWO
+    return chat, log
+
+
+def test_stop_holds_the_queue_until_queue_runs_it(gateway) -> None:
+    """The operator's item 33: after `/stop` nothing the chat queued runs by itself (`main`'s gateway cancelled
+    it silently, e69cda137a; the rewrite used to run it at once). A new message goes first; `/queue <text>`
+    joins the held ones; bare `/queue` runs them, oldest first, each as its own turn."""
+    chat, log = _two_held(gateway, [{"text": "fresh answer"}, {"text": "a1"}, {"text": "a2"}, {"text": "a3"}])
+    assert _answered(chat, chat.send("/queue third later"))["text"] == (
+        "Queued behind the messages on hold: /queue runs them in order.")
+    chat.send("new question")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "fresh answer")
+    calls = model_calls(log)
+    assert len(calls) == 2 and last_user(calls[1]).endswith("new question")   # (after the stopped message)
+    assert _answered(chat, chat.send("/queue"))["text"] == "Running 3 messages on hold, oldest first."
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "a3")
+    assert [last_user(body) for body in model_calls(log)[2:]] == ["first later", "second later", "third later"]
+    assert "never shown" not in chat.said()
+
+
+def test_queue_clear_drops_what_a_stop_held(gateway) -> None:
+    chat, log = _two_held(gateway, [{"text": "must not run"}])
+    assert _answered(chat, chat.send("/queue clear"))["text"] == "Cleared 2 queued prompts."
+    assert _answered(chat, chat.send("/queue"))["text"] == "Usage: /queue <prompt>"
+    assert _answered(chat, chat.send("/queue clear"))["text"] == "Queue is empty."
+    assert len(model_calls(log)) == 1
+
+
+def test_a_restart_keeps_what_a_stop_held(gateway) -> None:
+    """The hold is stored: the next process holds the same messages, and `/queue` runs them there."""
+    _chat, log = _two_held(gateway, [{"text": "a1"}, {"text": "a2"}])
+    first = gateway.procs[-1]
+    first.terminate()
+    first.wait(timeout=30)
+    back = gateway.relaunch()
+    assert _answered(back, back.send("/queue", message="after-restart"))["text"] == (
+        "Running 2 messages on hold, oldest first.")
+    back.until(lambda f: f["op"] == "send" and f["text"] == "a2")
+    first_held, second_held = (last_user(body) for body in model_calls(log)[1:])
+    assert first_held.endswith("first later") and second_held == "second later"   # (after the stopped message)
+
+
+def test_a_steer_left_over_at_stop_is_held_and_announced(gateway) -> None:
+    """A steer the stopped turn never took is held like a queued message (main #159085: it must not start a turn
+    by itself) and the /stop reply counts it."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 3; echo done"}}]},
+             {"text": "steer answered"}]
+    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n" + SEEN)
+    chat.send("run the thing")
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
+    chat.send("also check the logs")
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith("⏩ Steered"))
+    assert _answered(chat, chat.send("/stop"))["text"] == (
+        "⚡ Stopped. You can continue this session.\n1 message is on hold: /queue runs it, /queue clear drops it. "
+        "A new message goes first.")
+    assert _answered(chat, chat.send("/queue"))["text"] == "Running the message on hold."
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "steer answered")
+    assert last_user(model_calls(log)[-1]).endswith("also check the logs")
+
+
+def test_stop_ends_the_background_processes_this_chat_started(gateway, tmp_path: Path) -> None:
+    """`main`'s chat `/stop` (gateway/stop_processes.py) also ends the background processes the chat's
+    conversation started and says how many, even with no turn running."""
+    marker = tmp_path / "alive"
+    command = f"while true; do touch {marker}; sleep 0.2; done"
+    chat, _log = gateway([{"tool_calls": [{"name": "terminal", "arguments": {"command": command, "background": True}}]},
+                         {"text": "started it"}])
+    chat.send("start a watcher")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "started it")
+    until(marker.exists, timeout=20, why="the background process never ran")
+    reply = _answered(chat, chat.send("/stop"))
+    assert reply["text"] == ("⚡ Stopped. You can continue this session.\n"
+                             "Also stopped 1 background process(es) this chat started.")
+    marker.unlink()
+    chat.drain(1.0)   # the loop touched it every 0.2 s while it ran
+    assert not marker.exists()
+    assert _answered(chat, chat.send("/stop"))["text"] == "No active task to stop."
 
 
 def test_tool_progress_lines_then_the_answer(gateway) -> None:

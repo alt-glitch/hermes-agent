@@ -42,7 +42,9 @@ def _declared(node: object) -> Iterator[str]:
         for key, value in node.items():
             if isinstance(key, str):
                 field = key.lower().replace("-", "_")
-                if field in _POINTERS and isinstance(value, str):
+                # `secrets.bitwarden.access_token_env`, `secrets.onepassword.service_account_token_env`: a source's
+                # renamed bootstrap token, the one that unlocks every other secret (main's Tier 1).
+                if (field in _POINTERS or field.endswith("_token_env")) and isinstance(value, str):
                     yield value.strip()
                 if field in schema.SECRET_LEAVES or field.endswith(("_token", "_secret", "_api_key", "_password")):
                     yield from layers.refs(value)

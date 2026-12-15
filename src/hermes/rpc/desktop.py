@@ -5,8 +5,10 @@ window must never be replayed, answered by another subscriber, or restored from 
 Queued turns keep the connection they arrived on. Disconnection cancels its waiters.
 """
 
+import contextlib
 import json
 import threading
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -26,11 +28,24 @@ ANSWER_TIMEOUT = seconds(15)
 """How long a tool waits for the Desktop window to answer one request."""
 
 
+_POLL = 0.1
+"""How often a `request` waiter checks its caller's stop signal (a plain callable, not a `Cancel`)."""
+
+
+class DesktopError(Exception):
+    """A request the Desktop answered with an error (`code` as it sent it; 0 when nothing answered)."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
 @dataclass(slots=True)
 class _Pending:
     done: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Any] | None = None
     error: str = "The Desktop window is no longer connected."
+    code: int = 0
 
 
 class DesktopRequests:
@@ -77,6 +92,44 @@ class DesktopRequests:
                     self._pending.pop(key, None)
         return ask
 
+    def request(self, session: SessionId, method: str, params: Mapping[str, Any], *, timeout: Seconds,
+                cancelled: Callable[[], bool]) -> dict[str, Any]:
+        """One request that may wait long (a consent card) and is stopped by *cancelled*: the result object, or
+        `DesktopError` with the code the Desktop sent (0: nothing answered, the window went away, the caller
+        stopped waiting; the window is then told `desktop.cancel` so a card it shows goes away)."""
+        if method not in self._methods:
+            raise DesktopError(0, f"The connected Desktop window does not support {method}.")
+        key = f"desktop:{uuid.uuid4().hex}"
+        message = json.dumps({"jsonrpc": "2.0", "id": key, "method": method,
+                              "params": {"session": session, "args": dict(params)}}, allow_nan=False)
+        pending = _Pending()
+        with self._lock:
+            if self._closed:
+                raise DesktopError(0, pending.error)
+            self._pending[key] = pending
+        reason = "timeout"
+        try:
+            self._send(message)
+            deadline = time.monotonic() + timeout
+            while not pending.done.wait(_POLL):
+                if cancelled():
+                    reason = "interrupted"
+                    break
+                if time.monotonic() >= deadline:
+                    break
+        finally:
+            with self._lock:
+                still_open = self._pending.pop(key, None) is pending
+        if still_open and not pending.done.is_set():
+            with contextlib.suppress(OSError, RuntimeError):
+                self._send(json.dumps({"jsonrpc": "2.0", "method": "desktop.cancel",
+                                       "params": {"id": key, "reason": reason}}))
+            raise DesktopError(0, f"No reply to {method} from Desktop." if reason == "timeout"
+                               else "The request was stopped.")
+        if pending.result is None:
+            raise DesktopError(pending.code, pending.error)
+        return pending.result
+
     def answer(self, key: str, message: Mapping[str, Any]) -> None:
         """Settle at most once on this connection. A late or foreign answer is inert."""
         with self._lock:
@@ -89,6 +142,8 @@ class DesktopRequests:
                 pending.result = result
             elif "result" not in message and isinstance(error, dict) and isinstance(error.get("message"), str):
                 pending.error = error["message"]
+                code = error.get("code")
+                pending.code = code if isinstance(code, int) and not isinstance(code, bool) else 0
             else:
                 pending.error = "Malformed Desktop reply."
             pending.done.set()

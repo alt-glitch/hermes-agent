@@ -1,0 +1,4 @@
+DelegationChild.tla DelegationChild.cfg pass
+DelegationChild.tla DelegationChildOld_LostStop.cfg fail:StoppedBeforeStartNeverRuns
+DelegationChild.tla DelegationChildNoCas.cfg fail:DeliveredOnce
+DelegationChild.tla DelegationChildNoRecover.cfg fail:property

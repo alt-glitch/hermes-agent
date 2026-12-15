@@ -487,12 +487,19 @@ class Accumulator:
             self.reported_model = model
         if isinstance(chunk.get("usage"), dict):
             self.usage = _usage(chunk["usage"])
+        kind, message = chunk.get("error_type"), chunk.get("error_message")
+        if not chunk.get("choices") and (kind or message):
+            # The choiceless error chunk of some OpenAI-compatible providers (DeepInfra; `main` 48cca664c6): the
+            # request was refused, so it is not sent again as it is (a 400, never a timeout to retry).
+            raise ModelError(classify(400, f"Provider in-stream error ({kind or 'unknown'}): {message or dict(chunk)}",
+                                      code=str(kind or "")))
         deltas: list[TextDelta | ReasoningParts] = []
         for choice in chunk.get("choices") or ():
             error = choice.get("error")
             if isinstance(error, Mapping) and any(error.values()):
                 raise ModelError(classify(None, str(error.get("message") or error), code=str(error.get("code") or "")))
-            if choice.get("finish_reason") == "error":
+            # `main`'s _PROVIDER_STREAM_ERROR_FINISH_REASONS
+            if choice.get("finish_reason") in ("error", "error_finish"):
                 raise ModelError(Classified(Reason.incomplete_response, None, "Provider reply ended with an error."))
             delta = choice.get("delta") or {}
             if text := delta.get("content"):
@@ -585,10 +592,20 @@ EMPTY_STREAM = ("Provider returned an empty stream with no finish_reason (possib
 
 
 def _usage(raw: Mapping[str, Any]) -> Usage:
+    """`main`'s chat usage shape (`_CHAT_USAGE_SHAPE`): the first non-zero of each bucket's names, OpenAI's
+    first, then the Anthropic-style names proxies routing Claude use, then DeepSeek's."""
     details = raw.get("prompt_tokens_details") or {}
     completion = raw.get("completion_tokens_details") or {}
-    return Usage(prompt_tokens=int(raw.get("prompt_tokens") or 0),
-                 completion_tokens=int(raw.get("completion_tokens") or 0),
+    details = details if isinstance(details, Mapping) else {}
+
+    def first(*found: object) -> int:
+        return next((int(v) for v in found if isinstance(v, int | float) and v), 0)
+
+    return Usage(prompt_tokens=first(raw.get("prompt_tokens"), raw.get("input_tokens")),
+                 completion_tokens=first(raw.get("completion_tokens"), raw.get("output_tokens")),
                  total_tokens=int(raw.get("total_tokens") or 0),
-                 cache_read_tokens=int(details.get("cached_tokens") or raw.get("prompt_cache_hit_tokens") or 0),
+                 cache_read_tokens=first(details.get("cached_tokens"), raw.get("cache_read_input_tokens"),
+                                         raw.get("prompt_cache_hit_tokens"), raw.get("cached_tokens")),
+                 cache_write_tokens=first(details.get("cache_write_tokens"), details.get("cache_creation_input_tokens"),
+                                          raw.get("cache_creation_input_tokens"), raw.get("cache_write_tokens")),
                  reasoning_tokens=int(completion.get("reasoning_tokens") or 0))

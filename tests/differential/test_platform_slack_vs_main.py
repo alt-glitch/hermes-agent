@@ -17,6 +17,8 @@ Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 
 import asyncio
 import random
+import sys
+from pathlib import Path
 from typing import Any
 
 from baseline import requires_baseline, run_baseline
@@ -225,3 +227,109 @@ def test_events_land_in_mains_conversations() -> None:
         if want is not None and got is not None:
             assert got["keys"] == want["keys"], name
             assert got["text"] == want["text"], name
+
+
+# --- reactions ---------------------------------------------------------------------------------------
+
+_REACTIONS = _EVENTS.split("out = []")[0] + r"""
+class Client:
+    def __init__(self, roots, teams):
+        self.roots, self.teams = roots, teams
+    async def conversations_replies(self, channel, ts, **kwargs):
+        root = self.roots.get(f"{channel}/{ts}")
+        return {"ok": True, "messages": [root] if root else []}
+    async def users_info(self, user):
+        return {"ok": True, "user": {"id": user, "team_id": self.teams.get(user, "T1")}}
+
+out = []
+for case in json.load(sys.stdin):
+    a, got = adapter(case["extra"])
+    client = Client(case["roots"], {"UEXT": "T9"})
+    a._team_clients = {"T1": client}
+    a._get_client = lambda channel_id: client
+    a._channel_team = {}
+    heard = []
+    async def hook(context): heard.append(context)
+    a._reaction_handler = hook
+    asyncio.run(a._handle_slack_reaction(case["event"], removed=case["event"]["type"] == "reaction_removed"))
+    turn = None
+    if got:
+        source = got[0].source
+        turn = {"keys": [build_session_key(source, g, t, None) for g, t in ((True, False), (False, True))],
+                "text": got[0].text}
+    out.append({"heard": heard, "turn": turn})
+print(json.dumps(out))
+"""
+
+
+def _reaction(name: str, *, on: str = "1700.1", channel: str = "C1", user: str = "U1", author: str | None = "UBOT",
+              removed: bool = False, kind: str = "message") -> dict[str, Any]:
+    event = {"type": "reaction_removed" if removed else "reaction_added", "user": user, "reaction": name,
+             "item": {"type": kind, "channel": channel, "ts": on}, "event_ts": "1800.5"}
+    if author is not None:
+        event["item_user"] = author
+    return event
+
+
+BOT_ROOT = {"C1/1700.1": {"ts": "1700.1", "user": "UBOT", "thread_ts": "1690.0"},
+            "D1/1700.1": {"ts": "1700.1", "user": "UBOT"}}
+USER_ROOT = {"C1/1700.1": {"ts": "1700.1", "user": "U1"}}
+REACTIONS: list[tuple[str, dict[str, Any], dict[str, dict[str, Any]], dict[str, Any]]] = [
+    ("off by default", {}, BOT_ROOT, _reaction("thumbsup")),
+    ("on: the bot's message", {"reaction_triggers": True}, BOT_ROOT, _reaction("thumbsup")),
+    ("on: taken back", {"reaction_triggers": "true"}, BOT_ROOT, _reaction("tada", removed=True)),
+    ("on: a person's message", {"reaction_triggers": "all"}, USER_ROOT, _reaction("thumbsup", author=None)),
+    ("on: no such message", {"reaction_triggers": True}, {}, _reaction("thumbsup", author=None)),
+    ("list: listed", {"reaction_triggers": ["thumbsup", ":rocket:"]}, USER_ROOT, _reaction("rocket", author="U1")),
+    ("list: as text", {"reaction_triggers": "thumbsup, task"}, USER_ROOT, _reaction("task", author="U1")),
+    ("list: not listed", {"reaction_triggers": ["thumbsup"]}, USER_ROOT, _reaction("eyes", author="U1")),
+    ("off spelled out", {"reaction_triggers": "off"}, BOT_ROOT, _reaction("thumbsup")),
+    ("the bot's own", {"reaction_triggers": True}, BOT_ROOT, _reaction("eyes", user="UBOT")),
+    ("not a message", {"reaction_triggers": True}, BOT_ROOT, _reaction("eyes", kind="file")),
+    ("handed to a channel", {"reaction_triggers": True, "reaction_trigger_target": "C9"}, BOT_ROOT,
+     _reaction("thumbsup")),
+    ("handed to a thread", {"reaction_triggers": True, "reaction_trigger_target": "C9:1650.2"}, BOT_ROOT,
+     _reaction("thumbsup")),
+    ("not an allowed channel", {"reaction_triggers": True, "allowed_channels": ["C2"]}, BOT_ROOT,
+     _reaction("thumbsup")),
+    ("strict mention", {"reaction_triggers": True, "strict_mention": True}, BOT_ROOT, _reaction("thumbsup")),
+    ("dm", {"reaction_triggers": True}, BOT_ROOT, _reaction("wave", channel="D1")),
+    ("dm from another organization", {"reaction_triggers": True}, BOT_ROOT,
+     _reaction("wave", channel="D1", user="UEXT")),
+]
+
+
+async def _ours_reaction(standin: Any, extra: dict[str, Any], roots: dict[str, dict[str, Any]],
+                         event: dict[str, Any]) -> dict[str, Any]:
+    with standin.lock:
+        standin.messages.clear()
+        standin.messages.update({tuple(key.split("/")): root for key, root in roots.items()})
+    options = Options.parse(PlatformSettings(name="slack", extra=extra))
+    reader = Reader(Api(f"{standin.url}/api"), options, {"T1": Workspace("T1", Secret("xoxb-1"), "UBOT", "BBOT",
+                                                                                     "hermes")}, Memory())
+    context, synthetic = await reader.reaction(event, BODY)
+    turn = None
+    if synthetic is not None:
+        inbound = await reader.message(synthetic, BODY, force=True)
+        if inbound is not None and inbound.addressed:
+            turn = {"keys": [session_key(inbound.chat, inbound.sender, KeyPolicy(g, t), "default")
+                             for g, t in ((True, False), (False, True))], "text": inbound.text}
+    return {"heard": [context] if context is not None else [], "turn": turn}
+
+
+@requires_baseline
+def test_reactions_are_heard_and_routed_as_main_does() -> None:
+    """`main`'s `_handle_slack_reaction` (its client answering the reacted-to message from the same table the
+    rewrite's Web API stand-in answers from): the hooks' context and the turn's conversation and text match."""
+    sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
+    from slack_standin import StandIn
+
+    cases = [{"extra": extra, "roots": roots, "event": event} for _, extra, roots, event in REACTIONS]
+    expected = run_baseline(_REACTIONS, cases)
+    standin = StandIn("xoxb-1", "xapp-1")
+    try:
+        for (name, extra, roots, event), want in zip(REACTIONS, expected, strict=True):
+            got = asyncio.run(_ours_reaction(standin, extra, roots, event))
+            assert got == want, name
+    finally:
+        standin.close()

@@ -293,3 +293,15 @@ def test_a_delegation_whose_child_fails_is_partial() -> None:
     assert m.DelegationRun.of(("interrupted", "failed"), 2, True, 2) == m.DelegationRun("2", "background",
                                                                                          "cancelled", "2")
     assert m.DelegationRun.of(("failed",), 5, False, 1).depth == "gte_4"
+
+
+def test_a_repeated_failing_call_counts_each_loop_guard_signal_once(tmp_path: Path) -> None:
+    """`hermes.loop_guard.count` (`main`'s record_guardrail_decision / _record_guard): a warning is
+    `repeated_tool_call`, a steer `loop_detected`, each once per turn and detector however often it fires. Seven
+    identical failing reads: the exact-failure warnings (2-5) and steers (6, 7), and the identical-call streak's
+    notice (3, 4) and steer (5): four rows, each counted once."""
+    home = run_script(tmp_path, [read("missing.txt")] * 7 + [{"text": "giving up"}])
+    assert rows(home, "hermes.loop_guard.count") == Counter({
+        tuple(sorted({"detector": detector, "model": "custom", "provider": "custom", "signal": signal}.items())): 1
+        for detector in ("exact_failure", "identical_call_streak")
+        for signal in ("repeated_tool_call", "loop_detected")})

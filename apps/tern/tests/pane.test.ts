@@ -179,6 +179,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
             input_tokens: 4,
             output_tokens: 4,
             cache_read_tokens: 0,
+            cache_write_tokens: 0,
             reasoning_tokens: 0,
             api_calls: 1,
             cost_usd: null,
@@ -351,6 +352,7 @@ test('secret and multiple choice prompts leave the draft and history private', a
     turn,
     id: 'q',
     call: null,
+    expires_at: null,
     questions: [
       { id: 'a', question: 'Colors?', multi_select: true, choices: ['red', 'blue'] },
       { id: 'b', question: 'Which?', multi_select: false, choices: [] },

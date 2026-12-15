@@ -43,7 +43,8 @@ export const createConversations = (
   deps: {
     readonly kv: KeyValue
     readonly clock: () => number
-    readonly answered: (turn: string) => void
+    /** A followed turn ended answered (main's "a task finished"), in chat `session`. */
+    readonly answered: (turn: string, session: SessionId) => void
     readonly listChanged: (profile: string) => void
     readonly turnStarted: (profile: string, cwd: string) => (() => void) | undefined
   },
@@ -109,7 +110,7 @@ export const createConversations = (
       fresh,
       cwd,
       project,
-      answered: deps.answered,
+      answered: turn => deps.answered(turn, session),
     })
     open.set(key, live)
     openings.get(key)?.push(session, live)

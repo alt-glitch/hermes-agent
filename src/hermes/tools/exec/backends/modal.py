@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJobs, blocking, sdk
 from hermes.tools.exec.policy import BACKENDS, modal_route
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 _FINAL = frozenset({"completed", "failed", "cancelled", "timeout"})
 
 
-class ModalDirect:
+class ModalDirect(FileJobs):
     name = "modal"
     caps = CAPS
     scratch = "/tmp"
@@ -52,9 +52,6 @@ class ModalDirect:
             return (out.encode() if isinstance(out, str) else out), int(proc.returncode)
         return blocking(call, timeout + 15, stop)
 
-    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
-        return FileJob(self, script, cwd)
-
     def close(self) -> None:
         try:
             if self._snapshots is not None:
@@ -63,7 +60,7 @@ class ModalDirect:
             self._sandbox.terminate()
 
 
-class ModalManaged:
+class ModalManaged(FileJobs):
     name = "modal"
     caps = CAPS
     scratch = "/tmp"
@@ -90,9 +87,6 @@ class ModalManaged:
             state = _request(self._origin, self._token, "GET", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}",
                              None, 10)
         return spawn.Finished(str(state.get("output") or "").encode(), b"", int(state.get("returncode", 1)))
-
-    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
-        return FileJob(self, script, cwd)
 
     def close(self) -> None:
         _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/terminate",
