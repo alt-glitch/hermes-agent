@@ -9,7 +9,6 @@ of the person at all) falls back to compacting the whole conversation.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from hermes.agent.compaction.row_kinds import Entry
 from hermes.agent.conversation.parts import AssistantMessage, UserMessage
@@ -18,7 +17,7 @@ DEFAULT_KEEP = 2                       # exchanges kept when `here` names no cou
 MAX_KEEP = 100                         # a fat-fingered `here 9999` clamps instead of keeping everything
 
 
-def boundary(rows: Sequence[Mapping[str, Any]], keep: int) -> int:
+def boundary(rows: Sequence[Mapping[str, object]], keep: int) -> int:
     """Where the verbatim tail starts: the earliest of the last *keep* rows the person sent; 0 when the split
     would keep everything (compact the whole conversation instead)."""
     seen, found = 0, 0
@@ -73,7 +72,7 @@ class Preview:
                 "Run the command again without --preview to apply.")
 
 
-def preview(rows: Sequence[Mapping[str, Any]], tokens: int, keep: int | None) -> Preview:
+def preview(rows: Sequence[Mapping[str, object]], tokens: int, keep: int | None) -> Preview:
     split = boundary(rows, keep) if keep is not None else 0
     return Preview(len(rows), split or len(rows), len(rows) - split if split else 0, tokens, keep is not None,
                    keep if keep is not None else DEFAULT_KEEP)
