@@ -187,3 +187,61 @@ def test_hermes_model_lists_a_plugin_provider_and_routes_to_it(tmp_path: Path) -
     config = (tmp_path / "config.yaml").read_text()
     assert "default: lumen-small" in config and "provider: lumen" in config and "sk-lumen-1" not in config
     assert "LUMEN_API_KEY=sk-lumen-1" in (tmp_path / ".env").read_text().splitlines()
+
+
+TIERED = """\
+[plugin]
+id = "tiered"
+name = "Tiered"
+version = "1.0.0"
+api = "1.6"
+
+[[provider]]
+id = "tiered"
+label = "Tiered Cloud"
+transport = "tiered:stream"
+keys = ["TIERED_KEY", "TIERED_OTHER_KEY"]
+check_key = "tiered:check_key"
+models = ["tiered-large"]
+"""
+
+TIERED_CODE = """\
+from hermes_plugin.provider import KeyCheck
+
+
+def stream(call):
+    yield {"choices": [{"index": 0, "delta": {"content": "x"}, "finish_reason": "stop"}]}
+
+
+def check_key(key, plugin):
+    if key.startswith("free-"):
+        return KeyCheck(ok=False, lines=("  This key is on the free tier.",
+                                         "Not saving Tiered as the default provider."))
+    return KeyCheck(ok=True, lines=("  Tier check: paid",))
+"""
+
+
+def test_a_plugin_providers_key_check_can_refuse_the_key(tmp_path: Path) -> None:
+    """(1.6) `[[provider]] check_key` runs on the key the person gives (`main`'s `validate_setup_api_key`: the
+    google plugin refused a free-tier Gemini key there); a refusal saves no route, an accepted key goes on."""
+    said: dict[str, list[str]] = {}
+    for key in ("free-123", "paid-456"):
+        home = tmp_path / key
+        folder = home / "plugins" / "tiered"
+        folder.mkdir(parents=True)
+        (folder / "plugin.toml").write_text(TIERED)
+        (folder / "tiered.py").write_text(TIERED_CODE)
+        (home / "config.yaml").write_text("plugins:\n  enabled: [tiered]\n")
+        wizard = start(home, {}, Request.MODEL)
+        step = wizard.now
+        assert isinstance(step, Step) and isinstance(step.ask, Choice)
+        step = wizard.answer(Picked(step.ask.options.index("Tiered Cloud (plugin)")))
+        assert isinstance(step, Step)
+        step = wizard.answer(Keyed(Secret(key)))
+        said[key] = [line.text for line in step.said]
+        if key.startswith("free-"):
+            assert isinstance(step, Done) and "provider: tiered" not in (home / "config.yaml").read_text()
+        else:
+            assert isinstance(step, Step) and isinstance(step.ask, Choice)   # on to the model menu
+    assert said["free-123"][-2:] == ["  This key is on the free tier.", "Not saving Tiered as the default provider."]
+    assert "  Tier check: paid" in said["paid-456"]

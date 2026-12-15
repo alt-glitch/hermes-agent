@@ -142,10 +142,10 @@ def plugin_providers(files: Files, environ: Mapping[str, str]) -> tuple[Facts, .
     for _entry, declared in Plugins.open(home, environ).each_enabled(lambda m: m.providers):
         if declared.id in known or provider_id(declared.id) != declared.id:
             continue  # a built-in's id or alias: the host refuses it too (`plugins.providers.catalog`)
-        flow = "plugin_key" if declared.key_env else "plugin_signin" if declared.sign_in else "plugin"
+        flow = "plugin_key" if declared.key_variables else "plugin_signin" if declared.sign_in else "plugin"
         menu = tuple(dict.fromkeys(m for m in (declared.default_model, *declared.models) if m))
         out.append(Facts(slug=declared.id, label=declared.label, name=declared.label, flow=flow,
-                         keys=(declared.key_env,) if declared.key_env else (), base_url=declared.base_url,
+                         keys=declared.key_variables, base_url=declared.base_url,
                          base_url_env="", api_mode=None, menu=menu, menu_note="", hint=()))
     return tuple(out)
 
@@ -306,6 +306,8 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
         existing = next((v for k in known.keys if (v := now.value(k))), "")
         if (yield from _key(ctx, files, known, existing)):
             return False
+        if not _key_accepted(ctx, files, known):
+            return False
     picked = yield from model_menu(ctx, list(known.menu or ()), now.model)
     if not picked:
         ctx.say("No change.")
@@ -315,6 +317,20 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
     yield from effort(ctx, files)
     files.finish()
     return True
+
+
+def _key_accepted(ctx: Ctx, files: Files, known: Facts) -> bool:
+    """The plugin's check of the key now set (`[[provider]] check_key`; `main` refused a free-tier Gemini key here
+    and saved nothing as the default provider). A provider without a check accepts every key."""
+    from hermes.core.home import Home
+    from hermes.plugins import signin
+
+    key = next((v for k in known.keys if (v := current.read(files.store, ctx.environ).value(k))), "")
+    found = signin.provider(Home.at(files.home), ctx.environ, known.slug)
+    checked = signin.check_key(found, key) if key and found is not None else None
+    for line in checked.lines if checked is not None else ():
+        ctx.say(line)
+    return checked is None or checked.ok
 
 
 def signed_in(files: Files, slug: str) -> bool:

@@ -68,11 +68,12 @@ def _row(plugins: Plugins, entry: Entry, declared: ModelProvider) -> Provider:
     if declared.transport is None:
         prepare = Preparation(plugins, entry, declared) if declared.prepare_messages else None
         return Provider(id=declared.id, wire=WIRES[declared.wire], display=declared.label,
-                        base_url=declared.base_url, keys=(declared.key_env,) if declared.key_env else (),
+                        base_url=declared.base_url, keys=declared.key_variables,
                         aux_model=declared.aux_model, context_window=declared.context_window,
                         prepare_messages=prepare)
     return Provider(id=declared.id, wire=ApiMode.CHAT, display=declared.label,
-                    base_url=f"https://{declared.id}.{INVALID_HOST}", auth="plugin", aux_model=declared.aux_model,
+                    base_url=f"https://{declared.id}.{INVALID_HOST}", keys=declared.key_variables,
+                    auth="plugin", aux_model=declared.aux_model,
                     context_window=declared.context_window,
                     transport=PluginTransport(plugins, entry.id, declared))
 
@@ -173,8 +174,10 @@ class PluginTransport:
         handle = self.plugins.activation(self.plugin_id).handle
         credential = None
         if route.credential is not None:
+            # (1.6) A key read from one of the provider's `keys` variables is an `api_key`, as a pool row of it is.
+            kind = "api_key" if route.credential.source.startswith("env:") else str(route.credential.kind)
             credential = self._stored(route.credential.row_id) or Credential(
-                kind=str(route.credential.kind), secret=route.credential.secret.reveal())
+                kind=kind, secret=route.credential.secret.reveal(), extra={"source": route.credential.source})
         reasoning = Reasoning(route.reasoning.enabled, route.reasoning.effort or "") if route.reasoning else None
         model = self.declared.aliases.get(route.model, route.model)
         return ProviderCall(

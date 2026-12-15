@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from hermes_plugin.ids import Seconds
-from hermes_plugin.provider import SIGN_IN_TIMEOUT, Credential, ProviderStatus, SignedOut
+from hermes_plugin.provider import SIGN_IN_TIMEOUT, Credential, KeyCheck, ProviderStatus, SignedOut
 
 from hermes.plugins.runtime.call import Failed
 
@@ -194,6 +194,20 @@ def sign_out(found: Found, stored: Sequence[Credential], *, revoke: bool, accoun
     if isinstance(answer, Failed) or not isinstance(answer, SignedOut):
         reason = answer.reason if isinstance(answer, Failed) else "it returned no answer"
         raise SignInError(f"plugin {found.plugin_id}: sign-out failed ({reason})")
+    return answer
+
+
+def check_key(found: Found, key: str) -> KeyCheck | None:
+    """(1.6) The plugin's check of a key the person gave the setup (`[[provider]] check_key`, `main`'s
+    `validate_setup_api_key`), or None when it declares none. A check that fails to run lets the key through, as
+    `main`'s tier probe proceeds when it cannot tell."""
+    if found.declared.check_key is None:
+        return None
+    handle = found.plugins.activation(found.plugin_id).handle
+    answer = found.plugins.call(found.plugin_id, found.declared.check_key, key, handle, deadline=REFRESH_DEADLINE)
+    if isinstance(answer, Failed) or not isinstance(answer, KeyCheck):
+        reason = answer.reason if isinstance(answer, Failed) else "it returned no answer"
+        return KeyCheck(ok=True, lines=(f"  Key check of plugin {found.plugin_id} did not run ({reason}).",))
     return answer
 
 
