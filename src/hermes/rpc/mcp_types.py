@@ -1,6 +1,7 @@
 """The profile's MCP servers. Listing one never opens a connection or returns its secrets."""
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -71,7 +72,25 @@ class McpProbe:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class McpLogin:
+    """Open `url` in a browser; poll `session` (`mcp.login.poll`) for the outcome."""
+
     url: str
+    session: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpSignInRef:
+    name: str
+    session: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpSignIn:
+    """A browser sign-in's outcome (`main`'s oauth.poll): `pending` until the browser comes back; `error` says why
+    it failed, was cancelled, or that the session is unknown or expired."""
+
+    status: Literal["pending", "approved", "error"]
+    error: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
