@@ -869,7 +869,7 @@ def test_a_damaged_checkout_inside_another_repository_is_never_touched(setup: tu
 def test_a_checkout_git_rejects_gets_the_installer_repair(setup: tuple[Path, Path, Tree]) -> None:
     """`main`'s `_print_fetch_failure`: a fetch that fails because git cannot open the checkout itself is no
     network problem; the person is told to run the installer on this checkout, then git's words."""
-    work, home, tree = setup
+    _work, home, tree = setup
     (tree.root / ".git" / "HEAD").unlink()
     code, out = _update(tree, home)
     assert code == 1, out
