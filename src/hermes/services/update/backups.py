@@ -6,7 +6,8 @@
 - `full`: the same snapshots, then a zip of the whole root under `<root>/backups/pre-update-<stamp>.zip`
   (restorable with `hermes import`), the newest `updates.backup_keep` (5) kept.
 - `off`: nothing (`--no-backup` says so; the config's off is silent, as the person chose it).
-A backup that fails never stops the update; it says so before any code moves (`main` #114592).
+A backup that fails never stops the update; it says so before any code moves (`main` #114592). The screen is
+`main`'s (`update_cmd_maint._run_pre_update_backup`), line for line.
 """
 
 import enum
@@ -20,8 +21,8 @@ from pathlib import Path
 from typing import Final
 
 from hermes.core.json import JsonValue
-from hermes.core.units import ByteCount, byte_count
 from hermes.services.backup import take_snapshot, write_archive
+from hermes.services.backup.commands import shown, size_text
 
 PREFIX: Final = "pre-update-"
 SNAPSHOT_KEEP: Final = 1
@@ -35,18 +36,16 @@ class Mode(enum.Enum):
     FULL = "full"
 
 
+# `main`'s `_BACKUP_MODE_ALIASES`. An unquoted yes/no/on/off is already a boolean when the config is read.
 _ALIASES: Final = {
     "off": Mode.OFF,
     "false": Mode.OFF,
     "none": Mode.OFF,
     "disabled": Mode.OFF,
-    "no": Mode.OFF,
-    "quick": Mode.QUICK,
-    "snapshot": Mode.QUICK,
     "full": Mode.FULL,
     "zip": Mode.FULL,
     "true": Mode.FULL,
-    "yes": Mode.FULL,
+    "quick": Mode.QUICK,
 }
 
 
@@ -88,40 +87,47 @@ def siblings(root: Path, invoking: Path) -> list[tuple[str, Path]]:
     return found
 
 
-def save(root: Path, home: Path, mode: Mode, keep: int, say: Callable[[str], None]) -> Saved:
-    """Take what `mode` asks for; never raises (a failure is said and the update goes on)."""
+def save(
+    root: Path, home: Path, mode: Mode, keep: int, say: Callable[[str], None], environ: Mapping[str, str]
+) -> Saved:
+    """Take what `mode` asks for; never raises (a failure is said and the update goes on). `environ` names the
+    account home the saved zip is shown under (`~/...`)."""
     if mode is Mode.OFF:
         return Saved(None, {}, None)
-    taken = _snapshot(home)
+    try:
+        taken, detail = _snapshot(home), ""
+    except (OSError, sqlite3.Error, ValueError) as error:  # said below, and the update goes on
+        taken, detail = None, f" ({error})"
     if taken:
         say(f"◆ Pre-update snapshot: {taken}")
     others: dict[str, str] = {}
     for name, sibling in siblings(root, home):
-        if found := _snapshot(sibling):
+        try:
+            found = _snapshot(sibling)
+        except (OSError, sqlite3.Error, ValueError):  # one profile's snapshot never stops the others or the update
+            found = None
+        if found:
             others[name] = found
     if others:
-        say("◆ Sibling profile snapshot(s): " + ", ".join(f"{k}={v}" for k, v in sorted(others.items())))
+        say("◆ Sibling profile snapshot(s): " + ", ".join(sorted(others)))
     if not taken:
-        say("  ⚠ Pre-update snapshot FAILED — no recovery point was saved.")
+        say(f"  ⚠ Pre-update snapshot FAILED — no recovery point was saved{detail}.")
         say("  Continuing with update (set updates.pre_update_backup: off to silence this).")
         say("")
     elif mode is Mode.QUICK:
         say("")
-    archive = _full(root, max(keep, 1), say) if mode is Mode.FULL else None
+    archive = _full(root, home, max(keep, 1), say, environ) if mode is Mode.FULL else None
     return Saved(taken, others, archive)
 
 
 def _snapshot(home: Path) -> str | None:
-
-    try:
-        taken = take_snapshot(home, "pre-update", keep=SNAPSHOT_KEEP, max_file_size=MAX_FILE, prune_label_only=True)
-    except (OSError, sqlite3.Error, ValueError):  # one profile's snapshot never stops the others or the update
-        return None
+    taken = take_snapshot(home, "pre-update", keep=SNAPSHOT_KEEP, max_file_size=MAX_FILE, prune_label_only=True)
     return taken.id if taken is not None else None
 
 
-def _full(root: Path, keep: int, say: Callable[[str], None]) -> Path | None:
-    """`<root>/backups/pre-update-<stamp>.zip`, older complete ones beyond `keep` removed."""
+def _full(root: Path, home: Path, keep: int, say: Callable[[str], None], environ: Mapping[str, str]) -> Path | None:
+    """`<root>/backups/pre-update-<stamp>.zip`, older complete ones beyond `keep` removed. Shown as `main` shows
+    it: under the invoking home's `~/` form, or whole when the invoking home is a profile's."""
 
     say("◆ Creating pre-update backup...")
     folder = root / "backups"
@@ -129,19 +135,19 @@ def _full(root: Path, keep: int, say: Callable[[str], None]) -> Path | None:
     try:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         out = folder / f"{PREFIX}{datetime.now():%Y-%m-%d-%H%M%S}.zip"
-        report = write_archive(root, out)
-    except (OSError, sqlite3.Error, ValueError, zipfile.BadZipFile) as error:  # the update goes on without it
-        say(f"  ⚠ Backup failed: {error}")
-        say("  Continuing with update.")
-        say("")
-        return None
-    if not report.complete or not out.exists():
+        complete = write_archive(root, out).complete and out.exists()
+    except (OSError, sqlite3.Error, ValueError, zipfile.BadZipFile):  # main's helper returns None for these too
+        complete = False
+    if not complete:
         say("  ⚠ Backup skipped (no files found or write failed); continuing update.")
         say("")
         return None
     _prune(folder, keep)
-    size = byte_count(out.stat().st_size)
-    say(f"  Saved:    {out} ({_bytes(size)}, {time.monotonic() - started:.1f}s)")
+    try:
+        where = f"{shown(home, environ)}/{out.relative_to(home).as_posix()}"
+    except ValueError:
+        where = str(out)
+    say(f"  Saved:    {where} ({size_text(out.stat().st_size)}, {time.monotonic() - started:.1f}s)")
     say(f"  Restore:  hermes import {out}")
     say("  Disable:  set updates.pre_update_backup: quick (or off) in config.yaml")
     say("")
@@ -154,18 +160,6 @@ def _prune(folder: Path, keep: int) -> None:
     )
     for old in complete[:-keep]:
         old.unlink(missing_ok=True)
-
-
-def _bytes(size: ByteCount) -> str:
-    """`main`'s `format_bytes`: whole bytes, then one decimal of KB, MB, GB, TB."""
-    value = float(size)
-    if value < 1024:
-        return f"{int(value)} B"
-    for unit in ("KB", "MB", "GB"):
-        value /= 1024.0
-        if value < 1024:
-            return f"{value:.1f} {unit}"
-    return f"{value / 1024.0:.1f} TB"
 
 
 __all__ = ["DEFAULT_KEEP", "Mode", "Saved", "mode_of", "save", "siblings"]

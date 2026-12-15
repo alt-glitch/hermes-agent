@@ -11,23 +11,42 @@ Worker `users`. Worktree `/home/dev/workspaces/_refs/wt2/users`, branch `rw/user
 Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1213/{agent_store,ship_quality,critic}.md`.
 
 ## Merge points
-> **Full run full-mp7 (detached, 12:49):** `setsid nohup` of `_refs/full-suite.sh --wrapper wt2/users.sh --main
-> _refs/hermes-baseline --homes tmp/users/runs/full-mp7 --timeout 7200` from wt2/users, output and a
-> final `rc=` line in `tmp/users/runs/full-mp7.txt`. (wt2/users moved to the test-only head f82ce68548
-> at 13:40, before the run got a slot: the run tests whatever wt2/users holds when it starts.) On resume: if a `full-suite.sh ... users.sh` process or an rc
-> line exists, READ the result, do not requeue. Do not move rw/users or wt2/users until it ends (candidate pinned).
-> (full-mp6 never got a slot; it was replaced by full-mp7 before starting, so one run covers MP6 + MP7.)
-> **For the lead (13:37, git damage in the main repo, corrected):** the 1.4 GB pack
-> `/home/dev/workspaces/hermes-agent/.git/objects/pack/pack-7b49a220095aba18b638920937c0c79a186efb47.pack` holds a
-> corrupt copy of blob 83a8969d6c (`inflate: data stream error`). Until about 13:03 no good copy existed, so main's
-> `hermes update` failed in every bridge test (the bridge fixture borrows these objects through alternates: 3 of 5
-> failed in `runs/br4`, 13:01) and `git log -S` failed in hermes-baseline. At 13:03-13:04 someone else restored it
-> (a good loose object and a one-object pack `pack-4e3d1fe1a3...`); since then reads fall back to a good copy with
-> one `error: inflate` line on stderr, and the bridge tests pass (`runs/br5` 5/5). I briefly moved that loose object
-> to my scratch, wrongly believing it bad; it hashes correctly and is back in place unchanged (13:36). A full run
-> that ran the bridge tests before ~13:04 may show those failures for this reason. The big pack may hold other
-> damaged objects: a `git fsck` of the main repo is yours (I do not edit that repo).
-- **CANDIDATE, full run pending, DO NOT LAND YET (13:40):** MP7 = rw/users = users-dev = `f82ce68548` (MP6 + kanban
+> **Full run full-mp11 (detached, 21:15):** `tmp/users/scripts/queue_full.sh full-mp11` (= `_refs/full-suite.sh
+> --wrapper wt2/users.sh --main _refs/hermes-baseline --homes tmp/users/runs/full-mp11 --timeout 7200` from wt2/users
+> at 77795c0f38); output + final `rc=` in `tmp/users/runs/full-mp11.txt`. Many waiters ahead. On resume: if that
+> process (`ps -eo pid,args | grep -F queue_full`; never `pkill -f` a pattern your own command line contains) or an
+> rc line exists, READ the result, do not requeue. Do not move rw/users or wt2/users until it ends. New work goes on
+> users-dev / rw/users-next (tmp/users/next) only. (full-mp8, -mp9, -mp10 never started: replaced.) Before it gets
+> a slot, check whether integration moved past 87288d4c0f; if so, merge, recheck, and swap the waiter.
+- **CANDIDATE MP11, full run pending, DO NOT LAND YET (21:15):** rw/users = users-dev = rw/users-next = `77795c0f38`
+  = MP10 2411adb48e + 77795c0f38 (index build skips a non-WAL file; doubling quiet after each give-way; a writer
+  looks for a build before every try). checks.sh clean incl. TS (`tmp/users/checks-mp11.txt`). Area suites
+  `runs/s5` (141 files): 1829 passed, 1 failed + 2 teardown errors, all main's own `hermes kanban` under load (its
+  pm install lock "still held after 10 s" on stderr; its background install left running); the two files alone
+  8 passed (`runs/s6`). Three shuffled runs of the new test files: 15 passed each, nothing left running.
+  Supersedes MP10.
+- (in MP11) MP10: rw/users = users-dev = rw/users-next = `2411adb48e`
+  = MP9 e9361d95b4 + 06f25cd9b5 (every writer in any process makes the index build give way: build and wanted
+  locks; the in-process hook removed) + 2411adb48e (docstring). checks.sh all clean incl. TS
+  (`tmp/users/checks-mp10.txt`). Area suites `runs/s4` (141 files: store, rpc, sessions CLI vs main, gateway API,
+  agent session, kanban, upgrade property, additions-in-main): 1829 passed, 0 failed, 1 skipped. Gateway attach on a
+  copy of fx-3000b without the indexes, cold: ready in 3.3 s (was "no endpoint after 60 s"), indexes built beside
+  it in 120 s (`runs/idx-attach.txt`). Supersedes MP9 (whose checks and suites are below).
+- (in MP10) MP9: rw/users = users-dev = `e9361d95b4` = MP8 7e148d9b7d +
+  38b0eaf079 4807ff637c cda4cad014 e9361d95b4 (state.db indexes built beside the RPC server, not on open; SQLite
+  3.53 schema-change guard in Database.write) + f0b6bde605 (rpc kanban handlers hold one Reconciled).
+  checks.sh all clean incl. TS (`tmp/users/checks-mp9.txt`). Suites: `runs/s1` 130 store/rpc/sessions/gateway-api/
+  agent-session files 1760 passed + 1 load flake (drop-mid-turn); `runs/s2` 18 index/kanban/upgrade/rpc files 148
+  passed + 5 teardown leaks of main's own background processes at load 60 (`runs/s3`: the same files alone 41
+  passed); `runs/m8a` (MP8 battery) 465 passed + vault env row. Mutations listed in the Log 19:30. Supersedes MP8.
+- (in MP9) MP8: rw/users = users-dev = `7e148d9b7d` = MP7 f82ce68548 +
+  integration 87288d4c0f merged (conflicts: REASONS both kept; agent/setup.py imports; doctor/host.py: plugin
+  terminal rows kept, journal-mode helpers stay in store.maintenance; store/migrate.py: integration's no-copy for an
+  index-only upgrade kept inside my `_apply`/`upgrade_private` split). checks.sh all clean incl. TS
+  (`tmp/users/checks-mp8.txt`). Targeted battery `runs/m8a` (merged-file suites + every full-mp7 failure not in
+  w0's full12) running. full-mp7 (at f82ce68548, 15:17) ended rc=1: 32 failed + 6 errors; 12 of them also in w0's
+  full12 at fea2c64632 (REPL title race, setup env x3, ...); the rest are rechecked in `runs/m8a`.
+- (superseded by MP8; its full run full-mp7 rc=1, see MP8) MP7 = rw/users = users-dev = `f82ce68548` (MP6 + kanban
   reconcile once per file per owner 4715f16216 + its #83445 guard test f82ce68548). checks.sh every row at baseline (`tmp/users/checks-mp7.txt`). Kanban suites
   `runs/k1` (15 files + every gateway kanban-notify test) 135 passed; new test 3/3, three mutations red. Full run
   `runs/full-mp7` queued 12:49 (--timeout 7200). Supersedes MP6.
@@ -129,6 +148,41 @@ Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1
        empty), + `sessions repair-prompts` (clears to NULL, relies on the empty rebuild). Test drafted at
        `_refs/tmp/users/drafts/test_agent_stored_prompt_vs_main.py`.
 - [x] Notes left in `slash.md` and `terminal-v1.md` ("From users").
+9. [ ] (kickoff 2026-12-14 18:16) Scale's handoffs:
+   - [x] (f0b6bde605 on rw/users-next) rpc kanban handlers reconcile a board once per server (`Services` holds one `Reconciled`; handlers
+         rpc/handlers/kanban.py:115,136,500 and the opens inside callees such as kanban/moves.py:61).
+   - [~] (built: 38b0eaf079..2411adb48e. Left: VISIBLE is not proven: the notice goes on the server stream and the
+         desktop reducer drops frames of no open session; a client that connects after the start gets a reset, not
+         the notice (asked desktop-v1/terminal-v1 to render it; a `hermes status`/doctor line would be a state a late
+         client can read). Which processes build: the RPC server, i.e. bare `hermes` (terminal UI's stdio backend),
+         the desktop (gateway), the gateway. Not: classic REPL, `chat -q`, one-shot commands: they read with the
+         fallback queries until one of those runs.) the first-open index build (`state_upgrade.INDEXES`, 82 s on 5.4 GB; scale's attach-noidx: gateway
+         "no endpoint after 60 s"): out of the blocking open; one named owner in the long-lived server
+         (rpc.assembly `App`), one builder per file across processes (try-lock), waits while a turn runs and gives
+         way when one starts (progress-handler abort, retried when idle), joined on close; a typed progress notice;
+         read paths already fall back without the indexes. Ask desktop/terminal to render it.
+   - [-] (measured, not built: 100 statements / ~3 ms idle per open, ~2 opens per TUI start; a per-pass memo needs a
+         connection proxy or module state, for a few ms; the rpc server opens state.db once) `open_state` per-open plan checks (`_present` x90, `version` x28 at TUI start): read sqlite_master and the
+         version once per pass; `known=` only where a trace shows one process reopening.
+
+
+## Report (2026-12-14 evening session)
+- Merge point: MP11 candidate `77795c0f38` (MP10 2411adb48e +  review fixes) (MP7 content + integration 87288d4c0f + the slices below); checks.sh all
+  clean incl. TS; area suites 1829 passed / 0 failed (`runs/s4`); full run `full-mp11` queued (box at the top). Not
+  landable until it reads green. full-mp7 (f82ce68548) ended rc=1; its non-base failures pass on the merged head
+  (`runs/m8a` 465 passed; vault = keychain line in an all-extras venv, env like setup x3).
+- A user can now: open the desktop or start the gateway on a very large home main wrote without the boot failing
+  (gateway attach ready in 3.3 s instead of "no endpoint after 60 s"; the two history indexes are built beside the
+  server in 120 s, cold) (`test_store_state_indexes` 10, `runs/idx-attach.txt`); have any process write while that
+  build runs (it gives way to every writer through the build/wanted locks; proven on a 60k-message file, warm: a
+  mid-build write on the 5 GB home was not timed); keep writing
+  after another process changed the schema (SQLite 3.53 "no such table: messages" once per connection, guarded in
+  `Database.write`); poll a kanban board from the desktop without the schema re-checked on every request
+  (`test_store_kanban_reconciled` rpc case).
+- Left: the build's notice is not shown by any client yet (server-stream notice; asked desktop-v1/terminal-v1),
+  and a late client cannot read the build's state; classic REPL / `chat -q` never build (they read with the
+  fallback queries); `open_state` per-open checks not built (~100 statements / ~3 ms per open, ~2 opens per TUI
+  start); item 8's route half (lead).
 
 ## Report (this session, for the lead)
 What a user can now do that they could not (test proving each):
@@ -227,6 +281,45 @@ writes on Anthropic/Bedrock; the cli resume-route finding (item 8); the strict x
   `x` at ..." (#22452, a security framing). The rewrite's brief had a different shape: fixed to main's.
 
 ## Log
+- 20:45 second advisor review on rw/users-next 77795c0f38: the build skips a non-WAL file (a rollback-journal
+  write takes the file whole once it spills: readers would wait; red without the check); each give-way doubles
+  the quiet asked for (1..60 s; PAUSED says the count); `Database.write` looks for a build before every try, not
+  only the first (no deterministic test: the order needs a hook inside SQLite's busy wait). Not traced: how often
+  state.db is written on a served, attached, idle gateway (found no periodic writer in src: no heartbeat rows, turn
+  leases only during turns); if writes come more often than one cold build, the build keeps giving way and
+  readers keep the fallback (logged with the count). Three shuffled single-process runs of the two new test files
+  (seeds 11 23 37, `scripts/shuffle_idx.py`): 15 passed each, nothing left running. checks.sh at 77795c0f38 clean
+  incl. TS (`checks-mp11.txt`); area suites `runs/s5` (s4's 141 files) running. Integration still 87288d4c0f.
+- 20:10 advisor review applied on rw/users-next: 06f25cd9b5 every writer in any process makes the build give way
+  (`<state.db>.build.lock` held by the build; a `Database.write` that finds it held holds
+  `<state.db>.build-wanted.lock`; the progress handler probes it): the agent's own `open_state`, `chat -q`, kanban
+  workers had only 4 x 5 s against an 82 s cold build; `before_write` hook removed; `_pending` closes its
+  connection. 2411adb48e additions-differential docstring. Mutations: writer never says it waits -> red; build
+  ignores a waiting writer -> red. Real symptom measured (`scripts/idx_attach.sh`, copy of fx-3000b with both
+  indexes dropped, cold page cache, load 44): `hermes gateway attach --start --json` ready in 3.3 s (scale's run
+  on the integration tree: "no endpoint after 60 s", exit 5); the indexes were built beside the gateway in 120 s
+  (`runs/idx-attach.txt`). 5.1 GB copy deleted. rw/scale-open (scale's "upgrading" attach state) read: no
+  conflict, complementary (note in scale.md). full-mp9 waiter must be replaced at the new head (MP10).
+  Branch coverage of state_indexes.py from its tests: 86% (`tmp/users/cov-idx.data`, measured at cda4cad014).
+- 19:30 rw/users-next = users-dev = e9361d95b4: + 4807ff637c (the build's progress handler never calls `busy`:
+  `Live.working` takes session locks, and `Live.send` writes its admission holding one: a deadlock window until
+  the sender's StoreBusy), cda4cad014 (the thread is a core.owner Background job; `state_indexes` in store's
+  `__all__`: checks.sh had found slop background 1 and a boundaries row), e9361d95b4 (busy-server case now bites).
+  Mutations on the final code: build at open 4 red, no schema guard 1, no give-way 1, ignores busy 1, no lock 1.
+  `runs/s1` (130 store/rpc/sessions/gateway-api/agent-session files at 38b0eaf079): 1760 passed, 1 failed =
+  test_rpc_conversation drop-mid-turn (the load flake seen 09:30; rerun alone in `runs/s2`). Server start on a
+  copy of fx-3000b without the indexes (`scripts/idx_start.py`, load 57): before (7e148d9b7d) start 9.1 s (build
+  inside the open, page cache warm; scale's cold run: 82 s), after: start 1.6 s, first list page 3.3 s without
+  the index, build done beside the server at 27.9 s, then 0.02 s pages (`runs/idx-start.txt`).
+- 19:05 rw/users-next (worktree tmp/users/next, from users-dev 7e148d9b7d): 38b0eaf079 index build beside the
+  server (+ SQLite 3.53 "no such table: messages" guard in Database.write: any DDL by another connection made the
+  first trigger-heavy insert of a connection that had read but not written fail once; 3.45 does not; main on this
+  runtime has it too), f0b6bde605 rpc kanban Reconciled. Five mutations red for the index tests (build at open,
+  no schema guard, no give-way, ignores busy, no lock), one for kanban. Build timing on a copy of scale's fx-3000b
+  (page cache warm, load 55): 3.7 s + 5.4 s (`scripts/idx_time.py`, copy at tmp/users/idx, 5.3 GB: delete after).
+  users-dev = 38b0eaf079; area suites (store/rpc/sessions/gateway-api/agent-session, 130 files) `runs/s1` running.
+  m8a (MP8 battery): 465 passed, 1 failed = test_cli_vault_vs_main (keychain line: all-extras venv vs main; env,
+  as setup x3). full-mp8 waits for a slot (w0 run 13, cli-v1 hold both).
 - 14:01 session ends with full-mp7 still waiting for a slot (7 other waiters, some since 09:20; slots: shipping
   13:20, plugins-v1-mp 13:42). Its waiter is detached (pid 1114570) and survives this session. On resume: read
   `runs/full-mp7.txt` (rc line) per the box at the top; record MP7 green or fix what it finds (bases known: browser
@@ -601,3 +694,26 @@ the gateway list actions unbudgeted until then (scripts/bench/scale/budgets.json
   active, compacted, _compressed_summary), replacing the unreleased `hermes_messages_uid` (state_upgrade.UID_INDEX;
   catalog._SHOWN_ROW names it with INDEXED BY). Cold scroll-back of a 3,597-row chat 2-3x faster (random uid pages
   were the cost). One-time build on the first open after the upgrade: 82 s on a 5.4 GB file under load ~20.
+
+## From core (2026-12-14 19:55 UTC): two small additions in hermes.store (FYI)
+rw/core-v1 d74d72e957 / 889c8db1fa: `SessionStore.repin(session_id, system_prompt, tool_surface, stable_chars)`
+(a model switch re-pins prompt and tools like inbox.adopt does) and `sessions.model_config._stable_prompt_chars`
+(store.STABLE_PROMPT_CHARS; the prompt's stable head length so a resumed Anthropic conversation keeps its split).
+Read back as StoredSession.stable_prompt_chars. Store differentials vs main pass. Lands with core's next merge point.
+
+## From terminal (W3, 2026-12-14 ~20:20 UTC): server-stream notices are shown in the terminal UI
+rw/terminal-v1 658c216fd6: the terminal UI follows the server stream (session null) from its first ready and says
+each `notice` once (keyed by id) in the conversation on screen. Test: apps/tui/tests/property/terminal-inputs.test.ts
+"a notice on the server's own stream is said once". It relies on the server sending the follow's `reset` first, as
+for a session stream. The desktop is not mine: tell desktop-v1 if it should show them too.
+
+## From integration (W0, 2026-12-14 ~20:55 UTC): `hermes import` can hang forever on a machine with a stuck mount
+src/hermes/services/backup/restore.py:159 calls os.sync() after staging: sync(2) flushes EVERY filesystem, so one
+unresponsive mount (dead NFS, FUSE, here a WSL virtiofs superblock since 19:12) leaves `hermes import` in D state,
+unkillable (seen today: kernel stack ksys_sync -> fuse_sync_fs -> request_wait_answer; it hangs every
+test_a_restored_home_equals_it / test_backup_and_import_screens run on this host). main's import does not sync at
+all. Same crash guarantee, scoped to the home: fsync each staged file before close and fsync the staging
+directories before the renames. services-backup's worker is gone; you are the closest owner (upgrade from main):
+please take it, or say so and I will.
+- (integration, 22:50 UTC) I took it: rw/w0s2 4e7a7c249d, restore.stage fsyncs each staged file (32 at a time) instead
+  of os.sync(); lands with integration batch 15. Merge the integration branch before your next merge point.

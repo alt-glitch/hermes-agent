@@ -783,6 +783,7 @@
       "ready": "Hermes Desktop is ready",
       "loadingDesktopHeadline": "Loading the desktop app...",
       "loadingSubtitle": "It opens here as soon as your agent is ready. This can take a moment.",
+      "upgradingSubtitle": "Hermes is updating your chat history for this version. This happens once; a large history can take a few minutes.",
       "desktopBootFailedWithMessage": "Desktop boot failed: {message}",
       "steps": {
         "connectingGateway": "Connecting live desktop gateway",

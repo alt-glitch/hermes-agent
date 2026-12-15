@@ -147,6 +147,27 @@ test('a full disk calls for space and Retry without reinstalling Hermes', async 
   })
 }, 120_000)
 
+test('a first start that upgrades a large history says so and opens the app when it is done', async () => {
+  world = await World.create([])
+  const fixed = join(world.dir, 'upgraded')
+  const window = await world.launch({
+    env: {
+      HERMES_DESKTOP_HERMES: join(FIXTURE, 'hermes-flaky.sh'),
+      SETUP_HERMES: HERMES,
+      SETUP_FIXED: fixed,
+      SETUP_UPGRADING: '1',
+    },
+  })
+  await inspect(window, 'upgrading', async () => {
+    await window.waitFor(shows('Hermes is updating your chat history for this version.'), 'the upgrade wait')
+    expect(await window.eval(shows("Hermes couldn't start"))).toBe(false)
+    await window.screenshot(`${world?.dir}/upgrading.png`)
+    writeFileSync(fixed, '')
+    // No Retry: the window keeps attaching while the backend upgrades, and opens once it serves.
+    await window.waitFor('!!document.querySelector(".portal-shell")', 'the app after the upgrade', 60_000)
+  })
+}, 120_000)
+
 // The Portal rail also has “Connections” and “Connected” behind the setup card.
 const connectEndpoint = async (window: AppWindow): Promise<void> => {
   await window.waitFor(

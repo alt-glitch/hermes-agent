@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import type { RequestId, SessionId } from '@hermes/wire'
-import { deliver, Journal, type PendingInput } from '../../src/app/journal'
+import { deliver, Journal, type PendingInput } from '../../src/run/journal'
 import { interpolate } from '../../src/run/shell'
 
 const homes: string[] = []

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.fs import FileLock
+from hermes.core.proc import probe_held
 
 BUSY_TIMEOUT_MS = 5000
 # Free space the copy needs beyond the file's own size, so the copy never fills the disk.
@@ -143,6 +144,17 @@ def backup(path: Path, conn: sqlite3.Connection, backup_dir: Path, label: str) -
     return target
 
 
+def _lock_of(path: Path) -> str:
+    return f"{path}.upgrade.lock"
+
+
+def running(directory: Path) -> bool:
+    """Whether a process is upgrading a store file in *directory* now (it holds that file's upgrade lock). The
+    first open after an update can rebuild a large history's indexes for minutes: whoever waits on a start that
+    opens these files tells that wait from a stuck start by asking this."""
+    return any(probe_held(lock) for lock in directory.glob("*.upgrade.lock"))
+
+
 def upgrade(path: Path, plan: Plan, *, backup_dir: Path | None, conn: sqlite3.Connection | None = None,
             ) -> UpgradeReport:
     """Run the plan's missing steps on the file at *path* (which exists). *conn*, when given, is
@@ -153,7 +165,7 @@ def upgrade(path: Path, plan: Plan, *, backup_dir: Path | None, conn: sqlite3.Co
         start = _check_version(path, conn, plan)
         if not due(conn, plan.steps):
             return UpgradeReport(path, (), NoBackup.NOT_REQUESTED, start, start)
-        with FileLock(f"{path}.upgrade.lock", timeout=None):
+        with FileLock(_lock_of(path), timeout=None):
             return _upgrade_locked(path, conn, plan, backup_dir)
     finally:
         if own:

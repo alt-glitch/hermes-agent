@@ -4,7 +4,7 @@ answers the metadata flags, refuses installs something else updates, and hands a
 
 import contextlib
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -76,7 +76,7 @@ def main(ctx: Context) -> int:
         environ=environ,
         label=lambda: install.version(install.refresh(facts.root, home, environ))[0],
         argv=tuple(sys.argv[1:]),
-        snapshot=_snapshot(args, home),
+        snapshot=_snapshot(args, home, environ),
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
         maintenance=lambda _say: migrate_profiles(home),
     )
@@ -163,7 +163,9 @@ def _updates(home: Home) -> dict[str, JsonValue]:
     return updates if isinstance(updates, dict) else {}
 
 
-def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str | None] | None:
+def _snapshot(
+    args: object, home: Home, environ: Mapping[str, str]
+) -> Callable[[Callable[[str], None]], str | None] | None:
     """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
     / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
     updates = _updates(home)
@@ -176,4 +178,4 @@ def _snapshot(args: object, home: Home) -> Callable[[Callable[[str], None]], str
         return None
     keep = updates.get("backup_keep", DEFAULT_KEEP)
     keep = keep if isinstance(keep, int) and not isinstance(keep, bool) else DEFAULT_KEEP
-    return lambda say: save(home.root, home.path, mode, keep, say).snapshot
+    return lambda say: save(home.root, home.path, mode, keep, say, environ).snapshot

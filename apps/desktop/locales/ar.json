@@ -783,6 +783,7 @@
       "ready": "Hermes Desktop جاهز",
       "loadingDesktopHeadline": "جارٍ تحميل تطبيق سطح المكتب...",
       "loadingSubtitle": "سيُفتح هنا بمجرد أن يصبح وكيلك جاهزًا. قد يستغرق هذا لحظة.",
+      "upgradingSubtitle": "يحدّث Hermes سجل محادثاتك لهذا الإصدار. يحدث هذا مرة واحدة فقط؛ وقد يستغرق السجل الكبير بضع دقائق.",
       "desktopBootFailedWithMessage": "فشل تشغيل سطح المكتب: {message}",
       "steps": {
         "connectingGateway": "جار الاتصال ببوابة سطح المكتب",

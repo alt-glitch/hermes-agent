@@ -118,6 +118,8 @@ export interface PendingPrompt {
   readonly at: number | null
   /** The server's receipt came back: it holds the prompt (stored, queued or running) from then on. */
   readonly admitted: boolean
+  /** The turn the receipt said this prompt started, before `turn.started` reaches the stream. */
+  readonly turn?: TurnId
 }
 
 /** The running turn as the server's live state holds it. */
