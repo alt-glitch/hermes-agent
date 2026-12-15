@@ -4,6 +4,19 @@ Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agen
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
 ## Merge points (integration landings; newest first)
+- **batch 18 (02:2x UTC 12-15)**: gateway-v1 MP5 a8ca782c6b (80de6c983c), panels MP6 b5e264f305 (c468aef260),
+  proofs MP2 3c5331ce1c (2a912a8ac8), + mine: c7c5a426fc lint (slop ruff rows from the merges), 395ab40844 TUI
+  fixtures gain cache_write_tokens (semantic clash). Conflicts resolved keeping both sides (session/engine/
+  sessions/policy/assembly/vault/methods; steers_returned = proofs' claim.taken over core's SteerInput). checks.sh
+  all clean incl. TS after the lint fix; contract/tern --check 0; formal all 19 as expected (formal-b18.out); tui
+  211/0, desktop 657/0, tern 25/0; area 74 files 562 passed / 4 failed (land/b18-area.out) = cli_vault keychain
+  (all-extras venv ENV, known), ts02 linear (load), 2 gateway (pass alone 2/2). users MP12 not taken (asked MP13).
+- **e9b9db51cf (batch 17, 01:48 UTC 12-15, pushed, 150 commits)**: plugins-v1 MP4 b9b31b4439 (07d03896bb), core-v1
+  MP6 ead398377a (5155f816f8; conflicts with plugins MP4 in agent/session, rpc/assembly, rpc/live/engine resolved
+  keeping both; contract regenerated; tern rebuilt), f9f4738038 import sort. checks.sh all clean incl. TS
+  (land/checks-b17c.txt + ruff rerun); contract/tern --check 0; tui 211/0, desktop 634/0, tern 25/0; formal all 15
+  as expected (formal-f9f4.out); area 159 files 1657 passed / 2 failed (REPL slash-confirm load; browser
+  real-profile kill race, 9/9 alone). Main checkout: just tui build done.
 - **FULL RUN 14 at b7ff34b396 (00:13-01:37, load 85-100)**: 8826 passed, 21 failed, 6 errors, 63 skipped (reasons;
   one HERMES_MAIN-family skip = main's optional anthropic extra), 17 xfailed. First full run to finish since 19:12
   (restore fix). Classified (land/full14-rerun1.log, alone in the main checkout): pass alone = slash context_all,
@@ -1246,3 +1259,11 @@ discovery: fix comes in MP6).
   ProcessLookupError; passes alone 9/9; told plugins-v1). checks/contract/tern/tui 211/desktop 634/tern 25 clean.
   Lands when run 14 ends; then main checkout: `just tui build` (core wire change), formal if formal/ changed.
 - 01:37 formal at w0s f9f4738038 (core MP6 changed formal/gateway_session): all 15 models as expected (formal-f9f4.out).
+- 01:48 LANDED BATCH 17 = e9b9db51cf. FULL RUN 15 queued at it (tmp/w0/full15, timings run 14). Main checkout FROZEN once it starts; next landings stage in w0s (rw/w0s3).
+- 01:49 BATTERY at e9b9db51cf started: /home/dev/workspaces/_refs/tmp/w0/battery.Mi3Z
+- 01:50 BATCH 18 staging in w0s rw/w0s3: 80de6c983c gateway-v1 MP5 a8ca782c6b (conflicts with core/plugins resolved keeping both; one approvals.timeout reader).
+- 01:50 + c468aef260 panels MP6 b5e264f305 (vault/session/assembly/methods unions; generated files regenerated).
+- 01:55 + 2a912a8ac8 proofs MP2 3c5331ce1c (steers_returned: claim.taken (proofs' fix) over SteerInput (core); 16 steer/hold tests pass).
+- 01:56 users MP12 44021184fd NOT merged (9 semantic conflict files with core MP6): asked users to merge the integration branch and record MP13.
+- 01:58 c7c5a426fc lint fix (slop ruff rpc 10>9, tools 8>7 from the merges; now 0 rose).
+- 02:12 395ab40844 TUI fixtures gain cache_write_tokens (semantic clash: gateway MP5 wire field vs newer stop tests; tui 3 red -> 211/0). formal all 19 models as expected (formal-b18.out); desktop 657/0; tern 25/0.

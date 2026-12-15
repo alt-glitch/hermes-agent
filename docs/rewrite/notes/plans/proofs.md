@@ -16,6 +16,17 @@ merge points                   [##########] MP1 56abc49123, MP2 3c5331ce1c recor
 Host: every sync(2) hangs (stuck FUSE superblock; see overall.md "From proofs" 22:50 and "From core" 20:5x).
 main's pm worker calls sync(), so differential tests that build a main home hang until a WSL restart.
 
+## Round 3 (2026-12-15, from 01:15 UTC): raise agent/core/rpc to 75% own-set branches; finish shuffles
+- Re-measure on the worktree (sets-wt5, runs-wt5, jobs-wt5.txt; TREE=worktree): cov agent/core/rpc started 01:25.
+  Note: worktree edits landed during those runs (routing, census); the final per-package figure is re-measured.
+- [x] 8ce7250db3 model: routing.is_local = main's is_local_endpoint (Compose names, Tailscale 100.64/10,
+  host.docker.internal; main 8c3935ebe8, 6513138f26): those routes had the 120 s read timeout, not 1800 s.
+  model_options._local_pin's duplicate rule removed. test_model_local_endpoint_vs_main.py red before, green after.
+- [x] 0714516e9a census: install snapshot fields = main's (provider aliases, local model, prepare_ahead, language;
+  core.i18n.profile_language: HERMES_LANGUAGE wins when set). test_agent_census_vs_main.py red before.
+  Platform count handed to the lead (overall.md "From proofs" 02:10). Regression set for i18n/metrics running.
+- Next: read runs-wt5 per-file missing branches; targets with no test anywhere first.
+
 ## Merge points
 - **MP2 RECORDED (2026-12-15 01:10 UTC): rw/proofs 3c5331ce1c** = MP1 + the store follow-up (refused link is
   an ordinary open error, one plain CLI line; operator's linked store tightened as main's registry does).

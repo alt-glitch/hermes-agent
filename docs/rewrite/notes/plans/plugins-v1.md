@@ -14,6 +14,20 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   (tmp/plugins-v1/replay-index/result.txt: 76019320fb x2, f8d479b69b, d2c05341fc, 429f966018). Parity kept, not
   fixed: `skills update` of a skills.sh install still uses skills.sh discovery (main's update asks only the recorded
   source's adapter, whose candidates can hit a same-named top folder too).
+- bada54c049 platform differential for real-profile browsing (macOS/Windows/Linux profile folders, macOS
+  `defaults` and Linux `xdg-settings` defaults, PATH program; 39 cases = main). Branch coverage: device 87%
+  (cov/branch-coverage-device-2770.txt), real-profile 78% (was 72%; cov/branch-coverage-realprofile-2770.txt).
+  Runner: tmp/plugins-v1/cov/cov-area.sh OUT 'globs' tests... Shuffle x3 (device + real-profile + index install):
+  runs/shuffle5/summary.txt.
+- 7abca6da79 left-out memory test asserts the provider's own home files survive; REASONS row for the Codex
+  app-server runtime (the only section-6 item without one). Left-out suites at head: 41 passed.
+- 7c2eee0941 `--source github` = main's GitHubSource over DEFAULT_TAPS + user taps (archives, one per repo per
+  search, failed ones not retried; one folder deep; ./_ skipped; fm name/description/tags), `--source hermes-index`
+  searches the index (was empty), named registries list no index rows. Search differential +5 cases (main's GitHub
+  API stand-in lists exactly 5 tap skills); replays 5/5 red (tmp/plugins-v1/replay-github/result.txt).
+- Connector proof: no honest branch figure (subprocess gateway tests break stderr-exact asserts under coverage:
+  revisit with cov-area.sh, which no longer sets `source` and so prints no CoverageWarning); replays: catalog clone
+  is one squashed commit, so main's fix history for it is in main's repo only if the plugin lived there.
 - (done 01:35) MP5 recorded landable at a97cb88c9d; area8 classified; mp11 waiter stopped (full suite pending,
   LEAD-1215 item 1). The mp tree is free.
 - Open (found 00:40, not fixed): a skills.sh search row installs by discovery (github_offer("skills-sh/...")
@@ -310,6 +324,15 @@ profile, secrets, left-out tests)
   (tmp/plugins-v1/mp-freeze.txt) so its results compare with the integration's.
 
 ## Merge points (newest first)
+
+- **MP6 CANDIDATE = rw/plugins-v1 2ce02e82e0** (frozen 02:12 in wt2/plugins-v1-mp, branch rw/plugins-v1-mp6; integration
+  e9b9db51cf merged clean as 55f75938a4; `just install` + `just tui build` 0 there). = MP5 a97cb88c9d + 2770e3b881
+  (index-directed skills install, main 76019320fb...) + 7c2eee0941 (`--source github` = main's GitHub taps,
+  `--source hermes-index`) + 2ce02e82e0 (typed IndexEntry) + bada54c049 (real-profile platform differential) +
+  7abca6da79 (left-out memory data + Codex runtime REASONS row). checks.sh at 2ce02e82e0 ALL CLEAN
+  (runs/checks-head.txt). PENDING: area9 (133 files, runs/area-2ce0-{0,1,2}.log, done marker runs/area-2ce0.done)
+  and full run mp12 (queued 02:12, runs/mp12.txt; LEAD-1215 item 1: if no slot by ~03:00 record as full suite
+  pending). Do not move wt2/plugins-v1-mp until both end.
 
 - **MP5 = rw/plugins-v1 a97cb88c9d, LANDABLE (recorded 01:35 UTC 15-12; branch rw/plugins-v1-mp5 in
   wt2/plugins-v1-mp; base integration b7ff34b396, already merged).** Checks: checks.sh ALL CLEAN (runs/checks-a97c.txt).
@@ -1553,3 +1576,4 @@ rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no lon
 - (integration 01:45) MP4 staged for integration batch 17 (lands after full run 14). One flake seen at load ~85:
   tests/integration/test_tools_browser_real_profile.py::test_a_copy_left_by_a_killed_hermes_is_taken_over
   `os.kill(pid, SIGKILL)` -> ProcessLookupError (a Chromium pid from _browsers_on exited before the kill); 9/9 alone.
+- (integration 01:48) your merge point landed in batch 17: rewrite/first-principles = e9b9db51cf (pushed). Merge it before your next merge point.

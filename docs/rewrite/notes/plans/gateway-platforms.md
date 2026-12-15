@@ -7,26 +7,54 @@ Row count: `.venv/bin/python /home/dev/workspaces/_refs/tmp/gateway-v1-caps/coun
 Context: plans/gateway-v1.md (checklist item 2/3, status log, "From gateway-caps"), gateway-v1-caps.md.
 NEVER export BENCH_CWD. Kill by pid, never pkill -f. Full suite only via _refs/full-suite.sh.
 
-## Progress board (updated each slice; 2026-12-15 02:05 UTC)
+## Progress board (updated each slice; 2026-12-15 03:15 UTC)
 - Capability rows   [#########-] 198/218 on line B (count.py; telegram:buttons now counted: CASES literal);
                                  20 left: relay 12, threads 4, telegram:inbound:sticker, discord:voice, slack:drafts,
                                  api_server
-- Merge points      [#####-----] MP1 landed. Line A: MP4 candidate b1a62d043f (= MP3 + integration b7ff34b396;
-                                 supersedes MP2/MP3; full suite pending). Line B: MP-B4 being checked (approval cards)
+- Merge points      [######----] MP1 landed. Line A: MP5 candidate 5c9b8b98a9 (supersedes MP2-MP4; full4 queued).
+                                 Line B: MP-B4 candidate f044113816 (approval cards; fullb3 queued; after gateway MP5)
 - Approval buttons  [########--] telegram, slack, discord, matrix, teams, whatsapp_cloud = main's cards (bites: 5/5
                                  red with the old adapters). Left: long-command cut (#62359: whole command sent ahead,
                                  else Deny only), smart deny (not on the wire), relay:buttons
-- Cron pictures     [----------] main sends a cron result's MEDIA: files as attachments (scheduler_delivery_media);
-                                 rewrite's Courier._send (gateway/cron_host.py:85) sends the MEDIA: line as text
+- Cron pictures     [##########] done in MP5 (5718819e25): MEDIA: files attached after the text, as main's cron
+- Telegram bursts   [##########] photo bursts done in MP5 (5c9b8b98a9); text batching and albums earlier
 - Pictures grouped  [----------] LEAD-1215 item 10: group as main did (Discord/Slack/Signal/email/Telegram album/
                                  Mattermost/Matrix send_multiple_images), name files per platform as main
-- Telegram depth    [######----] left: stickers, photo bursts, text+photo pairing, DM topics, clarify buttons
+- Telegram depth    [######----] left: stickers, text+photo pairing (check: the burst already joins them), DM topics, clarify buttons
 - Relay (12 rows)   [----------] nobody owns it: mine after the above
 - Discord voice     [----------] LEAD-1215 item 9: speak in voice channels (discord.py[voice] + davey), listening
                                  = one plain "not available on Discord yet" message, typed receive seam kept
 - Slack leftovers   [----------] after gateway MP5 lands (reaction markers, grace follow-ups)
 
 ## Merge points
+### MP-B4 candidate (line B, LANDS AFTER gateway MP5 rw/gateway-v1-next a8ca782c6b; supersedes MP-B3; fullb3 queued): rw/gateway-platforms-n f044113816 (2026-12-15 ~03:15 UTC)
+= MP-B3 03a7ff5260 + rw/gateway-v1-next a8ca782c6b (bcf87ec718: tern bundle only) + approval cards
+(8ed6872130 SDK OutApproval.choices/Decision/Choice, base labels on generic buttons; 2dda3fd1f0 slack; 9ece7534fd
+discord; 0918070ffb whatsapp_cloud; cde245a073 + 4daf2f1659 teams; 4b583e47d8 matrix) + line A MP5 5c9b8b98a9
+(1c15ed5334; conflicts in delivery/writes.py and feed.py imports only) + f044113816 (a stray .orig removed).
+What a user gets: on Slack, Discord, Matrix, Teams and WhatsApp Cloud the approval card reads, looks and is
+answered as main's (Telegram's already did); WhatsApp Cloud answers in one tap (Approve / Deny).
+- Rows 192 -> 198 of 218 (count.py): discord/slack/matrix/teams/whatsapp_cloud:buttons + telegram:buttons counted.
+- checks.sh at 1c15ed5334 WITH TypeScript: all clean (checks-n7.txt; ty found 8 in teams at 0918070ffb..cde245a073
+  -> fixed in 4daf2f1659, checks-n6.txt was before that fix).
+- Area at 1c15ed5334: whole capability differential + approvals + linked images + slack/matrix/teams/
+  whatsapp_cloud/discord integration + gateway_telegram + media delivery + cron e2e + telegram refusals:
+  300 passed (area-n7.log).
+- Bites: the five adapters put back at 8ed6872130 -> {slack,discord,matrix,teams,whatsapp_cloud}:buttons 5 red.
+- fullb3 queued ~03:15 from wt2/gateway-platforms-nb (ff to f044113816; tmp/gateway-platforms/fullb3.out).
+### MP5 candidate (line A; supersedes MP4; full4 queued, LEAD-1215 item 1): rw/gateway-platforms 5c9b8b98a9 (2026-12-15 ~02:45 UTC)
+= MP4 b1a62d043f + 5718819e25 (a cron result's MEDIA: files arrive as attachments after its text, as main's
+cron live lane; Lane.attach shared with the feed) + 5c9b8b98a9 (Telegram photos sent one by one become one turn:
+Settle.media, main's 0.8 s photo bursts, HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS).
+- checks.sh at 5c9b8b98a9 WITH TypeScript: all clean (tmp/gateway-platforms/checks-mp5.txt).
+- Area: tests/e2e/test_cron_gateway.py 3/3 (new picture test; the webhook one failed once with KeyError
+  'delivery_id' under load and passed 3/3 alone: a 503 before the listener is ready, test fragility, base);
+  media delivery + line + mattermost + gateway voice + discord integration + cron e2e 56 passed; telegram
+  gateway/album/refusals + album differential 26 passed (+3 vs main); robust clock + settle users 91 passed.
+- Bites (restored with git): cron_host before 5718819e25 -> picture test red (no file sent); burst/telegram/SDK
+  before 5c9b8b98a9 -> photo burst test red (two model calls).
+- full4 queued ~02:10 from wt2/gateway-platforms-b, fast-forwarded to 5c9b8b98a9 at 02:45 before it started
+  (tmp/gateway-platforms/full4.out). DO NOT edit -b while it runs.
 ### MP4 candidate (line A; full4 queued 02:10 from -b; LEAD-1215 item 1): rw/gateway-platforms b1a62d043f (2026-12-15 ~01:25 UTC)
 = MP3 d2650e25ff + integration b7ff34b396 (sync(2) fix 4e7a7c249d). Supersedes MP2/MP3 (same src). checks.sh
 at b1a62d043f WITH TypeScript (just install): all clean (tmp/gateway-platforms/checks-mp4.txt). Area at
@@ -271,6 +299,46 @@ Start (integration 87288d4c0f): 173/218 rows proven.
     deadline" (cap 1024), buttons "✅ Approve" (once) and "❌ Deny" only (984e6cb5b8).
   Not carried by the rewrite's wire: smart deny (ApprovalPrompt has no flag) -> open item.
 
+- Pictures grouped (LEAD-1215 item 10, intent 02:50): main batches a reply's pictures (MEDIA: image files AND linked
+  URLs, base.py:4106 / run_notifications.py:273 / kanban_watchers.py:191) into ONE send_multiple_images call:
+  discord: one message per 10 (adapter_media.py:209), content = first alt, URL pictures downloaded as
+    image_<n>.<ext> (n = index among the message's files), local files keep their basename, oversized skipped with
+    platform.discord.media.image_skipped_too_large; a chunk failure falls back to one per picture.
+  slack: files_upload_v2(file_uploads=...) 10 per call (adapter.py:2951); signal: one RPC per chunk, alt texts
+    dropped (Signal caption KEPT in the rewrite: REASONS row stays, LEAD 10); email: one mail per batch, local
+    files attached, URL pictures as platform.email.image_line in the body; mattermost: one post per 5 file_ids;
+    telegram: sendMediaGroup albums (GIFs via sendAnimation, one each); matrix: one message each, caption
+    "alt (i/n)". Every other adapter: base loop (one write per picture).
+  Rewrite design: SDK `Outbound.files: tuple[OutFile, ...]` (several pictures in one message) + AdapterCaps
+  `album: int` (pictures per message; 1 = one each); the feed groups a reply's picture directives and downloaded
+  linked pictures into chunks of `album`; adapters with album > 1: discord 10, slack 10, signal (main's chunk),
+  email (all), mattermost 5, telegram 10 (sendMediaGroup). Names per platform as main (Discord image_<n>, Slack
+  image_<n>, Matrix/Mattermost URL name): reverses the "one naming rule" REASONS row and the rigs' _batch_named
+  normalisation (slack.py, discord.py rigs).
+- Long-command approval cut (#62359, intent 02:50): main renders each card within its platform cap
+  (telegram 4096 UTF-16 escaped, discord 2000, slack 3000 section, whatsapp_cloud 1024, matrix/teams 2000 command
+  budget); a cut preview is preceded by the whole command in a fence (send_full_command, split by the adapter) and
+  says "Preview shortened: the full command (N characters) is in the message above."; when it cannot be shown
+  whole (a ``` inside, or a split that could lose a chunk) the card offers Deny only and says
+  gateway.exec_approval.truncated_deny_only. Needs: the gateway to know the adapter's card budget (AdapterCaps or
+  OutApproval carrying `whole: bool` decided by the feed with a per-adapter `approval_budget`), and the runtime's
+  answer path to refuse an Allow on a Deny-only prompt (choices on the prompt).
+- Discord voice (LEAD-1215 item 9, intent 02:50): main's /voice join|channel (run_voice.py:238): needs a guild,
+  the caller in a voice channel (channel_guild_only / channel_not_in_voice), joins (discord.py VoiceClient;
+  channel_join_failed / channel_deps_missing / channel_join_permissions), binds the text channel, sets the
+  chat's voice mode to "all" and says channel_joined; replies are spoken in the voice channel (play_tts /
+  play_in_voice_channel, adapter.py:3341/3619) besides the text; /voice leave (channel_not_joined / channel_left)
+  sets "off"; an idle timeout leaves. Rewrite today: ChatVoice.command answers channel/join/leave with
+  channel_unsupported (delivery/voice.py:76). To build: Discord adapter voice seam (join(guild, user) -> channel
+  name | refusal, leave, play(path)) on its discord.Client (gateway_socket.Socket), ChatVoice routing for
+  Discord, the joined message worded "I'll speak my replies here; listening isn't available on Discord yet",
+  and a typed receive seam left empty. Proof needs a voice-gateway stand-in (discord.py's voice websocket + UDP
+  IP discovery): large; the join/leave/refusal texts can be proven against main's run_voice with a fake
+  adapter first.
+- Relay (12 rows): main's gateway/relay/ is 6433 lines (descriptor-negotiated media/edit/delete/buttons/
+  reactions/threads/drafts over a connector WebSocket); the rewrite's platforms/relay.py (347 lines) is text only.
+  A multi-session item: start with the descriptor (capabilities) and media/edit/delete rows.
+
 ## Status log
 - 18:30 created worktree; plan written.
 - 18:40 MP1 recorded (9941a2ab7c). Next: Telegram (albums/stickers need runtime.py/burst.py, after -next2), relay rows, sms/ntfy/api_server platform rows, slack:drafts.
@@ -337,3 +405,7 @@ rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no lon
 - 01:15 MP3 (line A, d2650e25ff: Telegram 400 = refused) and MP-B3 (03a7ff5260) recorded. full3 ~10%; fullb2
   waiting. Next session: triage full3 -> MP2/MP3; approval cards discord/slack/matrix/teams/whatsapp_cloud;
   cron/kanban linked pictures; Telegram photo bursts (line A); relay rows.
+- 03:15 MP5 (line A 5c9b8b98a9: cron pictures, Telegram photo bursts) and MP-B4 (line B f044113816: approval cards
+  on 5 more platforms) recorded; full4 (-b) and fullb3 (-nb) queued. Next session, in order: triage full4/fullb3;
+  long-command approval cut (#62359, intent above); pictures grouped (LEAD 10, intent above: SDK Outbound.files +
+  AdapterCaps.album, per-platform names); Discord voice out (LEAD 9, intent above); relay rows.
