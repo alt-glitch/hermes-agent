@@ -94,10 +94,9 @@ from hermes.tools.device.descriptor import agent_host_summary
 from hermes.tools.device.prompt import block as device_block
 from hermes.tools.device.schema import offered
 from hermes.tools.exec import Notice as ProcessEvent
-from hermes.tools.exec import PolicyError
+from hermes.tools.exec import PolicyError, process_values
 from hermes.tools.exec import completions as process_events
 from hermes.tools.exec import policy as terminal_policy
-from hermes.tools.exec import process_values
 from hermes.tools.exec.environment import reattach
 from hermes.tools.questions.waits import HumanWaits
 
