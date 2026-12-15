@@ -24,7 +24,7 @@ from hermes.core.home import Home, ProfileId, ProfileRetired
 from hermes.rpc.transport import daemon
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
-from hermes.store.state_upgrade import TIMESTAMP_INDEX
+from hermes.store.state_upgrade import OVERLAY_OBJECTS
 
 SUBPROTOCOL = Subprotocol("hermes.wire.v1")
 
@@ -235,13 +235,14 @@ def test_ensure_starts_one_server_and_attach_hands_out_single_use_tickets(home: 
 
 
 def test_a_start_held_by_a_store_upgrade_says_upgrading_then_serves(home: Path) -> None:
-    """The first start after an update builds this version's history indexes before the gateway publishes its
-    endpoint: 90 s cold on the scale fixture (12k conversations, 975k messages), past every dial's deadline. A
-    dial that times out meanwhile hears `upgrading` (the desktop waits and dials again), not `deadline` (the
-    desktop's failure screen); the next dial gets the same gateway once the upgrade is done."""
+    """The first start after an update upgrades the file before the gateway publishes its endpoint, and on a
+    large history a step can outlast every dial's deadline (`main`'s FTS rebuild is one statement over every
+    message). A dial that times out meanwhile hears `upgrading` (the desktop waits and dials again), not
+    `deadline` (the desktop's failure screen); the next dial gets the same gateway once the upgrade is done."""
     seed(home, 2)
+    kind, name = OVERLAY_OBJECTS[0]  # an earlier build's lineage index: the upgrade's first step drops it
     with closing(sqlite3.connect(home / "state.db")) as conn:
-        conn.execute(f"DROP INDEX {TIMESTAMP_INDEX}")  # what a file from before this version lacks
+        conn.execute(f"CREATE {kind.upper()} {name} ON sessions(id)")
     upgrade = FileLock(f"{home / 'state.db'}.upgrade.lock", timeout=5)
     upgrade.acquire()  # another process is upgrading the file: the gateway's open waits for it
     try:
@@ -254,7 +255,7 @@ def test_a_start_held_by_a_store_upgrade_says_upgrading_then_serves(home: Path) 
         ready = daemon.attach(Home.at(home), start=True, timeout=60)
         assert ready["state"] == "ready", ready
         with closing(sqlite3.connect(home / "state.db")) as conn:
-            assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (TIMESTAMP_INDEX,)).fetchone()
+            assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone() is None
         assert daemon.attach(Home.at(home), start=True, timeout=3)["state"] == "ready"
     finally:
         record = home / "rpc" / "endpoint.json"
