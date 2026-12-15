@@ -843,3 +843,35 @@ def test_an_owed_config_migration_never_fails_the_update(setup: tuple[Path, Path
     receipts = sorted((home / "logs" / "update_receipts").glob("update_*.json"))
     steps = [[s for s in json.loads(r.read_text())["steps"] if s["name"] == "config_migration"] for r in receipts]
     assert [[s["ok"] for s in found] for found in steps] == [[False], [False]], steps
+
+
+def test_a_damaged_checkout_inside_another_repository_is_never_touched(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` 41655ba60f (#146032): with the checkout's `.git` damaged, git walks up to the repository enclosing it
+    (a home directory kept in git), where the update's lock, stash and reset would land. The update refuses before
+    any of them and names the installer's repair for this checkout."""
+    work, home, tree = setup
+    _git(home, "init", "-q", "-b", "main")
+    (home / "dotfile").write_text("the person's own\n")
+    _git(home, "add", "dotfile")
+    _git(home, "commit", "-q", "-m", "home in git")
+    (home / "dotfile").write_text("an edit of theirs\n")
+    (tree.root / ".git" / "HEAD").unlink()
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert f"✗ git resolves this checkout to the enclosing repository {home}; refusing" in out
+    assert f"✗ This Hermes checkout's git data is damaged (git no longer recognizes {tree.root / '.git'})" in out
+    assert f"bash -s -- --dir {tree.root}" in out
+    assert (home / "dotfile").read_text() == "an edit of theirs\n"
+    assert _git(home, "stash", "list") == "" and not (home / ".git" / "hermes-update.lock").exists()
+
+
+def test_a_checkout_git_rejects_gets_the_installer_repair(setup: tuple[Path, Path, Tree]) -> None:
+    """`main`'s `_print_fetch_failure`: a fetch that fails because git cannot open the checkout itself is no
+    network problem; the person is told to run the installer on this checkout, then git's words."""
+    work, home, tree = setup
+    (tree.root / ".git" / "HEAD").unlink()
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert f"✗ This Hermes checkout's git data is damaged (git no longer recognizes {tree.root / '.git'})" in out
+    assert "  fatal: not a git repository" in out

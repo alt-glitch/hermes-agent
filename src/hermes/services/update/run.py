@@ -116,6 +116,14 @@ class Receipt:
 
 
 def update(run: Run, say: Say) -> int:
+    enclosing = run.tree.enclosing()
+    if enclosing is not None:  # before the lock: git would put even that in the other repository (main #146032)
+        say(f"✗ git resolves this checkout to the enclosing repository {enclosing}; refusing to stash, reset or "
+            "clean it.")
+        say(f"✗ {run.tree.damaged()}")
+        receipt = Receipt(run)
+        receipt.step(Phase.RESOLVE, Outcome(False, f"git resolves the checkout to {enclosing}"))
+        return receipt.finish("failure", 1)
     common = run.tree.git("rev-parse", "--git-common-dir").stdout.strip() or ".git"
     lock = FileLock(run.tree.root / common / "hermes-update.lock", timeout=0)
     try:

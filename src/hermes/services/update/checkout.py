@@ -6,6 +6,7 @@ environment of the new tree exists.
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -75,6 +76,38 @@ class Tree(NamedTuple):
     def short(self, commit: str | None = None) -> str:
         done = self.git("rev-parse", "--short=10", commit or "HEAD")
         return done.stdout.strip() if done.returncode == 0 else (commit or "?")[:10]
+
+    def enclosing(self) -> str | None:
+        """The other repository git resolves this checkout to, or None when git sees the checkout itself (or
+        cannot run). With a damaged `.git`, git walks up to the nearest enclosing repository (a home directory
+        kept in git), and every stash, reset and lock of the update would land there (`main` #146032)."""
+        top = self.git("rev-parse", "--show-toplevel")
+        found = top.stdout.strip()
+        if top.returncode != 0 or not found:
+            return None
+        return None if _same(found, self.root) else found
+
+    def rejected_by_git(self, stderr: str) -> bool:
+        """A fetch failed because git cannot open the checkout itself, not because of its remote (git says
+        `fatal: not a git repository` for a broken remote too, so the checkout must also fail to resolve)."""
+        if not any(line.startswith("fatal: not a git repository") for line in stderr.splitlines()):
+            return False
+        top = self.git("rev-parse", "--show-toplevel")
+        return top.returncode != 0 or not _same(top.stdout.strip(), self.root)
+
+    def damaged(self) -> str:
+        """`main`'s repair for a checkout git rejects: the installer pointed at THIS checkout (a bare one-liner
+        would rebuild the default directory and leave a `--dir` install broken)."""
+        if sys.platform == "win32":
+            quoted = "'" + str(self.root).replace("'", "''") + "'"
+            repair = ("& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1)))"
+                      f" -InstallDir {quoted}")
+        else:
+            repair = ("curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --dir "
+                      f"{shlex.quote(str(self.root))}")
+        return (f"This Hermes checkout's git data is damaged (git no longer recognizes {self.root / '.git'}), so it"
+                " cannot be updated in place.\n  Run the installer again to repair it; it moves the damaged checkout"
+                f" aside and keeps your config and chats:\n    {repair}")
 
     def is_new(self) -> bool:
         """This checkout holds the rewrite (its pm under `src/`), not `main`."""
@@ -173,6 +206,10 @@ class Tree(NamedTuple):
             tail = (done.stderr.strip() or done.stdout.strip()).splitlines()[-1:] or [""]
             return Outcome(False, f"`hermes config path` exited {done.returncode}: {tail[0]}")
         return Outcome(True, done.stdout.strip())
+
+
+def _same(found: str, root: Path) -> bool:
+    return os.path.normcase(os.path.realpath(found)) == os.path.normcase(os.path.realpath(root))
 
 
 def clean_environment(environ: Mapping[str, str]) -> dict[str, str]:
