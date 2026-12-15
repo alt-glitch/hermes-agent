@@ -91,7 +91,7 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
 
     def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: dict[str, Any] | None = None,
               environ: dict[str, str] | None = None, *, block: dict[str, Any] | None = None,
-              home_channel: bool = True) -> Chat:
+              home_channel: bool = True, soul: str | None = None) -> Chat:
         base = tmp_path / ("main" if main else "new")
         home = base / "home"
         home.mkdir(parents=True)
@@ -100,6 +100,8 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
         provider = fake_provider.serve([dict(step) for step in script], base / "requests.jsonl")
         closers.append(lambda: (provider.shutdown(), provider.server_close()))
         (home / "config.yaml").write_text(_config(provider, standin, main, config, block))
+        if soul is not None:
+            (home / "SOUL.md").write_text(soul + "\n", encoding="utf-8")
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
                                    f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_REQUIRE_MENTION=false\n"
                                    + (f"TELEGRAM_HOME_CHANNEL={USER}\n" if home_channel else "")

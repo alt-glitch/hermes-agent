@@ -630,7 +630,9 @@ class Runtime:
                 return None
             self.feed(route.session)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
-                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd), skill=skill,
+                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd,
+                                          project_files=not self._skips_context_files(inbound.chat.platform)),
+                        skill=skill,
                         attachments=tuple(AttachmentId(a) for a in attachments), hold=hold)
             live, catalog = app.services.live, app.services.catalog
             try:
@@ -658,6 +660,14 @@ class Runtime:
             self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
         return receipt
+
+    def _skips_context_files(self, platform: str) -> bool:
+        """`gateway.platforms.<platform>.skip_context_files`: this platform's conversations read no project
+        context files (`main` 003b4c8893, to cut agent build latency). `hermes gateway setup` writes
+        `gateway.platforms` as a list of names: any shape but a mapping sets nothing (`main` likewise)."""
+        platforms = layers.get(self.tree, "gateway", "platforms")
+        block = platforms.get(platform) if isinstance(platforms, Mapping) else None
+        return isinstance(block, Mapping) and bool(block.get("skip_context_files"))
 
     def _first_contact(self, route: Route, inbound: Inbound) -> None:
         if self.first_contacts is not None and inbound.chat.is_dm:

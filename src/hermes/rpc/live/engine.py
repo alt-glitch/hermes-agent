@@ -590,7 +590,8 @@ class AgentEngine:
                               reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
                               yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
                               accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
-                              ignore_user_config=create.ignore_user_config, max_turns=create.max_turns)
+                              ignore_user_config=create.ignore_user_config, max_turns=create.max_turns,
+                              project_files=create.project_files)
         if source == "cli":
             options = local_chat(options)
         if source == "desktop" and not (create and create.cwd):
