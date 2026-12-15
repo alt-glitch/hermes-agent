@@ -227,12 +227,19 @@ class Repositories:
 
     def __init__(self, http: Http, endpoints: Endpoints) -> None:
         self.http, self.endpoints = http, endpoints
-        self.archives: dict[str, bytes] = {}
+        self.archives: dict[str, bytes | HttpError] = {}
 
     def archive(self, repo: str) -> bytes:
+        """The repository's archive; one that could not be downloaded is not asked for again in this fetch."""
         if repo not in self.archives:
-            self.archives[repo] = _archive(repo, self.http, self.endpoints)
-        return self.archives[repo]
+            try:
+                self.archives[repo] = _archive(repo, self.http, self.endpoints)
+            except HttpError as error:
+                self.archives[repo] = error
+        kept = self.archives[repo]
+        if isinstance(kept, HttpError):
+            raise kept
+        return kept
 
     def folder(self, github_id: str) -> tuple[str, str, dict[str, bytes]] | None:
         """`owner/repo/path` (`owner/repo/` is the repository root): (repo, path, files), or None when that folder

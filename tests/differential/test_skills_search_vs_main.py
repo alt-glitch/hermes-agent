@@ -10,8 +10,10 @@ identifier (the higher trust kept), stably sorted by trust and cut to `--limit`.
 order is the order its sources finished in, so rows are compared in order of trust and as a set within each level.
 """
 
+import io
 import json
 import subprocess
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -131,8 +133,47 @@ def _clawhub(request: Recorded) -> Reply | None:
     return Reply(CLAW_SKILLS[slug]) if slug in CLAW_SKILLS else Reply({"error": "not found"}, 404)
 
 
+# Default taps `main`'s GitHubSource lists for --source github (the rest answer 404): one folder deep under the tap's
+# path, a folder starting with `.` or `_` skipped, a folder with no SKILL.md skipped, front matter or folder name.
+REPOS: dict[str, dict[str, str]] = {
+    "anthropics/skills": {
+        "skills/pdf/SKILL.md": "---\nname: pdf\ndescription: Work with PDF documents\n---\n\n# PDF\n",
+        "skills/_drafts/SKILL.md": "---\nname: pdf-draft\ndescription: a pdf draft\n---\n",
+        "skills/deep/pdf-nested/SKILL.md": "---\nname: pdf-nested\ndescription: pdf too deep\n---\n",
+        "skills/no-manifest/README.md": "pdf\n",
+        "skills/tagged/SKILL.md": "---\nname: tagged\ndescription: Docs\nmetadata:\n  hermes:\n    tags: [PDF]\n---\n",
+        "skills/plain/SKILL.md": "# a pdf skill with no front matter\n"},
+    "openai/skills": {
+        "skills/.curated/pdf-forms/SKILL.md": "---\nname: pdf-forms\ndescription: Fill PDF forms\n---\n",
+        "skills/.system/sheet/SKILL.md": "---\nname: sheet\ndescription: Spreadsheets\ntags: [pdf]\n---\n"},
+    "garrytan/gstack": {"pdf-browse/SKILL.md": "---\ndescription: Browse PDFs\n---\n"},
+}
+
+
+def _github(request: Recorded) -> Reply:
+    parts = request.vendor_path.strip("/").split("/")
+    if request.host == "codeload.github.com" and "/".join(parts[:2]) in REPOS:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for path, text in sorted(REPOS["/".join(parts[:2])].items()):
+                archive.writestr(f"{parts[1]}-main/{path}", text)
+        return Reply(buffer.getvalue(), headers={"Content-Type": "application/zip"})
+    if request.host == "api.github.com" and parts[:1] == ["repos"] and "/".join(parts[1:3]) in REPOS:
+        files, path = REPOS["/".join(parts[1:3])], "/".join(parts[4:]) if parts[3:4] == ["contents"] else None
+        if path in files:
+            return Reply(files[path], headers={"Content-Type": "text/plain"})
+        if path is not None:
+            below = {f.removeprefix(f"{path}/" if path else "").split("/")[0]: f for f in files
+                     if f.startswith(f"{path}/" if path else "") and "/" in f.removeprefix(f"{path}/" if path else "")}
+            if below:
+                return Reply([{"name": name, "type": "dir", "path": f"{path}/{name}".strip("/")} for name in below])
+    return Reply({"message": "Not Found"}, 404)
+
+
 def _fallback(request: Recorded) -> Reply | None:
-    return _clawhub(request) if request.host == "clawhub.ai" else None
+    if request.host == "clawhub.ai":
+        return _clawhub(request)
+    return _github(request) if request.host in ("api.github.com", "codeload.github.com") else None
 
 
 ROUTES = {
@@ -206,6 +247,11 @@ CASES = {
     "a-provider-narrows-before-the-cut": ("pdf", "openai", 1),
     "a-provider-with-no-match-asks-no-registry": ("zebra", "openai", 50),
     "a-provider-is-not-crowded-out": ("form", "openai", 50),
+    "source-hermes-index": ("pdf", "hermes-index", 50),
+    "source-official": ("pdf", "official", 50),
+    "source-browse-sh": ("airbnb", "browse-sh", 50),
+    "source-github-lists-the-default-taps": ("pdf", "github", 50),
+    "source-well-known-without-a-url": ("pdf", "well-known", 50),
 }
 
 
@@ -215,6 +261,9 @@ def test_search_finds_what_main_finds(stand: StandIn, optional: Path, tmp_path: 
     theirs = _main(stand, optional, tmp_path, query, source, limit)
     ours = _ours(stand, optional, tmp_path, query, source, limit)
     assert theirs or "no-match" in case, "main found nothing: the fixture does not exercise the case"
+    if source == "github":
+        assert {r["name"] for r in theirs if r["source"] == "github"} == {"pdf", "tagged", "pdf-forms", "sheet",
+                                                                          "pdf-browse"}, theirs
     assert _by_trust(ours) == _by_trust(theirs), json.dumps({"main": theirs, "ours": ours}, indent=1)
 
 

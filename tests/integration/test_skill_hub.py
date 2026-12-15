@@ -162,8 +162,8 @@ def test_hub_search_uses_profile_cache_and_never_grants_trust_from_catalog(tmp_p
         assert [row["identifier"] for row in result["skills"]] == ["examples/library/guides/walk"]
         assert client.fails("skills.search", {"query": "", "limit": 0}) == "invalid_params"
         # A source filter still lists the optional skills beside that source's rows, as main does.
-        remote = json.loads(cli(tmp_path, "search", "walk", "--source", "github", "--json").stdout)
-        assert [(r["source"], r["trust_level"]) for r in remote] == [("official", "builtin"), ("github", "community")]
+        remote = client.ok("skills.search", {"query": "walk", "source": "hermes-index"})["skills"]
+        assert [r["source"] for r in remote] == ["official", "skills.sh", "github"]
     finally:
         client.close()
 
@@ -370,16 +370,18 @@ def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
     hub_index.change_tap(local, "examples/notes")
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as output:
-        output.writestr("notes-abc/skills/travel/river-walk/SKILL.md", CONTENT)
+        output.writestr("notes-abc/skills/river-walk/SKILL.md", CONTENT)
+        output.writestr("notes-abc/skills/travel/deeper/SKILL.md", CONTENT)   # main lists one folder deep only
         output.writestr("notes-abc/other/else/SKILL.md", CONTENT)
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             calls.append(self.path)
-            self.send_response(200)
+            mine = self.path == "/examples/notes/zip/HEAD"
+            self.send_response(200 if mine else 404)
             self.end_headers()
-            self.wfile.write(archive.getvalue())
+            self.wfile.write(archive.getvalue() if mine else b"Not Found")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     origin = f"http://127.0.0.1:{server.server_port}"
@@ -388,16 +390,23 @@ def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
         result = hub_index.search(local, {}, "weather", source="github", policy=UrlPolicy(allow_private=True),
                                   endpoints=Endpoints({"https://codeload.github.com": origin}))
         assert not result.rows
-        assert calls == ["/examples/notes/zip/HEAD"]
+        # main's default taps, then the user's; a repository several taps share is downloaded once.
+        assert calls[-1] == "/examples/notes/zip/HEAD" and "/anthropics/skills/zip/HEAD" in calls
+        assert len(calls) == len(set(calls)) == len({t["repo"] for t in hub_index.DEFAULT_TAPS}) + 1
+        calls.clear()
+        # The user's tap answers from its cache now; the default taps that could not be read are asked again.
+        results = hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
+                                   endpoints=Endpoints({"https://codeload.github.com": origin}))
+        skill, = results.rows
+        assert skill.identifier == "examples/notes/skills/river-walk"
+        assert skill.trust == "community"
+        assert "/examples/notes/zip/HEAD" not in calls
+        hub_index.change_tap(local, "examples/notes", remove=True)
+        assert not hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
+                                    endpoints=Endpoints({"https://codeload.github.com": origin})).rows
     finally:
         server.shutdown()
         server.server_close()
-    results = hub_index.search(local, {}, "walk", source="github")
-    skill, = results.rows
-    assert skill.identifier == "github/examples/notes/skills/travel/river-walk"
-    assert skill.trust == "community"
-    hub_index.change_tap(local, "examples/notes", remove=True)
-    assert not hub_index.search(local, {}, "walk", source="github").rows
 
 
 def test_official_repair_only_adopts_identical_copies_and_saves_edits(tmp_path: Path) -> None:

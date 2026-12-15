@@ -21,6 +21,7 @@ from hermes.tools.knowledge.skills import hub_registries, hub_search, hub_source
 from hermes.tools.knowledge.skills.hub_sources import (
     TRUSTED_REPOS,
     Offer,
+    Repositories,
     catalog,
     contained,
     github_offer,
@@ -101,71 +102,94 @@ def change_tap(local: Path, repo: str, *, path: str = "skills/", remove: bool = 
         return True
 
 
-def _tap_index(repo: str, prefix: str, http: Http, endpoints: Endpoints) -> bytes:
-    archive = http.get(endpoints.url(f"https://codeload.github.com/{repo}/zip/HEAD"), timeout=15).body
+# `main`'s GitHubSource.DEFAULT_TAPS: the repositories `--source github` lists (and a search with no Skills index),
+# before the user's own taps. `bucket` is the hub category of a tap whose repository ships no grouping of its own.
+DEFAULT_TAPS: tuple[Mapping[str, str], ...] = (
+    {"repo": "openai/skills", "path": "skills/.curated/"},
+    {"repo": "openai/skills", "path": "skills/.system/"},
+    {"repo": "anthropics/skills", "path": "skills/"},
+    {"repo": "huggingface/skills", "path": "skills/"},
+    {"repo": "NVIDIA/skills", "path": "skills/"},
+    {"repo": "wandb/skills", "path": "skills/"},
+    {"repo": "qdrant/skills", "path": "skills/"},
+    {"repo": "pinecone-io/skills", "path": "skills/"},
+    {"repo": "makenotion/skills", "path": "skills/"},
+    {"repo": "Airtable/skills", "path": "plugins/airtable/skills/"},
+    {"repo": "Shopify/Shopify-AI-Toolkit", "path": "skills/"},
+    {"repo": "garrytan/gstack", "path": ""},
+    {"repo": "K-Dense-AI/scientific-agent-skills", "path": "skills/", "bucket": "science"},
+    *({"repo": "synthetic-sciences/openscience", "path": f"backend/cli/skills/{category}/", "bucket": "science"}
+      for category in ("biology", "chemistry", "cloud-compute", "coding", "data-engineering", "databases",
+                       "document-parsing", "llm-tools", "ml-inference", "ml-training", "other", "physics", "quantum",
+                       "research", "scholar-evaluation", "visualization", "writing")),
+)
+
+
+def _tags(manifest: Manifest) -> list[str]:
+    """`main`'s tags of a GitHub skill: `metadata.hermes.tags`, else a top-level `tags` list."""
+    tags = manifest.hermes.get("tags") or manifest.frontmatter.get("tags")
+    return [str(t) for t in tags] if isinstance(tags, list) else []
+
+
+def _tap_index(archive: bytes, repo: str, prefix: str) -> bytes:
+    """The skills of one tap, as `main`'s _list_skills_in_repo lists them: each folder directly under *prefix* (not
+    one whose name starts with `.` or `_`) holding a SKILL.md, named by its front matter or else the folder, with its
+    description and tags; identifier `owner/repo/<prefix><folder>`."""
     rows = []
     size = 0
     with zipfile.ZipFile(io.BytesIO(archive)) as package:
         for item in package.infolist():
             path = item.filename.partition("/")[2]
-            if not path.startswith(prefix) or path.rpartition("/")[2] != "SKILL.md":
-                continue
-            folder = path.rpartition("/")[0]
-            if folder and relative_path(folder) != folder:
+            folder, _, leaf = path.removeprefix(prefix).partition("/")
+            if (not path.startswith(prefix) or leaf != "SKILL.md" or not folder or folder.startswith((".", "_"))
+                    or item.is_dir()):
                 continue
             size += item.file_size
             if size > 64 * 1024 * 1024:
                 raise ValueError("Tap exceeds 64 MiB of skill descriptions.")
             entry = parse_manifest(package.read(item), lenient=True)
-            if isinstance(entry, Manifest):
-                identifier = f"{repo}/{folder}" if folder else repo
-                rows.append({"source": "github", "name": entry.name or identifier.rsplit("/", 1)[-1],
-                             "description": entry.description, "identifier": identifier})
+            manifest = entry if isinstance(entry, Manifest) else None
+            rows.append({"source": "github", "name": (manifest.name if manifest else "") or folder,
+                         "description": manifest.description if manifest else "",
+                         "tags": _tags(manifest) if manifest else [], "identifier": f"{repo}/{prefix}{folder}"})
     return json.dumps({"skills": rows}).encode()
 
 
-def _read_tap(local: Path, tap: Mapping[str, str], http: Http, endpoints: Endpoints) -> tuple[list[Any], bool]:
+def _read_tap(local: Path, tap: Mapping[str, str], repos: Repositories) -> tuple[list[Any], bool]:
     repo = tap["repo"]
     prefix = _tap(repo, tap.get("path", "skills/"))
-    digest = hashlib.sha256(f"{repo}/{prefix}".encode()).hexdigest()
+    digest = hashlib.sha256(f"v2/{repo}/{prefix}".encode()).hexdigest()
     cache = contained(local, f".hub/index-cache/tap-{digest}.json")
-    return _read(cache, lambda: _tap_index(repo, prefix, http, endpoints))
+    return _read(cache, lambda: _tap_index(repos.archive(repo), repo, prefix))
 
 
-def _remote(rows: Iterable[Any], source: str, query: str) -> Iterable[Offer]:
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        raw = str(row.get("source") or "").casefold().replace("skills.sh", "skills-sh")
-        extra = row.get("extra")
-        provider = str(extra.get("provider", "")).casefold() if isinstance(extra, dict) else ""
-        if source != "all" and source not in (raw, provider):
-            continue
-        name = str(row.get("name") or "")
-        description = str(row.get("description") or "")
-        identifier = str(row.get("identifier") or "")
-        if query not in f"{name} {description} {identifier} {provider} {row.get('tags', '')}".casefold():
-            continue
-        if raw in hub_registries.REGISTRIES:
-            # A registry skill installs from its registry under the identifier the index gives it.
-            if name and hub_registries.registry_of(identifier) == raw:
-                yield Offer(identifier, name, description, "", source=raw)
-            continue
-        # Fetch the concrete directory in the index. Do not substitute a different package
-        # from the same repository if the indexed path moved or disappeared.
-        target = row.get("resolved_github_id")
-        if not target and row.get("repo") and row.get("path"):
-            target = f"{row['repo']}/{row['path']}"
-        if not target and raw in ("github", "skills-sh"):
-            target = identifier.removeprefix("skills-sh/").removeprefix("skills.sh/")
-        if not name or not isinstance(target, str) or not target:
-            continue
-        target = target.removeprefix("github/")
-        kind = "skills-sh" if raw == "skills-sh" and not row.get("resolved_github_id") else "github"
+def _tapped(local: Path, text: str, repos: Repositories, most: int) -> tuple[list[Offer], bool]:
+    """`main`'s GitHubSource.search: the skills of every tap (the default ones, then the user's) whose name,
+    description or tags hold *text*, one per identifier (the higher trust kept), at most *most*. A tap that cannot
+    be read is passed over, as `main` does."""
+    found: dict[str, Offer] = {}
+    stale = False
+    for tap in (*DEFAULT_TAPS, *taps(local)):
         try:
-            yield github_offer(f"{kind}/{target}", name, description)
+            rows, old = _read_tap(local, tap, repos)
         except ValueError:
             continue
+        stale |= old
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("identifier"), str):
+                continue
+            tags = tuple(map(str, row["tags"])) if isinstance(row.get("tags"), list) else ()
+            name, description = str(row.get("name") or ""), str(row.get("description") or "")
+            if not _matches(text, name, description, tags):
+                continue
+            identifier = row["identifier"]
+            repo = "/".join(identifier.split("/")[:2])
+            offer = Offer(identifier, name, description, "", repo, identifier[len(repo) + 1:], source="github",
+                          tags=tags)
+            seen = found.get(identifier)
+            if seen is None or TRUST_RANK.get(offer.trust, 0) > TRUST_RANK.get(seen.trust, 0):
+                found[identifier] = offer
+    return list(found.values())[:most], stale
 
 
 # `main`'s tools/skills_hub_models.py TRUST_RANK, and the most each source gives one search (`unified_search` asks
@@ -349,12 +373,16 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         http = Http(environ, policy=policy or UrlPolicy())
         issues = []
         index_rows: list[Any] = []
-        try:
-            cache = contained(local, ".hub/index-cache/hermes-index.json")
-            index_rows, stale = _read(cache, lambda: http.get(endpoints.url(_URL), timeout=15).body)
-        except ValueError as error:
-            issues.append(str(error))
-        if source == "all":
+        indexed: list[Offer] = []
+        # `main` asks the Skills index for every source id it stands for (all, hermes-index, a provider), never for
+        # one registry named by --source.
+        if source in ("all", "hermes-index") or source not in SOURCE_IDS:
+            try:
+                cache = contained(local, ".hub/index-cache/hermes-index.json")
+                index_rows, stale = _read(cache, lambda: http.get(endpoints.url(_URL), timeout=15).body)
+            except ValueError as error:
+                issues.append(str(error))
+        if source in ("all", "hermes-index"):
             indexed = _indexed(index_rows, text, shipped, each.get("hermes-index", _EACH))
             found += indexed
         elif source not in SOURCE_IDS:
@@ -362,8 +390,6 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
             # `main` does (e75b5a2d38); no registry is asked for it (5457c48df2).
             mine = [r for r in index_rows if isinstance(r, dict) and _provider(r) == source.strip().lower()]
             found += _indexed(mine, text, shipped, each.get("hermes-index", _EACH))
-        elif source not in _LIVE:
-            found += _remote(index_rows, source, text.strip())
         if source in ("all", "browse-sh"):
             found += _browse_sh(local, text, http, endpoints, each.get("browse-sh", _EACH))
         # The registries' own search: one a --source names; all of them when there is no index; or, within a
@@ -372,17 +398,17 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
             found += _live((source,), local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
         elif source == "all" and not index_rows:
             found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
-        elif source == "all" and text.strip() and not indexed:
+        elif source in ("all", "hermes-index") and text.strip() and not indexed:
             found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(fallback), each)
+        # GitHub's taps: named by --source, or standing in for the index when there is none.
         if source == "github" or (source == "all" and not index_rows):
-            for tap in taps(local):
-                try:
-                    rows, old = _read_tap(local, tap, http, endpoints)
-                except ValueError as error:
-                    issues.append(str(error))
-                    continue
+            try:
+                tapped, old = _tapped(local, text, Repositories(http, endpoints), each.get("github", _EACH))
+            except ValueError as error:   # the user's taps.json cannot be read
+                issues.append(str(error))
+            else:
+                found += tapped
                 stale |= old
-                found += _remote(rows, "github", text.strip())
         if issues and not found:
             raise ValueError("; ".join(issues))
         stale |= bool(issues)
