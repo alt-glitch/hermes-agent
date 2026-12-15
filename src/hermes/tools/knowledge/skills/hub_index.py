@@ -21,6 +21,7 @@ from hermes.tools.knowledge.skills import hub_registries, hub_search, hub_source
 from hermes.tools.knowledge.skills.hub_sources import (
     LIVE_DESCRIPTION,
     TRUSTED_REPOS,
+    Budget,
     LiveOfficial,
     Offer,
     Repositories,
@@ -167,15 +168,25 @@ def _read_tap(local: Path, tap: Mapping[str, str], repos: Repositories) -> tuple
 
 def _tapped(local: Path, text: str, repos: Repositories, most: int) -> tuple[list[Offer], bool]:
     """`main`'s GitHubSource.search: the skills of every tap (the default ones, then the user's) whose name,
-    description or tags hold *text*, one per identifier (the higher trust kept), at most *most*. A tap that cannot
+    description or tags hold *text*, one per identifier (the higher trust kept), at most *most*. The taps are read at
+    once, a repository several of them share downloaded once, none after *repos*' budget runs out; a tap that cannot
     be read is passed over, as `main` does."""
+    every = (*DEFAULT_TAPS, *taps(local))
+
+    def read(tap: Mapping[str, str]) -> tuple[list[Any], bool] | None:
+        try:
+            return _read_tap(local, tap, repos)
+        except ValueError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="skills-taps") as pool:
+        read_taps = list(pool.map(read, every))
     found: dict[str, Offer] = {}
     stale = False
-    for tap in (*DEFAULT_TAPS, *taps(local)):
-        try:
-            rows, old = _read_tap(local, tap, repos)
-        except ValueError:
+    for answer in read_taps:
+        if answer is None:
             continue
+        rows, old = answer
         stale |= old
         for row in rows:
             if not isinstance(row, dict) or not isinstance(row.get("identifier"), str):
@@ -243,9 +254,10 @@ def _live_dirs(local: Path, http: Http, endpoints: Endpoints) -> Callable[[], li
     """The official repository's live optional-skill folders, read when first asked for and kept in the shared index
     cache for an hour (`main`'s official_optional_dirs memo); none when it cannot be read."""
     def read() -> list[str]:
+        # `main`'s file: {"category/skill": true, ...}, so either build reads what the other wrote.
         value = _memo(contained(local, ".hub/index-cache/official_optional_dirs.json"),
-                      lambda: json.dumps(LiveOfficial(http, endpoints).dirs()).encode())
-        return [d for d in value if isinstance(d, str)] if isinstance(value, list) and value else []
+                      lambda: json.dumps(dict.fromkeys(LiveOfficial(http, endpoints).dirs(), True)).encode())
+        return sorted(d for d in value if isinstance(d, str)) if isinstance(value, dict) else []
     return read
 
 
@@ -348,7 +360,7 @@ FALLBACK = seconds(8)     # `main`'s _INDEX_MISS_FALLBACK_BUDGET
 
 
 def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: Endpoints,
-          budget: hub_search.Budget, each: Mapping[str, int] = SEARCH) -> list[Offer]:
+          budget: Budget, each: Mapping[str, int] = SEARCH) -> list[Offer]:
     """The registries in *ids* searched at once; each stops when *budget* runs out, so this returns by then."""
     cache = contained(local, ".hub/index-cache")
     def most(name: str) -> int:
@@ -368,12 +380,12 @@ def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: End
 
 def search(local: Path, environ: Mapping[str, str], query: str, *, source: str = "all", limit: int | None = None,
            policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT, fallback: Seconds = FALLBACK,
-           each: Mapping[str, int] = SEARCH) -> Results:
+           each: Mapping[str, int] = SEARCH, overall: Seconds = _OVERALL) -> Results:
     """The Skills Hub's search (`main`'s unified_search). With the Skills index answering: the optional skills, the
     index and browse.sh's live catalog; the registries the index covers are asked only when it has nothing for a
     query (within *fallback* seconds). Without it: those registries, browse.sh and the taps. *limit* None keeps
     every row (a caller pages them). *each*: how many rows a source gives (`SEARCH`: 50 each; `BROWSE`: main's browse
-    limits, the index whole)."""
+    limits, the index whole). *overall*: the time every source of one search shares (`main`'s 30 s)."""
     text = query.lower()
     optional = optional_skills_dir(environ)
     if source in ("all", "well-known") and (index := well_known_index(query)) is not None:
@@ -417,16 +429,18 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
             found += _browse_sh(local, text, http, endpoints, each.get("browse-sh", _EACH))
         # The registries' own search: one a --source names; all of them when there is no index; or, within a
         # short budget, when the index (which lags them) has nothing for the words asked.
+        # `main` gives every source of one search the same 30 s.
+        budget = Budget(overall)
         if source in _LIVE:
-            found += _live((source,), local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
+            found += _live((source,), local, text, http, endpoints, budget, each)
         elif source == "all" and not index_rows:
-            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
+            found += _live(_LIVE, local, text, http, endpoints, budget, each)
         elif source in ("all", "hermes-index") and text.strip() and not indexed:
-            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(fallback), each)
+            found += _live(_LIVE, local, text, http, endpoints, Budget(fallback), each)
         # GitHub's taps: named by --source, or standing in for the index when there is none.
         if source == "github" or (source == "all" and not index_rows):
             try:
-                tapped, old = _tapped(local, text, Repositories(http, endpoints), each.get("github", _EACH))
+                tapped, old = _tapped(local, text, Repositories(http, endpoints, budget), each.get("github", _EACH))
             except ValueError as error:   # the user's taps.json cannot be read
                 issues.append(str(error))
             else:

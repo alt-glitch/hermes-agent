@@ -8,12 +8,15 @@ import io
 import json
 import re
 import stat
+import threading
+import time
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
 
+from hermes.core.units import Seconds
 from hermes.tools.knowledge.skills import hub_registries
 from hermes.tools.knowledge.skills.catalog import is_excluded_path
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest, read_manifest
@@ -319,11 +322,11 @@ def github_offer(identifier: str, name: str = "", description: str = "") -> Offe
     return Offer(f"{source}/{body}", name or parts[-1], description, "", repo, path, source)
 
 
-def _archive(repo: str, http: Http, endpoints: Endpoints) -> bytes:
+def _archive(repo: str, http: Http, endpoints: Endpoints, timeout: float | None = None) -> bytes:
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
         raise ValueError("Invalid upstream repository in the skill catalog.")
     relative_path(repo)
-    return http.get(endpoints.url(f"https://codeload.github.com/{repo}/zip/HEAD")).body
+    return http.get(endpoints.url(f"https://codeload.github.com/{repo}/zip/HEAD"), timeout=timeout).body
 
 
 def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
@@ -333,24 +336,45 @@ def _fetch(offer: Offer, http: Http, endpoints: Endpoints) -> dict[str, bytes]:
 _GENERIC = (["skills"], [".agents/skills"], [".claude/skills"])
 
 
-class Repositories:
-    """GitHub repositories read for one fetch, each archive downloaded once."""
+class Budget:
+    """The time a search may still spend: every request's timeout is cut to it."""
 
-    def __init__(self, http: Http, endpoints: Endpoints) -> None:
-        self.http, self.endpoints = http, endpoints
-        self.archives: dict[str, bytes | HttpError] = {}
+    def __init__(self, length: Seconds, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock, self._end = clock, clock() + length
+
+    def left(self) -> float:
+        return max(0.0, self._end - self._clock())
+
+    def timeout(self, most: float) -> float:
+        return min(most, self.left())
+
+
+class Repositories:
+    """GitHub repositories read for one fetch or search, each archive downloaded once (also by several threads), a
+    failed download not asked for again; with a *budget*, no download outlasts it."""
+
+    def __init__(self, http: Http, endpoints: Endpoints, budget: Budget | None = None) -> None:
+        self.http, self.endpoints, self.budget = http, endpoints, budget
+        self.archives: dict[str, bytes | HttpError | TooLarge | OSError] = {}
+        self._locks: dict[str, threading.Lock] = {}
+        self._lock = threading.Lock()
 
     def archive(self, repo: str) -> bytes:
-        """The repository's archive; one that could not be downloaded is not asked for again in this fetch."""
-        if repo not in self.archives:
-            try:
-                self.archives[repo] = _archive(repo, self.http, self.endpoints)
-            except HttpError as error:
-                self.archives[repo] = error
-        kept = self.archives[repo]
-        if isinstance(kept, HttpError):
-            raise kept
-        return kept
+        with self._lock:
+            lock = self._locks.setdefault(repo, threading.Lock())
+        with lock:
+            if repo not in self.archives:
+                try:
+                    if self.budget is not None and self.budget.left() <= 0:
+                        raise TimeoutError(f"no time left to download {repo}")
+                    timeout = 15.0 if self.budget is None else self.budget.timeout(15.0)
+                    self.archives[repo] = _archive(repo, self.http, self.endpoints, timeout)
+                except (HttpError, TooLarge, OSError) as error:
+                    self.archives[repo] = error
+            kept = self.archives[repo]
+        if isinstance(kept, bytes):
+            return kept
+        raise kept
 
     def folder(self, github_id: str) -> tuple[str, str, dict[str, bytes]] | None:
         """`owner/repo/path` (`owner/repo/` is the repository root): (repo, path, files), or None when that folder

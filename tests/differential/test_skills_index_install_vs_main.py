@@ -186,6 +186,7 @@ CASES = {
     "an-official-skill-on-live-main-by-its-name": ("official/new-skill", "landed on live main"),
     "a-live-catalog-stub-installs-its-upstream": ("official/vendors/kit-tidy", "the indexed skill"),
     "the-official-skill-of-that-name-comes-first": ("skills-sh/acme/kit/new-skill", "landed on live main"),
+    "a-shipped-official-skill-of-that-name-comes-first": ("github/acme/kit/shipped-one", "shipped with this install"),
     "an-official-skill-nowhere": ("official/research/missing", None),
 }
 
@@ -193,7 +194,9 @@ CASES = {
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_an_indexed_skill_is_fetched_from_where_main_fetches_it(stand: StandIn, tmp_path: Path, case: str) -> None:
     identifier, marker = CASES[case]
-    (tmp_path / "optional").mkdir()
+    shipped = tmp_path / "optional" / "productivity" / "shipped-one"
+    shipped.mkdir(parents=True)
+    (shipped / "SKILL.md").write_text(_skill("shipped-one", "shipped with this install"))
     theirs = _main(stand, identifier, tmp_path)
     if marker is None:
         assert theirs is None

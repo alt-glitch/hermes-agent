@@ -24,7 +24,8 @@ def source(home: Path) -> Path:
     # An index that answers (main reads an empty one as no index and asks every registry over the network).
     index.write_text('{"skills":[{"name":"unrelated","source":"github","identifier":"someone/else/x"}]}')
     (index.parent / "browse_sh_catalog.json").write_text('{"skills":[]}')  # browse.sh's live catalog, fresh
-    (index.parent / "official_optional_dirs.json").write_text("[]")  # the official repository's live branch, fresh
+    # The official repository's live branch, fresh (main's format; nothing that matches these tests).
+    (index.parent / "official_optional_dirs.json").write_text('{"zz-none/unrelated": true}')
     optional = home / "optional"
     path = optional / IDENT.removeprefix("official/")
     (path / "scripts").mkdir(parents=True)
@@ -406,6 +407,52 @@ def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
         assert not hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
                                     endpoints=Endpoints({"https://codeload.github.com": origin})).rows
     finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_tap_that_does_not_answer_leaves_the_search_on_time(tmp_path: Path) -> None:
+    """main's 30 s for one search: a GitHub tap whose download hangs is passed over when the time is up, the taps that
+    answered are listed, and every repository is asked once."""
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from hermes.core.units import seconds
+    from hermes.tools.knowledge.skills import hub_index
+    from hermes.tools.net import Endpoints, UrlPolicy
+
+    source(tmp_path)
+    local = tmp_path / "skills"
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as output:
+        output.writestr("skills-main/skills/river-walk/SKILL.md", CONTENT)
+    release = threading.Event()
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            calls.append(self.path)
+            if self.path == "/huggingface/skills/zip/HEAD":
+                release.wait(60)   # a repository that does not answer until the test is over
+            self.send_response(200 if self.path == "/anthropics/skills/zip/HEAD" else 404)
+            self.end_headers()
+            self.wfile.write(archive.getvalue() if self.path == "/anthropics/skills/zip/HEAD" else b"Not Found")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        started = time.monotonic()
+        result = hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
+                                  endpoints=Endpoints({"https://codeload.github.com":
+                                                       f"http://127.0.0.1:{server.server_port}"}),
+                                  overall=seconds(3))
+        took = time.monotonic() - started
+        assert [row.identifier for row in result.rows] == ["anthropics/skills/skills/river-walk"]
+        assert took < 15, took
+        assert len(calls) == len(set(calls))
+    finally:
+        release.set()
         server.shutdown()
         server.server_close()
 
