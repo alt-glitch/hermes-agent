@@ -69,3 +69,15 @@ def test_auth_add_asks_for_a_key_and_the_stored_key_is_used(tmp_path: Path) -> N
     assert turn(home) == "api_key:stored-key-value"
     empty = run(home, "auth", "add", "keyprov", stdin="\n")
     assert empty.returncode != 0 and "No API key provided." in empty.stdout + empty.stderr
+
+
+def test_a_transport_with_neither_keys_nor_sign_in_never_asks_for_a_key(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    plugin = home / "plugins" / "bareprov"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.toml").write_text(MANIFEST.replace("keyprov", "bareprov").replace(
+        'keys = ["FIRST_KEY", "SECOND_KEY"]\n', ""))
+    (plugin / "prov.py").write_text(CODE)
+    done = run(home, "auth", "add", "bareprov", stdin="typed-key\n")
+    assert done.returncode != 0 and "Paste your API key" not in done.stdout + done.stderr
+    assert not (home / "auth.json").exists() or "typed-key" not in (home / "auth.json").read_text()

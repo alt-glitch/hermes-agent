@@ -50,7 +50,8 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
     from hermes.cli.commands.auth import status
 
     provider = pool.typed(auth, getattr(args, "provider", ""))
-    if (plugin := pool.plugin_provider(auth, provider)) is not None and plugin.declared.sign_in is not None:
+    plugin = pool.plugin_provider(auth, provider)
+    if plugin is not None and (plugin.declared.sign_in is not None or not plugin.declared.key_variables):
         _add_plugin_login(auth, args, plugin)
         return
     if not pool.is_known_pool(auth, provider):
