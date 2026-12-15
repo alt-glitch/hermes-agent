@@ -433,15 +433,26 @@ def fallback_ready(route: Route) -> bool:
             or route.quirks.transport is not None)
 
 
+_CONTAINER_HOST_SUFFIXES = (".docker.internal", ".containers.internal", ".lima.internal")
+_TAILSCALE = ipaddress.IPv4Network("100.64.0.0/10")
+
+
 def is_local(endpoint: Endpoint) -> bool:
-    """Loopback or a private network: the reply may take minutes to begin on local hardware."""
-    if endpoint.is_loopback or endpoint.host == "localhost":
+    """A server on this machine or its network (`main`'s `is_local_endpoint`): the reply may take minutes
+    to begin on local hardware. Loopback, `0.0.0.0`, a private, link-local or Tailscale (100.64.0.0/10)
+    address, a container's name for the host (`host.docker.internal`, main 8c3935ebe8), an mDNS `.local`
+    name and an unqualified name (a Compose service such as `ollama`, an /etc/hosts entry); main
+    6513138f26 counts Tailscale so an Ollama box reached over it gets the local timeout too."""
+    host = endpoint.host.strip("[]")
+    if endpoint.is_loopback or host in ("localhost", "0.0.0.0"):
+        return True
+    if host.endswith((*_CONTAINER_HOST_SUFFIXES, ".local")) or ("." not in host and ":" not in host):
         return True
     try:
-        address = ipaddress.ip_address(endpoint.host.strip("[]"))
+        address = ipaddress.ip_address(host)
     except ValueError:
-        return endpoint.host.endswith(".local")
-    return address.is_private or address.is_link_local
+        return False
+    return address.is_private or address.is_link_local or address in _TAILSCALE
 
 
 # Model ids -------------------------------------------------------------------------------------
