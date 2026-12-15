@@ -143,7 +143,9 @@ class Scheduler:
         return [f"cron(job={fire.job.id})" for fire in self.inflight.awaited(Instant.now())]
 
     def close(self) -> None:
-        """The restart's idle verdict: no new run starts here; the next process takes what falls due."""
+        """The restart's verdict: no run is claimed here any more (blocks while a pass is claiming; the
+        next process takes what falls due). A claim made before it is in `work`."""
+        self.inflight.close()
         self.stop_event.set()
         self.wake.set()
 

@@ -107,34 +107,49 @@ INFLIGHT_FLOOR = seconds(30 * 60.0)   # `main`'s `_INFLIGHT_MIN_ALLOWANCE_MINUTE
 
 
 class Inflight:
-    """The runs this process has going, from their start to their last write (delivery and record
+    """The runs this process has claimed, from the claim to their last write (delivery and record
     included). A restart when idle waits for them (`main`'s `get_restart_wait_cron_counts`, #60432),
     except a run going longer than its allowance: the larger of *floor* (`cron.inflight_max_minutes`)
-    and twice the job's interval. That run is wedged and the restart is its remedy (`main` 69266ecb42).
-    Thread-safe: runs begin and end on their own threads; the gateway reads from its loop."""
+    and twice the job's interval, fixed when it is claimed. That run is wedged and the restart is its
+    remedy (`main` 69266ecb42).
+
+    `close` is the restart's verdict: it waits for a pass that is claiming, so once it returns every
+    claim is counted here and no pass claims again. Thread-safe: the scheduler's thread claims, runs end
+    on their own threads, the gateway reads and closes from its loop."""
 
     def __init__(self, floor: Seconds = INFLIGHT_FLOOR) -> None:
         self.floor = floor
         self._lock = threading.Lock()
-        self._runs: dict[str, tuple[Fire, Instant]] = {}
+        self._claims = threading.Lock()
+        self._closed = False
+        self._runs: dict[str, tuple[Fire, Instant, float]] = {}
 
     @contextlib.contextmanager
-    def running(self, fire: Fire, now: Instant) -> Generator[None]:
+    def claiming(self) -> Generator[bool]:
+        """Held for one pass's claims; False once closed (the pass must claim nothing)."""
+        with self._claims:
+            yield not self._closed
+
+    def close(self) -> None:
+        with self._claims:
+            self._closed = True
+
+    def begin(self, fire: Fire, now: Instant) -> None:
         with self._lock:
-            self._runs[fire.execution.id] = (fire, now)
-        try:
-            yield
-        finally:
-            with self._lock:
-                del self._runs[fire.execution.id]
+            self._runs[fire.execution.id] = (fire, now, self.allowance(fire.job, now))
+
+    def end(self, fire: Fire) -> None:
+        with self._lock:
+            self._runs.pop(fire.execution.id, None)
 
     def awaited(self, now: Instant) -> list[Fire]:
-        """The runs a restart waits for: every run going, less the wedged."""
+        """The runs a restart waits for: every run claimed and not ended, less the wedged."""
         with self._lock:
             runs = list(self._runs.values())
-        return [fire for fire, started in runs if now - started <= self.allowance(fire.job, now)]
+        return [fire for fire, started, allowance in runs if now - started <= allowance]
 
     def allowance(self, job: Job, now: Instant) -> float:
+        """`main`'s: the floor, or twice the gap between the job's next two fires when that is larger."""
         first = next_after(job.schedule, job.zone, now)
         second = None if first is None else next_after(job.schedule, job.zone, first)
         interval = 0.0 if first is None or second is None else second - first
@@ -376,8 +391,10 @@ class Scheduler:
     # --- running a claim --------------------------------------------------------------------------
 
     def _run(self, fire: Fire, runner: Runner, deliverer: Deliverer | None) -> None:
-        with self.inflight.running(fire, self.clock()):
+        try:
             self.execute(fire, runner, deliverer)
+        finally:
+            self.inflight.end(fire)
 
     def execute(self, fire: Fire, runner: Runner, deliverer: Deliverer | None = None) -> Outcome | None:
         """Start the claimed occurrence, run it while renewing the lease, finish it. None when the
@@ -544,7 +561,12 @@ class Scheduler:
         with Background("cron") as runs:
             while not stop.is_set():
                 try:
-                    fires, nxt = self.tick(self.clock())
+                    with self.inflight.claiming() as open_:
+                        if not open_:
+                            break
+                        fires, nxt = self.tick(self.clock())
+                        for fire in fires:
+                            self.inflight.begin(fire, self.clock())
                     if deliverer is not None and recover is not None and not self.paused():
                         self.redeliver(self.clock(), recover, deliverer)
                     self._heartbeat(success=True)

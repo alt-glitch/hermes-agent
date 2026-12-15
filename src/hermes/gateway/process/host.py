@@ -502,12 +502,16 @@ class Host:
                 for name, scope in self.scopes.items()
                 for unit in (*scope.running.runtime.work(), *scope.running.scheduler.work())]
 
-    def close_admission(self) -> None:
-        """The restart's idle verdict: what arrives from now on waits for the next process, and no
-        cron run starts here (one claimed after the verdict would be cut; formal/gateway_restart)."""
-        for scope in self.scopes.values():
-            scope.running.runtime.closing = True
+    def close_cron(self) -> None:
+        """Before the restart's verdict: no served profile claims a cron run any more, and every run
+        claimed before is in `work` (blocks while a pass claims: call it off the loop)."""
+        for scope in list(self.scopes.values()):
             scope.running.scheduler.close()
+
+    def close_admission(self) -> None:
+        """The restart's idle verdict: what arrives from now on waits for the next process."""
+        for runtime in self.runtimes():
+            runtime.closing = True
 
     async def api(self, request: Request) -> Response | Stream:
         """The one listener: `/p/<profile>/...` is that profile's, the rest the launch's. What a
