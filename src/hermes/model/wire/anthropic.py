@@ -833,4 +833,4 @@ def _to_usage(raw: Mapping[str, int]) -> Usage:
     prompt = raw.get("input_tokens", 0) + read + write
     completion = raw.get("output_tokens", 0)
     return Usage(prompt_tokens=prompt, completion_tokens=completion, total_tokens=prompt + completion,
-                 cache_read_tokens=read)
+                 cache_read_tokens=read, cache_write_tokens=write)

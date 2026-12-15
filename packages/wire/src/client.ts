@@ -39,6 +39,13 @@ export interface DesktopEndpoint {
   handle(session: SessionId, method: DesktopMethod, args: JsonObject): Promise<JsonObject>
 }
 
+/** A Desktop handler refuses a `device.*` request with one of main's codes by throwing an error whose `code` is
+ * 4403 (refused, unknown grant), 4404 (another device) or 4500 (could not run); any other failure is -32603. */
+const refusalCode = (error: unknown): number => {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+  return code === 4403 || code === 4404 || code === 4500 ? code : -32603
+}
+
 export interface Transport {
   send(text: string): void
   /** Register the handler for every message received; called once by the client. */
@@ -393,7 +400,7 @@ export class WireClient {
         throw new Error('Invalid Desktop request.')
       response = { result: await endpoint.handle(params['session'], matched, params['args']) }
     } catch (error) {
-      response = { error: { code: -32603, message: asError(error).message } }
+      response = { error: { code: refusalCode(error), message: asError(error).message } }
     }
     if (this.transport === transport) {
       try {

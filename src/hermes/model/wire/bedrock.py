@@ -486,4 +486,4 @@ class Accumulator:
         prompt = self.usage.get("inputTokens", 0) + read + write
         completion = self.usage.get("outputTokens", 0)
         return Usage(prompt_tokens=prompt, completion_tokens=completion, total_tokens=prompt + completion,
-                     cache_read_tokens=read)
+                     cache_read_tokens=read, cache_write_tokens=write)

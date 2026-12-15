@@ -176,6 +176,7 @@ test('waiting on the user takes priority over a sent prompt and ongoing delegati
             call: null,
             kind: 'clarify',
             questions: [],
+            expires_at: null,
           },
         ],
       },

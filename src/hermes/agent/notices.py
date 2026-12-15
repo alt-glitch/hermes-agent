@@ -51,6 +51,9 @@ class Kind(enum.StrEnum):
     MEMORY = "memory-recall"
     CRON = "cron-run"
     GUIDANCE = "turn-guidance"
+    MODEL_SWITCH = "model-switch"
+    SKILLS_RELOAD = "skills-reload"
+    FIRST_CONTACT = "first-contact"
 
 
 class Intent(enum.StrEnum):
@@ -140,6 +143,15 @@ def _spec(kind: Kind) -> Spec:
             # How to answer this one message (a voice turn's), on the model's copy of it: `main` prefixes
             # such a note onto the model input and leaves the prompt alone, so the cached prefix survives
             # (`tui_gateway/session_notifications._prepend_note`, the CLI's voice prefix).
+            return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
+        case Kind.MODEL_SWITCH | Kind.SKILLS_RELOAD:
+            # `/model` moved the conversation: the next message's model copy says so, as `main` prepends its note
+            # to the next user message only (cli_model_switch_mixin.py, gateway slash_commands_model.py).
+            return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
+        case Kind.FIRST_CONTACT:
+            # The install's very first message on a human surface: a one-shot note after the person's words, on the
+            # model's copy only (`main`'s agent/onboarding.first_contact_turn_note, appended as "first\n\n[note]";
+            # the host decides when, gateway run_turn_prepare._hmwa_first_contact_notes).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
         case _:
             assert_never(kind)
@@ -277,3 +289,34 @@ def coalesce(notices: Iterable[Notice]) -> list[Notice]:
             out.append(notice)
     flush()
     return out
+
+
+# Opaque proxy model ids (Palantir Foundry) are noise to a reader; stripped for display only (`main`'s
+# format_model_for_display).
+_OPAQUE_MODEL_PREFIXES = ("ri.language-model-service..language-model.",)
+
+
+def _model_shown(model: str) -> str:
+    for prefix in _OPAQUE_MODEL_PREFIXES:
+        if model.startswith(prefix):
+            return model[len(prefix):] or model
+    return model
+
+
+def model_switched(old: str, new: str, via: str, *, once: bool = False) -> Notice:
+    """What the model is told on the first message after a `/model` switch, in `main`'s words."""
+    return Notice(Kind.MODEL_SWITCH, f"[Note: model was just switched from {_model_shown(old)} to "
+                                     f"{_model_shown(new)} via {via}. "
+                                     f"{'This override applies to the next turn only. ' if once else ''}"
+                                     "Adjust your self-identification accordingly.]")
+
+
+def skills_reloaded(added: Sequence[tuple[str, str]], removed: Sequence[tuple[str, str]]) -> Notice:
+    """What the model is told on the first message after `/reload skills` found changes, in `main`'s words and in
+    the shape its prompt lists skills (`    - name: description`); each item is (name, description)."""
+    sections = ["[USER INITIATED SKILLS RELOAD:"]
+    for header, items in (("Added Skills:", added), ("Removed Skills:", removed)):
+        if items:
+            sections += ["", header, *(f"    - {name}: {about}" if about else f"    - {name}" for name, about in items)]
+    sections += ["", "Use skills_list to see the updated catalog.]"]
+    return Notice(Kind.SKILLS_RELOAD, "\n".join(sections))

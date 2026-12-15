@@ -319,9 +319,9 @@ def test_setup_from_bitwarden_then_start_with_fresh_secrets(sides) -> None:
     assert envs[1] == envs[0]
     assert envs[1]["credentials"] == {"OPENAI_API_KEY": "sk-from-bitwarden"}
     calls = [[json.loads(line) for line in (s.bin / "bws-calls.jsonl").read_text().splitlines()] for s in (main, ours)]
-    # `main` also runs `bws` at every boot to inject secrets (`hermes secrets bitwarden`, another feature): the
-    # rewrite's calls are setup's and start's, with the same arguments.
-    assert len(calls[1]) == 2
+    # Both sides also run `bws` while a process starts, to inject the project's secrets (main's start-up pull,
+    # hermes.secrets here): setup's, start's and the boot's, with the same arguments.
+    assert len(calls[1]) == len(calls[0]) == 3
     assert {tuple(c["argv"]) for c in calls[1]} == {tuple(c["argv"]) for c in calls[0]}
     assert all("OPENAI_API_KEY" not in c["env"] and "UNRELATED_SECRET" not in c["env"] for c in calls[1])
     _same(main, ours, "egress", "stop")

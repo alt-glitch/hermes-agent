@@ -46,6 +46,7 @@ class FakeSessions:
 
     facts: dict[str, SessionFacts] = field(default_factory=dict)
     lineages: list[tuple[str, ...]] = field(default_factory=list)
+    silent: tuple[str, ...] = ()
     recorded: list[tuple[str, str, str, str]] = field(default_factory=list)   # (id, source, title, text)
 
     def get(self, session_id: str) -> SessionFacts | None:
@@ -61,6 +62,9 @@ class FakeSessions:
     def resolve(self, name_or_id: str) -> str | None:
         found = next((f.id for f in self.facts.values() if name_or_id in (f.id, f.title)), None)
         return self.lineage(found)[-1] if found else None
+
+    def silent_runs(self, *, limit: int = 1000) -> tuple[str, ...] | None:
+        return self.silent[:limit]
 
     def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None,
                resumable: bool = False) -> str | None:
