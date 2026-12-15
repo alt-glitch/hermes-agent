@@ -239,3 +239,30 @@ def test_credential_files_go_only_when_listed_or_declared_and_never_the_stores(s
         assert not (remote / ".env").exists() and not (remote / "config.yaml").exists()
     finally:
         ctx.state.close()
+
+
+def test_skills_written_inside_the_remote_come_back_when_it_closes(server: tuple[Path, int], tmp_path: Path) -> None:
+    """Item 51 (`main` file_sync.py `sync_back`): closing the conversation brings back a skill edited or written in
+    the remote `~/.hermes/skills`; a file left as it was sent is not rewritten, and a tree discovery skips
+    (`node_modules`) or a link stays behind."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    skill = home / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nfirst\n")
+    (skill / "kept.md").write_text("as sent\n")
+    os.utime(skill / "kept.md", (1_000_000_000, 1_000_000_000))
+    try:
+        done = run(ctx, command="cd ~/.hermes/skills && printf 'edited remotely\\n' >> demo/SKILL.md && "
+                                "mkdir -p demo/references fresh demo/node_modules && "
+                                "printf 'new ref\\n' > demo/references/r.md && "
+                                "printf 'brand new\\n' > fresh/SKILL.md && "
+                                "printf x > demo/node_modules/dep.js && ln -s /etc/hostname demo/link && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (skill / "SKILL.md").read_text() == "---\nname: demo\n---\nfirst\nedited remotely\n"
+    assert (skill / "references" / "r.md").read_text() == "new ref\n"
+    assert (home / "skills" / "fresh" / "SKILL.md").read_text() == "brand new\n"
+    assert (skill / "kept.md").stat().st_mtime == 1_000_000_000
+    assert not (skill / "node_modules").exists() and not (skill / "link").exists()

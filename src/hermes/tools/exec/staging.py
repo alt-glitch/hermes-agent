@@ -11,6 +11,12 @@ discovery skips (`.git`, `node_modules`, ...), and no symlink is followed out of
 
 `cache/generated` is never swept, so only its files of the last day go (`main`'s MEDIA_CACHE_MAX_AGE_HOURS).
 
+When the sandbox is closed, the skills edited or written inside it come back (`main`'s `sync_back`): a regular file
+under `skills/` whose bytes differ from what was sent (or that is new) is written to the same place in the home,
+never through a link out of the skills directory, never into a tree discovery skips; a file changed on both sides
+takes the sandbox's version, with a warning (last write wins, as in `main`). The archive read back is capped
+(`PULL_CAP`); a larger one is left where it is, with a warning. Not yet brought back: the staged caches.
+
 Credential files go too (`main` terminal_backends/credential_files.py): the ones `terminal.credential_files` lists
 and the ones a skill the conversation loaded declares (`required_credential_files`), each HERMES_HOME-relative.
 None leaves the home (an absolute path, or one that ends outside it once links are followed, is refused); none is a
@@ -18,6 +24,8 @@ store the agent may not read (`.env`, `auth.json`, ...: a Google service token a
 skill may never name Hermes' own state (config, memories, sessions, skills, ...), which an operator's list may.
 """
 
+import base64
+import hashlib
 import io
 import logging
 import os
@@ -28,7 +36,7 @@ import tarfile
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final
 
 from hermes_plugin.terminal import BackendError
@@ -46,6 +54,8 @@ INTERVAL: Final = 5.0                  # seconds between two rounds unless one i
 GENERATED_AGE: Final = 24 * 3600.0     # how old a `cache/generated` file may be and still go
 _GENERATED: Final = "cache/generated"
 REMOTE: Final = frozenset({"ssh", "modal", "daytona", "vercel_sandbox"})   # backends that get a copy
+PULL_CAP: Final = 256 * 1024 * 1024     # base64 characters of the skills archive read back when a sandbox closes
+_BEGIN, _END = "<<hermes-skills>>", "<<end-hermes-skills>>"
 
 
 _REGISTERED: Final = "exec.credential_files"   # ConversationState.extra: what the conversation's skills declared
@@ -185,6 +195,7 @@ class Staging:
         self.home, self.backend, self.base, self._more = home, backend, base_for(backend), more
         self._clock, self._wall = clock, wall
         self._sent: dict[str, Signature] = {}    # remote path -> the signature of the copy that landed
+        self._pushed: dict[str, str] = {}        # remote path -> sha256 of the bytes that landed
         self._last: float | None = None
 
     def sync(self, *, force: bool = False) -> None:
@@ -205,9 +216,10 @@ class Staging:
         gone = sorted(set(self._sent) - set(current))
         if not changed and not gone:
             return
+        digests: dict[str, str] = {}
         try:
             if changed:
-                self._send(changed)
+                digests = self._send(changed)
             if gone:
                 self._remove(gone)
         except (BackendError, OSError) as error:
@@ -216,16 +228,80 @@ class Staging:
             return
         for remote in gone:
             del self._sent[remote]
+            self._pushed.pop(remote, None)
         self._sent.update({remote: signature for remote, (_, signature) in changed.items()})
+        self._pushed.update(digests)
 
-    def _send(self, changed: dict[str, tuple[Path, Signature]]) -> None:
-        archive = io.BytesIO()
+    def _send(self, changed: dict[str, tuple[Path, Signature]]) -> dict[str, str]:
+        """Copy *changed* over in one archive; the sha256 of each file sent."""
+        archive, digests = io.BytesIO(), {}
         with tarfile.open(fileobj=archive, mode="w:gz") as tar:
             for remote, (host, _) in sorted(changed.items()):
-                tar.add(host, arcname=remote, recursive=False)
+                data = host.read_bytes()
+                info = tarfile.TarInfo(remote)
+                info.size, info.mtime, info.mode = len(data), int(host.stat().st_mtime), 0o644
+                tar.addfile(info, io.BytesIO(data))
+                digests[remote] = hashlib.sha256(data).hexdigest()
         base = _shell(self.base)
         self._check(self.backend.run(f"mkdir -p {base} && tar -xzf - -C {base}", cwd="/", timeout=300,
                                      stop=lambda: False, stdin=archive.getvalue()), "copy")
+        return digests
+
+    def pull_back(self) -> int:
+        """Bring back the skills written inside the sandbox; how many files were written here."""
+        skip = " ".join(f"--exclude={shlex.quote(name)}" for name in sorted(EXCLUDED_DIRS))
+        script = (f"cd {_shell(self.base)} 2>/dev/null && test -d skills && {{ printf '%s\\n' {shlex.quote(_BEGIN)}; "
+                  f"tar -czf - {skip} skills 2>/dev/null | base64 | tr -d '\\n'; "
+                  f"printf '\\n%s\\n' {shlex.quote(_END)}; }}")
+        try:
+            done = self.backend.run(script, cwd="/", timeout=120, stop=lambda: False)
+        except (BackendError, OSError) as error:
+            logger.warning("staging: reading the skills back from the %s sandbox failed (%s)", self.backend.name, error)
+            return 0
+        text = done.output.decode("ascii", "replace")
+        start, end = text.find(_BEGIN + "\n"), text.rfind("\n" + _END)
+        if done.returncode != 0 or start < 0 or end < start:
+            return 0
+        encoded = text[start + len(_BEGIN) + 1:end]
+        if len(encoded) > PULL_CAP:
+            logger.warning("staging: the skills in the %s sandbox are %d bytes of archive (cap %d); not brought back",
+                           self.backend.name, len(encoded), PULL_CAP)
+            return 0
+        written = 0
+        try:
+            with tarfile.open(fileobj=io.BytesIO(base64.b64decode(encoded, validate=True)), mode="r:gz") as archive:
+                for member in archive:
+                    if member.isreg() and (body := archive.extractfile(member)) is not None:
+                        written += self._take_back(member.name, body.read())
+        except (ValueError, EOFError, OSError, tarfile.TarError) as error:
+            logger.warning("staging: the skills archive from the %s sandbox is unreadable (%s)", self.backend.name,
+                           error)
+        if written:
+            logger.info("staging: brought back %d skill file(s) from the %s sandbox", written, self.backend.name)
+        return written
+
+    def _take_back(self, name: str, data: bytes) -> int:
+        """Write one file read back from the sandbox into the home when it may and should go there (1), else 0."""
+        rel = PurePosixPath(name)
+        if rel.is_absolute() or ".." in rel.parts or rel.parts[:1] != ("skills",) or len(rel.parts) < 2 \
+                or any(part in EXCLUDED_DIRS for part in rel.parts):
+            return 0
+        remote, digest = rel.as_posix(), hashlib.sha256(data).hexdigest()
+        if self._pushed.get(remote) == digest:
+            return 0   # unchanged since it was sent
+        target = self.home.joinpath(*rel.parts)
+        if not is_within(target, self.home / "skills") or target.is_symlink() or target.is_dir():
+            logger.warning("staging: not bringing back %s: it would land outside the skills directory", remote)
+            return 0
+        sent = self._pushed.get(remote)
+        if sent is not None and target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() != sent:
+            logger.warning("staging: %s changed here and in the sandbox; keeping the sandbox's version", remote)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f".{target.name}.hermes-pull")
+        partial.write_bytes(data)
+        os.replace(partial, target)
+        self._pushed[remote] = digest
+        return 1
 
     def _remove(self, gone: list[str]) -> None:
         targets = " ".join(_shell(posixpath.join(self.base, remote)) for remote in gone)
@@ -256,7 +332,10 @@ class Staged:
         return self.inner.start(script, cwd=cwd, pty=pty)
 
     def close(self) -> None:
-        self.inner.close()
+        try:
+            self.staging.pull_back()
+        finally:
+            self.inner.close()
 
 
 def staged(backend: Backend, home: Path, more: Callable[[], list[Entry]] = list) -> Backend:
