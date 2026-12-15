@@ -435,3 +435,19 @@ def target(local: Path, environ: Mapping[str, str], identifier: str, *, policy: 
     if "/" in identifier or identifier.startswith("@") or not identifier.strip():
         return identifier
     return fetchable(named(local, environ, identifier, policy=policy, endpoints=endpoints))
+
+
+def same_skill(identifier: str, source: str = "") -> str:
+    """One key for every spelling of a hub skill's identifier, so a search row and the lock row of its install match
+    (`main` f73b3147f3, 82d7e2dba7): a ClawHub skill by its slug (`slug`, `clawhub/slug`, `@owner/slug` all
+    `clawhub/slug`, only for a ClawHub row or a ClawHub spelling); a GitHub or skills.sh path with its prefix
+    (`owner/repo/path` is `github/owner/repo/path`); anything else as written."""
+    text = identifier.strip()
+    claw = source == "clawhub" or text.startswith(("clawhub/", "@"))
+    if claw and (parsed := hub_registries.clawhub_id(text)) is not None:
+        return f"clawhub/{parsed[0].lower()}"
+    if "/" in text and not text.startswith(("official/", "lobehub/", "browse-sh/", "well-known:", "http://",
+                                            "https://", "clawhub/", "@")):
+        with suppress(ValueError):
+            return github_offer(text).identifier
+    return text

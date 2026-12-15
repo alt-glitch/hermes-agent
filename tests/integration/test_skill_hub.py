@@ -445,3 +445,29 @@ def test_repair_will_not_adopt_symlinks_or_a_foreign_hub_skill(tmp_path: Path) -
     before = lock.read_bytes()
     assert cli(tmp_path, "repair-official", NAME, "--restore", "--yes").returncode == 0
     assert lock.read_bytes() == before and (canonical / "SKILL.md").read_text() == "Original."
+
+
+def test_search_rows_read_as_installed_whatever_spelling_the_lock_has(tmp_path: Path) -> None:
+    """main f73b3147f3 / 82d7e2dba7: the hub search marks a skill installed when the lock holds it, though the index
+    names it `owner/repo/path` or a bare ClawHub slug and an install records `github/owner/repo/path` or
+    `@owner/slug`. A same-named skill of another registry is not the installed one."""
+    source(tmp_path)
+    cache = tmp_path / "skills/.hub/index-cache/hermes-index.json"
+    cache.write_text(json.dumps({"skills": [
+        {"name": "pdf", "source": "github", "identifier": "anthropics/skills/skills/pdf", "repo": "anthropics/skills"},
+        {"name": "PDF Signer", "source": "clawhub", "identifier": "pdf-signer"},
+        {"name": "pdf-signer", "source": "lobehub", "identifier": "lobehub/pdf-signer"},
+        {"name": "pdf-merge", "source": "skills.sh", "identifier": "skills-sh/acme/docs/pdf-merge"},
+    ]}))
+    (tmp_path / "skills/.hub/lock.json").write_text(json.dumps({"version": 1, "installed": {
+        "pdf": {"identifier": "github/anthropics/skills/skills/pdf", "source": "github"},
+        "pdf-signer": {"identifier": "@zed/pdf-signer", "source": "clawhub"},
+    }}))
+    client = Client(tmp_path)
+    try:
+        rows = client.ok("skills.search", {"query": "pdf", "limit": 20})["skills"]
+        assert {row["identifier"]: row["installed"] for row in rows} == {
+            "anthropics/skills/skills/pdf": True, "pdf-signer": True, "lobehub/pdf-signer": False,
+            "skills-sh/acme/docs/pdf-merge": False}
+    finally:
+        client.close()

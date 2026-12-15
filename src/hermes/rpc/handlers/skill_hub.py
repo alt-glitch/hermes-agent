@@ -48,9 +48,11 @@ def _errors() -> Generator[None]:
 def _offers(home: Home, rows: tuple[Offer, ...]) -> tuple[st.SkillOffer, ...]:
     from hermes.tools.knowledge.skills import hub
 
-    installed = {str(row.get("identifier", "")) for row in hub.installed(home.path / "skills").values()}
+    installed = {hub_index.same_skill(str(row.get("identifier", "")), str(row.get("source", "")))
+                 for row in hub.installed(home.path / "skills").values()}
     return tuple(st.SkillOffer(identifier=o.identifier, name=o.name, category=o.category, description=o.description,
-                               installed=o.identifier in installed, upstream=o.upstream, source=o.source) for o in rows)
+                               installed=hub_index.same_skill(o.identifier, o.source) in installed,
+                               upstream=o.upstream, source=o.source) for o in rows)
 
 
 def catalog(call: Call[Services], params: m.Empty) -> st.SkillOffers:
