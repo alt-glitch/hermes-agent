@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent import setup as _open
+from hermes.agent.compaction import partial
 from hermes.agent.compaction.guard import Gauge, Guard
 from hermes.agent.compaction.media import image_cost, learn
 from hermes.agent.compaction.policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
@@ -147,8 +148,10 @@ class Compaction:
         return new
 
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink,
-               cancel: Cancel) -> tuple[CompactionReport, ToolSurface]:
-        """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
+               cancel: Cancel, keep: int | None = None) -> tuple[CompactionReport, ToolSurface]:
+        """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic. *keep*
+        (`/compress here [N]`): the last N exchanges stay verbatim and only the rows before them are summarized
+        (the whole conversation when that split would keep everything)."""
         from hermes.agent.compaction.attempt import Outcome
 
         rows = self.transcript.messages
@@ -157,20 +160,22 @@ class Compaction:
             emit(CompactionEnded("manual", tokens, Outcome.NOTHING.value, "few_messages"))
             return CompactionReport(Outcome.NOTHING.value, tokens, tokens, len(rows), len(rows), ""), surface
         self.guard.forced()
-        result, new = self.run(tokens, "manual", (), focus, surface, emit, cancel)
+        result, new = self.run(tokens, "manual", (), focus, surface, emit, cancel,
+                               keep_from=partial.boundary(rows, keep) if keep is not None else 0)
         after = request_tokens(self.transcript.system, self.transcript.messages, new.tools, self.policy.image_cost)
         return CompactionReport(result.outcome.value, tokens, after, len(rows), len(self.transcript.messages),
                                 result.error), new
 
     def run(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
-            emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface]:
-        """One attempt, ended by `CompactionEnded` however it went (a stop raises through it uncounted)."""
-        result, new, why = self._attempt(tokens, trigger, lines, focus, surface, emit, cancel)
+            emit: EventSink, cancel: Cancel, *, keep_from: int = 0) -> tuple[Result, ToolSurface]:
+        """One attempt, ended by `CompactionEnded` however it went (a stop raises through it uncounted). Rows
+        from *keep_from* on (when not 0) are left out of it and kept verbatim after what it returns."""
+        result, new, why = self._attempt(tokens, trigger, lines, focus, surface, emit, cancel, keep_from)
         emit(CompactionEnded(trigger, tokens, result.outcome.value, why))
         return result, new
 
     def _attempt(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
-                 emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface, CompactionWhy]:
+                 emit: EventSink, cancel: Cancel, keep_from: int) -> tuple[Result, ToolSurface, CompactionWhy]:
         from hermes.agent.compaction.attempt import Outcome, Result, compact
 
         def refuse(reason: str, why: CompactionWhy) -> tuple[Result, ToolSurface, CompactionWhy]:
@@ -200,7 +205,10 @@ class Compaction:
             except CheckpointUnavailable as error:
                 return refuse(str(error), "checkpoint")
         cancel.check()
-        result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus, memory=context)
+        head, tail = (before[:keep_from], before[keep_from:]) if keep_from else (before, [])
+        result = compact(head, self.policy, self._place(), self._summarizer(cancel), focus=focus, memory=context)
+        if tail and result.rows:
+            result = replace(result, rows=partial.rejoin(result.rows, tail), kept_tail=result.kept_tail + len(tail))
         cancel.check()
         new = surface
         if result.outcome in (Outcome.COMPACTED, Outcome.FALLBACK):

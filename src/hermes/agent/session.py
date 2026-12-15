@@ -28,6 +28,9 @@ from hermes.agent import images as _images
 from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.compacting import Compaction
+from hermes.agent.compaction.partial import Preview
+from hermes.agent.compaction.partial import preview as partial_preview
+from hermes.agent.compaction.policy import request_tokens, rough_rows
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
@@ -610,10 +613,10 @@ class Session:
         hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None, *,
-                cancel: Cancel | None = None) -> CompactionReport:
+                cancel: Cancel | None = None, keep: int | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
-        (`/compress <topic>`) is what the summary should keep in full. Raises `SessionBusy` while a
-        turn runs."""
+        (`/compress <topic>`) is what the summary should keep in full; *keep* (`/compress here [N]`) the
+        exchanges kept verbatim after it. Raises `SessionBusy` while a turn runs."""
         require_local(self._setup.owner)
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
@@ -622,7 +625,7 @@ class Session:
             lease = self._lease()
             self._cancel = cancel or Cancel()
             sink = self._meter.watch(_serialized(on_event) if on_event else _ignore)
-            report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel)
+            report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel, keep)
             if report.outcome in ("compacted", "fallback"):
                 self._readings = [None, None]
         finally:
@@ -631,6 +634,18 @@ class Session:
                 lease.release()
             self._lock.release()
         return report
+
+    def compaction_preview(self, keep: int | None = None, *, spoken: bool = False) -> Preview:
+        """`/compress --preview`: what `compact(keep=)` would take now, changing nothing. The request's size
+        is the whole request's estimate (the terminal UI's and desktop's figure); *spoken* counts only the
+        person's and the model's words, as `main`'s chats preview it."""
+        rows = self.transcript.messages
+        if spoken:
+            rows = tuple({"role": r["role"], "content": r["content"]} for r in rows
+                         if r.get("role") in ("user", "assistant") and r.get("content"))
+            return partial_preview(rows, rough_rows(rows, self._compaction.policy.image_cost, held=False), keep)
+        tokens = request_tokens(self.transcript.system, rows, self.surface.tools, self._compaction.policy.image_cost)
+        return partial_preview(rows, tokens, keep)
 
     def steer(self, text: str, *, uid: str | None = None, uploads: Sequence[Upload] = (),
               pictures: Sequence[Path] = ()) -> bool:

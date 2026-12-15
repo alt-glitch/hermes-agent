@@ -223,6 +223,39 @@ def test_compress_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
     assert masked(shown[False]) == masked(shown[True])
 
 
+def test_compress_preview_and_here_answer_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/compress --preview` says what would be compressed (counting what was said, as main's gateway counts it)
+    and changes nothing; `/compress here [N]` keeps the last N exchanges verbatim and summarizes the rest."""
+    shown: dict[bool, list[list[str]]] = {}
+    script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(14)]
+    for main in (True, False):
+        chat = chats(main, script)
+        shown[main] = []
+        steps = [(f"turn {n} of a talk to compress: {LONG}", 1) for n in range(5)]
+        steps += [("/compress --preview", 1), ("/compress here 2 --dry-run", 1), ("/compress here 99 --preview", 1),
+                  ("/compress --preview --aggressive the deadlines", 1), ("/compress here 2", 1)]
+        steps += [(f"turn {n} of a talk to compress: {LONG}", 1) for n in range(5, 14)]
+        steps += [("/compress here 3", 1), ("/compress --preview", 1)]
+        for text, answers in steps:
+            chat.idle()
+            shown[main].append(chat.say(text, answers))
+    assert shown[True][5] == ["🗜️ Preview — no changes made.\n🗜️ Would compress 10 of 10 message(s) (~8,385 tokens "
+                              "currently in context).\n🗜️ Run the command again without --preview to apply."], \
+        shown[True][5]
+    assert "Boundary: keeping the last 2 exchange(s) (4 message(s)) verbatim." in shown[True][6][0]
+    assert "falling back to full compression" in shown[True][7][0]
+    # `here 2` of five exchanges leaves three rows to summarize: nothing to do; `here 3` of fourteen summarizes eight
+    # exchanges, and this scripted summarizer's reply is longer than them, so both refuse it as growing the chat
+    assert shown[True][9][0].startswith("🗜️ No changes from compression: 10 messages")
+    assert shown[True][-2][0].startswith("🗜️ Compression refused (summary would grow the conversation): 28 messages")
+    sizes = re.compile(r"Approx request size: ~[\d,]+ (→ ~[\d,]+ tokens|tokens \(unchanged\))")  # INTENDED, as above
+
+    def masked(answers: list[list[str]]) -> list[list[str]]:
+        return [[sizes.sub("Approx request size: N", text) for text in step] for step in answers]
+
+    assert masked(shown[False]) == masked(shown[True])
+
+
 def test_personality_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
     """`/personality` lists the built-ins with the active one marked; a name is saved and marked; an unknown
     one lists what exists; `none` clears it. `/whoami` names the platform, scope, id and tier."""

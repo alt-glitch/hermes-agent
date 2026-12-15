@@ -68,6 +68,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
+from hermes.agent.compaction.partial import Preview
 from hermes.agent.notices import Kind, Notice, model_switched
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
@@ -217,14 +218,22 @@ class AgentEngine:
         with self._lock:
             self._ahead[key] = [n for n in self._ahead.get(key, ()) if n.kind is not note.kind] + [note]
 
-    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
-        """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None,
+                keep: int | None = None) -> CompactionReport:
+        """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full, *keep*
+        (`/compress here [N]`) the last exchanges kept verbatim after it."""
         with self._running_session(key):
             opened, _ = self._session(key, None, for_turn=True)
-            report = opened.session.compact(focus, cancel=cancel)
+            report = opened.session.compact(focus, cancel=cancel, keep=keep)
             if report.outcome in ("compacted", "fallback"):
                 opened.last = self.catalog.last_message(opened.session.id)
             return report
+
+    def compaction_preview(self, key: SessionId, keep: int | None, *, spoken: bool) -> Preview:
+        """`/compress --preview`: what `compact` would take now; nothing changes, so a running turn is no bar."""
+        with self._running_session(key):
+            opened, _ = self._session(key, None)
+            return opened.session.compaction_preview(keep, spoken=spoken)
 
     def run(self, job: Job, host: Host) -> Ended:
         if job.completion:
