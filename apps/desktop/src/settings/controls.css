@@ -162,6 +162,12 @@
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
+/* main's SelectItem: data-[disabled]:pointer-events-none data-[disabled]:opacity-50 */
+.s-choice-item[data-disabled] {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
 /* Text and number boxes */
 
 .s-input {
