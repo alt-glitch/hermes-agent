@@ -21,9 +21,9 @@ from typing import Any
 from tests.integration.teams_standin import APP_ID, SECRET, TENANT, StandIn, activity, deliver
 from tests.integration.waiting import until_async
 
-from capabilities.harness import FILES, TYPING, Rig, Step, file, inbound, linked
+from capabilities.harness import FILES, TYPING, Rig, Step, approval, file, inbound, linked
 from hermes.core.home import Home
-from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget, texts
+from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.teams import TeamsAdapter, create
 from hermes.gateway.types import Outcome, ids
 
@@ -31,7 +31,6 @@ PLATFORM = "teams"
 SITE = "/home/dev/workspaces/_refs/tmp/platforms/teams/site"
 CONVERSATION = "a:1personal"
 COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
-APPROVAL = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
@@ -44,12 +43,11 @@ CASES = {
     "inbound:audio": inbound("audio/mpeg", "song.mp3"),
     "inbound:video": inbound("video/mp4", "clip.mp4"),
     "inbound:document": inbound("application/pdf", "report.pdf", "the report"),
+    # `main`'s own Adaptive Card: a bold title block, the command in a code block, the reason subtle, the timeout
+    # line; "Allow Once", "Allow Session", "Always Allow", "Deny" with positive and destructive styles, verb
+    # `hermes_approve`. Each button's `data` is compared as the choice it carries (the ids in it are minted).
+    "buttons": Step("approval"),
 }
-# Compared, and different: kept out of `CASES` until approvals carry their parts to the adapter (plans/
-# gateway-platforms.md). `main` builds its own Adaptive Card (a bold title block, the command in a code block, the
-# reason subtle, the timeout line; "Allow Once", "Allow Session", "Always Allow", "Deny" with positive and
-# destructive styles, verb `hermes_approve`); the gateway sends one Markdown card with Telegram's labels.
-PENDING = {"buttons": Step("approval")}
 
 MAIN = r'''
 import asyncio, json, os, socket, sys
@@ -151,7 +149,26 @@ def prepare(standin: StandIn, step: Step, files: Path) -> None:
 
 def received(standin: StandIn, step: Step) -> Any:
     with standin.lock:
-        return [(c, a) for c, a in standin.activities]
+        found = [(c, a) for c, a in standin.activities]
+    return [(c, _decided(a)) for c, a in found] if step.op == "approval" else found
+
+
+_MAIN_ACTIONS = {"approve_once": "once", "approve_session": "session", "approve_always": "always", "deny": "deny"}
+
+
+def _decided(activity: Any) -> Any:
+    """An approval card's buttons with the choice each carries in place of their `data` (`main`: the session
+    key, a minted prompt id and `hermes_action`; the rewrite: the gateway's `ea:<choice>:<prompt>`)."""
+    def action(item: dict[str, Any]) -> dict[str, Any]:
+        data = item.get("data") or {}
+        decides = _MAIN_ACTIONS.get(data.get("hermes_action", "")) or str(data.get("hermes_data", "")).split(":")[1]
+        return {k: v for k, v in item.items() if k != "data"} | {"decides": decides}
+
+    for attachment in activity.get("attachments", ()) if isinstance(activity, dict) else ():
+        content = attachment.get("content")
+        if isinstance(content, dict) and content.get("actions"):
+            content["actions"] = [action(a) for a in content["actions"]]
+    return activity
 
 
 def _free_port() -> int:
@@ -196,10 +213,7 @@ def _bound(port: int) -> bool:
 
 async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> dict[str, Any]:
     if step.op == "approval":
-        row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
-        card = texts.approval_buttons_card(COMMAND, REASON, "5 minutes")
-        result = await adapter.send(Outbound(ReplyTarget(RIG_CHAT), card,
-                                             buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))))
+        result = await adapter.send(approval(ReplyTarget(RIG_CHAT), COMMAND, REASON))
         return {"ok": result.outcome is Outcome.OK}
     raise AssertionError(step.op)
 

@@ -48,10 +48,12 @@ from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
     ChatRef,
+    Decision,
     Identity,
     ImageLinks,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     Outcome,
     OutImage,
@@ -67,6 +69,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hermes.gateway.platforms.teams")
 
+APPROVAL_VERB = "hermes_approve"
+APPROVAL_COMMAND_BUDGET = 2000   # `main`'s _EA_CMD_BUDGET for Teams
+_APPROVAL_STYLES = {Decision.ONCE: "positive", Decision.DENY: "destructive"}
 CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True, image_links=ImageLinks.NATIVE,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.VOICE, MediaKind.AUDIO,
                                     MediaKind.DOCUMENT}))
@@ -271,7 +276,10 @@ class TeamsAdapter:
         if isinstance(out.native, OutImage):   # by its URL, typed as `main`'s `send_image` typed every picture
             activity.add_attachments(sdk.Attachment(content_type="image/png", content_url=out.native.url))
             text = text or out.native.alt or None
-        if out.buttons:
+        if isinstance(out.native, OutApproval):
+            activity.add_card(approval_card_of(out.native))
+            text = None
+        elif out.buttons:
             activity.add_card(_card(text or "", out.buttons))
             text = None
         if text:
@@ -384,6 +392,24 @@ def _card(text: str, buttons: Buttons) -> sdk.AdaptiveCard:
     actions = [sdk.ExecuteAction(title=b.label, verb="hermes", data={"hermes_data": b.data, "hermes_label": b.label})
                for row in buttons for b in row]
     return sdk.AdaptiveCard(version="1.4", body=[sdk.TextBlock(text=text, wrap=True)], actions=actions or None)
+
+
+def approval_card_of(card: OutApproval) -> sdk.AdaptiveCard:
+    """The approval card as `main`'s Teams drew it (`_approval_body`): the header in bold, the command in a
+    code block (cut at 2000 characters), the reason in a subtle block, the deadline line; its buttons with
+    `main`'s labels, Allow Once positive and Deny destructive, verb `hermes_approve`."""
+    command = card.command if len(card.command) <= APPROVAL_COMMAND_BUDGET else \
+        card.command[:APPROVAL_COMMAND_BUDGET] + "..."
+    body = [sdk.TextBlock(text=f"⚠️ {card.header}", wrap=True, weight="Bolder"),
+            sdk.TextBlock(text=f"```\n{command}\n```", wrap=True),
+            sdk.TextBlock(text=f"{card.reason_label}: {card.reason}", wrap=True, is_subtle=True)]
+    if card.deadline:
+        body.append(sdk.TextBlock(text=card.deadline, wrap=True))
+    actions = [sdk.ExecuteAction(title=c.button.label, verb=APPROVAL_VERB,
+                                 data={"hermes_data": c.button.data, "hermes_label": c.button.label},
+                                 **({"style": style} if (style := _APPROVAL_STYLES.get(c.decision)) else {}))
+               for c in card.choices]
+    return sdk.AdaptiveCard(version="1.4", body=body, actions=actions or None)
 
 
 def _setting(settings: PlatformSettings, key: str, env: str) -> str:
