@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from hermes.core.config.store import Config
-from hermes.core.units import Seconds
+from hermes.core.units import Seconds, seconds
 from hermes.tools.registry.types import ToolContext, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
@@ -35,16 +35,16 @@ logger = logging.getLogger(__name__)
 BATCH_KEY: Final = "concurrent_batch"
 SEQUENTIAL_KEY: Final = "sequential_call"
 # Added to what a call declares it blocks for (`main`'s _DECLARED_DEADLINE_GRACE_S).
-GRACE: Final = Seconds(5.0)
+GRACE: Final = seconds(5.0)
 # Calls that run alone with no deadline of ours: they supervise their own wait (`main` ededa8c4f1: under the batch
 # deadline every real delegate batch "timed out" while its children ran on; manage_connections waits on its own
 # operation's deadline; clarify, main's inline tools, on agent.clarify_timeout).
 UNBOUNDED: Final = frozenset({"delegate_task", "manage_connections", "clarify"})
 BATCH_ENV: Final = "HERMES_CONCURRENT_TOOL_TIMEOUT_S"
-DEFAULT_BATCH: Final = Seconds(420.0)
+DEFAULT_BATCH: Final = seconds(420.0)
 # The longest wait every platform's timers accept (`main`'s MAX_SAFE_TIMEOUT_S): a year, or what fits a DWORD of
 # milliseconds on Windows.
-MAX_SAFE: Final = Seconds((0xFFFFFFFF - 1000) / 1000.0 if os.name == "nt" else 31_536_000.0)
+MAX_SAFE: Final = seconds((0xFFFFFFFF - 1000) / 1000.0 if os.name == "nt" else 31_536_000.0)
 
 
 def _number(raw: object) -> float | None:
@@ -59,7 +59,7 @@ def _number(raw: object) -> float | None:
 
 def _clamped(value: float) -> Seconds | None:
     """No deadline for 0, less, or NaN (`main`'s `clamp_timeout`); at most `MAX_SAFE`."""
-    return None if math.isnan(value) or value <= 0 else Seconds(min(value, MAX_SAFE))
+    return None if math.isnan(value) or value <= 0 else seconds(min(value, MAX_SAFE))
 
 
 def limit(config: Config, environ: Mapping[str, str], key: str = BATCH_KEY, env: str | None = BATCH_ENV,
@@ -89,9 +89,9 @@ def for_call(spec: ToolSpec, args: Mapping[str, object], ctx: ToolContext) -> Se
         return None   # a floor only ever lengthens a deadline, it never brings one in
     floor = resolve_ref(spec.deadline_floor)(args, ctx) if spec.deadline_floor is not None else None
     if floor is not None:
-        base = Seconds(max(base, floor + GRACE))
+        base = seconds(max(base, floor + GRACE))
     if spec.own_deadline is not None:
-        base = Seconds(max(base, spec.own_deadline))
+        base = seconds(max(base, spec.own_deadline))
     return base
 
 
