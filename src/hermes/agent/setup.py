@@ -331,7 +331,7 @@ def title(setup: Setup, text: str, session_id: SessionId | None = None) -> tuple
     request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
                           timeout=timeout, response_format=titles.RESPONSE_FORMAT)
     reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
-    return titles.judge(reply.text, reply.reasoning or "")
+    return titles.judge(reply.text, reply.reasoning or "", source=text)
 
 
 GUARDIAN_MAX_TOKENS = 16      # one word: APPROVE, DENY or ESCALATE
