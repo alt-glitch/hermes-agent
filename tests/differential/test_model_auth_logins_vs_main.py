@@ -39,11 +39,14 @@ CLOCK = {
     "updated_at",
     "last_status_at",
     "status_cleared_at",
+    "transient_at",
     "at",
 }
 RANDOM_FIELDS = {"code_challenge", "code_verifier", "state", "x-request-id"}
-# The store's per-row write counter (`credentials/store.py`), which `main` neither writes nor reads.
-NOT_JUDGED = {"row_version"}
+# The store's per-row write counter (`credentials/store.py`), which `main` neither writes nor reads, and the
+# use counter, which `main` writes (0 included) into every row of a pool it saves and this store only into
+# the rows it uses (as `test_model_recovery_vs_main.NOT_JUDGED`).
+NOT_JUDGED = {"row_version", "request_count"}
 
 
 def ok(payload: Any, status: int = 200, headers: dict[str, str] | None = None):

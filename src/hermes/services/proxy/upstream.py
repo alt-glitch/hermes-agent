@@ -187,8 +187,10 @@ class XaiUpstream(Upstream):
             if self._held is None:
                 return None
             pool, credential = self._held
-            # 401: the login may only need a refresh. 429: never refresh; bench the key and move on.
-            if status == 401 and credential.grant is not None:
+            # 401: the login may only need a refresh (when it has a refresh token to spend). 429: never
+            # refresh; bench the key and move on.
+            row = next((r for r in pool.rows if r.id == credential.row_id), None)
+            if status == 401 and credential.grant is not None and row is not None and row.refresh_token:
                 try:
                     renewed = refresh(self.profile.store, credential.grant, force=True,
                                       failed_access_token=failed.token.reveal(), places=self.profile.places)
@@ -205,7 +207,11 @@ class XaiUpstream(Upstream):
             return None if fresh.token == failed.token else fresh
 
     def _take(self, pool: Pool, exclude: Secret | None) -> Bearer:
-        found = query.reserve(pool, self._endpoint(), "", exclude=exclude)
+        # `main` takes the pool's next row whatever its base URL and sends its key there: the row's own
+        # origin, the one its key was issued for.
+        rows = [r for r in pool.available() if r.secret != exclude]
+        endpoint = Endpoint.parse(rows[0].base_url) if rows and rows[0].base_url else self._endpoint()
+        found = query.reserve(pool, endpoint, "", exclude=exclude) if rows else None
         if found is None:
             raise Unready("No available xAI OAuth credentials found. Run `hermes auth reset xai-oauth` or "
                           "re-authenticate with `hermes auth add xai-oauth --type oauth`.")

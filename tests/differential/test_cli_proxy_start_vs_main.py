@@ -25,6 +25,7 @@ import json
 import signal
 import socket
 import subprocess
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,11 +33,12 @@ from pathlib import Path
 from threading import Thread
 from typing import Any
 
+import pytest
 import test_model_auth_vs_main as base
 from main_tree import requires_main
 from test_cli_proxy_vs_main import live_login, store
-from test_model_auth_logins_vs_main import GRANTED, NOUS_TOKEN, clean, nous_stand_in
-from test_model_auth_vs_main import prepare
+from test_model_auth_logins_vs_main import GRANTED, NOUS_TOKEN, clean, differences, nous_stand_in, ok, xai_stand_in
+from test_model_auth_vs_main import jwt, prepare
 
 pytestmark = requires_main
 _spec = importlib.util.spec_from_file_location("waiting", Path(__file__).resolve().parents[1] / "integration" /
@@ -62,7 +64,8 @@ class Upstream:
 
     def __init__(self) -> None:
         self.seen: list[tuple[str, str, dict[str, str], bytes]] = []
-        self.refuse_once: set[str] = set()     # tokens answered 401 the first time they are seen
+        self.refuse_once: set[str] = set()     # tokens refused the first time they are seen
+        self.refusal = 401
         upstream = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -75,7 +78,7 @@ class Upstream:
                 token = headers.get("authorization", "")
                 if token in upstream.refuse_once:
                     upstream.refuse_once.discard(token)
-                    self._send(401, "application/json", b'{"error":{"message":"expired"}}')
+                    self._send(upstream.refusal, "application/json", b'{"error":{"message":"refused"}}')
                     return
                 kind = json.loads(body).get("stream") if body.startswith(b"{") else None
                 if kind in STREAMS:
@@ -201,7 +204,8 @@ def test_proxy_start_forwards_as_main(tmp_path: Path) -> None:
             results[side] = (_masked(session, port), out, err.replace(str(port), "<port>"), proc.returncode,
                              clean(auth), [s[:3] for s in server.seen])
     for index, name in enumerate(("session", "stdout", "stderr", "exit code", "auth.json", "portal requests")):
-        assert results["new"][index] == results["main"][index], name
+        assert results["new"][index] == results["main"][index], (
+            name + "\n" + "\n".join(differences(results["main"][index], results["new"][index])))
     session = results["new"][0]
     assert session[0][3][0][2]["authorization"] == f"Bearer {NOUS_TOKEN}"   # never the client's own bearer
     assert len(session[-1][3]) == 2, "the refused request was sent once more"
@@ -233,3 +237,59 @@ def test_proxy_start_port_in_use(tmp_path: Path) -> None:
                 ran[side] = (done.stdout, done.stderr.replace(str(port), "<port>"), done.returncode)
     assert ran["new"] == ran["main"]
     assert ran["new"][2] == 1
+
+
+REFRESHED = jwt({"exp": int(time.time() + 21600), "sub": "renewed"})
+
+
+@pytest.mark.parametrize("status, refreshable", [(401, False), (429, False), (401, True), (429, True)])
+def test_proxy_start_xai_moves_to_the_next_key(tmp_path: Path, status: int, refreshable: bool) -> None:
+    """Two xAI OAuth rows. A 401 on a row that has a refresh token: the row is refreshed (one POST to
+    auth.x.ai) and the request sent again with its new token. Otherwise (a 429, or no refresh token)
+    the first row is benched and the request goes out once more with the second (`main`'s pool
+    rotation). A client sees the second answer."""
+    def row(name: str, priority: int) -> dict[str, Any]:
+        found = {"id": f"aaa00{priority + 1}", "label": name, "auth_type": "oauth", "priority": priority,
+                 "source": f"manual:{name}", "access_token": jwt({"exp": int(time.time() + 21600), "sub": name}),
+                 "base_url": "<upstream>"}
+        return {**found, "refresh_token": f"rt-{name}"} if refreshable else found
+    upstream = Upstream()
+    upstream.refusal = status
+    rows = [row("first", 0), row("second", 1)]
+    for r in rows:
+        r["base_url"] = upstream.url
+    prepare(tmp_path, {"home/auth.json": {"version": 1, "providers": {}, "credential_pool": {"xai-oauth": rows}}})
+    results: dict[str, Any] = {}
+    issuer = xai_stand_in(ok({"access_token": REFRESHED, "refresh_token": "rt-renewed", "expires_in": 21600,
+                              "token_type": "Bearer"}))
+    with upstream.running(), issuer.running() as server:
+        environ = base.network(tmp_path, server)
+        for side in ("main", "new"):
+            upstream.seen.clear()
+            server.seen.clear()
+            upstream.refuse_once = {f"Bearer {rows[0]['access_token']}"}
+            port = _free_port()
+            command, env, cwd = base.launch(side, tmp_path, ["proxy", "start", "--provider", "xai", "--port",
+                                                             str(port)], environ)
+            proc = subprocess.Popen(command, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True)
+            try:
+                waiting.until(lambda p=port, pr=proc: _answers(p) or pr.poll() is not None, timeout=60,
+                              why=f"{side}: the proxy never answered")
+                reply = _call(port, "POST", "/v1/responses", b'{"model":"grok"}', {"Content-Type": "application/json"})
+                proc.send_signal(signal.SIGINT)
+                out, _err = proc.communicate(timeout=60)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+            auth = json.loads((tmp_path / side / "home" / "auth.json").read_text())
+            results[side] = (_masked([reply, upstream.seen], port), out, proc.returncode, clean(auth),
+                             [s[:3] for s in server.seen])
+    for index, name in enumerate(("session", "stdout", "exit code", "auth.json", "requests elsewhere")):
+        assert results["new"][index] == results["main"][index], (
+            name + "\n" + "\n".join(differences(results["main"][index], results["new"][index])))
+    bearers = [seen[2]["authorization"] for seen in results["new"][0][1]]
+    second = REFRESHED if status == 401 and refreshable else rows[1]["access_token"]
+    assert bearers == [f"Bearer {rows[0]['access_token']}", f"Bearer {second}"]
+    assert results["new"][0][0][0] == 200

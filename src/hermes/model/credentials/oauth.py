@@ -438,7 +438,10 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
     if not isinstance(pair, dict) and spec.tokens_key:
         pair = home[spec.tokens_key] = {}
     old_access, old_refresh = _text(pair, "access_token"), _text(pair, "refresh_token")
-    pair.update(tokens.extra, access_token=tokens.access_token, refresh_token=tokens.refresh_token or old_refresh)
+    # A Codex or xAI pool row takes only the new pair (`main`'s `_post_tokens_refresh`); the login's
+    # `tokens` block takes the reply's other fields too.
+    extra = {} if spec.tokens_key and ref.row_id is not None else tokens.extra
+    pair.update(extra, access_token=tokens.access_token, refresh_token=tokens.refresh_token or old_refresh)
     if ref.row_id is None:
         spec.settle(pair, environ)
     if ref.row_id is not None:
