@@ -346,7 +346,9 @@ class Settle:
     split one long message into several (Telegram cuts a paste at 4096). The wait after the last
     part grows with what arrived: `fast` up to `fast_len` characters in total, `short` up to
     `short_len`, else `long`; `split` when the last part was `split_len` or longer (its
-    continuation is almost certain)."""
+    continuation is almost certain). `media`: how long after the last picture a burst that holds one
+    waits for more (a user sending several photos one by one, Telegram's photo bursts; 0: no longer
+    than its text says)."""
 
     fast: float = 0.18
     fast_len: int = 320
@@ -355,6 +357,7 @@ class Settle:
     long: float = 1.5
     split: float = 2.0
     split_len: int = 4000
+    media: float = 0.0
 
     def wait(self, total: int, last: int) -> float:
         if last >= self.split_len:

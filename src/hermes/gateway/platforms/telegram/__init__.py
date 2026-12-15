@@ -68,7 +68,7 @@ from telegram.request import HTTPXRequest
 from telegram.warnings import PTBDeprecationWarning
 
 from hermes.core.i18n import Strings
-from hermes.core.scalars import parse_bool
+from hermes.core.scalars import parse_bool, parse_float
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
@@ -113,6 +113,7 @@ ALBUM_PACE: Final = 0.25   # how often to ask Telegram for more while an album i
 GENERAL_TOPIC: Final = "1"
 _ENGLISH: Final = Strings()   # the card's button labels (`main` worded them in the display language)
 CAPTION_CHARS: Final = 1024
+PHOTO_BURST: Final = 0.8   # `main`'s photo-burst window (HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS)
 _CHAT_TYPES: Final = {Chat.PRIVATE: ChatType.DM, Chat.GROUP: ChatType.GROUP, Chat.SUPERGROUP: ChatType.GROUP,
                       Chat.CHANNEL: ChatType.CHANNEL}
 _ALLOWED: Final = (Update.MESSAGE, Update.EDITED_MESSAGE, Update.CALLBACK_QUERY)
@@ -165,8 +166,9 @@ class TelegramAdapter:
 
     def __init__(self, bot: Bot, *, require_mention: bool = False, reactions: bool = False,
                  menu: Menu | None = None, webhook: Webhook | None = None, drop_pending: bool = False,
-                 album_wait: float = WAIT_SECONDS) -> None:
-        self.caps = dataclasses.replace(CAPS, reactions=reactions)   # `main`: off unless TELEGRAM_REACTIONS
+                 album_wait: float = WAIT_SECONDS, photo_burst: float = PHOTO_BURST) -> None:
+        # `main`: reactions off unless TELEGRAM_REACTIONS; photos sent one by one held `photo_burst` for more
+        self.caps = dataclasses.replace(CAPS, reactions=reactions, settle=Settle(media=photo_burst))
         self.bot = bot
         self.menu = menu or Menu()
         self.require_mention = require_mention
@@ -707,7 +709,9 @@ def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
                               webhook=_webhook(settings),
                               drop_pending=parse_bool(str(settings.extra.get("drop_pending_on_cold_boot", "")),
                                                       default=False),
-                              album_wait=wait_seconds(settings.extra.get("media_group_wait_seconds", WAIT_SECONDS)))
+                              album_wait=wait_seconds(settings.extra.get("media_group_wait_seconds", WAIT_SECONDS)),
+                              photo_burst=parse_float(settings.env("HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS"),
+                                                      PHOTO_BURST, lo=0.0, hi=60.0))
     adapter.listener = settings.listener
     return adapter
 

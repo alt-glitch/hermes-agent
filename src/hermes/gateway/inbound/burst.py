@@ -4,7 +4,8 @@ Two windows hold a chat's text before it is sent to the session, and every arriv
 burst moves the deadline (a debounce), joined with a newline (`main`'s `append_text`):
 
 - the adapter's `Settle` (Telegram: a client splits a long paste into several messages, so a
-  burst waits 0.18 s, 0.24 s or 1.5 s after the last part, 2 s after a part near the split size);
+  burst waits 0.18 s, 0.24 s or 1.5 s after the last part, 2 s after a part near the split size;
+  photos sent one by one become one turn: 0.8 s after the last picture, `main`'s photo bursts);
 - while a turn runs in `queue` mode, `main`'s busy debounce: 0.35 s after the last message, at most
   1.0 s after the first (`display.busy_text_debounce_seconds`, `busy_text_hard_cap_seconds`).
 
@@ -47,11 +48,14 @@ class Burst:
     absorbed: list[str] = field(default_factory=list)
     timer: asyncio.TimerHandle | None = None
     waits: bool = False   # a part may not cut into the running turn: the burst is queued behind it
+    last_picture: float | None = None   # when the last part carrying a picture arrived
 
     def deadline(self) -> float:
         due = self.first
         if self.settle is not None:
             due = max(due, self.last + self.settle.wait(len(self.text), self.last_len))
+            if self.last_picture is not None:
+                due = max(due, self.last_picture + self.settle.media)
         if self.busy is not None:
             due = max(due, min(self.last + self.busy.idle, self.first + self.busy.cap))
         return due
@@ -94,6 +98,7 @@ class Bursts:
             burst.attachments += attachments
             burst.absorbed.append(request)
             burst.last, burst.last_len = now, len(text)
+            burst.last_picture = now if attachments else burst.last_picture
             burst.settle, burst.busy = burst.settle or settle, burst.busy or busy
             burst.waits = burst.waits or waits
             self._arm(burst)
@@ -101,7 +106,7 @@ class Bursts:
         if burst is not None:
             await self.release(session)
         burst = Burst(session, sender_of(inbound), inbound, target, request, text, settle, busy, now, now, len(text),
-                      list(attachments), waits=waits)
+                      list(attachments), waits=waits, last_picture=now if attachments else None)
         self._held[session] = burst
         self._arm(burst)
 
