@@ -114,8 +114,6 @@ class Compaction:
         stored cooldown runs. When it did not shrink the history (compaction off, held, failed), the
         turn's requests send at most the hard limit's newest rows (`Transcript.bound`). The surface to
         send next (the same one when nothing changed)."""
-        from hermes.agent.compaction.attempt import Outcome
-
         rows = self.transcript.messages
         section = self.setup.config.view(CompressionSection)
         limit = section.hygiene_hard_message_limit
@@ -137,14 +135,18 @@ class Compaction:
         result, new = self.run(tokens, "hygiene", (), None, surface, emit, cancel)
         if new is surface:
             self.transcript.bound(unsent(self.transcript.messages, limit))
-        if result.outcome not in (Outcome.COMPACTED, Outcome.NOTHING):
+        if result.aborted:
             # A summary model that keeps failing is asked again after 1x, 3x, then 9x the configured
-            # cooldown, at most an hour (`main` c0d974b19f, #79624: five days of retries every 300 s).
+            # cooldown, at most an hour (`main` c0d974b19f, #79624: five days of retries every 300 s); a real
+            # compaction (or a fallback summary that replaced the rows) starts the count again. The count lives
+            # with the open conversation: a new process (each `-z`) starts at 1x, the stored cooldown still held.
             streak = self.guard.ladders["hygiene"] = self.guard.ladders.get("hygiene", 0) + 1
             base = float(section.hygiene_failure_cooldown_seconds)
             seconds = min(base * _HYGIENE_LADDER[min(streak, len(_HYGIENE_LADDER)) - 1], _HYGIENE_MAX_COOLDOWN)
             self.guard.failed(time.time(), seconds, result.error or "hygiene compaction failed")
             self._save_guard()
+        elif result.rows:
+            self.guard.ladders.pop("hygiene", None)
         return new
 
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink,

@@ -92,7 +92,7 @@ def _ending(outcome: Outcome) -> tuple[str, str, str, str]:
         case EndReason.INTERRUPTED:
             partial = result.interrupted_text
             return partial or text("errors", "interrupted"), "interrupted", "interrupted", ""
-        case EndReason.MODEL_ERROR | EndReason.TRUNCATED | EndReason.ERROR:
+        case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             failure = result.failure
             error = (f"HTTP {failure.status}: {failure.message}" if failure is not None and failure.status
                      else (failure.message if failure is not None else result.error))

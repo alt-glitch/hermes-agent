@@ -129,19 +129,23 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.rpc.agent")
 
 KEEP_OPEN = 8
+# An error of the agent's own ends a turn `main` counts as not failed: its words are the turn's reply (stored, shown).
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
-                                     "truncated": "truncated", "interrupted": "interrupted"}
+                                     "truncated": "truncated", "interrupted": "interrupted", "error": "answered"}
 
 
 def _unavailable(what: Literal["attachment", "skill", "context"], words: str) -> Ended:
     return Ended("failed", words, ev.InputUnavailable(input=what, message=words))
 
 
-def _model_failed(result: TurnResult) -> ev.ModelFailed | ev.TurnCrashed | None:
-    """Why the turn failed as the wire's value: the agent's classified model failure, or an error of its own (the
-    words it was told in); None for every turn that did not fail on either."""
-    if result.reason is EndReason.ERROR:
-        return ev.TurnCrashed(message=result.notice)
+def _words(result: TurnResult) -> str | None:
+    """`turn.finished.error`: what the user is told beside the turn's end; none after an error of the agent's own,
+    whose words are its reply (already stored)."""
+    return None if result.reason is EndReason.ERROR else result.notice or result.error or None
+
+
+def _model_failed(result: TurnResult) -> ev.ModelFailed | None:
+    """The agent's classified model failure as the wire's value (None for every turn that did not fail on it)."""
     failure, route = result.failure, result.failed_on
     if failure is None or route is None:
         return None
@@ -301,8 +305,7 @@ class AgentEngine:
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
-        return Ended(outcome, result.notice or result.error or None, _model_failed(result),
-                     _stopped(opened.session.last_stop))
+        return Ended(outcome, _words(result), _model_failed(result), _stopped(opened.session.last_stop))
 
     def _deliver(self, job: Job, host: Host) -> Ended:
         """The oldest notification waiting for the conversation, run as a turn of its own (its row is the
@@ -324,8 +327,8 @@ class AgentEngine:
             self.completions(job.session)
         if result is None:
             return Ended("answered")
-        return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.notice or result.error or None,
-                     _model_failed(result), _stopped(opened.session.last_stop))
+        outcome = _OUTCOMES.get(result.reason.value, "failed")
+        return Ended(outcome, _words(result), _model_failed(result), _stopped(opened.session.last_stop))
 
     def _pictures(self, attachments: tuple[Attachment, ...]) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them

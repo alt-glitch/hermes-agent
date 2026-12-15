@@ -32,7 +32,8 @@ class EndReason(enum.StrEnum):
     BUDGET = "budget"                  # `agent.max_turns` model calls were spent
     TRUNCATED = "truncated"            # the reply cannot safely be continued
     INTERRUPTED = "interrupted"        # `Session.interrupt` (or Ctrl-C) stopped it
-    ERROR = "error"                    # an error of the agent's own stopped it; `notice` says so in `main`'s words
+    ERROR = "error"                    # an error of the agent's own stopped it: `text` (and `notice`) say so in
+                                       # `main`'s words; incomplete, not failed, as `main` counts it
 
 
 @dataclass(frozen=True, slots=True)

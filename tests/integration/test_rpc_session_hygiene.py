@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from tests.e2e import fake_provider
 
+from hermes.agent import EndReason, Session, SessionOptions, TurnResult
 from hermes.core.home import Home
 from hermes.rpc import events as ev
 from hermes.rpc.live.engine import AgentEngine
@@ -130,3 +131,40 @@ def test_a_failed_hygiene_summary_is_not_asked_again_until_its_cooldown_ends(tmp
     finally:
         conn.close()
     assert began + 1000 <= until <= time.time() + 1000
+
+
+def test_a_stop_while_hygiene_summarizes_keeps_the_message_and_ends_the_turn_interrupted(tmp_path: Path) -> None:
+    """The person stops while hygiene's summary is being written (it runs before their message joins): the turn
+    ends interrupted, never as a crash, and the message they sent is stored."""
+    home = tmp_path / "home"
+    home.mkdir()
+    seen, release = threading.Event(), threading.Event()
+    server = fake_provider.serve([{"text": "never asked"}], tmp_path / "requests.jsonl", "## Goal\nAnswer.",
+                                 measured=True, prefix_tokens=10_000, window=WINDOW, aux_seen=seen, aux_ready=release)
+    (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
+                                      f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+                                      f"  context_length: {WINDOW}\n"
+                                      "auxiliary:\n  background_review:\n    enabled: false\n")
+    (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+    _stored(home, KEY, "telegram")
+    environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home)}
+    outcome: list[TurnResult] = []
+    try:
+        with Session.resume(Home.at(home), KEY, environ=environ,
+                            options=SessionOptions(source="telegram", platform="telegram", hygiene=True)) as session:
+            turn = threading.Thread(target=lambda: outcome.append(session.run_turn("Stop me while you summarize.")))
+            turn.start()
+            try:
+                assert seen.wait(WAIT), "hygiene never asked for its summary"
+                assert session.interrupt()
+            finally:
+                release.set()
+                turn.join(WAIT)
+            stored = session.transcript.messages
+    finally:
+        server.shutdown()
+        server.server_close()
+    [result] = outcome
+    assert result.reason is EndReason.INTERRUPTED
+    assert [r["content"] for r in stored if r["role"] == "user"][-1] == "Stop me while you summarize."
+    assert len(stored) >= ROWS + 1                      # nothing was compacted

@@ -78,7 +78,7 @@ from hermes.core.home import Home
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
-from hermes.model import Cancel, ChatRequest, Reason, Route
+from hermes.model import Cancel, Cancelled, ChatRequest, Reason, Route
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import (
     ChatColumns,
@@ -448,7 +448,10 @@ class Session:
                 self._showing = Showing(asking, Cancel())
             self._turns += 1
             if self._setup.options.hygiene:
-                self.surface = self._compaction.hygiene(self.surface, emit, cancel)
+                try:
+                    self.surface = self._compaction.hygiene(self.surface, emit, cancel)
+                except Cancelled:
+                    pass   # a Stop during the summary: the turn below keeps the message and ends interrupted
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
                                                             desktop=desktop, yield_asked=live.take_yield)),

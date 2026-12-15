@@ -64,18 +64,18 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
     if stream:
         stream.session = host.session.id
     elif quiet:
-        if result.reason in (EndReason.ANSWER, EndReason.BUDGET) and result.text:
+        if result.reason in (EndReason.ANSWER, EndReason.BUDGET, EndReason.ERROR) and result.text:
             print(result.text)
         elif result.error:
             print(strings("gateway.model.error_prefix", error=result.error), file=sys.stderr)
         print(f"\nsession_id: {host.session.id}", file=sys.stderr)
     else:
-        if result.reason is EndReason.ANSWER or (result.reason is EndReason.BUDGET and result.text):
+        if result.reason in (EndReason.ANSWER, EndReason.ERROR) or (result.reason is EndReason.BUDGET and result.text):
             view.write(view.answer(result.text))
         elif result.error:
             view.write(view.error_line(result.error))
         view.write(view.exit_summary(host.session.id, host.stats(), conversation.elapsed(), conversation.profile_flag))
-    if result.reason is EndReason.ANSWER:
+    if result.reason in (EndReason.ANSWER, EndReason.ERROR):   # `main`: an internal error is not a failed turn
         return 0
     return 130 if result.reason is EndReason.INTERRUPTED else 1
 

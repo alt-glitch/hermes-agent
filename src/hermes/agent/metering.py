@@ -643,7 +643,7 @@ def _terminal(result: TurnResult) -> tuple[m.TaskOutcome, m.EndReason, m.Termina
             return "cancelled", "user_cancelled", "user_cancelled"
         case EndReason.BUDGET:
             return "failed", "iteration_limit", "system_aborted"
-        case EndReason.ANSWER:
+        case EndReason.ANSWER | EndReason.ERROR:   # `main`: local_processing_error is not a failed turn
             return "success", "completed", "none"
-        case EndReason.MODEL_ERROR | EndReason.TRUNCATED | EndReason.ERROR:
+        case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             return "failed", "failed", "none"

@@ -359,10 +359,12 @@ def _crashed(state: _State, error: Exception) -> TurnResult:
     """`main`'s `local_processing_error` (agent/turn_loop_errors.py): the error is logged with its traceback, the
     person is told in `main`'s words that the message is saved and how to go on, and the open calls are closed
     (the one exit). `main` retries an error it traces to its API helpers up to 8 times first; here the model
-    layer has already retried what it can, so what escapes it is a defect and is not sent again."""
+    layer has already retried what it can, so what escapes it is a defect and is not sent again. As in `main`
+    the turn is incomplete, not failed: its words are its reply (no breaker strike, no failed run)."""
     log.error("turn stopped by an internal error after API call #%d", state.api_calls, exc_info=error)
     words = f"Error during local message processing after API call #{state.api_calls}: {error!s}"
-    return TurnResult(EndReason.ERROR, error=words, notice=failures.internal_error(error), api_calls=state.api_calls,
+    said = failures.internal_error(error)
+    return TurnResult(EndReason.ERROR, text=said, error=words, notice=said, api_calls=state.api_calls,
                       exit_reason=f"local_processing_error({words[:80]})")
 
 
