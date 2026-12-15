@@ -149,17 +149,21 @@ def _no_args(usage: str, argv: Sequence[str]) -> Words:
     return words
 
 
-def _bounded(usage: str, flag: str, low: int, high: int, default: int, argv: Sequence[str],
-             what: str) -> Words:
-    """`sessions list [--limit N]`, `logs [name] [-n N]`: the number checked as `main` checks it."""
+def _bounded(prog: str, flags: tuple[str, ...], low: int, high: int, argv: Sequence[str]) -> Words:
+    """`sessions list [--limit N]`, `logs [name] [-n N]`: the number read and checked as `main` reads it
+    (its argparse words for a missing or non-integer value)."""
     def words(args: list[str]) -> list[str]:
-        try:
-            at = args.index(flag) if flag in args else -1
-            value = int(args[at + 1]) if at >= 0 else default
-        except (IndexError, ValueError):
-            raise Refused(f"{usage}: error: argument {flag}: expected one integer argument") from None
-        if not low <= value <= high:
-            raise Refused(f"{what} must be between {low} and {high}")
+        named = "/".join(flags)
+        for at, word in enumerate(args):
+            if word in flags:
+                if at + 1 >= len(args):
+                    raise Refused(f"{prog}: argument {named}: expected one argument")
+                try:
+                    value = int(args[at + 1])
+                except ValueError:
+                    raise Refused(f"{prog}: argument {named}: invalid int value: '{args[at + 1]}'") from None
+                if not low <= value <= high:
+                    raise Refused(f"{prog} {flags[-1]} must be between {low} and {high}")
         return [*argv, *args]
     return words
 
@@ -192,7 +196,7 @@ def _flags(path: tuple[str, ...]) -> frozenset[str]:
 def _logs(args: list[str]) -> list[str]:
     if "-f" in args or "--follow" in args:
         raise Refused("`logs -f` is not available in Hermes Console.")
-    return _bounded("logs", "-n" if "-n" in args else "--lines", 1, 500, 50, ["logs"], "logs --lines")(args)
+    return _bounded("logs", ("-n", "--lines"), 1, 500, ["logs"])(args)
 
 
 def _config_set(args: list[str]) -> list[str]:
@@ -216,7 +220,7 @@ BUILTINS: tuple[Command, ...] = (
     Command(("doctor",), "doctor", "Run diagnostics without auto-fix.", _no_args("doctor", ["doctor"])),
     Command(("logs",), "logs [name] [-n N]", "Show recent Hermes logs.", _logs),
     Command(("sessions", "list"), "sessions list [--limit N]", "List recent sessions.",
-            _bounded("sessions list", "--limit", 1, 200, 20, ["sessions", "list"], "sessions list --limit")),
+            _bounded("sessions list", ("--limit",), 1, 200, ["sessions", "list"])),
     Command(("sessions", "stats"), "sessions stats", "Show session store statistics.",
             _no_args("sessions stats", ["sessions", "stats"])),
     Command(("config", "show"), "config show", "Show current configuration.",
