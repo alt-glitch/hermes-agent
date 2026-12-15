@@ -218,6 +218,12 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
       onClick={event => expandPaste(event.target)}
       onKeyDown={event => {
         if (composing(event.nativeEvent)) return
+        // PageUp/PageDown edit nothing here, and the browser's own paging scrolls the boxes around
+        // the composer out of the layout (main f7bc26e40e, #49978).
+        if (event.key === 'PageUp' || event.key === 'PageDown') {
+          event.preventDefault()
+          return
+        }
         if ((event.key === 'Enter' || event.key === ' ') && expandPaste(event.target)) {
           event.preventDefault()
           return

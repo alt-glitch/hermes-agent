@@ -59,7 +59,7 @@ export interface CommandLayer {
   /** The agent (profile) the empty chat starts with; null: the window's own. */
   readonly draftProfile: ReadStore<string | null>
   readonly context: CommandContext
-  /** Run a command of `RUNS` by id; false when the table has none. */
+  /** Run a command of `RUNS` by id; false when the table has none or the command declined. */
   run(id: string): boolean
   runRow(row: PaletteRow): void
   /** An empty chat with `profile`'s agent; by default the agent of the chat on screen. */
@@ -115,9 +115,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
   }
   const run = (id: string): boolean => {
     const act = RUNS[id]
-    if (act === undefined) return false
-    act(context)
-    return true
+    return act !== undefined && act(context) !== false
   }
   return {
     palette,
@@ -148,10 +146,33 @@ export const useCommands = (): CommandLayer => {
   return layer
 }
 
+/** A bare PageUp or PageDown: it pages the focused chat from anywhere but a control that pages itself. */
+const paging = (chord: Chord): boolean => chord.length === 1 && (chord[0] === 'PgUp' || chord[0] === 'PgDn')
+
+/** Where PageUp/PageDown already mean something: text (main keeps text navigation keys in an editable
+ * target, 957a7c20cd), a list, a slider, a menu, a dialog, a terminal. */
+const PAGES_ITSELF = [
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]:not([contenteditable=false])',
+  '[role=slider]',
+  '[role=listbox]',
+  '[role=grid]',
+  '[role=tree]',
+  '[role=treegrid]',
+  '[role=menu]',
+  '[role=dialog]',
+  '[role=alertdialog]',
+  '[aria-modal=true]',
+  '.workspace-xterm',
+].join(',')
+
 // Printable keys belong to the focused control. Portal's [ shortcut also works
 // from buttons and splitters, but never inside an editor or another open surface.
 const keepForControl = (event: KeyboardEvent, chord: Chord): boolean => {
   if (!typesInFields(chord)) return false
+  if (paging(chord)) return event.target instanceof Element && !!event.target.closest(PAGES_ITSELF)
   if (chord.length !== 1 || chord[0] !== '[') return event.target !== document.body
   const { target } = event
   if (event.key !== '[' || !(target instanceof HTMLElement) || target.isContentEditable) return true
@@ -165,9 +186,11 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
   useEffect(() => {
     const platform = services.bridge.boot.platform
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || composing(event) || event.repeat) return
+      if (event.defaultPrevented || composing(event)) return
       const chord = chordOfPress(event, platform)
       if (chord === null || keepForControl(event, chord)) return
+      // A held key repeats a page (main pages on every repeat); other commands run once per press.
+      if (event.repeat && !paging(chord)) return
       // Readline control letters (history, clear, EOF, word erase…) belong to
       // xterm. Shifted commands and the terminal toggle still work here.
       if (
@@ -207,8 +230,7 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       }
       // While the palette is open its field has the keyboard; only its own chord closes it.
       if (layer.palette.get().open && id !== 'nav.commandPalette') return
-      event.preventDefault()
-      layer.run(id)
+      if (layer.run(id)) event.preventDefault()
     }
     const off = services.bridge.on('app.command', command => {
       if (command === 'find' && !layer.palette.get().open) layer.run('view.findInPage')

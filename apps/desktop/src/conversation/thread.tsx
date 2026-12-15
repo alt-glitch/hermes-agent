@@ -42,6 +42,7 @@ import { ReadAloud } from '../voice/read-aloud'
 import { Markdown, withDeliveries } from './markdown'
 import { ThreadSession } from './thread-session'
 import { useReaderTakeover } from './reader-takeover'
+import { useThreadPaging } from './thread-paging'
 import { JumpToBottom, Timeline, useHistoryNavigation } from './timeline'
 import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
@@ -703,6 +704,7 @@ export const Thread = ({
   const disclosures = useMemo(() => new Map<string, boolean>(), [live])
   const { stopScroll } = scroll
   useReaderTakeover(scroller, stopScroll)
+  useThreadPaging(tab.page, scroller, stopScroll, history.page)
   const inPage = useCallback(
     (element: HTMLElement) => {
       stopScroll()
