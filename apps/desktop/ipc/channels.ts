@@ -132,6 +132,15 @@ export const coreChannels = {
     out<boolean>(),
   ),
   'shell.reveal': send(s.object({ path })),
+  /**
+   * Open a profile's folder on this computer in the file manager, made if missing (main's
+   * `fs:logsRoot` + `fs:openDir`): `logs` for a failed chat's "Open logs", `home` for "Open Hermes
+   * folder". The renderer names the profile that owns the chat, never a path (main #119080).
+   */
+  'shell.openProfileFolder': invoke(
+    s.object({ profile: profileId, folder: s.literal('logs', 'home') }),
+    out<{ readonly ok: true } | { readonly ok: false; readonly error: string }>(),
+  ),
   'dialog.open': invoke(
     s.object({
       mode: s.literal('files', 'directory'),

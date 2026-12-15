@@ -221,6 +221,15 @@ describe('the app', () => {
       // Revealing would start a file manager on the test display.
       await refusedSend('shell.reveal', { path: '' })
     },
+    'shell.openProfileFolder': async () => {
+      // Opening would start a file manager on the test display: a path is never accepted, only a profile.
+      expect(await refused('shell.openProfileFolder', { profile: '../etc', folder: 'logs' })).toContain(
+        'profile',
+      )
+      expect(await refused('shell.openProfileFolder', { profile: 'default', folder: '/tmp' })).toContain(
+        'folder',
+      )
+    },
     'dialog.open': async () => {
       expect(await refused('dialog.open', { mode: 'everything', multiple: false })).toContain('mode')
     },

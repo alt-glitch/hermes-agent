@@ -415,6 +415,7 @@ export async function start(
           platform,
           wsl: startup.wsl,
           home: homedir(),
+          hermesHome: startup.hermesHome,
           logPath,
           recentLog: () => log.recent(),
           log,

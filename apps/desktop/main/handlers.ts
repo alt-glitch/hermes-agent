@@ -15,10 +15,12 @@ import {
 } from 'electron'
 import type { BrowserWindow, OpenDialogOptions } from 'electron'
 import type { Caller, coreChannels, Handlers, HandlersOf, ParamsOf, ProfileId } from '@hermes/desktop-ipc'
+import { DEFAULT_PROFILE } from '@hermes/desktop-ipc'
 import { groupJournal } from './group-journal.ts'
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
 import { join, resolve } from 'node:path'
+import { mkdir } from 'node:fs/promises'
 import { pickedFiles, readFileContent } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
@@ -36,6 +38,8 @@ export interface HandlerContext {
   readonly wsl: boolean
   /** The user's home folder, for `~` in a path. */
   readonly home: string
+  /** HERMES_HOME: the default profile's home; the others are under `profiles/`. */
+  readonly hermesHome: string
   readonly logPath: string
   /** The desktop log's newest lines (`FileLogger.recent`). */
   readonly recentLog: () => readonly string[]
@@ -187,6 +191,17 @@ function coreHandlers(
       }
     },
     'shell.reveal': ({ path }) => shell.showItemInFolder(path),
+    'shell.openProfileFolder': async ({ profile, folder }) => {
+      const home = profile === DEFAULT_PROFILE ? ctx.hermesHome : join(ctx.hermesHome, 'profiles', profile)
+      const dir = folder === 'logs' ? join(home, 'logs') : home
+      try {
+        await mkdir(dir, { recursive: true })
+        const error = await shell.openPath(dir)
+        return error === '' ? { ok: true } : { ok: false, error }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
     'dialog.open': async ({ mode, multiple, title, filters }, caller) => {
       const properties: OpenDialogOptions['properties'] = [
         mode === 'directory' ? 'openDirectory' : 'openFile',

@@ -76,8 +76,8 @@ hermes:found-in-page	kept	ipc:window.found	guess	Same.
 hermes:freeTierChallenge:run	missing		-	main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
 hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	guess	The desktop plugins folder is a boot fact.
 hermes:fs:gitRoot	kept	ipc:fs.gitRoot	guess	Same.
-hermes:fs:logsRoot	missing		-	main shows the logs folder path; not traced yet.
-hermes:fs:openDir	merged	ipc:shell.reveal	guess	Opening a folder in the file manager.
+hermes:fs:logsRoot	merged	ipc:shell.openProfileFolder	read:main electron/fs-ipc.ts:177	Its one use was opening the owning profile's logs or home folder from a failed chat (assistant-message.tsx:953 openProfileDir); main resolves the folder from the profile name, made if missing.
+hermes:fs:openDir	merged	ipc:shell.openProfileFolder;ipc:shell.reveal	read:main electron/fs-ipc.ts:105	main opened any path it was sent (mkdir -p first); here a profile folder by name (shell.openProfileFolder) or a known file shown in its folder (shell.reveal).
 hermes:fs:readDir	kept	ipc:fs.list	guess	Same.
 hermes:fs:reconcileDesktopPlugins	missing		-	main reconciles installed desktop plugins with the folder; not traced yet.
 hermes:fs:rename	kept	ipc:fs.rename	guess	Same.
@@ -133,7 +133,7 @@ hermes:hud:workspace-transfer	missing		-	main keeps the HUD across a macOS Space
 hermes:keep-awake	merged	ipc:settings.set	guess	keepAwake is a desktop setting.
 hermes:keep-awake-offer	kept	ipc:power.keepAwakeOffer	test:apps/desktop/tests/property/sleep-offer.test.ts	Same: once per computer, after the idle timer slept the machine mid-turn with keep-awake off (main keep-awake-controller.ts:49); offered kept in keep-awake.json.
 hermes:local-backend:probe	merged	ipc:runtime.status	guess	Whether a first-run install is needed.
-hermes:logs:recent	missing		-	main reads recent desktop log lines for Settings; not traced yet.
+hermes:logs:recent	kept	ipc:log.recent	read:main electron/main.ts:16217	desktop.log's path and newest 200 lines (main's hermesLog ring of 300): the boot failure screen's Show recent logs. Main's debug-share extras for a remote backend are not carried (maintenance.run takes no files).
 hermes:logs:renderer-error	merged	ipc:log.write	guess	A renderer error is a log line at level error.
 hermes:logs:renderer-line	kept	ipc:log.write	guess	Same.
 hermes:logs:reveal	kept	ipc:log.reveal	guess	Same.
