@@ -41,7 +41,7 @@ const startStandIns = async (): Promise<{ mcp: string; auth: string }> => {
 
 const opener = '[data-app="locked"] .conn-app-trigger'
 const waiting = '[role=dialog] [data-mcp-signin=waiting]'
-const dialogText = `document.querySelector('[role=dialog]')?.innerText ?? ''`
+const dialogText = `(document.querySelector('[role=dialog]')?.innerText ?? '')`
 
 const button = async (app: AppWindow, name: string) => {
   const item = `[...document.querySelectorAll('[role=dialog] button:enabled')].find(b=>b.innerText.trim()===${JSON.stringify(name)})`
