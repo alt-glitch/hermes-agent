@@ -12,12 +12,13 @@
 - ``safety_net``: `main`'s launcher still in place over this tree: finish the install and hand over.
 - ``chat``: a chat's `/update`: `hermes update --gateway` started detached, its output and exit status.
 - ``backups``: the pre-update backup (`updates.pre_update_backup`): the snapshots this update takes.
-- ``configs``: the new build's pass over every profile's config.yaml (`hermes update --migrate-configs`).
+- ``configs``: the new build's pass over every profile's config.yaml (`update --migrate-configs`).
 - ``restore``: `main`'s safety nets: what those snapshots prove the update window lost, put back.
 
 Every module this package imports is standard library only (plus `pm` and `hermes.core.fs`, also standard
 library only): the bridge and the net run in a bare interpreter before this tree has an environment.
-``backups``, ``configs`` and ``restore`` read the home through the config and job stores, so only the command imports them.
+``backups``, ``configs`` and ``restore`` read the home through the config and job stores, so only the command
+imports them.
 """
 
 from hermes.services.update.bridge import main as bridge_main

@@ -5,7 +5,6 @@ profile's config.yaml and .env the same afterwards, for the invoking home and ea
 Our side is the new launcher's hidden `hermes update --migrate-configs`, exactly as the updater runs it.
 """
 
-import re
 import subprocess
 import sys
 from pathlib import Path

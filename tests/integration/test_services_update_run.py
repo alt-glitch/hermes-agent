@@ -2,8 +2,8 @@
 back on the old one, local edits survive, one update at a time.
 
 The checkout's `pm` is a stand-in (another package, outside this one): its `install` writes a launcher whose
-`config path` (and every other command) answers or fails as a `MODE` file in the commit says, so each commit decides how its own install
-goes, as a real tree's `pm install` does.
+every command (`config path` among them) answers or fails as a `MODE` file in the commit says, so each commit
+decides how its own install goes, as a real tree's `pm install` does.
 """
 
 import json
@@ -823,7 +823,8 @@ def test_the_new_code_migrates_every_profile_before_the_safety_nets(setup: tuple
     assert calls[:2] == [" --ignore-user-config config path", f"{home} update --migrate-configs"], calls
     assert "drop-jobs-on-migrate" in lines  # the child's own lines, unindented (main's screen)
     restored = next(i for i, line in enumerate(lines) if "lost jobs during this update" in line)
-    assert lines.index("drop-jobs-on-migrate") < restored < lines.index(next(l for l in lines if "Update complete" in l))
+    finished = next(i for i, line in enumerate(lines) if "Update complete" in line)
+    assert lines.index("drop-jobs-on-migrate") < restored < finished
 
 
 def test_an_owed_config_migration_never_fails_the_update(setup: tuple[Path, Path, Tree]) -> None:

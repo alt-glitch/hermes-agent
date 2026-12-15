@@ -29,6 +29,7 @@ from hermes.services.config_upgrade import context
 from hermes.services.update.backups import siblings
 
 log = logging.getLogger("hermes.update")
+_INFO = "\N{INFORMATION SOURCE}"  # main's note mark
 
 Say = Callable[[str], None]
 
@@ -50,8 +51,8 @@ def every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
     else:
         latest = schema.CONFIG_VERSION
         say("")
-        say(f"  ℹ Updating config format (v{stamp} → v{latest})…" if stamp < latest
-            else f"  ℹ Applying config steps this v{stamp} file never received…")
+        say(f"  {_INFO} Updating config format (v{stamp} → v{latest})…" if stamp < latest
+            else f"  {_INFO} Applying config steps this v{stamp} file never received…")
         try:
             done = _migrate(home, environ)
         except (OSError, Unreadable, ValueError) as error:
@@ -121,7 +122,7 @@ def _notes(done: upgrade.Upgraded | None) -> list[str]:
     """What the quiet pass changed or warned about (`main` re-prints its config_added and warnings)."""
     if done is None:
         return []
-    return [f"ℹ {item}" for item in done.added] + [f"⚠️  {warning}" for warning in done.warnings]
+    return [f"{_INFO} {item}" for item in done.added] + [f"⚠️  {warning}" for warning in done.warnings]
 
 
 __all__ = ["every_profile"]
