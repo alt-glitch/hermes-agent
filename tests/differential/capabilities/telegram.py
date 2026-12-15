@@ -81,6 +81,8 @@ CASES = {
                                          "venue": {"title": "Cafe @file:/etc/passwd", "address": "1 Main St"}}),
 }
 CASES["buttons"] = Step("approval")   # the card the gateway sends: Markdown text, the parts, the buttons
+# A reason past `main`'s 500-unit budget once escaped (`&` is five units in HTML): cut where `main` cuts it.
+CASES["buttons:long-reason"] = Step("approval", {"reason": "rm -rf && <deletes> " * 30})
 # Compared, and different: kept out of `CASES` until the lead decides (the plan's notes).
 PENDING = {
     # `main` turns a sticker into words (`gateway/sticker_cache.py`, 69aa35a51c: described once by vision,
@@ -158,7 +160,7 @@ async def custom(adapter, case):
         result = await adapter.send(str(case["forum"]), args["text"], metadata={"thread_id": str(case["topic"])})
     elif op == "approval":
         result = await adapter.send_exec_approval(case["chat"], case["command"], "agent:main:telegram:dm:111",
-                                                  description=case["reason"])
+                                                  description=args.get("reason", case["reason"]))
     else:
         raise AssertionError(op)
     return {"ok": result.success}
@@ -297,9 +299,10 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             result = await adapter.send(Outbound(ReplyTarget(topic), args["text"]))
         case "approval":
             row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
-            result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, REASON, "5 minutes"),
+            reason = args.get("reason", REASON)
+            result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, reason, "5 minutes"),
                                                  buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)),
-                                                 approval=texts.approval_parts(COMMAND, REASON, "5 minutes")))
+                                                 approval=texts.approval_parts(COMMAND, reason, "5 minutes")))
         case _:
             raise AssertionError(step.op)
     return {"ok": result.outcome is Outcome.OK}
