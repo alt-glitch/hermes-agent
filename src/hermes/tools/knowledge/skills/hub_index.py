@@ -176,7 +176,7 @@ SOURCE_IDS = frozenset({"all", "official", "hermes-index", "skills-sh", "well-kn
 _EACH = 50
 # How many rows each source gives one search: `main`'s unified_search asks every source for 50; its CLI browse
 # (an empty query) passes _BROWSE_LIMITS, its desktop/TUI browse _BROWSE_API_LIMITS.
-SEARCH: Mapping[str, int] = {}
+SEARCH: Mapping[str, int] = {"hermes-index": _EACH}   # every other source: _EACH too
 BROWSE: Mapping[str, int] = {"hermes-index": 1_000_000, "official": 200, "skills-sh": 200, "well-known": 50,
                              "github": 200, "clawhub": 500, "lobehub": 500, "browse-sh": 500}
 BROWSE_API: Mapping[str, int] = {"hermes-index": 5000, "official": 100, "skills-sh": 100, "well-known": 25,
