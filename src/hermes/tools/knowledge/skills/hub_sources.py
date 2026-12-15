@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
 
-from hermes.core.units import Seconds
+from hermes.core.units import Seconds, seconds
 from hermes.tools.knowledge.skills import hub_registries
 from hermes.tools.knowledge.skills.catalog import is_excluded_path
 from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest, read_manifest
@@ -322,7 +322,7 @@ def github_offer(identifier: str, name: str = "", description: str = "") -> Offe
     return Offer(f"{source}/{body}", name or parts[-1], description, "", repo, path, source)
 
 
-def _archive(repo: str, http: Http, endpoints: Endpoints, timeout: float | None = None) -> bytes:
+def _archive(repo: str, http: Http, endpoints: Endpoints, timeout: Seconds | None = None) -> bytes:
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
         raise ValueError("Invalid upstream repository in the skill catalog.")
     relative_path(repo)
@@ -367,7 +367,7 @@ class Repositories:
                 try:
                     if self.budget is not None and self.budget.left() <= 0:
                         raise TimeoutError(f"no time left to download {repo}")
-                    timeout = 15.0 if self.budget is None else self.budget.timeout(15.0)
+                    timeout = seconds(15.0 if self.budget is None else self.budget.timeout(15.0))
                     self.archives[repo] = _archive(repo, self.http, self.endpoints, timeout)
                 except (HttpError, TooLarge, OSError) as error:
                     self.archives[repo] = error
