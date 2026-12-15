@@ -18,7 +18,7 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from datetime import tzinfo
 
@@ -28,7 +28,7 @@ from hermes.core.estop import Gate
 from hermes.core.json import JsonObject
 from hermes.core.owner import Background, Stop
 from hermes.core.profiles import ownership
-from hermes.core.units import seconds
+from hermes.core.units import Seconds, seconds
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
 from hermes.cron.policy import MISSED, catches_up, decide, grace_seconds
@@ -103,6 +103,44 @@ class Outcome:
         return Status.COMPLETED if self.result.ok else Status.FAILED
 
 
+INFLIGHT_FLOOR = seconds(30 * 60.0)   # `main`'s `_INFLIGHT_MIN_ALLOWANCE_MINUTES`
+
+
+class Inflight:
+    """The runs this process has going, from their start to their last write (delivery and record
+    included). A restart when idle waits for them (`main`'s `get_restart_wait_cron_counts`, #60432),
+    except a run going longer than its allowance: the larger of *floor* (`cron.inflight_max_minutes`)
+    and twice the job's interval. That run is wedged and the restart is its remedy (`main` 69266ecb42).
+    Thread-safe: runs begin and end on their own threads; the gateway reads from its loop."""
+
+    def __init__(self, floor: Seconds = INFLIGHT_FLOOR) -> None:
+        self.floor = floor
+        self._lock = threading.Lock()
+        self._runs: dict[str, tuple[Fire, Instant]] = {}
+
+    @contextlib.contextmanager
+    def running(self, fire: Fire, now: Instant) -> Generator[None]:
+        with self._lock:
+            self._runs[fire.execution.id] = (fire, now)
+        try:
+            yield
+        finally:
+            with self._lock:
+                del self._runs[fire.execution.id]
+
+    def awaited(self, now: Instant) -> list[Fire]:
+        """The runs a restart waits for: every run going, less the wedged."""
+        with self._lock:
+            runs = list(self._runs.values())
+        return [fire for fire, started in runs if now - started <= self.allowance(fire.job, now)]
+
+    def allowance(self, job: Job, now: Instant) -> float:
+        first = next_after(job.schedule, job.zone, now)
+        second = None if first is None else next_after(job.schedule, job.zone, first)
+        interval = 0.0 if first is None or second is None else second - first
+        return max(self.floor, 2.0 * interval)
+
+
 Runner = Callable[[Job, Execution, threading.Event], Outcome]
 Recover = Callable[[Job, Execution], Outcome | None]
 """A finished, never-sent run -> what it would have delivered (None: nothing to send)."""
@@ -133,6 +171,7 @@ class Scheduler:
     settings: Settings = field(default_factory=Settings)
     alive: Liveness = host_liveness
     clock: Callable[[], Instant] = Instant.now
+    inflight: Inflight = field(default_factory=Inflight)
     gate: Gate | None = None
     """`hermes pause` (the emergency stop): while it holds a pass books, claims and sweeps no scheduled occurrence
     (`main`'s tick returns before dispatch, cron/scheduler_tick.py) and runs already going are left to finish; a run
@@ -336,6 +375,10 @@ class Scheduler:
 
     # --- running a claim --------------------------------------------------------------------------
 
+    def _run(self, fire: Fire, runner: Runner, deliverer: Deliverer | None) -> None:
+        with self.inflight.running(fire, self.clock()):
+            self.execute(fire, runner, deliverer)
+
     def execute(self, fire: Fire, runner: Runner, deliverer: Deliverer | None = None) -> Outcome | None:
         """Start the claimed occurrence, run it while renewing the lease, finish it. None when the
         claim was lost before it started (fenced) or the job was paused or removed meanwhile."""
@@ -510,7 +553,7 @@ class Scheduler:
                     fires, nxt = [], None
                     self._heartbeat(success=False)
                 for fire in fires:
-                    runs.thread(f"run:{fire.job.id}", lambda _stop, f=fire: self.execute(f, runner, deliverer))
+                    runs.thread(f"run:{fire.job.id}", lambda _stop, f=fire: self._run(f, runner, deliverer))
                 delay = MAX_SLEEP if nxt is None else min(MAX_SLEEP, max(0.0, nxt - self.clock()) + 0.01)
                 wake.wait(delay)
                 wake.clear()

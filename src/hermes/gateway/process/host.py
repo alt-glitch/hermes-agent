@@ -499,12 +499,15 @@ class Host:
         """What a restart when idle waits for, in every served profile (another profile's named so)."""
         launch = self.launch.profile.name
         return [unit if name == launch else f"{name}:{unit}"
-                for name, scope in self.scopes.items() for unit in scope.running.runtime.work()]
+                for name, scope in self.scopes.items()
+                for unit in (*scope.running.runtime.work(), *scope.running.scheduler.work())]
 
     def close_admission(self) -> None:
-        """The restart's idle verdict: what arrives from now on waits for the next process."""
-        for runtime in self.runtimes():
-            runtime.closing = True
+        """The restart's idle verdict: what arrives from now on waits for the next process, and no
+        cron run starts here (one claimed after the verdict would be cut; formal/gateway_restart)."""
+        for scope in self.scopes.values():
+            scope.running.runtime.closing = True
+            scope.running.scheduler.close()
 
     async def api(self, request: Request) -> Response | Stream:
         """The one listener: `/p/<profile>/...` is that profile's, the rest the launch's. What a

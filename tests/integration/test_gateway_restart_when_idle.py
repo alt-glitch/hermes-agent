@@ -13,14 +13,17 @@ import json
 import os
 import signal
 import socket
+import sqlite3
 import subprocess
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.e2e import fake_provider
+from tests.e2e.test_cron_gateway import _record
 from tests.integration.test_gateway_lifecycle import HERMES, Gateway, _env
 from tests.integration.waiting import until
 
@@ -169,3 +172,44 @@ def test_a_restart_whose_command_died_still_brings_the_gateway_back(world: World
     assert gateway.finish(60)[0] == 75
     until(lambda: _pid(world.home) not in (None, gateway.proc.pid), timeout=60,
           why="the gateway stayed down after its restart command died")
+
+
+def test_a_restart_waits_for_a_running_cron_job(world: World) -> None:
+    """`main` counts the scheduler's running jobs as work a restart waits for (#60432: a drain that did not killed
+    a job's command mid-run). A job due now runs on the gateway; SIGUSR1 arrives while its turn waits on the model;
+    the gateway says it is draining for it, the job finishes and is booked completed, and only then does it exit."""
+    due = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
+    (world.home / "cron").mkdir(exist_ok=True)
+    jobs = {"jobs": [_record("a1b2c3d4e5f6", "inbox", due, deliver="local")], "updated_at": due.isoformat()}
+    (world.home / "cron" / "jobs.json").write_text(json.dumps(jobs, indent=2))
+    gateway = Gateway(world.home)
+    gateway.ready()
+    until(lambda: world.asked() == 1, timeout=60, why="the job's turn never reached the model")
+    gateway.proc.send_signal(signal.SIGUSR1)
+    until(lambda: world.state().get("gateway_state") == "draining", timeout=30,
+          why="the gateway did not wait for the running cron job")
+    assert gateway.proc.poll() is None
+    world.release.set()
+    assert gateway.finish(60)[0] == 75
+    with sqlite3.connect(world.home / "cron" / "executions.db") as db:
+        assert db.execute("SELECT status FROM executions").fetchall() == [("completed",)]
+
+
+def test_a_restart_does_not_wait_for_a_cron_run_wedged_past_its_allowance(world: World) -> None:
+    """`main` 69266ecb42: a cron run going longer than its allowance (the larger of `cron.inflight_max_minutes`
+    and twice the job's interval; a one-shot has no interval) is wedged, and the restart is its remedy: the
+    drain stops waiting for it. Here the allowance is 3 s and the run's turn never gets its answer."""
+    with (world.home / "config.yaml").open("a") as config:
+        config.write("cron:\n  inflight_max_minutes: 0.05\n")
+    due = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
+    once = {"kind": "once", "run_at": due.isoformat(), "display": "once"}
+    (world.home / "cron").mkdir(exist_ok=True)
+    jobs = {"jobs": [_record("f6e5d4c3b2a1", "stuck", due, deliver="local", schedule=once, schedule_display="once")],
+            "updated_at": due.isoformat()}
+    (world.home / "cron" / "jobs.json").write_text(json.dumps(jobs, indent=2))
+    gateway = Gateway(world.home)
+    gateway.ready()
+    until(lambda: world.asked() == 1, timeout=60, why="the job's turn never reached the model")
+    gateway.proc.send_signal(signal.SIGUSR1)
+    assert gateway.finish(60)[0] == 75
+    assert not world.release.is_set()
