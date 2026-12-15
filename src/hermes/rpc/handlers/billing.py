@@ -1,18 +1,11 @@
 """Read-only Nous account overview. Credentials and checkout stay out of renderer processes."""
 
-from dataclasses import replace
 from decimal import Decimal, InvalidOperation
-from typing import TYPE_CHECKING, Literal
-from urllib.parse import quote, urlparse
+from typing import TYPE_CHECKING
+from urllib.parse import quote
 
-import httpx
-
-from hermes.core import tls
-from hermes.core.home import account_home
 from hermes.core.json import JsonObject
-from hermes.model.credentials import AuthStore, GrantRef, Places, RefreshUnavailable, SignInRequired, refresh
-from hermes.model.credentials.login import nous
-from hermes.model.credentials.singletons import is_guest
+from hermes.model import nous_portal
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
@@ -80,60 +73,23 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
 
 def state(call: Call[Services], _params: m.Empty) -> m.BillingState:
     home = call.services.home
-    store = AuthStore.at(home.path)
-    snapshot = store.read()
-    if snapshot.corrupt:
-        raise Fail("conflict", "Cannot read auth.json. Restore it before checking billing.")
-    login = snapshot.provider_state("nous")
-    if not login or not (login.get("access_token") or login.get("refresh_token")):
-        return m.BillingState(status="signed_out")
-    if is_guest(login):
-        return m.BillingState(status="guest")
-    env = config_files.environ(home)
-    places = Places(home.path, account_home(env), env)
-    portal = nous.portal_of(login, {})
-    if login.get("portal_base_url") and str(login["portal_base_url"]).rstrip("/") != portal:
-        return m.BillingState(status="unavailable")
-    target = urlparse(portal)
-    if target.username or target.password or target.query or target.fragment:
-        return m.BillingState(status="unavailable")
-    ref = GrantRef("nous")
-    # Account reads use the portal grant's lifetime, independent of its inference entitlement.
-    spec = replace(nous.SPEC, expires=None, expiry="expires_at")
-
-    def check_account(token: str) -> None:
-        current = store.read().provider_state("nous")
-        if (not current or current.get("access_token") != token or is_guest(current)
-                or nous.portal_of(current, {}) != portal):
-            raise ValueError("The signed-in account changed.")
+    portal = nous_portal.connect(home.path, config_files.environ(home))
+    match portal:
+        case "unreadable":
+            raise Fail("conflict", "Cannot read auth.json. Restore it before checking billing.")
+        case "signed_out" | "guest" | "unavailable":
+            return m.BillingState(status=portal)
     try:
-        token = refresh(store, ref, places=places, spec=spec).access_token
-        with httpx.Client(timeout=15, verify=tls.context(env)) as client:
-            def get(path: Literal["state", "subscription"]) -> JsonObject:
-                nonlocal token
-                url = f"{portal}/api/billing/{path}"
-                check_account(token)
-                response = client.get(url, headers={"Authorization": f"Bearer {token}"})
-                if response.status_code == 401:
-                    if not login.get("refresh_token"):
-                        raise SignInRequired(ref, "expired", "Sign in to Nous again.")
-                    token = refresh(store, ref, failed_access_token=token, places=places, spec=spec).access_token
-                    check_account(token)
-                    response = client.get(url, headers={"Authorization": f"Bearer {token}"})
-                return _mapping(response.raise_for_status().json())
-
-            billing = get("state")
-            if not billing:
-                return m.BillingState(status="unavailable")
-            try:
-                plans = get("subscription")
-            except (httpx.HTTPError, ValueError):
-                plans = {}
-            if _mapping(plans.get("org")).get("id") != _mapping(billing.get("org")).get("id"):
-                plans = {}
-            check_account(token)
-            return _overview(portal, billing, plans)
-    except SignInRequired:
-        return m.BillingState(status="expired")
-    except (OSError, ValueError, httpx.HTTPError, RefreshUnavailable):
-        return m.BillingState(status="unavailable")
+        billing = portal.request("GET", "/api/billing/state")
+        if not billing:
+            return m.BillingState(status="unavailable")
+        try:
+            plans = portal.request("GET", "/api/billing/subscription")
+        except nous_portal.Refused:
+            plans = {}
+        if _mapping(plans.get("org")).get("id") != _mapping(billing.get("org")).get("id"):
+            plans = {}
+        return _overview(portal.url, billing, plans)
+    except nous_portal.Refused as refused:
+        expired = refused.refusal.status == 401 and not refused.refusal.retryable  # the credential was refused
+        return m.BillingState(status="expired" if expired else "unavailable")
