@@ -5,24 +5,22 @@
  * (Docker inside a container with no engine) is dimmed and named with its reason. The backend already in use is
  * never dimmed, so a person on it can still read and change the row. The options are main's schema list plus the
  * installed plugins' backends, and the saved value when it is neither (never blanked); `singularity` is a catalogue
- * plugin in main and is offered only when installed or saved. Until the probes answer, or when the profile runs
- * elsewhere and refuses them, the row is the plain list.
+ * plugin in main (left core) and, as in the toolset picker, offered only when it is the saved value. Until the probes
+ * answer, or when the profile runs elsewhere and refuses them, the row is the plain list; another failure is reported.
  */
-import type { Json, TerminalBackend, TerminalBackends } from '@hermes/wire'
+import { RpcError, type Json, type TerminalBackend, type TerminalBackends } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
+import { catalogLabel } from '../../capabilities/market/entries'
 import { useStore } from '../../core/react'
+import { reportFailure } from '../../notify/toasts'
 import { Choice } from '../controls'
 import { fieldDescription, fieldLabel, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 
 /** main's CONFIG_SCHEMA `terminal.backend` options (hermes_cli/web_server_config.py), in its order. */
 const SCHEMA_OPTIONS = ['local', 'docker', 'ssh', 'modal', 'daytona', 'vercel_sandbox'] as const
-
-/** main's `prettyName` (lib/text.ts): the label of an option no probe names. */
-const prettyName = (value: string): string =>
-  value.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
 
 /** The backends to dim: the probe says they cannot run there, and none is the one in use. */
 export const blockedBackends = (backends: readonly TerminalBackend[], current: string): TerminalBackend[] =>
@@ -42,7 +40,7 @@ const asName = (value: Json | undefined): string =>
 
 /** The profile's probes, read once per profile; null until they answer or when they are refused. */
 const useProbes = (profile: string): TerminalBackends | null => {
-  const { backends } = useServices()
+  const { backends, t, toasts } = useServices()
   const [probes, setProbes] = useState<TerminalBackends | null>(null)
   useEffect(() => {
     let active = true
@@ -52,13 +50,16 @@ const useProbes = (profile: string): TerminalBackends | null => {
       .then(client => client.call('tools.terminal.backends'))
       .then(
         answer => active && setProbes(answer),
-        // A profile run on another machine refuses (its probes are not this machine's): the plain list stands.
-        () => undefined,
+        error => {
+          // A profile run on another machine refuses (its probes are not this machine's): the plain list stands.
+          if (!active || (error instanceof RpcError && error.kind === 'unsupported')) return
+          reportFailure(toasts, t.t('settings.toolsets.terminalBackend.failedLoad'))(error)
+        },
       )
     return () => {
       active = false
     }
-  }, [backends, profile])
+  }, [backends, profile, t, toasts])
   return probes
 }
 
@@ -79,7 +80,7 @@ export const TerminalBackendRow = () => {
           onChange={set}
           options={backendOptions(rows, current).map(name => ({
             value: name,
-            label: labels.get(name) ?? prettyName(name),
+            label: labels.get(name) ?? catalogLabel(name),
             disabled: blocked.some(backend => backend.name === name),
           }))}
           value={current}
