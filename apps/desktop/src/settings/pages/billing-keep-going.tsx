@@ -135,13 +135,14 @@ export const KeepGoingRow = ({
     void apply(next, id, afterApproval).catch((error: unknown) => {
       if (!current(id)) return
       setRefusal({
+        kind: 'refused',
         error: 'network_error',
         message: error instanceof Error ? error.message : String(error),
-        portal_url: null,
+        portal_url: '',
         retry_after: null,
-        actor: null,
-        code: null,
-        recovery: null,
+        actor: '',
+        code: '',
+        recovery: '',
       })
       settle(id)
     })

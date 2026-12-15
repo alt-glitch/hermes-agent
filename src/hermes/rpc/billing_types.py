@@ -17,13 +17,15 @@ class BillingRefusal:
     cli_billing_disabled, role_required, no_payment_method, monthly_cap_exceeded). `actor` (self|admin), `code` and
     `recovery` (reconnect|login|enable_account_toggle) are the Remote-Spending contract's extras."""
 
+    kind: Literal["refused"] = "refused"
     error: str
     message: str
-    portal_url: str | None
+    portal_url: str
+    """The Portal's page for this refusal (absolute); "" when it names none."""
     retry_after: int | None
-    actor: str | None
-    code: str | None
-    recovery: str | None
+    actor: str
+    code: str
+    recovery: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -49,15 +51,35 @@ class ChargeRef:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ChargeStatus:
-    """One read of a charge. An unknown id reads `pending` (the Portal never says 404); the caller decides when a
-    pending charge has taken too long."""
+class ChargePending:
+    """Not settled yet. An unknown id reads pending too (the Portal never says 404); the caller decides when a pending
+    charge has taken too long."""
 
-    status: Literal["pending", "settled", "failed"] | None
+    kind: Literal["pending"] = "pending"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChargeSettled:
+    kind: Literal["settled"] = "settled"
     amount_usd: str | None
     settled_at: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChargeFailed:
+    kind: Literal["failed"] = "failed"
+    amount_usd: str | None
     reason: str | None
-    refusal: BillingRefusal | None
+
+
+type ChargeOutcome = ChargePending | ChargeSettled | ChargeFailed | BillingRefusal
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChargeStatus:
+    """One read of a charge, or why the Portal would not answer it."""
+
+    charge: ChargeOutcome
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

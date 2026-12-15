@@ -120,19 +120,19 @@ def _refusal(refusal: nous_portal.Refusal) -> bl.BillingRefusal:
                              recovery=refusal.recovery)
 
 
-def _amount(raw: str, path: str) -> float:
+def _amount(raw: str, where: str) -> float:
     """A dollar amount as the JSON number main sends (`float(amount)`); refused when it is not a finite number."""
     if (money := _money(raw.strip())) is None:
-        raise Fail("invalid_params", "Enter an amount in dollars.", path=path)
+        raise Fail("invalid_params", "Enter an amount in dollars.", path=where)
     return float(money)
 
 
-def _changed(call: Call[Services], method: Literal["PATCH"], path: str, body: JsonObject) -> bl.BillingChanged:
+def _changed(call: Call[Services], method: Literal["PATCH"], route: str, body: JsonObject) -> bl.BillingChanged:
     portal = _portal(call)
     if isinstance(portal, bl.BillingRefusal):
         return bl.BillingChanged(refusal=portal)
     try:
-        portal.request(method, path, body)
+        portal.request(method, route, body)
     except nous_portal.Refused as refused:
         return bl.BillingChanged(refusal=_refusal(refused.refusal))
     return bl.BillingChanged(refusal=None)
@@ -153,28 +153,30 @@ def charge(call: Call[Services], params: bl.BuyCredits) -> bl.CreditsCharge:
     return bl.CreditsCharge(charge_id=_text(answer.get("chargeId")), idempotency_key=key, refusal=None)
 
 
-_CHARGE_STATES: dict[str, Literal["pending", "settled", "failed"]] = {
-    "pending": "pending", "settled": "settled", "failed": "failed"}
-
-
 def charge_status(call: Call[Services], params: bl.ChargeRef) -> bl.ChargeStatus:
     """GET /api/billing/charge/{id}: one read; the page drives the poll and its five-minute cap."""
-    charge_id = params.charge_id.strip()
-    if not charge_id:
+    if not params.charge_id.strip():
         raise Fail("invalid_params", "A charge id is required.", path="$.charge_id")
+    return bl.ChargeStatus(charge=_charge(call, params))
+
+
+def _charge(call: Call[Services], ref: bl.ChargeRef) -> bl.ChargeOutcome:
     portal = _portal(call)
     if isinstance(portal, bl.BillingRefusal):
-        return bl.ChargeStatus(status=None, amount_usd=None, settled_at=None, reason=None, refusal=portal)
+        return portal
     try:
         # A stray slash must not change the path's shape (main quotes with safe="").
-        answer = portal.request("GET", f"/api/billing/charge/{quote(charge_id, safe='')}")
+        answer = portal.request("GET", f"/api/billing/charge/{quote(ref.charge_id.strip(), safe='')}")
     except nous_portal.Refused as refused:
-        return bl.ChargeStatus(status=None, amount_usd=None, settled_at=None, reason=None,
-                               refusal=_refusal(refused.refusal))
-    raw = answer.get("status")
-    return bl.ChargeStatus(status=_CHARGE_STATES.get(raw) if isinstance(raw, str) else None,
-                           amount_usd=_money(answer.get("amountUsd")), settled_at=_text(answer.get("settledAt")),
-                           reason=_text(answer.get("reason")), refusal=None)
+        return _refusal(refused.refusal)
+    match answer.get("status"):
+        case "settled":
+            return bl.ChargeSettled(amount_usd=_money(answer.get("amountUsd")),
+                                    settled_at=_text(answer.get("settledAt")))
+        case "failed":
+            return bl.ChargeFailed(amount_usd=_money(answer.get("amountUsd")), reason=_text(answer.get("reason")))
+        case _:
+            return bl.ChargePending()
 
 
 def auto_reload(call: Call[Services], params: bl.SetAutoReload) -> bl.BillingChanged:

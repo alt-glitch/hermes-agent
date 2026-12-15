@@ -91,20 +91,34 @@ REFUSAL = ("error", "message", "portal_url", "retry_after", "actor", "code", "re
 MAIN_DEFAULT_PORTAL = "https://portal.nousresearch.com"
 
 
+STRINGS = ("portal_url", "actor", "code", "recovery")  # absent: main None, the rewrite ""
+
+
+def _refused(fields: dict[str, Any]) -> dict[str, Any]:
+    return {k: (fields.get(k) or "") if k in STRINGS else fields.get(k) for k in REFUSAL}
+
+
 def _main_outcome(result: dict[str, Any], portal: str) -> dict[str, Any]:
     if isinstance(result.get("portal_url"), str):
         result = {**result, "portal_url": result["portal_url"].replace(MAIN_DEFAULT_PORTAL, portal)}
     if isinstance(result.get("amount_usd"), int | float):  # main passes the Portal's value through; the wire's
         result = {**result, "amount_usd": str(result["amount_usd"])}  # money is a decimal string
     if result.get("ok"):
-        return {"accepted": {k: result[k] for k in FIELDS if k in result}, "key": result.get("idempotency_key")}
-    return {"refused": {k: result.get(k) for k in REFUSAL}, "key": result.get("idempotency_key")}
+        shown = FIELDS[1:] if "status" in result else [k for k in FIELDS if k in result]
+        return {"accepted": {k: result.get(k) for k in shown}, "key": result.get("idempotency_key")}
+    return {"refused": _refused(result), "key": result.get("idempotency_key")}
 
 
 def _new_outcome(result: dict[str, Any]) -> dict[str, Any]:
+    if "charge" in result:  # billing.charge_status: one tagged outcome
+        charge = result["charge"]
+        if charge["kind"] == "refused":
+            return {"refused": _refused(charge), "key": None}
+        return {"accepted": {"status": charge["kind"], **{k: charge.get(k) for k in FIELDS[2:]}},
+                "key": None}
     if result.get("refusal") is None:
         return {"accepted": {k: result[k] for k in FIELDS if k in result}, "key": result.get("idempotency_key")}
-    return {"refused": {k: result["refusal"].get(k) for k in REFUSAL}, "key": result.get("idempotency_key")}
+    return {"refused": _refused(result["refusal"]), "key": result.get("idempotency_key")}
 
 
 def _compare(outcome: dict[str, Any], seen: list[Any], portal: str) -> dict[str, Any]:

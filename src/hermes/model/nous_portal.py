@@ -25,13 +25,13 @@ import httpx
 from hermes.core import tls
 from hermes.core.home import account_home
 from hermes.core.json import JsonObject
-from hermes.core.units import epoch_seconds
+from hermes.core.units import Seconds, epoch_seconds, seconds
 from hermes.model.credentials import AuthStore, GrantRef, Places, RefreshUnavailable, SignInRequired, refresh
 from hermes.model.credentials.login import nous
 from hermes.model.credentials.singletons import is_guest
 from hermes.model.errors import wait_seconds
 
-TIMEOUT = 15.0  # main's DEFAULT_TIMEOUT: a hung Portal must not freeze the page
+TIMEOUT = seconds(15.0)  # main's DEFAULT_TIMEOUT: a hung Portal must not freeze the page
 
 type Absent = Literal["signed_out", "guest", "unavailable", "unreadable"]
 type Method = Literal["GET", "POST", "PATCH", "PUT", "DELETE"]
@@ -42,11 +42,11 @@ class Refusal:
     error: str
     message: str
     status: int | None = None
-    portal_url: str | None = None
+    portal_url: str = ""  # the Portal's page for this refusal, absolute; "" when it names none
     retry_after: int | None = None
-    actor: str | None = None
-    code: str | None = None
-    recovery: str | None = None
+    actor: str = ""
+    code: str = ""
+    recovery: str = ""
     payload: JsonObject = field(default_factory=dict)
     # main's classify_billing_lookup_failure: a refused credential means sign in again; an outage, a timeout or a
     # refresh the Portal asked to retry does not.
@@ -96,9 +96,9 @@ def refusal_of(status: int, payload: JsonObject, headers: httpx.Headers, portal:
     link = _text(payload.get("portalUrl"))
     return Refusal(error=error or "error", status=status, retryable=status not in (401, 403),
                    message=_text(payload.get("message")) or (code if generic else None) or fallback,
-                   portal_url=urljoin(portal + "/", link) if link else None, retry_after=_retry_after(headers),
-                   actor=_text(payload.get("actor")), code=_text(payload.get("code")),
-                   recovery=_text(payload.get("recovery")), payload=payload)
+                   portal_url=urljoin(portal + "/", link) if link else "", retry_after=_retry_after(headers),
+                   actor=_text(payload.get("actor")) or "", code=_text(payload.get("code")) or "",
+                   recovery=_text(payload.get("recovery")) or "", payload=payload)
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,8 +111,8 @@ class Portal:
     _environ: Mapping[str, str]
     _refreshable: bool  # the login holds a refresh token: the retry after a 401 sends a refreshed one
 
-    def request(self, method: Method, path: str, body: JsonObject | None = None, *,
-                idempotency_key: str | None = None, timeout: float = TIMEOUT) -> JsonObject:
+    def request(self, method: Method, route: str, body: JsonObject | None = None, *,
+                idempotency_key: str | None = None, timeout: Seconds = TIMEOUT) -> JsonObject:
         """One authenticated call -> its JSON object (`{}` for an empty body). Raises `Refused`."""
         ref = GrantRef("nous")
         # Account calls use the portal grant's lifetime, independent of its inference entitlement.
@@ -132,7 +132,7 @@ class Portal:
             with httpx.Client(timeout=timeout, verify=tls.context(self._environ)) as client:
                 def send(bearer: str) -> httpx.Response:
                     check(bearer)
-                    sent = client.request(method, f"{self.url}{path}", json=body,
+                    sent = client.request(method, f"{self.url}{route}", json=body,
                                           headers={**headers, "Authorization": f"Bearer {bearer}"})
                     if method == "GET":  # a read answered after a sign-out or a switch is not this account's;
                         check(bearer)    # a write that went through is reported as it happened

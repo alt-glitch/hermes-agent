@@ -70,10 +70,12 @@ def test_refusals_read_as_mains_typed_outcomes(backend: Client, portal: PortalSt
 def test_charge_status_quotes_the_id_and_reads_the_outcome(backend: Client, portal: PortalStandIn) -> None:
     status = backend.ok("billing.charge_status", {"charge_id": "ch/../1"})
     assert portal.seen[-1].path == "/api/billing/charge/ch%2F..%2F1"
-    assert status == {"status": "settled", "amount_usd": "25.5", "settled_at": "2026-12-15T00:00:00Z",
-                      "reason": None, "refusal": None}
+    assert status == {"charge": {"kind": "settled", "amount_usd": "25.5", "settled_at": "2026-12-15T00:00:00Z"}}
     portal.scripted[("GET", "/api/billing/charge/")] = Answer(200, {"status": "failed", "reason": "card_declined"})
-    assert backend.ok("billing.charge_status", {"charge_id": "ch_2"})["reason"] == "card_declined"
+    assert backend.ok("billing.charge_status", {"charge_id": "ch_2"})["charge"] == {
+        "kind": "failed", "amount_usd": None, "reason": "card_declined"}
+    portal.scripted[("GET", "/api/billing/charge/")] = Answer(200, {"status": "pending"})
+    assert backend.ok("billing.charge_status", {"charge_id": "ch_3"})["charge"] == {"kind": "pending"}
     assert backend.fails("billing.charge_status", {"charge_id": "  "}) == "invalid_params"
 
 
