@@ -3,11 +3,13 @@
 ## What is carried
 Only the **Google AI Ultra plan** provider (`google-ai-ultra`; main's other spellings `google-account`,
 `solstice`, `solstice-oauth` are `[[provider]] names`). main's plugin also registered `gemini` (a Gemini API key);
-Hermes' core serves `gemini` on its own native wire (src/hermes/model/providers.toml `[gemini]`), so this port does
-not, and `hermes auth add gemini` takes a key again. main's plugin-only Gemini API key behaviour (key order
+Hermes' core still answers `gemini` model requests on its own native wire (src/hermes/model/providers.toml `[gemini]`,
+an API key from the environment), and this port does not register it yet. `hermes auth add gemini` says main's words
+for a home without the plugin ("Google (Gemini & Google AI Ultra) moved out of core ..."); with the plugin enabled
+main asks for an API key, which this port does not do yet. main's plugin-only Gemini API key behaviour (key order
 GOOGLE_API_KEY before GEMINI_API_KEY, the Interactions API for Gemini 3+ and `-latest` with
-`providers.gemini.gemini_api`, long decode at xhigh/max/ultra, the free-tier key refusal in `hermes setup`) is the
-model layer's to match (asked in plans/model.md, "From plugin-api", 2026-12-14); it is not in this port.
+`providers.gemini.gemini_api`, long decode at xhigh/max/ultra, the free-tier key refusal in `hermes setup`, the key
+in `hermes auth`) is plugin-api's next slice (S8, plans/plugin-api.md).
 
 ## Files
 Kept from main with the smallest change that lets them run on API 1.6 (main's code is the reference; read them as a
