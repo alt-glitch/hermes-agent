@@ -30,6 +30,7 @@ import contextlib
 import dataclasses
 import datetime
 import hmac
+import html
 import json
 import logging
 import urllib.parse
@@ -85,6 +86,7 @@ from hermes.gateway.types import (
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     OutImage,
     PlatformMessageId,
@@ -387,8 +389,10 @@ class TelegramAdapter:
                                        for row in out.buttons]) if out.buttons else None
         reply = _reply_to(out.target)
 
+        body = approval_html(out.approval) if out.approval is not None else to_html(out.text)
+
         def html(thread: int | None) -> Write:
-            return lambda: self.bot.send_message(chat, to_html(out.text), parse_mode="HTML",
+            return lambda: self.bot.send_message(chat, body, parse_mode="HTML",
                                                  disable_notification=out.silent, message_thread_id=thread,
                                                  reply_parameters=reply, reply_markup=markup)
 
@@ -520,6 +524,32 @@ class TelegramAdapter:
             log.debug("telegram call failed: %s", error)
             return False
         return True
+
+
+REASON_BUDGET: Final = 500   # `main`'s `_EA_REASON_BUDGET`: UTF-16 units of the escaped reason
+
+
+def approval_html(card: OutApproval) -> str:
+    """The approval card as `main`'s Telegram drew it: the header in bold, the command in `<pre>`, the
+    reason cut to `REASON_BUDGET` after escaping (`...` when cut), the deadline line."""
+    text = (f"⚠️ <b>{html.escape(card.header)}</b>\n\n<pre>{html.escape(card.command)}</pre>\n\n"
+            f"{html.escape(card.reason_label)}: {html.escape(_fit(card.reason, REASON_BUDGET))}")
+    return text + (f"\n\n{html.escape(card.deadline)}" if card.deadline else "")
+
+
+def _fit(text: str, budget: int) -> str:
+    """The longest prefix of *text* whose escaped form is at most *budget* UTF-16 units, `...` after it when
+    cut (`main`'s `fit_prefix` under `_ea_escape`)."""
+    def units(part: str) -> int:
+        return len(html.escape(part).encode("utf-16-le")) // 2
+
+    if units(text) <= budget:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if units(text[:middle]) <= budget else (low, middle - 1)
+    return text[:low] + "..."
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -40,6 +40,7 @@ from hermes.gateway.types import (
     Button,
     Buttons,
     MediaKind,
+    OutApproval,
     Outbound,
     Outcome,
     OutFile,
@@ -385,7 +386,8 @@ class Feed:
                 window = (texts.approval_window(limit, self.runtime.labels)
                           if prompt.expires_at is not None else None)
                 await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
-                                buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
+                                buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)),
+                                approval=texts.approval_parts(prompt.detail, prompt.title, window))
             case ApprovalPrompt():
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
                 await self._say(served, card)
@@ -505,9 +507,10 @@ class Feed:
         await Reply(served.lane, ReplyTarget(served.target.chat), key=f"notice:{time.monotonic_ns()}").show(
             text, final=True)
 
-    async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
-        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,
-                                                                                                        final=True)
+    async def _say(self, served: Served, text: str, *, buttons: Buttons = (),
+                   approval: OutApproval | None = None) -> None:
+        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons,
+                    approval=approval).show(text, final=True)
 
     def _next_flush(self) -> float | None:
         dues = [s.progress.updated + PROGRESS_EVERY for s in self.turns.values() if s.progress.due]

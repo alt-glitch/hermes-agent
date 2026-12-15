@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from hermes.gateway.types import OutApproval
+
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
     from hermes.rpc.types import ApprovalPrompt
@@ -95,13 +97,20 @@ def approval_window(seconds: float, labels: Strings) -> str:
     return labels(f"approval.window.{unit}_{'one' if count == 1 else 'other'}", count=count)
 
 
+def approval_parts(command: str, reason: str, window: str | None) -> OutApproval:
+    """The approval card's words (`main`'s `gateway.exec_approval.*`), for an adapter that draws the card
+    itself; *window* is how long the approval waits (`approval_window`; None: it does not expire)."""
+    return OutApproval("Hermes wants to run a command that needs your OK", command, "Why it was flagged",
+                       reason or "dangerous command",
+                       f"If you don't answer within {window} it will NOT run." if window else None)
+
+
 def approval_buttons_card(command: str, reason: str, window: str | None) -> str:
-    """The approval card where the platform has buttons (`main`'s Telegram card, as Markdown); *window* is how
-    long the approval waits (`approval_window`; None: it does not expire)."""
-    why = (reason or "dangerous command")[:500]
-    card = ("⚠️ **Hermes wants to run a command that needs your OK**\n\n```\n" + command + "\n```\n\n"
-            f"Why it was flagged: {why}")
-    return card + (f"\n\nIf you don't answer within {window} it will NOT run." if window else "")
+    """The approval card where the platform has buttons (`main`'s Telegram card, as Markdown)."""
+    parts = approval_parts(command, reason, window)
+    card = (f"⚠️ **{parts.header}**\n\n```\n{parts.command}\n```\n\n"
+            f"{parts.reason_label}: {parts.reason[:500]}")
+    return card + (f"\n\n{parts.deadline}" if parts.deadline else "")
 
 
 def clarify_card(question: str, choices: Sequence[str]) -> str:

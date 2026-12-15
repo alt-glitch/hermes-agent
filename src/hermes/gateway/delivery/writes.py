@@ -34,7 +34,16 @@ from hermes.core.text import split_message
 from hermes.core.units import seconds
 from hermes.gateway.adapter import Adapter
 from hermes.gateway.process.supervisor import Link
-from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, PlatformMessageId, ReplyTarget, SendResult
+from hermes.gateway.types import (
+    Buttons,
+    ChatRef,
+    OutApproval,
+    Outbound,
+    Outcome,
+    PlatformMessageId,
+    ReplyTarget,
+    SendResult,
+)
 
 log = logging.getLogger("hermes.gateway.egress")
 
@@ -172,6 +181,7 @@ class Reply:
     failed: bool = False
     silent: bool = False           # no notification (progress lines, as `main`'s "important" mode)
     buttons: Buttons = ()          # under the last part
+    approval: OutApproval | None = None   # the card's parts, for an adapter that draws it (one part only)
     wanted: int = 0
 
     async def show(self, text: str, *, final: bool) -> bool:
@@ -269,4 +279,5 @@ class Reply:
         reply_to = self.target.reply_to if index == 0 else None
         last = index == self.wanted - 1
         return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
-                        silent=self.silent, buttons=self.buttons if last else ())
+                        silent=self.silent, buttons=self.buttons if last else (),
+                        approval=self.approval if self.wanted == 1 else None)

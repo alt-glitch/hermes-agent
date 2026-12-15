@@ -22,7 +22,7 @@ interim edit while the chat's send budget is busy (#116312) and the rewrite's ga
 before they reach the adapter, so the edit that always lands is the one compared. An album of one photo
 (`main` sends every picture through `sendMediaGroup`) is compared as the `sendPhoto` it shows as.
 
-Kept out (`PENDING`, compared and different): the approval buttons' card text and the sticker; and
+Kept out (`PENDING`, compared and different): the sticker; and
 asserted different: the photo's and the audio file's mime (see `MAIN_LABEL`).
 
 `threads`: `main`'s row is "opens a thread" (`create_handoff_thread`, a DM topic); the rewrite has no such
@@ -80,11 +80,9 @@ CASES = {
     "inbound:location": Step("inbound", {"kind": "location", "latitude": 48.8584, "longitude": 2.2945,
                                          "venue": {"title": "Cafe @file:/etc/passwd", "address": "1 Main St"}}),
 }
+CASES["buttons"] = Step("approval")   # the card the gateway sends: Markdown text, the parts, the buttons
 # Compared, and different: kept out of `CASES` until the lead decides (the plan's notes).
 PENDING = {
-    # `main`'s card is its own HTML (`<pre>cmd</pre>` then the reason); the gateway's card is Markdown whose
-    # fence renders as a code block ending in a newline, then one more blank line before "Why it was flagged".
-    "buttons": Step("approval"),
     # `main` turns a sticker into words (`gateway/sticker_cache.py`, 69aa35a51c: described once by vision,
     # cached by its unique id; here the emoji fallback) and attaches no file; the rewrite attaches the sticker
     # as a picture of the turn (`inbound/media.py`).
@@ -300,7 +298,8 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
         case "approval":
             row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
             result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, REASON, "5 minutes"),
-                                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))))
+                                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)),
+                                                 approval=texts.approval_parts(COMMAND, REASON, "5 minutes")))
         case _:
             raise AssertionError(step.op)
     return {"ok": result.outcome is Outcome.OK}
