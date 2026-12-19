@@ -194,6 +194,7 @@ class Leases(Protocol):
     when another process holds it (its pid, when known, in `holder`)."""
 
     def take(self, session: SessionId) -> Held | None: ...
+    def held(self, session: SessionId) -> bool: ...
     def holder(self, session: SessionId) -> int | None: ...
 
 
@@ -880,8 +881,11 @@ class Live:
         """At start: inputs a dead process started have an unknown outcome; the inputs it queued
         wait to be adopted, by their resend (a host that kept them resends them in the order they
         arrived) or by `recover`."""
+        # A turn another live server still runs is not lost: its lease is held (a second window's backend, a
+        # one-shot beside a gateway); only a server that died lets its leases go.
         people = [a for a in self.ledger.abandon_started(self.epoch)
-                  if a.payload.get("completion") is not True and a.payload.get("note") is not True]
+                  if a.payload.get("completion") is not True and a.payload.get("note") is not True
+                  and not self._running_elsewhere(SessionId(a.session))]
         lost = {a.session for a in people}
         found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
         holds = self.ledger.holds()
@@ -894,7 +898,8 @@ class Live:
                 self.ledger.hold(key, holds[key])
         unacknowledged: dict[SessionId, list[tuple[AdmissionId, LostInput]]] = {}
         for admission in self.ledger.lost():
-            if admission.payload.get("completion") is not True and admission.payload.get("note") is not True:
+            if (admission.payload.get("completion") is not True and admission.payload.get("note") is not True
+                    and not self._running_elsewhere(SessionId(admission.session))):
                 unacknowledged.setdefault(stored_session_id(admission.session), []).append(
                     (admission.id, self._lost_input(admission)))
         with self._lock:
@@ -905,6 +910,10 @@ class Live:
             self._lost_inputs = unacknowledged
         for key in {stored_session_id(a.session) for a in people}:
             self.close_lost(key)
+
+    def _running_elsewhere(self, key: SessionId) -> bool:
+        """Another live server holds *key*'s lease (asked at start, before this one takes any)."""
+        return self.leases is not None and self.leases.held(key)
 
     def _lost_input(self, admission: Admission) -> LostInput:
         """A lost admission as the wire shows it: its words, and the files it named that are still here."""

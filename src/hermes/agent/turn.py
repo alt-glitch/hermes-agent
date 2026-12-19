@@ -679,7 +679,8 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageU
     (naming a call it was writing); an output cap's says to finish directly."""
     state.continued += 1
     if reply.text:
-        turn.transcript.append_assistant(reply, uid=uid)
+        if reply_text(reply.text):   # a part that was all reasoning leaves no row (`main` appends a non-empty one)
+            turn.transcript.append_assistant(reply, uid=uid)
         state.parts.append((reply.text, reply.partial))
     if state.continued < CONTINUATIONS:
         if reply.partial and reply.truncated:

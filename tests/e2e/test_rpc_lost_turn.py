@@ -9,6 +9,7 @@ read the turn's stored user row, so nothing said the turn was lost or offered to
 
 import json
 import signal
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -71,3 +72,58 @@ def test_a_turn_lost_with_the_server_is_listed_until_the_person_lets_it_go(world
     # however many restarts came before the next message.
     assert sent[-3:] == [("user", "Slow one."), ("assistant", PARTIAL), ("user", "Next one.")]
     assert [content for _role, content in sent].count(PARTIAL) == 1
+
+
+def test_a_turn_lost_while_its_command_ran_leaves_a_well_formed_conversation(world: Any) -> None:
+    """The usual crash is mid-tool: the reply's calls are stored, their results never are. The next message's
+    request must still pair every call with a result and not resend the lost words as the person's."""
+    home, log = world([{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30; echo late"}}]},
+                       {"text": "Answered after the loss."}])
+    server, peer = _serve(home)
+    try:
+        peer.call("session.follow", {"session": "lost"})
+        peer.call("turn.send", {"session": "lost", "request": "l-1", "text": "Run it.", "create": {}})
+        peer.until("tool.started")
+    finally:
+        server.send_signal(signal.SIGKILL)
+        server.wait(timeout=10)
+    server, peer = _serve(home)
+    try:
+        assert [lost["request"] for lost in _state(peer)["lost"]] == ["l-1"]
+        peer.call("turn.send", {"session": "lost", "request": "l-2", "text": "Next one."})
+        assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
+    finally:
+        server.kill()
+        server.wait(timeout=10)
+    bodies = [json.loads(line)["body"] for line in Path(log).read_text().splitlines()]
+    messages = [m for m in [b for b in bodies if b.get("tools")][-1]["messages"] if m["role"] != "system"]
+    calls = [c["id"] for m in messages if m["role"] == "assistant" for c in m.get("tool_calls") or ()]
+    answered = [m["tool_call_id"] for m in messages if m["role"] == "tool"]
+    assert sorted(calls) == sorted(answered)             # every call has its result, none dangles
+    assert messages[-1] == {"role": "user", "content": "Next one."}
+    assert [m["content"] for m in messages if m["role"] == "user"].count("Run it.") == 1
+
+
+def test_a_second_server_on_the_home_never_takes_a_running_turn_for_lost(world: Any) -> None:
+    """A server that starts while another one's turn runs (a second desktop window's backend, `hermes -z` beside a
+    gateway) must not list that turn as lost or close it: only a turn whose server died is lost."""
+    home, _log = world([{"delay": 4.0, "text": "Finished by the first server."}])
+    first, peer = _serve(home)
+    try:
+        peer.call("session.follow", {"session": "busy"})
+        peer.call("turn.send", {"session": "busy", "request": "b-1", "text": "Slow one.", "create": {}})
+        peer.until("turn.started")
+        second, other = _serve(home)
+        try:
+            other.call("session.follow", {"session": "busy"})
+            assert other.until("reset", since=0)["event"]["state"]["lost"] == []
+        finally:
+            second.kill()
+            second.wait(timeout=10)
+        assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
+    finally:
+        first.kill()
+        first.wait(timeout=10)
+    with sqlite3.connect(home / "state.db") as db:
+        rows = db.execute("SELECT role, content, display_kind FROM messages ORDER BY id").fetchall()
+    assert rows == [("user", "Slow one.", None), ("assistant", "Finished by the first server.", None)]

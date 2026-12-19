@@ -48,10 +48,9 @@ def visible(text: str) -> str:
 
 def reply_text(text: str) -> str:
     """A finished reply's text as it is stored and shown (`main`'s `_assistant_content_for_storage`): without its
-    reasoning blocks and tool-call XML, and without surrounding whitespace. A reply that is only reasoning keeps its
-    text (`main` asks again for such a reply, d2b08406a4; not built: shown as it came rather than as nothing)."""
-    shown = visible(text).strip()
-    return shown if shown or not text.strip() else text
+    reasoning blocks and tool-call XML, and without surrounding whitespace. A reply that is only reasoning is ""
+    (what its stream showed); `main` then asks again (agent/turn_empty_response.py), which is not built here."""
+    return visible(text).strip()
 
 
 def inline_reasoning(text: str) -> str | None:
