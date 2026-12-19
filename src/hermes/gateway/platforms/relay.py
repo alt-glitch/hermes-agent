@@ -17,6 +17,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
@@ -73,6 +74,9 @@ PROMPT_EXPIRED = "⌛ That prompt is no longer waiting for an answer. Send your 
 RESOLVED = {Decision.ONCE: "✅ Approved once", Decision.SESSION: "✅ Approved for session",
             Decision.ALWAYS: "✅ Approved permanently", Decision.DENY: "❌ Denied"}
 RESOLVED_LATE = "⌛ Approval expired — no command was waiting."
+# an attachment's `kind` (or its MIME type's top level) as the gateway's kind: `voice` is a voice note
+_KINDS = {"image": MediaKind.IMAGE, "audio": MediaKind.AUDIO, "voice": MediaKind.VOICE, "video": MediaKind.VIDEO,
+          "document": MediaKind.DOCUMENT, "sticker": MediaKind.STICKER}
 _STYLES = {"once": "primary", "deny": "danger", "cancel": "danger"}   # main's _EA_ACTION_STYLES and slash confirm's
 _OPTION = re.compile(r"(?:ea|sc):([A-Za-z0-9_-]{1,32}):.+")   # the gateway's approval and confirm buttons
 
@@ -125,6 +129,30 @@ def _response(frame: Frame) -> tuple[str, str] | None:
     return (prompt, option) if prompt and option else None
 
 
+def _media(event: Mapping[str, object]) -> tuple[MediaRef, ...]:
+    """An event's attachments (the contract's `media_urls`, with the parallel `media` entries: kind, mime, size,
+    filename; or the older `media_types` / `media_filenames`), each fetched later by its URL (`Relay.fetch`)."""
+    urls = event.get("media_urls")
+    if not isinstance(urls, list):
+        return ()
+    def listed(key: str) -> list[object]:
+        found = event.get(key)
+        return [*found, *[None] * len(urls)] if isinstance(found, list) else [None] * len(urls)
+    found: list[MediaRef] = []
+    for url, entry, mime_alt, name_alt in zip(urls, listed("media"), listed("media_types"), listed("media_filenames"),
+                                             strict=False):
+        if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+            continue
+        meta = entry if isinstance(entry, Mapping) else {}
+        mime = _text(meta.get("mime")) or _text(mime_alt)
+        size = meta.get("size")
+        kind = _KINDS.get(str(meta.get("kind") or ""), None) or _KINDS.get((mime or "").split("/", 1)[0],
+                                                                       MediaKind.DOCUMENT)
+        found.append(MediaRef(kind, url, mime, _text(meta.get("filename")) or _text(name_alt),
+                              size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None))
+    return tuple(found)
+
+
 def _inbound(frame: Frame, relay: Relay, commands: frozenset[str], pressed: str | None = None) -> Inbound | None:
     """The message an `inbound` frame carries, or with *pressed* the press of a button whose data that is."""
     identities = relay.links.identities
@@ -144,8 +172,9 @@ def _inbound(frame: Frame, relay: Relay, commands: frozenset[str], pressed: str 
     if (not name or name not in identities or frame.get("platform", name) != name
             or frame.get("botId", identities[name]) != identities[name]):
         return None
-    text = pressed or _text(event.get("text"))
-    if not text or source.get("is_bot") or event.get("is_bot"):
+    text = pressed or _text(event.get("text")) or ""
+    media = () if pressed else _media(event)
+    if (not text and not media) or source.get("is_bot") or event.get("is_bot"):
         return None
     if pressed is None and name == "slack" and text.split(maxsplit=1)[:1] == ["/hermes"]:
         payload = text.strip()[len("/hermes"):].strip()
@@ -167,7 +196,7 @@ def _inbound(frame: Frame, relay: Relay, commands: frozenset[str], pressed: str 
                          scope_id=_text(source.get("scope_id")), name=_text(source.get("chat_name")))
         user = Sender(sender, _text(source.get("user_display_name")) or _text(source.get("user_name")))
         reply_id = ids.platform_message_id(reply) if reply else None
-        return Inbound(chat, user, message, text, time.time(), reply_to=reply_id)
+        return Inbound(chat, user, message, text, time.time(), media=media, reply_to=reply_id)
     except (TypeError, ValueError):
         return None
 
@@ -639,7 +668,30 @@ class Relay:
                 self._reacted.pop(next(iter(self._reacted)))
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
-        raise LookupError("Team Gateway supports text messages.")
+        """An attachment the connector re-hosted (`<connector>/relay/media/<id>`, the contract's inbound media), read
+        with the gateway's bearer; only on the connector's own origin, so the bearer never goes elsewhere. A link
+        the connector passed through (a platform's public URL) is not fetched here."""
+        if media.size is not None and media.size > limit:
+            raise ValueError(f"the file is larger than {limit} bytes")
+        if not self._rehosted(media.ref):
+            raise LookupError("Team Gateway re-hosts the files it delivers; this link is not one of them.")
+        headers = {"Authorization": self.links.authorization()}
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client, \
+                client.stream("GET", media.ref, headers=headers) as answer:
+            answer.raise_for_status()
+            data = bytearray()
+            async for chunk in answer.aiter_bytes():
+                data += chunk
+                if len(data) > limit:
+                    raise ValueError(f"the file is larger than {limit} bytes")
+        return bytes(data)
+
+    def _rehosted(self, url: str) -> bool:
+        """*url* is under the connector's own `/relay/media/` (same scheme, host and port; no user part)."""
+        base, found = urlsplit(self.links.media_url()), urlsplit(url)
+        return (found.scheme, found.hostname, found.port) == (base.scheme, base.hostname, base.port) \
+            and not found.username and found.path.startswith(base.path + "/") and "/" not in found.path[
+                len(base.path) + 1:]
 
     async def resolve(self, out: Outbound) -> SendResult:
         return SendResult.unknown("Team Gateway cannot retrieve delivery receipts after disconnect.")

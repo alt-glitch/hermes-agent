@@ -44,6 +44,7 @@ class Connector:
         self.outbound: list[dict[str, Any]] = []
         self.uploads: dict[str, tuple[str, str, bytes]] = {}   # id -> (X-Media-Filename, Content-Type, bytes)
         self.acks: list[str] = []
+        self.downloads: list[str] = []   # re-hosted files a gateway asked for (by id)
         self._sockets: list[web.WebSocketResponse] = []
         self.refused = 0
         self.lock = threading.Condition()
@@ -77,6 +78,21 @@ class Connector:
             "source": {"platform": platform, "chat_type": "dm", "chat_id": chat, "user_id": user,
                        "user_name": "Alice"}, "message_id": message, "text": text}}
         self._push(frame)
+
+    def user_sends(self, name: str, data: bytes, mime: str, kind: str, *, text: str = "", platform: str = "telegram",
+                   chat: str = "common", user: str = "u1", message: str = "m1", bot: str = "bot-1") -> str:
+        """A user's attachment, as the connector delivers one it re-hosted (the contract's inbound media):
+        kept under `/relay/media/<id>` (read with the gateway's bearer) and named in the event's `media_urls`, its
+        `media` entry beside it. Returns the re-host URL."""
+        ident = uuid.uuid4().hex
+        with self.lock:
+            self.uploads[ident] = (name, mime, data)
+        url = f"{self.url}/relay/media/{ident}"
+        self._push({"type": "inbound", "bufferId": f"b-{message}", "botId": bot, "event": {
+            "source": {"platform": platform, "chat_type": "dm", "chat_id": chat, "user_id": user,
+                       "user_name": "Alice"}, "message_id": message, "text": text, "message_type": kind,
+            "media_urls": [url], "media": [{"kind": kind, "mime": mime, "size": len(data), "filename": name}]}})
+        return url
 
     def user_presses(self, prompt: str, option: str, *, platform: str = "telegram", chat: str = "common",
                      user: str = "u1", press: str = "p1", bot: str = "bot-1") -> None:
@@ -195,6 +211,8 @@ class Connector:
         return web.json_response({"id": ident, "size": len(data)})
 
     async def _download(self, request: web.Request) -> web.Response:
+        with self.lock:
+            self.downloads.append(request.match_info["id"])
         if not self._bearer_valid(request.headers.get("Authorization")):
             return web.json_response({"error": "unauthorized"}, status=401)
         with self.lock:

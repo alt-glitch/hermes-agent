@@ -174,3 +174,19 @@ def test_a_relay_platform_has_the_home_channel_its_platform_has(gateway) -> None
     connector.user_says("hello")
     connector.wait(lambda: ("send", "hello back") in _ops(connector), timeout=60)
     assert not [a for a in connector.actions() if a["op"] == "send" and a["content"].startswith(NOTE)]
+
+
+def test_a_picture_the_connector_rehosted_reaches_the_model(gateway, tmp_path: Path) -> None:
+    """The contract's inbound media: the connector re-hosts a platform file as `<connector>/relay/media/<id>`; the
+    gateway reads it with its bearer and the model gets the picture (described, as the fake model has no vision)
+    with the words. Before, a relay message's files were dropped (and a file without words was not delivered)."""
+    connector, _home = gateway([{"text": "A tiny picture."}])
+    connector.wait(lambda: connector.hellos, timeout=60)
+    url = connector.user_sends("photo.png", PNG, "image/png", "image", text="what is this?")
+    connector.wait(lambda: ("send", "A tiny picture.") in _ops(connector), timeout=60)
+    assert connector.downloads == [url.rsplit("/", 1)[1]]
+    users = [fake_provider.words(m["content"] if isinstance(m["content"], str) else
+                                 " ".join(p.get("text", "") for p in m["content"]))
+             for body in (json.loads(line)["body"] for line in (tmp_path / "requests.jsonl").read_text().splitlines())
+             if body.get("tools") for m in body["messages"] if m["role"] == "user"]
+    assert users and "[The user sent an image" in users[-1] and users[-1].endswith("what is this?")
