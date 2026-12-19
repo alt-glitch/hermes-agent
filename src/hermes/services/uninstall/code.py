@@ -13,7 +13,6 @@ home, the dependency environments and the tool store (a reinstall at the same pa
 """
 
 import contextlib
-import ntpath
 import os
 import shlex
 import shutil
@@ -24,7 +23,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import NamedTuple, Protocol
 
 from hermes.core import paths
@@ -434,16 +433,13 @@ def strip_windows_path(install: Install, registry: UserEnvironment | None) -> li
 
 
 def _ours_on_path(entry: str, install: Install) -> bool:
-    def norm(path: str) -> str:
-        return ntpath.normcase(ntpath.normpath(path)).rstrip("\\")
-
-    path = norm(paths.expand_vars(entry, install.environ, nt=True))
-    if path in (norm(str(install.code / ".hermes" / "bin")), norm(str(install.home / "bin"))):
+    """Windows paths compare case-insensitively and without a trailing separator (`PureWindowsPath`)."""
+    path = PureWindowsPath(paths.expand_vars(entry, install.environ, nt=True))
+    if path in (PureWindowsPath(install.code / ".hermes" / "bin"), PureWindowsPath(install.home / "bin")):
         return True
     # under the data root, where main's install.ps1 put them (main looked in the active profile's home: the
     # same directory for the default profile, none of them for a named one)
-    owned = (norm(ntpath.join(str(install.root), name)) for name in _MAIN_PATH_DIRS)
-    return any(path == d or path.startswith(d + "\\") for d in owned)
+    return any(path.is_relative_to(PureWindowsPath(install.root, name)) for name in _MAIN_PATH_DIRS)
 
 
 def remove_windows_variables(registry: UserEnvironment | None, say: Say) -> list[str]:
