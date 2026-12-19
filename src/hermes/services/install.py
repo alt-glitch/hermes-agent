@@ -35,6 +35,8 @@ from hermes.core import fs
 from hermes.core.platform import managed_system as managed_system
 
 if TYPE_CHECKING:
+    import subprocess
+
     from hermes.core.home import Home
 
 RELEASE_DATE = "2026.9.24"  # hermes_cli.__release_date__; the release script bumps both
@@ -251,14 +253,22 @@ class _Git:
         try:
             out, _ = child.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            if os.name == "nt":
-                child.kill()
-            else:
-                os.killpg(child.pid, signal.SIGKILL)  # its own group (start_new_session), never ours
-            child.communicate()
+            self._end(child)
             self.lost = True
             return -1, ""
+        except BaseException:
+            # Ctrl+C or an exit mid-probe: the group no longer gets the terminal's SIGINT (its own session).
+            self._end(child)
+            raise
         return child.returncode, (out or "").strip()
+
+    @staticmethod
+    def _end(child: subprocess.Popen[str]) -> None:
+        if os.name == "nt":
+            child.kill()
+        else:
+            os.killpg(child.pid, signal.SIGKILL)  # its own group (start_new_session), never ours
+        child.communicate()
 
     def __call__(self, *args: str) -> str | None:
         code, out = self.run(*args)

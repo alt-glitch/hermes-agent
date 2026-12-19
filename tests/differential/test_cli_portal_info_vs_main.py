@@ -101,3 +101,19 @@ def test_an_expiring_token_asks_the_account_api(tmp_path: Path, command: str, pa
     stand_in.routes[ACCOUNT] = ok(payload)
     sent = both(tmp_path, ["portal", command], stand_in, ignored=IGNORED)
     assert [path for _, _, path, _ in sent[1]] == ["/api/oauth/token", "/api/oauth/account"]
+
+
+@pytest.mark.parametrize("command", ["info", "tools"])
+def test_the_account_renewal_leaves_the_inference_key_as_main_does(tmp_path: Path, command: str) -> None:
+    """A signed-in home holds an agent key (the inference token) beside the login. Renewing the login for the
+    account read must leave it as `main`'s `resolve_nous_access_token` does, so the next turn sends what
+    `main`'s would."""
+    now = time.time()
+    expires = datetime.fromtimestamp(now + 30, UTC).isoformat()
+    inference = jwt({"exp": int(now + 30), "iat": int(now - 3570), "scope": INVOKE})
+    stored = login({"paid_access": True}, lifetime=30, expires_at=expires, agent_key=inference,
+                   agent_key_expires_at=expires, agent_key_obtained_at="2026-12-10T00:00:00+00:00")
+    prepare(tmp_path, home(stored))
+    stand_in = nous_stand_in([GRANTED])
+    stand_in.routes[ACCOUNT] = ok({"paid_service_access": {"allowed": True}})
+    both(tmp_path, ["portal", command], stand_in, ignored=IGNORED)

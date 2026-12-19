@@ -9,6 +9,7 @@ origin is a listening socket on loopback that never answers.
 """
 
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -38,23 +39,47 @@ def _homed_under(home: Path) -> list[str]:
     return left
 
 
-def test_a_remote_that_never_answers_leaves_no_git_behind(tmp_path: Path) -> None:
+def _checkout(tmp_path: Path, origin: str) -> tuple[Path, Path, dict[str, str]]:
+    """A checkout whose origin is *origin*, a home it is installed in, and the environment to report with."""
     git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
     root, home = tmp_path / "checkout", tmp_path / "home"
     subprocess.run(["git", "init", "-q", "-b", "main", root], check=True, env=git_env)
     subprocess.run(["git", "-C", root, "commit", "-q", "--allow-empty", "-m", "one"], check=True, env=git_env)
+    subprocess.run(["git", "-C", root, "remote", "add", "origin", origin], check=True, env=git_env)
     (home / "installs" / install_id(str(root))).mkdir(parents=True)   # this home's own install: it is checked
-    with socket.socket() as silent:
-        # The kernel completes each handshake from the backlog; nothing ever reads or answers.
-        silent.bind(("127.0.0.1", 0))
-        silent.listen(8)
-        origin = f"http://127.0.0.1:{silent.getsockname()[1]}/hermes-agent.git"
-        subprocess.run(["git", "-C", root, "remote", "add", "origin", origin], check=True, env=git_env)
-        env = {**os.environ, "HERMES_HOME": str(home), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
-        env.pop("HERMES_PROFILE", None)
+    env = {**os.environ, "HERMES_HOME": str(home), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+    env.pop("HERMES_PROFILE", None)
+    return root, home, env
+
+
+def _silent() -> socket.socket:
+    """A remote on loopback: the kernel completes each handshake from the backlog; nothing ever answers."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    return server
+
+
+def test_a_remote_that_never_answers_leaves_no_git_behind(tmp_path: Path) -> None:
+    with _silent() as silent:
+        root, home, env = _checkout(tmp_path, f"http://127.0.0.1:{silent.getsockname()[1]}/hermes-agent.git")
         done = subprocess.run([sys.executable, "-c", DRIVER, str(root)], env=env, capture_output=True, text=True,
                               timeout=120, check=False)
         assert done.returncode == 0, done.stderr
         assert done.stdout.startswith("Hermes Agent v"), done.stdout
         assert _homed_under(home) == []
+
+
+def test_ctrl_c_during_the_probe_ends_its_git_too(tmp_path: Path) -> None:
+    """The probe runs in a session of its own, so the terminal's Ctrl+C reaches only Hermes: Hermes ends it."""
+    with _silent() as silent:
+        root, home, env = _checkout(tmp_path, f"http://127.0.0.1:{silent.getsockname()[1]}/hermes-agent.git")
+        with subprocess.Popen([sys.executable, "-c", DRIVER, str(root)], env=env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as hermes:
+            silent.settimeout(60)
+            held, _ = silent.accept()   # git's helper has connected: the probe is under way
+            with held:
+                hermes.send_signal(signal.SIGINT)
+                assert hermes.wait(timeout=60) != 0
+                assert _homed_under(home) == []
