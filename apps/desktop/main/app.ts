@@ -695,6 +695,7 @@ export async function start(
     pdfs,
     isAppUrl: url => windows.isAppUrl(url),
     mayBrowse: contents => oauthWindows.owns(contents),
+    openOutside,
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
   })
   if (app.isPackaged && !startup.skipProtocolRegistration) app.setAsDefaultProtocolClient('hermes')

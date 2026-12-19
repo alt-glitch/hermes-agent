@@ -4,7 +4,7 @@
  * permissions `permissions.ts` lists. Every other page gets none. In-app browser guests and who may attach one are `browser.ts`'s.
  */
 
-import { app, BrowserWindow, session, shell } from 'electron'
+import { app, BrowserWindow, session } from 'electron'
 import type { Session, WebContents } from 'electron'
 import type { PdfPreviews } from './workspace/pdf.ts'
 import { pagePermission } from './permissions.ts'
@@ -17,6 +17,8 @@ export interface GuardDeps {
   readonly isOurs: (contents: WebContents) => boolean
   /** A sign-in window, which follows its identity provider's pages. */
   readonly mayBrowse: (contents: WebContents) => boolean
+  /** The app's external opener (`external-open.ts`: the Windows browser inside WSL). */
+  readonly openOutside: (raw: string) => Promise<boolean>
 }
 
 export function installGuard(deps: GuardDeps): void {
@@ -47,7 +49,7 @@ export function installGuard(deps: GuardDeps): void {
     contents.on('will-navigate', (event, url) => {
       if (deps.isAppUrl(url) || deps.mayBrowse(contents)) return
       event.preventDefault()
-      if (WEB.test(url)) void shell.openExternal(url)
+      if (WEB.test(url)) void deps.openOutside(url)
     })
   })
   restrictPermissions(session.defaultSession, deps)
