@@ -220,16 +220,24 @@ export const windowRows = (d: () => Driver): Rows => ({
   },
   'window.claimF12': async () => {
     // A real F12 toggles DevTools, until the page claims the key: then main stops it and forwards it.
-    const devtools = async (): Promise<boolean> => {
+    const tools = async (): Promise<{ id: string; url: string }[]> => {
       const response = await fetch(`http://127.0.0.1:${d().app.cdpPort}/json/list`)
-      const list = (await response.json()) as { url: string }[]
-      return list.some(target => target.url.startsWith('devtools://'))
+      const list = (await response.json()) as { id: string; url: string }[]
+      return list.filter(target => target.url.startsWith('devtools://'))
     }
+    const devtools = async (): Promise<boolean> => (await tools()).length > 0
     const forwarded = async () => (await d().pushes('window.f12')) as { key: string; code: string }[]
     const before = (await forwarded()).length
     await d().send('window.claimF12', { claimed: true })
     // A call answered after the claim: main has applied it (one window's IPC is in order).
     await d().invoke('settings.get')
+    // Earlier rows open other windows; the key goes to the focused one, so focus this one first.
+    await d().page.call('Page.bringToFront', {})
+    await until(
+      async () => ((await d().page.eval<boolean>('document.hasFocus()')) ? true : null),
+      5000,
+      'focus',
+    )
     pressKeys('F12')
     await until(
       async () => ((await forwarded()).length > before ? true : null),
@@ -244,8 +252,10 @@ export const windowRows = (d: () => Driver): Rows => ({
     await d().invoke('settings.set', { disableF12: false })
     pressKeys('F12')
     await until(async () => ((await devtools()) ? true : null), 10_000, 'DevTools to open on F12')
-    // Closed from the page (DevTools may hold the keyboard now), so later rows find the app as it was.
-    await d().send('window.control', { action: 'devtools' })
+    // Closed through its target, so later rows find the app as it was: DevTools may hold the keyboard,
+    // and a toggle sent before its page has loaded finds it not open yet and opens it again.
+    for (const target of await tools())
+      await fetch(`http://127.0.0.1:${d().app.cdpPort}/json/close/${target.id}`)
     await until(async () => ((await devtools()) ? null : true), 10_000, 'DevTools to close')
     // Unclaimed, F12 went to DevTools and was not forwarded.
     expect((await forwarded()).length).toBe(before + 1)
