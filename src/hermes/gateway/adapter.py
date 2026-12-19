@@ -159,7 +159,7 @@ class PlatformSpec:
     seeds `device`)."""
 
     # What a one-off send needs (`hermes.gateway.outbound`, `hermes.gateway.send_rules`)
-    targets: Callable[[str], "Chat | Unclaimed | None"] | None = field(default=None, compare=False, repr=False)
+    targets: Callable[[str], Chat | Unclaimed | None] | None = field(default=None, compare=False, repr=False)
     """The platform's own target syntax (`main`'s `target_ref_syntax_fn`); None: the generic id shapes only."""
     phone_targets: bool = False
     """An E.164 number (`+15551234567`) is a chat (`main`'s `_PHONE_PLATFORMS`)."""

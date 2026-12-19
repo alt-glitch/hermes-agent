@@ -5,8 +5,7 @@ A target is `platform`, `platform:chat` or `platform:chat:thread`. Without a cha
 used. A chat is taken as written when it has the platform's own id shape, read as `main` reads it: a number
 (negative for Telegram groups) with an optional Telegram topic, an E.164 number on the phone platforms, a Matrix
 `!room` or `@user`, an XMPP JID, a Telegram `@username`, an e-mail address, a WhatsApp JID, a Signal `group:`, an
-ntfy topic. A channel name (`discord:#ops`) needs the channel directory, which this version does not keep: it is
-refused with `main`'s words for a name the directory does not hold.
+ntfy topic. Anything else is a name looked up in the channel directory (`hermes.gateway.directory`).
 
 The platform's adapter is built from the profile's settings exactly as the gateway builds it, opened for sending
 only (`SendsAlone`: no polling, no webhook change, so a running gateway is not disturbed), and the text goes
@@ -23,7 +22,7 @@ from typing import Literal
 
 from hermes.core.config.env import EnvFile
 from hermes.core.home import Home
-from hermes.gateway import platforms
+from hermes.gateway import directory, platforms
 from hermes.gateway.adapter import Fatal, PlatformSpec, SendsAlone
 from hermes.gateway.config import GatewaySettings, PlatformSettings, platform_settings
 from hermes.gateway.delivery import files
@@ -109,6 +108,8 @@ async def _send(home: Home, environ: Mapping[str, str], spec: PlatformSpec, name
     chat: Chat | None = None
     if ref:
         chat = explicit(spec, ref)
+        if chat is None and (listed := directory.resolve(home.path, name, ref)) is not None:
+            chat = explicit(spec, listed) or (listed, None)   # an id the directory holds, read as written
         if chat is None:
             hint = ("The plugin parser did not recognize it and no channel-directory entry matched."
                     if name not in platforms.BY_NAME else "Run `hermes send --list` to see available targets.")

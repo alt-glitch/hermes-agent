@@ -31,9 +31,11 @@ class StandIn(TelegramStandIn):
         return super(TelegramStandIn, self)._handler()
 
 
-def _home(base: Path, standin: TelegramStandIn, main: bool, env: str) -> Path:
+def _home(base: Path, standin: TelegramStandIn, main: bool, env: str, files: dict[str, object] | None) -> Path:
     home = base / "home"
     home.mkdir(parents=True)
+    for name, body in (files or {}).items():   # left in the home as the gateway (or the person) left them
+        (home / name).write_text(json.dumps(body))
     telegram = ({"platforms": {"telegram": {"enabled": True, "extra": {
         "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot"}}}} if main
         else {"telegram": {"base_url": standin.url}})
@@ -42,8 +44,8 @@ def _home(base: Path, standin: TelegramStandIn, main: bool, env: str) -> Path:
     return home
 
 
-def _sides(tmp_path: Path, target: str, message: str, env: str, *,
-           refuse: dict[str, Any] | None = None) -> dict[bool, tuple[dict[str, Any], list[Any]]]:
+def _sides(tmp_path: Path, target: str, message: str, env: str, *, refuse: dict[str, Any] | None = None,
+           files: dict[str, object] | None = None) -> dict[bool, tuple[dict[str, Any], list[Any]]]:
     """Per side: (the result, the Bot API calls other than getMe). *refuse*: Telegram's answer to every
     `sendMessage`."""
     ensure_sites()
@@ -54,7 +56,7 @@ def _sides(tmp_path: Path, target: str, message: str, env: str, *,
         if refuse is not None:
             standin.refusals["sendMessage"] = deque([refuse] * 8)
         try:
-            home = _home(base, standin, main, env)
+            home = _home(base, standin, main, env, files)
             if main:
                 proc = MainGateway(base, home, {}).hermes("send", "--to", target, "--json", message)
                 result = json.loads(proc.stdout)
@@ -160,3 +162,23 @@ def test_a_refused_send_says_what_telegram_said(tmp_path: Path) -> None:
     seen = _sides(tmp_path, "telegram:4242", "hello", f"TELEGRAM_BOT_TOKEN={TOKEN}\n", refuse=refused)
     assert "error" in seen[True][0], seen[True][0]
     assert seen[False][0] == seen[True][0]
+
+
+DIRECTORY = {"updated_at": "2026-12-19T10:00:00", "platforms": {"telegram": [
+    {"id": "4242", "name": "Alice", "type": "dm", "thread_id": None},
+    {"id": "-1001234567890:17", "name": "Ops / deploys", "type": "group", "thread_id": "17"},
+    {"id": "-1009876", "name": "Ops lounge", "type": "group", "thread_id": None}]}}
+ALIASES = {"telegram": {"-1009876": "Lounge", "-100555": "New team"}}
+
+
+@pytest.mark.parametrize("target", [
+    "telegram:Alice", "telegram:alice (dm)", "telegram:Ops / deploys", "telegram:Lounge", "telegram:New team",
+    "telegram:Al", "telegram:Ops", "telegram:Nobody"])
+def test_a_name_resolves_through_the_channel_directory_as_mains(tmp_path: Path, target: str) -> None:
+    """A name is looked up in the channel directory the gateway keeps, with the person's aliases over it: an exact
+    name or listed label in any case, an alias (also for a chat not listed yet), a unique prefix; an ambiguous
+    prefix or an unknown name is refused in main's words."""
+    seen = _sides(tmp_path, target, "hello", f"TELEGRAM_BOT_TOKEN={TOKEN}\n",
+                  files={"channel_directory.json": DIRECTORY, "channel_aliases.json": ALIASES})
+    assert seen[False][0] == seen[True][0]
+    assert seen[False][1] == seen[True][1]
