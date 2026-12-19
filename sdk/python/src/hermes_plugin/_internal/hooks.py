@@ -188,7 +188,10 @@ class QuestionOpen:
     asked together), `secret` (a value for the variable `name`, never handed to a plugin). `prompt` is what the
     person reads first: the command, the first question, the secret's description. `question_id` names it in
     `question.close` (and is the `request_id` of an approval). Text is as the person sees it: a plugin that sends
-    it anywhere redacts it (`plugin.redact`)."""
+    it anywhere redacts it (`plugin.redact`). A `secret`'s `purpose` says what it asks for: `credential` (a
+    variable a tool or skill needs), `one_time_code` (a site's verification code), `save_login` (the sign-in name
+    of a login the browser saves) or `save_login_password` (that login's password, asked right after); `site` is the
+    host a browser prompt is for. Both are "" for the other kinds."""
 
     session_id: str
     question_id: str
@@ -196,6 +199,8 @@ class QuestionOpen:
     prompt: str
     questions: tuple[Asked, ...] = ()
     name: str = ""
+    purpose: str = ""
+    site: str = ""
 
 
 @dataclass(frozen=True, slots=True)

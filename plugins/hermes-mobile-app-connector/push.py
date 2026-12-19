@@ -348,8 +348,11 @@ def approval_requested(event: ApprovalRequest, plugin: Plugin) -> None:
     DELIVERIES.put(Profile(plugin), payload)
 
 
-# What a prompt is called on the lock screen (main's _HUMAN_REQUESTS).
-QUESTION_TITLES = {"clarify": "Question", "secret": "Secret needed"}
+# What a prompt is called on the lock screen and the `kind` the app reads (main's _HUMAN_REQUESTS): by the
+# question's kind, and a secret's by what it asks for. A browser login's password is asked right after its sign-in
+# name, where main's one save-login card asked both: the person was pinged for the name, so not again.
+QUESTION_TITLES = {"clarify": ("clarify", "Question"), "credential": ("secret", "Secret needed"),
+                   "one_time_code": ("input", "Input needed"), "save_login": ("input", "Input needed")}
 # main's "local" sessions: the terminal's, the terminal UI's and the desktop's, which its gateway serves and whose
 # prompts it reports (`on_session_prompt`). A messaging platform's question is asked where the person already is.
 ASKS_THE_PHONE = frozenset({"cli", "tui", "desktop"})
@@ -361,17 +364,24 @@ def question_opened(event: QuestionOpen, plugin: Plugin) -> None:
     gateway redacts a prompt's params."""
     if (state := activation(plugin)) is not None:
         state.tracker.attention(event.session_id, True)
-    title = QUESTION_TITLES.get(event.kind)
+    named = QUESTION_TITLES.get(event.purpose if event.kind == "secret" else event.kind)
     platform = TURNS.platform(event.session_id)
-    if title is None or platform not in ASKS_THE_PHONE:
+    if named is None or platform not in ASKS_THE_PHONE:
         return
+    kind, title = named
     answer: dict[str, str] = {}
-    if event.kind == "clarify":
-        body, answer = _question_body(event, plugin)
-    else:
-        body = plugin.redact(event.prompt.strip()) or event.name.strip() or "Hermes needs a secret to continue."
-    payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": event.kind,
-               "hermes": {**origin(plugin, event.session_id, platform), "kind": event.kind, **answer,
+    site = event.site.strip()
+    match event.kind, event.purpose:
+        case "clarify", _:
+            body, answer = _question_body(event, plugin)
+        case _, "one_time_code":
+            body = f"Hermes needs a one-time code for {site}." if site else "Hermes needs a one-time code."
+        case _, "save_login":
+            body = f"Save a login for {site}?" if site else "Save a login?"
+        case _:
+            body = plugin.redact(event.prompt.strip()) or event.name.strip() or "Hermes needs a secret to continue."
+    payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": kind,
+               "hermes": {**origin(plugin, event.session_id, platform), "kind": kind, **answer,
                           "request_id": event.question_id}}
     if event.session_id:
         payload["thread_id"] = event.session_id

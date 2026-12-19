@@ -98,7 +98,9 @@ def test_each_wait_on_a_person_opens_and_closes_once(tmp_path: Path) -> None:
     assert seen[0]["prompt"] == "Which colour?" and [q["question"] for q in seen[0]["questions"]] == [
         "Which colour?", "Why?"]
     assert seen[0]["questions"][0]["choices"] == ["red (Recommended)", "blue"]
-    assert (seen[2]["name"], seen[2]["prompt"], seen[2]["questions"]) == ("DEMO_API_KEY", "Enter demo key", [])
+    assert (seen[2]["name"], seen[2]["prompt"], seen[2]["questions"], seen[2]["purpose"], seen[2]["site"]) == (
+        "DEMO_API_KEY", "Enter demo key", [], "credential", "")
+    assert [(row["purpose"], row["site"]) for row in (seen[0], seen[4])] == [("", "")] * 2   # a clarify has neither
     assert [row["outcome"] for row in seen[1::2]] == ["answered", "answered", "undelivered"]
     assert TYPED not in text
 

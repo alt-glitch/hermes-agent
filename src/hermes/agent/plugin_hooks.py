@@ -108,8 +108,9 @@ class Fired:
                     asked = tuple(Asked(q.id, q.question, q.choices, q.multi_select) for q in questions)
                     opened = QuestionOpen(self.session_id, question_id, _kind(question),
                                           asked[0].question if asked else "", asked)
-                case Secret(name=name, description=description):
-                    opened = QuestionOpen(self.session_id, question_id, _kind(question), description, name=name)
+                case Secret(name=name, description=description, purpose=purpose, site=site):
+                    opened = QuestionOpen(self.session_id, question_id, _kind(question), description, name=name,
+                                          purpose=purpose.value, site=site)
             self.fire("question.open", opened)
 
     def question_closed(self, question_id: str, question: Question, outcome: Outcome) -> None:

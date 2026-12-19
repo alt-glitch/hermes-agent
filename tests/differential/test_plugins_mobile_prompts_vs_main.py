@@ -12,6 +12,7 @@ names the prompt and the question the app may answer by typing.
 """
 
 import base64
+import importlib
 import json
 import os
 import shutil
@@ -24,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from hermes_plugin import testing
+from hermes_plugin.hooks import QuestionOpen, TurnStart
 from tests.differential.test_plugins_mobile_push_vs_main import INSTALL_KEY, PLUGIN, PREVIEW_KEY, opened
 from tests.e2e import fake_provider
 from tests.e2e.test_rpc_conversation import Peer
@@ -204,3 +207,54 @@ def test_mains_rule_for_a_messaging_platforms_question(tmp_path: Path, relay: Re
     only chat platform a test can script, loopback, runs its turns as the CLI's.)"""
     fields = {"kind": "clarify", "platform": "telegram", "session_id": "chat-t", "prompt": "Which colour?"}
     assert _main(tmp_path, relay, "human_input", fields) == []
+
+
+PORT = Path(__file__).resolve().parents[2] / "plugins" / "hermes-mobile-app-connector"
+
+
+def _connector(tmp_path: Path, relay: Relay, events: list[QuestionOpen]) -> list[dict[str, Any]]:
+    """This tree's connector, its real handlers under the SDK's stand-in host paired to *relay*, told a desktop turn
+    started and then each of *events*: what reached the relay's `/notify`."""
+    loaded = testing.load(PORT)
+    push: Any = importlib.import_module(f"{loaded.package}.push")
+    home = tmp_path / "ours-vault"
+    _paired(home, relay)
+    shutil.rmtree(home / "plugins")   # the stand-in host loads the port itself
+    plugin = testing.FakePlugin(id="hermes-mobile-app-connector", root=PORT, data_dir=tmp_path / "data", home=home,
+                                secrets={"HERMES_MOBILE_PUSH_RELAY_URL": relay.url,
+                                         "HERMES_MOBILE_PUSH_INSTALL_KEY": INSTALL_KEY})
+    before = len(relay.received)
+    push.turn_started(TurnStart(events[0].session_id, 1, "Sign me in.", "desktop"), plugin)
+    for event in events:
+        push.question_opened(event, plugin)
+    push.DELIVERIES.flush(5.0)
+    return relay.notifications(before)
+
+
+@pytest.mark.parametrize("site", ["127.0.0.1:8123", ""])
+def test_a_browser_login_prompt_notifies_as_mains_vault_requests(tmp_path: Path, relay: Relay, site: str) -> None:
+    """`main`'s desktop asks a site's one-time code (`vault.code`) and a login to save (`vault.save_login`, sign-in
+    name and password on one card) as their own requests, and its connector pings "Input needed" with its own words
+    for each. Here the browser vault asks them as secrets whose `purpose` says which (the fields
+    test_tools_browser_vault.py proves the vault sets); the save's password, asked right after its name, pings no
+    second time, as main's one card did not."""
+    host = {"site": site} if site else {}
+    ours = _connector(tmp_path, relay, [
+        QuestionOpen("chat-v", "q-code", "secret", "The verification code sent you.", name=f"one-time code for {site}",
+                     purpose="one_time_code", site=site),
+        QuestionOpen("chat-v", "q-login", "secret", "The email you sign in with.", name=f"login for {site}",
+                     purpose="save_login", site=site),
+        QuestionOpen("chat-v", "q-password", "secret", "The password.", name=f"password for {site}",
+                     purpose="save_login_password", site=site)])
+    origin = _origin("chat-v", "desktop")
+    theirs = [*_main(tmp_path / "code", relay, "session_prompt", {"kind": "vault.code", "prompt_id": "q-code",
+                                                                    "params": {**host, "hint": ""}, "origin": origin}),
+              *_main(tmp_path / "login", relay, "session_prompt", {
+                  "kind": "vault.save_login", "prompt_id": "q-login",
+                  "params": {"origin": f"http://{site}" if site else "", **host}, "origin": origin})]
+    assert len(theirs) == 2
+    assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
+    assert [n["private"]["title"] for n in theirs] == ["Input needed"] * 2
+    assert [n["private"]["body"] for n in theirs] == (
+        [f"Hermes needs a one-time code for {site}.", f"Save a login for {site}?"] if site
+        else ["Hermes needs a one-time code.", "Save a login?"])

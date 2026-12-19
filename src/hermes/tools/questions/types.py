@@ -46,12 +46,23 @@ class Clarify:
     timeout: float | None = None       # seconds a host waits before answering TIMED_OUT (None: no limit)
 
 
+class SecretPurpose(enum.StrEnum):
+    """What a `Secret` asks for, so a surface that words it (a phone's lock screen) can say it as `main` does."""
+
+    CREDENTIAL = "credential"                    # a variable a tool or skill needs (`main`'s `secret` request)
+    ONE_TIME_CODE = "one_time_code"              # a site's verification code (`main`'s `vault.code`)
+    SAVE_LOGIN = "save_login"                    # the sign-in name of a login to save (`main`'s `vault.save_login`)
+    SAVE_LOGIN_PASSWORD = "save_login_password"  # that login's password, asked right after its sign-in name
+
+
 @dataclass(frozen=True, slots=True)
 class Secret:
     """A credential the tool needs; its value is never written to the transcript."""
 
     name: str
     description: str
+    purpose: SecretPurpose = SecretPurpose.CREDENTIAL
+    site: str = ""                     # the host a vault prompt is for ("" for a credential)
 
 
 Question = Approval | Clarify | Secret

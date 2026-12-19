@@ -18,7 +18,7 @@ from hermes.tools.browser.session import BrowserState, Kind
 from hermes.tools.browser.vault import page as _vault_page
 from hermes.tools.browser.vault.page import Page, PageError
 from hermes.tools.browser.vault.store import Item, VaultError, VaultStore, totp
-from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Secret, SecretReply
+from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Secret, SecretPurpose, SecretReply
 from hermes.tools.registry.types import ToolContext
 
 _PHONE = re.compile(r"(?:\(\s*)?\+?[\d\s().-]+")
@@ -168,9 +168,9 @@ def _fill(ctx: ToolContext, state: BrowserState, handle: str) -> dict[str, Any]:
     return out
 
 
-def _secret(ctx: ToolContext, name: str, description: str) -> str | NoReply | None:
+def _secret(ctx: ToolContext, name: str, description: str, purpose: SecretPurpose, site: str) -> str | NoReply | None:
     assert ctx.ask is not None
-    reply = ctx.ask(Secret(name, description))
+    reply = ctx.ask(Secret(name, description, purpose, site))
     if isinstance(reply, NoReply):
         return reply
     return reply.value if isinstance(reply, SecretReply) else None
@@ -192,11 +192,12 @@ def _save_login(ctx: ToolContext, state: BrowserState, label: str) -> dict[str, 
         return _fail("This session cannot ask the user for a login (headless/cron/API). Tell them to run `hermes vault "
                      f"add` or use Desktop → Settings → Passwords & Logins for {origin}.", "prompt_unavailable")
     fallback = f"run `hermes vault add` or use Desktop → Settings → Passwords & Logins for {origin}"
-    identifier = _secret(ctx, f"login for {host}", f"The email, username or phone you sign in to {host} with.")
+    identifier = _secret(ctx, f"login for {host}", f"The email, username or phone you sign in to {host} with.",
+                         SecretPurpose.SAVE_LOGIN, host)
     if isinstance(identifier, NoReply):
         return _unanswered("save-login", fallback)
-    password = _secret(ctx, f"password for {host}", f"The password for {host}; Hermes saves it in its vault.") \
-        if identifier else None
+    password = _secret(ctx, f"password for {host}", f"The password for {host}; Hermes saves it in its vault.",
+                       SecretPurpose.SAVE_LOGIN_PASSWORD, host) if identifier else None
     if isinstance(password, NoReply):
         return _unanswered("save-login", fallback)
     if not identifier or not password:
@@ -241,7 +242,8 @@ def _enter_code(ctx: ToolContext, state: BrowserState, handle: str) -> dict[str,
                              "(headless/cron/API). Save an authenticator key for this login so codes can be generated "
                              "automatically.", "prompt_unavailable")
             answer = _secret(ctx, f"one-time code for {site}", f"The verification code {site} sent you or your "
-                                                               "authenticator app shows.")
+                                                               "authenticator app shows.", SecretPurpose.ONE_TIME_CODE,
+                             site)
             if isinstance(answer, NoReply):
                 return _unanswered("one-time-code", "enter the code on the page themselves, or save an authenticator "
                                                     "key for this login")
