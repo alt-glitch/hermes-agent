@@ -70,6 +70,7 @@ from hermes.model import (
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.model.pictures import PictureLimit
 from hermes.tools import (
+    Answered,
     ImagePart,
     Ran,
     Status,
@@ -77,6 +78,7 @@ from hermes.tools import (
     ToolContext,
     ToolOutcome,
     ToolSurface,
+    after_hooks,
     call_access,
     fit_batch,
     normalize,
@@ -759,28 +761,32 @@ def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall], limit: u
     seconds (`registry.deadline`; None: none). A call still running at the deadline is answered as timed out and told
     to stop (its own `Cancel`, never the turn's: the turn goes on); its thread is left to end by itself, reported by
     the owner, never joined, and whatever it does after is not heard: a progress line is dropped, its result is never
-    answered. A call still waiting for a slot then never starts (`main` 042a2cf3d7)."""
+    answered. A call still waiting for a slot then never starts (`main` 042a2cf3d7). The after hooks hear of a late
+    call once, at the deadline, with what the model reads (`main` `_unfinished_tool_result`), unless its own end was
+    being reported to them right then."""
     due = None if limit is None else deadline.Deadline(time.monotonic(), limit, turn.human_wait_s())
     slots = threading.Semaphore(_TOGETHER)
     own = [Cancel() for _ in group]
+    answers = [Answered() for _ in group]
 
-    def work(abandoned: Abandoned, call: ToolCall, cancel: Cancel) -> Ran | None:
+    def work(abandoned: Abandoned, call: ToolCall, cancel: Cancel, answered: Answered) -> Ran | None:
         with slots:
             if abandoned.stopped:
                 return None
-            return _run(turn, state, call, cancel, abandoned)
+            return _run(turn, state, call, cancel, abandoned, answered)
 
     jobs = Background("tool round")
     with ExitStack() as linked:
         for cancel in own:   # a stop of the turn reaches every call
             linked.enter_context(turn.cancel.on_cancel(partial(_follow, cancel, turn.cancel)))
-        started = [jobs.thread(call.name, work, call, cancel) for call, cancel in zip(group, own, strict=True)]
+        started = [jobs.thread(call.name, work, call, cancel, answered)
+                   for call, cancel, answered in zip(group, own, answers, strict=True)]
         for job in started:
             if not _settled(job, due, turn):
                 break
         ended = [job.outcome() for job in started]   # a result that landed by now wins over the timeout's words
     runs: list[Ran] = []
-    for call, cancel, end in zip(group, own, ended, strict=True):
+    for call, cancel, answered, end in zip(group, own, answers, ended, strict=True):
         match end:
             case Returned(value=Ran() as ran):
                 runs.append(ran)
@@ -788,10 +794,13 @@ def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall], limit: u
                 pass   # raised below, once every late call is told to stop
             case _:
                 assert limit is not None, "only a deadline leaves a call running"
-                name, _ = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
+                name, args = _target(turn, call.name, _arguments(state.sent.get(call.id, call.arguments)))
                 cancel.set(Stop.by(StopIssuer.TIMED_OUT, f"{name} timed out after {limit:.1f}s"))
-                runs.append(Ran(ToolOutcome(deadline.timed_out(name, limit), Status.TIMED_OUT,
-                                            deferred_tool=name if name != call.name else None), 0, False, limit))
+                text = deadline.timed_out(name, limit)
+                if answered.by_turn():
+                    after_hooks(turn.tools, name, call.id, args, text, Status.TIMED_OUT, int(limit * 1000))
+                runs.append(Ran(ToolOutcome(text, Status.TIMED_OUT, deferred_tool=name if name != call.name else None),
+                                0, False, limit))
     jobs.close(units.seconds(0) if any(end is None for end in ended) else None)
     for end in ended:
         if isinstance(end, Raised):
@@ -816,7 +825,7 @@ def _settled(job: Job, due: deadline.Deadline | None, turn: Turn) -> bool:
 
 
 def _run(turn: Turn, state: _State, call: ToolCall, cancel: Cancel | None = None,
-         abandoned: Abandoned | None = None) -> Ran:
+         abandoned: Abandoned | None = None, answered: Answered | None = None) -> Ran:
     """*call* run through the registry; *cancel* stops it alone (else the turn's stop does), and once *abandoned* is
     set its progress lines are not heard."""
     written = replace(call, arguments=state.sent.get(call.id, call.arguments))
@@ -828,7 +837,7 @@ def _run(turn: Turn, state: _State, call: ToolCall, cancel: Cancel | None = None
         steer = decision.action is loop_guard.Action.STEER
         return Ran(ToolOutcome(decision.refusal(), Status.OK if steer else Status.DENIED,
                                denied_by=None if steer else "policy"), 0, False, 0.0)
-    return run_tool(written, turn.surface, _context(turn, call, cancel, abandoned))
+    return run_tool(written, turn.surface, _context(turn, call, cancel, abandoned, answered))
 
 
 def _arguments(text: str) -> dict[str, object]:
@@ -876,14 +885,14 @@ def _fitted(ran: Ran, outcome: ToolOutcome) -> Ran:
 
 
 def _context(turn: Turn, call: ToolCall, cancel: Cancel | None = None, abandoned: Abandoned | None = None,
-             ) -> ToolContext:
+             answered: Answered | None = None) -> ToolContext:
     """The handler's context for *call*: its questions and progress lines name the call."""
     asker = turn.asking.for_call(call) if turn.asking is not None else None
 
     def progress(text: str) -> None:
         if abandoned is None or not abandoned.stopped:
             turn.emit(ToolProgress(call, text))
-    return replace(turn.tools, ask=asker, progress=progress, cancel=cancel or turn.tools.cancel)
+    return replace(turn.tools, ask=asker, progress=progress, cancel=cancel or turn.tools.cancel, answered=answered)
 
 
 def _answer(turn: Turn, state: _State, call: ToolCall, ran: Ran) -> None:
