@@ -37,6 +37,8 @@ from tests.differential.test_plugins_mobile_push_vs_main import (
 )
 from tests.e2e import fake_provider
 from tests.e2e.test_rpc_conversation import Peer
+from websockets.sync.client import ClientConnection, connect
+from websockets.typing import Subprotocol
 
 pytestmark = [pytest.mark.platforms("posix"),
               pytest.mark.skipif(not os.environ.get("HERMES_BASELINE"), reason="HERMES_BASELINE is not set"),
@@ -89,17 +91,22 @@ def _main(tmp_path: Path, relay: Relay, case: str, *, origin: str = "") -> list[
     """`main`'s connector told the turn ended, its gateway's facts built from the case; *origin*: a turn Hermes
     started itself for a notification (no client sent it; `turn_origin()` names it)."""
     client, report, settings, _pushed = (NOTICE_CASES if origin else CASES)[case]
+    key = "refused" if case in REFUSED else "report"
+    actions: list[dict[str, Any]] = [{"input": True}, *([{key: report}] if report is not None else [])]
+    facts = {"session_id": SESSION, "platform": client, "reply": REPLY,
+             "turn_client": None if origin else IDENTITIES[client], "turn_origin": origin or None,
+             "connections": [{"identity": IDENTITIES[client], "actions": actions}], "settings": settings}
+    return _main_facts(tmp_path, relay, facts)
+
+
+def _main_facts(tmp_path: Path, relay: Relay, facts: dict[str, Any]) -> list[dict[str, Any]]:
+    """`main`'s connector told a turn ended with *facts* (main_mobile_presence.py's CASE_JSON)."""
     home = tmp_path / "main"
     _paired(home, relay)
     prefix = os.environ["HERMES_BASELINE"].split()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHONPATH"))}
     env.update(BENCH_HOME=str(home), HERMES_HOME=str(home), HERMES_RUNTIME_DIR=str(tmp_path / "rt"),
                HERMES_MOBILE_PUSH_RELAY_URL=relay.url, HERMES_MOBILE_PUSH_INSTALL_KEY=INSTALL_KEY)
-    key = "refused" if case in REFUSED else "report"
-    actions: list[dict[str, Any]] = [{"input": True}, *([{key: report}] if report is not None else [])]
-    facts = {"session_id": SESSION, "platform": client, "reply": REPLY,
-             "turn_client": None if origin else IDENTITIES[client], "turn_origin": origin or None,
-             "connections": [{"identity": IDENTITIES[client], "actions": actions}], "settings": settings}
     before = len(relay.received)
     done = subprocess.run([*prefix, str(HERE / "main_mobile_presence.py"), str(PLUGIN), json.dumps(facts)],
                           env=env, capture_output=True, text=True, timeout=300, check=False)
@@ -273,3 +280,71 @@ def test_a_reply_hermes_started_itself_reads_as_a_desktop_reply_while_someone_is
         public = theirs[0]["public"]["hermes"]
         expected = {"notice-at-the-computer": True, "notice-away": False}.get(case)
         assert public.get("desktop_active") == expected, public
+
+
+def _socket(url: str, token: str, client: str) -> tuple[Peer, ClientConnection]:
+    socket = connect(url, subprotocols=[Subprotocol("hermes.wire.v1"), Subprotocol(f"hermes.token.{token}")],
+                     open_timeout=10)
+    peer = Peer(socket.send, lambda timeout: str(socket.recv(timeout=timeout)))
+    peer.call("hello", {"protocol": 1, "client": client})
+    return peer, socket
+
+
+# name: (a second Desktop's report while the first one's turn runs, or None: no second Desktop)
+SOCKET_CASES: dict[str, dict[str, Any] | None] = {
+    "sender-left-nobody-there": None,
+    "sender-left-another-desktop-active": {**NAMED, "basis": "system", "can_alert": True},
+    "sender-left-another-desktop-idle": {**NAMED, "idle_seconds": 400, "can_alert": True},
+}
+
+
+@pytest.mark.parametrize("case", list(SOCKET_CASES))
+def test_a_desktop_that_left_before_the_reply_counts_as_main_counts_it(tmp_path: Path, relay: Relay,
+                                                                      case: str) -> None:
+    """Over the Desktop's own transport (`--ws`): the Desktop that sent the turn closes its connection before the
+    turn ends; it is no longer there (main drops a closed transport from `active_clients()`), while another
+    Desktop's report still counts: the reply is a desktop reply either way, at the computer only when someone is."""
+    other = SOCKET_CASES[case]
+    home = tmp_path / "ours"
+    _paired(home, relay)
+    gate = tmp_path / "gate"
+    os.mkfifo(gate)
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat {gate}"}}]}, {"text": REPLY}]
+    model = fake_provider.serve(steps, tmp_path / "model.jsonl")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [hermes-mobile-app-connector]\nmodel:\n  provider: custom\n"
+                                      f"  default: fake\n  base_url: http://127.0.0.1:{model.server_address[1]}/v1\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")} | {"HERMES_HOME": str(home), "TZ": "UTC"}
+    proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--ws", "127.0.0.1:0"], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env, cwd=tmp_path)
+    before = len(relay.received)
+    relay.arrived.clear()
+    try:
+        assert proc.stdout is not None
+        ready = json.loads(proc.stdout.readline())
+        sender, sender_socket = _socket(ready["url"], ready["token"], "desktop")
+        watcher, _ = _socket(ready["url"], ready["token"], "desktop" if other is not None else "e2e-watcher")
+        watcher.call("session.follow", {"session": SESSION})
+        sender.call("turn.send", {"session": SESSION, "request": "r1", "text": "How is the disk?",
+                                  "create": {"source": "desktop"}})
+        watcher.until("tool.started", timeout=120)
+        if other is not None:
+            assert watcher.call("client.activity", other) == {"ok": True}
+        sender_socket.close()
+        with gate.open("w") as release:
+            release.write("ok\n")
+        assert watcher.until("turn.finished", timeout=120)["event"]["outcome"] == "answered"
+        _await(relay, lambda: len(relay.received) > before)
+    finally:
+        _release(gate)
+        proc.terminate()
+        _stopped(proc)
+        model.shutdown()
+        model.server_close()
+    ours = [opened(sent) for sent in relay.received[before:]]
+    # main: the sender's transport is gone; the watcher is a Desktop only when the case has a second Desktop.
+    connections = [] if other is None else [{"identity": IDENTITIES["desktop"], "actions": [{"report": other}]}]
+    facts = {"session_id": SESSION, "platform": "desktop", "reply": REPLY, "turn_client": IDENTITIES["desktop"],
+             "turn_origin": None, "connections": connections, "settings": {}}
+    theirs = _main_facts(tmp_path, relay, facts)
+    assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
+    assert theirs[0]["public"]["hermes"]["desktop_active"] is (case == "sender-left-another-desktop-active")
