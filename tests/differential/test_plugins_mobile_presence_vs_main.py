@@ -15,6 +15,7 @@ terminal UI) with a scripted model; while the turn's one tool waits on a pipe th
 notifications must be equal, `desktop_active` included, or both absent.
 """
 
+import contextlib
 import json
 import os
 import subprocess
@@ -106,6 +107,24 @@ def _main(tmp_path: Path, relay: Relay, case: str, *, origin: str = "") -> list[
     return [opened(sent) for sent in relay.received[before:]]
 
 
+def _release(gate: Path) -> None:
+    """End a tool still reading *gate* (a test that failed before writing it): open it for writing without waiting,
+    which works only while a reader holds it, and close it at once, so the reader sees its end."""
+    with contextlib.suppress(OSError):
+        os.close(os.open(gate, os.O_WRONLY | os.O_NONBLOCK))
+
+
+def _stopped(proc: subprocess.Popen[bytes]) -> None:
+    """The server gone: it exits once its stdin closes (the plugin's hooks and its delivery thread finish first);
+    one that does not within a minute is killed, so a failing case leaves nothing running."""
+    try:
+        proc.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=60)
+        raise
+
+
 def _settings_yaml(settings: dict[str, Any]) -> str:
     if not settings:
         return ""
@@ -154,8 +173,9 @@ def _ours(tmp_path: Path, relay: Relay, case: str) -> list[dict[str, Any]]:
         if pushed:
             assert relay.arrived.wait(60), "no notification reached the relay"
     finally:
+        _release(gate)
         stdin.close()
-        proc.wait(timeout=60)  # the plugin's hooks and its delivery thread finish before the server exits
+        _stopped(proc)
         model.shutdown()
         model.server_close()
     return [opened(sent) for sent in relay.received[before:]]
@@ -220,8 +240,9 @@ def _ours_notice(tmp_path: Path, relay: Relay, case: str) -> list[dict[str, Any]
         if pushed:
             _await(relay, lambda: any(opened(sent)["private"]["body"] == PLAIN for sent in relay.received[before:]))
     finally:
+        _release(gate)
         stdin.close()
-        proc.wait(timeout=60)  # the plugin's hooks and its delivery thread finish before the server exits
+        _stopped(proc)
         model.shutdown()
         model.server_close()
     return [n for n in map(opened, relay.received[before:]) if n["private"]["body"] == PLAIN]
