@@ -38,6 +38,8 @@ function Choices(props: {
   readonly choices: readonly string[]
   readonly words: (c: string) => string
   readonly selected: number
+  /** A question that takes several choices: each row says whether it is ticked (main Ink's `[x]`). */
+  readonly ticked: readonly number[] | null
   readonly theme: Theme
   readonly width: number
 }) {
@@ -52,7 +54,10 @@ function Choices(props: {
             line={[
               { text: on() ? '▸ ' : '  ', style: { fg: t().accent, bold: true } },
               {
-                text: padEnd(`${i() + 1} ${c}`, col() + 2),
+                text: padEnd(
+                  `${props.ticked === null ? '' : props.ticked.includes(i()) ? '[x] ' : '[ ] '}${i() + 1} ${c}`,
+                  col() + 2 + (props.ticked === null ? 0 : 4),
+                ),
                 style: on() ? { fg: t().accent, bold: true } : { fg: t().text },
               },
               {
@@ -90,6 +95,7 @@ function ApprovalBody(props: {
         choices={props.prompt.choices}
         words={c => APPROVAL_WORDS[c] ?? ''}
         selected={props.frame.asked.selected}
+        ticked={null}
         theme={t()}
         width={props.width}
       />
@@ -131,7 +137,10 @@ export function PromptCard(props: { readonly frame: CardFrame }) {
   const keys = () => {
     const pr = p()
     if (pr.kind === 'approval') return ` ↑↓ choose · enter confirm · 1-${pr.choices.length} · esc deny `
-    if (pr.kind === 'clarify') return ' ↑↓ choose · enter pick · or type an answer · esc skip '
+    if (pr.kind === 'clarify')
+      return pr.questions[f().asked.question]?.multi_select === true
+        ? ' ↑↓ choose · space ticks · enter sends the ticked · or type one more · esc skip '
+        : ' ↑↓ choose · enter pick · or type an answer · esc skip '
     return ' type it below · enter sends · esc declines '
   }
   const inner = () => Math.max(10, f().width - 4)
@@ -156,6 +165,7 @@ export function PromptCard(props: { readonly frame: CardFrame }) {
               choices={q?.choices ?? []}
               words={() => ''}
               selected={f().asked.selected}
+              ticked={q?.multi_select === true ? f().asked.checked : null}
               theme={t()}
               width={inner()}
             />

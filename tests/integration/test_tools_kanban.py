@@ -111,7 +111,8 @@ def test_ownership_review_changes_and_recovery(tmp_path: Path) -> None:
         assert first_review
         assert "error" in worker.call("complete", summary="stale")
         assert "error" in worker.call("comment", task_id=key, body="stale")
-        assert "error" in Agent(reviewer, first_review, HERMES_CRON_SESSION="1").call("complete", summary="cron")
+        refused = Agent(reviewer, first_review, HERMES_CRON_SESSION="1").call("complete", summary="cron")
+        assert "a cron session cannot act for an inherited worker" in refused["error"]  # main 017661650c
         report = Agent(reviewer, first_review).ok("request_changes", reason="one more test")
         assert report["implementer"] == "default" and report["status"] == "ready"
         retry = writer.claim(key, ClaimLock("host:1"), now)

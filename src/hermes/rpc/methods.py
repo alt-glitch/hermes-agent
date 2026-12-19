@@ -286,9 +286,15 @@ class SkinLook:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VoiceRecord:
-    action: Literal["start", "stop"] = "start"
+    action: Literal["start", "stop", "peek"] = "start"
     """`start` records on this machine's microphone until silence (or `stop`) and answers with what was said;
-    `stop` ends the take that runs, which then answers."""
+    it first silences a spoken reply still playing (`voice.play`: the person cuts in). `stop` ends the take
+    that runs, which then answers. `peek` answers at once with the running take's phase and the words heard so
+    far (`TakeLive`), for the client to draw while it waits."""
+    barge: bool = False
+    """A take that listens while the agent works and while its reply is read (`voice.barge_in`): it records only
+    once the person starts talking (`TakeLive` phase `listening` until then), and that onset silences the reply.
+    `stop` before the onset ends it with nothing heard (`stopped`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -326,12 +332,47 @@ class TakeFailed:
     """Why, in words a person can act on (no transcription provider, no microphone, audio dropped)."""
 
 
-type TakeOutcome = Heard | Silent | TakeBusy | TakeStopped | TakeFailed
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StopPhrase:
+    """The person said exactly one of `voice.stop_phrases` (case and surrounding punctuation ignored): the voice
+    chat ends; the words are not a message."""
+
+    kind: Literal["stop_phrase"] = "stop_phrase"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeLive:
+    """The answer to `peek`: what the take that runs is doing (`idle` when none runs) and, with a streaming
+    transcription provider, the words heard so far."""
+
+    kind: Literal["live"] = "live"
+    phase: Literal["idle", "listening", "recording", "transcribing"]
+    partial: str = ""
+
+
+type TakeOutcome = Heard | Silent | TakeBusy | TakeStopped | TakeFailed | StopPhrase | TakeLive
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Take:
     outcome: TakeOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Play:
+    action: Literal["start", "stop"] = "start"
+    """`start` reads *text* aloud on this machine's speakers with the profile's voice (`tts`) and answers when it
+    has been said (or stopped); `stop` silences the reply that plays."""
+    text: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Played:
+    outcome: Literal["played", "stopped", "busy", "failed"]
+    """`played`: all of it was said (or there was nothing speakable); `stopped`: silenced by `stop` or by a take
+    starting; `busy`: a take holds the microphone and speakers; `failed`: see *reason*."""
+    reason: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -685,6 +726,8 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
 VOICE_RECORD = Method("voice.record", VoiceRecord, Take,
                       "The terminal's push-to-talk: one take on this machine's microphone, transcribed.", Lane.WRITE)
+VOICE_PLAY = Method("voice.play", Play, Played,
+                    "The terminal's spoken replies: text read aloud on this machine's speakers.", Lane.WRITE)
 SKIN_GET = Method("skin.get", Empty, SkinLook,
                   "The active skin (the profile's own `skins/<name>.yaml` or a built-in); read again on"
                   " `config.changed`.")
@@ -863,10 +906,13 @@ class Following:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Unfollow:
     session: SessionId | None
-    end_reason: Literal["tui_close", "tui_shutdown"] | None = None
-    """The terminal UI leaves this conversation for good (`tui_close`: /new or a switch; `tui_shutdown`: exit): once
-    no other client follows it and nothing runs or waits in it, it is ended with this reason (`sessions.end_reason`,
-    `main`'s `session.detach` stamp). Ignored for a conversation another surface owns (a chat, the desktop)."""
+    end_reason: Literal["tui_close", "tui_shutdown", "new_session", "resumed_other", "cli_close"] | None = None
+    """The terminal UI leaves this conversation for good: once no other client follows it and nothing runs or waits
+    in it, it is ended with this reason (`sessions.end_reason`, `main`'s `session.detach` stamp). The reasons are
+    `main`'s for the row's kind: a `tui` conversation (`main`'s Ink UI) takes `tui_close` (/new or a switch) and
+    `tui_shutdown` (exit); a `cli` one (`main`'s chat at this terminal, how the terminal UI files its own) takes
+    `new_session`, `resumed_other` and `cli_close`. Ignored for any other conversation (a chat, the desktop) or a
+    reason of the other kind."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2945,7 +2991,8 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    VOICE_RECORD, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND,
+    VOICE_RECORD, VOICE_PLAY, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH,
+    SESSIONS_FIND,
     SESSIONS_GET,
     SESSIONS_MESSAGES,
     SESSIONS_UPDATE,

@@ -424,3 +424,86 @@ def test_a_persistent_browser_outlives_its_first_chat_then_reopens(tmp_path: Pat
         second.state.close()
         later.state.close()
     assert not _ours(str(profile)) and note.read_text() == "keep"
+
+
+BUSY = (b"<html><body style='margin:0'><button id=b style='width:300px;height:300px' "
+        b"onmousedown='const t=Date.now(); while (Date.now() - t < 120000) {}'>Submit</button></body></html>")
+
+
+def test_a_run_stopped_at_its_deadline_says_what_happened_and_never_just_retry(tmp_path: Path) -> None:
+    """Harness item 61. A run stopped at its deadline answered "The daemon may still be working; retry with a larger
+    timeout_s", and a model that re-ran its code clicked submit a second time. The answer now lists the
+    page-changing steps that finished and the one in flight (it may or may not have happened), keeps typed text
+    out, and says to check the page and run only what did not happen."""
+    class Busy(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(BUSY)))
+            self.end_headers()
+            self.wfile.write(BUSY)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Busy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/form"
+    ctx = _ctx(tmp_path)
+    try:
+        answer = _exec(ctx, f"new_tab({url!r})\nwait_for_load()\nprint(page_info())\n"
+                            "type_text('hunter2 secret words')\nclick_at_xy(50, 50)\nprint('never')", timeout_s=5)
+        error = answer["error"]
+        assert "timed out after 5s" in error and f"done: new_tab({url!r})" in error, error
+        assert "done: type_text(<20 characters>)" in error and "hunter2" not in error, error
+        assert "may or may not have happened: click_at_xy(50, 50)" in error, error
+        assert "run only the steps that did not happen" in error and "retry with a larger" not in error
+        steps = [line.strip() for line in error.splitlines() if line.strip().startswith(("done:", "may or"))]
+        assert len(steps) == 3, steps   # the waits and looks in between are not steps
+        assert not list((tmp_path / "home" / "cache" / "browser-use" / "journals").iterdir())
+    finally:
+        ctx.state.close()
+        server.shutdown()
+        server.server_close()
+    until(lambda: not _ours(str(tmp_path)), timeout=10, interval=0.1, why=lambda: _ours(str(tmp_path)))
+
+
+def _debian() -> bool:
+    return shutil.which("docker") is not None and subprocess.run(
+        ["docker", "image", "inspect", "debian:trixie-slim"], capture_output=True, check=False).returncode == 0
+
+
+@pytest.mark.skipif(not _debian(), reason="docker or debian:trixie-slim is not here")
+def test_localhost_while_the_terminal_runs_in_a_container_says_where_it_points(tmp_path: Path, site: str) -> None:
+    """Harness item 60. The browser runs on this computer; a dev server the agent started in a docker terminal
+    listens on the container's own localhost. With the terminal isolated, a loopback URL is refused as `main` refuses
+    it (the browser may reach nothing the terminal can't), and the refusal now says why and what to do; with private
+    URLs allowed it loads, and the result carries the same note. With the terminal on this computer, no note."""
+    from hermes.tools.exec.terminal import terminal
+
+    docker = "terminal:\n  backend: docker\n  docker_image: debian:trixie-slim\n  container_persistent: false\n" \
+             "  docker_network: false\n"
+    ctx = _ctx(tmp_path, LEAN + docker)
+    try:
+        assert json.loads(terminal({"command": "echo up"}, ctx))["output"] == "up"
+        refused = _exec(ctx, f"new_tab({site!r})")["error"]
+        assert refused.startswith("Blocked: URL targets a private or internal address. localhost here is this "
+                                  "computer's, but your terminal runs in the docker environment"), refused
+    finally:
+        ctx.state.close()
+    (tmp_path / "allowed").mkdir()
+    (tmp_path / "local").mkdir()
+    allowed = _ctx(tmp_path / "allowed", LEAN.replace("browser:\n", "browser:\n  allow_private_urls: true\n")
+                   + docker)
+    try:
+        assert json.loads(terminal({"command": "echo up"}, allowed))["output"] == "up"
+        there = _exec(allowed, f"new_tab({site!r})\nwait_for_load()\nprint(js('document.title'))")
+        assert "Hermes test page" in there["output"] and "cannot reach" in there["loopback_note"], there
+        assert "loopback_note" not in _exec(allowed, "print(js('1+1'))")
+    finally:
+        allowed.state.close()
+    here = _ctx(tmp_path / "local")
+    try:
+        assert "loopback_note" not in _exec(here, f"new_tab({site!r})\nwait_for_load()\nprint(1)")
+    finally:
+        here.state.close()

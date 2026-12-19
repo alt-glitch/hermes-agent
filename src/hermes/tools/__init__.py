@@ -7,6 +7,7 @@
 - `registry.surface`: `ToolSurface`, the `tools[]` of one conversation, built once and pinned.
 - `registry.dispatch`: `normalize` (the name the transcript records), `run_tool` (one call, one result) and
   `fit_batch` (a batch's results within its room).
+- `registry.rounds`: which calls of one reply run together (`plan_round` over each call's `call_access`).
 - `registry.tool_search`: tool_search / tool_describe / tool_call over the deferred tools.
 - `specs/`: each family's spec rows, availability checks and per-surface renders; schemas as JSON.
 - `questions.types`: questions a tool puts to the user (`Approval`, `Clarify`, `Secret`) and their replies.
@@ -35,6 +36,8 @@ from hermes.tools.questions.types import (
 )
 from hermes.tools.registry.dispatch import fit_batch, normalize, result_chars
 from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.rounds import access as call_access
+from hermes.tools.registry.rounds import plan as plan_round
 from hermes.tools.registry.spillover import Budget
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.surface import build as build_surface
@@ -74,10 +77,7 @@ __all__ = [
     "ConversationState",
     "Decision",
     "DelegationSchema",
-    "PluginPage",
-    "PluginPages",
-    "PluginTerminal",
-    "PluginTerminals",
+    "DeniedBy",
     "ImagePart",
     "Mutation",
     "Mutations",
@@ -85,13 +85,16 @@ __all__ = [
     "NoReply",
     "Outcome",
     "Part",
+    "PluginPage",
+    "PluginPages",
+    "PluginTerminal",
+    "PluginTerminals",
     "Provisioner",
-    "Ran",
     "Question",
+    "Ran",
     "Reply",
     "Secret",
     "SecretReply",
-    "DeniedBy",
     "Status",
     "SurfaceContext",
     "TextPart",
@@ -101,8 +104,10 @@ __all__ = [
     "ToolSpec",
     "ToolSurface",
     "build_surface",
+    "call_access",
     "fit_batch",
     "normalize",
+    "plan_round",
     "restore_todos",
     "result_chars",
     "run_tool",

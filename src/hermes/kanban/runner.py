@@ -24,7 +24,7 @@ from hermes.kanban.dispatcher import Allow, Cap, Caps, Dispatcher, TickResult, c
 from hermes.kanban.launch import Launch, Local
 from hermes.kanban.triage import Ask, Triage
 from hermes.store import StoreError
-from hermes.store.kanban import TaskStatus, open_board
+from hermes.store.kanban import Reconciled, TaskStatus, open_board
 from hermes.store.kanban_writes import BoardWriter
 
 log = logging.getLogger(__name__)
@@ -81,12 +81,12 @@ def _pressure() -> tuple[int, str | None]:
     return cap, None
 
 
-def _others(boards: Boards, current: Path) -> int:
+def _others(boards: Boards, current: Path, seen: Reconciled) -> int:
     count = 0
     for board in boards.listed(include_archived=False):
         path = boards.database(board.slug, explicit=True)
         if path.is_file() and not path.samefile(current):
-            with closing(open_board(path)) as store:
+            with closing(open_board(path, reconciled=seen)) as store:
                 count += len(store.tasks(status=TaskStatus.RUNNING))
     return count
 
@@ -100,6 +100,7 @@ class Runner:
         self.gate = Gate(Estop.of(home), "kanban", log)
         self.stalled = 0
         self.last_warning = 0
+        self.reconciled = Reconciled()  # a board's schema is checked on its first tick, not on every one
 
     def config(self) -> Config:
         return ConfigStore(self.home.path).load(lookup=self.boards.environ.get)
@@ -126,7 +127,10 @@ class Runner:
                 return TickResult()
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                with FileLock(dispatch_lock(path), timeout=0), closing(open_board(path)) as store:
+                with (
+                    FileLock(dispatch_lock(path), timeout=0),
+                    closing(open_board(path, reconciled=self.reconciled)) as store,
+                ):
                     writer = BoardWriter(store.db)
                     failures = _positive(limit) or _positive(settings.failure_limit) or 2
                     spawner = Launch(
@@ -161,7 +165,7 @@ class Runner:
                         review=settings.review_dispatch,
                         stale_seconds=settings.dispatch_stale_timeout_seconds,
                         reconcile_orphans=settings.reconcile_orphans,
-                        other_running=_others(boards, path),
+                        other_running=_others(boards, path, self.reconciled),
                     )
                     result = tick.tick(epoch_seconds(time.time()), caps, dry_run=dry_run)
                     result.memory_pressure = pressure

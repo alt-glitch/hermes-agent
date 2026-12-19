@@ -123,15 +123,21 @@ async function main(): Promise<void> {
   const exit = (code: number): void => {
     // A quit or Ctrl+C ends the session for the pane, so its resume record goes too; a signal from outside keeps it.
     app?.reports.close(code === 0 || code === 130)
-    app?.stop()
-    backend.stop()
+    backend.leaving()
+    const left = app?.stop() ?? Promise.resolve()
     // Inline, the conversation is in the scrollback already.
     const last = code === 0 && !launch.inline ? (app?.epilogue() ?? '') : ''
     renderer.destroy()
     // The terminal is restored only once `closed` settles (OpenTUI's contract); then, on the normal
     // screen, the last exchange stays in the scrollback after a quit.
     void (async () => {
-      await Promise.race([renderer.closed, new Promise(done => setTimeout(done, 1000))]).catch(() => null)
+      // The server ends the conversation it is told this UI left (main's REPL stamps) and is stopped as soon as it
+      // has, not after the terminal is restored (a terminal that went away never says it is).
+      const second = new Promise(done => setTimeout(done, 1000))
+      const stopped = Promise.race([left, second])
+        .catch(() => null)
+        .then(() => backend.stop())
+      await Promise.all([Promise.race([renderer.closed, second]).catch(() => null), stopped])
       if (last !== '') process.stdout.write(`\n${last}`)
       // Native mode leaves a clean screen, as main's clearNativeTuiFrame (the scrollback keeps the conversation).
       if (launch.native) process.stdout.write('\x1b[2J\x1b[H')

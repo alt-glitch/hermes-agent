@@ -239,3 +239,23 @@ def test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back(parts:
             pass
         if len(calls) > at:
             assert not home.path.exists()
+
+
+def test_a_name_another_publish_takes_mid_rename_is_refused_and_left_alone(tmp_path: Path) -> None:
+    """A create landing between the rename's check and its move: the rename is refused, the winner's home holds
+    only its own files (never the old profile nested inside), and the old profile keeps its name (`main`
+    427b87092c: `shutil.move` moved a profile INTO the winner and reported success)."""
+    store = ProfileStore(tmp_path)
+    store.create(ProfileId("work"), _build)
+
+    def racing_create(_home: Home) -> None:
+        store.create(ProfileId("job"), lambda staging: (staging / "winner.txt").write_text("mine\n"))
+
+    try:
+        store.rename(ProfileId("work"), ProfileId("job"), prepare=racing_create)
+    except ProfileExists:
+        pass
+    else:
+        raise AssertionError("the rename onto a name another publish took was not refused")
+    assert sorted(p.name for p in (tmp_path / "profiles" / "job").iterdir()) == ["winner.txt"]
+    assert store.state(ProfileId("work")) is ProfileState.LIVE

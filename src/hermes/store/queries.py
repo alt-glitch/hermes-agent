@@ -33,7 +33,7 @@ from hermes.store.catalog import (
     rows_by_id,
     text_sql,
 )
-from hermes.store.state_upgrade import TIMESTAMP_INDEX
+from hermes.store.state_indexes import TIMESTAMP_INDEX
 
 if TYPE_CHECKING:
     from hermes.store.projects import Project
