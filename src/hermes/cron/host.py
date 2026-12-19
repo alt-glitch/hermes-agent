@@ -22,6 +22,7 @@ from hermes.core.ids import JobId
 from hermes.core.json import JsonMapping, JsonObject
 from hermes.core.profiles import ownership
 from hermes.core.redact import Mode, Redactor
+from hermes.core.units import Seconds, seconds
 from hermes.cron import archive, failure, monitor, notepad, prompt, script, skills
 from hermes.cron import deliver as delivery
 from hermes.cron import run as turns
@@ -29,7 +30,7 @@ from hermes.cron.deliver import Courier
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery, Execution, Ledger, Status
 from hermes.cron.record import Job
-from hermes.cron.scheduler import MAX_KEPT, Outcome, Scheduler, Settings, this_process
+from hermes.cron.scheduler import INFLIGHT_FLOOR, MAX_KEPT, Inflight, Outcome, Scheduler, Settings, this_process
 from hermes.store.admissions import run_session
 from hermes.store.cron import Incident, Incidents, open_executions
 from hermes.store.sessions import open_state_reader
@@ -49,6 +50,7 @@ class Config:
     script_timeout: int = script.DEFAULT_TIMEOUT
     env_passthrough: tuple[str, ...] = ()
     failures: failure.Settings = field(default_factory=failure.Settings)
+    inflight_floor: Seconds = INFLIGHT_FLOOR
 
     @classmethod
     def of(cls, tree: JsonMapping, environ: Mapping[str, str]) -> Config:
@@ -62,7 +64,18 @@ class Config:
                    scalars.parse_bool(cron.get("wrap_response"), True),
                    scalars.parse_int(cron.get("output_retention"), 50),
                    script.timeout(environ, cron.get("script_timeout_seconds")),
-                   tuple(str(g) for g in grants) if isinstance(grants, list) else (), failure.Settings.of(cron))
+                   tuple(str(g) for g in grants) if isinstance(grants, list) else (), failure.Settings.of(cron),
+                   _inflight_floor(cron, environ))
+
+
+def _inflight_floor(cron: JsonMapping, environ: Mapping[str, str]) -> Seconds:
+    """`main`'s `_inflight_min_allowance_minutes`: `cron.inflight_max_minutes`, else
+    `HERMES_CRON_INFLIGHT_MAX_MINUTES`, each only when above zero; else 30 minutes."""
+    for value in (cron.get("inflight_max_minutes"), environ.get("HERMES_CRON_INFLIGHT_MAX_MINUTES")):
+        minutes = scalars.parse_float(value, 0.0)
+        if minutes > 0:
+            return seconds(minutes * 60.0)
+    return INFLIGHT_FLOOR
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,21 +329,27 @@ def _expr(job: Job) -> str | None:
             return None
 
 
-def scheduler(home: Home, environ: Mapping[str, str], tree: JsonMapping) -> tuple[Scheduler, Config, Incidents]:
+def scheduler(home: Home, environ: Mapping[str, str], tree: JsonMapping,
+              inflight: Inflight | None = None) -> tuple[Scheduler, Config, Incidents]:
+    """The profile's scheduler; *inflight*: where its runs are counted (the gateway's restart wait reads it)."""
     config = Config.of(tree, environ)
     store = jobfile.Store(home, lambda: datetime.now(config.zone))
     ledger = open_executions(Path(home.path))
     settings = Settings(catch_up_missed=config.catch_up_missed)
     gate = Gate(Estop.of(home), "cron", log)
-    return Scheduler(store, ledger, this_process(), config.zone, settings, gate=gate), config, Incidents(ledger.db)
+    if inflight is not None:
+        inflight.floor = config.inflight_floor
+    sched = Scheduler(store, ledger, this_process(), config.zone, settings, inflight=inflight or Inflight(), gate=gate)
+    return sched, config, Incidents(ledger.db)
 
 
 def serve(home: Home, environ: Mapping[str, str], tree: JsonMapping, courier: Courier | None,
-          stop: threading.Event, wake: threading.Event | None = None, turn: turns.Turn | None = None) -> None:
+          stop: threading.Event, wake: threading.Event | None = None, turn: turns.Turn | None = None,
+          inflight: Inflight | None = None) -> None:
     """Run the profile's jobs until *stop* is set. Blocks; call it on a thread of its own."""
     if ownership.marker(home):
         return
-    sched, config, incidents = scheduler(home, environ, tree)
+    sched, config, incidents = scheduler(home, environ, tree, inflight)
     work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree),
                 Books(sched.ledger, incidents))
     try:

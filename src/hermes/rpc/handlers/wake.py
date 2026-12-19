@@ -6,6 +6,7 @@ import secrets
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.rpc import voice_types as vt
 from hermes.rpc.handlers import voice
 from hermes.rpc.server import Call, Fail
@@ -40,21 +41,38 @@ def _check(call: Call[Services]) -> None:
         raise
 
 
+def _persist(call: Call[Services], enabled: bool) -> bool:
+    """`wake_word.enabled` saved as the terminal's `/wake on|off` asked; False when config.yaml could not be written."""
+    try:
+        ConfigStore(call.services.home.path).set(("wake_word", "enabled"), enabled)
+    except (OSError, ValueError, Unreadable):
+        return False
+    return True
+
+
 def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
     connection = call.connection
+    # The terminal UI listens on this machine's microphone for the terminal surfaces (`wake_word.surface` cli/tui);
+    # the desktop for its own (gui).
+    terminal = connection.client == "tui"
     if params.action in {"status", "start"}:
         with connection.wake_lock:
             _check(call)
         speech = voice.context(call.services.home)
-        plan = Plan.of(speech)
+        plan = Plan.of(speech, terminal=terminal)
+        if terminal and params.persist:
+            plan = replace(plan, enabled=True)   # an explicit /wake on arms whatever the profile says
         status = _status(plan)
         with connection.wake_lock:
             _check(call)
             active = connection.wake
             if params.action == "status":
                 return active.status if active else status
+            if active is not None and terminal:   # one listener per terminal: arming again is a no-op
+                return active.status
         if not plan.enabled:
-            raise Fail("unsupported", "Enable wake words for the desktop in Settings.")
+            raise Fail("unsupported", "Wake words are off for the terminal: /wake on arms them." if terminal
+                       else "Enable wake words for the desktop in Settings.")
         try:
             listener = Listener(speech, plan)
         except Busy as error:
@@ -69,7 +87,15 @@ def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
                 listener.close()
                 raise
             connection.wake = Claim(status, listener)
-            return status
+        # saved only once it listens (the classic prompt: a /wake on that fails to start never saves)
+        return replace(status, persisted=_persist(call, True)) if terminal and params.persist else status
+    if params.action == "stop" and terminal and params.persist:
+        with connection.wake_lock:
+            claim, connection.wake = connection.wake, None
+        if claim is not None:
+            claim.close()
+        return replace(_status(Plan.of(voice.context(call.services.home), terminal=True)),
+                       stopped=claim is not None, persisted=_persist(call, False))
     with connection.wake_lock:
         claim = connection.wake
         if claim is None or claim.status.token != params.token:

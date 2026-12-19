@@ -4,7 +4,7 @@
  * What the rest of the screen does when it changes (a secret, an overlay, the window title) is the host's.
  */
 
-import type { Event, MessageId, SessionId, WireClient } from '@hermes/wire'
+import type { Event, MessageId, SessionId, Unfollow, WireClient } from '@hermes/wire'
 import { SessionState } from '../state/session'
 import { Viewport } from '../transcript/viewport'
 import { readSession, SessionStream } from '../wire/session-stream'
@@ -14,6 +14,19 @@ import { trace } from './trace'
 import { ContextWindows } from './windows'
 
 const PAGE = 200
+
+/** How the person leaves the conversation on screen for good: `/new`, a switch to another one, or the exit. */
+export type Leaving = 'new' | 'switch' | 'exit'
+
+/**
+ * The stamp `main` writes on a conversation a terminal leaves for good, by its kind: a `tui` one (main's Ink UI,
+ * ui-tui useSessionLifecycle) or a chat at this terminal (`cli`, main's prompt: /new, /resume, exit), which is how
+ * this terminal files its own. The server applies it only to a row of that kind, once nobody else follows it.
+ */
+export function endReason(source: string, leaving: Leaving): Unfollow['end_reason'] {
+  if (source === 'tui') return leaving === 'exit' ? 'tui_shutdown' : 'tui_close'
+  return leaving === 'new' ? 'new_session' : leaving === 'switch' ? 'resumed_other' : 'cli_close'
+}
 
 export interface ConversationHost {
   client(): WireClient
@@ -25,6 +38,8 @@ export interface ConversationHost {
   left(): void
   /** An event on the conversation's stream, after the conversation applied it. */
   event(e: Event): void
+  /** The source a new conversation is created with here (`cli`, or the launcher's `HERMES_TUI_SOURCE`). */
+  source(): string
   work(action: Promise<void>): Promise<void>
   note(level: 'info' | 'warning' | 'error', text: string): void
   render(): void
@@ -90,14 +105,21 @@ export class Conversation {
     })
   }
 
-  activate(id: SessionId, stored: boolean): void {
+  activate(id: SessionId, stored: boolean, leaving?: Leaving): void {
     this.title = null
     this.navigation++
-    this.stream.clear()
+    // Leaving one conversation for another ends it for good, as main's terminals do (`/new`, a switch).
+    const left = this.stream.session
+    this.stream.clear(left !== null && left !== id && leaving ? this.endReason(leaving) : undefined)
     this.session = new SessionState(id)
     this.viewport = this.makeViewport()
     this.stored = stored
     this.host.left()
+  }
+
+  /** The stamp for leaving the conversation on screen: by the kind its row has (a draft has this terminal's). */
+  endReason(leaving: Leaving): Unfollow['end_reason'] {
+    return endReason(this.session.info?.source ?? this.host.source(), leaving)
   }
 
   /** Open a stored session: its newest page, then follow its stream. */
@@ -107,7 +129,7 @@ export class Conversation {
     const { info, page } = await readSession(client, target, PAGE)
     if (this.host.stopped() || request !== this.navigation) return
     const id = info.id
-    this.activate(id, true)
+    this.activate(id, true, 'switch')
     this.session.info = info
     this.host.inputs().route.observe(info)
     this.session.page(page.messages, page.more, false)

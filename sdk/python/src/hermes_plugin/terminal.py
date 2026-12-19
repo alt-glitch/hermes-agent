@@ -76,6 +76,8 @@ class Finished:
     timed_out: bool = False
     interrupted: bool = False      # the caller's stop fired; the tree was killed
     bounded: bool = False          # the line bound was reached; the tree was killed (like `| head`)
+    recreated: bool = False        # the environment was gone (removed or stopped out of band) and this run went to a
+                                   # new or restarted one: earlier processes and unpersisted files may be lost (1.6)
 
 
 @dataclass(frozen=True, slots=True)

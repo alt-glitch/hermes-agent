@@ -18,7 +18,8 @@ WebKitGTK's WebDriver (`tauri-driver`) under a virtual display inside the builde
 - Cancel (`main`'s cancel_bootstrap) stops the running stage and everything it started, no later stage
   starts, the window says "cancelled by user", and "Try again" installs. A stage that leaves a process
   holding its output (a started gateway) still finishes (`main` b94a1613e3). Every line the window shows is
-  also in `<home>/logs/bootstrap-installer.log`, named on the failure screen.
+  also in `<home>/logs/bootstrap-installer.log`, named on the failure screen, whose "Open logs" hands its
+  folder to the system's opener (`xdg-open`, as `main`'s opener plugin does).
 
 - The deb as built, with no override and no pin, runs the install.sh it carries: its real manifest is the
   window's list and its real stages run (prerequisites, a clone of this tree, the config) until Cancel stops
@@ -237,6 +238,34 @@ def test_a_failing_stage_stops_the_install_and_try_again_reruns_it(
     assert calls.read_text().splitlines().count("-Manifest") == 2
 
 
+def test_open_logs_shows_the_log_folder_in_the_file_manager(
+    start: Callable[..., tuple[Window, Path]], tmp_path: Path,
+) -> None:
+    """`main`'s failure screen "Open logs" (failure.tsx, paths.rs open_log_dir through tauri-plugin-opener): the
+    installer log's folder goes to the desktop's opener. The container's `xdg-open` is a stand-in that writes its
+    arguments to a pipe this test reads, so the call is seen when it happens."""
+    work = tmp_path / "run0"
+    work.mkdir()
+    os.mkfifo(work / "opened", 0o666)
+    opener = ("printf '#!/bin/sh\\necho \"$*\" > /work/opened\\n' > /usr/local/bin/xdg-open"
+              " && chmod 755 /usr/local/bin/xdg-open")
+    # Read and write ends held here: the stand-in's open never blocks, and a read never sees end-of-file.
+    pipe = os.open(work / "opened", os.O_RDWR | os.O_NONBLOCK)
+    try:
+        window, _calls = start(prepare=("sh", "-c", opener), SETUP_FAIL="repository")
+        window.click("#install")
+        window.wait("!document.getElementById('failure').hidden")
+        window.click("#open-logs")
+        with selectors.DefaultSelector() as selector:
+            selector.register(pipe, selectors.EVENT_READ)
+            assert selector.select(120), "the opener was never called"
+        assert os.read(pipe, 4096).decode().split() == ["/work/home/logs"]
+        window.wait("!document.getElementById('open-logs').disabled")
+        assert window.run("document.getElementById('open-logs-error').hidden") is True
+    finally:
+        os.close(pipe)
+
+
 def test_cancel_stops_the_stage_and_what_it_started_and_try_again_installs(
     start: Callable[..., tuple[Window, Path]],
 ) -> None:
@@ -345,12 +374,18 @@ def test_a_pinned_installer_is_downloaded_at_its_revision_and_fetched_again_on_r
     assert calls.read_text().splitlines()[0] == f"-Manifest -Commit {SHA}"
 
 
+# The marker as `hermes update` writes it, its owner the container's first process: written inside the container
+# once it runs, so its `ct` is not older than that process (written before the start, a container slow to start
+# under load made the owner look like a reused pid, past the 2 s tolerance).
+_LIVE_MARKER = ("sh", "-c", 'printf "1\\n2026-12-14T00:00:00+00:00\\nct:%s\\n" "$(date +%s.%N)" '
+                            "> /work/home/.hermes-update-in-progress")
+
+
 def test_an_update_holding_the_install_stops_setup_before_anything_runs(
     start: Callable[..., tuple[Window, Path]],
 ) -> None:
     """The marker as `hermes update` writes it; its owner is the container's first process, alive."""
-    files[".hermes-update-in-progress"] = f"1\n2026-12-14T00:00:00+00:00\nct:{time.time():.3f}\n"
-    window, calls = start()
+    window, calls = start(prepare=_LIVE_MARKER)
     window.wait("!document.getElementById('state').hidden")
     held = "An update is still finishing (process 1). Setup will not change Hermes while it runs"
     assert held in window.text("state")
@@ -414,8 +449,7 @@ def test_an_update_that_fails_says_why_and_try_again_runs_it_again(
 def test_an_update_holding_the_install_stops_update_mode_before_it_runs(
     start: Callable[..., tuple[Window, Path]],
 ) -> None:
-    files[".hermes-update-in-progress"] = f"1\n2026-12-14T00:00:00+00:00\nct:{time.time():.3f}\n"
-    window, calls = start(args=["--update"])
+    window, calls = start(args=["--update"], prepare=_LIVE_MARKER)
     window.wait("!document.getElementById('failure').hidden")
     assert "An update is still finishing (process 1)." in window.text("failure-reason")
     assert calls.read_text() == ""

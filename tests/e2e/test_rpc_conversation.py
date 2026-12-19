@@ -112,10 +112,10 @@ def chat_requests(log: Path) -> int:
 
 
 @pytest.fixture
-def stdio(world: Any) -> Iterator[Callable[[list[dict[str, Any]] | None], tuple[Peer, Path]]]:
+def stdio(world: Any) -> Iterator[Callable[..., tuple[Peer, Path]]]:
     procs: list[subprocess.Popen[bytes]] = []
 
-    def start(steps: list[dict[str, Any]] | None) -> tuple[Peer, Path]:
+    def start(steps: list[dict[str, Any]] | None, client: str = "e2e") -> tuple[Peer, Path]:
         home, log = world(steps)
         proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
@@ -139,7 +139,7 @@ def stdio(world: Any) -> Iterator[Callable[[list[dict[str, Any]] | None], tuple[
                 raise TimeoutError(f"nothing from the server for {timeout:.0f}s") from None
 
         peer = Peer(send, recv)
-        peer.call("hello", {"protocol": 1, "client": "e2e"})
+        peer.call("hello", {"protocol": 1, "client": client})
         return peer, log
 
     yield start

@@ -179,17 +179,19 @@
   },
   "scroll back to the first message": {
    "ms": 90000,
-   "nodes": 20000,
+   "nodes": 8000,
    "heap_mb": 300,
    "full_scans": 0
   },
   "a 200000-character reply": {
    "ms": 60000,
+   "nodes": 8000,
    "heap_mb": 400,
    "full_scans": 0
   },
   "click around fast": {
    "ms": 30000,
+   "nodes": 8000,
    "heap_mb": 400,
    "full_scans": 0
   },
