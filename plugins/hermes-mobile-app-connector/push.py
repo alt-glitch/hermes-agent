@@ -100,7 +100,7 @@ class Deliveries:
     """One daemon thread POSTing queued notifications (at most 64 waiting; the oldest is dropped)."""
 
     def __init__(self) -> None:
-        self._queue: queue.Queue[tuple[str, str, Path, dict]] = queue.Queue(maxsize=64)
+        self._queue: queue.Queue[tuple[str, str, Path, dict] | None] = queue.Queue(maxsize=64)   # None: stop
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
 
@@ -129,9 +129,22 @@ class Deliveries:
         waiter.start()
         done.wait(timeout)
 
+    def close(self, timeout: float) -> None:
+        """Send what is queued (up to *timeout* seconds), then stop the worker; a later notification starts one."""
+        self.flush(timeout)
+        with self._lock:
+            worker, self._worker = self._worker, None
+            if worker is None or not worker.is_alive():
+                return
+            try:
+                self._queue.put_nowait(None)
+            except queue.Full:   # still sending after *timeout*: the daemon worker ends with the process
+                return
+        worker.join(timeout)
+
     def _drain(self) -> None:
-        while True:
-            relay_url, install_key, home, payload = self._queue.get()
+        while (item := self._queue.get()) is not None:
+            relay_url, install_key, home, payload = item
             kind = payload.get("kind") or "delivery"
             try:
                 status, response = post(relay_url, install_key, home, payload)
@@ -149,6 +162,7 @@ class Deliveries:
                 log.exception("Push relay delivery failed")
             finally:
                 self._queue.task_done()
+        self._queue.task_done()
 
 
 def sealed(payload: dict, install_key: str, home: Path) -> dict:
@@ -198,7 +212,7 @@ def setup(plugin: Plugin) -> Activation:
     state = Activation(continuation.Followups(plugin), activity.Tracker(user_agent=USER_AGENT))
     plugin.on_close(state.followups.close)
     plugin.on_close(state.tracker.unload)
-    plugin.on_close(lambda: DELIVERIES.flush(5.0))
+    plugin.on_close(lambda: DELIVERIES.close(5.0))
     return state
 
 

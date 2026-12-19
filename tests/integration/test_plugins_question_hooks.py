@@ -22,6 +22,7 @@ from tests.integration.test_tools_browser_exec import CHROME, LEAN, RUNTIME
 from tests.integration.test_tools_browser_vault import PAGES
 
 from hermes.agent import OpenQuestion, Session
+from hermes.plugins.runtime.shared import SHARED
 from hermes.tools import Clarify, ClarifyReply, SecretReply
 
 PLUGIN = """[plugin]
@@ -63,6 +64,12 @@ CLARIFY = {"tool_calls": [{"name": "clarify", "arguments": {"questions": [
     {"question": "Which colour?", "choices": ["red", "blue"]}, {"question": "Why?"}]}}]}
 VIEW = {"tool_calls": [{"name": "skill_view", "arguments": {"name": "demo-keyed"}}]}
 TYPED = "typed-value-never-shared"
+
+
+@pytest.fixture(autouse=True)
+def _plugins_closed() -> Iterator[None]:
+    yield
+    SHARED.close_all()   # what the process's exit does: the hooks' worker delivers what is queued and stops
 
 
 def _home(home: Path) -> None:

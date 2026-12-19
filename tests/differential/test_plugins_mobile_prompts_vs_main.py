@@ -227,7 +227,7 @@ def _connector(tmp_path: Path, relay: Relay, events: list[QuestionOpen]) -> list
     push.turn_started(TurnStart(events[0].session_id, 1, "Sign me in.", "desktop"), plugin)
     for event in events:
         push.question_opened(event, plugin)
-    push.DELIVERIES.flush(5.0)
+    push.DELIVERIES.close(5.0)   # sent, and its worker stopped
     return relay.notifications(before)
 
 
