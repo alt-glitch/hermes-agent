@@ -98,7 +98,7 @@ TABLE: Table[FakeHost] = bind(FakeHost).table(
     Surface.CLI, groups.BASE, groups.STOP, groups.STEER, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
     groups.REPORTS, groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
     OWN, refused={"voice": SPEECH, "wake": SPEECH,
-                  **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine", "reload"), NOT_BUILT)})
+                  **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine", "reload", "debug"), NOT_BUILT)})
 
 
 def dispatch(line: str, host: FakeHost) -> Reply:
@@ -197,7 +197,7 @@ def _chat_table() -> Table[FakeHost]:
                                 elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
                                            "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff",
                                            "init", "busy", "steer", "btw", "refine", "reload"),
-                                refused={"bg": NOT_BUILT})
+                                refused={"bg": NOT_BUILT, "debug": NOT_BUILT})
 
 
 def test_a_chat_does_not_know_a_terminal_command(home: Path) -> None:
