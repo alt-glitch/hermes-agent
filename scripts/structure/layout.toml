@@ -457,7 +457,7 @@
 # New subpackages: the docstring their __init__.py gets.
 [packages]
 "sdk/python/src/hermes_plugin/_internal" = "The plugin API's internals. Plugins import `hermes_plugin` and its public modules (`hooks`, `platform`, `provider`, `testing`), never this package."
-"src/hermes/cli/repl/display" = "How the chat looks: the banner, the chrome, markdown, skins, tips, tool rows and the view."
+"src/hermes/cli/repl/display" = "How a one-query chat looks in the terminal: its tool rows and the view."
 "src/hermes/gateway/api" = "The OpenAI-compatible API server and its routes: `/v1/chat/completions`, `/v1/responses`, `/v1/runs`, sessions."
 "src/hermes/gateway/delivery" = "A turn's events to what the chat sees: the event feed, the write lanes and the reply write log, progress and display."
 "src/hermes/gateway/inbound" = "A platform message to an admitted turn: who may talk, the inbound dedupe ledger, which conversation and profile a message goes to, merged bursts, attached media, and the commands a chat answers itself."
@@ -487,13 +487,12 @@
 "hermes.agent.delegation" = ["calls", "child", "control", "entries", "fork", "frames", "live", "routing", "schema", "spec", "tasks", "watch"]
 "hermes.agent.prompt" = ["build", "environment", "facts", "personality", "types"]
 "hermes.agent.review" = ["background", "cadence", "fork", "notices", "runner"]
-"hermes.cli" = ["argv", "commands", "completion", "container", "context", "entry", "install", "parser", "repl", "slash", "spec", "stdio", "table", "types"]
+"hermes.cli" = ["argv", "commands", "completion", "container", "context", "entry", "install", "parser", "repl", "spec", "stdio", "table", "types"]
 "hermes.cli.commands" = ["acp", "auth", "chat", "completion", "config", "cron", "dashboard", "doctor", "dump", "group_help", "logs", "mcp", "memory", "oneshot", "profile", "sessions", "skills", "skin", "status", "tools", "tui", "update", "version", "webhook"]
 "hermes.cli.commands.config" = ["check", "locations", "write"]
 "hermes.cli.commands.skills" = ["check"]
-"hermes.cli.repl" = ["app", "completion", "consent", "conversation", "display", "host", "launch", "modals", "paste", "prompts", "settings", "single", "slash_host", "titling"]
-"hermes.cli.repl.display" = ["banner", "chrome", "markdown", "skins", "tips", "toolrows", "view"]
-"hermes.cli.slash" = ["terminal"]
+"hermes.cli.repl" = ["consent", "conversation", "directory", "display", "host", "launch", "named", "single", "stream_json"]
+"hermes.cli.repl.display" = ["toolrows", "view"]
 "hermes.cli.table" = ["acp", "approvals", "auth", "backup", "browser", "bundles", "chat", "checkpoints", "clipboard", "cloud", "codex_runtime", "completion", "computer_use", "config", "connectors", "console", "cron", "curator", "dashboard", "debug", "desktop", "doctor", "dump", "egress", "fallback", "gateway", "hooks", "import_", "insights", "journey", "kanban", "login", "logout", "logs", "lsp", "mcp", "memory", "migrate", "moa", "model", "monitoring", "pairing", "pause", "peer", "pets", "plugins", "portal", "profile", "project", "prompt_size", "proxy", "resume", "secrets", "security", "send", "serve", "sessions", "setup", "skills", "skin", "slack", "status", "tools", "uninstall", "update", "usage", "vault", "verify", "webapp", "webhook", "whatsapp", "whatsapp_cloud", "worktree"]
 "hermes.core" = ["clock", "config", "endpoint", "environ", "estop", "fs", "home", "i18n", "ids", "json", "layout", "log", "paths", "platform", "proc", "redact", "scalars", "scope", "secret", "text", "units"]
 "hermes.core.config" = ["backups", "env", "layers", "migration_table", "migrations", "schema", "section", "store", "table", "upgrade", "views", "yaml"]
