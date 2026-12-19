@@ -977,3 +977,20 @@ def test_verbose_in_a_chat_answers_as_mains_gateway(tmp_path: Path) -> None:
         "Usage: /verbose cycles tool progress; /verbose off|new|all|verbose|log sets it.", "⚙️ Tool progress: OFF",
         "⚙️ Tool progress: NEW"]
     assert shown[False] == shown[True] and saved[False] == saved[True] == "new"
+
+
+FOOTER = ("/footer status", "/footer", "/footer bogus", "/footer status", "/footer off", "/footer on")
+
+
+def test_footer_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """Chat `/footer`: the state in force on `status`; bare turns it the other way; an unknown word gets the usage;
+    on shows a preview of the line (the model the next turn runs, the folder it runs in); saved as main's chats save
+    it (`display.runtime_footer.enabled`). The folder is each side's own."""
+    shown, saved = {}, {}
+    for main in (True, False):
+        chat = chats(main)
+        shown[main] = [re.sub(r"(Example: fake-model · )\S+", r"\1$CWD", chat.say(line)[0]) for line in FOOTER]
+        saved[main] = yaml.safe_load((chat.home / "config.yaml").read_text())["display"]["runtime_footer"]
+    assert shown[True][1] == ("📎 Runtime footer: ON\nExample: fake-model · $CWD\n"
+                              "_(saved globally — takes effect on next message)_")
+    assert shown[False] == shown[True] and saved[False] == saved[True] == {"enabled": True}

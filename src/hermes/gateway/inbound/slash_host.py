@@ -14,7 +14,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.config.views import KanbanSection
+from hermes.core.config.views import KanbanSection, ModelSection
+from hermes.core.paths import user_home
+from hermes.gateway.delivery import footer as footers
 from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.keys import single_principal
 from hermes.gateway.process.updates import marker
@@ -98,6 +100,22 @@ class GatewayHost(ServerHost):
     def tool_progress(self) -> str:
         """The tool progress this chat's platform shows now, config.yaml as it is (`Runtime.display`)."""
         return self._runtime.display(self.inbound.chat).tool_progress if self.inbound is not None else "all"
+
+    def footer(self) -> tuple[bool, tuple[str, ...]]:
+        """The runtime footer in force for this chat's platform, config.yaml as it is (`Runtime.footer`)."""
+        if self.inbound is None:
+            return False, ()
+        found = self._runtime.footer(self.inbound.chat)
+        return found.enabled, found.fields
+
+    def footer_preview(self, fields: tuple[str, ...]) -> str:
+        """`main`'s `/footer on` example: the model the next turn runs (the open conversation's, else config.yaml's),
+        no context reading yet, and the folder turns run in (`footer.line`)."""
+        opened = self._services.engine.peek(self._session) if self._session else None
+        model = opened.route.model if opened is not None else str(ModelSection.of(self.config).default or "")
+        home = user_home(self.environ)
+        return footers.line(fields, model=model, context_tokens=0, context_window=0, cwd=self.cwd, seconds=None,
+                            home=Path(home) if home else None)
 
     def send_document(self, path: Path, caption: str) -> bool:
         """`main`'s `/save` document: *path*, alone in a folder of its own, goes to this chat with *caption*, ahead of
@@ -194,7 +212,7 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_DEBUG, groups.CHAT_UPDATE, groups.CHAT_YOLO,
-                                groups.CHAT_SAVE, groups.CHAT_VERBOSE,
+                                groups.CHAT_SAVE, groups.CHAT_DISPLAY,
                                 groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
                                 elsewhere=CHAT)
