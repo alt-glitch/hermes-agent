@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.redact import SECRET_HEADER_NAME_LIST, Mode, Redactor, RedactPolicy, is_secret_field_name
 from hermes.model import Cancelled
 from hermes.tools.approval.grants import remember_always
-from hermes.tools.approval.policy import read_allowlist
+from hermes.tools.approval.policy import Policy
 from hermes.tools.mcp import render, result_images
 from hermes.tools.mcp.client.connection import Connection, describe
 from hermes.tools.mcp.client.jsonrpc import Closed, HttpRefused, RpcError
@@ -133,7 +133,7 @@ def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolConte
         return None
     key = f"mcp:{target.server}/{target.tool}"   # main's `_trust_approval_key`
     approvals = ctx.state.approvals
-    if approvals.yolo or key in approvals.session_keys or key in read_allowlist(ctx.config.get("command_allowlist")):
+    if approvals.yolo or key in approvals.session_keys or key in _standing(ctx):
         return None
     s, t = target.server, target.tool
     blocked = (f"The user did not approve running MCP tool '{t}' on untrusted server '{s}'. The command was NOT run. "
@@ -156,11 +156,16 @@ def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolConte
     return None
 
 
+def _standing(ctx: ToolContext) -> frozenset[str]:
+    """The permissions a person granted for good (`command_allowlist`), read as the command gate reads them."""
+    return Policy.read(ctx.config, ctx.environ, platform=ctx.approvals_platform, oneshot=ctx.oneshot).allowlist
+
+
 _SHOWN_MAX = 1_200
 _SHOWN_CUT = "\n... [arguments truncated]"
 
 
-def shown_arguments(args: Mapping[str, Any]) -> str:
+def shown_arguments(args: Mapping[str, object]) -> str:
     """The arguments as the trust card shows them, as `main` does (tools/mcp/policy.py `_format_trust_gate_arguments`,
     2b6f15b4a1): values under secret-bearing or secret header names masked, control and format characters spelled
     out, every secret's own shape redacted, cut at 1,200 characters with main's marker."""
@@ -175,7 +180,7 @@ def shown_arguments(args: Mapping[str, Any]) -> str:
     return rendered
 
 
-def _masked(value: Any) -> Any:
+def _masked(value: object) -> object:
     if isinstance(value, dict):
         return {k: "***" if v not in (None, "") and _secret_name(k) else _masked(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -183,7 +188,7 @@ def _masked(value: Any) -> Any:
     return value
 
 
-def _secret_name(key: Any) -> bool:
+def _secret_name(key: object) -> bool:
     return is_secret_field_name(key) or (isinstance(key, str) and key.casefold() in SECRET_HEADER_NAME_LIST)
 
 
