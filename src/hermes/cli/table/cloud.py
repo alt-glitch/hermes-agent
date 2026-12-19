@@ -1,15 +1,17 @@
 """`hermes cloud`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from hermes.cli.spec import A, C, S, handlers
+
+_cloud = handlers('hermes.cli.commands.cloud')
 
 NODES = (
-    C(('cloud',),
+    C(('cloud',), handler=_cloud('cloud_list'),
       help='Move this Hermes into a Hermes Cloud agent',
       description="List your Hermes Cloud agents, move this Hermes into one (replacing it, or a new one created for it), and undo a move. Uses this install's Nous sign-in (hermes auth add nous).",
       arguments=(
         S(dest='cloud_action'),
     )),
-    C(('cloud', 'list'),
+    C(('cloud', 'list'), handler=_cloud('cloud_list'),
       help='List your Hermes Cloud agents'),
     C(('cloud', 'transfer'),
       help='Replace a cloud agent with this Hermes, or create a new one for it',

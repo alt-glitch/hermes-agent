@@ -51,6 +51,8 @@ class Refusal:
     # main's classify_billing_lookup_failure: a refused credential means sign in again; an outage, a timeout or a
     # refresh the Portal asked to retry does not.
     retryable: bool = False
+    # No usable sign-in to send (the login is gone, or its renewal failed): the Portal itself was not asked.
+    signed_out: bool = False
 
 
 class Refused(Exception):
@@ -112,8 +114,10 @@ class Portal:
     _refreshable: bool  # the login holds a refresh token: the retry after a 401 sends a refreshed one
 
     def request(self, method: Method, route: str, body: JsonObject | None = None, *,
-                idempotency_key: str | None = None, timeout: Seconds = TIMEOUT) -> JsonObject:
-        """One authenticated call -> its JSON object (`{}` for an empty body). Raises `Refused`."""
+                idempotency_key: str | None = None, timeout: Seconds = TIMEOUT,
+                renew_on_401: bool = True) -> JsonObject:
+        """One authenticated call -> its JSON object (`{}` for an empty body). Raises `Refused`. *renew_on_401*
+        False: a 401 is the answer (`main`'s Hermes Cloud calls say the sign-in expired; its billing renews once)."""
         ref = GrantRef("nous")
         spec = nous.ACCESS_SPEC   # the grant's own lifetime; no inference key named (main's resolve_nous_access_token)
         headers = {"Accept": "application/json"}
@@ -138,16 +142,17 @@ class Portal:
                     return sent
 
                 response = send(token)
-                if response.status_code == 401:
+                if response.status_code == 401 and renew_on_401:
                     # Once, as main does: a refreshed token, or the stored one again (a peer may have replaced it).
                     if self._refreshable:
                         token = refresh(self._store, ref, failed_access_token=token, places=self._places,
                                         spec=spec).access_token
                     response = send(token)
         except SignInRequired:
-            raise Refused(Refusal("invalid_token", NOT_SIGNED_IN, status=401)) from None
+            raise Refused(Refusal("invalid_token", NOT_SIGNED_IN, status=401, signed_out=True)) from None
         except RefreshUnavailable:
-            raise Refused(Refusal("invalid_token", NOT_SIGNED_IN, status=401, retryable=True)) from None
+            raise Refused(Refusal("invalid_token", NOT_SIGNED_IN, status=401, retryable=True,
+                                  signed_out=True)) from None
         except httpx.TimeoutException:
             raise Refused(Refusal("network_error", "Could not reach Nous Portal: timed out", retryable=True)) from None
         except (httpx.HTTPError, OSError) as error:
