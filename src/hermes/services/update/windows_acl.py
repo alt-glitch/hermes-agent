@@ -8,11 +8,13 @@ runs only then (a recursive grant on every update would cost minutes).
 
 The walk never enters or grants through a junction, symlink or other reparse point, and never grants on a
 hard-linked file (its other names live outside the home): `icacls /T` follows junctions, so a same-user
-junction in the home would have turned the elevated grant into full control of whatever it points at. A
-directory that holds such an entry is not granted either: `icacls` applies an inheritable entry through
-`SetNamedSecurityInfo`, which propagates it down the existing subtree. Each grant is `icacls PATH /grant
-*SID:(OI)(CI)F /Q /L` (files `:F`), `/L` acting on a link itself should one appear between the walk and the
-grant. `main` prefers pywin32 handles where installed; this port has the `icacls` path only.
+junction in the home would have turned the elevated grant into full control of whatever it points at. Each
+grant is `icacls PATH /grant *SID:(OI)(CI)F /Q /L`, `/L` acting on a link itself should one appear between the
+walk and the grant. `icacls` applies an inheritable entry through `SetNamedSecurityInfo`, which propagates it
+down the existing subtree, so a directory that holds a link or hard-linked file below it gets the entry for
+itself only (`*SID:F`, as files do): its other entries are granted one by one. `main`'s icacls fallback refused
+such a directory outright; its pywin32 path (per-handle, never propagating) granted it, and that is what a home
+needs whose venvs hold uv's hard links. This port has no pywin32: `icacls` only.
 
 Standard library only. Unverified on this host (no Windows): the elevation probe, `whoami` and `icacls`.
 """
@@ -27,14 +29,14 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import NamedTuple
 
-Grant = Callable[[Path, bool], None]  # one entry (is it a directory); raises OSError or CalledProcessError
+Grant = Callable[[Path, bool], None]  # one entry (inheritable: a directory with no link below); raises OSError ...
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
 _TOKEN_QUERY, _TOKEN_ELEVATION = 0x0008, 20
 
 
 class Repaired(NamedTuple):
     granted: int
-    skipped: list[Path]  # links, hard-linked files and the directories holding them: never granted
+    skipped: list[Path]  # links and hard-linked files: never granted
     failed: list[tuple[Path, str]]
 
 
@@ -43,15 +45,15 @@ def repair(root: Path, grant: Grant) -> Repaired:
     root = Path(os.path.realpath(root))
     skipped: list[Path] = []
     entries = list(_walk(root, skipped))
-    linked = {*skipped, *(path for path, is_dir in entries if not is_dir and _hard_linked(path))}
+    skipped += [path for path, is_dir in entries if not is_dir and _hard_linked(path)]
+    linked = set(skipped)
     holds_link = {parent for bad in linked for parent in bad.parents if parent == root or root in parent.parents}
     granted, failed = 0, []
     for path, is_dir in entries:
-        if path in linked or (is_dir and path in holds_link):
-            skipped.append(path)
+        if path in linked:
             continue
         try:
-            grant(path, is_dir)
+            grant(path, is_dir and path not in holds_link)
         except (OSError, subprocess.SubprocessError) as error:  # like icacls /C: keep going, say the first
             failed.append((path, str(error) or type(error).__name__))
         else:
@@ -62,7 +64,8 @@ def repair(root: Path, grant: Grant) -> Repaired:
 def repair_home(home: Path, say: Callable[[str], None], *, elevated: bool | None = None,
                 grant: Grant | None = None) -> bool:
     """The update's step: nothing unless this process is elevated (default: probed; False off Windows). False when
-    the repair is still owed (said as `main`'s follow-up line); a few failures beside real grants are not."""
+    the repair is still owed (said as `main`'s follow-up line, which the desktop hand-off reads); a few failures
+    beside real grants are not. Nothing records it: an elevated update is what can retry it, so the line says so."""
     if not (process_is_elevated() if elevated is None else elevated):
         return True
     try:
@@ -77,13 +80,13 @@ def repair_home(home: Path, say: Callable[[str], None], *, elevated: bool | None
                else "nothing was repaired (nothing was walkable)")
         reason = f"could not restore user access to {home}: {why}"
     say(f"  ⚠ Update follow-up 'windows_home_acl' did not finish: {reason} "
-        "(the next launch or `hermes update` retries it)")
+        "(run `hermes update` again from an elevated terminal to retry it)")
     return False
 
 
 def icacls_grant(sid: str) -> Grant:
-    def grant(path: Path, is_dir: bool) -> None:
-        ace = f"*{sid}:(OI)(CI)F" if is_dir else f"*{sid}:F"
+    def grant(path: Path, inheritable: bool) -> None:
+        ace = f"*{sid}:(OI)(CI)F" if inheritable else f"*{sid}:F"
         subprocess.run(["icacls", str(path), "/grant", ace, "/Q", "/L"], capture_output=True, check=True,
                        timeout=60, stdin=subprocess.DEVNULL)
 
@@ -107,8 +110,23 @@ def process_is_elevated() -> bool:
     """A UAC full-token (elevated) Windows process (`TokenElevation`); False elsewhere or on any error."""
     if sys.platform != "win32":
         return False
-    advapi, kernel = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
+    try:
+        return _token_elevation()
+    except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+        return False
+
+
+def _token_elevation() -> bool:
+    """`main`'s `_token_dword(None, TokenElevation)`, with its declared signatures: the pseudo-handle
+    `GetCurrentProcess` returns does not marshal back in without `argtypes`."""
+    if sys.platform != "win32":  # the token APIs exist nowhere else
+        return False
+    advapi, kernel = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                           ctypes.POINTER(wintypes.DWORD)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     token, value, size = wintypes.HANDLE(), wintypes.DWORD(), wintypes.DWORD()
     if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
         return False

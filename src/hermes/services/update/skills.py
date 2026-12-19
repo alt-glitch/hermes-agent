@@ -29,7 +29,7 @@ def every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
     say("→ Syncing bundled skills...")
     try:
         result = _sync(home, environ)
-    except OSError as error:
+    except (OSError, ValueError) as error:  # ValueError: a file that is not UTF-8 (UnicodeDecodeError)
         say(f"  ⚠ Skills sync during update failed: {error}")
     else:
         _report(result, say)
@@ -43,7 +43,7 @@ def every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
     for name, profile in profiles:
         try:
             say(f"  {name}: {_status(_sync(profile, environ))}")
-        except OSError:
+        except (OSError, ValueError):  # `main` syncs each in a child; a failed child is "sync failed"
             say(f"  {name}: sync failed")
     seeded = [name for name, profile in profiles[1:] if _seed_env(profile.path)]
     if seeded:

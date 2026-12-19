@@ -2,8 +2,8 @@
 `repair_windows_home_acl` over `hermes_dir_acl.grant_tree_user_access`), on a real tree: every directory and
 file is granted once, and nothing through a link: a symlink (a junction on Windows) is neither entered nor
 granted, a hard-linked file is not granted (its other names live outside the home), and a directory holding
-either is not granted (an inheritable grant would propagate down to them). No Windows here: the grant itself
-(`icacls`) is the one stand-in, recording what it is asked."""
+either below it is granted for itself only, never inheritably (an inheritable grant would propagate down to
+them). No Windows here: the grant itself (`icacls`) is the one stand-in, recording what it is asked."""
 
 import os
 from pathlib import Path
@@ -33,17 +33,18 @@ def _home(tmp_path: Path) -> tuple[Path, Path]:
 def test_every_entry_is_granted_once_and_nothing_through_a_link(tmp_path: Path) -> None:
     home, _outside = _home(tmp_path)
     asked: list[tuple[Path, bool]] = []
-    done = windows_acl.repair(home, lambda path, is_dir: asked.append((path, is_dir)))
-    granted = {path.relative_to(home).as_posix(): is_dir for path, is_dir in asked}
+    done = windows_acl.repair(home, lambda path, inheritable: asked.append((path, inheritable)))
+    granted = {path.relative_to(home).as_posix() or ".": inheritable for path, inheritable in asked}
     assert granted == {
-        "sessions": True, "sessions/s1.json": False, "skills": True, "skills/notes": True,
-        "skills/notes/alpha": True, "skills/notes/alpha/SKILL.md": False, "config.yaml": False,
-        "cron/jobs.json": False,  # a plain file beside the hard link: granted on its own (no inheritance)
+        # a directory with nothing linked below it: inheritable
+        "sessions": True, "skills": True, "skills/notes": True, "skills/notes/alpha": True,
+        # files, and every directory from a link up to the home itself: that entry alone
+        "sessions/s1.json": False, "skills/notes/alpha/SKILL.md": False, "config.yaml": False,
+        "cron/jobs.json": False, ".": False, "cron": False, "linked": False, "linked/deeper": False,
     }
     assert len(asked) == len(granted) == done.granted
-    skipped = sorted(p.relative_to(home).as_posix() or "." for p in done.skipped)
-    # the link and the hard-linked file, and every directory from them up to the home itself
-    assert skipped == [".", "cron", "cron/secret-link.txt", "linked", "linked/deeper", "linked/deeper/escape"]
+    skipped = sorted(p.relative_to(home).as_posix() for p in done.skipped)
+    assert skipped == ["cron/secret-link.txt", "linked/deeper/escape"]  # the link and the hard-linked file
     assert done.failed == []
 
 
@@ -54,7 +55,7 @@ def test_the_update_step_runs_only_elevated_and_says_what_stays_owed(tmp_path: P
     assert windows_acl.repair_home(home, lines.append, elevated=False, grant=lambda p, d: asked.append(p))
     assert asked == [] and lines == []  # not elevated: nothing to repair, nothing walked
     assert windows_acl.repair_home(home, lines.append, elevated=True, grant=lambda p, d: asked.append(p))
-    assert len(asked) == 8 and lines == []
+    assert len(asked) == 12 and lines == []
 
     def refused(path: Path, _is_dir: bool) -> None:
         raise PermissionError(13, "Access is denied", str(path))
@@ -62,7 +63,7 @@ def test_the_update_step_runs_only_elevated_and_says_what_stays_owed(tmp_path: P
     assert not windows_acl.repair_home(home, lines.append, elevated=True, grant=refused)
     assert len(lines) == 1 and lines[0].startswith(
         f"  ⚠ Update follow-up 'windows_home_acl' did not finish: could not restore user access to {home}: ")
-    assert lines[0].endswith("(the next launch or `hermes update` retries it)")
+    assert lines[0].endswith("(run `hermes update` again from an elevated terminal to retry it)")
 
 
 def test_a_home_that_is_itself_a_link_is_walked_at_its_real_directory(tmp_path: Path) -> None:
@@ -71,4 +72,4 @@ def test_a_home_that_is_itself_a_link_is_walked_at_its_real_directory(tmp_path: 
     alias.symlink_to(home)  # HERMES_HOME may be the person's own link
     asked: list[Path] = []
     done = windows_acl.repair(alias, lambda path, is_dir: asked.append(path))
-    assert done.granted == 8 and all(path.is_relative_to(home) for path in asked)
+    assert done.granted == 12 and all(path.is_relative_to(home) for path in asked)
