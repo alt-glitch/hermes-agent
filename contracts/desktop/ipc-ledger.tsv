@@ -16,7 +16,7 @@ hermes:bootstrap:repair	kept	ipc:runtime.repair	read:main electron/main.ts:13645
 hermes:bootstrap:reset	merged	ipc:backend.retry	read:main electron/main.ts:13631	Reload and retry: main tore down the primary backend, cleared the latched failures and started again; backend.retry retries the primary backend (main/handlers.ts backend.retry).
 hermes:browser-popout:closed	kept	ipc:window.browserClosed	test:apps/desktop/tests/e2e/app.test.ts	A browser pop-out closed: every window hears the tab id (main 11646 broadcasts to all), the tab docks again.
 hermes:capturePreview	kept	ipc:browser.capture	test:apps/desktop/tests/e2e/browser.test.ts	A guest of the caller's window to PNG, whole or a rect (main 15653 capturePreviewContents); another window's guest refused.
-hermes:close-preview-requested	missing		-	main asks the renderer to close the preview (a shortcut caught in main); not traced yet.
+hermes:close-preview-requested	merged	ipc:app.command	read:main electron/main.ts:5972	Cmd/Ctrl+W caught in main (main.ts:6404) asks the page to close its tab or preview; here the same chord is app.command 'close-tab' (main/shortcuts.ts), and a focused guest's is browser.navigate 'close'.
 hermes:cloud-signin:done	merged	ipc:cloud.signIn	guess	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
 hermes:cloud-signin:request	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
 hermes:cloud-signin:signed-in	merged	ipc:connections.changed	guess	Every window hears the signed-in state through the connections view.
@@ -190,7 +190,7 @@ hermes:preview-signins:profile-deleted	missing		-	main signs the browser tab in 
 hermes:preview-signins:profile-renamed	missing		-	As preview-signins:profile-deleted.
 hermes:preview-signins:sync	missing		-	As preview-signins:profile-deleted.
 hermes:preview:reach	kept	ipc:browser.reach	guess	Same.
-hermes:previewShortcutActive	missing		-	main lets the preview claim shortcuts; not traced yet.
+hermes:previewShortcutActive	merged	ipc:app.command	read:main electron/main.ts:14741	main stores the flag but nothing reads it since the Cmd+W gate was removed (main.ts:6401: every closeable tab); the chord always reaches the page as app.command 'close-tab'.
 hermes:profile-backend:clear	missing		-	main routes a profile to a saved connection (profile-backend-ipc.ts); not traced yet.
 hermes:profile-backend:confirm-clear	missing		-	As profile-backend:clear.
 hermes:profile-backend:confirm-set	missing		-	As profile-backend:clear.
