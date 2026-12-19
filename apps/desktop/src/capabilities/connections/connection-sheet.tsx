@@ -15,6 +15,14 @@ import { useEffect, useState } from 'react'
 import { useServices } from '../../app/services'
 import { Button } from '../../ui/button'
 import { cn } from '../../ui/cn'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../ui/dropdown-menu'
+import { Codicon } from '../../ui/icon'
 import { Sheet, SheetCloseButton, SheetContent, SheetTitle } from '../../ui/sheet'
 import { StatusLabel } from '../../ui/status-label'
 import { Switch } from '../../ui/switch'
@@ -64,6 +72,57 @@ export const ConnectionSheet = ({
     })
   const accounts = snapshot.accounts.filter(item => item.connector === app.slug)
   const live = accounts.filter(item => !item.retired)
+  const [disconnecting, setDisconnecting] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [tools, reloadTools] = useState(0)
+  // main's app-level disconnect: every account of the app, one after another; the first failure stops it.
+  const disconnect = async () => {
+    setBusy(true)
+    try {
+      for (const before of live) {
+        // oxlint-disable-next-line no-await-in-loop -- one account after another, as main's disconnectApp
+        if (!(await write(client => client.call('connectors.accounts.remove', { before })))) return
+      }
+      onClose()
+    } finally {
+      setBusy(false)
+      setDisconnecting(false)
+    }
+  }
+  const menu = app.connected && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label={t.t('features.connections.card.menu')}
+          className="conn-sheet-menu"
+          size="icon-xs"
+          variant="ghost"
+        >
+          <Codicon name="ellipsis" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="z-(--z-modal-popover)">
+        {snapshot.access === 'ready' && (
+          <DropdownMenuItem
+            onSelect={() => {
+              reloadTools(value => value + 1)
+              void directory.refresh()
+            }}
+          >
+            {t.t('features.connections.card.refreshTools')}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className="text-(--portal-text-danger) focus:text-(--portal-text-danger)"
+          disabled={busy || live.length === 0}
+          onSelect={() => setDisconnecting(true)}
+        >
+          {t.t('features.connections.card.disconnect')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
   return (
     <Sheet open onOpenChange={next => !next && onClose()}>
       <SheetContent
@@ -80,6 +139,7 @@ export const ConnectionSheet = ({
               className="conn-sheet-close size-[1.875rem]"
               onClick={onClose}
             />
+            {menu}
           </div>
           <div className="mt-2 flex items-center gap-4">
             <span className="conn-sheet-logo">
@@ -141,10 +201,52 @@ export const ConnectionSheet = ({
               />
             </section>
             {snapshot.access === 'ready' && app.connected && (
-              <ToolCards app={app} client={snapshot.client} profile={profile} refresh={directory.refresh} />
+              <ToolCards
+                app={app}
+                client={snapshot.client}
+                key={tools}
+                profile={profile}
+                refresh={directory.refresh}
+              />
             )}
           </div>
         </div>
+        {disconnecting && (
+          // main's DisconnectModal: a confirmation layer inside the drawer, its scrim cancelling.
+          <div className="conn-sheet-modal-layer absolute inset-0 z-10 flex justify-end">
+            <button
+              aria-label={t.t('features.connections.sheet.close')}
+              className="conn-sheet-modal-scrim absolute inset-0"
+              onClick={() => setDisconnecting(false)}
+              type="button"
+            />
+            <div
+              aria-label={t.t('features.connections.disconnect.title', { name: app.name })}
+              aria-modal="true"
+              className="conn-disconnect-modal relative flex h-full w-[25rem] max-w-full flex-col bg-(--portal-surface-elevated) p-6 shadow-2xl"
+              role="alertdialog"
+            >
+              <h2 className="[font-family:var(--portal-font-display)] text-[length:var(--portal-type-display-lg-size)] leading-tight [font-weight:var(--portal-weight-display)] tracking-[var(--portal-tracking-display)] text-(--portal-text-primary)">
+                {t.t('features.connections.disconnect.title', { name: app.name })}
+              </h2>
+              <p className="mt-2 text-[length:var(--portal-type-ui-size)] text-(--portal-text-tertiary)">
+                {t.t('features.connections.disconnect.body', { name: app.name })}
+              </p>
+              <div className="conn-sheet-actions mt-auto pt-6">
+                <Button
+                  className="bg-(--portal-surface-danger-solid) text-(--portal-text-on-danger) hover:opacity-90"
+                  disabled={busy}
+                  onClick={() => void disconnect()}
+                >
+                  {t.t('features.connections.disconnect.confirm')}
+                </Button>
+                <Button autoFocus disabled={busy} onClick={() => setDisconnecting(false)} variant="outline">
+                  {t.t('features.connections.disconnect.cancel')}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </SheetContent>
     </Sheet>
   )
