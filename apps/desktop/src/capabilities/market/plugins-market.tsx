@@ -13,7 +13,8 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { BUILT_IN_FEATURES, SHOWN_FEATURES, type BuiltInFeature } from '../../plugins/decisions'
-import { DesktopInventory } from '../../plugins/inventory'
+import type { DesktopPlugin } from '../../plugins/runtime'
+import { DesktopPluginDialog } from '../../plugins/inventory'
 import { Button } from '../../ui/button'
 import {
   DropdownMenu,
@@ -96,7 +97,8 @@ const useCatalogFeed = (profile: string) => {
 }
 
 const OptionsMenu = ({ onReload }: { readonly onReload: () => void }) => {
-  const { t } = useServices()
+  const { t, bridge } = useServices()
+  const root = bridge.boot.desktopPlugins
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -113,6 +115,17 @@ const OptionsMenu = ({ onReload }: { readonly onReload: () => void }) => {
             <span className="text-(--ui-text-tertiary)">{t.t('skills.plugins.reloadLocalPluginsHint')}</span>
           </span>
         </DropdownMenuItem>
+        {root && (
+          <DropdownMenuItem onSelect={() => bridge.send('shell.reveal', { path: root })}>
+            <Codicon name="folder-opened" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span>Desktop plugins folder</span>
+              <span className="text-(--ui-text-tertiary) wrap-anywhere">
+                Add a folder containing plugin.js in {root}
+              </span>
+            </span>
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -127,8 +140,12 @@ export const PluginsMarket = ({
   readonly catalog: Inventory<readonly PluginInfo[]>
   readonly changed: () => void
 }) => {
-  const { t, features } = useServices()
+  const { t, features, desktopPlugins } = useServices()
   const switches = useStore(features.state)
+  const desktop = useStore(desktopPlugins.state)
+  const [desktopPanel, showDesktop] = useState<{ readonly id: string; readonly reviewing: boolean } | null>(
+    null,
+  )
   const [panel, show] = usePluginPanel(profile)
   const [query, setQuery] = useState('')
   const { feed, retry } = useCatalogFeed(profile)
@@ -141,8 +158,9 @@ export const PluginsMarket = ({
         installed ?? [],
         feed.status === 'ready' ? feed.offers : [],
         SHOWN_FEATURES.map((id): readonly [BuiltInFeature, boolean] => [id, switches[id]]),
+        desktop.plugins,
       ),
-    [installed, feed, switches],
+    [installed, feed, switches, desktop.plugins],
   )
   const options = sortOptions(query)
   const sort = sortChoice !== null && options.includes(sortChoice) ? sortChoice : (options[0] ?? 'discover')
@@ -180,8 +198,20 @@ export const PluginsMarket = ({
       )
       .then(done => done && changed())
   }
+  /** A desktop plugin turns on only through its code review; off stops it at once. */
+  const setDesktop = (plugin: DesktopPlugin, on: boolean) => {
+    if (on) showDesktop({ id: plugin.id, reviewing: true })
+    else void desktopPlugins.disable(plugin.id)
+  }
   const action = (entry: CatalogEntry, labeled: boolean) =>
-    entry.feature ? (
+    entry.desktop && !entry.installed ? (
+      <CatalogSwitch
+        aria-label={entry.name}
+        checked={entry.desktop.state !== 'disabled'}
+        disabled={desktop.pending || (entry.desktop.state === 'disabled' && !entry.desktop.digest)}
+        onCheckedChange={on => entry.desktop && setDesktop(entry.desktop, on)}
+      />
+    ) : entry.feature ? (
       <CatalogSwitch
         aria-label={entry.name}
         checked={entry.feature.on}
@@ -210,6 +240,7 @@ export const PluginsMarket = ({
   const open = useCallback(
     (entry: CatalogEntry) => {
       if (entry.feature) openFeature(entry.feature.id)
+      else if (entry.desktop && !entry.installed) showDesktop({ id: entry.desktop.id, reviewing: false })
       else if (entry.installed) show({ kind: 'about', plugin: entry.installed })
       else if (entry.offer) show({ kind: 'install', offer: entry.offer })
     },
@@ -222,6 +253,7 @@ export const PluginsMarket = ({
       entry={entry}
       key={entry.id}
       note={entry.installed ? undefined : entry.offer?.unavailable}
+      {...(entry.desktop ? { desktop: entry.desktop } : {})}
       onOpen={open}
       variant={variant}
       {...(placement === undefined ? {} : { style: placement })}
@@ -245,6 +277,7 @@ export const PluginsMarket = ({
           <OptionsMenu
             onReload={() => {
               void catalog.refresh()
+              void desktopPlugins.reload()
               changed()
             }}
           />
@@ -277,7 +310,11 @@ export const PluginsMarket = ({
             {feed.message}
           </CatalogAlert>
         )}
-        <DesktopInventory needle={query.trim().toLowerCase()} />
+        {desktop.problem && (
+          <CatalogAlert onRetry={() => void desktopPlugins.reload()} title="Desktop plugins">
+            {desktop.problem}
+          </CatalogAlert>
+        )}
         <div className="min-h-0 flex-1">
           {installed === null && feed.status === 'loading' ? (
             <p role="status" className="px-6">
@@ -320,6 +357,14 @@ export const PluginsMarket = ({
             />
           </DialogContent>
         </Dialog>
+      )}
+      {desktopPanel && (
+        <DesktopPluginDialog
+          close={() => showDesktop(null)}
+          id={desktopPanel.id}
+          key={desktopPanel.id}
+          reviewing={desktopPanel.reviewing}
+        />
       )}
       {panel && (
         <PluginDialog catalog={catalog} changed={changed} panel={panel} profile={profile} show={show} />

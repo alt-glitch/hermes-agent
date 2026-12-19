@@ -9,6 +9,7 @@
 import type { PluginInfo, PluginOffer, Skill, SkillOffer } from '@hermes/wire'
 
 import { BUILT_IN_FEATURES, type BuiltInFeature } from '../../plugins/decisions'
+import type { DesktopPlugin } from '../../plugins/runtime'
 
 export type CatalogKind = 'plugins' | 'skills'
 
@@ -32,6 +33,9 @@ export interface CatalogEntry {
   readonly offer: PluginOffer | null
   /** A built-in desktop feature main shipped as a bundled desktop plugin (Agents, Kanban), with its switch. */
   readonly feature: { readonly id: BuiltInFeature; readonly on: boolean } | null
+  /** A desktop plugin on this computer (main's desktop half): the package's own row, or joined to the agent
+   *  plugin of the same name. */
+  readonly desktop: DesktopPlugin | null
   /** Skills tab: the agent's installed skill this row is. */
   readonly skill: Skill | null
   /** Skills tab: an official or Hub skill this agent can add (its install identifier). */
@@ -40,7 +44,7 @@ export interface CatalogEntry {
 
 /** Installed for this machine or agent: a plugin the agent has, or a built-in feature. */
 export const isInstalled = (entry: CatalogEntry): boolean =>
-  entry.installed !== null || entry.feature !== null || entry.skill !== null
+  entry.installed !== null || entry.feature !== null || entry.skill !== null || entry.desktop !== null
 
 /** main's catalogLabel: a slug as words ("disk-cleanup" -> "Disk Cleanup"); dotted names stay. */
 export const catalogLabel = (value: string): string =>
@@ -75,6 +79,7 @@ const fromInstalled = (plugin: PluginInfo, offer: PluginOffer | null): CatalogEn
   installed: plugin,
   offer,
   feature: null,
+  desktop: null,
   skill: null,
   skillOffer: null,
 })
@@ -93,6 +98,7 @@ const fromOffer = (offer: PluginOffer): CatalogEntry => ({
   installed: null,
   offer,
   feature: null,
+  desktop: null,
   skill: null,
   skillOffer: null,
 })
@@ -111,22 +117,50 @@ const fromFeature = (id: BuiltInFeature, on: boolean): CatalogEntry => ({
   installed: null,
   offer: null,
   feature: { id, on },
+  desktop: null,
   skill: null,
   skillOffer: null,
 })
 
-/** Installed plugins with the catalogue's facts for the same id, then the built-in features (main merges its
- *  bundled desktop plugins after the agent's, so the hero pick stays an agent plugin), then offers not installed. */
+const fromDesktop = (plugin: DesktopPlugin): CatalogEntry => ({
+  id: `desktop:${plugin.id}`,
+  name: plugin.name || plugin.id,
+  title: plugin.name || plugin.id,
+  description: '',
+  category: 'desktop',
+  source: 'local',
+  author: '',
+  version: '',
+  tools: [],
+  repository: '',
+  installed: null,
+  offer: null,
+  feature: null,
+  desktop: plugin,
+  skill: null,
+  skillOffer: null,
+})
+
+/** Installed plugins with the catalogue's facts for the same id and the desktop half of the same package (main
+ *  mergePluginPackages joins on the package folder name), then the built-in features (main merges its bundled
+ *  desktop plugins after the agent's, so the hero pick stays an agent plugin), then the desktop plugins no agent
+ *  plugin claims (their own row, category desktop), then offers not installed. */
 export const mergeEntries = (
   installed: readonly PluginInfo[],
   offers: readonly PluginOffer[],
   features: readonly (readonly [BuiltInFeature, boolean])[] = [],
+  desktops: readonly DesktopPlugin[] = [],
 ): CatalogEntry[] => {
   const byId = new Map(offers.map(offer => [offer.id, offer]))
   const mine = new Set(installed.map(plugin => plugin.id))
+  const halves = new Map(desktops.map(plugin => [plugin.id, plugin]))
   return [
-    ...installed.map(plugin => fromInstalled(plugin, byId.get(plugin.id) ?? null)),
+    ...installed.map(plugin => ({
+      ...fromInstalled(plugin, byId.get(plugin.id) ?? null),
+      desktop: halves.get(plugin.id) ?? null,
+    })),
     ...features.map(([id, on]) => fromFeature(id, on)),
+    ...desktops.filter(plugin => !mine.has(plugin.id)).map(fromDesktop),
     ...offers.filter(offer => !mine.has(offer.id)).map(fromOffer),
   ]
 }
@@ -223,6 +257,7 @@ const blank = {
   installed: null,
   offer: null,
   feature: null,
+  desktop: null,
 } as const
 
 const fromSkill = (skill: Skill): CatalogEntry => ({
