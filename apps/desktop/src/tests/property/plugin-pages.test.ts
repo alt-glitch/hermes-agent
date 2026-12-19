@@ -6,6 +6,7 @@ import { field, lineTransport, parseJson, WireClient } from '@hermes/wire'
 
 import { createStore } from '../../core/store'
 import { discoverPages, merged, readPage, reviewKey, type Candidate } from '../../plugins/discovery'
+import type { Notice } from '../../plugins/messages'
 import { createRuntime } from '../../plugins/runtime'
 
 interface Served {
@@ -136,5 +137,51 @@ test('a page loads only after its digest was approved, and its changed source ne
   await runtime.reload()
   expect(runtime.state.get().plugins[0]?.state).toBe('changed')
   expect(launched).toHaveLength(1)
+  stop()
+})
+
+test("ctx.rpc reaches plugin.call for the frame's own plugin only, and an answer never reaches a reloaded frame", async () => {
+  const prefs = createStore<Readonly<Record<string, string>>>({ [reviewKey('sounds')]: 'd1' })
+  const called: [string, string, string][] = []
+  const sent: unknown[][] = []
+  const receivers: ((message: Notice) => void)[] = []
+  let answer = Promise.withResolvers<string>()
+  const runtime = createRuntime({
+    prefs,
+    connected: createStore(true),
+    scan: async () => [{ id: 'sounds', path: 'hermes:sounds', source: 's', digest: 'd1' }],
+    read: async candidate => candidate,
+    bundle: async () => 'bundle',
+    launch: (_code, source, _values, receive) => {
+      const frame: unknown[] = []
+      sent.push(frame)
+      receivers.push(receive)
+      queueMicrotask(() => receive({ kind: 'ready', name: source.id, slots: [] }))
+      return { send: message => frame.push(message), show: () => {}, close: () => {} }
+    },
+    save: async () => {},
+    writePrefs: async () => {},
+    call: (id, method, params) => {
+      called.push([id, method, params])
+      return answer.promise
+    },
+  })
+  const stop = runtime.start()
+  await runtime.reload()
+  const [first] = receivers
+  if (!first) throw new Error('not launched')
+  first({ kind: 'rpc', call: 7, method: 'tracks.list', params: '{"limit":3}' })
+  expect(called).toEqual([['sounds', 'tracks.list', '{"limit":3}']])
+  answer.resolve('{"tracks":[]}')
+  await answer.promise
+  await Promise.resolve()
+  expect(sent[0]).toContainEqual({ kind: 'rpc', call: 7, ok: true, result: '{"tracks":[]}' })
+  answer = Promise.withResolvers<string>()
+  first({ kind: 'rpc', call: 8, method: 'tracks.list', params: '{}' })
+  await runtime.reload()
+  answer.reject(new Error('late'))
+  await answer.promise.catch(() => undefined)
+  await Promise.resolve()
+  expect(sent[0]?.some(message => JSON.stringify(message).includes('"call":8'))).toBe(false)
   stop()
 })

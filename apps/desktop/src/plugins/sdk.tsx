@@ -82,6 +82,10 @@ export interface PluginContext {
   /** Hermes events for this plugin (`tool.complete` of its tools, its settings changing). None arrive from
    * this Desktop yet; the subscription is kept and released with the plugin. */
   onEvent(type: string, listener: (event: HostEvent) => void): () => void
+  /** One of this plugin's own `[[rpc]]` methods on the connected Hermes (`plugin.call`): its JSON result, or a
+   * rejection in Hermes' words. Rejected after `timeoutMs` (default 30 s) or when the plugin unloads. The result
+   * is JSON as the plugin returned it: check its shape before use. */
+  rpc(method: string, params?: object, options?: { timeoutMs?: number }): Promise<unknown>
   /** main's dashboard REST routes: not served by this Desktop (the rejection says so in words). */
   rest<T>(path: string, options?: { method?: string; body?: unknown; timeoutMs?: number }): Promise<T>
   readonly os: {

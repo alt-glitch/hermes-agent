@@ -13,8 +13,8 @@ import {
   storageKey,
   type Candidate,
 } from './discovery'
-import type { WireClient } from '@hermes/wire'
-import { slotKey, type Notice, type Slot } from './messages'
+import { parseJson, type WireClient } from '@hermes/wire'
+import { RPC_LIMIT, slotKey, type Instruction, type Notice, type Slot } from './messages'
 import { launch, type Sandbox } from './sandbox'
 import { watchPlugins } from './watch'
 import type { Toasts } from '../notify/toasts'
@@ -56,6 +56,9 @@ interface Runtime extends Pick<WindowBasics, 'prefs' | 'writePrefs'> {
   notify?(level: 'error' | 'warning' | 'info' | 'success', message: string): void
   /** A plugin's `host.navigate`: only to one of its own pages or to Settings. */
   navigate?(id: string, path: string, slots: readonly Slot[]): void
+  /** A plugin's `ctx.rpc`: `plugin.call` on the connected Hermes, always for plugin *id* (its own `[[rpc]]`
+   * methods only: Hermes refuses another's); params and result are JSON text. */
+  call?(id: string, method: string, params: string): Promise<string>
 }
 
 /** The connected Hermes' desktop pages, or none while it is away (a disk plugin still loads). */
@@ -82,6 +85,14 @@ export const createDesktopPlugins = (
     navigate: (id, path, slots) => {
       const target = pluginTarget(id, path, slots)
       if (target) navigate(target)
+    },
+    call: async (id, method, params) => {
+      const parsed = parseJson(params)
+      if (parsed === undefined) throw new Error('The call was not JSON.')
+      const { result } = await (await client()).call('plugin.call', { plugin: id, method, params: parsed })
+      const text = JSON.stringify(result)
+      if (text.length > RPC_LIMIT) throw new Error('The answer is larger than a plugin frame takes.')
+      return text
     },
     scan: async () => merged(await discover(bridge), await pagesOf(connected, client)),
     read: async candidate =>
@@ -158,6 +169,26 @@ export const createRuntime = (io: Runtime) => {
           return
         case 'navigate':
           io.navigate?.(id, message.path, state.get().plugins.find(row => row.id === id)?.slots ?? [])
+          return
+        case 'rpc': {
+          const frame = live.get(id)
+          const answer = (reply: Instruction) => {
+            if (frame && live.get(id) === frame) frame.send(reply)
+          }
+          if (!io.call) {
+            answer({
+              kind: 'rpc',
+              call: message.call,
+              ok: false,
+              error: 'This Desktop has no Hermes connection.',
+            })
+            return
+          }
+          io.call(id, message.method, message.params).then(
+            result => answer({ kind: 'rpc', call: message.call, ok: true, result }),
+            (error: unknown) => answer({ kind: 'rpc', call: message.call, ok: false, error: explain(error) }),
+          )
+        }
       }
     }
   }
