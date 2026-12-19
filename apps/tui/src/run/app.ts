@@ -7,7 +7,6 @@
 import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
 import { join } from 'node:path'
 import {
-  newRequestId,
   parseId,
   type Answer,
   type Command,
@@ -31,6 +30,7 @@ import type { Key } from './key'
 import type { Over } from '../ui/root'
 import { Asking, type Told } from './asking'
 import { BatteryWatch } from './battery'
+import { ProfileFiles } from './profile-files'
 import { epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
 import { Menu } from './menu'
 import { clientCommand, palette, startHints, type ClientHost } from './commands'
@@ -43,11 +43,11 @@ import { pressed, SPOKEN_GUIDANCE, Voice } from './voice'
 import { Wake } from './wake'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
 import { ConfigIO } from './config-io'
-import { asError, errorMessage } from '../errors'
+import { asError } from '../errors'
 import { LaunchLatency, trace } from './trace'
 import { connectionNotes, notices, over } from './frame'
 import { MouseSelection } from './select'
-import { serverCommand, type ServerCommandHost } from './server-command'
+import { runCommand, serverCommand, type ServerCommandHost } from './server-command'
 import { Conversation } from './conversation'
 import { signalOf } from '../views/turn'
 import { Reports, sessionReport } from './reports'
@@ -133,6 +133,10 @@ export class TerminalApp {
     idle: () => !this.voice.engaged && this.session.turn.kind === 'idle' && !this.stopped,
   })
   private settings: Settings = DEFAULT_SETTINGS
+  private readonly files = new ProfileFiles(
+    () => this.launch.home,
+    () => this.readProfile(),
+  )
   private readonly battery = new BatteryWatch(
     () => this.backend.client,
     () => this.render(),
@@ -283,7 +287,8 @@ export class TerminalApp {
   start(): void {
     this.timer = setInterval(() => {
       if (this.voice.watching) void this.voice.peek().then(() => this.render())
-      if (this.connection.s === 'ready') void Promise.all([this.wake.tick(), this.battery.tick()])
+      if (this.connection.s === 'ready')
+        void Promise.all([this.wake.tick(), this.battery.tick(), this.files.tick()])
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
       // Background work alone moves at 1 Hz, not the spinner's pace: no redraw 4x a second while you read (SPEC §0.4).
       const second = Math.floor(Date.now() / 1000)
@@ -365,11 +370,13 @@ export class TerminalApp {
     this.render()
   }
 
-  /** The draft would be created with nothing but this terminal's source and folder. */
-  private bareDraft(): boolean {
-    return (
-      Object.keys(this.launch.creation).length === 0 && Object.keys(this.inputs.route.selection).length === 0
-    )
+  /** Where a slash command runs: a conversation not stored yet is unknown to the server, which starts one (bare) for
+   * a command that sends a turn (a skill), named in its answer and opened; a draft created with more than this
+   * terminal's source and folder (an endpoint, a key, a picked model) keeps its own id, so none of that is lost. */
+  private commandSession(): SessionId | null {
+    const bare =
+      Object.keys(this.launch.creation).length + Object.keys(this.inputs.route.selection).length === 0
+    return this.stored || !bare ? this.session.id : null
   }
 
   private create(): NewSession {
@@ -684,16 +691,7 @@ export class TerminalApp {
 
   /** A slash line the registry answers (`commands.run`): `./server-command`. */
   private readonly forwarded: ServerCommandHost = {
-    run: line =>
-      this.backend.client
-        // A conversation not stored yet is unknown to the server: it starts one (bare) for a command that sends a
-        // turn (a skill), named in `session` and opened; a draft with launch options keeps its id, so none is lost.
-        .call('commands.run', {
-          request: newRequestId(),
-          line,
-          session: this.stored || !this.bareDraft() ? this.session.id : null,
-        })
-        .catch((error: unknown) => ({ output: errorMessage(error), session: null, effect: null })),
+    run: line => runCommand(this.backend.client, line, this.commandSession()),
     navigation: () => this.chat.navigation,
     stopped: () => this.stopped,
     sessionId: () => this.session.id,

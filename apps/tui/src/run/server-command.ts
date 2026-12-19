@@ -3,7 +3,8 @@
  * the conversation it opens. The terminal's own commands (`./commands`) are answered before this.
  */
 
-import type { CommandResult, SessionId } from '@hermes/wire'
+import { newRequestId, type CommandResult, type SessionId, type WireClient } from '@hermes/wire'
+import { errorMessage } from '../errors'
 
 /** Command output longer than this many lines is printed into the transcript rather than as a notice. */
 const NOTICE_LINES = 12
@@ -26,6 +27,17 @@ export interface ServerCommandHost {
   open(id: SessionId): Promise<void>
   /** A conversation the command is still creating (no row to read yet), followed as a new one. */
   adopt(id: SessionId): Promise<void>
+}
+
+/** `commands.run` for *line* in *session* (null: none yet); a failed call reads as its error's words. */
+export function runCommand(
+  client: WireClient,
+  line: string,
+  session: SessionId | null,
+): Promise<Pick<CommandResult, 'output' | 'session' | 'effect'>> {
+  return client
+    .call('commands.run', { request: newRequestId(), line, session })
+    .catch((error: unknown) => ({ output: errorMessage(error), session: null, effect: null }))
 }
 
 export async function serverCommand(host: ServerCommandHost, line: string): Promise<void> {

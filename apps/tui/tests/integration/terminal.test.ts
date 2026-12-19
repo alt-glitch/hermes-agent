@@ -1328,6 +1328,22 @@ test('/skin switches the look live and saves it; /theme says and sets light or d
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_theme: light/)
 }, 60_000)
 
+test("a skin file edited by hand repaints at once, as main's change watcher does; so does config.yaml", async () => {
+  const { pty, world } = await start('skin-edit', [], {}, [100, 30], 'display:\n  skin: mine\n')
+  const skin = join(world.home, 'skins', 'mine.yaml')
+  mkdirSync(join(world.home, 'skins'), { recursive: true })
+  writeFileSync(skin, "name: mine\nbranding:\n  prompt_symbol: '✦'\n")
+  await type(pty, '/skin\r') // the profile read once the file is there
+  await waitFor(pty, /^✦ /m)
+  // a person edits the skin in their editor: no command, no restart
+  writeFileSync(skin, "name: mine\nbranding:\n  prompt_symbol: '◆'\n")
+  await waitFor(pty, /^◆ /m)
+  // and config.yaml: another skin by name
+  const config = join(world.home, 'config.yaml')
+  writeFileSync(config, readFileSync(config, 'utf8').replace('skin: mine', 'skin: ares'))
+  await waitFor(pty, /^⚔ /m)
+}, 60_000)
+
 test("main's Ink-only diagnostics: /fortune daily is stable, /mem, /heapdump writes a snapshot and its sidecar", async () => {
   const dumps = mkdtempSync(join(tmpdir(), 'tui-heapdumps-'))
   const { pty } = await start('ink-only', [], { HERMES_HEAPDUMP_DIR: dumps })
