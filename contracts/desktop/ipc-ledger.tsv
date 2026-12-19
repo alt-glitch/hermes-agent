@@ -153,8 +153,8 @@ hermes:notify:supported	kept	ipc:notify.supported	test:apps/desktop/tests/integr
 hermes:open-find-bar	merged	ipc:app.command	guess	The menu's Find is an app command.
 hermes:open-folder-requested	merged	ipc:app.command	guess	The menu's Open Folder is an app command.
 hermes:open-updates	merged	ipc:app.command	guess	The menu's Check for Updates is an app command.
-hermes:openExternal	kept	ipc:shell.openExternal	guess	Same.
-hermes:openPreviewInBrowser	merged	ipc:shell.openExternal	guess	Opening the preview's URL in the browser.
+hermes:openExternal	kept	ipc:shell.openExternal	test:apps/desktop/tests/integration/external-open.test.ts	main's one external opener (external-open.ts, main.ts:16083): web and mail to the browser (inside WSL the Windows one through rundll32, #126939), //host as https, a bare local path opened unless launchable (then shown), a file: link shown in its folder, a missing file false.
+hermes:openPreviewInBrowser	merged	ipc:shell.openExternal	read:main electron/main.ts:2180	The preview's address through the same external opener (main 2180).
 hermes:pet-overlay:close	kept	ipc:pet.close	guess	Same.
 hermes:pet-overlay:control	merged	ipc:pet.request;ipc:pet.requested	guess	Overlay to main window requests.
 hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	guess	Click-through is a surface state.

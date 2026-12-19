@@ -212,7 +212,14 @@ describe('the app', () => {
       expect(found.at(-1)?.matches).toBeGreaterThanOrEqual(0)
     },
     'shell.openExternal': async () => {
-      expect(await invoke<boolean>('shell.openExternal', { url: 'file:///etc/passwd' })).toBe(false)
+      // A script or custom scheme is refused; a file that is not there asks nothing of the OS (main
+      // shows an existing file: link in its folder, which would start a file manager here:
+      // tests/integration/external-open.test.ts).
+      expect(await invoke<boolean>('shell.openExternal', { url: 'javascript:alert(1)' })).toBe(false)
+      expect(await invoke<boolean>('shell.openExternal', { url: 'hermes-dev://open/settings' })).toBe(false)
+      expect(await invoke<boolean>('shell.openExternal', { url: `file://${app.dir}/no-such-file.pdf` })).toBe(
+        false,
+      )
     },
     'image.save': async () => {
       expect(await refused('image.save', { url: 'file:///not-a-web-image.png' })).toContain('url')

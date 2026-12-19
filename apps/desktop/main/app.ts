@@ -53,6 +53,7 @@ import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTarget, menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
 import { uninstaller } from './uninstall-host.ts'
+import { outsideOpener } from './external-open-host.ts'
 import { StreamThrottle } from './stream-throttle.ts'
 import { linuxWayland } from './windows/hud.ts'
 import { Telemetry, telemetryHandlers } from './telemetry.ts'
@@ -165,6 +166,7 @@ export async function start(
     remoteDisplay,
   })
   const telemetry = new Telemetry(app.getPath('userData'))
+  const openOutside = outsideOpener({ platform, wsl: startup.wsl, home: homedir(), log })
   const streamThrottle = new StreamThrottle({
     keepFullscreenPainting: linuxWayland(platform, process.env, process.argv),
   })
@@ -213,6 +215,7 @@ export async function start(
     log,
     guestPreload: join(appRoot, 'dist', 'guest.cjs'),
     reach: (profile, url) => connections.reach(profile, url),
+    openOutside,
   })
   const tray = new TrayMode({
     platform,
@@ -483,6 +486,7 @@ export async function start(
           startAnyway: () => updateGate.startAnyway(),
           pinTheme: source => void look.pinTheme(source),
           workChanged,
+          openOutside,
           voiceActive: (windowId, active) => {
             const window = windows.window(windowId)
             if (window !== null) streamThrottle.setVoiceActive(window, active)

@@ -18,7 +18,6 @@ import type { MouseInputEvent, NativeImage, WebContents, WebPreferences } from '
 import { admittedMedia, BROWSER_PARTITION, DEFAULT_PROFILE, PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
 import type { BrowserDirection, browserChannels, HandlersOf, ProfileId } from '@hermes/desktop-ipc'
 import { GUEST_OPEN } from '../preload/guest-channel.ts'
-import { openExternal } from './handlers.ts'
 import type { Logger } from './log.ts'
 import type { Windows } from './windows.ts'
 import { shortcutFor } from './shortcuts.ts'
@@ -32,6 +31,8 @@ export interface BrowserDeps {
   readonly guestPreload: string
   /** A URL as this machine can load it (an SSH host's loopback through a forward). */
   readonly reach: (profile: ProfileId, url: string) => Promise<string>
+  /** The app's external opener (`external-open.ts`: the Windows browser inside WSL). */
+  readonly openOutside: (raw: string) => Promise<boolean>
 }
 
 export interface BrowserFeature {
@@ -123,10 +124,11 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
     guest.setWindowOpenHandler(() => ({ action: 'deny' }))
     guest.on('ipc-message', (_event, channel, url: unknown) => {
       if (media || channel !== GUEST_OPEN || typeof url !== 'string') return
-      // The same rule as `shell.openExternal`: web and mail links only.
-      openExternal(url).catch((error: unknown) =>
-        log.warn('browser', 'link not opened', { error: String(error) }),
-      )
+      // A web page gets web and mail links only (never a local path), through the app's opener.
+      if (!/^(https?|mailto):/i.test(url.trim())) return
+      deps
+        .openOutside(url)
+        .catch((error: unknown) => log.warn('browser', 'link not opened', { error: String(error) }))
     })
     // A page that took the screen and swallows Esc must not lock the user in.
     guest.on('before-input-event', (event, input) => {

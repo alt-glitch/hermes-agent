@@ -59,17 +59,10 @@ export interface HandlerContext {
   /** Persists the theme the renderer pinned (`native-theme.json`), for the next cold launch. */
   readonly pinTheme: (source: 'system' | 'light' | 'dark') => void
   readonly workChanged: () => void
+  /** Opens an address or a local file outside the app (`external-open.ts`); false when it could not. */
+  readonly openOutside: (raw: string) => Promise<boolean>
   /** A window's speech is reading the reply aloud (it keeps streaming while hidden). */
   readonly voiceActive: (windowId: number, active: boolean) => void
-}
-
-const EXTERNAL = /^(https?|mailto):/i
-
-/** Opens a web or mail link in the user's default app; anything else is refused (false). */
-export async function openExternal(url: string): Promise<boolean> {
-  if (!EXTERNAL.test(url)) return false
-  await shell.openExternal(url)
-  return true
 }
 
 /** The handlers each feature module builds for its own rows (`ipc/features/*.ts`). */
@@ -165,7 +158,7 @@ function coreHandlers(
     },
     'window.stopFind': (_params, caller) => windowOf(caller).webContents.stopFindInPage('clearSelection'),
 
-    'shell.openExternal': ({ url }) => openExternal(url),
+    'shell.openExternal': ({ url }) => ctx.openOutside(url),
     'image.save': ({ url }, caller) => saveWebImage(url, name => choose(caller, name)),
     'file.part': (part, caller) => downloads.receive(caller.windowId, part),
     'file.save': async (item, caller) => {
