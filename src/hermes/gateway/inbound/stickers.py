@@ -32,7 +32,7 @@ type Describer = Callable[[Path, str], Awaitable[str | None]]
 
 def _quoted(value: str) -> str:
     """One JSON-quoted line, its `@` fullwidth (`main`'s `_inert_quoted`)."""
-    return json.dumps(" ".join(str(value).split()).replace("@", "＠"), ensure_ascii=False)
+    return json.dumps(" ".join(str(value).split()).replace("@", "\uff20"), ensure_ascii=False)
 
 
 def described(description: str, emoji: str = "", pack: str = "") -> str:

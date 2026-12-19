@@ -283,7 +283,7 @@ async def seen(adapter: Any, standin: StandIn) -> Inbound:
 
 async def _unseen(path: Path, prompt: str) -> str | None:
     """No vision model here, as on `main`'s side (its call fails and it falls back to the emoji)."""
-    assert path.is_file() and prompt
+    assert prompt and await asyncio.to_thread(path.is_file)
     return None
 
 
