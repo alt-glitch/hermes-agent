@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -198,7 +199,19 @@ def test_main_verifies_the_grant_catalog_and_seat_this_gateway_minted(gateway) -
     assert main["current"] is True and main["revoked"] is False
     assert client.call("POST", "/v1/room-members/grants/revoke", {}, grant=invitation["grant"])[0] == 200
     after = run_baseline(MAIN_READS, invitation, home=str(home))
-    assert after["current"] is False and after["revoked"] is True
+    assert after["current"] is False and after["revoked"] is True, (after, _grant_rows(home), main["claims"])
+
+
+def _grant_rows(home: Path) -> dict[str, Any]:
+    """The member's fence and reservation rows, for a failure to name its cause."""
+    import sqlite3
+
+    with closing(sqlite3.connect(home / "shared-state.db")) as db:
+        return {"fences": db.execute("SELECT scope_key, expires_at, revoked_before FROM hosted_room_revoked_grants")
+                .fetchall(),
+                "reservations": db.execute("SELECT room_id, member_id, expires_at, revoked_at FROM"
+                                           " hosted_room_peer_reservations").fetchall(),
+                "now": time.time()}
 
 
 def _rpc(home: Path, method: str, **params: object) -> dict[str, Any]:
