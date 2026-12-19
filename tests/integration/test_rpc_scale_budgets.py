@@ -72,9 +72,9 @@ class Traced:
                 return frame["result"]
 
     def action(self, name: str, run: Callable[[], Any]) -> Any:
-        start = time.time()
+        start = time.monotonic()
         result = run()
-        self.windows.append((name, start, time.time(), result))
+        self.windows.append((name, start, time.monotonic(), result))
         return result
 
     def close(self) -> None:
@@ -146,7 +146,7 @@ def calls(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[Calls]]:
     assert any(e["db"] == "state.db" for e in events), "the tracer saw no statement: every budget would pass"
     costs: dict[str, list[Calls]] = {}
     for name, start, end, result in server.windows:
-        mine = [e for e in events if start <= e["t"] <= end and e["db"] == "state.db"]
+        mine = [e for e in events if start <= e["mono"] <= end and e["db"] == "state.db"]
         shapes = Counter(_shape(e["sql"]) for e in mine)
         costs.setdefault(name, []).append(Calls(len(mine), max(shapes.values(), default=0),
                                                 _scans(home / "state.db", mine), result))
