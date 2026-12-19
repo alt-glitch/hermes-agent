@@ -1,19 +1,20 @@
 /** A disabled tool may come from the member or the organization. Never write organization settings. */
 import type { ConnectorInfo, ConnectorPolicy, ConnectorTools, WireClient } from '@hermes/wire'
 import { useCallback, useState } from 'react'
+
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Switch } from '../ui/switch'
 import { useInventory } from './inventory'
 
-interface Props {
-  readonly profile: string
-  readonly app: ConnectorInfo
-  readonly client: WireClient
-  readonly refresh: () => Promise<void>
-}
-
-export const HostedTools = ({ profile, app, client, refresh }: Props) => {
+/** One app's tool policy for this profile, read and written through the client that listed the app; a write
+ *  carries the revision it was made against, so a change made elsewhere meanwhile is refused, not overwritten. */
+export const useConnectorPolicy = (
+  profile: string,
+  app: ConnectorInfo,
+  client: WireClient,
+  refresh: () => Promise<void>,
+) => {
   const { t } = useServices()
   const load = useCallback(
     async (current: WireClient) => {
@@ -23,6 +24,28 @@ export const HostedTools = ({ profile, app, client, refresh }: Props) => {
     [client, app.slug, t],
   )
   const policy = useInventory(profile, load)
+  const save = async (rules: ConnectorTools, change: ConnectorPolicy['change']) => {
+    const ok = await policy.write(target => {
+      if (target !== client) throw new Error(t.t('connectorsPage.page.writeFailed'))
+      return target.call('connectors.policy.set', { connector: app.slug, revision: rules.revision, change })
+    })
+    if (ok) await refresh()
+    return ok
+  }
+  return { policy, save }
+}
+
+export type ConnectorPolicyControl = ReturnType<typeof useConnectorPolicy>
+
+interface Props {
+  readonly app: ConnectorInfo
+  readonly control: ConnectorPolicyControl
+}
+
+/** Every tool of the app with its own switch (main's tools page), saved together. */
+export const HostedTools = ({ app, control }: Props) => {
+  const { t } = useServices()
+  const { policy } = control
   const [draft, setDraft] = useState<{ before: ConnectorTools; off: Set<string> } | null>(null)
   const [search, setSearch] = useState('')
   const current = policy.value
@@ -31,14 +54,7 @@ export const HostedTools = ({ profile, app, client, refresh }: Props) => {
   const stale = draft !== null && draft.before.revision !== current?.revision
   const save = async (change: ConnectorPolicy['change']) => {
     if (!rules || stale) return
-    const ok = await policy.write(target => {
-      if (target !== client) throw new Error(t.t('connectorsPage.page.writeFailed'))
-      return target.call('connectors.policy.set', { connector: app.slug, revision: rules.revision, change })
-    })
-    if (ok) {
-      setDraft(null)
-      await refresh()
-    }
+    if (await control.save(rules, change)) setDraft(null)
   }
   const needle = search.trim().toLowerCase()
   return (
@@ -54,14 +70,6 @@ export const HostedTools = ({ profile, app, client, refresh }: Props) => {
       {!rules && !policy.error && <p>{t.t('connectorsPage.tools.loading')}</p>}
       {rules && (
         <>
-          <label className="flex items-center justify-between gap-3 font-semibold">
-            {t.t('connectorsPage.dialog.appSwitch', { name: app.name })}
-            <Switch
-              checked={rules.enabled && !rules.locked}
-              disabled={policy.disabled || !!draft || rules.locked}
-              onCheckedChange={enabled => void save({ kind: 'connector', enabled })}
-            />
-          </label>
           {rules.locked ? (
             <p>{t.t('connectorsPage.card.state.offByYourOrganisation')}</p>
           ) : !rules.enabled ? (

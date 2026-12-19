@@ -68,12 +68,16 @@ class DeviceBackend(FileJobs):
         """Execs made on this thread inside the block carry *call*'s grant."""
         ident = threading.get_ident()
         with self._lock:
+            outer = self._calls.get(ident)
             self._calls[ident] = call
         try:
             yield
         finally:
             with self._lock:
-                self._calls.pop(ident, None)
+                if outer is None:
+                    self._calls.pop(ident, None)
+                else:
+                    self._calls[ident] = outer
 
     def _call(self) -> CallGrant | None:
         with self._lock:
@@ -128,6 +132,11 @@ class DeviceBackend(FileJobs):
             timed_out = code == _TIMEOUT_EXIT and time.monotonic() - started >= timeout_s - 0.5
             return Finished(output.encode("utf-8"), b"", code, timed_out=timed_out)
         return _not_run()
+
+    @staticmethod
+    def refused(done: Finished) -> bool:
+        """*done* is the app's refusal or no answer (the command never ran there), not the command's own result."""
+        return done.returncode == NOT_RUN_EXIT and not_run(done.output.decode("utf-8", "replace"))
 
     def _cancel(self, sent: JsonObject) -> None:
         """Stop the exec *sent* (its `device_id` and `exec_id`) on the user's computer."""

@@ -10,9 +10,12 @@ again inside the page right before the write.
 
 import json
 import re
-from typing import Any
+import time
+from typing import Any, Final
 
 from hermes.core.config.views import VaultSection
+from hermes.core.redact import OneTimeCode
+from hermes.core.units import seconds
 from hermes.tools.browser import session
 from hermes.tools.browser.session import BrowserState, Kind
 from hermes.tools.browser.vault import page as _vault_page
@@ -22,6 +25,8 @@ from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Secre
 from hermes.tools.registry.types import ToolContext
 
 _PHONE = re.compile(r"(?:\(\s*)?\+?[\d\s().-]+")
+
+CODE_LIFETIME: Final = seconds(600)   # a typed or generated code is spent or stale well before this
 
 
 def _dump(payload: dict[str, Any]) -> str:
@@ -250,7 +255,9 @@ def _enter_code(ctx: ToolContext, state: BrowserState, handle: str) -> dict[str,
             code = (answer or "").strip().replace(" ", "").replace("-", "")
             if not code:
                 return _fail("The user did not enter a code. Do not ask again this turn.", "code_declined")
-        state.secrets.add(code)
+        # Six digits are not a password: masked only as a whole run, and only while the code could still be
+        # used (main masks it as a substring for the browser's life, so `PR #1482913` lost its digits: harness 49).
+        state.codes.append(OneTimeCode(code, page.origin, time.time() + CODE_LIFETIME))
         filled = _vault_page.write(page, nonce, _vault_page.otp_fills(controls, code))
     return {"success": bool(filled), "filled_fields": filled, "origin": page.origin, "source": source,
             "next": "Submit the form (many sites auto-submit when the last digit lands)."}

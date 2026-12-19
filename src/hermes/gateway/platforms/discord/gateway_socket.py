@@ -23,7 +23,8 @@ from hermes.gateway.platforms.discord.rest import Bot
 
 log = logging.getLogger("hermes.gateway.platforms.discord")
 
-GUILDS, GUILD_MEMBERS, GUILD_MESSAGES, DIRECT_MESSAGES, MESSAGE_CONTENT = 1, 1 << 1, 1 << 9, 1 << 12, 1 << 15
+GUILDS, GUILD_MEMBERS, GUILD_VOICE_STATES, GUILD_MESSAGES, DIRECT_MESSAGES, MESSAGE_CONTENT = \
+    1, 1 << 1, 1 << 7, 1 << 9, 1 << 12, 1 << 15
 _FATAL = {4010: "invalid shard", 4011: "sharding required", 4012: "invalid API version", 4013: "invalid intents"}
 TOKEN_REJECTED = ("Discord bot token rejected: {detail}. The token is invalid or was revoked — regenerate it in "
                   "the Discord Developer Portal and update DISCORD_BOT_TOKEN.")

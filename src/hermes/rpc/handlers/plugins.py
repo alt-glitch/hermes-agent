@@ -41,6 +41,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PLUGINS_REMOVE)(plugins_remove)
     handlers.add(m.PLUGINS_INSPECT)(plugins_inspect)
     handlers.add(m.PLUGINS_INSTALL)(plugins_install)
+    handlers.add(m.PLUGINS_PAGE)(plugins_page)
     handlers.add(m.PLUGIN_CALL)(plugin_call)
 
 
@@ -127,7 +128,8 @@ def _info(review: management.Review, environ: Mapping[str, str]) -> pt.PluginInf
         enabled=review.state is State.ENABLED, compatible=review.compatible, revision=review.revision,
         problems=review.problems, tools=tuple(tool.name for tool in manifest.tools) if manifest else (),
         capabilities=tuple(f"{n} {kind}" for kind, n in manifest.contributions().items()) if manifest else (),
-        settings=tuple(fields))
+        settings=tuple(fields),
+        desktop_page=next((p.label for p in manifest.pages if p.surface == "desktop"), "") if manifest else "")
 
 
 def plugins_list(call: Call[Services], params: m.Empty) -> pt.PluginList:
@@ -135,6 +137,12 @@ def plugins_list(call: Call[Services], params: m.Empty) -> pt.PluginList:
     with _operation():
         environ = config_files.environ(home)
         return pt.PluginList(plugins=tuple(_info(row, environ) for row in management.installed(home)))
+
+
+def plugins_page(call: Call[Services], params: pt.PluginRef) -> pt.DesktopPage:
+    with _operation():
+        page = management.desktop_page(call.services.home, params.plugin)
+    return pt.DesktopPage(plugin=params.plugin, label=page.label, source=page.source, sha256=page.sha256)
 
 
 def plugins_search(call: Call[Services], params: pt.SearchPlugins) -> pt.PluginMatches:

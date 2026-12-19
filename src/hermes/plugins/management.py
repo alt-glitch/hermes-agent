@@ -1,5 +1,6 @@
 """Review, enable and configure profile plugins without importing plugin code."""
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -22,8 +23,11 @@ if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home
 
-__all__ = ["Changed", "PluginOpError", "Review", "configure", "enable", "inspect", "install", "installed", "offers",
-           "remove", "secret_setting_env", "setting_value"]
+__all__ = ["Changed", "DesktopPage", "PluginOpError", "Review", "configure", "desktop_page", "enable", "inspect",
+           "install", "installed", "offers", "remove", "secret_setting_env", "setting_value"]
+
+# A desktop page travels in one RPC answer (the wire's limit is 1 MiB of JSON); main's published halves are ~30 KiB.
+PAGE_LIMIT = 512 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +56,41 @@ def _review(entry: Entry, user: Mapping[str, object]) -> Review:
     stored = layers.get(user, *settings_path(entry.manifest)) if entry.manifest else {}
     return Review(entry.id, entry.manifest, entry.source, revision, entry.state, problems,
                   stored if isinstance(stored, Mapping) else {})
+
+
+@dataclass(frozen=True, slots=True)
+class DesktopPage:
+    """An enabled plugin's desktop half (`[[page]] surface = "desktop"`): one ES module the Desktop loads into its
+    plugin frame, from whichever Hermes it is connected to."""
+
+    label: str
+    source: str
+    sha256: str
+
+
+def desktop_page(home: Home, name: str) -> DesktopPage:
+    """The source of *name*'s desktop page; `PluginOpError` in words when there is none to load."""
+    plugins = Plugins.open(home)
+    entry = plugins.entry(name)
+    if entry is None or entry.manifest is None:
+        raise PluginOpError(f"No plugin named {name!r} is installed.")
+    page = next((p for p in entry.manifest.pages if p.surface == "desktop"), None)
+    if page is None:
+        raise PluginOpError(f"{name} has no desktop page.")
+    if _review(entry, plugins.store.user()).state is not State.ENABLED:
+        raise PluginOpError(f"{name} is not enabled. Enable it to load its desktop page.")
+    root = entry.path.resolve()
+    path = (root / page.entry).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise PluginOpError(f"{name}'s desktop page {page.entry} is missing.")
+    data = path.read_bytes()
+    if len(data) > PAGE_LIMIT:
+        raise PluginOpError(f"{name}'s desktop page is larger than {PAGE_LIMIT // 1024} KiB.")
+    try:
+        source = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise PluginOpError(f"{name}'s desktop page is not a UTF-8 JavaScript module.") from None
+    return DesktopPage(page.label, source, hashlib.sha256(data).hexdigest())
 
 
 def installed(home: Home) -> tuple[Review, ...]:

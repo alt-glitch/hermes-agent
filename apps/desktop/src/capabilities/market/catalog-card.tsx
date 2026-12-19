@@ -10,6 +10,7 @@ import { useServices } from '../../app/services'
 import { Badge } from '../../ui/badge'
 import { cn } from '../../ui/cn'
 import { Switch } from '../../ui/switch'
+import type { DesktopPlugin } from '../../plugins/runtime'
 import { catalogAuthor, catalogLabel, type CardVariant, type CatalogEntry } from './entries'
 
 const CARD_ACCENTS = [
@@ -65,18 +66,24 @@ export const CatalogSwitch = (props: ComponentProps<typeof Switch>) => {
 interface CatalogCardProps {
   readonly entry: CatalogEntry
   readonly action: ReactNode
+  /** Said under the description instead of an action: why this version cannot install it. */
+  readonly note?: string | undefined
   readonly accentIndex: number
   readonly variant?: CardVariant
   readonly onOpen: (entry: CatalogEntry) => void
   readonly style?: CSSProperties
+  /** A desktop plugin's card also says its state and any load problem (its detail holds the actions). */
+  readonly desktop?: DesktopPlugin
 }
 
 export const CatalogCard = ({
   entry,
   action,
+  note,
   accentIndex,
   onOpen,
   style,
+  desktop,
   variant = 'default',
 }: CatalogCardProps) => {
   const author = catalogAuthor(entry)
@@ -89,6 +96,7 @@ export const CatalogCard = ({
       data-catalog-card
       data-catalog-variant={variant}
       data-entry-id={entry.id}
+      data-desktop-plugin={desktop?.id}
       style={style}
     >
       {variant !== 'default' && (
@@ -129,6 +137,21 @@ export const CatalogCard = ({
           <span className="catalog-card-description line-clamp-4 min-h-0 text-[length:var(--conversation-caption-font-size)] leading-relaxed text-(--ui-text-secondary)">
             {entry.description}
           </span>
+          {desktop && (
+            <span className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
+              Desktop plugin · {desktop.state}
+              {desktop.state === 'changed' && ' · The file changed. Review the new version to enable it.'}
+              {desktop.problem && <span className="cap-error block">{desktop.problem}</span>}
+            </span>
+          )}
+          {note && (
+            <span
+              className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+              data-unavailable
+            >
+              {note}
+            </span>
+          )}
         </div>
       </div>
       {variant !== 'default' && (

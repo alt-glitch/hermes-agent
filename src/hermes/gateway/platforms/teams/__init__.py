@@ -32,7 +32,7 @@ import urllib.parse
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx
 import jwt
@@ -48,11 +48,15 @@ from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
     ChatRef,
+    Decision,
     Identity,
+    ImageLinks,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     Outcome,
+    OutImage,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -65,9 +69,18 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hermes.gateway.platforms.teams")
 
-CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True,
+APPROVAL_VERB = "hermes_approve"
+_APPROVAL_STYLES: Final[dict[Decision, Literal["positive", "destructive"]]] = {Decision.ONCE: "positive",
+                                                                               Decision.DENY: "destructive"}
+CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True, image_links=ImageLinks.NATIVE,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.VOICE, MediaKind.AUDIO,
                                     MediaKind.DOCUMENT}))
+# platform.teams.approval.resolved_*: the card a press is answered with, under its words (`main`'s
+# `_on_card_action`); the invoke is answered when the press arrives, before the gateway settles it (REASONS)
+RESOLVED = {"once": "✅ Allowed (once)", "session": "✅ Allowed (session)", "always": "✅ Always allowed",
+            "deny": "❌ Denied"}
+EXPIRED = ("⌛ Approval expired — the command was not run (it already timed out or was resolved "
+           "elsewhere).")   # platform.shared.approval_expired
 PATH = sdk.PATH
 DEFAULT_SERVICE = "https://smba.trafficmanager.net/teams/"
 CONNECTOR_HOSTS = frozenset({"smba.trafficmanager.net", "smba.infra.gov.teams.microsoft.us"})
@@ -109,6 +122,7 @@ class TeamsAdapter:
         self._pending = 0
         self._services: OrderedDict[str, str] = OrderedDict()   # conversation -> its verified serviceUrl
         self._sent: OrderedDict[str, None] = OrderedDict()      # our activity ids, for reply-to-bot
+        self._cards: OrderedDict[str, OutApproval] = OrderedDict()   # approval cards sent, by their prompt
 
         @app.on_message
         async def on_message(ctx: sdk.ActivityContext[sdk.MessageActivity]) -> None:
@@ -230,7 +244,14 @@ class TeamsAdapter:
             return None
         inbound, label = pressed
         await self._sink(inbound)
-        card = sdk.AdaptiveCard(version="1.4", body=[sdk.TextBlock(text=label or "✓", wrap=True, weight="Bolder")])
+        kind, _, rest = inbound.text.partition(":")
+        choice, _, prompt = rest.partition(":")
+        drawn = self._cards.pop(prompt, None) if kind == "ea" else None
+        if drawn is not None and choice in RESOLVED:   # `main`'s `_on_card_action`: the card, then the answer
+            card = sdk.AdaptiveCard(version="1.4", body=[*_approval_body(drawn), sdk.TextBlock(
+                text=RESOLVED[choice], wrap=True, weight="Bolder")])
+        else:
+            card = sdk.AdaptiveCard(version="1.4", body=[sdk.TextBlock(text=label or "✓", wrap=True, weight="Bolder")])
         return sdk.InvokeResponse(status=200, body=sdk.AdaptiveCardActionCardResponse(value=card))
 
     def _ours(self, activity_id: str) -> bool:
@@ -242,6 +263,10 @@ class TeamsAdapter:
         return text
 
     async def send(self, out: Outbound) -> SendResult:
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            if out.native.resolved.decision is not None:
+                return SendResult.ok(None)   # the press's own answer already redrew the card (`_on_press`)
+            out = Outbound(out.target, EXPIRED)   # a late press: the card shows its choice, so the chat is told
         try:
             data = await asyncio.to_thread(Path(out.file.path).read_bytes) if out.file is not None else b""
         except OSError as error:
@@ -266,7 +291,16 @@ class TeamsAdapter:
                                                     content_url=f"data:{kind};base64,{base64.b64encode(data).decode()}"))
             if out.file.caption and not text:
                 text = out.file.caption
-        if out.buttons:
+        if isinstance(out.native, OutImage):   # by its URL, typed by its path as `main`'s `_send_media_attachment`
+            kind = mimetypes.guess_type(out.native.url.split("?")[0])[0] or _DEFAULT_MIME[MediaKind.IMAGE]
+            activity.add_attachments(sdk.Attachment(content_type=kind, content_url=out.native.url))
+            text = text or out.native.alt or None
+        if isinstance(out.native, OutApproval):
+            activity.add_card(approval_card_of(out.native))
+            text = None
+            for choice in out.native.choices[:1]:   # every button names the card's prompt (`ea:<choice>:<prompt>`)
+                _remember(self._cards, choice.button.data.rpartition(":")[2], out.native, keep=64)
+        elif out.buttons:
             activity.add_card(_card(text or "", out.buttons))
             text = None
         if text:
@@ -379,6 +413,29 @@ def _card(text: str, buttons: Buttons) -> sdk.AdaptiveCard:
     actions = [sdk.ExecuteAction(title=b.label, verb="hermes", data={"hermes_data": b.data, "hermes_label": b.label})
                for row in buttons for b in row]
     return sdk.AdaptiveCard(version="1.4", body=[sdk.TextBlock(text=text, wrap=True)], actions=actions or None)
+
+
+def _approval_body(card: OutApproval) -> list[sdk.TextBlock]:
+    """The card's words as `main`'s Teams drew them (`_approval_body`): the header in bold, the command in a
+    code block, the reason in a subtle block."""
+    return [sdk.TextBlock(text=f"⚠️ {card.header}", wrap=True, weight="Bolder"),
+            sdk.TextBlock(text=f"```\n{card.command}\n```", wrap=True),
+            sdk.TextBlock(text=f"{card.reason_label}: {card.reason}", wrap=True, is_subtle=True)]
+
+
+def approval_card_of(card: OutApproval) -> sdk.AdaptiveCard:
+    """The approval card as `main`'s Teams drew it (`_approval_body`): the header in bold, the command in a
+    code block, the reason in a subtle block, the deadline line; its buttons with `main`'s labels, Allow Once
+    positive and Deny destructive, verb `hermes_approve`. The command is shown whole: `main` cut it at 2000
+    characters only after sending it whole just before the card, which the gateway does not do yet."""
+    body = _approval_body(card)
+    if card.deadline:
+        body.append(sdk.TextBlock(text=card.deadline, wrap=True))
+    actions = [sdk.ExecuteAction(title=c.button.label, verb=APPROVAL_VERB,
+                                 data={"hermes_data": c.button.data, "hermes_label": c.button.label},
+                                 style=_APPROVAL_STYLES.get(c.decision))
+               for c in card.choices]
+    return sdk.AdaptiveCard(version="1.4", body=body, actions=actions or None)
 
 
 def _setting(settings: PlatformSettings, key: str, env: str) -> str:

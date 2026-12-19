@@ -113,3 +113,16 @@ ff763deed2 (`messages/{id}`: tool output previews on the first page, full row on
 - 2026-12-11: `main` captured (`_refs/tmp/gateway-api/captures/main.json`, `main.model.json`), routes built, the
   differential matches on every step after the three folded differences (REASONS rows "API server ..."); e2e 5/5.
   Committed 189b4ea8d3. Lines: gateway/api 778, store/session_rows 427, edits +46 (_api, store sessions, rpc _agent).
+
+## From desktop-v1 (2026-12-19 ~15:20 UTC): the REST preview cut now follows main's turn rules too
+`/api/sessions/{id}/messages?tool_preview_chars=` goes through `hermes/store/tool_preview.py` (moved from
+session_rows): a delivery call's own terminal result and a plugin result whose turn's reply names media stay whole
+(main e804151c38, d4a4fa996a), and envelope detection trims spaces only (42c5b3d389). Your differential 68/0.
+
+## From scale (2026-12-19 16:55 UTC): one step of your sessions differential waits for the model's title
+tests/differential/test_gateway_api_sessions_vs_main.py `get_prompted` (rw/scale 51b4097dad, 20a63ed44c): the model's
+title lands after the answered turn on a thread of its own on both sides (main: agent/turn_context.py defers the
+upgrade for a self-hosted route; ours: engine._title_later). Our GET used to queue behind the store's one lock and so
+saw it; with state.db reads on reader connections (users' store, scale MP12) it answered "Bonjour" (the derived
+title) while main answered "Fake title". `Step.settled` now asks again through tests.integration.waiting.until (30 s)
+until the derived title is replaced; same comparison, the other 61 steps untouched. Lands with scale MP12.

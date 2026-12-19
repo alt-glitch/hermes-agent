@@ -815,9 +815,11 @@ class _Relay:
 
     def _name(self) -> None:
         """`main` titles a conversation from each of its first three user turns until a model title
-        (or the user's) holds: the derived title now, the model's after the answer."""
+        (or the user's) holds: the derived title now, the model's after the answer. One `chat -q` started stays
+        untitled when it is continued (`main`'s one-shot footprint is the session's: agent/oneshot_footprint.py)."""
         row = self.catalog.get(self.job.session)
-        if row is None or row.title_source in ("llm", "user") or (row.title and self.catalog.user_turns(row.id) > 3):
+        if row is None or row.title_source in ("llm", "user") or row.source == "oneshot" \
+                or (row.title and self.catalog.user_turns(row.id) > 3):
             return
         self.opening = self.job.text
         derived = titles.derive(self.job.text)

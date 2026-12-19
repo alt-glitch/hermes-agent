@@ -93,7 +93,7 @@ def _text(message: Message) -> str:
 
 
 def _user_texts(log: Path) -> list[str]:
-    """What the model was handed as the user's turns, oldest first."""
+    """What the model was handed as the user's turns, oldest first (without the first-contact note)."""
     if not log.exists():
         return []
     rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
@@ -104,7 +104,8 @@ def _user_texts(log: Path) -> list[str]:
             continue
         user = [m for m in body.get("messages", []) if m.get("role") == "user"]
         content = user[-1]["content"] if user else ""
-        found.append(content if isinstance(content, str) else " ".join(p.get("text", "") for p in content))
+        found.append(fake_provider.words(content if isinstance(content, str)
+                                         else " ".join(p.get("text", "") for p in content)))
     return found
 
 

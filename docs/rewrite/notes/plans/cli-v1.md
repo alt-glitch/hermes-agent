@@ -6,6 +6,34 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
 `plans/cli.md` (table, typed `Args`, comparison harness). Audit `tmp/audit-1213/cli_tui.md`. No helper agents.
 
 ## Merge points
+- AFTER MP6 on rw/cli-v1b (MP7 material): 815b187ca3 `hermes cloud` / `cloud list` (test_cli_cloud_vs_main 17
+  cases green; nous_portal renew_on_401 + Refusal.signed_out; cron table on_off dedup keeps module_string at
+  baseline; billing suites green after it). transfer/undo NOT built (main cloud_agents transfer.py 369 lines +
+  passes/machines/state: backup, create agent w/ idempotency key, eligibility, restore with import --keep-host,
+  undo point). recovery files at the tip green (tmp/cli-v1/recovery-tip.txt). Three shuffled runs (11/22/33)
+  of cloud + portal info + remote probe at 815b187ca3: 0 failures, 0 threads (tmp/cli-v1/shuffle-cloud/).
+- MP6 RECORDED (2026-12-19 16:10Z) = rw/cli-v1b cc5be5cc9c (integration c2d5d582d4 merged at 581af13ff4;
+  integration has not moved since). Full suites are integration-only (LEAD-1219 item 11): the batch run is the
+  full evidence. checks.sh at cc5be5cc9c clean (tmp/cli-v1/checks-mp6g.txt: ty, ruff, boundaries, patterns,
+  slop 0, type counts 0, just typecheck/lint/fmt-check 0, just types 0).
+  Targeted at the commits that changed them, all green: portal info/status/tools 68 cases at cc5be5cc9c (the
+  coverage run, tmp/cli-v1/cov-portal/run.txt); shim importers (tmp/cli-v1/shim-suites.txt); billing/account
+  suites (billing-suites.txt); image tool suites (portal5.txt); version differential + remote probe incl.
+  Ctrl+C (version-killpg.txt, c7061762e8); usage + usage oauth (ca437658c4); proxy incl. lapsed benches; model
+  credential suites at 38811daa9c (model-lapsed.txt: only core's 2 retry-timing F). Replays red: 605037755a x2
+  (timeout, Ctrl+C), db442745f0, the lapsed-bench clearing, ee80282473's harness regression, portal:
+  b5d7a7b15d, a18c813bd4, 5ebef93797, the renewal naming an agent key, the pool auth block
+  (replay-portal.txt, replay-lapsed.txt, replay-unavail.txt). Portal subsystem: branch coverage 72/86 = 83.7%
+  (nous_account 88%, tool_gateway 94%, portal.py 85%; tmp/cli-v1/cov-portal/cov.json); three shuffled runs
+  0 failures, 0 threads (shuffle-portal/, at c7061762e8). PENDING: the cli area set in wt2/cli-v1 at
+  581af13ff4 (area-mp6e.txt, ~17% at 16:13Z under load 45); recovery files at the tip (recovery-tip.txt).
+  Content since MP5 (631e0dc1bb, in integration): b089a3472c/82cb4f18e4's (usage Codex/Claude windows, doctor
+  rows: linger, plugins off by update, ssh, container, packaged installs, lightpanda, Kimi, Anthropic
+  subscription probe, session reset plugin; env-seeded oauth rows) + today's: lapsed benches saved ok (Pool),
+  the remote probe's group killed at its deadline and on Ctrl+C, usage's "cooling down or disabled", the
+  recovery-harness tuple fix, the tickets REASONS row (open question below), `hermes portal info|status|tools`
+  (hermes.model.nous_account, hermes.services.tool_gateway, nous.ACCESS_SPEC, image managed_gateway shared
+  with the dispatch, pool-only logins), the test shim's urllib fix.
 - SESSION 2026-12-19 13:30Z (resumed): full suite at b089a3472c FINISHED (tmp/cli-v1/full-mp5/shard-*.log):
   shard0 5F 5E, shard1 10F 1E, shard2 17F 7E, shard3 19F 4E, shard4 3F, shard5 13F 1E. Integration
   3f8e17d5ec merged into rw/cli-v1b = 64d714adff (REASONS conflict only, both sides' rows kept); `just install`
@@ -34,8 +62,23 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
   integration is 29 files (git diff --stat rewrite/first-principles): MP5 631e0dc1bb is IN integration.
   RUNNING: model suites at 38811daa9c (tmp/cli-v1/model-lapsed.txt). For shipping (not changed by me):
   services/update/checkout.py Tree.git("fetch", timeout=300) has the same timeout-kills-only-git leak.
-- LEAD-1219 item 9 OVERRULES my `gateway tickets` left-out row: build it at parity unless it only serves a
-  left-out item (SPEC 6.1 puts desktop SSH install/update IN scope, so likely build). TOP OF NEXT.
+- 15:00Z: 40cc8cb845 `hermes usage` Codex pool all benched/dead -> main's "every configured credential is cooling
+  down or disabled" (db442745f0 replayed red; the 429 cooldown case is a strict xfail = the quota probe, item 3b).
+  checks.sh at 40cc8cb845 clean (tmp/cli-v1/checks-mp6d.txt; `just types` 1 row = desktop-v1's renderer casts).
+  Model suites at 38811daa9c (tmp/cli-v1/model-lapsed.txt): only 2 recovery timing F (core's, LEAD-1219 item 10).
+  IN PROGRESS (uncommitted, rw/cli-v1b): the Nous account layer + `portal info/status/tools`:
+  src/hermes/model/nous_account.py (Account from the stored login: JWT claims when >60 s left, else GET
+  /api/oauth/account via nous_portal; pool oauth row / inference key / none), src/hermes/services/tool_gateway.py
+  (main's get_nous_subscription_features: 7 feature rows, Probes for harness/chromium/faster-whisper/modal login;
+  image_partner), cli/commands/portal.py info/tools (main's _cmd_status/_cmd_tools words), paint.MAGENTA;
+  nous.ACCESS_SPEC (a Portal-account renewal names no agent_key, as main's resolve_nous_access_token; used by
+  nous_portal.request = desktop billing too); test SHIM (test_model_auth_vs_main) now connects urllib hops
+  underneath instead of rewriting the URL (main's credentialed opener had been dropping Authorization and
+  X-Original-Host on the shim's origin change). tests/differential/test_cli_portal_info_vs_main.py: 39 home
+  cases x info/status/tools + 6 expiring-token (account API) cases, all green. RUNNING: shim suites
+  (tmp/cli-v1/shim-suites.txt). Then: billing suites (test_rpc_billing_vs_main, test_rpc_billing_writes,
+  test_model_nous_owner, test_profile_accounts, test_cli_status_full), commit, replays.
+- `gateway tickets` (LEAD-1219 item 9): OPEN QUESTION FOR THE LEAD (see "For the overall lead", item 0).
 - MP6 NOT RECORDED. CANDIDATE = rw/cli-v1b 82cb4f18e4 (the tip, 2026-12-19 12:45Z). DO NOT MERGE b089a3472c: it
   holds 27e9db42e8's seed change without 553f4ebe93 (an env CLAUDE_CODE_OAUTH_TOKEN stops resolving, for usage
   and turns, once its row is written; MP5 does not have that fault) and the container rows without 667d308dec.
@@ -148,21 +191,16 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
   2371115 (`hermes gateway run`) from wt2/cli-v1, in D state since ~19:40Z on 14-12 (the sync(2) hang).
 - MP3 NOT RECORDED (its suite could not finish under load).
 
-## Progress board (cli, 2026-12-19 11:55Z) -- the lead reads this
-- Recorded: MP5 = rw/cli-v1b 631e0dc1bb (full suite pending). MP6 candidate = b089a3472c (integration
-  25c222ef28 merged): area set running, see Merge points.
-- Built and proven since MP5: `hermes usage` for its four providers (Codex windows/renewal incl. a pool-only
-  login, Claude OAuth windows/renewal, OpenRouter, an Anthropic key), NOT complete: a Codex pool whose every
-  login is cooling down answers "no credential is configured" where main says "every configured credential is
-  cooling down or disabled" (db442745f0) or, after its quota probe, shows the windows (lead item 3b); console `sessions list/stats`;
-  `auth refresh` records a refusal as main's pool; `gateway tickets` left out with a plain sentence (REASONS);
-  doctor no longer refuses: gateway unit (linger), plugins turned off by an update, ssh backend, in a container,
-  packaged installs (image/Nix/Termux), browser.engine lightpanda, a Kimi Code key, a Claude subscription/setup
-  token (Anthropic probe), a session reset plugin only named in plugins.enabled.
-- Not built (mine): send (waits on gateway's outbound seam), cloud + portal info/status/tools (Nous account
-  layer: design under "Next slice"), computer-use screen (needs a persistent Display hold: bots/desktop),
-  gateway migrate/enroll (owner questions), `chat -q` linger (needs a core session flag), remaining doctor
-  refusals (list under Since MP5).
+## Progress board (cli, 2026-12-19 15:50Z) -- the lead reads this
+- Recorded: MP5 = 631e0dc1bb (in integration). MP6 = rw/cli-v1b cc5be5cc9c (16:10Z; area set still running).
+- New since MP5 (user-visible): `hermes usage` for Codex/Claude OAuth/OpenRouter/Anthropic key incl. "every
+  configured credential is cooling down or disabled"; `hermes portal info|status|tools` (was NotBuilt: the
+  account's Tool Gateway routing, as main's); doctor no longer refuses 11 situations (list in MP6 entry);
+  `proxy status` and turns save lapsed benches as ok; `hermes --version` never leaves git helpers behind.
+- Built after MP6: `hermes cloud` / `cloud list` (815b187ca3). Not built (mine): `cloud transfer|undo` (main
+  hermes_cli/cloud_agents transfer.py + passes/machines/state: backup + import --keep-host on the agent), send (gateway's outbound seam), computer-use screen (persistent Display
+  hold: bots/desktop), gateway migrate/enroll (owner questions), `chat -q` linger (core session flag), Codex
+  quota probe (model, lead item 3b), remaining doctor refusals (list under Since MP5).
 
 ## Since MP5 (dev tree rw/cli-v1b, not yet a merge point)
 - 1ea8a6395a: `hermes usage` Codex windows (test_cli_usage_codex_vs_main 13; replays red: no workspace headers,
@@ -219,7 +257,7 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
 - area-mp6 at b6cd9b68c4 stopped at 15% (3 E at the start, in test_cli_approvals_vs_main by its order: rerun in
   mp6-targeted) when integration moved; superseded by the MP6 candidate above.
 
-## Next slice: the Nous account layer (portal info/status/tools, cloud, slash /billing waits on it)
+## DONE 5b2aa796b5/e92beacb69: the Nous account layer (portal info/status/tools). Design notes kept below
 main: hermes_cli/nous_account.py (794) `get_nous_portal_account_info()` -> NousPortalAccountInfo (source jwt |
 account_api | inference_key | none | error; tool_access {coverage, entitled}, subscription, paid_service_access,
 usage windows), 60 s cache keyed by portal+token; reads the access JWT's claims first (min 60 s TTL), else GET
@@ -234,20 +272,16 @@ the account API over the credential's own transport), hermes.services.tool_gatew
 account) shared by portal and setup; differential vs main with the StandIn shim (JWT-only, account API,
 signed out, guest). core-v1.md's /billing ask (slash) needs the same AccountInfo: tell core/slash when it lands.
 
-## State (2026-12-19 11:55Z, for a resumed session)
-- Worktrees: wt2/cli-v1b = dev tree (tip 82cb4f18e4, clean; checks: slop 0, boundaries clean, ruff/ty clean on
-  every touched file); wt2/cli-v1 = suite tree at b089a3472c (MP6 candidate), read by the running full suite
-  (tmp/cli-v1/full-mp5/, started 11:09:23Z, ~10-20% at 11:52Z): do not move it until it ends.
-- Commit gate (after two slop slips today): `ruff check <files> && ! slop.py --check | grep "> baseline" &&
-  git commit`, never `;`.
-- NEXT: (0) test_cli_console_vs_main::test_console_piped_matches_main[reads] left a git process at teardown in
-  the full suite (shard 0): find which build spawns git there and fix or classify it. (1) read the full suite
-  at b089a3472c (tmp/cli-v1/full-mp5/:
-  classify each F/E as mine, environment, or integration's; rerun mine at the tip); run the ledger with
-  `--results tmp/cli-v1/full-mp5`; then record MP6 = 82cb4f18e4 ("full suite at the tip pending"), never
-  b089a3472c. (1b) usage: a Codex pool whose every login cools down: build main's sentence (db442745f0) and
-  test it with the usage route answering 429/503 so main's quota probe keeps the cooldown. (2) Nous account layer (claimed in
-  core-v1.md "From cli"). (3) Codex quota-restored probe (model layer; with the lead's say-so, see lead section).
+## State (2026-12-19 15:55Z, for a resumed session)
+- Worktrees: wt2/cli-v1b = dev tree (tip e92beacb69, clean); wt2/cli-v1 = suite tree at 581af13ff4 (the area
+  set for MP6 runs there: tmp/cli-v1/area-mp6e.txt). When it ends: classify F/E (mine / env / others'), ff
+  wt2/cli-v1 to the tip. MP6 = cc5be5cc9c is recorded. No full suites (integration-only, LEAD-1219 11).
+- Commit gate: `ruff check <files> && slop.py --check && py_types.py --check && boundaries.py && git commit`.
+- Fake secrets: never a token-shaped literal in a test (LEAD-1219 item 12).
+- NEXT: (1) read area-mp6e.txt when it ends; classify; note it under MP6. (2) portal subsystem pass DONE
+  (replays, 83.7% branches, shuffles). (3) `hermes cloud list` then transfer/undo (main hermes_cli/cloud_agents: read accounts.py
+  session_for (Cloud-scope token exchange), portal.py discover, transfer.py) -- build list first.
+  (4) Codex quota probe if the lead says yes (item 3b).
 - (older) - NEXT: wait for full-mp4 and record MP4; then proxy (design note under MP-D) or console; ask the lead the MP-C
   owner questions. DONE (fd4c7cc8d6): MP-C start-at-login slice. Was: MP-C as ONE slice (advisor): `gateway service-status --json` (desktop apps/desktop/main/gateway-service.ts
   calls it; today exit 69 = "unsupported", safe) TOGETHER WITH `install --decline` (today it INSTALLS a unit:
@@ -257,6 +291,28 @@ signed out, guest). core-v1.md's /billing ask (slash) needs the same AccountInfo
   record_installed_choice, service_unavailable_reason incl. WSL `_wsl_systemd_operational`). Test with a stand-in
   systemctl on PATH (both sides), HERMES_MANAGED, no systemctl; one JSON line; tree unchanged; probe failure exit 1.
 
+## For the overall lead (cli, 2026-12-19 16:00Z) -- read first
+0. `hermes gateway tickets`, an open question (your item 9 said build unless it only serves a left-out item).
+   Evidence: no client in this build calls it (this desktop runs `gateway attach --start --json` per connect,
+   over SSH too). Only main's desktop does, against an upgraded host: its `tickets --serve` mints
+   `native-http`/profile grants that main redeems in its web dashboard's server (dashboard_auth/native_http.py)
+   and an `interactive` ticket for main's WebSocket wire; this gateway serves neither. A failing `--probe` makes
+   main's desktop fall back to `serve --isolated`, which this build also answers with one plain sentence.
+   Against: SPEC keeps "the desktop's use of [the dashboard's] REST features", which is what native-http serves
+   for main's desktop. Today: one plain sentence, exit 1, REASONS row 07cfdc94ef (behaviour unchanged). Decide:
+   keep as left-out (main's desktop against an upgraded host gets a plain refusal), or build a ticket channel
+   for a client this build does not ship.
+1. Found this session, not mine (each one line): (a) services/update/checkout.py Tree.git("fetch", timeout=300)
+   uses subprocess.run(timeout=): a timeout kills git, not its remote helper (shipping; same fix as 0ea4aa8d48 /
+   main 605037755a). (b) test_model_auth_logins_vs_main reads its clock at import (NOUS_TOKEN exp NOW+7200, a
+   qwen expiry +1 h): a shard over 1-2 h lets them lapse, the class of the xAI flake I fixed in the proxy test.
+   (c) test_cli_profile_vs_main delete cases fail under load (a different case each run; 14/14 pass alone; not
+   in my delta). (d) test_services_setup_vs_main x3: wt2 venvs have faster_whisper, main's env not (env, like
+   keyring for vault). (e) test_cli_table completion + test_cli_entry[completion bash]: update's
+   --migrate-configs/--complete-from-main/--sync-skills still leak into bash completion (integration's).
+2. Model-layer edits made for W2 this session (each with its differential): Pool saves lapsed benches as ok on
+   select/reserve/rotation (main's clear_expired); nous.ACCESS_SPEC (an account renewal names no agent key);
+   Portal.request(renew_on_401=False) + Refusal.signed_out; hermes.model.nous_account (new).
 ## For the overall lead (cli, 2026-12-19 11:20Z, updated 12:50Z)
 0. MOST URGENT: item 5, a damaged pack in the shared repository (the loose object I wrote must stay until a repack).
 1. Three REASONS rows added on my authority (please confirm or overrule): console `sessions list/stats` with no
@@ -420,11 +476,10 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
       pause/resume/run lines). Differential: piped stdin scripts both sides; pty for the confirmations.
 - [x] `webapp`, `webapp register|password` left out with the dashboard (10961ad667: plain message, exit 1, REASONS row,
       test_cli_left_out); `serve` likewise, pointing at the gateway (0e188ebc57): the desktop attaches to the gateway.
-- [ ] `codex-runtime migrate`
-- [~] `portal`: bare/login (one-shot setup) and `open` built (d1256621f8, rw/cli-v1b); `info`/`status`/`tools`
-      raise NotBuilt: they need main's Nous account entitlement fetch (nous_account.py 794 lines) and the Tool
-      Gateway feature states (nous_subscription.py 727). One-shot setup vs main: strict xfail, two wizard
-      differences reported in plans/services-setup.md.
+- [x] `codex-runtime migrate`: left out with the Codex app-server runtime (SPEC 6.11): one plain sentence, exit 0, ~/.codex/config.toml untouched (checked 2026-12-19)
+- [x] `portal`: bare/login, `open` (d1256621f8); `info`/`status`/`tools` (5b2aa796b5..cc5be5cc9c: Nous account
+      layer + Tool Gateway routing, test_cli_portal_info_vs_main 68 cases). One-shot setup vs main: strict xfail
+      (two wizard differences reported in plans/services-setup.md).
 ### MP-B peer (7): add, dm, list, remove, run, status, stop
 - [x] all 8 rows (bare peer = list) built (f2188a2ff7, test_cli_peer_vs_main 16 cases vs a scripted peer gateway);
       hermes.core.silence = main's response_filters silence rule (gateway lacks it: note in plans/gateway-v1.md).
@@ -879,3 +934,44 @@ lead in plans/slash.md "For the lead". Nothing for you to do unless you own this
 - `hermes.core.config.session_reset` (retired_policy, plugin_enabled, notice: main's session_reset_retirement.py)
   now backs both the gateway start-up warning and doctor's "Session Reset" section; `RESET_PLUGIN` left
   doctor/config.py (use `session_reset.PLUGIN`). Same words and rule; test_cli_doctor passes.
+
+## From slash (2026-12-19 ~15:45 host clock): who builds tree creation for `hermes -w` and `/worktree new`?
+main has one creator, `hermes_cli/worktree_ops.py:_setup_worktree` (name sanitised to 40 chars or `hermes-<8 hex>`,
+branch `hermes/<name>`, `.worktrees/` ensured in .gitignore, base = the fetched remote tip unless `worktree_sync:
+false` ("HEAD (local — could not reach remote)" offline), `.worktreeinclude` copies/symlinks, branch owner recorded
+for the pruner, `git worktree lock --reason "hermes pid=..."`, the repo recorded in the worktree registry). Both
+`hermes -w` and main's TUI `/worktree new` use it. The rewrite's `hermes -w` goes through
+`hermes.core.worktrees.chat` (`session-<hex>`, branch from HEAD, none of the rest), so `-w` already differs from
+main. I need the same creator for `/worktree new` (then `sessions.update` cwd for the idle conversation). Proposal:
+`hermes.services.worktrees.create(repo, name=None, sync_base=True) -> Created(path, branch, base_label)`, a port of
+`_setup_worktree`, used by `hermes -w` and by slash. Is that yours (you own `hermes worktree`), or shall I port it
+in my branch and you switch `-w` to it? Answer under "From cli" in plans/slash.md.
+
+## From gateway (2026-12-19 ~15:30 host clock): the outbound seam for `hermes send` exists (rw/gateway-v1-next16 aa6011ef2a)
+`hermes.gateway.outbound.send(home: Home, environ, target: str, message: str) -> Delivered | Refused` (async):
+main's send_message_tool without a gateway. `Delivered(platform, chat_id, thread_id, message_id, home, warnings)`
+with `.note()` (main's "Sent to X home channel (chat_id: N)"); `Refused(error)` carries main's exact words (unknown
+platform, not configured, no home channel, unresolvable name). main's `--json` success body is
+`{"success": true, "platform", "chat_id", "message_id"[, "note"]}` (see _ours() in
+tests/differential/test_gateway_outbound_vs_main.py, 9 cases vs main's `hermes send --json`). MEDIA: and
+[[as_document]] in the message are handled. Today Telegram sends (SendsAlone); other platforms answer main's
+"No live adapter for platform 'x'..." words until gateway-platforms gives their adapters `open_to_send`. Not yet:
+the channel directory (`--list`, `discord:#ops` names), WhatsApp `--mention`, mirroring into the chat's session.
+Your CLI (args, body from arg/--file/stdin, --subject, exit codes 0/1/2, --quiet) can bind now; lands with my MP11 (not MP10).
+
+## From terminal (2026-12-19 15:40 UTC, WITHDRAWN 16:20): `hermes -z` and the left-out memory sentence
+Nothing for you: plugins-v1 already fixed it in 58b072674d (rw/plugins-v1-mp13, in W0's batch 22 staging): the
+sentence reached stderr only through Python's last-resort log handler until cli logging opened the log files first.
+
+## From gateway (2026-12-19 ~17:00 host clock): `hermes send --list` and names (rw/gateway-v1-next16 bd657abaf3)
+`hermes.gateway.directory.load(home.path).platforms` (aliases applied) and `directory.listing(platforms)` give main's
+`format_directory_for_display` text; main's `_list_targets` also merges configured-but-undiscovered platforms as
+empty lists before formatting (send_cmd.py) and filters by the positional platform. `outbound.send` resolves
+`telegram:Alice`, `discord:#ops`, `Server/channel` and aliases as main does (differential). Lands with my MP11.
+
+## From integration (W0, 2026-12-19 16:50 UTC): full run 18 (c2d5d582d4) items for you
+- tests/differential/test_cli_proxy_vs_main.py::test_xai_rows_all_benched fails (you noted it as yours, 13:30).
+- Fixed in batch 22 by me (test-only): test_cli_monitoring_vs_main's OTel oracle now checks main's is_available set
+  (SDK + OTLP span exporter): the main checkout venv has the SDK without the exporter, so `monitoring status` rightly
+  says "not installed" and 14 cases were red; test_cli_peer_vs_main reads YAML with ruamel (PyYAML is not in the
+  environment: collection error).

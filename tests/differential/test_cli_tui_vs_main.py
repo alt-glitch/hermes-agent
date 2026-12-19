@@ -12,55 +12,27 @@ These are the scenarios test_cli_repl_vs_main.py ran against the classic prompt 
 to the program a user now gets. Runs keep their directories under `$HERMES_TUI_RUNS/<name>/{main,new}` when set.
 """
 
-import json
 import os
 import re
 import shutil
-import subprocess
-import sys
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 import pytest
-from main_tree import environment, hermes, launcher, requires_main
-from tests.differential.intended import as_intended
+from main_tree import requires_main
 from tests.differential.pty_pair import (
-    ANSWERED,
-    COLUMNS,
-    KEY_GAP,
-    LINES,
-    model_requests,
-    own_store,
+    NEEDS_UI,
+    Scenario,
+    Side,
+    Step,
+    cleaner,
+    drive,
+    prepare_home,
+    run_plain,
     stop_daemons,
-    user_texts,
 )
 from tests.e2e import fake_provider
-from tests.e2e.repl_pty import Terminal, Timeout
 
-REPO = Path(__file__).resolve().parents[2]
-NEW = Path(sys.executable).parent / "hermes"
-BUNDLE = REPO / "apps" / "tui" / "dist" / "hermes-terminal.js"
-pytestmark = [requires_main, pytest.mark.platforms("linux"),
-              pytest.mark.skipif(not BUNDLE.is_file() or shutil.which("node") is None,
-                                 reason="the terminal UI is built by `just tui build` and runs on node")]
-
-PROMPT = "\u276f"  # both composers' glyph
-READY = {"main": PROMPT, "new": "\u25cf "}  # main's prompt; the terminal UI's status dot (its backend answered)
-
-Step = tuple[str, Any]
-
-
-@dataclass(frozen=True)
-class Scenario:
-    steps: tuple[Step, ...]
-    script: tuple[dict, ...] = ({"text": "Hello there, friend."},)
-    config: str = ""
-    answered: bool = True
-    argv: tuple[str, ...] = ()
-    prepare: tuple[str, ...] = ()  # a `chat -q` turn run first in the same home; its session id is $PRIOR
-    files: tuple[tuple[str, str], ...] = ()
+pytestmark = [requires_main, pytest.mark.platforms("linux"), NEEDS_UI]
 
 
 def per_side(main: str, new: str) -> dict[str, str]:
@@ -160,119 +132,6 @@ SCENARIOS: dict[str, Scenario] = {
 }
 
 
-@dataclass
-class Side:
-    """One program under test, in one run directory."""
-
-    main: bool
-    run: Path
-    port: int = 0
-    frames: list[str] = field(default_factory=list)
-
-    @property
-    def name(self) -> str:
-        return "main" if self.main else "new"
-
-    def command(self, args: list[str]) -> tuple[list[str], dict[str, str]]:
-        env = {"HOME": str(self.run / "u"), "HERMES_HOME": str(self.run / "home"), "LANG": "C.UTF-8",
-               "LC_ALL": "C.UTF-8", "TZ": "UTC", "TERM": "xterm-256color", "HERMES_NO_UPDATE_CHECK": "1",
-               "XDG_CACHE_HOME": str(self.run / "cache"), "XDG_CONFIG_HOME": str(self.run / "u" / ".config")}
-        base = environment()
-        # Each side on a store of its own: this build converts a store it runs on (pm take-over), so pointing it
-        # at main's shared store (baseline.env) removed main's facts.json under every other run on the host.
-        runtime = own_store(self.run, Path(base["HERMES_RUNTIME_DIR"]))
-        if self.main:
-            env.update(PATH="/usr/bin:/bin", BENCH_HOME=env["HERMES_HOME"], BENCH_CWD=str(self.run / "work"))
-            return [str(launcher()), "/usr/bin/env", f"HERMES_RUNTIME_DIR={runtime}", str(hermes()), *args], env
-        env.update(PATH=base["PATH"], HERMES_RUNTIME_DIR=str(runtime),
-                   PLAYWRIGHT_BROWSERS_PATH=base["PLAYWRIGHT_BROWSERS_PATH"])
-        return [str(NEW), *args], env  # bare `hermes` on a terminal: the terminal UI
-
-    def requests(self) -> list[dict]:
-        return model_requests(self.run)
-
-
-def prepare_home(side: Side, scenario: Scenario) -> None:
-    for name in ("home", "work", "u", "cache"):
-        (side.run / name).mkdir(parents=True, exist_ok=True)
-    (side.run / "home" / "config.yaml").write_text(
-        f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{side.port}/v1\n"
-        + (ANSWERED if scenario.answered else "") + scenario.config)
-    (side.run / "home" / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-    (side.run / "work" / "notes.txt").write_text("a note for read_file\n")
-    for relative, text in scenario.files:
-        (side.run / "home" / relative).parent.mkdir(parents=True, exist_ok=True)
-        (side.run / "home" / relative).write_text(text)
-
-
-def cleaner(run: Path) -> Callable[[str], str]:
-    """Run paths, session and process ids out of a frame (they differ between the runs, not between the programs)."""
-    subs = [(re.compile(re.escape(str(run / "home"))), "$HERMES_HOME"),
-            (re.compile(re.escape(str(run / "work"))), "$WORK"), (re.compile(re.escape(str(run))), "$RUN"),
-            (re.compile(r"\b\d{8}_\d{6}_[0-9a-f]{6}\b"), "$SESSION"),
-            (re.compile(r"\blocal-[0-9a-f]{16,64}\b"), "$SESSION"),
-            (re.compile(r"\bproc_[0-9a-f]{12}\b"), "$PROCESS")]
-
-    def apply(text: str) -> str:
-        for pattern, replacement in subs:
-            text = pattern.sub(replacement, text)
-        return text
-
-    return apply
-
-
-def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], str]) -> None:
-    said = arg[side.name] if isinstance(arg, dict) else arg
-    if verb == "ready":
-        term.wait_text(READY[side.name], timeout=150, screen_only=True)
-        term.wait_idle(800, timeout=60)
-    elif verb == "type":  # paced past main's paste-burst window (50 ms): what follows a key counts as typed
-        term.type(str(said), per_key=0.01, lead=KEY_GAP)
-    elif verb == "keys":
-        term.press(*said, gap=KEY_GAP, lead=True)
-    elif verb == "paste":
-        term.paste(str(said))
-    elif verb == "wait":
-        term.wait_text(str(said), timeout=90)
-    elif verb == "idle":
-        term.wait_idle(int(said), timeout=90)
-    elif verb == "requests":
-        term.wait_for(lambda _: len(side.requests()) >= int(said), timeout=90, what=f"{said} model request(s)")
-    elif verb == "count":
-        side.frames.append(f"=== model requests so far: {len(side.requests())}")
-    elif verb == "draft":  # the composer holds this text (history recall)
-        term.wait_for(lambda t: any(re.search(rf"{PROMPT} {re.escape(str(said))}\s*$", row)
-                                    for row in t.screen_lines()), timeout=10, what=f"the draft {said!r}")
-        side.frames.append(f"=== draft: {said}")
-    elif verb == "exit":
-        code = term.wait_exit(60)
-        # main's REPL says `hermes --resume ID`; the terminal UI says main's TUI words, `hermes --tui --resume ID`
-        # (bare `hermes` is the terminal UI here, so both open it).
-        shown = clean(bytes(term.raw).decode("utf-8", "replace").replace("\r\n", "\n"))
-        resumes = {f"hermes --resume {sid}" for sid in re.findall(r"hermes (?:--tui )?--resume (\S+)", shown)}
-        side.frames.append(f"=== exit status {code}; resume lines: {sorted(resumes)}")
-    elif verb == "replay":
-        messages = [m for m in side.requests()[-1]["messages"] if m["role"] != "system"]
-        side.frames.append("=== the conversation the next turn carried\n" + clean(json.dumps(
-            [{"role": m["role"], "content": m.get("content"), "calls": [c["function"]["name"] for c in
-                                                                        m.get("tool_calls") or ()]}
-             for m in messages], sort_keys=True, ensure_ascii=False)))
-    elif verb == "results":  # what the model was told each tool call returned
-        rows = [json.dumps(m.get("content"), ensure_ascii=False)
-                for body in side.requests()[-1:] for m in body.get("messages", []) if m.get("role") == "tool"]
-        side.frames.append("=== tool results in the last request\n" + clean("\n".join(rows)))
-    elif verb == "sent":
-        texts = [as_intended(user_texts(body)) if side.main else user_texts(body) for body in side.requests()]
-        side.frames.append("=== user messages the model received\n" + clean("\n".join(
-            f"request {n}: {json.dumps(sent, ensure_ascii=False)}" for n, sent in enumerate(texts, start=1))))
-    elif verb == "consent":
-        config = (side.run / "home" / "config.yaml").read_text()
-        block = re.search(r"^telemetry:\n(?:[ ]+.*\n)+", config, re.M)
-        side.frames.append("=== telemetry kept in config.yaml\n" + (block[0] if block else "(none)"))
-    else:
-        raise ValueError(verb)
-
-
 def run_side(main: bool, name: str, scenario: Scenario, root: Path) -> str:
     run = root / name / ("main" if main else "new")
     run.mkdir(parents=True)
@@ -283,20 +142,12 @@ def run_side(main: bool, name: str, scenario: Scenario, root: Path) -> str:
         prepare_home(side, scenario)
         args = list(scenario.argv)
         for prompt in scenario.prepare:
-            argv, env = side.command(["chat", "-q", prompt, "-Q"])
-            done = subprocess.run(argv, env=env, cwd=run / "work", stdin=subprocess.DEVNULL, capture_output=True,
-                                  text=True, timeout=300, check=False)
-            found = re.search(r"session_id: (\S+)", done.stderr)
-            side.frames.append(f"=== prepared with chat -q {prompt!r} -Q (status {done.returncode}, "
+            _, said, status = run_plain(side, ["chat", "-q", prompt, "-Q"], str)
+            found = re.search(r"session_id: (\S+)", said)
+            side.frames.append(f"=== prepared with chat -q {prompt!r} -Q (status {status}, "
                                f"{'a session id' if found else 'no session id'})")
             args = [found.group(1) if found and a == "$PRIOR" else a for a in args]
-        argv, env = side.command(args)
-        with Terminal.spawn(argv, env=env, cwd=run / "work", columns=COLUMNS, lines=LINES) as term:
-            try:
-                for verb, arg in scenario.steps:
-                    act(term, side, verb, arg, clean)
-            except Timeout as stop:
-                side.frames.append(f"=== driver stopped: {str(stop).splitlines()[0]}\n{clean(term.transcript())}")
+        drive(side, scenario.steps, args, clean)
     finally:
         server.shutdown()
         server.server_close()

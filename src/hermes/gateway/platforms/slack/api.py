@@ -15,7 +15,7 @@ import json
 import os
 import re
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -75,11 +75,12 @@ class Api:
         reply = await self._sdk(method, self.client(token).api_call(method, data=_form(args or {})), timeout)
         return dict(reply.data) if isinstance(reply.data, dict) else {}
 
-    async def upload(self, token: Secret, *, filename: str, data: bytes, channel: str, thread_ts: str | None,
+    async def upload(self, token: Secret, *, files: Sequence[tuple[str, bytes]], channel: str, thread_ts: str | None,
                      comment: str | None) -> dict[str, Any]:
-        """One file shared to *channel* (in *thread_ts*) with *comment* as its message."""
-        upload = self.client(token).files_upload_v2(filename=filename, title=filename, content=data, channel=channel,
-                                                    thread_ts=thread_ts, initial_comment=comment)
+        """*files* (name, bytes) shared to *channel* (in *thread_ts*) as one message with *comment* as its text."""
+        upload = self.client(token).files_upload_v2(
+            file_uploads=[{"filename": name, "title": name, "content": data} for name, data in files],
+            channel=channel, thread_ts=thread_ts, initial_comment=comment)
         reply = await self._sdk("files.upload", upload, 120.0)
         return dict(reply.data) if isinstance(reply.data, dict) else {}
 

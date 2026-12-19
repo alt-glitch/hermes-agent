@@ -149,6 +149,23 @@ def test_enter_code_types_the_authenticator_code(tmp_path: Path, site: str) -> N
         ctx.state.close()
 
 
+def test_a_typed_code_is_masked_as_a_whole_run_and_leaves_numbers_that_contain_it(tmp_path: Path, site: str) -> None:
+    """Six digits are not a password (harness invariant 49): `main` masks a vault code as a substring in every later
+    browser result, so `PR #1482913` lost its digits. Here only the code standing alone is masked."""
+    seen: list[Question] = []
+    ctx = _ctx(tmp_path)
+    try:
+        _open(ctx, site + "/otp")
+        typed = replace(ctx, ask=_asker([SecretReply("482 913")], seen))
+        entered = _vault(typed, action="enter_code")
+        assert entered["success"] and entered["source"] == "user" and entered["filled_fields"] == 1
+        printed = json.loads(browser_exec({"code": "print('PR #1482913, order 4829130, code 482913.')"}, ctx))
+        assert printed["output"].strip() == "PR #1482913, order 4829130, code «redacted-secret»."
+        assert "482913" not in _values(ctx)          # the field itself still never comes back
+    finally:
+        ctx.state.close()
+
+
 def test_enter_code_without_an_authenticator_key_asks_the_user(tmp_path: Path, site: str) -> None:
     seen: list[Question] = []
     ctx = _ctx(tmp_path)

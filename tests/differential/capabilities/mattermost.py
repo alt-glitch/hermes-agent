@@ -16,7 +16,7 @@ from typing import Any
 
 from tests.integration.mattermost_standin import ALICE_ID, DM, StandIn
 
-from capabilities.harness import EDIT, FILES, TYPING, Rig, Step, digest, file, inbound
+from capabilities.harness import EDIT, FILES, TYPING, Rig, Step, digest, file, inbound, linked, pictures
 from hermes.core.secret import Secret
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.mattermost import MattermostAdapter, create
@@ -29,6 +29,9 @@ POST_ID = "p" * 26
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
+    "outbound:pictures:seven": pictures(*[("photo.png", f"chart {n}") for n in range(7)]),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

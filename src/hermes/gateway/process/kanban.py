@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from hermes.core.config.store import Config
 from hermes.core.config.views import KanbanSection
 from hermes.core.redact import Redactor
+from hermes.gateway.delivery import artifacts, images
 from hermes.gateway.delivery.writes import Reply
 from hermes.gateway.inbound.access import Verdict
 from hermes.gateway.types import ChatRef, ChatType, Inbound, ReplyTarget, Sender, ids
@@ -136,6 +137,12 @@ async def _deliver(runtime: Runtime, slug: str, path: Path, delivery: Delivery, 
                 chat, _ = _chat(target)
                 if not await Reply(served.lane, ReplyTarget(chat), receipt).show(text, final=True):
                     return
+                if event.kind in artifacts.KINDS:   # the task's files after its notice (`main`'s notifier)
+                    summary = event.payload.get("summary") if isinstance(event.payload, Mapping) else None
+                    await artifacts.deliver(served.lane, ReplyTarget(chat), delivery.artifacts,
+                                            summary if isinstance(summary, str) else "", delivery.result,
+                                            runtime.home, runtime.settings.media,
+                                            images.Fetcher.of(runtime.home.path, runtime.tree, runtime.environ))
             elif not await asyncio.to_thread(_local, runtime, target, receipt, text, wake=False):
                 return
             if not await asyncio.to_thread(_checkpoint, path, delivery, "ping", seen):

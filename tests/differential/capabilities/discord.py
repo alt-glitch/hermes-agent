@@ -18,12 +18,25 @@ is one). Inbound: the media kind, the mime type, the text the model reads, and t
 cached file, the rewrite's `fetch`).
 
 Kept out (`PENDING`): `threads` and `buttons`, see there.
+
+A reply's pictures (`pictures`) go as one message per ten on both sides, its text the first caption, a linked
+picture downloaded and named `image_<n>.<ext>` (its place among the message's files), a file by its name.
+
+`voice`: `main`'s `/voice channel` (`join_voice_channel` bound to `#chat`), a spoken reply (`play_tts`) and
+`/voice leave`, against the rewrite's `join_voice`, `speak` and `leave_voice`, with a voice server stand-in
+(`tests/integration/discord_voice_standin.py`) and Alice already in the Lounge. Compared: the bot's voice
+states, every frame it sent the voice server but heartbeats (they follow the clock; the DAVE version it
+offers too: `main`'s davey is 0.1.7), the encryption mode, SPEAKING, that RTP audio arrived, and that nothing
+was posted in the text channel. `main`'s side needs its `discord` extra's voice packages (`VOICE_SITE`:
+`uv pip install --target <VOICE_SITE> --python <main's python> pynacl==1.6.2 davey==0.1.7`, `main`'s lock) and
+a libopus for its PCM encoder (PyAV's, from this venv); the rewrite encodes with ffmpeg and needs neither.
 """
 
 import asyncio
 import base64
 import contextlib
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -31,19 +44,23 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from tests.integration.discord_standin import DM, StandIn
+from tests.integration.discord_standin import ALICE, CHAT, DM, LOUNGE, StandIn
+from tests.integration.discord_voice_standin import VoiceServer
 
-from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, file
+from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, approval, file, linked, pictures
 from hermes.core.secret import Secret
-from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
+from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
+from hermes.gateway.adapter import Joined as VoiceJoined
 from hermes.gateway.platforms.discord import DiscordAdapter, create
-from hermes.gateway.types import ids
+from hermes.gateway.types import Outcome, ids
 
 PLATFORM = "discord"
 TOKEN = "main-token"
 SITE = "/home/dev/workspaces/_refs/tmp/platforms/discord/site"
+VOICE_SITE = "/home/dev/workspaces/_refs/tmp/gateway-platforms/discord-voice-site"
 GATES = {"DISCORD_ALLOWED_USERS": "111,222", "DISCORD_HISTORY_BACKFILL": "false", "DISCORD_COMMAND_SYNC_POLICY": "off",
          "HERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS": "0"}
+COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
 SPEECH = "speech.ogg"   # a real Ogg/Opus file (`prepare`): both sides send it as a native voice message
 WAVEFORM = base64.b64encode(bytes([128] * 256)).decode()
 # A new message's fields discord.py always writes, at the value Discord takes when the field is absent.
@@ -61,6 +78,9 @@ CASES = {
     "outbound:voice": file("voice", SPEECH),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
+    "outbound:animation": linked("dance.gif", "a dance"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
+    "outbound:pictures:twelve": pictures(*[("photo.png", f"chart {n}") for n in range(12)]),
     "edit": EDIT,
     "delete": DELETE,
     "typing": TYPING,
@@ -70,6 +90,8 @@ CASES = {
     "inbound:audio": said("audio/mpeg", "song.mp3", "a song"),
     "inbound:video": said("video/mp4", "clip.mp4"),
     "inbound:document": said("application/pdf", "report.pdf", "the report"),
+    "buttons": Step("approval"),
+    "voice": Step("voice", {"audio": SPEECH}),
 }
 # Not compared as equal, with the reason (the plan's notes):
 PENDING = {
@@ -84,7 +106,9 @@ import asyncio, json, os, sys, urllib.request
 os.environ.update(GATES)
 os.environ["HERMES_GATEWAY_LOCK_DIR"] = os.path.join(os.environ["HERMES_HOME"], "locks")
 sys.path.insert(0, SITE)
-import discord.gateway, discord.http, yarl
+if os.path.isdir(VOICE_SITE):   # PyNaCl and davey: main's discord extra installs them with discord.py[voice]
+    sys.path.insert(1, VOICE_SITE)
+import discord, discord.gateway, discord.http, discord.opus, yarl
 from gateway.config import PlatformConfig
 from gateway.platforms.base import ProcessingOutcome
 from plugins.platforms.discord.adapter import DiscordAdapter
@@ -123,16 +147,69 @@ async def react(adapter, case):
 
 async def inbound(adapter, case):
     return await say(adapter, case, case["step"]["args"]["spec"])
-'''.replace("GATES", repr(GATES)).replace("SITE", repr(SITE)).replace("TOKEN", repr(TOKEN))
+
+
+async def custom(adapter, case):
+    if case["step"]["op"] == "voice":   # main's /voice channel, then a spoken reply (play_tts), then /voice leave
+        if not discord.opus.is_loaded():   # main's PCM playback needs a libopus; this host has PyAV's
+            discord.opus.load_opus(case["libopus"])
+        channel = adapter._client.get_channel(int(case["lounge"]))
+        joined = await adapter.join_voice_channel(channel, text_channel_id=int(case["text"]))
+        played = await adapter.play_tts(chat_id=case["text"],
+                                        audio_path=os.path.join(case["files"], case["step"]["args"]["audio"]))
+        await adapter.leave_voice_channel(channel.guild.id)
+        return {"ok": bool(joined and played.success)}
+    assert case["step"]["op"] == "approval"
+    result = await adapter.send_exec_approval(case["chat"], case["command"], "agent:main:discord:dm:" + case["chat"],
+                                              description=case["reason"])
+    return {"ok": result.success}
+'''.replace("GATES", repr(GATES)).replace("VOICE_SITE", repr(VOICE_SITE)).replace("SITE", repr(SITE)) \
+    .replace("TOKEN", repr(TOKEN))
 
 
 def prepare(standin: StandIn, step: Step, files: Path) -> None:
     speech = files / SPEECH
-    if step.op == "file" and not speech.exists():
+    if step.op == "voice":   # Alice is in the Lounge; the voice server is trusted through SSL_CERT_FILE
+        standin.voice = VoiceServer(files)
+        standin.voice_states[ALICE["id"]] = LOUNGE
+        previous = os.environ.get("SSL_CERT_FILE")
+        os.environ["SSL_CERT_FILE"] = str(standin.voice.ca)
+        standin.closers.append(lambda: _restore("SSL_CERT_FILE", previous))
+    if step.op in ("file", "voice") and not speech.exists():
         ffmpeg = shutil.which("ffmpeg")
         assert ffmpeg is not None, "ffmpeg makes the voice file"
         subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
                         "-c:a", "libopus", "-b:a", "48k", str(speech)], check=True, timeout=60)
+
+
+def _restore(name: str, value: str | None) -> None:
+    if value is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = value
+
+
+def _libopus() -> str:
+    """PyAV's own libopus (this host has no system one): `main`'s PCM playback loads it."""
+    import av
+
+    return str(next((Path(av.__file__).parent.parent / "av.libs").glob("libopus*")))
+
+
+def _voice(standin: StandIn) -> dict[str, Any]:
+    """What a voice case did: the bot's voice states, what it sent the voice server (heartbeats aside, which
+    follow the clock), whether RTP audio arrived, and anything it posted in the text channel."""
+    voice = standin.voice
+    with voice.lock:
+        frames = [f for f in voice.frames if f.get("op") != 3]
+        packets = voice.packets
+    identify = next((f["d"] for f in frames if f.get("op") == 0), {})
+    return {"bot_voice": [v.get("channel_id") for v in standin.bot_voice],
+            "voice_ops": [f.get("op") for f in frames],
+            "identify": {k: v for k, v in identify.items() if k != "max_dave_protocol_version"},
+            "mode": next(((f["d"].get("data") or {}).get("mode") for f in frames if f.get("op") == 1), None),
+            "speaking": [f["d"] for f in frames if f.get("op") == 5], "audio": packets > 0,
+            "posted": [m.get("content") for m in standin.sent(CHAT)]}
 
 
 def _ids(text: str, names: dict[str, str]) -> str:
@@ -144,7 +221,9 @@ def _ids_str(attachments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**a, "id": str(a["id"])} if "id" in a else a for a in attachments]
 
 
-def received(standin: StandIn, step: Step) -> list[dict[str, Any]]:
+def received(standin: StandIn, step: Step) -> list[dict[str, Any]] | dict[str, Any]:
+    if step.op == "voice":
+        return _voice(standin)
     with standin.lock:
         calls = list(standin.calls)
         bots = {m["id"]: m for items in standin.messages.values() for m in items if m["author"]["id"] == "900"}
@@ -169,10 +248,22 @@ def received(standin: StandIn, step: Step) -> list[dict[str, Any]]:
                 entry["files"] = [(a["filename"], a["content_type"],
                                    hashlib.sha256(files[a["url"].split("/attachments/")[1]]).hexdigest()[:16])
                                   for a in message["attachments"]]
+        if step.op == "approval" and "body" in entry:
+            entry["body"] = _card(entry["body"])
         if out and entry == out[-1] and path.endswith("/typing"):
             continue
         out.append(entry)
     return out
+
+
+def _card(body: dict[str, Any]) -> dict[str, Any]:
+    """An approval card with the values discord.py writes at Discord's default left out (an embed's `flags`
+    0, a button's `disabled` false) and each button's `custom_id` (minted per card on both sides) as `minted`."""
+    embeds = [{k: v for k, v in e.items() if (k, v) != ("flags", 0)} for e in body.get("embeds", ())]
+    rows = [row | {"components": [{k: "minted" if k == "custom_id" else v for k, v in b.items()
+                                   if (k, v) != ("disabled", False)} for b in row["components"]]}
+            for row in body.get("components", ())]
+    return body | ({"embeds": embeds} if embeds else {}) | ({"components": rows} if rows else {})
 
 
 class _Home:
@@ -215,8 +306,24 @@ async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbo
     return found, await adapter.fetch(found.media[0], 1 << 20)
 
 
+async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> dict[str, Any]:
+    if step.op == "voice":
+        await (await adapter.socket.bot.client()).wait_until_ready()   # the server's channels and voice states
+        chat = ChatRef(PLATFORM, ids.chat_id(CHAT), ChatType.GROUP)
+        joined = await adapter.join_voice(chat, ids.user_id(ALICE["id"]))
+        played = await adapter.speak(chat, files / step.args["audio"])
+        left = await adapter.leave_voice(chat)
+        return {"ok": joined == VoiceJoined("Lounge") and played and left}
+    assert step.op == "approval"
+    result = await adapter.send(approval(ReplyTarget(RIG_CHAT), step.args.get("command", COMMAND), REASON))
+    return {"ok": result.outcome is Outcome.OK}
+
+
+RIG_CHAT = ChatRef(PLATFORM, ids.chat_id(DM), ChatType.DM)
 RIG: Rig | None = Rig(
     platform=PLATFORM, cases=CASES, standin=lambda: StandIn(TOKEN), url=lambda s: f"{s.url}#{s.ws_url}",
-    main_setup=MAIN, ours=ours, chat=ChatRef(PLATFORM, ids.chat_id(DM), ChatType.DM), received=received,
-    prepare=prepare, ours_inbound=read_inbound, ours_seen=seen,
+    main_setup=MAIN, ours=ours, chat=RIG_CHAT, received=received, prepare=prepare, ours_inbound=read_inbound,
+    ours_seen=seen, ours_step=step_ours,
+    main_extra=lambda step: {"command": COMMAND, "reason": REASON} | (
+        {"lounge": LOUNGE, "text": CHAT, "libopus": _libopus()} if step.op == "voice" else {}),
 )

@@ -24,7 +24,7 @@ from typing import Any
 from PIL import Image
 from tests.integration.simplex_standin import ALICE, StandIn
 
-from capabilities.harness import FILES, Rig, Step, file, inbound
+from capabilities.harness import FILES, Rig, Step, downloaded, file, inbound, linked, send_linked
 from hermes.gateway import (
     ChatRef,
     ChatType,
@@ -54,6 +54,7 @@ def listening_file(kind: str, name: str) -> Step:
 
 CASES = {
     "outbound:image": listening_file("image", PICTURE),
+    "linked:image": Step("listening_linked", linked("photo.png", "a photo").args),
     "outbound:voice": listening_file("voice", "voice.ogg"),
     "outbound:video": listening_file("video", "clip.mp4"),
     "outbound:document": listening_file("document", "report.pdf"),
@@ -84,7 +85,8 @@ async def close(adapter):
 
 
 async def custom(adapter, case):
-    return await step(adapter, dict(case, step={"op": "file", "args": case["step"]["args"]}))
+    op = "linked" if case["step"]["op"] == "listening_linked" else "file"
+    return await step(adapter, dict(case, step={"op": op, "args": case["step"]["args"]}))
 
 
 async def inbound(adapter, case):
@@ -150,7 +152,8 @@ def _command(command: str) -> Any:
 
 def received(standin: FolderStandIn, step: Step) -> list[Any]:
     with standin.lock:
-        return [_command(c) for c in standin.commands]
+        commands = [_command(c) for c in standin.commands]
+    return [downloaded(c, step) for c in commands] if step.op == "listening_linked" else commands
 
 
 def ours(standin: FolderStandIn) -> SimplexAdapter:
@@ -159,12 +162,17 @@ def ours(standin: FolderStandIn) -> SimplexAdapter:
 
 
 async def send_listening(adapter: Any, standin: FolderStandIn, step: Step, files: Path) -> dict[str, Any]:
-    assert step.op == "listening_file"
-    out = Outbound(ReplyTarget(CHAT), file=OutFile(str(files / step.args["name"]), MediaKind(step.args["kind"])))
-
     async def sink(found: Inbound) -> None:
         return None
 
+    if step.op == "listening_linked":   # a linked picture, downloaded and sent while the adapter listens
+        async with asyncio.TaskGroup() as group:
+            group.create_task(adapter.listen(sink))
+            result = await send_linked(adapter, ReplyTarget(CHAT), step, files)
+            await adapter.close()
+        return result
+    assert step.op == "listening_file"
+    out = Outbound(ReplyTarget(CHAT), native=OutFile(str(files / step.args["name"]), MediaKind(step.args["kind"])))
     async with asyncio.TaskGroup() as group:
         group.create_task(adapter.listen(sink))
         sent = await adapter.send(out)

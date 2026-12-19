@@ -65,10 +65,26 @@ const palette = async (app: AppWindow, name: string) => {
   )
   await app.press('Enter')
 }
-const inventory = async (app: AppWindow, target = row) => {
-  await app.eval('location.hash="#/capabilities?tab=plugins"')
+/** Close a desktop plugin's detail (the palette and the Market's cards sit under it). */
+const closeDetail = async (app: AppWindow) => {
+  if (await app.eval<boolean>("!!document.querySelector('[role=dialog]')")) await app.press('Escape')
+  await app.waitFor("!document.querySelector('[role=dialog]')", 'detail closed')
+}
+/** Open a desktop plugin's card on the Market page (its detail holds the review and the actions). */
+const detail = async (app: AppWindow, target = row) => {
+  await closeDetail(app)
   await app.waitFor(`!!document.querySelector('${target}')`, 'local plugin')
-  await app.eval(`document.querySelector('${target}').closest('details').open=true`)
+  await app.click(`${target} button[aria-haspopup=dialog]`)
+  await app.waitFor("!!document.querySelector('[role=dialog]')", 'plugin detail')
+}
+/** The Market's Plugins tab under its Installed filter (every desktop plugin is a card there), then the detail. */
+const inventory = async (app: AppWindow, target = row) => {
+  await closeDetail(app)
+  await app.eval('location.hash="#/capabilities?tab=plugins"')
+  const item = `[...document.querySelectorAll('[data-catalog-toolbar] [data-slot="segmented-control"] button')].find(b=>b.innerText.trim().startsWith('Installed'))`
+  await app.waitFor(`!!(${item})`, 'Installed filter')
+  await app.eval(`(${item}).getAttribute('aria-pressed')==='true' || (${item}).click()`)
+  await detail(app, target)
 }
 let world: World | null = null
 afterEach(() => {
@@ -98,6 +114,7 @@ test(`portal: desktop plugin registers isolated live views only after review, re
     expect(await app.eval(saved)).toBe(null)
     await app.press('Escape')
     await app.waitFor(`!document.querySelector('[role=dialog]')`, 'close review')
+    await detail(app)
     await action(app, 'Review code')
     await action(app, 'Enable this version')
     await app.waitFor(`${saved}.then(value=>value?.lastChip===0)`, 'live status contribution')
@@ -121,6 +138,7 @@ test(`portal: desktop plugin registers isolated live views only after review, re
     await next.waitFor(`${saved}.then(value=>value?.starts===2)`, 'persisted consent')
     await action(next, 'Record walk')
     await next.waitFor(`${saved}.then(value=>value?.lastChip===2)`, 'saved state')
+    await closeDetail(next)
     await palette(next, 'Show trail')
     await next.waitFor(`${saved}.then(value=>value?.lastPage==='trail 2')`, 'page launched via palette')
     await inventory(next)
@@ -149,8 +167,10 @@ test(`portal: desktop plugin registers isolated live views only after review, re
         throw new Error('Failed after registration')
       }}`,
     )
+    await closeDetail(next)
     await palette(next, 'Reload desktop plugins')
     await next.waitFor(`document.body.innerText.includes('Desktop plugins reloaded')`, 'reloaded')
+    await detail(next)
     await action(next, 'Review code')
     await next.waitFor(
       `document.querySelector('[role=dialog] pre')?.textContent.includes('Failed after registration')`,
@@ -184,11 +204,13 @@ test('desktop plugin SDK template offers a working palette command and settings 
       `document.querySelector('${target}').innerText.includes('Walk journal')`,
       'loaded the actual author template',
     )
+    await closeDetail(app)
     await palette(app, 'Record walk')
     await app.waitFor(
       `window.hermes.invoke("prefs.read").then(({values})=>JSON.parse(values["hermes.desktop.plugin.values.v1/my-plugin"]??"null")?.count===1)`,
       'saved a walk',
     )
+    await detail(app, target)
     await action(app, 'Walk preferences')
     await app.waitFor(
       `location.hash==='#/plugins/my-plugin/settings' && !!document.querySelector('[data-extension=my-plugin][data-view=settings] iframe')`,
@@ -206,7 +228,10 @@ test('desktop plugin folder changes retire stale views without restarting unaffe
   const app = await w.launch()
   await guard(w, app, 'desktop-plugin-watches', async () => {
     await app.eval('location.hash="#/capabilities?tab=plugins"')
-    await app.waitFor(`document.body.innerText.includes('Desktop plugins · 0')`, 'empty inventory')
+    await app.waitFor(
+      "!!document.querySelector('[data-catalog-toolbar]') && !document.querySelector('[data-desktop-plugin]')",
+      'empty inventory',
+    )
     const folder = join(w.home, 'desktop-plugins', 'trail')
     const file = join(folder, 'plugin.js')
     mkdirSync(folder, { recursive: true })
@@ -268,3 +293,38 @@ test('desktop plugin uninstall retires commands and requires a fresh review afte
     expect(await app.eval(`!!document.querySelector('iframe[title=trail]')`)).toBe(false)
   })
 }, 120_000)
+
+/** main's published desktop half of an agent plugin (hermes-official-plugins@b108680 elevenlabs-sound-effects
+ * `desktop/plugin.js`, MIT, built against main's SDK) in an upgraded home's desktop-plugins folder. It named-imports
+ * TRANSCRIPT_DIRECTIVE_AREA, Button, Codicon and DropdownMenu* and calls ctx.onEvent: before this SDK had them the
+ * module failed to link and the row showed as failed. Now it loads; its palette commands run and degrade the way
+ * main's code does on a Desktop without the workspace and tool-media seams (a warning toast; the settings
+ * command opens Settings). */
+test(`portal: main's published elevenlabs-sound-effects desktop half loads and its commands run`, async () => {
+  const w = await World.create([])
+  world = w
+  const folder = join(w.home, 'desktop-plugins', 'elevenlabs-sound-effects')
+  mkdirSync(folder, { recursive: true })
+  copyFileSync(
+    join(import.meta.dir, 'fixture', 'elevenlabs-sound-effects.plugin.js.txt'),
+    join(folder, 'plugin.js'),
+  )
+  const target = '[data-desktop-plugin="elevenlabs-sound-effects"]'
+  const app = await w.launch()
+  await guard(w, app, 'desktop-plugin-main-half', async () => {
+    await inventory(app, target)
+    await action(app, 'Review code')
+    await action(app, 'Enable this version')
+    await app.waitFor(
+      `!!document.querySelector('iframe[title="elevenlabs-sound-effects"]') && !document.querySelector('${target}').innerText.includes('failed')`,
+      'main plugin active',
+    )
+    await palette(app, 'ElevenLabs: open sound library')
+    await app.waitFor(
+      `document.body.innerText.includes('Update Hermes Desktop to open the sound library.')`,
+      'degraded like an older Desktop',
+    )
+    await palette(app, 'ElevenLabs Sound Effects: settings')
+    await app.waitFor(`location.hash.startsWith('#/settings')`, 'settings opened')
+  })
+})

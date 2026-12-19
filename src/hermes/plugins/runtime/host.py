@@ -7,6 +7,7 @@ the binding modules, which turn declarations into rows of Hermes' own registries
 """
 
 import enum
+import functools
 import os
 import threading
 from collections.abc import Callable, Mapping
@@ -230,8 +231,10 @@ class Plugins:
         self.owner.check()
         return values
 
-    def call(self, plugin_id: str, ref: Any, *args: Any, deadline: float | None = None) -> Any:
-        """Call the plugin code *ref* names through the one boundary: the value, or `Failed`."""
+    def call(self, plugin_id: str, ref: Any, *args: Any, deadline: float | None = None,
+             keywords: Mapping[str, object] | None = None) -> Any:
+        """Call the plugin code *ref* names through the one boundary: the value, or `Failed`. *keywords* are
+        passed by name (a protocol's keyword-only arguments)."""
         from hermes.plugins.runtime.call import Failed, call
         from hermes.plugins.runtime.load import Unavailable
 
@@ -240,6 +243,8 @@ class Plugins:
             fn = activation.resolve(ref)
         except Unavailable as missing:
             return Failed(f"{missing.stage}: {missing.reason}")
+        if keywords:
+            fn = functools.partial(fn, **keywords)
         return call(fn, *args, deadline=deadline, stuck=activation.stuck, name=f"{plugin_id}:{ref}")
 
     def request_rebuild(self, session: SessionId) -> None:

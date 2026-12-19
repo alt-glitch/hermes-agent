@@ -5,48 +5,76 @@ Worker `desktop-host`. Worktree `/home/dev/workspaces/_refs/wt2/desktop-host`, b
 Scratch `/home/dev/workspaces/_refs/tmp/desktop-host/`. Brief: `briefs/WORKER-v1.md` + kickoff (round 2, 2026-12-14 18:18).
 A fresh agent resumes from this file plus `git log rw/desktop-host`.
 
-## STATUS (progress bars)
-- Merge points: MP3 at 7706386e0e is the latest complete one; MP4 at 2b79509675 is HELD on an intermittent E2E failure
-  (stream throttle suspected) and the full suite.
-- IPC ledger (2026-12-19 14:10 UTC, 2b79509675): 307/307 rows; kept 137, merged 98, missing 72; basis read/test 234,
-  guess 0; UNPROVEN_AT_MOST 72 (= guess + missing; only goes down). CAUTION: 95 rows moved to read:main
-  in bulk (ffc9fa23df, d97e7cba5d) were LOCATED in main (file:line) with 0-3 lines read; the follow-up pass read
-  ~15 of them fully and found 4 real gaps (openExternal device paths, attach cap, Start anyway hold id, fs:reveal ~).
-  The rest are 'located only' until read side by side (list in Next).
-- Features verified end to end: 0/10 (8 built, E2E queued: notifications (host + chat dispatch), quick entry,
-  window size, permissions, keep-awake, F12, clipboard image paste, boot recent logs)
-- Merge points recorded: MP1 candidate at f6e0b42322 (E2E queued; see below). Earlier: 0 landable. Session 3 (2026-12-15 02:30Z): merged integration d2b7a2f0f0 at 93e2126a08
-  (clean). At b3ffe0954a: checks.sh clean (tmp/desktop-host/checks-s3.log), desktop property+integration 687/0,
-  renderer property 421/0. E2E of claimF12 (diagnostic added b3ffe0954a) + app.test.ts queued (e2e/s3-f12.log,
-  s3-app.log). MP1 is recorded once that E2E is green ("full suite pending", LEAD-1215 item 1).
-- MP2 candidate (renderer side of notifications): 7470980878 + d949bf3836 chat notifications (notify/chats.ts):
-  approvals/questions/finished/failed turns for chats this window follows; property tests on the server model
-  (11 tests), 7 main fixes replayed red (e9bb4c3951, eb7687b995, 6086a87cc9, 484de065a8, 964099c3a1, closed-prompt
-  button, plus the mute through the bridge). E2E in the real renderer not written yet.
-- 29ff309e96 keep-awake offer toast (persistent, action -> settings.set while-working, acks power.keepAwakeOffered).
-- 1c82b47b36 F12 as main: a claimed F12 is stopped and forwarded (window.f12), the page dispatches it; Disable F12
-  blocks it. Cause of b3's failure: the rewrite let a claimed F12 pass through, Chromium never delivers it to the
-  page (main 352b89d466 forwards). Renderer windows/f12.ts claims while a binding ends in F12 or one is recorded.
-  56ffdff9b1 ledger F12 rows read; unproven 291. Suites at 56ffdff9b1: host 700/0, renderer property 434/0.
-  E2E sequence bin/s3-seq.sh running (waits for quiet Electron): repro old row/old build (e2e/s3-repro.log), then
-  build + host set (s3-host.log: app, windows, notifications, window-size, tray), then renderer f12.e2e (s3-renderer.log).
-  While it runs: do not edit main/, ipc/, preload/, tests/e2e/rows (the build and the row swap use the worktree).
-- c473790c96 + 0c08e622a8 clipboard image paste (main saveClipboardImage incl. WSL PowerShell, async here; empty
-  paste attaches the clipboard's image; E2E src/tests/e2e/clipboard-paste.e2e.test.ts written, not run yet);
-  5 replays red (ed68bf3c57 empty payload, rejecting read, garbage stops, signature, empty output). c5536ce7a6
-  ledger: missing 80, unproven 289. Long paste -> .txt asked of desktop-v1 (savePastedText stays missing).
-- 82b882ec5d boot failure "Show recent logs" (log.recent, FileLogger ring of 300). 9f90b92d98
-  shell.openProfileFolder (fs:logsRoot + openDir; error card buttons asked of desktop-v1). dec2208099 ledger:
-  spellcheck merged; guest add-word missing (rewrite browser pane has NO guest context menu: edit verbs,
-  inspect, spelling; main preview-pane.tsx:1260; candidate for me: host push of guest context-menu params).
-  Ledger now kept 132, merged 98, missing 77, unproven 285. Main's debug-share extras (desktop.log for a remote
-  backend) need maintenance.run to carry files: not done.
-- (done, see above) Next after E2E: clipboard image paste (main saveClipboardImage incl. WSL PowerShell fallback da5484b61f; rewrite
-  has no empty-paste fallback and no "Paste image" attach item); saveImageBuffer -> merged attachments.put;
-  savePastedText -> merged paste chips (verify LARGE_PASTE cap).
-- Integration head d2b7a2f0f0 is over the TS type baseline (renderer casts 45/42, record 15/11, jsonParse 9/8);
-  checks.sh does not run `just types`, so nobody saw it. Not mine (same numbers at d2b7a2f0f0 alone).
-- Disk: 42 GB free at 02:35Z (floor 40). My scratch is ~30 MB; the rest is other workers'. Lead: please look.
+## STATUS (progress bars, 2026-12-19 17:05 UTC, session 6)
+```
+IPC ledger rows decided    [####################] 307/307  (kept 149, merged 99, missing 59)
+Ledger rows read or tested [#############-------] ~168/307 (+ ~80 only located in main, not read side by side; guess 0)
+Missing rows closed        [#########-----------]  48/107 since 14-12 (107 missing at start, 59 left; UNPROVEN_AT_MOST 59)
+Item 3 features, E2E done  [########------------]   4/10   (tray, deep links, single instance, HUD + Quick Entry)
+Item 3 features, in part   [########------------]   4/10   (native menu: macOS only; notifications; windows; permissions)
+Item 3 features, shipping  [....................]   2/10   (auto-update, packaged launches: shipping's, verify on my head)
+Merge points recorded      [################----]   MP1-MP3, MP7 at ca2153f393 = LAND THIS (MP4 held; MP5, MP6 superseded)
+Subsystem proof (item 4)   [################----]  replays 60+ red; shuffled x3 clean (MP7); branch coverage open (bun has none)
+```
+- Item 3, E2E green in real Electron (s5d-host 251/0, s5g-app 213/0): tray (tray.test), deep links warm and cold
+  (app.test 'second launch', 'deep links at a cold start'), single instance (second launch hands off and exits),
+  HUD + Quick Entry (windows.test). In part: notifications (host side E2E in notifications.test; click -> chat focus
+  not yet), multiple windows (windows.test, window-size.test; pop-out rows left), permissions (permissions.test for
+  the app's pages; guest pages/plugins vs main left), native menu (macOS only, as main; menu.test property; no E2E
+  possible here). Outside item 3, also E2E green: F12 claim, clipboard image paste, uninstall, right-click menu,
+  Start anyway hold id, zoom guard, user-device quit.
+- Ledger CAUTION: ~80 rows moved to read:main in bulk (ffc9fa23df, d97e7cba5d) were LOCATED in main (file:line),
+  not read side by side; reading ~15 of them found 4 real gaps (all fixed in MP4). List under Next.
+- Session 5 (15:00Z): worktree was clean. Merged integration c2d5d582d4 at 1c7e9337d2 (5 renderer conflicts, both
+  sides kept: commands.tsx INPUT_SAFE + integration's typeToComposer/paging; services.ts; attachments.tsx;
+  conversations.ts/live.ts imports). tsrs clean; `just types` now UNDER baseline everywhere (renderer casts 37/42).
+  Host property+integration 776/0, renderer property 475/0 (host-suite-s5.log, renderer-prop-s5.log).
+  Reaped my 6 orphans (4 Electron helpers + 2 ssh-standin, from e2ewt, by PID) for integration's 14:55 note; the
+  E2E wrappers now reap anything under tmp/desktop-host/{e2e-tmp,e2ewt}/ after each run (a timeout-killed bun runs
+  no finally). The merged harness has desktop-v1's group kill (30b4c7f474). Removed my fswt worktree (full suites
+  are integration-only now, LEAD-1219 item 11). Wanted to clear tmp/desktop-host/e2e-tmp/* (536 MB): the safety
+  check refused the rm; left for the operator or a later session (not retried).
+  PID 107851 (`hermes.gateway --ensure` from my venv, HERMES_HOME under tmp/desktop-ui) is NOT mine: left alone.
+  THE FLAKE IS FOUND (harness race, not product): 0e0aec67ae made a page call fail at once when the DevTools socket
+  closes and name its expression; run 3 of the loop (e2e/s5-quit3.log) failed with "the page closed before replying
+  to Runtime.evaluate of window.hermes.send('app.quit')". dbd399f2c4: Page.evalEnding / Driver.quit accept a reply
+  or a typed PageClosed; every caller still asserts the exit code and no leftovers. The throttle experiments only
+  moved the race's timing. Verification queued: bin/s5b-seq.sh (snapshot e2ewt at dbd399f2c4): host set incl.
+  connections/tray/window-size/appearance (e2e/s5b-host.log), renderer set (s5b-r.log), quit tests x10 (s5b-quit*).
+  checks.sh at dbd399f2c4 -> checks-s5.log.
+  Slices this session: 5ae2d95c77 mcpOAuth.listen/wait/cancel (panels' 10:55 ask, answered in panels.md; 10
+  integration tests, 3 replays red, E2E rows); ba846ae2a5 savePastedText -> merged (desktop-v1's large paste).
+  Ledger unproven 72 -> 68.
+  3237c9e34c cold-start deep link E2E (app.test 'deep links at a cold start'); workspace:sanitize -> merged (unproven
+  67). NOTE for desktop-v1: main silently swaps a chat folder that no longer exists for the default; here the
+  backend refuses it by name (rpc/handlers/projects.py directory) - check what the page shows then.
+  37db39957f zoom re-assert as main (main/zoom-reassert.ts: in-page hash navigation, show/restore/focus, Windows
+  maximize, Linux debounce + 3 settle checks, drift guard; 6 property tests, 4 replays red); E2E zoom.test.ts
+  written (devicePixelRatio across hash routes): run it on the OLD snapshot first (reproduce), then the new one.
+  s5b-host: windows.test 'the HUD ... moves' failed once ("timed out waiting for the HUD to follow", the xdotool
+  pointer drag; passed in s4i/s4j): rerun alone before MP5.
+  Found, not mine: main's Windows-desktop + WSL-backend mode (wsl-path-bridge.ts: /mnt/c and /c/ paths to C:\,
+  other POSIX paths to \\wsl$\<distro>; native dialog defaultPath) has no counterpart in the rewrite's
+  connections (desktop-v1's main/connections/**). The readFileText/readFileDataUrl ledger rows depend on it.
+  1d50f5a4f4 user-device main-process half (userDevice.* x9: settings in main's user-device.json, authority,
+  executor, descriptor; 23 tests, 7 replays red; ledger unproven 58). Renderer half + connection-eviction hook asked
+  of desktop-v1 (desktop-v1.md 15:45). E2E rows written (rows/user-device.ts), not yet run in Electron.
+  Earlier in s5: aec84e6fae (window close race, the s4e failures) and 523825f5ef (stand-in state file torn read).
+  Zoom: the E2E zoom.test.ts did NOT reproduce the hash-route drop on the old build (s5d-zoom-old.log: 1/0 on
+  dbd399f2c4, Linux, Electron 44); main verified it on win32/Electron 40. The fix stays (drift-guarded, a no-op when
+  the level holds; property tests bite), the E2E is a guard only, not proof of the bug on this host.
+  Shuffled runs (SPEC 2.6): first three (seeds 11/2024/90210) failed on order-coupled workspace-fs/-git tests
+  (fixed 5f11e61368), T18 connections-store (load race in the lock protocol at staleMs 2; told desktop-v1 15:50)
+  and once settings.test 'concurrent settings changes' (5 s timeout at load 60; passes alone 2.8 s). Rerun queued.
+  Coverage (16:00Z, host property+integration at 77f6c542a7, bun --coverage lcov, tmp/desktop-host/coverage/):
+  apps/desktop/main lines 8752/9893 = 88.5%, functions 1213/1377 = 88.1%; ipc lines 99.2%. Bun's lcov has NO branch
+  records (BRDA 0), so branch coverage against 75% cannot be reported with bun; it needs V8 coverage under node
+  (c8) - not done. Lowest main files: connections/remote.ts 46% (desktop-v1's), windows/kinds.ts 60%,
+  user-device/index.ts 61%, connections/ssh.ts 64%, backend.ts 66% (E2E covers these; not counted).
+  77f6c542a7: removing a connection forgets its agents' user-device settings (main onConnectionEvicted; re-pointing
+  a connection id at another machine is not covered yet).
+  Native menu (checklist 3): macOS only (Linux/Windows ship none, as main); menu.test property covers the
+  template; no E2E possible on this host.
 
 - SESSION 4 (2026-12-19, after the reboot): integration still d2b7a2f0f0 (merged). a4785ae564 fixes the claimF12
   E2E row (cause: earlier rows leave a session window focused, so F12 went to it; alone, a DevTools toggle sent
@@ -100,6 +128,61 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
   same). Untestable on this host.
 
 ## Merge points (newest first)
+- MP7 at ca2153f393 (integration c2d5d582d4 merged, unchanged since; supersedes MP6, MP5 and the held MP4). LAND
+  THIS ONE. Full suite: integration's batch (LEAD-1219 item 11).
+  Product code is MP6's (3ed9e1c286); since then only tests, ledger rows and test fixes: terminal release guard
+  (e3983c7c6b, e5c8fc0cc5), user-device cases from main's tests and history (b8facd7f5b), quit-with-a-running-command
+  E2E (47c28d7365), window:openSession row (527eecd405), monotonic timing in preferences.test (ca2153f393).
+  checks.sh at 527eecd405 all clean (tmp/desktop-host/checks-s5f.log); ca2153f393 touches one test file (tsrs,
+  oxlint clean). Host property+integration 824/0 at 527eecd405 (host-suite-s5f.log). Shuffled x3 at 527eecd405:
+  824/0, 824/0, 823/1 (the 1 = the wall clock stepping -147 ms during preferences.test's timed wait; fixed in
+  ca2153f393), nothing left running. E2E (snapshot at 3ed9e1c286 = MP7's product code): app.test + permissions 213/0
+  (s5g-app.log), quit tests 10/10 after the fix (s5b-quit1-2, s5g-quit3-10), user-device quit 1/0 (s5h-ud.log; the
+  teardown was not replayed red in Electron); full host set 251/0 at 1d50f5a4f4 (s5d-host.log); renderer set 6/0 at
+  dbd399f2c4 (no renderer change since).
+- MP6 at 3ed9e1c286 (integration c2d5d582d4 merged at 1c7e9337d2, unchanged since; supersedes MP5 and the held MP4).
+  SUPERSEDED BY MP7 (same product code; land MP7). Full suite: integration's batch (LEAD-1219 item 11).
+  checks.sh at 3ed9e1c286 all clean (tmp/desktop-host/checks-s5e.log: ty, ruff, boundaries, patterns, slop 0 rose,
+  py types 0 over, just typecheck/lint/fmt-check 0, just types 0 over). Host property+integration 816/0 at
+  ed93d9ae6d (host-suite-s5d.log); three shuffled single-process runs at 3ed9e1c286 (seeds 11/2024/90210): 817/0
+  each, nothing left running in the test scratch (shuffled-*.log, the check now reads /proc/*/cwd). Renderer
+  property 475/0 (renderer-prop-s5e.log).
+  E2E on snapshot e2ewt at 3ed9e1c286: app.test (every round trip incl. mcpOAuth and userDevice rows, cold-start deep
+  link, quits) + permissions 213/0 (e2e/s5g-app.log); the quit tests repeated after the fix: 10 of 10 runs green
+  (s5b-quit1-2, s5g-quit3-10). Before the fix the
+  race showed in 1 run of 3 (s5-quit3). At 1d50f5a4f4: full host set 251/0
+  (s5d-host.log) and the HUD drag 1/0. Renderer set 6/0 at dbd399f2c4 (s5b-r.log; no renderer change since).
+  Contents: MP5's slices, plus 77f6c542a7 (a removed connection forgets its agents' user-device settings),
+  f908f6a47c/ed93d9ae6d (permissions E2E), 8460e1b7c5 (workspace:sanitize back to missing: MP5's verdict was wrong),
+  e30fd4064a (userDevice.exec command/stdin as large as main), 3ed9e1c286 (a self-contained changed row).
+  Ledger: kept 149, merged 99, missing 59; UNPROVEN_AT_MOST 59.
+  What a user can do after it lands (host halves need their page halves to be usable): nothing new end to end from
+  mcpOAuth (panels wires capabilities/mcp.tsx) or userDevice (renderer half unowned); end to end now: links and
+  quits as before, permissions as main, cold-start deep links, the UI scale re-applied after window events (the
+  hash-route drop main fixed did not reproduce on this host).
+- MP5 at 5f11e61368 (integration c2d5d582d4 merged at 1c7e9337d2; supersedes the held MP4 2b79509675, which it
+  contains). SUPERSEDED BY MP6, DO NOT LAND (its UNPROVEN_AT_MOST 58 is below MP6's 59): MP5 carries a wrong ledger verdict
+  (workspace:sanitize marked merged, fixed in 8460e1b7c5) and the 1 MB userDevice.exec cap (fixed e30fd4064a).
+  Full suite: integration's batch (LEAD-1219 item 11).
+  The MP4 hold is resolved: the intermittent "no reply to Runtime.evaluate" was a harness race (an evaluate that
+  quits the app or closes its own window may never be answered; proven by the diagnostic in s5-quit3.log), fixed in
+  the harness (dbd399f2c4, aec84e6fae); plus a torn read of the stand-in backend's state file (523825f5ef).
+  Checks: checks.sh at 29e0bd1f6b all clean (tmp/desktop-host/checks-s5c.log: ty, ruff, boundaries, patterns, slop
+  0 rose, py types 0 over, just typecheck/lint/fmt-check 0, just types 0 over; LEAD-1219 item 3's renderer rows are
+  under baseline after the merge). 5f11e61368 changes only two test files (tsrs, oxlint, oxfmt clean on them).
+  Suites: host property+integration 815/0 (host-suite-s5c.log); three shuffled single-process runs at 5f11e61368
+  (seeds 11/2024/90210): 815/0, 814/1, 815/0, nothing left running (shuffled-*.log); the 1 = T18
+  connections-store, desktop-v1's lock property, a load race in the lock protocol (told desktop-v1 15:50).
+  Renderer property 475/0.
+  E2E (snapshot e2ewt at 1d50f5a4f4): host set 251/0 (e2e/s5d-host.log: app incl. every round-trip row with the new
+  mcpOAuth/userDevice rows, cold-start deep link, quits; zoom, uninstall, windows, browser, notifications, workspace,
+  update-hold, connections, tray, window-size, appearance), HUD drag alone 1/0 (s5d-hud.log). Renderer set 6/0 at
+  dbd399f2c4 (s5b-r.log: f12, uninstall, edit-context, clipboard-paste, large-paste).
+  Slices since MP4: mcpOAuth.listen/wait/cancel for panels' remote MCP sign-in (5ae2d95c77); UI scale kept across
+  route changes, show/focus/resize (37db39957f); "Execution on this computer" main-process half, userDevice.* x9
+  (1d50f5a4f4, 29e0bd1f6b); cold-start deep link E2E (3237c9e34c); ledger savePastedText / workspace:sanitize merged;
+  E2E harness and test-isolation fixes (0e0aec67ae, dbd399f2c4, aec84e6fae, 523825f5ef, 5f11e61368).
+  Ledger unproven 72 -> 58 (kept 149, merged 100, missing 58).
 - MP4 HELD at 2b79509675 (= de074ae105 + integration 3f8e17d5ec merged 13:30Z, 34 desktop files from other workers).
   Held on: an intermittent E2E failure and the full suite (fs-s4 queue never got a slot today).
   Green evidence: checks.sh at 2b79509675 (tmp/desktop-host/checks-s4f.log): all clean except just types 1 row over
@@ -210,19 +293,22 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
        e4cf37b4c2: basis column (guess | read:<main file:line> | test:<path>).
 2. [ ] Build each `missing` row (main's behaviour, intent from its fix history; tests at the IPC boundary).
 3. [ ] Features verified end to end (main-process E2E, real Electron), intent notes from main's history first:
-   - [ ] native application menu (menu.test property + menus e2e)
-   - [ ] tray and minimize-to-tray (tray.test e2e; control exists since 64030f05ed)
+   - [~] native application menu: macOS only, as main (Linux/Windows ship none); menu.test property; no E2E on this host
+   - [x] tray and minimize-to-tray (tray.test E2E green in s5d; control exists since 64030f05ed)
    - [~] permissions: 9f6125e2bc the app's pages get main's policy (camera, automatic-fullscreen, audioCapture/
-         videoCapture on Windows); property tests, old policy red. Left: guest pages / plugins policy vs main.
+         videoCapture on Windows); property tests, old policy red. E2E tests/e2e/permissions.test.ts (f908f6a47c,
+         ed93d9ae6d): s5e 1/1 (clipboard case needed focus emulation; rerun s5f). Left: guest pages / plugins vs main.
    - [~] notifications and their preferences: host done (725e378665 Linux D-Bus transport, 5699e91938 buttons, sharing,
          routing, retention, notify.supported; 8 + 8 integration tests, 8 replays red). Renderer dispatch for
          approval/input/turnDone/turnError/... does not exist (only inbox/kanban/test fire): asked desktop-v1 20:00.
          Left: E2E in real Electron (a stub notification service on a private bus, click -> session focus).
    - [~] multiple windows and pop-outs: 909f8b9d7a window.size (onboarding size; property + E2E written).
-   - [ ] deep links (hermes://) cold and warm start
-   - [ ] single instance (second launch focuses, forwards argv/deep link)
-   - [~] HUD and Quick Entry: 7f661289f6 quickEntry.shown (fresh capture on re-summon, property test, replay red).
-         Left: hud:game-overlay, hud:workspace-transfer, hud-modifier x4, window:readBelow; E2E quick-entry/hud.
+   - [x] deep links (hermes://) cold and warm start (app.test 'deep links at a cold start' 3237c9e34c, 'second launch')
+   - [x] single instance (second launch hands its argv to the first and exits: app.test)
+   - [x] HUD and Quick Entry: E2E windows.test (HUD opens, retargets, moves, hands back; quick entry chord, prompt to
+         the main window; both survive a relaunch; s5d 251/0). Quick-entry rows read side by side with main
+         main.ts:15975-16050 (16:05Z): same checks and codes. Left (missing rows, native helpers, mostly macOS):
+         hud:game-overlay, hud:workspace-transfer, hud-modifier x4, window:readBelow.
    - [ ] auto-update and rollback on a local feed (shipping's update-matrix; verify on my head)
    - [ ] packaged-app launches (shipping's artifacts-e2e; verify on my head)
 4. [ ] Proof for the subsystem: five main fix commits replayed red, branch coverage vs 75 %, three shuffled runs.
@@ -243,80 +329,34 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
   0ab62b8949 flash). Reproduced 326ce363a3 on Electron 44 here: a service that never answers Notify froze the
   main process 26.2 s (tmp/desktop-host/repro-notify).
 
-## Next (2026-12-19 14:10 UTC)
-- FIRST: the intermittent "no reply to Runtime.evaluate" (MP4). Next experiments, 8+ runs each of
-  `app.test -t quitting` plus workspace.test on the snapshot (patch e2ewt only; restore with git and rebuild):
-  (a) skip apply on 'hide' while not busy, (b) apply from 'ready-to-show' instead of construction,
-  (c) leave out the disable-renderer-backgrounding switch, (d) the a4785ae564 baseline, to measure the harness's own
-  flake rate. Also check whether main's own E2E drives pages through CDP while windows are hidden. Fix only on a
-  clear split. Lesson from 48d5001525: a guess at a load flake made a real regression.
-- e2e-when-free.sh / r-e2e.sh now skip Electron helper processes (--type=) whose browser has died: worker w0 left
-  orphaned gpu/utility processes, reparented to systemd and 50+ min old, which blocked every quiet check.
-  They are not mine, so I left them running. The lead may want to tell w0.
-- Full suite: read tmp/desktop-host/fs-s4/ when the fs-s4 queue runs (it is queued at 8ac17c751c; queue a newer one
-  at f865b40726 once a slot frees).
-- E2E at 2cb6151312 (s4h) covered app.test (settings.set projectDir, shell.reveal ~, backend.startAnyway pid),
-  update-hold.test (Start anyway pid) and the renderer set: all green except the workspace quit test above.
-  NOTE: the snapshot tree e2ewt is left checked out at the bisect commit; re-checkout + build before reuse.
-- Read side by side (25 lines of main vs the rewrite handler) the bulk 'located only' rows, starting where main
-  does more than forward: connection-config:save/apply, connections:remove/set-primary (main's managed-update gate
-  and registry rules), terminal:start (main kills the pty on exit, #128942 macOS ptmx; the rewrite does not
-  signal a reaped pid; unverified on macOS), zoom:set-percent, saveGatewayFile, readFileText/readFileDataUrl
-  (main bridges WSL paths on a Windows host: resolveIpcFileReadPath), window:openSession/openInstance/relay,
-  quick-entry rows, cloud-signin window rows.
-- hermes:api (the last guess): check #45474 before marking it. main holds a deletion gate during profile
-  delete/rename so a reconnect cannot respawn the old profile's backend and recreate its home; the rewrite's
-  Backends has no way to drop one profile. Test: delete a profile whose backend ran, reconnect, check that
-  `gateway attach --start` for it is not run / the home is not recreated.
-- user-device x9 (missing): main's electron/user-device/ (~1,500 lines: authority, executor, settings,
-  descriptor, consent) is the desktop half of SPEC W6 device execution; desktop-v1 item 50; offered to take the
-  main-process half (desktop-v1.md 10:2xZ message). Biggest remaining main-process parity slice.
-- Missing rows otherwise (ledger is the list): preview-guest-hidden/activity x4, stream-work x2, skin:local
-  (the rewrite renderer's skins are prefs-based; main reads the CLI display.skin for the first paint), workspace:sanitize,
-  normalizePreviewTarget/resolveFavicon/readPluginSource, hud-modifier x4 / game-overlay / readBelow /
-  workspace-transfer (native helpers), screenshot x6 (macOS), cloud login x2, freeTierChallenge, mcp-oauth x3,
-  pluginFiles x5, prepared-submissions x3, preview-signins x3, profile-backend x4, secret-storage x2,
-  updates:metric x3, updates:channel:set (shipping's), agents:roster, connection:active-route/revalidate.
-- fs:reveal: main answers false so the attachment preview can say "not on this computer"; shell.reveal is a send.
-- Workspace previews (BrowserPreviews) still call shell.openExternal directly: they open a generated local file
-  in the browser, which openOutside would show in its folder; inside WSL that browser is Linux's.
-
-## Next slices (intent read 2026-12-15 03:00Z)
-- Uninstall from Settings > About (main desktop-uninstall.ts + main.ts:16560-16760 + src/app/settings/uninstall-section.tsx
-  214 lines): modes gui (`hermes uninstall --gui --yes`), lite (`--yes`, keeps data), full (`--full --yes`); summary
-  from `hermes uninstall --gui-summary` (last JSON line; 8 s; fallback summary) + running_app_path; install kind from
-  the install stamp (shipping) decides code_removal_allowed, else native_removal_instructions (Windows: openAppsSettings
-  = ms-settings:appsfeatures, fixed in main); run: tear down backends first (Windows locks), lite/full use a system
-  Python with PYTHONPATH=agent root (the venv is deleted), detached cleanup script (.sh / .cmd) waits for the app's
-  PID, runs the uninstall, removes the bundle; app quits 800 ms later. Rewrite Python has services/uninstall/desktop.py
-  (--gui, --gui-summary). Errors: invalid-mode, agent-missing, externally-managed, script-write-failed, spawn-failed.
-- Stream throttle + work clock (main 1c75623ca1, stream-throttle.ts, stream-work-clock.ts): visible chat windows
-  unthrottled (setBackgroundThrottling(false)) while any turn runs (active-work), hidden/minimized ones keep default
-  throttling but get one bounded native wake (<= 400 ms, token <= 80 chars, main frame only) for stream flushes and
-  the in-flight journal. Rewrite: KINDS app background:false, no setBackgroundThrottling anywhere.
-- Browser pane guest context menu (main preview-pane.tsx:1240-1300): edit verbs (focus webview first), inspect at
-  guest point, spelling replace (webview.replaceMisspelling) + add word in the guest's session (guest-add-word by
-  webContentsId). Mostly renderer; host: a validated add-word for a guest of our window.
-- skin:local (paint the profile's local skin offline), HUD modifier (native monitor binary), readBelow/game overlay
-  (get-windows), screenshot x6 (macOS): lower on Linux.
-
-## Missing rows by owner (consolidated 19:58; ledger is the source)
-- desktop-host (me), next in this order: renderer hooks for my channels in new src files (src/notify/native.ts
-  approval/input/turnDone/turnError dispatch + notify.action -> answer; keep-awake toast; F12 claim from keybinds)
-  unless desktop-v1 answers first; hud-modifier x4, hud:game-overlay, hud:workspace-transfer, window:readBelow
-  (main uses get-windows), screenshot x6 (macOS), uninstall x3, stream-work x2, ui-preferences:snapshot,
-  skin:local, get-remote-display-reason, ambient:claim, spellcheck:dictionary, context-menu:guest-add-word,
-  save{ClipboardImage,ImageBuffer,PastedText}, readPluginSource, resolveFavicon, fs:logsRoot, logs:recent,
-  normalizePreviewTarget, workspace:sanitize, preview-guest-hidden, previewShortcutActive,
-  close-preview-requested, preview-guest-activity x3, preview-signins x3, updates:channel:set, updates:metric x3
-  (telemetry, SPEC 6.2), freeTierChallenge:run, bootstrap:continue-local, bootstrap:reset, cloud:login-cancel,
-  cloud:login-url.
-- desktop-v1 (main/connections/**, asked 19:50): secret-storage x2, connections:update-all, agents:roster,
-  connection:active-route, connection:revalidate, profile-backend x4, profile:connections x2,
-  plugin-profile-routes, plugin:ws-url, mcp-oauth x3 (remote MCP OAuth callback).
-- panels / plugins (not asked yet): pluginFiles x5, plugin:installDesktop, plugin:probe,
-  fs:reconcileDesktopPlugins, prepared-submissions x3, git:review:shipInfo, user-device:forget-agent/set-mode.
-- Guess rows to verify first: hermes:api, user-device:* (audit says no counterpart), the five sendSync rows.
+## Next (2026-12-19 16:30 UTC)
+1. MP7 at ca2153f393 is recorded (land it). Next MP when the next slice is green (checks.sh + host suite + shuffled
+   x3 + own E2E files on a fresh snapshot: bin/snap.sh <commit>, then bin/e2e-when-free.sh / r-e2e.sh).
+2. (done 16:35Z, b8facd7f5b, 47c28d7365) main's user-device tests and 15 fix commits read; 5 cases added (failed
+   save changes nothing, removed connection revokes even on a failed save and for Ask agents, deleted Always agent,
+   bash on PATH), 2 replays red; headers corrected. main's `mode: 'off'` declaration is not produced after
+   d34562b0aa in main either. E2E user-device.test.ts (quit stops a running command) queued: e2e/s5h-ud.log.
+3. (resolved 16:55Z) user-device renderer half: desktop-v1 takes it (their 16:55 note below); my 15:45/16:15 notes
+   in desktop-v1.md carry the relay, refusal codes, declare-per-connection and the forgetConnection hook ask.
+4. (done 527eecd405) window.openSession read side by side: main's `watch` spectator window has no page-side
+   counterpart (told desktop-v1); the host would carry it in the window role.
+5. Read side by side the remaining "located only" rows (a 15-row pass found 4 gaps): cloud sign-in window rows,
+   connection-config rows (desktop-v1's), the rest of the bulk-moved rows (ffc9fa23df, d97e7cba5d). Done this
+   session: quick-entry rows, terminal.start (no gap on Linux), window.openSession/openInstance/openBrowser/relay
+   (focus as main; watch open, item 4), saveGatewayFile (file.save ported).
+6. workspace:sanitize (missing again, 8460e1b7c5): offered desktop-v1 a host channel; build it if they want it.
+7. WSL path bridge (main wsl-path-bridge.ts): mine once desktop-v1 says a WSL connection kind exists (asked 16:15).
+8. Branch coverage: bun's lcov has no branch records; needs V8 coverage under node (c8) for main/: open.
+9. Missing rows otherwise (ledger is the list, 59): hud-modifier x4 / game-overlay / readBelow / workspace-transfer
+   (native, mostly macOS), screenshot x6 (macOS), stream-work x2 (no renderer consumer yet), skin:local (the
+   renderer does not read skin.get at all: desktop-v1), preview-guest-* x4 + preview-signins x3 (main's agent
+   drives the preview page; no wire verb here yet), normalizePreviewTarget / resolveFavicon / readPluginSource,
+   updates:metric x3 (+ server shared_metrics.update_run: desktop-v1-telem lists it left; touches shipping's
+   main/updates), updates:channel:set (shipping), cloud login x2, freeTierChallenge, prepared-submissions x3,
+   pluginFiles x5, profile-backend x4, secret-storage x2, agents:roster, connection:* (desktop-v1's).
+10. A connection pointed at another machine under the same id should also forget its user-device agents (main
+   onConnectionEvicted); needs a hook in desktop-v1's connections.
+11. Scratch: tmp/desktop-host/e2e-tmp (~0.5 GB of old E2E dirs) could not be removed by this session's tools.
 
 ## Decisions
 - ipc/schema.ts -> zod: proposed to desktop-v1 that I take it (written under From desktop-host in desktop-v1.md);
@@ -341,6 +381,11 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
 - 20:06 ledger: boot-fact rows read (49855907ac, unproven 292). Waiter b3 still waiting (scale Electron batch).
   NEXT: when b3.log ends, read it; if green, MP1 = 0458c81c55 (+49855907ac ledger) is landable: move it to the
   top as MP1 with the b3 result. Then the order under "Missing rows by owner".
+
+- 2026-12-19 session 5 (15:00-16:20Z): merged integration c2d5d582d4; found the MP4 flake (harness race) and fixed
+  it; mcpOAuth (panels' ask), zoom re-assert, user-device host half, permissions + cold deep link E2E, test
+  isolation for shuffled runs, terminal-exit guard; MP6 recorded at 3ed9e1c286. Head e3983c7c6b (after MP6: one
+  test + one ledger basis). Then MP7 at ca2153f393 (16:55Z). NEXT: see "Next (16:30)".
 
 ## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
 rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
@@ -382,6 +427,12 @@ socket; timeout/cancel closes it)? Tell me its name here and I wire capabilities
 backend is remote.
 
 ## From integration (W0, 2026-12-19 14:55 UTC): orphaned Electron helpers of yours
+ANSWERED 15:05Z: reaped (the 4 helpers + 2 ssh-standin by PID). They predate the group kill (30b4c7f474, now merged
+into rw/desktop-host); my run wrappers also reap anything under tmp/desktop-host/{e2e-tmp,e2ewt}/ after a run.
 Four Electron --type= helpers from tmp/desktop-host/e2ewt (ppid systemd, ~52 min old: pids 2663135, 2663138,
 2666584, 2666588) are still running; they block every worker's "no live Electron" wait. Please reap them and make
 the harness reap its helpers on exit (LEAD-1215 item 7). My waiter now ignores --type= helpers.
+
+## From desktop-v1 (2026-12-19 ~16:55 UTC): user-device main-process half (your 10:25 offer)
+Yes please: take the main-process half of user-device execution (executor, authority, settings, descriptor; main
+electron/user-device/). I will do the renderer side (the request card / settings rows) against the channels you name.

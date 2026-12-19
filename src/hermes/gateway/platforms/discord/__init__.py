@@ -25,22 +25,28 @@ write whose answer was lost is settled by sending it again (`resolve`). Lengths 
 """
 
 import asyncio
+import dataclasses
 import datetime
 import hashlib
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.core.i18n import Strings
+from hermes.core.units import Millis, millis
+from hermes.gateway.adapter import Command, Fatal, Sink, VoiceIdle, VoiceInfo, VoiceJoin
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.discord import commands as _commands
-from hermes.gateway.platforms.discord import uploads
+from hermes.gateway.platforms.discord import uploads, voice
 from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
 from hermes.gateway.platforms.discord.format import render, strip_mention, thread_name
 from hermes.gateway.platforms.discord.gateway_socket import (
     DIRECT_MESSAGES,
     GUILD_MEMBERS,
     GUILD_MESSAGES,
+    GUILD_VOICE_STATES,
     GUILDS,
     MESSAGE_CONTENT,
     Socket,
@@ -54,16 +60,24 @@ from hermes.gateway.types import (
     Buttons,
     ChatRef,
     ChatType,
+    Decision,
     Identity,
+    ImageLinks,
     Inbound,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
+    Outcome,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
     SendResult,
     Settle,
+    UserId,
     ids,
 )
 
@@ -82,10 +96,23 @@ UNAUTHORIZED = ("This bot is private and you're not on its allowed list. If you 
 _RAW_MENTION = re.compile(r"<@!?(\d+)>")
 _VOICE_MESSAGE = 1 << 13
 _STYLES = {"once": 3, "approve": 3, "yes": 3, "always": 1, "session": 2, "deny": 4, "cancel": 4, "no": 4}
+_DECISION_STYLES = {Decision.ONCE: 3, Decision.SESSION: 2, Decision.ALWAYS: 1, Decision.DENY: 4}
+APPROVAL_QUESTION = "Do you want Hermes to run this command?"   # platform.discord.approval.question
+APPROVAL_COMMAND_LABEL = "Requested command:"                  # platform.discord.approval.requested_command_label
+APPROVAL_REASON_BUDGET = 300   # `main`'s _EA_REASON_BUDGET: the reason shares the 2000-character content
+ORANGE = 0xE67E22              # discord.Color.orange()
+# discord.Color green / blue / purple / red / dark_grey: a pressed card's embed (`main`'s ExecApprovalView)
+RESOLVED_COLORS = {Decision.ONCE: 0x2ECC71, Decision.SESSION: 0x3498DB, Decision.ALWAYS: 0x9B59B6,
+                   Decision.DENY: 0xE74C3C}
+DARK_GREY = 0x607D8B
+BUTTONED = 256   # messages sent with buttons, remembered so an edit without them takes them away
+_ENGLISH = Strings()   # a pressed card's footer (`main` worded it in the display language)
 
 
 class DiscordAdapter:
-    def __init__(self, rest: Rest, socket: Socket, chats: Chats, joined: Joined, policy: Policy) -> None:
+    def __init__(self, rest: Rest, socket: Socket, chats: Chats, joined: Joined, policy: Policy, *,
+                 voice_idle: float = voice.IDLE, playback_floor: float = voice.PLAYBACK_FLOOR,
+                 lead_silence_ms: Millis = voice.LEAD_SILENCE_MS) -> None:
         self.rest = rest
         self.socket = socket
         self.chats = chats
@@ -95,7 +122,8 @@ class DiscordAdapter:
                          long=policy.batch, split=policy.batch_split, split_len=1900) if policy.batch > 0 else None)
         self.caps = AdapterCaps(max_len=MAX_LEN, edit=True, delete=True, typing=True, typing_every=8.0,
                                 reactions=policy.reactions, threads=True, buttons=True, resolves=True, max_parts=8,
-                                settle=settle, inline_text_files=True,
+                                settle=settle, inline_text_files=True, image_links=ImageLinks.FILE,
+                                pictures=uploads.PICTURES,
                                 files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE,
                                                  MediaKind.AUDIO, MediaKind.VIDEO}))
         self.me = Identity("", None)
@@ -104,6 +132,11 @@ class DiscordAdapter:
         self._failed: set[str] = set()
         self._opening = asyncio.Lock()
         self._reacted: dict[str, str] = {}
+        self.strings = Strings()
+        self._buttoned: dict[str, bool] = {}   # messages sent with buttons, oldest first (`BUTTONED`)
+        self.voice = voice.Voice(socket.bot, chats, self._notify, idle=voice_idle, playback_floor=playback_floor,
+                                 lead_silence_ms=lead_silence_ms,
+                                 left_notice=self.strings("platform.discord.voice.left_inactivity"))
 
     # --- connection ------------------------------------------------------------------------------
 
@@ -115,6 +148,17 @@ class DiscordAdapter:
         return self.me
 
     async def listen(self, sink: Sink) -> None:
+        try:
+            async with asyncio.TaskGroup() as group:   # the voice channels' idle timers run while it listens
+                watching = group.create_task(self.voice.watch(), name="discord-voice-idle")
+                try:
+                    await self._read(sink)
+                finally:
+                    watching.cancel()
+        except BaseExceptionGroup as grouped:   # only reading raises (the watcher keeps its own errors)
+            raise grouped.exceptions[0] from None
+
+    async def _read(self, sink: Sink) -> None:
         async for kind, data in self.socket.events():
             if kind == "MESSAGE_CREATE":
                 inbound = await self._quietly(self._message(data))
@@ -126,7 +170,33 @@ class DiscordAdapter:
                 self.chats.learn(kind, data)
 
     async def close(self) -> None:
+        await self.voice.close()
         await self.socket.close()
+
+    # --- voice channels (`VoiceChannels`) ------------------------------------------------------------
+
+    async def join_voice(self, chat: ChatRef, user: UserId | None) -> VoiceJoin:
+        return await self.voice.join(chat, user)
+
+    async def leave_voice(self, chat: ChatRef) -> bool:
+        return await self.voice.leave(chat)
+
+    def in_voice(self, chat: ChatRef) -> bool:
+        return self.voice.bound(chat)
+
+    def voice_info(self, chat: ChatRef) -> VoiceInfo | None:
+        return self.voice.info(chat)
+
+    async def speak(self, chat: ChatRef, path: Path) -> bool:
+        return await self.voice.play(chat, path)
+
+    def on_idle(self, listener: VoiceIdle) -> None:
+        self.voice.on_idle(listener)
+
+    async def _notify(self, channel_id: str, text: str) -> None:
+        result = await self._post(channel_id, {"content": text, "allowed_mentions": {"parse": []}})
+        if result.outcome is not Outcome.OK:
+            log.warning("discord: the voice notice was not posted: %s", result.error)
 
     async def _quietly(self, work: Any) -> Inbound | None:
         """One event's translation; a payload it cannot read is logged, never the end of the connection."""
@@ -279,16 +349,26 @@ class DiscordAdapter:
         base = self._base(out, channel_id)
         known = self.chats.channels.get(channel_id)
         forum = known is not None and known.forum
+        limit = max(uploads.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
+                    if known is not None else 0)
         if out.file is not None:
-            limit = max(uploads.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
-                        if known is not None else 0)
             result = await uploads.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
+        elif isinstance(out.native, OutPictures):
+            files = tuple(item for item in out.native.items if isinstance(item, OutFile))
+            result = await uploads.pictures(self.rest, channel_id, files, base, limit=limit, forum=forum,
+                                            strings=self.strings)
         elif forum:
             result = await self._forum_post(channel_id, base, out.text)
+        elif isinstance(out.native, OutApproval) and len((card := approval_message(out.native))["content"]) <= MAX_LEN:
+            result = await self._post(channel_id, base | card)
         else:
             result = await self._post(channel_id, base | {"content": render(out.text)})
         if result.outcome.value == "ok" and out.target.chat.chat_type is ChatType.THREAD:
             await self.joined.mark(channel_id)
+        if result.outcome.value == "ok" and result.message_id and out.buttons:
+            self._buttoned[result.message_id] = True
+            while len(self._buttoned) > BUTTONED:
+                self._buttoned.pop(next(iter(self._buttoned)))
         return result
 
     def _base(self, out: Outbound, channel_id: str) -> dict[str, Any]:
@@ -364,8 +444,12 @@ class DiscordAdapter:
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         body: dict[str, Any] = {"content": render(out.text), "allowed_mentions": self.policy.mentions.payload()}
-        if out.buttons:
-            body["components"] = components(out.buttons)
+        if out.buttons or self._buttoned.pop(message_id, False):   # a PATCH without `components` leaves a
+            body["components"] = components(out.buttons)          # message's buttons live
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            drawn = resolved_message(out.native, out.native.resolved)
+            if len(drawn["content"]) <= MAX_LEN:   # else it went as the gateway's own card: redrawn as that
+                body = drawn | {"allowed_mentions": self.policy.mentions.payload()}
         answer = await write(self.rest.call("PATCH", f"/channels/{out.target.chat.chat_id}/messages/{message_id}",
                                             body=body))
         result = _result(answer)
@@ -440,6 +524,42 @@ class DiscordAdapter:
         return reply.ok
 
 
+def approval_message(card: OutApproval) -> dict[str, Any]:
+    """The approval card as `main`'s Discord sent it: the words in the content (an embed alone can be
+    invisible on web and mobile), the command in a `bash` fence its backticks cannot close, the reason cut
+    to 300 characters, an orange embed titled with the header, and one row of buttons: Allow Once green,
+    Allow Session grey, Always Allow blurple, Deny red. Past Discord's 2000 characters the adapter sends the
+    gateway's own card instead (it fits one message), so the command is never cut with Allow offered."""
+    code = approval_card.fence(card.command)
+    content = (f"⚠️ **{card.header}**\n\n{APPROVAL_QUESTION}\n\n**{APPROVAL_COMMAND_LABEL}**\n"
+               f"{code}bash\n{card.command}\n{code}\n"
+               f"**{card.reason_label}:** {approval_card.fit(card.reason, APPROVAL_REASON_BUDGET)}")
+    content += f"\n\n{card.deadline}" if card.deadline else ""
+    row = [{"type": 2, "style": _DECISION_STYLES[c.decision], "label": c.button.label[:80],
+            "custom_id": c.button.data[:100]} for c in card.choices]
+    return {"content": content, "embeds": [{"type": "rich", "title": f"⚠️ {card.header}"[:256], "color": ORANGE}],
+            "components": [{"type": 1, "components": row}] if row else []}
+
+
+def resolved_message(card: OutApproval, resolution: Resolution) -> dict[str, Any]:
+    """A pressed card as `main`'s Discord stamped it (`_finalize_embed`): the words kept, the embed recoloured
+    (green once, blue session, purple always, red deny; dark grey when it was no longer waiting) with a footer
+    saying what the press came to and who pressed (`platform.discord.approval.by_user`), every button
+    disabled."""
+    drawn = approval_message(dataclasses.replace(card, resolved=None))
+    if resolution.decision is None:
+        color, footer = DARK_GREY, _ENGLISH("platform.discord.approval.expired")
+    else:
+        color = RESOLVED_COLORS[resolution.decision]
+        footer = _ENGLISH("platform.discord.approval.by_user",
+                          label=_ENGLISH(f"platform.discord.approval.resolved_{resolution.decision.value}"),
+                          user=resolution.by or "?")
+    drawn["embeds"] = [drawn["embeds"][0] | {"color": color, "footer": {"text": footer[:2048]}}]
+    drawn["components"] = [{"type": 1, "components": [b | {"disabled": True} for b in row["components"]]}
+                           for row in drawn["components"]]
+    return drawn
+
+
 def components(buttons: Buttons) -> list[dict[str, Any]]:
     """Rows of buttons as Discord action rows (5 rows of 5 at most); the style follows the choice."""
     return [{"type": 1, "components": [_button(button) for button in row[:5]]} for row in buttons[:5] if row]
@@ -504,14 +624,27 @@ def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
     if not token:
         raise Fatal("Discord needs DISCORD_BOT_TOKEN")
     policy = Policy.read(settings.extra, settings.secrets)
+    extra, fx = settings.extra, settings.extra.get("voice_fx")
     proxy = (settings.env("DISCORD_PROXY") or settings.env("HTTPS_PROXY") or settings.env("https_proxy")
              or settings.env("ALL_PROXY") or settings.env("all_proxy"))
-    intents = GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
+    intents = GUILDS | GUILD_VOICE_STATES | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
     intents |= GUILD_MEMBERS if policy.members_intent else 0
     bot = Bot(token, intents, str(settings.extra.get("api_url") or API).rstrip("/"), proxy=proxy)
     rest = Rest(bot)
     return DiscordAdapter(rest, Socket(bot, members=policy.members_intent), Chats(rest),
-                          Joined(home.path / "discord_threads.json"), policy)
+                          Joined(home.path / "discord_threads.json"), policy,
+                          voice_idle=_whole(extra.get("voice_channel_inactivity_timeout_seconds"), voice.IDLE, 0),
+                          playback_floor=_whole(extra.get("voice_playback_timeout_seconds"), voice.PLAYBACK_FLOOR, 1),
+                          lead_silence_ms=millis(_whole(fx.get("lead_silence_ms") if isinstance(fx, Mapping) else None,
+                                                     voice.LEAD_SILENCE_MS, 0)))
+
+
+def _whole(value: object, default: float, least: int) -> float:
+    """A whole number from config, at least *least* (`main`'s `_load_discord_int_config`)."""
+    try:
+        return float(max(least, int(str(value)))) if value not in (None, "") else default
+    except ValueError:
+        return default
 
 
 __all__ = ["DiscordAdapter", "create"]

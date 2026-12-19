@@ -1,11 +1,12 @@
-"""`hermes chat` and a bare `hermes`: talk to the agent, in the terminal UI, the classic prompt (`--cli`) or
-for one query."""
+"""`hermes chat` and a bare `hermes`: talk to the agent in the terminal UI (also `--cli`, `main`'s classic prompt:
+the one terminal UI replaces it), or answer one query."""
 
 import os
 import sys
 from typing import TYPE_CHECKING
 
 import hermes.plugins as plugins
+from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -29,11 +30,18 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         return 1 if stream else code
     if getattr(ctx.args, "create_if_missing", False) and getattr(ctx.args, "continue_last", None) is True:
         print("--create-if-missing requires a session name: `-c <name> --create-if-missing`", file=sys.stderr)
-    # Before the first turn: enabled plugins' packages this build has not prepared (a profile with no plugins
-    # never imports the plugin host for it).
+    in_ui = stream is None and tui.interactive(ctx)
+    if getattr(ctx.args, "run_budget", None) is not None:   # refused before anything is written to the profile
+        # The agent has no wall-clock budget yet (agent.run_budget_seconds); the terminal UI names the bare flag.
+        command = "hermes chat" if not in_ui and ctx.invocation.command_word == "chat" else "hermes"
+        raise NotBuilt(f"{command} --run-budget")
+    # Before the first turn: the catalog's default plugins the profile never had, then enabled plugins' packages
+    # this build has not prepared (a profile with no plugins never imports the plugin host for it).
+    if not ctx.ignores_user_config:
+        plugins.enable_defaults_at_start(ctx.home, ctx.environ)
     if not ctx.ignores_user_config and plugins.has_any(ctx.home):
         plugins.prepare_at_start(ctx.home, ctx.environ)
-    if stream is None and tui.interactive(ctx):
+    if in_ui:
         return tui.main(ctx)
     if in_dir := getattr(ctx.args, "in_dir", None):
         if not directory.enter(in_dir):
@@ -43,7 +51,7 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         if ctx.environ.get("TERMINAL_CWD"):
             ctx = ctx._replace(environ={**ctx.environ, "TERMINAL_CWD": os.getcwd()})
     from hermes.cli.repl.conversation import Conversation
-    from hermes.cli.repl.launch import Mode, QueryError, parse
+    from hermes.cli.repl.launch import QueryError, parse
 
     try:
         launch = parse(ctx)
@@ -71,13 +79,6 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
                 stream.error = str(error)
             print(f"Failed to create the session worktree: {error}", file=sys.stderr)
             return 1
-    if launch.mode is Mode.REPL:
-        from hermes.cli.commands import hooks
-        from hermes.cli.repl import app
-
-        if not hooks.prompt(ctx):
-            return 1
-        return app.run(conversation, launch)
     from hermes.cli.repl import single
 
     return single.run(conversation, launch, stream)

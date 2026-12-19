@@ -1,4 +1,5 @@
-"""Files to Discord: one message with one attachment (`files[0]` beside `payload_json`).
+"""Files to Discord: one message with one attachment (`files[0]` beside `payload_json`), or with
+several pictures (`pictures`: `main`'s `send_multiple_images`, up to 10 per message).
 
 A voice file goes out as a native voice message (flag 8192: a waveform, the duration, Ogg/Opus
 only), transcoded with ffmpeg when it is not Ogg/Opus already, else as a plain audio file, as
@@ -18,6 +19,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from hermes.core.i18n import Strings
+from hermes.core.image_bytes import extension, sniff
 from hermes.gateway.platforms.discord.format import forum_title
 from hermes.gateway.platforms.discord.rest import Rest, refusal
 from hermes.gateway.platforms.http_client import Reply, write
@@ -27,6 +30,7 @@ log = logging.getLogger("hermes.gateway.platforms.discord")
 
 MiB = 1024 * 1024
 DEFAULT_UPLOAD_LIMIT = 20 * MiB
+PICTURES = 10   # attachments one message takes
 VOICE_FLAG = 1 << 13
 SILENT_FLAG = 1 << 12
 _OPUS_RATE = 48000
@@ -41,7 +45,7 @@ async def upload(rest: Rest, channel_id: str, file: OutFile, base: dict[str, Any
         data = await asyncio.to_thread(path.read_bytes)
     except OSError as error:
         return SendResult.refused(f"cannot read {file.path}: {error}")
-    name = path.name
+    name = f"image_0.{extension(sniff(data) or 'image/png')}" if file.url else path.name   # `main`'s batch of one
     if len(data) > limit:
         return SendResult.refused(f"File too large for Discord upload: {name} is {len(data) / MiB:.1f} MB "
                                   f"(limit {limit / MiB:.0f} MB)")
@@ -70,6 +74,47 @@ async def upload(rest: Rest, channel_id: str, file: OutFile, base: dict[str, Any
         answer = await write(rest.call("POST", f"/channels/{channel_id}/messages", body=payload, files=files,
                                        timeout=120.0))
     return _sent(answer, name)
+
+
+async def pictures(rest: Rest, channel_id: str, items: tuple[OutFile, ...], base: dict[str, Any], *, limit: int,
+                   forum: bool, strings: Strings) -> SendResult:
+    """*items* as one message, its text the first caption (Discord has one body for them all). A
+    picture the reply linked is named `image_<n>.<ext>` (its place among the message's files, its type
+    from its bytes), a file by its own name, as `main` named them; a file over *limit* is left out with
+    `main`'s notice in the text."""
+    captions = [item.caption for item in items if item.caption]
+    notices: list[str] = []
+    files: dict[str, tuple[str, bytes, str]] = {}
+    for item in items:
+        path = Path(item.path)
+        try:
+            data = await asyncio.to_thread(path.read_bytes)
+        except OSError as error:
+            log.warning("discord: cannot read %s: %s", path.name, error)
+            continue
+        if len(data) > limit:
+            notices.append(strings("platform.discord.media.image_skipped_too_large", filename=path.name,
+                                   size_mb=f"{len(data) / MiB:.1f}", limit_mb=f"{limit / MiB:.0f}"))
+            continue
+        kind = sniff(data) or mimetypes.guess_type(path.name)[0] or "image/png"
+        name = f"image_{len(files)}.{extension(kind)}" if item.url else path.name
+        files[f"files[{len(files)}]"] = (name, data, kind)
+    if not files:
+        return SendResult.refused("none of the pictures could be attached")
+    payload = {k: v for k, v in base.items() if k != "message_reference"}
+    content = "\n".join(captions[:1] + notices)
+    if content:
+        payload["content"] = content[:2000]
+    payload["attachments"] = [{"id": str(i), "filename": name} for i, (name, _, _) in enumerate(files.values())]
+    if forum:
+        post = {"name": forum_title(content) if content else forum_title(next(iter(files.values()))[0]),
+                "message": {k: v for k, v in payload.items() if k not in ("nonce", "enforce_nonce")}}
+        answer = await write(rest.call("POST", f"/channels/{channel_id}/threads", body=post, files=files,
+                                       timeout=120.0))
+    else:
+        answer = await write(rest.call("POST", f"/channels/{channel_id}/messages", body=payload, files=files,
+                                       timeout=120.0))
+    return _sent(answer, ", ".join(name for name, _, _ in files.values()))
 
 
 def _sent(answer: Reply | SendResult, name: str) -> SendResult:
