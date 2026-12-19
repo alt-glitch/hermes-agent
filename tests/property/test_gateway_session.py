@@ -273,12 +273,31 @@ class GatewaySessions(RuleBasedStateMachine):
         target = self.profiles[profile]
         assert target.running is not None
         live = target.running.runtime.app.services.live
+        self._settle_stopping(target)
         # What waits in this chat's conversation behind a running turn (parked at its gate, so nothing starts
         # before the stop lands) is what the stop must hold.
         waiting = {part for key in list(target.running.runtime.feeds) if live.running(key) is not None
                    for item in live.queued(key) for part in parts(item.text) if part.split("/")[1] == chat}
         self._deliver(target, _inbound(profile, chat, message, "/stop"))
         self.held[profile].update(waiting)
+
+    def _settle_stopping(self, profile: Profile) -> None:
+        """Until no turn of *profile* is on its way out. In interrupt and redirect mode a message that arrives while
+        a turn runs stops that turn and runs next on its own: a snapshot taken while the stopped turn is still
+        leaving its gate counted that message as queued, it started before the /stop landed, and the held-message
+        invariant failed on a correct run (seeds 1 and 6, 2026-12-19)."""
+        assert profile.running is not None
+        runtime = profile.running.runtime
+        live = runtime.app.services.live
+
+        def stopping() -> bool:
+            return any((claim := live.session(key).claim) is not None and claim.job.cancel.is_set
+                       for key in list(runtime.feeds))
+
+        deadline = time.monotonic() + 15
+        while stopping():
+            assert time.monotonic() < deadline, f"{profile.name}: a stopped turn did not end"
+            self.loop.run_until_complete(profile.quiet())
 
     @rule(profile=st.sampled_from(PROFILES))
     def release(self, profile: str) -> None:
