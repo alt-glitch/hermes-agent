@@ -197,20 +197,20 @@ hermes:profile-backend:confirm-set	missing		-	As profile-backend:clear.
 hermes:profile-backend:set	missing		-	As profile-backend:clear.
 hermes:profile:connections:import	missing		-	main imports a profile's connections; not traced yet.
 hermes:profile:connections:remember	missing		-	main remembers a profile's connection; not traced yet.
-hermes:profile:default:changed	kept	ipc:profile.defaultChanged	guess	Same.
-hermes:profile:default:get	kept	ipc:profile.readDefault	guess	Same.
-hermes:profile:default:set	kept	ipc:profile.changeDefault	guess	Same.
-hermes:profile:get	merged	ipc:profile.readDefault	guess	The profile the desktop opens with.
-hermes:profile:remember	merged	ipc:profile.changeDefault	guess	Recording the last used profile.
+hermes:profile:default:changed	kept	ipc:profile.defaultChanged	test:apps/desktop/tests/e2e/app.test.ts	Same.
+hermes:profile:default:get	kept	ipc:profile.readDefault	test:apps/desktop/tests/e2e/app.test.ts	Same.
+hermes:profile:default:set	kept	ipc:profile.changeDefault	test:apps/desktop/tests/e2e/app.test.ts	Same.
+hermes:profile:get	merged	ipc:profile.readDefault	read:main electron/main.ts:14721	The profile the desktop opens with.
+hermes:profile:remember	merged	ipc:profile.changeDefault	read:main electron/main.ts:14725	Recording the last used profile.
 hermes:profile:set	merged	ipc:profile.changeDefault;ipc:backend.connect	guess	Switching profile is choosing it and connecting.
-hermes:quick-entry:ack	kept	ipc:quickEntry.ack	guess	Same.
-hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	guess	Same.
-hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	guess	Same.
-hermes:quick-entry:settings:get	kept	ipc:quickEntry.settings	guess	Same.
-hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	guess	Same.
+hermes:quick-entry:ack	kept	ipc:quickEntry.ack	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	read:main electron/main.ts:16048	Same.
+hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	read:main electron/main.ts:15984	Same.
+hermes:quick-entry:settings:get	kept	ipc:quickEntry.settings	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	test:apps/desktop/tests/e2e/windows.test.ts	Same.
 hermes:quick-entry:shown	kept	ipc:quickEntry.shown	test:apps/desktop/src/tests/property/quick-entry.prop.test.ts	Same: re-summoned by the chord, a fresh capture unless a submit is unresolved (main store/quick-entry.ts:281).
 hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	guess	Main keeps the latest state and replays it.
-hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	guess	Invoke from the quick-entry window, push to the main window.
+hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	test:apps/desktop/tests/e2e/windows.test.ts	Invoke from the quick-entry window, push to the main window.
 hermes:readClipboard	kept	ipc:clipboard.readText	guess	Same.
 hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	guess	Same.
 hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	guess	One read with the Settings limit.
