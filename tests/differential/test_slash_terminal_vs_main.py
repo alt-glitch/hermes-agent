@@ -1015,8 +1015,9 @@ def test_worktree_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> No
         outside.turn("hello")
         answers[main] += [normalized(shown(main, outside.command(line))[0], ohome, outside.session)
                           for line in ("/worktree", "/worktree list", "/worktree new")]
-    assert answers[True][0] == ("  No active worktree for this session.\n  /worktree new [name] — create one and move "
-                                "this session into it\n  /worktree prune      — reclaim stale trees and merged branches")
+    assert answers[True][0] == ("  No active worktree for this session.\n  /worktree new [name] — create one and "
+                                "move this session into it\n  /worktree prune      — reclaim stale trees and merged "
+                                "branches")
     # INTENDED (contracts/intended/REASONS.md, `/worktree prune`): the merged branch of a removed tree is deleted on
     # both sides; main deletes it silently with the tree, the rewrite reports it as its own action.
     assert answers[True][4] == "  removed feature\n  1 action(s) done."
