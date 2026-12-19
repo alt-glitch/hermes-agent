@@ -51,6 +51,14 @@ class ReplicaRefused(Exception):
         self.reason = reason
 
 
+@dataclass(frozen=True, slots=True)
+class Authority:
+    """Who hosts a group and at which epoch: the lineage a takeover is fenced by."""
+
+    gateway_id: str
+    epoch: int
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ReplicaEvent:
     """One log event as the hosting gateway stored it: actor and payload are its canonical JSON, verbatim."""
@@ -229,10 +237,12 @@ def state(conn: sqlite3.Connection, room: RoomId) -> ReplicaState | None:
                         event_bytes=int(row[7]), created_at=float(row[8]), updated_at=float(row[9]))
 
 
-def _control(kind: str, epoch: int, payload: dict[str, object]) -> tuple[str, str, str, str]:
-    """main's `_control_event`: the system `authority.<kind>` event of *epoch*."""
-    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return f"system:authority-{kind}:{epoch}", f"authority.{kind}", _CONTROL_ACTOR, body
+def _control(kind: str, lineage: Authority, previous: str, extra: dict[str, object]) -> tuple[str, str, str, str]:
+    """main's `_control_event`: the system `authority.<kind>` event of the new lineage."""
+    body = json.dumps({"previous_gateway_id": previous, "authority_gateway_id": lineage.gateway_id,
+                       "authority_epoch": lineage.epoch, **extra}, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"))
+    return f"system:authority-{kind}:{lineage.epoch}", f"authority.{kind}", _CONTROL_ACTOR, body
 
 
 def promote(conn: sqlite3.Connection, room: RoomId, *, local: str, owner_key: str, owner: str, reason: str,
@@ -253,9 +263,8 @@ def promote(conn: sqlite3.Connection, room: RoomId, *, local: str, owner_key: st
     if conn.execute("SELECT 1 FROM hosted_room_retired_ids WHERE room_id=?", (room,)).fetchone():
         raise ReplicaRefused("room_conflict", "room_id belongs to a disbanded room")
     epoch, claim_seq = replica.authority_epoch + 1, replica.last_seq + 1
-    claim = _control("claimed", epoch, {
-        "previous_gateway_id": replica.authority_gateway_id, "authority_gateway_id": local, "authority_epoch": epoch,
-        "promoted_from_replica": True, "reason": reason})
+    claim = _control("claimed", Authority(local, epoch), replica.authority_gateway_id,
+                     {"promoted_from_replica": True, "reason": reason})
     size = len("".join(claim).encode("utf-8"))
     conn.execute("INSERT INTO hosted_rooms (room_id, name, members_json, authority_gateway_id, authority_epoch,"
                  " next_seq, event_bytes, revision, created_at, updated_at, disbanded_at)"
@@ -275,26 +284,25 @@ def promote(conn: sqlite3.Connection, room: RoomId, *, local: str, owner_key: st
                     claim_seq=claim_seq)
 
 
-def demote(conn: sqlite3.Connection, room: RoomId, *, observed: str, observed_epoch: int, local: str,
-           now: EpochSeconds) -> Demoted:
+def demote(conn: sqlite3.Connection, room: RoomId, *, observed: Authority, local: str, now: EpochSeconds) -> Demoted:
     """Hand the group to a proven newer authority (main `demote_room`): `authority.lost` at the observed epoch."""
-    if observed_epoch < 1 or not observed:
+    if observed.epoch < 1 or not observed.gateway_id:
         raise ReplicaRefused("invalid_params", "observed_epoch must be a positive integer")
     row = conn.execute("SELECT authority_gateway_id, authority_epoch, next_seq FROM hosted_rooms"
                        " WHERE room_id=? AND disbanded_at IS NULL", (room,)).fetchone()
     if row is None:
         raise ReplicaRefused("room_not_found", "room not found in the local authoritative store")
     current, epoch = str(row[0]), int(row[1])
-    if (current, epoch) == (observed, observed_epoch):
+    if Authority(current, epoch) == observed:
         return Demoted(room_id=room, authority_gateway_id=current, authority_epoch=epoch, idempotent=True)
-    if observed_epoch <= epoch:
+    if observed.epoch <= epoch:
         raise ReplicaRefused("replica_epoch_regression", "observed epoch does not supersede the stored authority")
     if current != local:
         raise ReplicaRefused("not_authority", "room is not locally authoritative; nothing to demote")
-    lost = _control("lost", observed_epoch, {"previous_gateway_id": current, "authority_gateway_id": observed,
-                                             "authority_epoch": observed_epoch})
+    lost = _control("lost", observed, current, {})
     conn.execute(f"INSERT INTO hosted_room_events {_COLUMNS} VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                 (room, int(row[2]), *lost[:2], lost[2], observed_epoch, lost[3], now))
+                 (room, int(row[2]), *lost[:2], lost[2], observed.epoch, lost[3], now))
     conn.execute("UPDATE hosted_rooms SET authority_gateway_id=?, authority_epoch=?, next_seq=next_seq+1,"
-                 " revision=revision+1, updated_at=? WHERE room_id=?", (observed, observed_epoch, now, room))
-    return Demoted(room_id=room, authority_gateway_id=observed, authority_epoch=observed_epoch, idempotent=False)
+                 " revision=revision+1, updated_at=? WHERE room_id=?", (observed.gateway_id, observed.epoch, now, room))
+    return Demoted(room_id=room, authority_gateway_id=observed.gateway_id, authority_epoch=observed.epoch,
+                   idempotent=False)

@@ -20,7 +20,7 @@ import pytest
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.store import open_state
-from hermes.store.room_replicas import ReplicaEvent, ReplicaPage, ReplicaRefused
+from hermes.store.room_replicas import Authority, ReplicaEvent, ReplicaPage, ReplicaRefused
 from hermes.store.rooms import RoomBook, RoomId
 
 pytestmark = requires_baseline
@@ -78,8 +78,8 @@ def _log(rng: random.Random) -> list[dict[str, Any]]:
 
 def _ops(rng: random.Random) -> list[dict[str, Any]]:
     log = _log(rng)
-    members = [{"member_id": "dawn", "profile": "dawn", "handle": "dawn", "target": {"kind": "local", "profile": "dawn"}},
-               {"member_id": "dusk", "profile": "dusk", "handle": "dusk", "target": {"kind": "local", "profile": "dusk"}}]
+    members = [{"member_id": name, "profile": name, "handle": name, "target": {"kind": "local", "profile": name}}
+               for name in ("dawn", "dusk")]
     host, epoch, now, ops = "install:" + "b" * 32, 1, 1_700_001_000.0, []
     stored = 0
     for _ in range(rng.randint(6, 12)):
@@ -148,7 +148,7 @@ def _ours(home: Path, ops: list[dict[str, Any]]) -> list[list[Any]]:
                     promoted = book.promote(RoomId(op["room"]), op["reason"])
                     out.append(["ok", {**asdict(promoted), "latest_seq": promoted.claim_seq}])
                 elif op["op"] == "demote":
-                    out.append(["ok", asdict(book.demote(RoomId(op["room"]), op["gateway"], op["epoch"]))])
+                    out.append(["ok", asdict(book.demote(RoomId(op["room"]), Authority(op["gateway"], op["epoch"])))])
                 else:
                     state = book.replica(RoomId(op["room"]))
                     if state is None:

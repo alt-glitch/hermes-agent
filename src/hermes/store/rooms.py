@@ -20,7 +20,7 @@ from hermes.store import room_files, room_links, room_replicas
 from hermes.store.room_files import GroupAttachment as GroupAttachment
 from hermes.store.room_files import PublishedFile, manifest, published
 from hermes.store.room_links import OwedRevoke, RemoteRun, RoomLinkRow
-from hermes.store.room_replicas import Demoted, Ingested, Promoted, ReplicaPage, ReplicaState
+from hermes.store.room_replicas import Authority, Demoted, Ingested, Promoted, ReplicaPage, ReplicaState
 
 if TYPE_CHECKING:
     from hermes.store.db import Database
@@ -853,10 +853,9 @@ class RoomBook:
             conn, room, local=self.authority, owner_key=OWNER_PREFIX + room, owner=self.owner, reason=reason,
             now=epoch_seconds(time.time())))
 
-    def demote(self, room: RoomId, observed: str, observed_epoch: int) -> Demoted:
+    def demote(self, room: RoomId, observed: Authority) -> Demoted:
         return self.db.write(lambda conn: room_replicas.demote(
-            conn, room, observed=observed, observed_epoch=observed_epoch, local=self.authority,
-            now=epoch_seconds(time.time())))
+            conn, room, observed=observed, local=self.authority, now=epoch_seconds(time.time())))
 
     def owed_revokes(self) -> tuple[OwedRevoke, ...]:
         return self.db.write(lambda conn: room_links.due(conn, epoch_seconds(time.time())))

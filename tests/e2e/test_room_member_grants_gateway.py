@@ -491,7 +491,7 @@ def test_a_group_is_replicated_promoted_on_the_replica_and_its_old_host_demoted(
     _a_client, host = gateway("approvals:\n  mode: manual\n")
     _b_client, replica = gateway("approvals:\n  mode: manual\n")
     pin = {"member_id": "far", "installation_id": "install:" + "f" * 32, "capability_digest": "e" * 64}
-    group = _rpc(host, "groups.create", room_id="room-copy", name="Copied", members=[
+    _rpc(host, "groups.create", room_id="room-copy", name="Copied", members=[
         {"profile": "default", "handle": "hermes", "display_name": "Hermes"},
         {"profile": "default", "handle": "far", "display_name": "Far", "peer": pin}])["result"]
     for purpose in ("Plan the garden", "Plan the orchard"):   # two log events, no model needed

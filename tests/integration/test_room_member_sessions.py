@@ -12,7 +12,8 @@ from hermes.store.queries import SessionQuery, query
 from hermes.store.room_sessions import member_session
 from hermes.store.rooms import Group, GroupSettings, Refused, RoomId
 
-GROUP = Group(RoomId("garden"), "Design", (), 1, 1, 0, True, GroupSettings("", "", "everyone", ""), "install:" + "a" * 32)
+GROUP = Group(RoomId("garden"), "Design", (), 1, 1, 0, True, GroupSettings("", "", "everyone", ""),
+              "install:" + "a" * 32)
 
 
 def test_two_workers_reserve_the_same_private_session_before_a_turn(tmp_path: Path) -> None:

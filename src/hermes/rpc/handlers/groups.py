@@ -35,7 +35,15 @@ from hermes.rpc.group_types import (
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import PromptId
 from hermes.store.room_files import MAX_FILE
-from hermes.store.room_replicas import Demoted, Ingested, Promoted, ReplicaPage, ReplicaRefused, ReplicaState
+from hermes.store.room_replicas import (
+    Authority,
+    Demoted,
+    Ingested,
+    Promoted,
+    ReplicaPage,
+    ReplicaRefused,
+    ReplicaState,
+)
 from hermes.store.rooms import Group, GroupAttachment, GroupMember, GroupVersion, Refused, RoomBook, RoomId
 
 if TYPE_CHECKING:
@@ -338,6 +346,6 @@ def promote(call: Call[Services], params: PromoteReplica) -> Promoted:
 
 def demote(call: Call[Services], params: DemoteRoom) -> Demoted:
     with _replica(call) as (host, book):
-        demoted = book.demote(params.room_id, params.observed_gateway_id, params.observed_epoch)
+        demoted = book.demote(params.room_id, Authority(params.observed_gateway_id, params.observed_epoch))
         host.notify()
         return demoted
