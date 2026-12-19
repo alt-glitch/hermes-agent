@@ -98,7 +98,7 @@ TABLE: Table[FakeHost] = bind(FakeHost).table(
     Surface.CLI, groups.BASE, groups.STOP, groups.STEER, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
     groups.REPORTS, groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
     OWN, refused={"voice": SPEECH, "wake": SPEECH,
-                  **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine"), NOT_BUILT)})
+                  **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine", "reload"), NOT_BUILT)})
 
 
 def dispatch(line: str, host: FakeHost) -> Reply:
