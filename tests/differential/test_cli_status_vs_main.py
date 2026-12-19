@@ -564,3 +564,34 @@ def test_doctor_lightpanda_engine_matches_main(name: str, tmp_path: Path) -> Non
 
     assert rows(new[0]) == rows(old[0]), new[0]
     assert rows(old[0]), old[0]
+
+
+RESET_HOMES = {
+    "idle at the top": "session_reset:\n  mode: idle\n  idle_minutes: 30\n",
+    "daily under gateway": "gateway:\n  session_reset:\n    mode: daily\n    at_hour: 4\n",
+    "both": "session_reset:\n  mode: both\n",
+    "none mode": "session_reset:\n  mode: none\n",
+    "plugin named, not installed": "session_reset:\n  mode: idle\nplugins:\n  enabled:\n  - hermes-session-reset-policy\n",
+}
+
+
+@pytest.mark.parametrize("name", list(RESET_HOMES))
+def test_doctor_retired_session_reset_matches_main(name: str, tmp_path: Path) -> None:
+    """The retired idle/daily policy: main's notice and step, and no "applied" claim for a plugin that is only
+    named in plugins.enabled (main asks whether it is installed and on)."""
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": RESET_HOMES[name]})
+    run(["doctor"], seeded, False)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True)
+    old = run(["doctor"], theirs, False)
+    assert new[2] != 69, new[1]
+
+    def rows(out: str) -> list[str]:
+        section = dict(doctor_sections(out)).get("Session Reset (timers removed Sep 7, 2026)")
+        steps = [re.sub(r"^  \d+\. ", "  N. ", line) for line in out.splitlines() if "session_reset" in line
+                 and re.match(r"^  \d+\. ", line)]
+        return [*(section or ["<no section>"]), "--", *steps]
+
+    assert rows(new[0]) == rows(old[0]), new[0]
