@@ -551,8 +551,6 @@ def test_kanban_usage_errors_in_a_chat_are_marked_as_in_main(boards: Any) -> Non
     assert theirs[3][0].startswith("⚠ /kanban usage error\n") and ours[3][0].startswith("⚠ /kanban usage error\n")
 
 
-@pytest.mark.xfail(reason="WAITING: `hermes curator status` prints the rewrite's words, not main's "
-                          "(tests/differential/test_slash_terminal_vs_main.py CLI_CURATOR)", strict=True)
 def test_curator_in_a_chat_reads_as_mains_gateway(boards: Any) -> None:
     assert boards[False][0][4] == boards[True][0][4]
 
