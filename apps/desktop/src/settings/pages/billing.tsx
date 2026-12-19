@@ -7,9 +7,11 @@ import { Button, Card, Section } from '../blocks'
 import { useProviderAccounts } from '../provider-accounts'
 import { SignIn } from '../provider-login'
 import { SettingRow } from '../row'
+import { useOpenSettings } from '../scope'
 import { KeepGoingRow } from './billing-keep-going'
 import { planAction, planTiers } from './billing-plans'
 import { CurrentPlanRow, PlansView } from './billing-plans-view'
+import type { PageViewProps } from './views'
 
 const dollars = (value: string | null): string =>
   value === null
@@ -141,12 +143,15 @@ const Plan = ({
   )
 }
 
-export const BillingPage = () => {
+export const BillingPage = ({ page }: PageViewProps) => {
   const { t, backends } = useServices()
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<BillingState | null>(null)
   const [revision, setRevision] = useState(0)
-  const [plans, setPlans] = useState(false)
+  const openSettings = useOpenSettings()
+  // main's `bview=plans`: the Plans view has its own place, so a link (or Back) lands on it.
+  const plans = page === 'plans'
+  const setPlans = (open: boolean) => openSettings('billing', open ? 'plans' : undefined)
   const reload = () => setRevision(previous => previous + 1)
   // While a Remote Spending approval is in flight the login is about to be swapped: a background read on the old
   // one can be refused and collapse the page, the row that started the approval included (main's $stepUpInFlight).

@@ -176,6 +176,12 @@ test('portal: a plan is chosen on the Portal, downgraded in-app after allowing R
     )
     expect(await app.eval<boolean>(`!${buttonNamed('Undo')} && !${buttonNamed('Undoing…')}`)).toBe(true)
 
+    // The Plans view has its own place (main's bview=plans): a link lands on it.
+    await app.eval("location.hash='#/settings?tab=billing'")
+    await app.waitFor(`!!(${buttonNamed('Change plan')})`, 'the overview again')
+    await app.eval("location.hash='#/settings?tab=billing&bview=plans'")
+    await app.waitFor(`document.querySelectorAll('.s-plan-card').length === 3`, 'the Plans view from a link')
+
     const seen = ((await (await fetch(`${portal}/__seen`)).json()) as { seen: Seen[] }).seen
     const plan = seen.filter(r => r.path.startsWith('/api/billing/subscription/'))
     expect(plan.map(r => `${r.method} ${r.path}`)).toEqual([
