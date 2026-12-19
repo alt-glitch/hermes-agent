@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -32,8 +33,8 @@ class Confined(Local):
     caps = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 
 
-def _mount(ctx: ToolContext, root: Path, *, python: bool = True) -> None:
-    env = {"HOME": str(root), "PATH": os.environ["PATH"] if python else "/nonexistent"}
+def _mount(ctx: ToolContext, root: Path, *, python: bool = True, path: str | None = None) -> None:
+    env = {"HOME": str(root), "PATH": path or (os.environ["PATH"] if python else "/nonexistent")}
     backend = Confined(bash="/bin/bash", env=env, skill_env={}, scratch=str(root), home=str(root))
     ctx.state.extra["exec.environment"] = Environment(backend, policy(ctx.config, ctx.environ), str(root))
 
@@ -76,6 +77,25 @@ def test_all_file_tools_follow_backend_through_dispatch(tmp_path: Path) -> None:
     assert call("write_file", path=unusual, content="'$(false)'")["verified"]
     assert (sandbox / unusual).read_bytes() == b"'$(false)'"
     assert list(ctx.cwd.iterdir()) == [ctx.cwd / "a.txt"] and (ctx.cwd / "a.txt").read_bytes() == b"host only"
+
+
+def test_an_interpreter_named_python_serves_where_there_is_no_python3(tmp_path: Path) -> None:
+    """main runs its Python snippets with `python3`, then `python` (tools/file_operations.py `_exec_python_snippet`):
+    a Windows Python from python.org is `python` (its `python3` is the Store's stub), so is many a container's."""
+    ctx = _context(tmp_path)
+    tools, windows_apps = tmp_path / "only-python", tmp_path / "WindowsApps"
+    tools.mkdir()
+    windows_apps.mkdir()
+    (tools / "python").symlink_to(sys.executable)
+    stub = windows_apps / "python3"   # the Store's alias: it never runs a program
+    stub.write_text("#!/bin/sh\necho 'Python was not found; run without arguments to install from the Microsoft "
+                    "Store' >&2\nexit 9009\n")
+    stub.chmod(0o755)
+    _mount(ctx, tmp_path / "sandbox", path=f"{windows_apps}:{tools}")
+    (tmp_path / "sandbox" / "a.txt").write_bytes(b"alpha\n")
+    assert json.loads(read_file({"path": "a.txt"}, ctx))["content"] == "1|alpha"
+    assert json.loads(write_file({"path": "b.txt", "content": "beta\n"}, ctx))["verified"]
+    assert (tmp_path / "sandbox" / "b.txt").read_bytes() == b"beta\n"
 
 
 def test_remote_denials_and_validation_never_land_an_earlier_change(tmp_path: Path) -> None:

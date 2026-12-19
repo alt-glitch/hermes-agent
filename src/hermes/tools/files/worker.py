@@ -324,6 +324,6 @@ def respond(request: Request, profile: Path) -> Request:
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(respond(json.load(sys.stdin), Path(sys.argv[1]))))
+        print(json.dumps(respond(json.loads(sys.stdin.buffer.read()), Path(sys.argv[1]))))
     except (OSError, ValueError, RuntimeError) as problem:
         print(json.dumps({"error": str(problem)}))

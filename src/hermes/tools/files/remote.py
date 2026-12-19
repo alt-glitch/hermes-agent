@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 import posixpath
-import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import cache
@@ -27,13 +26,32 @@ from hermes.tools.files.review import Review, patterns
 from hermes.tools.files.v4a import Kind, Operation, parse
 from hermes.tools.registry.types import ToolContext
 
+# The interpreter the peer runs with there: `python3`, else `python` when it is Python 3 (main's
+# `_exec_python_snippet` order). Never a stand-in that is no interpreter: Windows' Store alias (it only points at the
+# Store) and macOS's /usr/bin/python3 without the command line tools (it opens their installer on the user's screen).
+# The peer's source comes first on stdin (one base64 line) and the request after it, so the command line stays short
+# (Windows caps one at 32,767 characters) and no shell or argument quoting touches the code.
+_LAUNCH = """__hermes_peer='import base64, sys
+exec(compile(base64.b64decode(sys.stdin.buffer.readline()), "peer", "exec"))'
+for __hermes_py in python3 python; do
+  __hermes_at=$(command -v "$__hermes_py") || continue
+  case $__hermes_at in */WindowsApps/*) continue ;; esac
+  if [ "$__hermes_at" = /usr/bin/python3 ] && [ -d /System/Library ] && ! xcode-select -p >/dev/null 2>&1; then
+    continue
+  fi
+  if [ "$__hermes_py" = python ] && ! "$__hermes_at" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null
+  then continue; fi
+  exec "$__hermes_at" -I -S -c "$__hermes_peer" "${HERMES_HOME:-$HOME/.hermes}"
+done
+exit 127"""
+
 
 @cache
-def _program() -> str:
+def _source() -> bytes:
     code = "from __future__ import annotations\n" + "\n".join(
         Path(__file__).with_name(f"{name}.py").read_text(encoding="utf-8")
         for name in ("page", "instruction_match", "completion", "worker"))
-    return "exec python3 -I -S -c " + shlex.quote(code) + ' "${HERMES_HOME:-$HOME/.hermes}"'
+    return base64.b64encode(code.encode("utf-8")) + b"\n"
 
 
 def _sha(file: batch.File) -> str:
@@ -91,9 +109,9 @@ class Peer:
         ctx.cancel.check()
         cwd = where(self.env, ctx.state)
         body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
-        done = self.env.backend.run(_program(), cwd="/", timeout=3 if action == "complete" else 60,
+        done = self.env.backend.run(_LAUNCH, cwd="/", timeout=3 if action == "complete" else 60,
                                     stop=lambda: ctx.cancel.is_set,
-                                    stdin=json.dumps(body).encode("ascii"))
+                                    stdin=_source() + json.dumps(body).encode("ascii"))
         ctx.cancel.check()
         if done.timed_out or done.interrupted:
             raise ValueError("File operation timed out or was interrupted in the terminal environment.")
