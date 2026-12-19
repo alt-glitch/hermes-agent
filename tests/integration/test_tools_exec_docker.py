@@ -208,6 +208,37 @@ def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tm
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
 
 
+def test_a_paused_container_is_said_to_be_paused_not_a_failed_command(tmp_path: Path) -> None:
+    """Harness item 57 (part 4): a container paused outside Hermes (`docker pause`) answers every exec with the
+    daemon's "is paused, unpause the container before exec" and exit 1, which read as the command's own failure. The
+    daemon's state (`docker inspect`) says it is paused: the command did not run, the result says so and how to go
+    on, and the same container (its files) answers again once it is unpaused; nothing is recreated. A background
+    process frozen with it is still running, not lost."""
+    profile = _profile("p", tmp_path)
+    ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    try:
+        assert run(ctx, command="echo kept > /root/mark; echo one")["output"] == "one"
+        sleeper = run(ctx, command="sleep 600", background=True)["session_id"]
+        (container,) = _containers(profile)
+        subprocess.run(["docker", "pause", container], capture_output=True, check=True, timeout=60)
+        for _ in range(4):   # more looks than a job that stops answering is given (FileJob: 3)
+            frozen = json.loads(process_manage({"action": "poll", "session_id": sleeper}, ctx))
+            assert frozen["status"] == "running", frozen
+        refused = run(ctx, command="echo two")
+        assert refused["exit_code"] == -1 and refused["status"] == "error", refused
+        assert "is paused" in refused["error"] and "did not run" in refused["error"], refused
+        assert f"docker unpause {container[:12]}" in refused["error"], refused
+        subprocess.run(["docker", "unpause", container], capture_output=True, check=True, timeout=60)
+        again = run(ctx, command="cat /root/mark")
+        assert (again["output"], again["exit_code"], again.get("environment_recreated")) == ("kept", 0, None)
+        assert _containers(profile) == [container]
+        assert json.loads(process_manage({"action": "poll", "session_id": sleeper}, ctx))["status"] == "running"
+    finally:
+        ctx.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
 # The file tools run a Python worker inside the container; this repo's conformance image has python3 (build it with
 # the ssh conformance suite); debian:trixie-slim has none.
 PYTHON_IMAGE = "hermes-conformance-sshd:1"

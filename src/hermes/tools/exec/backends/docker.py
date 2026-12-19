@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core import layout
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJobs
+from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, BackendPaused, Capabilities, FileJobs
 from hermes.tools.exec.egress import daemon, sandbox
 from hermes.tools.exec.egress.state import ProxyState, read_mappings
 from hermes.tools.exec.policy import docker_binary, docker_host_access
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
-_GONE = ("No such container", "is not running", "no such container")
+_REFUSED = ("No such container", "is not running", "no such container", "is paused")   # the daemon refusing an exec
 _INSTALL_HINT = "Install Docker (or fix PATH) and retry, or run `hermes setup terminal` to switch to Local."
 
 
@@ -64,14 +64,20 @@ class Docker(FileJobs):
             stdin: bytes | None = None) -> spawn.Finished:
         started, seen = time.monotonic(), self._revived
         done = self._exec(script, timeout, stop, stdin)
-        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE):
-            # The daemon refused the exec (the container stopped or was removed): the command never ran, so it runs
-            # once more in a restarted or new container, and says so. A command that printed those words itself, in
-            # a running container nobody revived meanwhile, is its own result. Another caller (a background job's
-            # poll) may have revived it while this exec was refused.
+        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _REFUSED):
+            # The daemon may have refused the exec; its word on the container (`docker inspect`) decides, never the
+            # output. Stopped or removed: the command never ran, so it runs once more in a restarted or new
+            # container, and says so. Paused: it never ran, and the container is someone's to unpause. Running: a
+            # command that printed those words itself is its own result. Another caller (a background job's poll)
+            # may have revived it while this exec was refused.
             with self._reviving:
                 if self._revived == seen:
-                    if self._running():
+                    state = self._state()
+                    if state == "paused":
+                        short = self.container[:12]
+                        raise BackendPaused(f"the Docker container {short} is paused, so the command did not run. "
+                                            f"Unpause it (docker unpause {short}) and run it again.")
+                    if state == "running":
                         return done
                     self._revive()
                     self._revived += 1
@@ -94,10 +100,11 @@ class Docker(FileJobs):
             raise BackendDegraded(f"the Docker container {gone[:12]} is gone and no new one could be made: "
                                   f"{exc}") from None
 
-    def _running(self) -> bool:
-        """The daemon's word on the container (`docker inspect`), never a command's output."""
-        code, out = _call([self._docker, "inspect", "-f", "{{.State.Running}}", self.container], self._env, 30)
-        return code == 0 and out.strip() == "true"
+    def _state(self) -> str:
+        """The daemon's word on the container (`docker inspect`: running, paused, exited, ...; "" when it has none),
+        never a command's output."""
+        code, out = _call([self._docker, "inspect", "-f", "{{.State.Status}}", self.container], self._env, 30)
+        return out.strip() if code == 0 else ""
 
     def close(self) -> None:
         if not self._keep:
