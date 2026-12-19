@@ -43,6 +43,8 @@ class Connector:
         self.hellos: list[dict[str, Any]] = []
         self.outbound: list[dict[str, Any]] = []
         self.uploads: dict[str, tuple[str, str, bytes]] = {}   # id -> (X-Media-Filename, Content-Type, bytes)
+        self.acks: list[str] = []
+        self._sockets: list[web.WebSocketResponse] = []
         self.refused = 0
         self.lock = threading.Condition()
         self._scratch = tempfile.TemporaryDirectory(prefix="relay-gateway-")
@@ -67,6 +69,25 @@ class Connector:
     def actions(self) -> list[dict[str, Any]]:
         with self.lock:
             return [frame["action"] for frame in self.outbound]
+
+    def user_says(self, text: str, *, platform: str = "telegram", chat: str = "common", user: str = "u1",
+                  message: str = "m1", bot: str = "bot-1") -> None:
+        """A user's message pushed down every connected gateway socket (an `inbound` frame, as the contract's §3)."""
+        frame = {"type": "inbound", "bufferId": f"b-{message}", "botId": bot, "event": {
+            "source": {"platform": platform, "chat_type": "dm", "chat_id": chat, "user_id": user,
+                       "user_name": "Alice"}, "message_id": message, "text": text}}
+
+        async def push() -> None:
+            for socket in list(self._sockets):
+                await socket.send_str(json.dumps(frame) + "\n")
+
+        asyncio.run_coroutine_threadsafe(push(), self._loop).result(10)
+
+    def wait(self, check: Any, timeout: float = 30) -> None:
+        """Until *check()* holds (called under the lock, woken by every frame)."""
+        with self.lock:
+            if not self.lock.wait_for(check, timeout):
+                raise AssertionError(f"not reached; actions: {[f['action'] for f in self.outbound]}")
 
     def close(self) -> None:
         async def stop() -> None:
@@ -119,6 +140,9 @@ class Connector:
                 self.refused += 1
             await socket.close(code=4401, message=b"unauthorized")
             return socket
+        with self.lock:
+            self._sockets.append(socket)
+            self.lock.notify_all()
         async for message in socket:
             if message.type is not WSMsgType.TEXT:
                 break
@@ -135,6 +159,10 @@ class Connector:
                 self.hellos.append(frame)
             found = self.descriptors.get(platform) or descriptor(platform)
             await socket.send_str(json.dumps({"type": "descriptor", "descriptor": found}) + "\n")
+        elif kind == "inbound_ack":
+            with self.lock:
+                self.acks.append(str(frame.get("bufferId")))
+                self.lock.notify_all()
         elif kind == "outbound":
             with self.lock:
                 self.outbound.append(frame)

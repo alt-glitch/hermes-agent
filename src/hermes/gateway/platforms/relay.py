@@ -11,6 +11,7 @@ import json
 import mimetypes
 import secrets
 import time
+import zlib
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -419,12 +420,14 @@ class Relay:
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         """One `draft` frame (not final: the reply is sent as usual after it), where the connector streams drafts
-        on the chat's platform (main's send_draft)."""
+        on the chat's platform (main's send_draft). `draft_id` is an int on the wire (main's): the gateway's key
+        (a message id) is hashed to a non-zero one, as the Telegram adapter does."""
         chat = target.chat
         if not self._drafts(chat.platform):
             return SendResult.refused("Team Gateway does not stream drafts on this platform.")
-        result = await self._outbound(chat, {"op": "draft", "chat_id": chat.chat_id,
-                                             "draft_id": int(draft) if draft.isdigit() else draft, "content": text,
+        number = int(draft) if draft.isdigit() else zlib.crc32(draft.encode()) or 1
+        result = await self._outbound(chat, {"op": "draft", "chat_id": chat.chat_id, "draft_id": number,
+                                             "content": text,
                                              "final": False})
         return SendResult.ok(None) if result.outcome is Outcome.OK else result
 
