@@ -914,8 +914,9 @@ class Session:
 
     def end(self, reason: str, *, replacing: frozenset[str] = frozenset()) -> bool:
         """Record why the conversation ended (`sessions.end_reason`: cli_close, user_exit, ...);
-        the first reason wins (unless the mark is one of *replacing*), and resuming clears it. False when it had ended already or was never
-        stored (no message yet), or a scheduled job's session (its run's mark stays, nothing ran to report).
+        the first reason wins (unless the mark is one of *replacing*), and resuming clears it. False when it had
+        ended already or was never stored (no message yet), or a scheduled job's session (its run's mark stays,
+        nothing ran to report).
         The surface closing it reports the conversation's shared metrics."""
         if self._scheduled:
             return False
