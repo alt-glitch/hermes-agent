@@ -439,6 +439,12 @@ export class Windows {
     const state = (): void => push(contents, 'window.changed', windowState(window))
     // One call per event: Electron types `on` as one overload per event name.
     window.on('focus', state)
+    // When the window last took the focus: a close-tab or reload keyDown right after belongs to
+    // the app that lost it (shortcuts.ts FOCUS_GRACE_MS).
+    let focusedAt = 0
+    window.on('focus', () => {
+      focusedAt = Date.now()
+    })
     window.on('blur', state)
     window.on('maximize', state)
     window.on('unmaximize', state)
@@ -463,6 +469,7 @@ export class Windows {
         input,
         platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win32' : 'linux',
         this.#f12Claims.has(contents.id) ? 'forward' : settings.get().disableF12 ? 'block' : 'devtools',
+        Date.now() - focusedAt,
       )
       if (action === null) return
       event.preventDefault()
