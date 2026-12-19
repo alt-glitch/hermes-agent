@@ -418,7 +418,7 @@ def _on_device(ctx: ToolContext, desktop: Desktop) -> Cua | str:
     call = ctx.device_call
     assert call is not None
     device, on = call.route.device, desktop.device
-    on.shell = DeviceShell(device_backend(ctx, call), call.route, device.temp_dir, ctx.cancel)
+    on.shell = DeviceShell(device_backend(ctx, call), call.route, ctx.cancel)
     if on.cua is None:
         try:
             on.cua = Cua(ctx, DeviceDriver(on.current_shell, device.temp_dir, windows=device.windows))

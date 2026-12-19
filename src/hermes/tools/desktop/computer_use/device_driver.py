@@ -65,8 +65,9 @@ class DeviceShell:
     """The user's computer through the Desktop's `device.exec`, as one `device="user"` call reaches it: its grant
     (the backend carries it on this thread), its Stop, scripts started in the computer's temp dir."""
 
-    def __init__(self, backend: DeviceBackend, route: DeviceRoute, cwd: str, cancel: Cancel) -> None:
-        self._backend, self._route, self._cwd, self._cancel = backend, route, cwd or "/tmp", cancel
+    def __init__(self, backend: DeviceBackend, route: DeviceRoute, cancel: Cancel) -> None:
+        self._backend, self._route, self._cancel = backend, route, cancel
+        self._cwd = route.device.temp_dir or "/tmp"
 
     def run(self, script: str, *, timeout: Seconds, stdin: str | None = None) -> Ran:
         done = self._backend.run(script, cwd=self._cwd, timeout=timeout, stop=lambda: self._cancel.is_set,
