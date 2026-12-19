@@ -38,12 +38,20 @@ def _jobs(home: Path) -> list[dict[str, Any]]:
 @given(zone=st.sampled_from(ZONES), host=st.sampled_from(ZONES), pinned=st.none() | st.sampled_from(ZONES),
        days=st.integers(2, 3000), minute=st.integers(0, 24 * 60 - 1))
 @example(zone="Asia/Tokyo", host="UTC", pinned=None, days=1269, minute=9 * 60)  # 2030-06-01T09:00 wall
+@example(zone="UTC", host="UTC", pinned="America/New_York", days=94, minute=150)  # 2027-03-14T02:30: skipped
+@example(zone="Europe/London", host="Asia/Tokyo", pinned=None, days=108, minute=60)  # 2027-03-28T01:00: skipped
+@example(zone="America/New_York", host="UTC", pinned=None, days=332, minute=90)  # 2027-11-07T01:30: shown twice
 def test_cron2_an_offset_less_timestamp_is_one_instant(zone: str, host: str, pinned: str | None, days: int,
                                                        minute: int) -> None:
     """CRON-2. `2026-06-01T09:00` with TZ=UTC and HERMES_TIMEZONE=Asia/Tokyo was 09:00 Tokyo when
     parsed and 18:00 Tokyo when `main` read it back, so a one-shot fired 9 hours late. Created
     through the tool, an offset-less one-shot is that wall time in the job's zone (pinned, else the
-    profile's), and every reader of the stored value gets the same instant."""
+    profile's), and every reader of the stored value gets the same instant.
+
+    A wall time the zone's clock skips or shows twice is read with the offset in force before the
+    change (`fold=0`) and stored spelled as typed, as `main` stores it (the differential
+    test_cron_tool_vs_main.py, `c-iso-gap`). Instants are compared as epoch seconds: Python never
+    finds a ZoneInfo datetime in a gap or fold equal to one with another tzinfo (PEP 495)."""
     where = ZoneInfo(pinned or zone)
     wall = (datetime(2026, 12, 10) + timedelta(days=days, minutes=minute)).replace(second=0, microsecond=0)
     if wall.replace(tzinfo=where) <= datetime.now(UTC) + timedelta(minutes=5):
@@ -56,10 +64,12 @@ def test_cron2_an_offset_less_timestamp_is_one_instant(zone: str, host: str, pin
         answer = _call(ctx, action="create", schedule=text, prompt="Ping", **args)
         assert answer["success"] is True, answer
         (job,) = _jobs(home)
-    expected = wall.replace(tzinfo=where)
-    assert datetime.fromisoformat(job["schedule"]["run_at"]) == expected
-    assert datetime.fromisoformat(job["next_run_at"]) == expected
-    assert _schedule.instant(text, where) == expected
+    expected = wall.replace(tzinfo=where, fold=0)
+    assert job["schedule"]["run_at"] == job["next_run_at"] == expected.isoformat()
+    assert datetime.fromisoformat(job["schedule"]["run_at"]).timestamp() == expected.timestamp()
+    stored = _schedule.instant(text, where)
+    assert stored is not None
+    assert stored.timestamp() == expected.timestamp()
 
 
 @settings(max_examples=60, deadline=None)

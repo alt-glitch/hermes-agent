@@ -122,7 +122,8 @@ class ToolBefore:
 
 @dataclass(frozen=True, slots=True)
 class ToolAfter:
-    """`status`: `ok`, `error`, `invalid`, `unknown_tool`, `blocked`."""
+    """`status`: `ok`, `error`, `invalid`, `unknown_tool`, `blocked`, `timed_out` (answered at a parallel round's
+    deadline: `result` is what the model read; the call's own late end is not reported)."""
 
     session_id: str
     call_id: str

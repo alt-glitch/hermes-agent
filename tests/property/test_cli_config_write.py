@@ -112,3 +112,13 @@ def test_a_write_keeps_comments_and_unknown_keys(case: tuple[schema.Field, str],
         if ("#" in line and not line.lstrip().startswith(("default:", "skin:"))) or line.startswith("my_plugin"):
             assert line in after, (key, line, after)
     assert "  colour: teal\n  list: [1, 2]      # stays inline\n" in after
+
+
+def test_every_key_the_table_declares_is_one_config_set_knows() -> None:
+    """A key the table declares, seeded or read without a seeded default (`UNSEEDED`: `model_aliases`,
+    `terminal.background_on_timeout`), is set without "not a recognized config key — Hermes may not read it"."""
+    from hermes.cli.commands.config.keys import validate
+
+    dotted = [".".join(f.path) for f in schema.fields() if not any("." in part for part in f.path)]
+    unknown = [key for key in dotted if not validate(key)[0]]
+    assert unknown == []
