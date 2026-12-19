@@ -295,13 +295,16 @@ class SessionStore:
     def close_lost_turn(self, session_id: SessionId, boundary: MessageRecord) -> bool:
         """`main`'s `close_discarded_turn`: a turn a dead process lost left the person's words last in *session_id*;
         *boundary* (a Hermes-authored `failed_turn` row) closes it in one transaction, so the next message is not
-        joined to them and resent as context. False (nothing written) when the tail is not an open user row."""
+        joined to them and resent as context. False (nothing written) when the tail is not an open user row. The
+        conversation's newest segment is closed: a key named for its first segment reaches one a compaction began."""
         def change(conn: sqlite3.Connection) -> bool:
+            members = lineage.conversation(conn, session_id)
+            tip = members[-1] if members else session_id
             tail = conn.execute("SELECT role FROM messages WHERE session_id = ? AND active = 1 AND role NOT IN"
-                                " ('session_meta', 'system') ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
+                                " ('session_meta', 'system') ORDER BY id DESC LIMIT 1", (tip,)).fetchone()
             if tail is None or tail[0] != "user":
                 return False
-            insert_message(conn, session_id, boundary, None)
+            insert_message(conn, tip, boundary, None)
             return True
 
         return self.db.write(change)
