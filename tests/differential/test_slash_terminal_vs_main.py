@@ -1093,3 +1093,55 @@ def test_save_writes_the_stored_record_mains_terminal_ui_writes(sides: Any) -> N
 
     assert steps(ours) == steps(theirs)
     assert [step[:2] for step in steps(ours)] == [(0, 1), (1, 2), (2, 3)]   # the undone turn's rows are skipped
+
+
+@pytest.fixture(scope="module")
+def compressed_saves(sides: Any) -> dict[bool, dict[str, Any]]:
+    """Six long turns, `/compress`, then each side's saved record (main: its terminal UI server's `session.save`)."""
+    turns = tuple(f"turn {n} of a talk to compress: {LONG}" for n in range(6))
+    script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(8)]
+    saved: dict[bool, dict[str, Any]] = {}
+    for main in (True, False):
+        side, _home, _log = sides(main, script)
+        for text in turns:
+            side.turn(text)
+        side.settled()
+        assert shown(main, side.command("/compress"))[0].startswith("✓ Compressed: 12 → 10 messages\n")
+        side.settled()
+        if main:
+            path = Path(side.server.call("session.save", {"session_id": side.session})["result"]["file"])
+        else:
+            path = Path(shown(main, side.command("/save"))[0].removeprefix("conversation saved to: "))
+        saved[main] = json.loads(path.read_text())
+    return saved
+
+
+def _seen(record: dict[str, Any], *, strip: bool = False) -> list[tuple[Any, ...]]:
+    """The rows a person sees after the compaction (the summary by its place: its wrapper is INTENDED, see
+    tests/differential/intended.py); *strip*: a reply's trailing spaces left out."""
+    return [(m["role"], "SUMMARY" if n == 3 else m["content"].rstrip() if strip else m["content"], m["compacted"])
+            for n, m in enumerate(m for m in record["messages"] if m["active"])]
+
+
+def test_save_after_compress_keeps_the_conversation_as_main_does(compressed_saves: Any) -> None:
+    """After `/compress`, the saved file holds the conversation the person sees in main's rows and order (protected
+    head, summary, kept tail) and keeps the archived rows marked `compacted`, as main's snapshot does."""
+    theirs, ours = compressed_saves[True], compressed_saves[False]
+    assert _seen(ours, strip=True) == _seen(theirs, strip=True)   # exact text: the WAITING test below
+    assert len(_seen(ours)) == 10
+    assert all(m["compacted"] == 1 and not m["active"] for m in ours["messages"] if not m["active"])
+    assert any(m["compacted"] for m in ours["messages"])
+
+
+@pytest.mark.xfail(strict=True, reason="WAITING core: main stores a reply without its trailing spaces; after a "
+                   "compaction it archives the protected head too (its re-inserted copies stay active) and stamps "
+                   "message_count with the active rows (10); the rewrite keeps the spaces, archives only the folded "
+                   "middle and counts every row written (22). plans/core-v1.md 'From slash' 19-12.")
+def test_save_after_compress_archives_and_counts_as_main_does(compressed_saves: Any) -> None:
+    theirs, ours = compressed_saves[True], compressed_saves[False]
+
+    def archived(record: dict[str, Any]) -> list[tuple[Any, ...]]:
+        return [(m["role"], m["content"]) for m in record["messages"] if m["compacted"]]
+
+    assert _seen(ours) == _seen(theirs)
+    assert (archived(ours), ours["message_count"]) == (archived(theirs), theirs["message_count"])
