@@ -22,7 +22,7 @@ from hermes.core.config.views import ModelSection
 from hermes.core.endpoint import Endpoint
 from hermes.model import AuthSnapshot, AuthStore, RouteError, RouteRequest, resolve
 from hermes.model.client import proxy_for
-from hermes.model.credentials import seed
+from hermes.model.credentials import Pool, seed
 from hermes.model.credentials.login import anthropic, codex
 from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, refresh
 from hermes.model.credentials.query import credential_for
@@ -100,8 +100,9 @@ def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object
     if not key and provider == "opencode-go":
         # main's provider hook asks its runtime resolver, which raises for a missing key: a failed fetch there.
         raise AuthError("no OpenCode Go API key is configured")
-    if not key and provider == "openai-codex" and store.read().rows(provider):
-        raise Unavailable()
+    if not key and provider == "openai-codex" and store.read().rows(provider) and not Pool(
+            store, provider, environ).available():
+        raise Unavailable()   # rows, none usable now; a usable row this route did not take is not "cooling down"
     if not key:
         return None
     if provider == "openrouter":
