@@ -15,7 +15,7 @@ from hermes.rpc import mcp_types as mt
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.tools.mcp import commands
+from hermes.tools.mcp import commands, signins
 from hermes.tools.mcp.config import Context, ToolFilter, parse, server_enabled
 from hermes.tools.mcp.manage import McpTarget, validate
 
@@ -34,6 +34,9 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MCP_REMOVE)(remove)
     handlers.add(m.MCP_PROBE)(probe)
     handlers.add(m.MCP_LOGIN)(login)
+    handlers.add(m.MCP_LOGIN_POLL)(login_poll)
+    handlers.add(m.MCP_LOGIN_CANCEL)(login_cancel)
+    handlers.add(m.MCP_LOGIN_CALLBACK)(login_callback)
     handlers.add(m.MCP_LOGOUT)(logout)
     handlers.add(m.MCP_SET_KEY)(set_key)
     handlers.add(m.MCP_STATUS)(status)
@@ -197,13 +200,36 @@ def _connection(home: Home, params: mt.McpRef, env: Mapping[str, str]) -> Server
     return server
 
 
-def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
+_NO_TOKEN = "OAuth authentication required — no token found."
 
+
+def _live(call: Call[Services], cfg: ServerConfig) -> commands.Probe | None:
+    """The tools an open conversation's live connection found, when it was opened with this same server (main's
+    probe_or_live_mcp_server); most recently used conversation first."""
+    for hub in call.services.engine.mcp_hubs():
+        held = hub.live(cfg.name)
+        if held is None:
+            continue
+        opened, found = held
+        if (opened.url, opened.command, opened.args) != (cfg.url, cfg.command, cfg.args):
+            continue  # edited since that conversation connected: its tools may be another server's
+        listed = tuple((str(t.get("name")), str(t.get("description") or "")) for t in found.tools)
+        return commands.Probe(True, 0, listed, resources="resources" in found.capabilities,
+                              prompts="prompts" in found.capabilities)
+    return None
+
+
+def probe(call: Call[Services], params: mt.ProbeMcp) -> mt.McpProbe:
     home = call.services.home
     _local(call.services.home)
     env = config_files.environ(home)
     cfg = _connection(home, params, env)
-    checked = commands.probe(home, cfg, env, os.getcwd())
+    checked = (None if params.refresh else _live(call, cfg)) or commands.probe(home, cfg, env, os.getcwd())
+    if checked.ok and cfg.oauth and not commands.signed_in(home, cfg.name):
+        # A server that lists tools without a token is not signed in (main #34807: anonymous answers passed as
+        # authenticated, then every tool call hung).
+        return mt.McpProbe(ok=False, seconds=checked.seconds, tools=(), error=_NO_TOKEN,
+                           next_step=f"Sign in: hermes mcp login {cfg.name}", resources=False, prompts=False)
     tools = tuple(mt.McpTool(name=k, description=v, enabled=cfg.tools.allows(k)) for k, v in checked.tools)
     # Exceptions passed up from a transport can contain its expanded URI or headers.
     error = ""
@@ -218,17 +244,53 @@ def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
                        next_step=checked.next_step, resources=checked.resources, prompts=checked.prompts)
 
 
-def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
+def _signins(services: Services) -> signins.SignIns:
+    with services.mcp_signins_lock:
+        if services.mcp_signins is None:
+            services.mcp_signins = signins.SignIns()
+        return services.mcp_signins
 
+
+def login(call: Call[Services], params: mt.StartMcpSignIn) -> mt.McpLogin:
+    """Start a browser sign-in held by id (`main`'s mcp.servers.oauth.start): the desktop opens `url` and polls the
+    id, so a refused or abandoned sign-in comes back with its reason. With `client_redirect_uri` the client catches
+    the redirect itself and relays it (a remote backend the browser cannot reach)."""
     home = call.services.home
     _local(call.services.home)
     cfg = _connection(home, params, config_files.environ(home))
     if not cfg.oauth or not cfg.url:
         raise Fail("unsupported", "Only HTTP servers configured for OAuth can sign in.")
+    relay = params.client_redirect_uri.strip()
+    if relay:
+        try:
+            relay = signins.relay_redirect(relay)
+        except ValueError as bad:
+            raise Fail("invalid_params", str(bad), path="$.client_redirect_uri") from None
     try:
-        return mt.McpLogin(url=commands.sign_in(home, cfg))
+        session, url = _signins(call.services).start(cfg.name, lambda: commands.sign_in(home, cfg, relay))
+    except signins.Busy as busy:
+        raise Fail("conflict", str(busy)) from None
     except (OSError, ValueError):
         raise Fail("unsupported", "Could not start OAuth. Check the server URL and sign-in settings.") from None
+    return mt.McpLogin(url=url, session=session)
+
+
+def _outcome(poll: signins.Poll) -> mt.McpSignIn:
+    return mt.McpSignIn(status=poll.outcome, error=poll.error)
+
+
+def login_poll(call: Call[Services], params: mt.McpSignInRef) -> mt.McpSignIn:
+    return _outcome(_signins(call.services).poll(params.session, params.name))
+
+
+def login_cancel(call: Call[Services], params: mt.McpSignInRef) -> mt.McpSignIn:
+    return _outcome(_signins(call.services).cancel(params.session, params.name))
+
+
+def login_callback(call: Call[Services], params: mt.McpSignInCallback) -> mt.McpSignIn:
+    query = {key: value for key, value in (("code", params.code), ("state", params.state), ("error", params.error),
+                                           ("iss", params.iss)) if value}
+    return _outcome(_signins(call.services).deliver(params.session, params.name, query))
 
 
 def logout(call: Call[Services], params: mt.McpRef) -> m.Ok:

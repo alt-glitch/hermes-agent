@@ -159,6 +159,34 @@ class Tree(NamedTuple):
             return Outcome(False, f"config migration owed: `hermes update --migrate-configs` exited {ran[0]}")
         return Outcome(True, "every profile's config.yaml at this version")
 
+    def sync_skills(self, home: Path, environ: Mapping[str, str], say: Say) -> Outcome:
+        """The new version's bundled skills synced into every profile of *home*'s data root (`hermes update
+        --sync-skills`), its lines said as it prints them. Never a failed update."""
+        ran = self._stream([str(self.launcher), "update", "--sync-skills"], {**environ, "HERMES_HOME": str(home)},
+                           say, _CONFIGS_TIMEOUT, indent="")
+        if isinstance(ran, str):
+            say(f"  ⚠ Skills sync during update failed: {ran}")
+            return Outcome(False, f"skills sync did not run: {ran}")
+        if ran[0] != 0:
+            return Outcome(False, f"`hermes update --sync-skills` exited {ran[0]}")
+        return Outcome(True, "every profile's bundled skills at this version")
+
+    def complete_from_main(self, home: Path, snapshots: Mapping[str, object], environ: Mapping[str, str],
+                           say: Say) -> Outcome:
+        """The first update from `main`: the new version does what `main`'s completion did once its code moved
+        (`hermes update --complete-from-main`: the state.db guard, every profile's config pass, the Relay
+        migration, the safety nets against `main`'s own pre-update *snapshots*), its lines said as it prints them.
+        Never a failed update."""
+        ran = self._stream([str(self.launcher), "update", "--complete-from-main", json.dumps(dict(snapshots))],
+                           {**environ, "HERMES_HOME": str(home)}, say, _CONFIGS_TIMEOUT, indent="")
+        if isinstance(ran, str):
+            say(f"  ⚠ Update follow-up 'config_migration' did not finish: {ran} "
+                "(the next launch or `hermes update` retries it)")
+            return Outcome(False, f"the completion did not run: {ran}")
+        if ran[0] != 0:
+            return Outcome(False, f"`hermes update --complete-from-main` exited {ran[0]}")
+        return Outcome(True, "every profile checked and migrated")
+
     def _stream(self, command: list[str], environ: Mapping[str, str], say: Say,
                 timeout: Seconds, indent: str = "  ") -> tuple[int, list[str]] | str:
         """Run *command* in this checkout, each output line said as it comes (under *indent*): (exit code,

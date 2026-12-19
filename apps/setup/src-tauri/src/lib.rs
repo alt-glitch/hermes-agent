@@ -22,9 +22,13 @@
 //! also kept in the installer log (`install_log.rs`), named on the failure screen, whose "Open logs" shows
 //! its folder in the file manager.
 //!
+//! A stage whose PowerShell host dies with status 0xffffffff before its result line (a long native
+//! child, npm or Playwright, still running: install.ps1's `finally` never ran) is run again, twice at
+//! most, half a second apart unless Cancel comes first (`main` d0bb377c96; stages are idempotent). No
+//! other status is retried, so an ordinary failure stays immediate. Unverified here: no Windows.
+//!
 //! Not carried from `main`'s commands: `get_bootstrap_status` and `get_hermes_home` (no screen of
-//! `main`'s showed what they returned), the retry of a stage that ended without a result line (a Windows
-//! PowerShell host crash, `main` d0bb377c96; no Windows here to see it).
+//! `main`'s showed what they returned).
 
 mod child;
 mod install_log;
@@ -41,6 +45,9 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::pin::Pin;
+
+/// Runs of one stage whose PowerShell host died before its result line (`main`'s MAX_STAGE_ATTEMPTS).
+const STAGE_ATTEMPTS: u32 = 3;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Stage {
@@ -254,29 +261,50 @@ async fn run_stage(
         .ok_or_else(|| "the installer was not found for this attempt; press Install again".to_owned())?;
     tauri::async_runtime::spawn_blocking(move || {
         let cancel = app.state::<child::Cancel>();
-        if cancel.requested() {
-            return Err(child::CANCELLED.to_owned());
-        }
         let service = if options.gateway_service { "-InstallGatewayService" } else { "-NoGatewayService" };
-        let mut frame = None;
-        let outcome = child::run(
-            installer.command(&["-Stage", &name, "-Json", "-NonInteractive", service]),
-            Some(&cancel),
-            |stderr, text| {
-                install_log::line(&name, stderr, &text);
-                match frame_of(&text) {
-                    Some(result) if !stderr && result.stage == name => frame = Some(result),
-                    _ => {
-                        let _ = on_line.send(if stderr { Line::Stderr(text) } else { Line::Stdout(text) });
+        for attempt in 1..=STAGE_ATTEMPTS {
+            if cancel.requested() {
+                return Err(child::CANCELLED.to_owned());
+            }
+            let mut frame = None;
+            let outcome = child::run(
+                installer.command(&["-Stage", &name, "-Json", "-NonInteractive", service]),
+                Some(&cancel),
+                |stderr, text| {
+                    install_log::line(&name, stderr, &text);
+                    match frame_of(&text) {
+                        Some(result) if !stderr && result.stage == name => frame = Some(result),
+                        _ => {
+                            let _ = on_line.send(if stderr { Line::Stderr(text) } else { Line::Stdout(text) });
+                        }
                     }
+                },
+            )
+            .map_err(|error| format!("could not start the installer: {error}"))?;
+            if outcome.stopped {
+                return Err(child::CANCELLED.to_owned());
+            }
+            if let Some(frame) = frame {
+                return Ok(frame);
+            }
+            // 0xffffffff, as Windows reports a PowerShell host that died under a native child
+            if outcome.status.code() != Some(-1) || attempt == STAGE_ATTEMPTS {
+                return Err(format!("the installer stopped without a result for {name} ({})", outcome.status));
+            }
+            let text = format!(
+                "[bootstrap] {name} stage host exited unexpectedly before its JSON result; retrying ({}/{STAGE_ATTEMPTS})",
+                attempt + 1
+            );
+            install_log::line(&name, true, &text);
+            let _ = on_line.send(Line::Stderr(text));
+            for _ in 0..10 {
+                if cancel.requested() {
+                    return Err(child::CANCELLED.to_owned());
                 }
-            },
-        )
-        .map_err(|error| format!("could not start the installer: {error}"))?;
-        if outcome.stopped {
-            return Err(child::CANCELLED.to_owned());
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
         }
-        frame.ok_or_else(|| format!("the installer stopped without a result for {name} ({})", outcome.status))
+        unreachable!("every attempt returns")
     })
     .await
     .map_err(|error| error.to_string())?

@@ -1,6 +1,7 @@
 """The terminal on the ssh backend against a real sshd run by this user on a loopback port (no root).
 The `ssh` on PATH is a stand-in that adds only a private known_hosts file and an empty client config,
-so the test never writes under the user's real ~/.ssh."""
+so the test never writes under the user's real ~/.ssh. The sshd gives its sessions a home of their own (`SetEnv
+HOME=`), so what the backend copies to the remote `~/.hermes` lands in the test's directory, never the user's."""
 
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -41,7 +43,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, int
     (base / "sshd_config").write_text(
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {base / 'host_key'}\nPidFile {base / 'sshd.pid'}\n"
         f"AuthorizedKeysFile {base / 'authorized_keys'}\nStrictModes no\nPasswordAuthentication no\n"
-        "KbdInteractiveAuthentication no\nAcceptEnv DEMO_STAGE DEMO_SECRET\nUsePAM no\n")
+        "KbdInteractiveAuthentication no\nAcceptEnv DEMO_STAGE DEMO_SECRET\nUsePAM no\n"
+        f"SetEnv HOME={base / 'remote-home'}\n")
+    (base / "remote-home").mkdir()
     daemon = subprocess.Popen([SSHD, "-D", "-e", "-f", str(base / "sshd_config")], stderr=subprocess.PIPE)
     bindir = base / "bin"
     bindir.mkdir()
@@ -84,7 +88,7 @@ def run(ctx: ToolContext, **args: object) -> dict:
 def test_remote_shell_keeps_directory_and_exports(server: tuple[Path, int], tmp_path: Path) -> None:
     ctx = _context(tmp_path, *server)
     try:
-        assert run(ctx, command="pwd")["output"] == os.path.expanduser("~")
+        assert run(ctx, command="pwd")["output"] == str(server[0] / "remote-home")
         moved = run(ctx, command=f"cd {tmp_path} && export REMOTE=yes")
         assert moved["cwd"] == str(tmp_path)
         assert run(ctx, command='echo "$REMOTE $PWD"')["output"] == f"yes {tmp_path}"
@@ -163,3 +167,179 @@ def test_a_command_that_exits_255_is_its_own_result(server: tuple[Path, int], tm
         assert run(ctx, command="echo next")["output"] == "next"
     finally:
         ctx.state.close()
+
+
+def test_the_profiles_skills_and_staged_files_reach_the_remote_home(server: tuple[Path, int], tmp_path: Path) -> None:
+    """Item 51 (`main` terminal_backends/file_sync.py): the profile's skills and what the agent was handed
+    (attachments, caches) are copied to the remote `~/.hermes` before the first command, kept in step after a change
+    or a removal, and a host path to a staged file opens there through the file tools. Trees discovery skips
+    (`node_modules`) and symlinks stay behind."""
+    from hermes.tools.exec.backends.contract import FileJobs
+    from hermes.tools.exec.environment import active
+    from hermes.tools.files.read import read_file
+
+    ctx = _context(tmp_path, *server)
+    home, remote = Path(os.fspath(ctx.home)), server[0] / "remote-home" / ".hermes"
+    skill = home / "skills" / "demo"
+    (skill / "scripts").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nfirst\n")
+    (skill / "scripts" / "go.sh").write_text("echo go\n")
+    (skill / "node_modules").mkdir()
+    (skill / "node_modules" / "big.js").write_text("x")
+    (skill / "linked").symlink_to(tmp_path)
+    (home / "attachments").mkdir()
+    (attached := home / "attachments" / "notes.txt").write_text("ATTACHED\n")
+    try:
+        shown = run(ctx, command="cat ~/.hermes/skills/demo/SKILL.md ~/.hermes/attachments/notes.txt; "
+                                 "bash ~/.hermes/skills/demo/scripts/go.sh")
+        assert shown["output"] == "---\nname: demo\n---\nfirst\nATTACHED\ngo", shown
+        assert not (remote / "skills" / "demo" / "node_modules").exists()
+        assert not (remote / "skills" / "demo" / "linked").exists()
+        assert (remote / "skills" / "demo" / "scripts" / "go.sh").read_text() == "echo go\n"
+        assert "ATTACHED" in json.loads(read_file({"path": str(attached)}, ctx))["content"]
+        (skill / "SKILL.md").write_text("---\nname: demo\n---\nsecond, longer\n")
+        attached.unlink()
+        env = active(ctx.state)
+        assert env is not None and isinstance(env.backend, FileJobs) and env.backend.staging is not None
+        env.backend.staging.sync(force=True)   # the next round, without waiting out its 5 s
+        assert (remote / "skills" / "demo" / "SKILL.md").read_text().endswith("second, longer\n")
+        assert not (remote / "attachments" / "notes.txt").exists()
+    finally:
+        ctx.state.close()
+
+
+def test_credential_files_go_only_when_listed_or_declared_and_never_the_stores(server: tuple[Path, int],
+                                                                              tmp_path: Path) -> None:
+    """Item 51 (`main` terminal_backends/credential_files.py): a file `terminal.credential_files` lists, and one a
+    loaded skill declares in `required_credential_files`, reach the remote `~/.hermes`; a store the agent may not read
+    (`.env`) never does, and a skill may not name Hermes' own state (`config.yaml`): skill_view reports both missing,
+    as `main`'s `register_credential_files` does."""
+    from hermes.tools.knowledge.skills.tools import skill_view
+
+    ctx = _context(tmp_path, *server)
+    home, remote = Path(os.fspath(ctx.home)), server[0] / "remote-home" / ".hermes"
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  credential_files: [google_token.json, .env]\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))   # the config as written now
+    (home / "google_token.json").write_text('{"token": "t"}')
+    (home / ".env").write_text("OPENAI_API_KEY=sk-not-for-sandboxes\n")
+    (home / "secrets").mkdir()
+    (home / "secrets" / "svc.json").write_text('{"svc": 1}')
+    skill = home / "skills" / "cloud"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: cloud\ndescription: d\nrequired_credential_files:\n"
+                                    "  - secrets/svc.json\n  - path: config.yaml\n  - nowhere.json\n---\nbody\n")
+    try:
+        viewed = json.loads(skill_view({"name": "cloud"}, ctx))
+        assert viewed["missing_credential_files"] == ["config.yaml", "nowhere.json"], viewed
+        shown = run(ctx, command="cat ~/.hermes/google_token.json ~/.hermes/secrets/svc.json; "
+                                 "test -e ~/.hermes/.env && echo LEAKED; test -e ~/.hermes/config.yaml && echo LEAKED;"
+                                 " true")
+        assert shown["output"] == '{"token": "t"}{"svc": 1}', shown
+        assert not (remote / ".env").exists() and not (remote / "config.yaml").exists()
+    finally:
+        ctx.state.close()
+
+
+def test_skills_written_inside_the_remote_come_back_when_it_closes(server: tuple[Path, int], tmp_path: Path) -> None:
+    """Item 51 (`main` file_sync.py `sync_back`): closing the conversation brings back a skill edited or written in
+    the remote `~/.hermes/skills`; a file left as it was sent is not rewritten, and a tree discovery skips
+    (`node_modules`) or a link stays behind."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    skill = home / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nfirst\n")
+    (skill / "kept.md").write_text("as sent\n")
+    os.utime(skill / "kept.md", (1_000_000_000, 1_000_000_000))
+    try:
+        done = run(ctx, command="cd ~/.hermes/skills && printf 'edited remotely\\n' >> demo/SKILL.md && "
+                                "mkdir -p demo/references fresh demo/node_modules && "
+                                "printf 'new ref\\n' > demo/references/r.md && "
+                                "printf 'brand new\\n' > fresh/SKILL.md && "
+                                "printf x > demo/node_modules/dep.js && ln -s /etc/hostname demo/link && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (skill / "SKILL.md").read_text() == "---\nname: demo\n---\nfirst\nedited remotely\n"
+    assert (skill / "references" / "r.md").read_text() == "new ref\n"
+    assert (home / "skills" / "fresh" / "SKILL.md").read_text() == "brand new\n"
+    assert (skill / "kept.md").stat().st_mtime == 1_000_000_000
+    assert not (skill / "node_modules").exists() and not (skill / "link").exists()
+
+
+def test_staged_caches_written_inside_the_remote_come_back_when_it_closes(server: tuple[Path, int],
+                                                                          tmp_path: Path) -> None:
+    """Item 51 (`main` file_sync.py `sync_back`, `mapped_dirs`): closing brings back a staged cache file changed in the
+    sandbox and a new file beside one that was sent; a cache directory nothing was sent into, a link, and a credential
+    file (upload-only, even inside a cache directory) stay behind."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  credential_files: [cache/documents/cred.txt]\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))
+    documents = home / "cache" / "documents"
+    (documents / "deep").mkdir(parents=True)
+    (documents / "report.txt").write_text("v1\n")
+    (documents / "deep" / "kept.txt").write_text("as sent\n")
+    os.utime(documents / "deep" / "kept.txt", (1_000_000_000, 1_000_000_000))
+    (documents / "cred.txt").write_text("secret v1\n")
+    try:
+        done = run(ctx, command="cd ~/.hermes/cache/documents && printf 'v2\\n' > report.txt && "
+                                "printf 'made\\n' > made.txt && printf 'deeper\\n' > deep/new.txt && "
+                                "printf 'changed\\n' > cred.txt && mkdir -p ../images && printf img > ../images/x.png "
+                                "&& ln -s /etc/hostname link && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (documents / "report.txt").read_text() == "v2\n"
+    assert (documents / "made.txt").read_text() == "made\n"
+    assert (documents / "deep" / "new.txt").read_text() == "deeper\n"
+    assert (documents / "deep" / "kept.txt").stat().st_mtime == 1_000_000_000
+    assert (documents / "cred.txt").read_text() == "secret v1\n"
+    assert not (home / "cache" / "images").exists()
+    assert not (documents / "link").exists()
+
+
+def test_caches_over_the_sync_back_cap_stay_behind_and_skills_still_come_back(server: tuple[Path, int],
+                                                                               tmp_path: Path) -> None:
+    """`terminal.sync_back_max_bytes` (`main` file_sync.py: an archive larger than it is not extracted): staged caches
+    whose archive is over it are left in the sandbox, with a warning, and the skills, read back on their own, still
+    come back."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  sync_back_max_bytes: 16384\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))
+    skill = home / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nfirst\n")
+    documents = home / "cache" / "documents"
+    documents.mkdir(parents=True)
+    (documents / "seed.bin").write_bytes(b"seed")
+    try:
+        done = run(ctx, command="printf 'edited\\n' >> ~/.hermes/skills/demo/SKILL.md && "
+                                "head -c 65536 /dev/urandom > ~/.hermes/cache/documents/big.bin && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (skill / "SKILL.md").read_text() == "---\nname: demo\n---\nfirst\nedited\n"
+    assert not (documents / "big.bin").exists()
+
+
+def test_the_remote_login_profile_reaches_the_commands(server: tuple[Path, int], tmp_path: Path) -> None:
+    """`main`'s ssh environment seeds its snapshot from a `bash -l` on the remote host (`init_session`): what the
+    remote user's ~/.profile exports (a PATH entry, a variable) is there in every command."""
+    remote_home = server[0] / "remote-home"
+    (remote_home / "rbin").mkdir(parents=True, exist_ok=True)
+    (remote_home / "rbin" / "remote-hello").write_text("#!/bin/sh\necho remote-bin\n")
+    (remote_home / "rbin" / "remote-hello").chmod(0o755)
+    profile = remote_home / ".profile"
+    profile.write_text('export REMOTE_MARK=from-remote-profile\nexport PATH="$HOME/rbin:$PATH"\n')
+    ctx = _context(tmp_path, *server)
+    try:
+        assert run(ctx, command='echo "$REMOTE_MARK"; remote-hello')["output"] == "from-remote-profile\nremote-bin"
+        assert run(ctx, command='cd /tmp && echo "$REMOTE_MARK"')["output"] == "from-remote-profile"
+    finally:
+        ctx.state.close()
+        profile.unlink()

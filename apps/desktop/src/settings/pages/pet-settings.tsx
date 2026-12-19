@@ -1,5 +1,5 @@
 /** Installed pets work offline. The gallery contacts Petdex only after an explicit request. */
-import { IconDownload, IconPencil, IconTrash } from '@tabler/icons-react'
+import { IconDownload, IconPaw, IconPencil, IconTrash } from '@tabler/icons-react'
 import type { PetEntry, PetGallery, PetSelection } from '@hermes/wire'
 import { useEffect, useState, useRef } from 'react'
 
@@ -79,6 +79,44 @@ const Thumbnail = ({ profile, slug }: { readonly profile: string; readonly slug:
   return (
     <span ref={target} className="s-pet-thumbnail">
       {visible && <PetSprite profile={profile} slug={slug} scale={0.35} mood="idle" />}
+    </span>
+  )
+}
+
+/**
+ * A Petdex pet not installed yet: its idle frame, cropped by the backend from the gallery sheet once the card
+ * comes into view and handed back as a data URI (main's PetThumb over `pet.thumb`: the window's content policy
+ * and Petdex's hotlink rules break a direct image of the sheet). A paw until then, or when there is none.
+ */
+const GalleryThumbnail = ({ profile, pet }: { readonly profile: string; readonly pet: PetEntry }) => {
+  const { backends } = useServices()
+  const target = useRef<HTMLSpanElement>(null)
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    const element = target.current
+    if (!element || src) return
+    let live = true
+    const observer = new IntersectionObserver(
+      entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return
+        observer.disconnect()
+        void backends
+          .client(profile)
+          .then(client => client.call('pets.thumb', { slug: pet.slug, url: pet.sheet_url }))
+          .then(({ data_uri }) => live && setSrc(data_uri))
+          .catch(() => undefined)
+      },
+      { rootMargin: '120px' },
+    )
+    observer.observe(element)
+    return () => {
+      live = false
+      observer.disconnect()
+    }
+  }, [backends, profile, pet, src])
+  return (
+    <span ref={target} className="s-pet-thumbnail" data-pet-thumb={src ? 'frame' : 'paw'}>
+      {src ? <img alt="" aria-hidden src={src} className="s-pet-frame" /> : <IconPaw size={16} aria-hidden />}
     </span>
   )
 }
@@ -232,7 +270,11 @@ const Gallery = ({ profile }: { readonly profile: string }) => {
               aria-pressed={on && pet.slug === current?.slug}
               onClick={() => adopt(pet)}
             >
-              {pet.installed && <Thumbnail profile={profile} slug={pet.slug} />}
+              {pet.installed ? (
+                <Thumbnail profile={profile} slug={pet.slug} />
+              ) : (
+                <GalleryThumbnail profile={profile} pet={pet} />
+              )}
               <span>{pet.name}</span>
               <small>{pet.installed ? t.t('settings.appearance.pet.installedTag') : pet.slug}</small>
             </button>

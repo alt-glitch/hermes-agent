@@ -19,6 +19,7 @@ import { loadTranslator } from '../../i18n/load'
 import { rank, score, type Rankable } from '../../commands/rank'
 import {
   actionsPressedBy,
+  bindingsFrom,
   chordOfPress,
   KEY_ACTIONS,
   sameChord,
@@ -215,6 +216,45 @@ describe('keyboard chords', () => {
       }),
       200,
     )
+  })
+
+  test('a stored binding table keeps each well-formed entry; a malformed one leaves its action on the default', () => {
+    const good = fc.array(fc.array(fc.constantFrom('Mod', 'Shift', 'K', 'F9'), { maxLength: 3 }), {
+      maxLength: 2,
+    })
+    const bad = fc.oneof(
+      fc.constant(null),
+      fc.string(),
+      fc.integer(),
+      fc.constant({}),
+      fc.constant([['K', 3]]),
+      fc.constant(['K']),
+    )
+    holds(
+      fc.property(
+        fc.dictionary(
+          fc.constantFrom(...bound.map(b => b.id)),
+          fc.oneof(
+            good.map(g => ({ g })),
+            bad.map(b => ({ b })),
+          ),
+        ),
+        table => {
+          const stored = Object.fromEntries(
+            Object.entries(table).map(([id, v]) => [id, 'g' in v ? v.g : v.b]),
+          )
+          const read = bindingsFrom(JSON.stringify(stored))
+          for (const [id, v] of Object.entries(table)) {
+            if ('g' in v) expect(read[id]).toEqual(v.g)
+            else expect(Object.hasOwn(read, id)).toBe(false)
+          }
+          expect(Object.keys(read).length).toBe(Object.values(table).filter(v => 'g' in v).length)
+        },
+      ),
+      300,
+    )
+    for (const raw of [undefined, '', 'not json', '[]', 'null', '3', '"x"'])
+      expect(bindingsFrom(raw)).toEqual({})
   })
 
   test('Ctrl on macOS is not Cmd', () => {

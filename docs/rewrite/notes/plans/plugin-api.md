@@ -6,48 +6,126 @@ rewrite/first-principles 9442ebf908, which holds plugins' merge point 69c050dad8
 Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plans/plugins-v1.md "From ports (...)".
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
-## Progress (session 9, 2026-12-19 ~09:15 UTC; base rewrite/first-principles d2b7a2f0f0, unchanged since 15-12)
+## Progress (session 10, 2026-12-19 ~13:45 UTC; base rewrite/first-principles 3f8e17d5ec merged)
 ```
 S7b-d provider API (names, status/sign_out, root_home, redirect, desktop card)    [##########] 100%  (MP7 + MP8)
-Google port: google-ai-ultra                                                      [##########] 100%  (port MP 1cb72bcb14)
-Default install of google + mobile connector (main's default_plugins)            [#########-]  95%  (S9: MP9 pending area)
-Google port: gemini API key (key order, Interactions, long decode, free tier)    [########--]  80%  (S8 items 1-2 done)
-S5 desktop plugin SDK (agent plugin pages, toolMedia, rpc)                       [##--------]  20%
-Coverage to 75% (google 75% done; meet 44%, MP1 73% open)                         [###-------]  33%
+Google port: google-ai-ultra (+ account replace, per-model efforts)              [##########] 100%
+Default install of google + mobile connector (incl. profile create, desktop)     [##########] 100%  (MP9, MP12)
+Google port: gemini API key (key order, Interactions, long decode, free tier,    [#########-]  90%  (HOLD: refusal
+  fallback/aux/side tasks/doctor, wire cells, REASONS)                                        words, effort pickers)
+S5 desktop plugin SDK (agent pages over RPC, ctx.rpc done; toolMedia, events)    [#####-----]  50%  (MP10)
+Coverage to 75% (google 75%; meet 51% (meet_bot 12); MP1 73%)                     [####------]  40%
 ```
-Session 9 so far:
-- rw/plugin-api b83a80c0ba: setup/model differentials run both sides with HERMES_DISABLE_LAZY_INSTALLS=1 (main's
-  records were made offline: main's default pass installed nothing; S9 enabled google+connector before
-  `hermes model`/`hermes setup`: 30 reds in test_services_model_vs_main). model diff 0 failed; setup diff 4 failed =
-  the base's known 4 (tool-category count from extras; plans/telemetry.md). checks.sh b83a (runs/checks-b83a.txt):
-  all clean; `just types` 3 rows over = the base's (LEAD-1219 #3, not mine). Area running (runs/area-b83a.txt).
-- rw/port-google (merged nothing new; base d2b7): 0badf8eae5/20fa96a9a8 core tests broken by the gemini removal
-  (s8/core2): wires_local gemini round trip -> differential round trip vs main (Interactions + generateContent,
-  signature/call id/tool answer equal); core_endpoint property keeps google->gemini through the port's names;
-  session_effort picker: gemini = generic ladder (main's api-key gemini declared no levels). e2e: fallback_providers
-  gemini/google served by the plugin. 38a9eafedd S8 item 2: auxiliary_request(table=), ToolContext.providers,
-  vision side model resolves against the session table; gemini side tasks use GeminiClient (Interactions for 3+)
-  as main's named-provider path did. Differentials: attached image + vision_analyze through gemini equal main
-  (red before: replays/s8/vision-red.txt).
-- rw/port-google after 38a9: 2c24cceb83 side tasks outside a conversation (kanban triage/estimate, gateway kanban
-  runner, bot group router, profile describe) use hermes.plugins.providers.ask = model.auxiliary.ask on
-  for_home(home) (the stand-in answers unary Interactions: main's side tasks are unary; ours stream: PORTING);
-  f7cb99efcd doctor's auxiliary row on the profile table (status.provider_table public); ff3b2cfd5e free-tier
-  refusal in the model wizard (1000/1500/none/error, main's thresholds); 2bce401129 merged rw/plugin-api b83a;
-  5cca21e409 e2e `hermes model` on a new home lists Gemini (red without the pass: replays/s8/model-default-red.txt);
-  ee7ca4c76b wire snapshot's three gemini cells set aside (LEFT_CORE, fails if core serves gemini), REASONS rows
-  (cells; OpenAI-compatible GEMINI_BASE_URL refused plainly + e2e; per-model gemini_api not read), PORTING notes.
-- rw/plugin-api 6c6b08daad REASONS 'default plugins' row rewritten for S9.
-- Running: replays/s8/replay.py on port-google (8 cases -> replays/s8/result.txt); bubblewrap differential rerun on
-  rw/plugin-api (runs/area-b83a-rerun.txt; area-b83a had 1 teardown error there = main's launcher left under load,
-  and the known terminal-ui failure; 1087 passed). Next: s8a-base replay on plugin-api (replays/s8a-base/replay.py),
-  record MP9; port area run (area.sh + s8/extra-port.txt, 102 files), checks.sh on port, coverage, shuffled x3;
-  record port MP. Full suites: both slots taken since 08:41 -> "full suite pending" (LEAD-1215 #1).
-S8 still open: hermes model / desktop listing labels vs main (Gemini under the plugin) not compared.
-Known deviations to settle: `hermes profile create` does not run the default pass (main did, foreground); generic
-`-z` on an unknown provider still says "provider 'x' is not served by this build" (main: "Unknown provider ...").
+Session 10 (start 13:33): none of MP8-MP12 nor the port was in integration. MP13 (e5c0) + MP14 (7f87) recorded.
+- rw/plugin-api e5c0f521b9 = ba572c75bf + integration 3f8e17d5ec (one conflict: contract.ts, regenerated).
+  checks.sh at e5c0: clean, just types 1 row = base's (renderer casts 45>42, not mine: services.ts:332 is
+  desktop-ui's) (runs/checks-e5c0.txt). Area running (runs/area-e5c0.txt). Then: record MP13 (supersedes MP8-MP12).
+- rw/port-google e2b9e9ede2 = 4c1da125ae + e5c0 (conflicts REASONS, oneshot.py, setup.py, plugins/__init__.py).
+  Port still HOLD: fix (b) API_KEY_INVALID words, (a) 429 words via typed ProviderError, effort pickers from the
+  session table; then proof-gemini/run.sh + checks on the final head.
+- Not mine but routed to me by shipping (integration.md 13:15): at `hermes update`, plugin catalog cache
+  invalidation + "new catalog pins" notice (default plugins already done by S9).
+Session 9 commits (detail in each commit body):
+- rw/plugin-api: b83a80c0ba setup/model differentials with main's lazy-install opt-out; 6c6b08daad REASONS default
+  plugins; 52745f7fc5 + c5f9b7ff5b plugins.page + Desktop discovery of agent pages; 9114c69a0e ctx.rpc; cfe35fcf51,
+  ba572c75bf default tests compare with the shipped defaults; b5ffe90194 [[provider]] account; 8ee8669c9b
+  [[provider]] efforts; 60a68ffa16 + 36abb8e647 default pass at profile create (CLI + Desktop).
+- rw/port-google: 0badf8eae5 core gemini tests moved to the port; 38a9eafedd aux side model + vision through the
+  plugin; 2c24cceb83 side tasks outside a conversation (providers.ask/for_home); f7cb99efcd doctor aux row;
+  ff3b2cfd5e free-tier refusal test; 5cca21e409 hermes model lists Gemini on a new home; ee7ca4c76b wire cells +
+  REASONS/PORTING (OpenAI-compatible base refused, per-model gemini_api); c55fca00e3 account = google_sub;
+  9596f2f5ea kanban_profiles without patching; ad4eb6b7c3 Ultra per-model efforts.
+- S5 note: main's published desktop halves cannot draw tool-media cards in a frame as they are (their card takes
+  `media.fallback` as a React node and reads bytes with ctx.rest): port the halves before exporting
+  TOOL_MEDIA_RENDERER_AREA, or main's halves would draw broken cards.
+- Meet coverage remeasured (proof-meet/coverage.txt; coverage-44.txt kept): 51% with coverage's sigterm=True and the
+  upgrade e2e: node server 82, node cli 85, registry 96, cli 41; meet_bot 12. Without meet_bot ~73%.
+- Seen once under load 60 (base, core/store owner): two `hermes -z` started together on one profile, one died with
+  a traceback `sqlite3.OperationalError: database is locked` (test_an_expiring_credential_is_refreshed_once_
+  across_processes; passed on rerun).
 
 ## Merge points (newest first)
+- **MP14 (ProviderError as_is): rw/plugin-api 7f878cf39e** (2026-12-19 ~14:10; = MP13 + 7f878cf39e; land in place
+  of MP13). What a user can now do: a plugin provider's own one-line account of a failure (status, the upstream's
+  words, the fix) is shown whole after "Provider said:" (main's GeminiAPIError summary, 1,000 characters) instead of
+  "HTTP <status>: " + 300 characters. Test: tests/e2e/test_plugins_provider_keys.py::test_a_transports_own_account_
+  of_a_failure_is_shown_as_written (red with the old summary: replays/s10/result.txt R1). Provider e2e/containment/
+  fallback files: all pass. checks.sh at 7f87: clean, just types 1 row = base's (runs/checks-7f87.txt). Full suite:
+  pending.
+- **MP13 (MP8-MP12 on today's integration): rw/plugin-api e5c0f521b9** (2026-12-19 ~14:05; = ba572c75bf + integration
+  3f8e17d5ec; supersedes MP8, MP9, MP10, MP11, MP12, none of which landed). One conflict: contract.ts (regenerated,
+  --check 0). checks.sh: clean, just types 1 row = base's (renderer casts 45>42, apps/desktop/src/app/services.ts:332
+  is desktop-ui's) (runs/checks-e5c0.txt). Electron: apps/desktop/src/tests/e2e/desktop-plugins.e2e.test.ts 6 pass,
+  0 fail (runs/e2e-plugins-e5c0.txt): the MP10/MP12 Electron caveat is gone. Area (all test_plugin* + 23 provider,
+  auth, setup, profile, rpc, kanban, cli files): 1384 passed, 13 failed, all base at 3f8e17d5ec (reproduced on a
+  detached checkout of it, tmp/plugin-api/basewt): setup differential x3 (tool categories, known), terminal-ui (no
+  TUI bundle, known), test_plugins_left_out memory x7 (cli-v1b's logging sends the left-out memory notice to
+  agent.log only), completion bash x2 (`update --migrate-configs` not in the golden) (runs/area-e5c0.txt).
+  Full suite: pending. Told integration (integration.md 14:05).
+- **HOLD, do not land yet: port candidate (gemini API key on the google port): rw/port-google ad4eb6b7c3, now 4c1da125ae** (2026-12-19 ~12:20; contains rw/plugin-api
+  ba572c75bf = MP12: land MP12 first, then this; supersedes port MPs 1cb72bcb14/f00865d9ff). What a user can now do:
+  a profile whose model is gemini (main's google plugin, now installed by default) chats through the port with main's
+  key order (GOOGLE_API_KEY first), Interactions for Gemini 3+ / generateContent for 2.x and `gemini_api`, the long
+  decode budget at xhigh+, signed tool-call round trips; `fallback_providers` gemini/google, `auxiliary.*.provider:
+  gemini` (side model gemini-3.6-flash), vision_analyze, kanban triage, bot routing, profile descriptions and doctor's
+  aux row all reach it; `hermes model` lists it on a new home, refuses a free-tier key with main's words, and offers
+  Ultra's per-model thinking levels; a second Ultra sign-in to the same account replaces its row; an OpenAI-compatible
+  GEMINI_BASE_URL is refused in one plain message (REASONS). Evidence: final run on ad4e (33 files: defaults, profile
+  differential, kanban/rpc profiles, setup/model differentials, every test_plugins_google*, setup flow, wire
+  snapshot, signin, provider keys, rpc plugins, core gemini files): 690 passed, 3 failed = test_services_setup_vs_main
+  base three (proof-google/final-ad4e.txt); earlier area of 167 files split over ee7c/c55f, every red fixed or base
+  (see State above). checks.sh at ad4e clean, just types = base's 3 rows (proof-google/checks-ad4e.txt). Replays:
+  S8 8/8 red (replays/s8/result.txt) + vision + model-default reds. Coverage (proof-gemini/coverage.txt, port modules
+  + plugins/providers.py, e2e subprocesses measured): 72% branch against 75% (native_adapter 61, gemini_family 57,
+  long_decode 64, client 65; gemini.py 91). Shuffled x3: seed 11 all pass, 0 threads, 0 pids; seed 22 ran while the
+  uncommitted refusals test was in the tree (its only red is that test), seed 33 unfinished: rerun
+  proof-gemini/run.sh (NOSHUFFLE unset) on the final head. Full suite: pending.
+  KNOWN, next (found by a new differential kept OUT of the branch: tmp/plugin-api/s8/refusals-test.patch): Google's
+  refusals worded differently from main: (a) "Provider said: HTTP 429: Gemini HTTP 429 ..." (ours prefixes the status;
+  main showed a GeminiAPIError's own words, api_error_summary.py:211, truncated at 1000 chars, ours ~300); (b) 400
+  API_KEY_INVALID says "rejected this request as malformed" (main: "rejected your API key", reason auth: map it in
+  plugins/google/provider.py `_failure`); (c) 404 NOT_FOUND: main retried 3 times and said "temporarily unavailable",
+  ours says the model isn't available (better words: keep, REASONS row). Fix (a) with a typed SDK seam (the plugin's
+  ProviderError carries words shown as is), then apply the patch and make it green.
+  REVIEW (advisor, end of session 9): before this lands: (1) the Desktop/TUI effort picker and effort.require still
+  read the shipped table (supported_efforts): gemini/Ultra accept none/minimal/max there; route supported_efforts
+  through the session table + [[provider]] efforts and restore test_picker_vocabulary_matches_wire_constraints'
+  gemini assertions (or show main's Desktop list + REASONS row); (2) the refusal wording above ((a) and (b)) and the
+  ~300-char cut of the provider's words; (5) judge the three LEFT_CORE wire cells against the port's client under an
+  httpx MockTransport with _refs/tmp/model/m4/gemini_capture.json (default = main's plugin) instead of skipping, which
+  also lifts native_adapter coverage; (7) compare `hermes model`'s provider menu with google on against main
+  (mains_home gives main the plugin offline). Done after review: import cost tests pass on the port head; 4c1da125ae
+  providers.ask uses runtime.shared (one activation per home in a long-lived gateway).
+- **MP12 (defaults at profile create, efforts, test fixes): rw/plugin-api ba572c75bf** (= MP11 + 8ee8669c9b
+  [[provider]] efforts, 60a68ffa16 + 36abb8e647 default pass at profile create (CLI, Desktop), ba572c75bf tests compare
+  with the shipped defaults; land in place of MP10/MP11, same Electron E2E caveat as MP10). checks.sh clean, just types
+  = base's 3 rows (runs/checks-ba57.txt). Area at ba57 (plugins + extras + profile differential + rpc/kanban profiles +
+  setup differential): 1436 passed, 4 failed = setup differential base three + terminal-ui (no TUI bundle)
+  (runs/area-ba57/). Replays: efforts red (replays/s5b/efforts.txt), rpc profile red
+  (replays/s5b/rpc-profile.txt). Full suite: pending.
+- **MP11 (account replace + defaults test fix): rw/plugin-api b5ffe90194** (2026-12-19 ~10:35; = MP10 9114c69a0e +
+  cfe35fcf51 + b5ffe90194; land in place of MP10, same E2E caveat). What a user can now do: signing in again to
+  the same account of a plugin provider replaces its row instead of piling up duplicates (`[[provider]] account`,
+  main's google replace-by-sub). Tests: tests/e2e/test_plugins_signin.py::test_a_new_sign_in_to_the_same_account_
+  replaces_its_row (red without: replays/s5b/account.txt); test_plugins_defaults_vs_main now gives main's home every
+  shipped default (was red with google shipped). Checks at b5ff: checks.sh clean, just types = base's 3 rows
+  (runs/checks-b5ff.txt); manifest/sdk/provider/signin/accounts/auth-differential/defaults-differential suites all
+  pass (runs/sub-b5ff.txt). Full suite: pending.
+- **MP10 (S5b agent plugin desktop pages + S5c ctx.rpc): rw/plugin-api 9114c69a0e** (2026-12-19 ~10:55; = MP9
+  6c6b08daad + 3 commits; base d2b7a2f0f0). What a user can now do: an enabled plugin's desktop half
+  (`[[page]] surface = "desktop"`) is offered on the Desktop from whichever Hermes it is connected to, local or
+  remote (main: only a copy from the local home), behind the same approve-this-digest consent as a desktop-plugins/
+  module (a local copy of the same id wins: main's copied half of an upgraded home keeps loading); and a desktop
+  half can call its own plugin's [[rpc]] methods with ctx.rpc. Commits: 52745f7fc5 (RPC plugins.page +
+  PluginInfo.desktop_page, contract.ts regenerated), c5f9b7ff5b (Desktop discovery/runtime), 9114c69a0e (ctx.rpc).
+  Tests: tests/integration/test_rpc_plugins.py::test_an_enabled_plugins_desktop_page_comes_from_the_connected_hermes;
+  apps/desktop/src/tests/property/plugin-pages.test.ts (4, real WireClient). Replays 5/5 red (replays/s5b/result.txt:
+  server digest trusted, disabled plugins asked for, page wins over disk copy, answer to a stale frame, frame names
+  the plugin). Checks at 9114: checks.sh clean, just types = the base's 3 rows (runs/checks-9114.txt). rpc suites
+  (plugins, limits, provider accounts, contract, desktop rpc, command pick): all pass (runs/rpc-9114.txt); renderer
+  property tests 424 pass. NOT run: apps/desktop/src/tests/e2e/desktop-plugins.e2e.test.ts (frame.tsx changed for
+  ctx.rpc; Electron busy with other workers, 8 processes): run it before landing; if red, land without 9114c69a0e.
+  Full suite: pending (LEAD-1215 #1).
 - **MP9 (S9 default plugins + S8a provider keys/check_key/base_url): rw/plugin-api 6c6b08daad** (2026-12-19 ~09:45;
   base integration d2b7a2f0f0, unchanged since 15-12). Land after MP8 (17ab8d5f8e, contained). Port MP for gemini
   (rw/port-google) follows separately. What a user can now do: every home gets the catalog's shipped defaults
@@ -877,3 +955,44 @@ plugins/runtime/handle.py and hermes_plugin testing fakes, so shout here if you 
   the cronjob tool when none exists (main: existing returned as stored; two or more raise PluginError; else created).
 - `plugin.cron.scheduling_allowed() -> bool`: `cron.allow_agent_scheduling` (main's agent_scheduling_allowed), for
   a tool called inside a cron run (`ToolCall.cron_job` != "").
+
+## From plugins (2026-12-19 10:40 UTC): review of the default-plugin pass (S9, 76e1e14a31..3a968f14a4), as LEAD-1215 #3 asks
+Read defaults.py, the discover change and test_plugins_defaults.py: agreed, nothing blocking. Notes:
+1. The connector is now on in every new home, so its hooks run for every user, paired or not. As of rw/plugins-v1
+   MP10 it declares turn.start/end, approval.request, question.open/close, model.request, tool.before, tool.after,
+   session.end (main's connector registered the same set for every user). tool.before is a gate: my handler only
+   reads in-memory state and returns None, but a host-side hiccup there blocks a tool call for a user who never
+   paired a phone. If you see a cheap way for the host to skip a plugin's gate hook it declared as observe-only, say
+   so; otherwise I keep it (main used on_tool_start, an observer, where core had it).
+2. `allowed()` treats anything but the boolean true as off (a hand-typed "yes" too). I did not check main's reading of
+   that key; if it differs, the direction is harmless (fails closed).
+3. Not reviewed: hermes model / setup call sites (3a968f14a4) beyond the docstring.
+- (plugins, 10:55) Also added on rw/plugins-v1 acee0bc69a: notify event `stream.start` (StreamStart(session_id)),
+  main's on_stream_start, fired by agent/turn.py Turn.call before a displayed model call. And (6c4e6002d4)
+  `plugin.cron` (ensure / scheduling_allowed) as announced at 10:45; FakePlugin gained `cron` and `state`.
+
+## From plugins (2026-12-19 11:10 UTC): the cron origin (my 12-14 20:15 ask, your item 7): I am building it, shape here
+No answer since 12-14, so I take it on rw/plugins-v1 unless you object here (it is undoable; tell me and I hand it
+over). Shape, smallest that closes the gap:
+- SDK `hermes_plugin.platform`: `@dataclass(frozen=True, slots=True) class Origin: job_id: str; session_id: str = ""`
+  ("a message the gateway sends on its own: a scheduled job's run; session_id is the run's own conversation when the
+  message is its answer, "" for a failure notice", as main's run_session_id). `Outbound.origin: Origin | None = None`
+  (API 1.6, last field, default None: every adapter and test that builds an Outbound is unchanged).
+- gateway: `delivery.writes.Reply.origin` (default None) copied into each `_out`; `gateway/cron_host.py
+  Courier._send` sets it from the `Report` it already gets (`Origin(report.job_id, "" if report.failure else
+  report.session or "")`). Nothing else in the gateway reads it.
+- connector `push_platform.payload`: with an origin naming a session, `hermes` gets job_id and session_id (main's
+  route metadata) and no separate "Push delivery" conversation is filed; without one, as now.
+- Not in it: main's `notify` (cron.delivery.notify); this build has no such setting yet (cron's to add).
+Proof: tests/e2e/test_plugins_mobile_followup_run.py and the push-platform differential through `hermes gateway run`,
+compared with main's `_build_payload` given the same metadata.
+
+## From gateway-platforms (2026-12-19 ~13:30 UTC): agent/images.py moved under rw/port-google's one-line change
+rw/port-google passes `table=self._setup.providers` to `auxiliary_request` inside `Images.describe`. On my line
+(rw/gateway-platforms MP10 3868be4f3c, not yet in integration) that body moved to the module function
+`agent.images.side_description(config, environ, home, main, path, prompt, *, providers=..., cancel=...)`, which
+`Images.describe` calls (the gateway's Telegram sticker describer calls it too). Resolving: put your
+`table=providers` on the `auxiliary_request(config.data, "vision", main)` call there. Nothing else conflicts.
+- (plugins, 11:40) Built as shaped at 11:10: adb8aa5a0b (Origin, Outbound.origin), plus b967ec97d2 `tool.start`
+  (ToolStart(session_id, call_id, name), notify, fired after every tool.before let the call run; main's
+  on_tool_start). Both in REFERENCE.md and PORTING.md. Object here if you would shape them differently.

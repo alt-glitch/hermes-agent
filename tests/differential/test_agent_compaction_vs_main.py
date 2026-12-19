@@ -25,6 +25,7 @@ must be equal. Archive naming alone uses the same fixed clock on both sides, so 
 suffixes, file contents and order can be compared exactly. A separate case advances that clock.
 """
 
+import difflib
 import hashlib
 import json
 import os
@@ -32,6 +33,7 @@ import random
 import re
 import sqlite3
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 from unittest.mock import patch
@@ -43,7 +45,7 @@ from tests.differential.main_compressor import archive_clock
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
-from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, stubs, texts
+from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, partial, stubs, texts
 from hermes.agent.compaction.row_kinds import read, rows_of
 from hermes.core.config.store import Config
 from hermes.core.home import Home
@@ -90,7 +92,11 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
                                           # run; one long `Session` would review after turn 10 on its own thread,
                                           # racing the next turn for the scripted provider
                                           + "auxiliary:\n  background_review:\n    enabled: false\n")
-        picture = root / "red.png"
+        # As long as the name `main` gives a kept picture (`upload_` + 8 random characters + `.png`), which the
+        # rewrite does not rename: the turn quoting its path then has the same length on both sides, and the
+        # summarizer's focus hint cuts it at 260 characters at the same place (with a 19-character temp dir the
+        # cut fell inside main's longer name and after ours).
+        picture = root / "upload_redpixel.png"
         if picture_at and not picture.exists():
             from PIL import Image
 
@@ -186,6 +192,12 @@ def comparable(bodies: list[dict]) -> list[dict]:
     return [{**b, "tools": None, "messages": b["messages"][1:]} if b.get("tools") else b for b in bodies]
 
 
+def _diff(ours: dict, theirs: dict) -> str:
+    """The lines that differ, ours against main's (a shuffled run once failed with only the first 200 characters)."""
+    lines = [json.dumps(side, indent=1, sort_keys=True, ensure_ascii=False).splitlines() for side in (ours, theirs)]
+    return "\n".join(difflib.unified_diff(lines[1], lines[0], "main", "ours", n=1, lineterm=""))[:20_000]
+
+
 @pytest.mark.parametrize(("turns", "summary", "summarizer_calls", "overflow_at", "shape"), [
     pytest.param(10, SUMMARY, 1, 0, {}, id="first-compaction"),
     pytest.param(15, SUMMARY, 2, 0, {}, id="second-compaction"),
@@ -201,7 +213,7 @@ def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: st
     assert sum(1 for b in theirs if "tools" not in b) == summarizer_calls
     assert len(ours) == len(theirs)
     for n, (mine, main) in enumerate(zip(ours, theirs, strict=True), start=1):
-        assert mine == as_intended(main), f"request {n} differs"
+        assert mine == as_intended(main), f"request {n} differs:\n{_diff(mine, as_intended(main))}"
     if shape.get("rounds"):  # the case is about the summarizer's input: it must have been sampled
         assert any("chars elided — recover via session_search" in str(b["messages"]) for b in theirs
                    if "tools" not in b)
@@ -240,9 +252,13 @@ def compressed_by_us(root: Path, cases: list[dict], window: int, summary: str,
         sent: list[list[dict]] = []
         summarize = recorder(sent, summary, case.get("fail"))
         rows = [ours_shaped(row) for row in case["rows"]]
+        split = partial.boundary(rows, case["keep"]) if case.get("keep") is not None else 0
+        head, tail = (rows[:split], rows[split:]) if split else (rows, [])
         with patch.object(stubs, "time", archive_clock(archive_step)):
-            result = compact(read(rows), policy, Place(home, shown, session_id("sid-rows"), TODAY), summarize,
+            result = compact(read(head), policy, Place(home, shown, session_id("sid-rows"), TODAY), summarize,
                              focus=case.get("focus"))
+        if tail and result.rows:
+            result = replace(result, rows=partial.rejoin(result.rows, read(tail)))
         kept = ("role", "content", "tool_calls", "tool_call_id")
         out.append({"requests": sent, "rows": [{k: r[k] for k in kept if k in r} for r in
                                                        (rows_of(result.rows) if result.rows else rows)]})
@@ -540,3 +556,27 @@ def test_compressor_matches_main_on_rows(tmp_path: Path, rows, window: int, sign
         assert sign in json.dumps(main, ensure_ascii=False)
         assert mine["requests"] == as_intended(main["requests"])
         assert mine["rows"] == as_intended(main["rows"])
+
+
+@pytest.mark.parametrize("keep", [1, 2, 7, 100])
+def test_compress_here_summarizes_up_to_the_last_exchanges_as_main_does(tmp_path: Path, keep: int) -> None:
+    """`/compress here [N]` (`main`'s `compress_now`: split before the last N user rows, compress the head,
+    rejoin the verbatim tail): the summarizer's request and the rows equal `main`'s. 100 keeps every exchange
+    of these 30 turns, so both fall back to compacting the whole conversation."""
+    rng = random.Random(9)
+    # the replies as `main` holds them in a session (`reasoning`, `finish_reason`), so the head's summary budget,
+    # which these 30 turns keep under its cap once split, prices the same rows
+    rows = [{**row, "reasoning": None, "finish_reason": "tool_calls" if row.get("tool_calls") else "stop"}
+            if row["role"] == "assistant" else row for i in range(30) for row in terminal_turn(i, rng, 60)]
+    cases = [{"rows": rows, "keep": keep}]
+    theirs = compressed_by_main(tmp_path, cases, 64_000, SUMMARY)
+    ours = compressed_by_us(tmp_path, cases, 64_000, SUMMARY)
+    for mine, main in zip(ours, theirs, strict=True):
+        assert len(main["requests"]) == 1
+        assert mine["requests"] == as_intended(main["requests"])
+        assert mine["rows"] == as_intended(main["rows"])
+        if keep < 30:   # the last *keep* exchanges are the verbatim tail
+            users = [i for i, row in enumerate(main["rows"]) if row["role"] == "user"]
+            kept = main["rows"][users[-keep]:]
+            sent = ("role", "content", "tool_calls", "tool_call_id")
+            assert kept == [{k: v for k, v in ours_shaped(row).items() if k in sent} for row in rows[-len(kept):]]

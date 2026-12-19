@@ -1,4 +1,4 @@
-/** Measure the sidebar's scroller (main's portal-sidebar-content) in its actual layout. Subtract the loose chat lists
+/** Measure the sidebar's scroller (main's agents portal-section-scroll) in its actual layout. Subtract the loose chat lists
  * themselves so showing more rows cannot make the next calculation shrink. */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useServices } from '../../app/services'

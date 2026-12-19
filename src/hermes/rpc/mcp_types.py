@@ -1,6 +1,7 @@
 """The profile's MCP servers. Listing one never opens a connection or returns its secrets."""
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -26,6 +27,14 @@ class McpServers:
 class McpRef:
     name: str
     revision: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProbeMcp(McpRef):
+    refresh: bool = False
+    """Connect even when an open conversation already holds the server live (main's `refresh`): by default its
+    tools are read from that connection, so a test never opens a second one (single-session servers evict the
+    first, main #89576)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -71,7 +80,43 @@ class McpProbe:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class McpLogin:
+    """Open `url` in a browser; poll `session` (`mcp.login.poll`) for the outcome."""
+
     url: str
+    session: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpSignInRef:
+    name: str
+    session: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StartMcpSignIn(McpRef):
+    client_redirect_uri: str = ""
+    """A loopback http redirect on the client's machine (`http://127.0.0.1:<port>/callback`), for a backend the
+    browser cannot reach: no listener is opened here and the client relays the redirect through
+    `mcp.login.callback` (main's client_redirect_uri). Empty: this backend listens itself."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpSignInCallback(McpSignInRef):
+    """The browser's redirect query as the client caught it."""
+
+    code: str = ""
+    state: str = ""
+    error: str = ""
+    iss: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpSignIn:
+    """A browser sign-in's outcome (`main`'s oauth.poll): `pending` until the browser comes back; `error` says why
+    it failed, was cancelled, or that the session is unknown or expired."""
+
+    status: Literal["pending", "approved", "error"]
+    error: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

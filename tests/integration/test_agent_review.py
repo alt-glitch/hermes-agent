@@ -210,7 +210,9 @@ def test_refine_reviews_now_with_the_persons_focus_even_when_reviews_are_off(rig
     assert len(forks) >= 1
     prompt = next(str(m["content"]) for m in forks[0]["messages"]
                   if str(m.get("content") or "").startswith(PROMPT_HEAD))
-    assert prompt.endswith("\n\nThe user explicitly requested this review with the following focus — prioritize it "
-                           "over the general instructions above:\nremember drinks")
+    # main's order: the focus paragraph, then the tool rule (`_run_review_in_thread` appends it to the prompt)
+    assert ("\n\nThe user explicitly requested this review with the following focus — prioritize it over the "
+            "general instructions above:\nremember drinks\n\nYou can only call memory and skill management tools. "
+            "Other tools will be denied at runtime — do not attempt them.") in prompt
     assert "Prefers green tea." in (r.home / "memories" / "MEMORY.md").read_text()
     assert r.lines and "memory" in r.lines[0].lower()

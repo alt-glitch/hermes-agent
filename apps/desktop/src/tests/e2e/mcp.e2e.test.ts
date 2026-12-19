@@ -1,9 +1,9 @@
 /** An actual stdio MCP child and profile YAML, reached from the two inventory routes. */
 import { afterEach, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { guard } from './conversation.e2e.test'
+import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
 let world: World | null = null
@@ -121,4 +121,38 @@ test(`portal: a bearer token typed on Add server reaches only the agent's .env; 
   expect(yaml).toMatch(/Authorization: '?Bearer \$\{MCP_REMOTE_API_KEY\}'?/)
   expect(yaml).not.toContain('sk-e2e-1')
   expect(readFileSync(join(w.home, '.env'), 'utf8')).toContain('MCP_REMOTE_API_KEY=sk-e2e-1')
+})
+
+test(`portal: a server an open chat holds shows its tools without connecting again; Test connects`, async () => {
+  const w = await World.create([{ text: 'Ready.' }])
+  world = w
+  // Each start of the server leaves a line: the chat's connection is one, the dialog must add none.
+  const starts = join(w.dir, 'starts')
+  const script = `echo start >> ${JSON.stringify(starts)}; exec ${JSON.stringify(python)} ${JSON.stringify(fixture)}`
+  appendFileSync(
+    join(w.home, 'config.yaml'),
+    `mcp_servers:\n  notes:\n    command: /bin/sh\n    args: [-c, ${JSON.stringify(script)}]\n`,
+  )
+  const count = () => (existsSync(starts) ? readFileSync(starts, 'utf8').trim().split('\n').length : 0)
+  const app = await w.launch()
+  await guard(w, app, 'mcp-live-tools', async () => {
+    await sendPrompt(app, 'Hello')
+    await app.waitFor(`document.body.innerText.includes('Ready.')`, 'the reply')
+    await app.eval(`location.hash='#/connections'`)
+    await app.waitFor(`!!document.querySelector('${opener}')`, 'server card')
+    await app.click(opener)
+    await app.waitFor(`!!document.querySelector('[data-mcp-runtime=connected]')`, 'the chat holds it live')
+    const held = count()
+    expect(held).toBeGreaterThan(0)
+    // The chat's own connection answers: the tools show without pressing Test, and nothing new starts.
+    await app.waitFor(`!!document.querySelector('${echo}')`, 'tools from the live connection')
+    expect(count()).toBe(held)
+    expect(await app.eval<string>(`document.querySelector('[role=dialog]').innerText`)).not.toMatch(/\d+ ms/)
+    await button(app, 'Test connection')
+    await app.waitFor(
+      `document.querySelector('[role=dialog]').innerText.match(/\\d+ ms/) !== null`,
+      'a fresh test',
+    )
+    expect(count()).toBe(held + 1)
+  })
 })

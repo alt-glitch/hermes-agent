@@ -41,6 +41,8 @@ class Request(NamedTuple):
     previous_version: str
     gateway_mode: bool
     restart_gateway: bool
+    #: The pre-update snapshots `main`'s updater took: `{"snapshot": ID | None, "siblings": {NAME: ID}}`.
+    snapshots: dict[str, object]
 
     @classmethod
     def parse(cls, data: Mapping[str, Any]) -> Request:
@@ -56,6 +58,8 @@ class Request(NamedTuple):
             previous_version=str(data.get("pre_update_version") or "the previous version"),
             gateway_mode=bool(data.get("gateway_mode")),
             restart_gateway=not data.get("no_gateway_restart"),
+            snapshots={"snapshot": snapshot if isinstance(snapshot := data.get("snapshot_id"), str) else None,
+                       "siblings": siblings if isinstance(siblings := data.get("sibling_snapshots"), dict) else {}},
         )
 
 
@@ -129,7 +133,11 @@ def complete_from_main(request_path: Path, result_path: Path, environ: Mapping[s
         installed = Outcome(False, "the installer did not publish the new launcher")
     if installed.ok:
         saved.discard()
-        prepared = tree.prepare_plugins(request.home, environ, say)   # main's enabled plugins, before its gateway restarts
+        # What main's completion does once its code moved (state.db guard, every profile's config, the Relay
+        # migration, the safety nets against main's own snapshots), by the new code before it reads the enabled
+        # plugins and the gateway restarts (a home main left at its own schema has no config step due).
+        tree.complete_from_main(request.home, request.snapshots, environ, say)
+        prepared = tree.prepare_plugins(request.home, environ, say)  # main's enabled plugins, before the restart
         if not prepared.ok:
             say(f"  ⚠ {prepared.detail}")
         # A chat `/update` (gateway_mode): `main`'s gateway is the caller and restarts itself afterwards.
@@ -168,7 +176,7 @@ def _orig_head(tree: Tree) -> str | None:
 def _finish(request: Request, result_path: Path, outcome: Outcome, say: Say, rolled_back: Outcome | None) -> int:
     tree = Tree(request.root)
     if outcome.ok:
-        say(f"✓ Hermes now runs the new codebase ({tree.short()}). Your home is unchanged.")
+        say(f"✓ Hermes now runs the new codebase ({tree.short()}). Your chats, memories and settings are kept.")
         code = 0
     elif rolled_back is not None and rolled_back.ok:
         say("")

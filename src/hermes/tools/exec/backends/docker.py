@@ -11,6 +11,8 @@ proxy, tokens and CA), and settings that would bypass the proxy refuse the sandb
 Environment values travel in the docker client's environment with name-only `-e NAME` arguments, never in the
 world-readable argv (`main` d10ef89ee5)."""
 
+import hashlib
+import json
 import os
 import re
 import threading
@@ -23,7 +25,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core import layout
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJobs
+from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, BackendPaused, Capabilities, FileJobs
 from hermes.tools.exec.egress import daemon, sandbox
 from hermes.tools.exec.egress.state import ProxyState, read_mappings
 from hermes.tools.exec.policy import docker_binary, docker_host_access
@@ -32,8 +34,9 @@ if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
-_GONE = ("No such container", "is not running", "no such container")
+_REFUSED = ("No such container", "is not running", "no such container", "is paused")   # the daemon refusing an exec
 _INSTALL_HINT = "Install Docker (or fix PATH) and retry, or run `hermes setup terminal` to switch to Local."
+_ENVIRONMENT = "hermes-environment"   # `main`'s _ENVIRONMENT_LABEL_KEY: the image, mounts and home it was made with
 
 
 class Docker(FileJobs):
@@ -64,14 +67,20 @@ class Docker(FileJobs):
             stdin: bytes | None = None) -> spawn.Finished:
         started, seen = time.monotonic(), self._revived
         done = self._exec(script, timeout, stop, stdin)
-        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE):
-            # The daemon refused the exec (the container stopped or was removed): the command never ran, so it runs
-            # once more in a restarted or new container, and says so. A command that printed those words itself, in
-            # a running container nobody revived meanwhile, is its own result. Another caller (a background job's
-            # poll) may have revived it while this exec was refused.
+        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _REFUSED):
+            # The daemon may have refused the exec; its word on the container (`docker inspect`) decides, never the
+            # output. Stopped or removed: the command never ran, so it runs once more in a restarted or new
+            # container, and says so. Paused: it never ran, and the container is someone's to unpause. Running: a
+            # command that printed those words itself is its own result. Another caller (a background job's poll)
+            # may have revived it while this exec was refused.
             with self._reviving:
                 if self._revived == seen:
-                    if self._running():
+                    state = self._state()
+                    if state == "paused":
+                        short = self.container[:12]
+                        raise BackendPaused(f"the Docker container {short} is paused, so the command did not run. "
+                                            f"Unpause it (docker unpause {short}) and run it again.")
+                    if state == "running":
                         return done
                     self._revive()
                     self._revived += 1
@@ -94,10 +103,11 @@ class Docker(FileJobs):
             raise BackendDegraded(f"the Docker container {gone[:12]} is gone and no new one could be made: "
                                   f"{exc}") from None
 
-    def _running(self) -> bool:
-        """The daemon's word on the container (`docker inspect`), never a command's output."""
-        code, out = _call([self._docker, "inspect", "-f", "{{.State.Running}}", self.container], self._env, 30)
-        return code == 0 and out.strip() == "true"
+    def _state(self) -> str:
+        """The daemon's word on the container (`docker inspect`: running, paused, exited, ...; "" when it has none),
+        never a command's output."""
+        code, out = _call([self._docker, "inspect", "-f", "{{.State.Status}}", self.container], self._env, 30)
+        return out.strip() if code == 0 else ""
 
     def close(self) -> None:
         if not self._keep:
@@ -116,10 +126,55 @@ def _label(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "-", value)[:63] or "default"
 
 
-def _labels(policy: TerminalPolicy, setup: Setup, egress: sandbox.Plan) -> list[tuple[str, str]]:
-    task = "default" if policy.container_persistent else _label(setup.conversation)
-    return [("hermes-agent", "1"), ("hermes-task-id", task), ("hermes-profile", _label(setup.profile)),
-            (sandbox.LABEL, egress.label)]
+def _task(policy: TerminalPolicy, setup: Setup) -> str:
+    return "default" if policy.container_persistent else _label(setup.conversation)
+
+
+def _identity(policy: TerminalPolicy, setup: Setup) -> str:
+    """The `hermes-profile` label: the profile, or for trusted profiles sharing one container the shared key's
+    identity (`main` `_container_identity`: the key made label-safe, plus a digest so two keys never collide)."""
+    if not (key := policy.docker_shared_container_key.strip()):
+        return _label(setup.profile)
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", key)[:63] or "unknown"
+    return f"{safe[:50]}-{hashlib.sha256(key.encode()).hexdigest()[:12]}"
+
+
+def _labels(policy: TerminalPolicy, setup: Setup, egress: sandbox.Plan, mounts: list[str]) -> list[tuple[str, str]]:
+    """`main`'s labels. `hermes-environment` fingerprints the image, the mounts and the home (`main`
+    `_reuse_environment_fingerprint`), so a container made under other settings is never reused: a volume added to
+    `docker_volumes` reaches the next conversation's sandbox. A shared container has none: profiles sharing one
+    take the first creator's settings, as in `main`."""
+    labels = [("hermes-agent", "1"), ("hermes-task-id", _task(policy, setup)),
+              ("hermes-profile", _identity(policy, setup)), (sandbox.LABEL, egress.label)]
+    if policy.docker_shared_container_key.strip():
+        return labels
+    payload = json.dumps({"image": policy.docker_image, "mount_args": mounts,
+                          "hermes_home": os.path.normcase(os.path.abspath(setup.home))},
+                         sort_keys=True, separators=(",", ":"))
+    return [*labels, (_ENVIRONMENT, hashlib.sha256(payload.encode()).hexdigest()[:24])]
+
+
+def _mounts(policy: TerminalPolicy, setup: Setup) -> list[str]:
+    """The container's `-v` arguments, in order; the directories Hermes owns among their sources are made first."""
+    argv: list[str] = []
+    if policy.container_persistent and not policy.docker_run_as_host_user:
+        base = setup.home / "sandboxes" / "docker" / _task(policy, setup)
+        for part, target in (("home", "/root"), ("workspace", "/workspace")):
+            (base / part).mkdir(parents=True, exist_ok=True)
+            if part == "home" or not policy.docker_mount_cwd_to_workspace:
+                argv += ["-v", f"{base / part}:{target}"]
+    if policy.docker_mount_cwd_to_workspace:
+        argv += ["-v", f"{setup.host_cwd}:/workspace"]
+    for volume in policy.docker_volumes:
+        argv += ["-v", os.path.expanduser(volume) if volume.startswith("~") else volume]
+    if (skills := setup.home / "skills").is_dir():
+        argv += ["-v", f"{skills}:{layout.SANDBOX_HOME}/skills:ro"]
+    for name in layout.SANDBOX_STAGING:   # what the agent is handed opens inside too (`environment.in_sandbox`)
+        (staged := setup.home / name).mkdir(parents=True, exist_ok=True)
+        argv += ["-v", f"{staged}:{layout.SANDBOX_HOME}/{name}:ro"]
+    for host, rel in setup.credential_files:   # `terminal.credential_files` and the loaded skills' (`staging`)
+        argv += ["-v", f"{host}:{layout.SANDBOX_HOME}/{rel}:ro"]
+    return argv
 
 
 def _egress(policy: TerminalPolicy, setup: Setup, forward: tuple[str, ...]) -> tuple[sandbox.Plan, dict[str, str]]:
@@ -165,7 +220,7 @@ def _existing(binary: str, env: Mapping[str, str], labels: list[tuple[str, str]]
     return None
 
 
-def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tuple[str, str]], cwd: str,
+def _run_argv(binary: str, policy: TerminalPolicy, labels: list[tuple[str, str]], mounts: list[str], cwd: str,
               env: Mapping[str, str], egress: sandbox.Plan, container_env: Mapping[str, str]) -> list[str]:
     entry = _call([binary, "image", "inspect", policy.docker_image, "--format", "{{json .Config.Entrypoint}}"], env, 30)
     s6 = entry[0] == 0 and '"/init"' in entry[1]
@@ -179,12 +234,6 @@ def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tu
                  "--tmpfs", "/root:rw,exec,size=1g"]
     else:
         argv += ["--cap-add", "SETUID", "--cap-add", "SETGID"]
-    if policy.container_persistent and not policy.docker_run_as_host_user:
-        base = setup.home / "sandboxes" / "docker" / labels[1][1]
-        for part, target in (("home", "/root"), ("workspace", "/workspace")):
-            (base / part).mkdir(parents=True, exist_ok=True)
-            if part == "home" or not policy.docker_mount_cwd_to_workspace:
-                argv += ["-v", f"{base / part}:{target}"]
     argv += ["--cpus", str(policy.container_cpu), "--memory", f"{policy.container_memory}m", "--pids-limit", "2048"]
     if policy.docker_shm_size not in ("", "0"):
         argv += ["--shm-size", policy.docker_shm_size]
@@ -193,16 +242,7 @@ def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tu
             raise BackendError(f"terminal.docker_network is false (air-gapped) but terminal.docker_extra_args requests "
                                f"{bad}")
         argv.append("--network=none")
-    if policy.docker_mount_cwd_to_workspace:
-        argv += ["-v", f"{setup.host_cwd}:/workspace"]
-    for volume in policy.docker_volumes:
-        argv += ["-v", os.path.expanduser(volume) if volume.startswith("~") else volume]
-    if (skills := setup.home / "skills").is_dir():
-        argv += ["-v", f"{skills}:{layout.SANDBOX_HOME}/skills:ro"]
-    for name in layout.SANDBOX_STAGING:   # what the agent is handed opens inside too (`environment.in_sandbox`)
-        (staged := setup.home / name).mkdir(parents=True, exist_ok=True)
-        argv += ["-v", f"{staged}:{layout.SANDBOX_HOME}/{name}:ro"]
-    argv += [*egress.volumes, *egress.hosts]
+    argv += [*mounts, *egress.volumes, *egress.hosts]
     argv += [a for name in container_env for a in ("-e", name)]
     return [*argv, *policy.docker_extra_args, policy.docker_image, "sleep", "infinity"]
 
@@ -216,14 +256,16 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
     env = {**setup.environ, **{n: setup.secrets[n] for n in forward if n in setup.secrets}}
     _ready(binary, env)
     egress, container_env = _egress(policy, setup, forward)
-    labels = _labels(policy, setup, egress)
+    mounts = _mounts(policy, setup)
+    labels = _labels(policy, setup, egress, mounts)
     cwd = "/workspace" if policy.docker_mount_cwd_to_workspace else "/root"
 
     def provision() -> str:
-        """The labelled container (started if stopped), else a new one."""
-        if (found := _existing(binary, env, labels, policy)) is not None:
+        """The labelled container (started if stopped), else a new one; always a new one when containers are not
+        kept across processes (`docker_persist_across_processes: false`)."""
+        if policy.docker_persist_across_processes and (found := _existing(binary, env, labels, policy)) is not None:
             return found
-        argv = _run_argv(binary, policy, setup, labels, cwd, env, egress, container_env)
+        argv = _run_argv(binary, policy, labels, mounts, cwd, env, egress, container_env)
         code, out = _call(argv, {**env, **container_env}, 600)
         if code != 0:
             raise BackendError(f"docker run failed: {out[-800:]}")
@@ -232,4 +274,5 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
     container = provision()
     Path(setup.scratch).mkdir(parents=True, exist_ok=True)
     return Docker(binary, container, client_env=env, forward=forward, skill_env=setup.skill_env,
-                  keep=policy.container_persistent, isolated=not docker_host_access(policy), provision=provision)
+                  keep=policy.container_persistent and policy.docker_persist_across_processes,
+                  isolated=not docker_host_access(policy), provision=provision)

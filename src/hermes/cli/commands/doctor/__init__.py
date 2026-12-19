@@ -6,17 +6,25 @@ a turn finds, the home's directories, the tools, the network) and prints main's 
 order and words. It never writes: no file, no directory, no lock (READ-SURFACE-DIVERGENCE; main
 seeds a fresh home just by running). Every section is computed before the first line prints, so a
 form this build cannot answer yet raises `NotBuilt` with nothing on stdout; only the network probes
-run while printing, under main's status line. `--fix` and `--live` are not built.
+run while printing, under main's status line, and with `--live` the opt-in probes of each tool backend after them
+(`live.py`).
+
+`--fix` writes: it first gives the home the layout every start of `main` gives it (folders, SOUL.md), then each
+check that can repair what it finds does so in place of the issue (`main`'s `should_fix` paths), and the summary
+counts the repairs.
 """
 
+import dataclasses
 import os
 import sys
 from typing import TYPE_CHECKING
 
-from hermes.cli.context import NotBuilt
+from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+from hermes.core.home import initialize
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.table.doctor import Doctor
     from hermes.core.config.yaml import Document
 
 # The advisories this build knows, by id (main's `hermes_cli/security_advisories.py`).
@@ -24,27 +32,30 @@ ADVISORIES = ("shai-hulud-2026-05",)
 RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Doctor]) -> int:
     if ctx.args.ack:
         return ack(ctx, ctx.args.ack)
-    if getattr(ctx.args, "fix", False):
-        raise NotBuilt("hermes doctor --fix")
-    if getattr(ctx.args, "live", False):
-        raise NotBuilt("hermes doctor --live")
-    return run(ctx)
+    return run(ctx, fix=ctx.args.fix, probe=ctx.args.live)
 
 
-def run(ctx: Context) -> int:
-    from hermes.cli.commands.doctor import config, home, host, network, profiles, tools
+def run(ctx: Context[object], *, fix: bool = False, probe: bool = False) -> int:
+    from hermes.cli.commands.doctor import config, home, host, live, network, profiles, tools
     from hermes.cli.commands.doctor.facts import gather
     from hermes.cli.commands.doctor.report import Painter, Report, render
 
-    facts = gather(ctx)
+    facts = gather(ctx, fix=fix)
     remote = facts.view.owner
     modules = (host, config, home) if remote else (host, config, home, network, tools)
     for module in modules:
         module.refuse_unbuilt(facts)
-    report = Report()
+    if remote and fix:
+        # The backend that runs this profile maintains its files (REASONS: a profile run by a plugin elsewhere):
+        # the report is the plain one.
+        facts = dataclasses.replace(facts, fix=False)
+        fix = False
+    if fix:   # only once nothing is refused: a refused form writes nothing
+        initialize(ctx.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
+    report = Report(fixing=fix)
     if remote:
         report.info(remote.keys_note())
         report.info("Network and tool checks skipped. Run doctor where this profile runs for the full report.")
@@ -60,12 +71,14 @@ def run(ctx: Context) -> int:
         if remote and check in (host.external_tools, network.connectivity, tools.tool_availability):
             continue
         check(report, facts)
+    if probe:   # opt-in real calls, after every static check
+        live.section(report, facts)
     environ = ctx.environ
     return render(report, Painter(environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb"
                                   and sys.stdout.isatty()))
 
 
-def ack(ctx: Context, advisory: str) -> int:
+def ack(ctx: Context[object], advisory: str) -> int:
     """Add *advisory* to `security.acked_advisories` (a list; anything else there is replaced)."""
     from hermes.core.config.store import ConfigStore, Unreadable
 
@@ -90,13 +103,13 @@ def ack(ctx: Context, advisory: str) -> int:
     return 0
 
 
-def _say(ctx: Context, text: str, colour: str) -> None:
+def _say(ctx: Context[object], text: str, colour: str) -> None:
     environ = ctx.environ
     painted = environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb" and sys.stdout.isatty()
     print(f"{colour}{text}{RESET}" if painted else text)
 
 
-def _shown(ctx: Context) -> str:
+def _shown(ctx: Context[object]) -> str:
     from hermes.core import paths
 
     account = paths.user_home(ctx.environ) or os.path.expanduser("~")

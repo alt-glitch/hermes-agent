@@ -89,7 +89,7 @@ class Asking:
     ids: itertools.count[int]
     session_id: str
     waits: HumanWaits                  # the conversation's; a child working for this turn adds to it
-    hooks: Fired | None = None         # plugin `approval.*` hooks; None when no plugin wants them
+    hooks: Fired | None = None         # plugin `approval.*` / `question.*` hooks; None when no plugin wants them
 
     def for_call(self, call: ToolCall) -> CallAsker:
         return CallAsker(self, call)
@@ -99,6 +99,8 @@ class Asking:
         approval = self.hooks if isinstance(question, Approval) else None
         if approval is not None and isinstance(question, Approval):
             approval.approval_asked(pending.id, question.detail, question.title)
+        if self.hooks is not None:
+            self.hooks.question_opened(pending.id, question)
         self.emit(QuestionOpened(pending))
 
         def cancelled() -> None:
@@ -116,6 +118,8 @@ class Asking:
                                  reply.decision if isinstance(reply, ApprovalReply) else None))
         if approval is not None:
             approval.approval_answered(pending.id, _choice(reply))
+        if self.hooks is not None:
+            self.hooks.question_closed(pending.id, question, outcome_of(reply))
         return reply
 
 

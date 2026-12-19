@@ -338,6 +338,100 @@ run(
   },
 )
 
+// The follower moves in the frame after the reply grows (use-stick-to-bottom scrolls on the next
+// animation frame, as in main), so a frame may show the reader behind the end by what that frame
+// added; never by more, or the follower has let go or the end it keeps sits short of the real one.
+// Sampled in every frame the content resizes, after the follower's own observer, before paint.
+run(
+  'a reply streamed at the end is followed in every drawn frame',
+  [{ text: TALL, chunk_delay: 0.03 }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Write a tall answer')
+    await window.waitFor(
+      `(() => { const s = document.querySelector('.thread-scroll'); return !!s && s.scrollHeight - s.clientHeight > 200 })()`,
+      'the reply to fill the view',
+    )
+    await window.waitFor(`${fromEnd} < 8`, 'the transcript at its end')
+    await window.eval(`(() => {
+      const s = document.querySelector('.thread-scroll')
+      const out = { frames: 0, worst: 0, behind: 0, grown: 0, start: s.clientHeight }
+      let height = s.scrollHeight
+      new ResizeObserver(() => {
+        const grown = Math.max(0, s.scrollHeight - height)
+        height = s.scrollHeight
+        const behind = s.scrollHeight - s.scrollTop - s.clientHeight
+        out.frames += 1
+        if (behind - grown > out.worst)
+          Object.assign(out, {
+            worst: behind - grown,
+            behind,
+            grown,
+            streaming: !!document.querySelector('[aria-label="Stop"]'),
+            height: s.clientHeight,
+            at: out.frames,
+          })
+      }).observe(document.querySelector('.thread-body'))
+      globalThis.followSample = out
+      return true
+    })()`)
+    await window.waitFor(has('para149'), 'the reply to finish')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    const sample = await window.eval<{ frames: number; worst: number; behind: number; grown: number }>(
+      'globalThis.followSample',
+    )
+    expect(sample.frames).toBeGreaterThan(5)
+    // The worst frame, whole, when it fails.
+    expect(sample.worst < 8 ? null : sample).toBeNull()
+    await window.waitFor(`${fromEnd} < 8`, 'the last line in view')
+  },
+)
+
+/** A reply of tall blocks (code fences of 24 lines): four of them are taller than the view. */
+const BLOCKS = Array.from(
+  { length: 14 },
+  (_block, b) =>
+    '```\n' + Array.from({ length: 24 }, (_line, l) => `block ${b} line ${l}`).join('\n') + '\n```',
+).join('\n\n')
+
+// A streaming reply lays out its last four blocks and lets older ones skip layout while out of view
+// (85b364bfd3): a block that leaves the last four above a reader who stopped a little short of the
+// end must keep the height it was drawn at, or what the reader looks at jumps up (the thread does not
+// anchor its scroll: overflow-anchor is off for the windowed list).
+run(
+  'a reader a little short of a streaming end sees nothing above them move',
+  [{ text: BLOCKS, chunk_delay: 0.03 }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Write tall blocks')
+    await window.waitFor(has('block 6 line 23'), 'the reply to fill the view')
+    await window.waitFor(`${fromEnd} < 8`, 'the transcript at its end')
+    // A little short of the end, inside the last blocks: the block above the viewport leaves the
+    // last four while the reader stays here.
+    await window.eval(`(() => {
+      const s = document.querySelector('.thread-scroll')
+      s.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
+      s.scrollTop -= 120
+      const top = s.getBoundingClientRect().top
+      const blocks = [...document.querySelectorAll('.reply-live > *')]
+      const seen = blocks.find(b => b.getBoundingClientRect().bottom > top + 40)
+      const out = { frames: 0, moved: 0, from: seen.getBoundingClientRect().top - top }
+      const look = () => {
+        if (!seen.isConnected || !document.querySelector('.reply-live')) return
+        out.frames += 1
+        out.moved = Math.max(out.moved, Math.abs(seen.getBoundingClientRect().top - top - out.from))
+        requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+      globalThis.anchorSample = out
+      return true
+    })()`)
+    await window.waitFor(has('block 13 line 23'), 'the reply to finish')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    const sample = await window.eval<{ frames: number; moved: number }>('globalThis.anchorSample')
+    expect(sample.frames).toBeGreaterThan(5)
+    expect(sample.moved < 2 ? null : sample).toBeNull()
+  },
+)
+
 run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window) => {
   await sendPrompt(window, 'Write a long answer')
   await window.waitFor(has('word2'), 'the reply to start streaming')
@@ -524,11 +618,60 @@ run(
   w => w.seed('An older chat'),
 )
 
-run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], async (_w, window) => {
-  await sendPrompt(window, 'Try to answer')
-  await window.waitFor(`!!document.querySelector('.turn-end-failed')`, 'the failure', 60_000)
-  await window.screenshot(`${world?.dir}/failed-portal.png`)
-})
+run(
+  'a failed turn says what failed and offers the fix main offers: a rejected key opens Keys, Retry runs it again',
+  [{ status: 401, error: 'invalid api key' }, { text: 'Fine now.' }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Try to answer')
+    const card = '[data-slot=aui_error-card]'
+    // main's card for a provider that rejected its key (agent/error_surface.py + lib/error-surface.ts),
+    // once the turn's end arrives with its classified failure (the stored failed row can come first).
+    const title = `document.querySelector('${card} .aui-error-card-title')?.innerText`
+    await window.waitFor(`${title} === 'custom rejected your API key'`, 'the failure', 60_000)
+    expect(await window.eval<number>(`document.querySelectorAll('${card}').length`)).toBe(1)
+    expect(await window.eval<string>(`document.querySelector('${card}').dataset.severity`)).toBe('blocking')
+    const actions = `[...document.querySelectorAll('${card} .aui-error-btn')].map(b => b.dataset.action)`
+    expect(await window.eval<string[]>(actions)).toEqual(['update_api_key', 'retry'])
+    await window.click(`${card} .aui-error-card-toggle`)
+    await window.waitFor(`!document.querySelector('${card} .aui-error-details').hidden`, 'the error details')
+    await window.screenshot(`${world?.dir}/failed-portal.png`)
+    const chat = await window.eval<string>('location.hash')
+    await window.click(`${card} [data-action=update_api_key]`)
+    await window.waitFor(
+      `location.hash.includes('tab=providers') && location.hash.includes('pview=keys')`,
+      'Keys',
+    )
+    await window.eval(`location.hash = ${JSON.stringify(chat)}`)
+    await window.waitFor(`!!document.querySelector('${card} [data-action=retry]')`, 'the card again')
+    await window.click(`${card} [data-action=retry]`)
+    await window.waitFor(has('Fine now.'), 'the retried answer', 60_000)
+    expect(await window.eval<boolean>(`!document.querySelector('${card}')`)).toBe(true)
+  },
+)
+
+run(
+  "a reply cut at the output cap reads as main's cut-off card, and Continue sends continue",
+  [
+    // main's length continuation asks again three times; a fourth reply cut at the cap ends the turn cut off.
+    { text: 'Part one,', finish: 'length' },
+    { text: ' part two,', finish: 'length' },
+    { text: ' part three,', finish: 'length' },
+    { text: ' part four,', finish: 'length' },
+    { text: 'Picking up where I left off.' },
+  ],
+  async (w, window) => {
+    await sendPrompt(window, 'Write the long thing')
+    const card = '[data-slot=aui_error-card]'
+    await window.waitFor(`!!document.querySelector('${card}')`, 'the cut-off card', 60_000)
+    expect(await window.eval<string>(`document.querySelector('${card}').dataset.severity`)).toBe('degraded')
+    const actions = `[...document.querySelectorAll('${card} .aui-error-btn')].map(b => b.dataset.action)`
+    expect(await window.eval<string[]>(actions)).toEqual(['continue'])
+    await window.click(`${card} [data-action=continue]`)
+    await window.waitFor(has('Picking up where I left off.'), 'the continued reply', 60_000)
+    const sent = w.requests().findLast(({ body }) => body['stream'] === true)
+    expect(JSON.stringify(sent?.body['messages']).includes('"continue"')).toBe(true)
+  },
+)
 
 export const dragFile = async (window: AppWindow, file: string) => {
   const target = '[data-composer-input]'

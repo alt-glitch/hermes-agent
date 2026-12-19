@@ -19,8 +19,10 @@ from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.core.estop import Estop, paused_reply
 from hermes.core.metrics import DISCARD, Recorder
+from hermes.core.offered import Offered
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.program import Program
+from hermes.core.units import Seconds
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.device import DeviceRoutes
@@ -31,11 +33,12 @@ from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
 from hermes.store.kanban import Reconciled
-from hermes.store.state_indexes import IndexBuild, IndexProgress, Phase
+from hermes.store.state_indexes import SETTLE, IndexBuild, IndexProgress, Phase
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
     from hermes.agent import Session as Conversation
+    from hermes.agent.compaction.partial import Preview
     from hermes.agent.notices import Notice
     from hermes.core.home import Home
     from hermes.model import Cancel
@@ -56,6 +59,7 @@ if TYPE_CHECKING:
     from hermes.tools.browser.vault.sources import Sessions
     from hermes.tools.desktop.screen import Display
     from hermes.tools.mcp import Hub
+    from hermes.tools.mcp.signins import SignIns
     from hermes.tools.toolsets import Selection
 
 
@@ -90,6 +94,11 @@ class Services:
     # Password managers unlocked in this process (handlers/vault.py); created on first use.
     vault_sessions: Sessions | None = None
     vault_sessions_lock: threading.Lock = field(default_factory=threading.Lock)
+    # MCP browser sign-ins started in this process (handlers/mcp.py); created on first use.
+    mcp_signins: SignIns | None = None
+    mcp_signins_lock: threading.Lock = field(default_factory=threading.Lock)
+    # The skill commands this server last offered, per surface and folder: what `/reload skills` compares with.
+    skills_offered: Offered = field(default_factory=Offered)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
@@ -168,14 +177,18 @@ class App:
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
           platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
           environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None,
-          first_contact: Callable[[SessionId], str | None] | None = None) -> App:
+          first_contact: Callable[[SessionId], str | None] | None = None,
+          hold_behind_lost: bool | None = None, index_settle: Seconds = SETTLE) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
     host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
     a session's inputs run in arrival order whichever of the two stores kept them. *first_contact* (an in-process
-    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`)."""
+    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`).
+    *hold_behind_lost*: hold what a person queued behind a turn a dead process lost (`Live.hold_behind_lost`; None:
+    only without *platform_of*). *index_settle*: how long the server serves before it builds the store's missing
+    indexes (`state_indexes.SETTLE`)."""
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import local_models, table
     from hermes.rpc.handlers.attachments import Attachments
@@ -223,7 +236,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path), describe=describe)
-    indexes = IndexBuild(state.path, busy=lambda: bool(live.working()), report=partial(_indexing, streams))
+    indexes = IndexBuild(state.path, busy=lambda: bool(live.working()), report=partial(_indexing, streams),
+                         settle=index_settle)
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics, indexes=indexes,
@@ -239,7 +253,9 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
-    live.hold_behind_lost = platform_of is None   # the messaging gateway has no words for it in a chat yet
+    # What a person queued behind their lost turn waits for them (harness 34); by default only where no in-process
+    # messaging host speaks for the chats, unless it says it tells them (*hold_behind_lost*, the gateway does).
+    live.hold_behind_lost = platform_of is None if hold_behind_lost is None else hold_behind_lost
     live.orphans()
     if recover:
         live.recover()
@@ -293,8 +309,12 @@ class _Engine:
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
 
-    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
-        return self._loaded().compact(key, cancel, focus)
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None,
+                keep: int | None = None) -> CompactionReport:
+        return self._loaded().compact(key, cancel, focus, keep)
+
+    def compaction_preview(self, key: SessionId, keep: int | None, *, spoken: bool) -> Preview:
+        return self._loaded().compaction_preview(key, keep, spoken=spoken)
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)

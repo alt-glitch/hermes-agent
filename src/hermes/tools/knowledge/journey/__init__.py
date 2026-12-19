@@ -14,4 +14,4 @@ archives it (`hermes curator restore` brings it back); editing one goes through 
 """
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ = ["graph", "node", "types"]
+__all__ = ["graph", "node", "timeline", "types"]

@@ -1,15 +1,19 @@
 """`hermes uninstall` (keep data, the default) and `--full`: remove an installed git checkout and what the
 installers put around it (`main`'s `_perform_uninstall`), in `main`'s order:
 
-    stop and unregister the gateway -> PATH lines the old installer wrote -> the `hermes` command ->
-    node links into the home -> the desktop app's footprint -> caches outside the home -> the checkout
-    -> runtime trees an old install left in the home -> (full) named profiles if asked, then the home
+    stop and unregister the gateway (macOS: every gateway LaunchAgent) -> PATH lines the old installer
+    wrote (Windows: the user PATH and the HERMES_HOME / HERMES_GIT_BASH_PATH variables) -> the `hermes`
+    command -> node links into the home ->
+    the desktop app's footprint -> caches outside the home -> the checkout -> (Windows) `main`'s
+    PortableGit, Node and gateway-service copies -> runtime trees an old install left in the home ->
+    (full) named profiles if asked, then the home
 
 The gateways go first, through the checkout's own launcher, while it still runs. Keep-data leaves the
 home, the dependency environments and the tool store (a reinstall at the same path reuses them);
 `--full` removes the home, and other profiles only when the person said so.
 """
 
+import contextlib
 import os
 import shlex
 import shutil
@@ -20,8 +24,8 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from pathlib import Path
-from typing import NamedTuple
+from pathlib import Path, PureWindowsPath
+from typing import NamedTuple, Protocol
 
 from hermes.core import paths
 from hermes.services.uninstall import desktop
@@ -30,8 +34,54 @@ if sys.platform == "win32":
     import winreg
 
 Say = Callable[[str], None]
+#: What `main`'s install.ps1 put under the home and on the user PATH (PortableGit's cmd, bin and usr\bin, Node,
+#: an old venv, the checkout), matched as directory prefixes (`main` `_hermes_path_markers`).
+_MAIN_PATH_DIRS = ("hermes-agent", "git", "node", "venv")
+#: `main`'s Windows installer tooling in the home: not data, so it goes in either mode (`main`
+#: `remove_portable_tooling_windows`, ~200 MB).
+_MAIN_TOOLING = ("git", "node", "gateway-service")
+#: Every gateway LaunchAgent, under both label schemes `main` installed (`ai.hermes.gateway*`, and the older
+#: builds' `io.nousresearch.hermes-agent.gateway*`): each runs this checkout's code, so none survives it (a stale
+#: agent kept respawning a gateway after the code was gone, `main` #62209).
+_LAUNCH_AGENTS = ("ai.hermes.gateway*.plist", "io.nousresearch.hermes-agent.gateway*.plist")
+#: User variables `main`'s install.ps1 set.
+_MAIN_VARIABLES = ("HERMES_HOME", "HERMES_GIT_BASH_PATH")
 _RC_FILES = (".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile")
 _COMMANDS = ("hermes", "hermes-acp", "hermes-agent")
+
+
+class UserEnvironment(Protocol):
+    """The user-scope environment variables (Windows: `HKCU\\Environment`), read and written raw: a
+    `%VARIABLE%` inside stays unexpanded and the value keeps its registry type."""
+
+    def read(self, name: str) -> tuple[str, int] | None: ...
+    def write(self, name: str, value: str, kind: int) -> None: ...
+    def delete(self, name: str) -> None: ...
+
+
+class _Registry:
+    """`HKCU\\Environment` through `winreg` (no subprocess: works under Constrained Language Mode, as `main`)."""
+
+    def read(self, name: str) -> tuple[str, int] | None:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ) as key:
+            try:
+                value, kind = winreg.QueryValueEx(key, name)
+            except FileNotFoundError:
+                return None
+        return str(value), int(kind)
+
+    def write(self, name: str, value: str, kind: int) -> None:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_WRITE) as key:
+            winreg.SetValueEx(key, name, 0, kind, value)
+
+    def delete(self, name: str) -> None:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_WRITE) as key:
+            winreg.DeleteValue(key, name)
+
+
+def user_environment() -> UserEnvironment | None:
+    """This account's user environment on Windows; None elsewhere (nothing there to edit)."""
+    return _Registry() if sys.platform == "win32" else None
 
 
 class Profile(NamedTuple):
@@ -55,18 +105,32 @@ class Install(NamedTuple):
         return self.code / ".hermes" / "bin" / ("hermes.cmd" if self.platform == "win32" else "hermes")
 
 
-def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profile] = ()) -> bool:
+def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profile] = (),
+            registry: UserEnvironment | None = None) -> bool:
     """Every step, each one saying what it removed; a step that fails says so and the next runs. False when
-    the home a full uninstall promised to remove survives (`main` 3b62a68d95: never reported as complete)."""
+    the home a full uninstall promised to remove survives (`main` 3b62a68d95: never reported as complete).
+    *registry*: the user environment a Windows install edits (`user_environment()`)."""
     say("→ Checking for running gateway...")
-    if not stop_gateways(install, None, say) | any([stop_gateways(install, p.name, say) for p in profiles]):
+    stopped = stop_gateways(install, None, say) | any([stop_gateways(install, p.name, say) for p in profiles])
+    if install.platform == "darwin":
+        for plist in remove_launch_agents(install):
+            say(f"✓ Removed macOS gateway service ({plist})")
+            stopped = True
+    if not stopped:
         say("→ No gateway service or processes found")
     _step(say, "Removing PATH entries from shell configs...", lambda: strip_rc_paths(install.account),
           "Updated {}", "No PATH entries found to remove in shell rc files")
     if install.platform == "win32":
-        _step(say, "Removing PATH entries from Windows User environment...", lambda: strip_windows_path(install),
+        _step(say, "Removing PATH entries from Windows User environment...",
+              lambda: strip_windows_path(install, registry),
               "Removed from User PATH: {}", "No Hermes-owned PATH entries in User environment")
+        _step(say, "Removing HERMES_HOME / HERMES_GIT_BASH_PATH User env vars...",
+              lambda: remove_windows_variables(registry, say),
+              "Removed User env var: {}", "No Hermes-set User env vars to remove")
     _step(say, "Removing hermes command...", lambda: remove_commands(install), "Removed {}", "No wrapper script found")
+    if install.platform == "win32":
+        _step(say, "Removing Windows hermes launchers...", lambda: remove_windows_launchers(install, say),
+              "Removed {}", "No Windows hermes launchers found")
     _step(say, "Removing Hermes-managed node/npm/npx symlinks...", lambda: remove_node_links(install),
           "Removed {}", "No Hermes-managed node/npm/npx symlinks found")
     say("→ Removing desktop Chat GUI artifacts...")
@@ -80,6 +144,9 @@ def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profil
     say("→ Removing installation directory...")
     stop_git_housekeeping(install.code, say)
     code_gone = _rmtree(install.code, say)
+    if install.platform == "win32":
+        _step(say, "Removing Windows installer artifacts (PortableGit, Node, gateway-service)...",
+              lambda: remove_windows_tooling(install), "Removed {}", "No Windows installer artifacts to remove")
     _step(say, "Removing managed runtime trees...", lambda: remove_legacy_runtimes(install.home),
           "Removed {}", "No legacy runtime trees to remove")
     if not code_gone:  # said above with git's or the OS's reason; never reported as a finished uninstall
@@ -135,6 +202,31 @@ def stop_gateways(install: Install, profile: str | None, say: Say) -> bool:
             say(f"{line} ({profile})" if profile else line)
         acted |= done.returncode == 0 and bool(said)
     return acted
+
+
+def remove_launch_agents(install: Install) -> list[Path]:
+    """macOS: every gateway LaunchAgent of the account booted out (the Aqua and the per-user domain, whichever holds
+    the job, then the legacy `unload`) before its plist goes, so launchd never respawns a job whose plist is gone
+    (`main` `_remove_launchd_gateway`). Unverified on this host (no macOS)."""
+    agents = install.account / "Library" / "LaunchAgents"
+    try:
+        found = sorted({plist for pattern in _LAUNCH_AGENTS for plist in agents.glob(pattern)})
+    except OSError:
+        return []
+    removed: list[Path] = []
+    for plist in found:
+        uid = os.getuid()
+        for args in (("bootout", f"gui/{uid}/{plist.stem}"), ("bootout", f"user/{uid}/{plist.stem}"),
+                     ("unload", str(plist))):
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                subprocess.run(["launchctl", *args], env=dict(install.environ), capture_output=True, timeout=30,
+                               stdin=subprocess.DEVNULL, check=False)
+        try:
+            plist.unlink()
+        except OSError:
+            continue
+        removed.append(plist)
+    return removed
 
 
 def strip_rc_paths(account: Path) -> list[Path]:
@@ -361,19 +453,83 @@ def stop_git_housekeeping(code: Path, say: Say, wait: float = 10.0) -> None:
     say(f"✓ Stopped git's background housekeeping in the checkout (process {pid})")
 
 
-def strip_windows_path(install: Install) -> list[str]:
-    """The checkout's launcher directory, removed from the user PATH as `install.ps1` stored it (read and
-    written raw, so other `%VARIABLE%` entries stay unexpanded). Windows only; unverified on this host."""
-    if sys.platform != "win32":
+def strip_windows_path(install: Install, registry: UserEnvironment | None) -> list[str]:
+    """Hermes's entries, removed from the user PATH as the installers stored it (read and written raw, so other
+    `%VARIABLE%` entries stay unexpanded): this checkout's launcher directory and the home's `bin`, and what
+    `main`'s install.ps1 added under the home (`_MAIN_PATH_DIRS`). Unverified on this host (no Windows)."""
+    if registry is None or (found := registry.read("Path")) is None:
         return []
-    ours = {os.path.normcase(str(install.code / ".hermes" / "bin")), os.path.normcase(str(install.home / "bin"))}
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
-        try:
-            raw, kind = winreg.QueryValueEx(key, "Path")
-        except FileNotFoundError:
-            return []
-        entries = [e for e in str(raw).split(";") if e]
-        dropped = [e for e in entries if os.path.normcase(paths.expand_vars(e, install.environ, nt=True)) in ours]
-        if dropped:
-            winreg.SetValueEx(key, "Path", 0, kind, ";".join(e for e in entries if e not in dropped))
+    raw, kind = found
+    entries = [e for e in raw.split(";") if e]
+    dropped = [e for e in entries if _ours_on_path(e, install)]
+    if dropped:
+        registry.write("Path", ";".join(e for e in entries if e not in dropped), kind)
     return dropped
+
+
+def _ours_on_path(entry: str, install: Install) -> bool:
+    """Windows paths compare case-insensitively and without a trailing separator (`PureWindowsPath`)."""
+    path = PureWindowsPath(paths.expand_vars(entry, install.environ, nt=True))
+    if path in (PureWindowsPath(install.code / ".hermes" / "bin"), PureWindowsPath(install.home / "bin")):
+        return True
+    # under the data root, where main's install.ps1 put them (main looked in the active profile's home: the
+    # same directory for the default profile, none of them for a named one)
+    return any(path.is_relative_to(PureWindowsPath(install.root, name)) for name in _MAIN_PATH_DIRS)
+
+
+def remove_windows_variables(registry: UserEnvironment | None, say: Say) -> list[str]:
+    """`HERMES_HOME` and `HERMES_GIT_BASH_PATH`, which `main`'s install.ps1 set for the user (this installer
+    sets neither). Unverified on this host (no Windows)."""
+    if registry is None:
+        return []
+    removed: list[str] = []
+    for name in _MAIN_VARIABLES:
+        if registry.read(name) is None:
+            continue
+        try:
+            registry.delete(name)
+        except OSError as error:
+            say(f"⚠ Could not delete {name} from User env: {error}")
+            continue
+        removed.append(name)
+    return removed
+
+
+def remove_windows_launchers(install: Install, say: Say) -> list[Path]:
+    """`main`'s launcher copies in the data root's `bin` (staged onto PATH by its first-run repair; every mode
+    removes the checkout they start, so one left behind would dangle), each file, then the directory. A
+    launcher Windows keeps locked (the one running this uninstall) is renamed aside instead (`main`
+    `remove_windows_bin_launchers`)."""
+    folder = install.root / "bin"
+    try:
+        files = sorted(f for f in folder.iterdir() if f.is_file()) if folder.is_dir() else []
+    except OSError:
+        return []
+    removed: list[Path] = []
+    for launcher in files:
+        try:
+            launcher.unlink()
+        except OSError:
+            try:
+                launcher.rename(launcher.with_name(f"{launcher.name}.uninstalled.{os.getpid()}"))
+            except OSError as error:
+                say(f"⚠ Could not remove {launcher}: {error}")
+                continue
+        removed.append(launcher)
+    with contextlib.suppress(OSError):  # a launcher renamed aside keeps it until it is no longer running
+        folder.rmdir()
+    return removed
+
+
+def remove_windows_tooling(install: Install) -> list[Path]:
+    """`main`'s PortableGit, Node and gateway-service copies in the data root: installer tooling isolated from
+    any system Git or Node, not data."""
+    removed: list[Path] = []
+    for path in (install.root / name for name in _MAIN_TOOLING):
+        try:
+            if path.is_dir() and not path.is_symlink():
+                desktop.remove_path(path)
+                removed.append(path)
+        except OSError:
+            continue
+    return removed

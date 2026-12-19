@@ -51,3 +51,12 @@
   width: 67px;
   height: 73px;
 }
+
+/* A gallery pet's idle frame from pets.thumb: pixel art, kept crisp. */
+.s-pet-frame {
+  width: 40px;
+  height: 43px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
