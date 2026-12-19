@@ -27,7 +27,15 @@ from hermes.core.units import EpochSeconds
 from hermes.store import lineage, queries, repair, retirement, skill_turns
 from hermes.store.admissions import finish_run, record_run
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
-from hermes.store.db import READERS, Database, SchemaMismatch, StoreError, UnsafeLink, inspect_database, upgrade_existing
+from hermes.store.db import (
+    READERS,
+    Database,
+    SchemaMismatch,
+    StoreError,
+    UnsafeLink,
+    inspect_database,
+    upgrade_existing,
+)
 from hermes.store.migrate import UpgradeRefused, UpgradeReport, upgrade
 from hermes.store.queries import (
     Archived,
