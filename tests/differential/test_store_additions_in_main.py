@@ -1,13 +1,14 @@
 """What this build may add to a `main`-schema `state.db` so that `main` still opens it, reads it and writes it
 correctly (the rule in `plans/core.md`, "R4 item 4"; asked by the agent and product leads).
 
-Allowed, each named `hermes_*`, made idempotently by an upgrade step, the version row left at `main`'s 35: a new
+Allowed, each named `hermes_*`, made idempotently, the version row left at `main`'s 35: a new
 index on `main`'s columns, a new table, a nullable column without a default on a `main` table. Here `main` itself
 (its `SessionDB`) opens a file this build created and that carries one addition, creates a session, appends to it
 and to ours, reads both back, lists, searches and exports; the file must pass `integrity_check` and keep the
 addition. Not allowed, though `main` survives it: a trigger (it runs inside `main`'s writes, so any fault or cost
 in it is `main`'s), and data that exists only in an added column (a `main` repair that rebuilds a table drops it).
-Every file this build creates already carries this build's own indexes (`state_upgrade.ADDITIONS`); `main` keeps
+Every file this build creates already carries this build's own indexes (`state_indexes.INDEXES`; a file `main`
+wrote gets them from a running server's `IndexBuild`); `main` keeps
 them through its writes.
 """
 
@@ -20,7 +21,7 @@ import pytest
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.store.sessions import open_state
-from hermes.store.state_upgrade import TIMESTAMP_INDEX, UID_INDEX
+from hermes.store.state_indexes import TIMESTAMP_INDEX, UID_INDEX
 
 ADDITIONS = {
     "nothing": None,

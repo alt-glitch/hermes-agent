@@ -38,6 +38,10 @@ class WakeControl:
     action: Literal["status", "start", "feed", "stop"] = "status"
     token: str = ""
     pcm: str = ""
+    persist: bool = False
+    """The terminal's explicit `/wake on` or `/wake off` (`main`'s `persist: true`): `start` arms even when
+    `wake_word.enabled` is off and, once listening, saves it on; `stop` saves it off, whether or not a listener
+    ran. Without it, a terminal arms only when the profile enables wake words for the terminal."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -51,6 +55,10 @@ class WakeStatus:
     token: str = ""
     detected: bool = False
     profile: str = ""
+    persisted: bool = False
+    """`persist` changed `wake_word.enabled` in config.yaml."""
+    stopped: bool = False
+    """The answer to the terminal's `stop`: a listener was running and stopped (false: nothing to stop)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

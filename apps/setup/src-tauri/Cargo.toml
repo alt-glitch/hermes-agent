@@ -24,6 +24,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
+# "Open logs" on the failure screen: the log folder in the file manager (main's paths.rs open_log_dir).
+tauri-plugin-opener = "2"
 
 [target.'cfg(unix)'.dependencies]
 # Cancel ends a stage's whole process group (child.rs); already in the tree through tauri.
