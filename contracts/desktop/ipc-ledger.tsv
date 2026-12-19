@@ -250,7 +250,7 @@ hermes:terminal:attach	kept	ipc:terminal.attach	read:main electron/terminal-ipc.
 hermes:terminal:cwd	kept	ipc:terminal.cwd	read:main electron/terminal-ipc.ts:482	Same.
 hermes:terminal:dispose	kept	ipc:terminal.dispose	read:main electron/terminal-ipc.ts:492	Same.
 hermes:terminal:resize	kept	ipc:terminal.resize	read:main electron/terminal-ipc.ts:468	Same.
-hermes:terminal:start	kept	ipc:terminal.start	read:main electron/terminal-ipc.ts:369	Same.
+hermes:terminal:start	kept	ipc:terminal.start	test:apps/desktop/tests/integration/terminal-exit.test.ts	Same, read side by side with main terminal-ipc.ts:369 (16:25Z). main 6abf5f0232 (#128942, macOS ptmx exhaustion) kills the pty on exit; here node-pty 1.1.0 closes the master when the shell exits (no descriptor left after 5 exits, terminal-exit.test.ts, Linux); the macOS case is untestable on this host.
 hermes:terminal:write	kept	ipc:terminal.write	read:main electron/terminal-ipc.ts:456	Same.
 hermes:titlebar-theme	merged	ipc:window.setAppearance	read:main electron/main.ts:15785	As native-theme.
 hermes:translucency	kept	ipc:appearance.translucency	read:main electron/main.ts:15871	Same.
