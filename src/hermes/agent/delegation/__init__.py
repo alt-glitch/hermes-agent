@@ -34,6 +34,7 @@ __all__ += [
     "fork",
     "frames",
     "live",
+    "review",
     "routing",
     "schema",
     "spec",

@@ -9,6 +9,7 @@ import threading
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from tests.e2e.test_rpc_slow_close import _release
 from tests.integration.test_agent_delegation import delegate, provider, tool_results, wait_for
 from tests.integration.test_plugin_memory import CONFIG, install
@@ -148,3 +149,28 @@ def test_a_child_finishing_its_run_is_still_running_until_its_continuation_is_re
             wait_for(done)
     sid = dispatched["subagent_ids"][0]
     assert refused == {"error": f"Subagent '{sid}' is still running: use action='steer' to send it this message."}
+
+
+def test_review_starts_a_background_reviewer_briefed_with_the_conversation(tmp_path: Path) -> None:
+    """`/review [focus]` (`Session.review`): a reviewer child starts in the background, labelled with the focus and
+    briefed with the newest messages, as main's review_engine.start_review; its review comes back as any background
+    child's result. A conversation with nothing said yet has nothing to review."""
+    queues = {"": [{"text": "I rewrote parse.py to handle empty input."}],
+              "Review: the empty-input case": [{"text": "Verdict: correct; add a test for whitespace."}]}
+    with provider(tmp_path, queues) as (home, environ, work, log):
+        ready = threading.Event()
+        with Session.open(home, environ=environ, cwd=work) as session:
+            with pytest.raises(ValueError, match="Nothing to review yet"):
+                session.review()
+            session.on_completion(lambda _event: ready.set())
+            session.run_turn("Please fix the parser.")
+            started = session.review("the empty-input case")
+            assert started["status"] == "dispatched" and started["goals"] == ["Review: the empty-input case"]
+            wait_for(ready)
+            (frame,) = map(render, session.notices())
+        child = _requests(log, "Review: the empty-input case")
+    briefed = "\n".join(str(m["content"]) for m in child[0]["messages"])
+    assert "You were spawned by the /review command." in briefed
+    assert "[USER]\nPlease fix the parser.\n\n[PRIMARY AGENT]\nI rewrote parse.py to handle empty input." in briefed
+    assert "Additional review instructions from the user:\nthe empty-input case" in briefed
+    assert "Verdict: correct; add a test for whitespace." in frame

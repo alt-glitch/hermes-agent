@@ -35,7 +35,7 @@ from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import Message, PluginContext, Recalled, Upload, UserMessage
-from hermes.agent.delegation import fork
+from hermes.agent.delegation import fork, review
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.events import (
     CompactionReport,
@@ -1095,6 +1095,22 @@ class Session:
             return Refined.STARTED if started else Refined.UNAVAILABLE
         finally:
             self._lock.release()
+
+    def review(self, prompt: str = "") -> JsonObject:
+        """`/review [focus]`: an independent reviewer, started in the background on what this conversation just
+        presented (`main`'s agent/review_engine.start_review): briefed with the newest messages, the skills the
+        conversation ran under and *prompt*; its result comes back as a background child's does. The delegation's
+        result (`status: dispatched` and its id, or the whole result where nothing runs in the background). Raises
+        ValueError when there is nothing to review or the reviewer cannot start."""
+        messages = self.transcript.messages
+        excerpt = review.snapshot(messages)
+        if not excerpt:
+            raise ValueError(review.NOTHING)
+        goal, context = review.briefing(excerpt, prompt, review.loaded_skills(self._setup.skills.text, messages))
+        result = self._delegations.start(goal, context, self.tool_state)
+        if result.get("error"):
+            raise ValueError(str(result["error"]))
+        return result
 
     def on_review(self, listener: Callable[[ReviewSaved], None] | None) -> None:
         """Be told (from the review's thread) what a background review saved; None stops it. Show

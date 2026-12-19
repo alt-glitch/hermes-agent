@@ -30,6 +30,7 @@ from hermes.agent.notices import Notice
 from hermes.agent.questions import CallAsker, Channel, Relay, RelayedAsker
 from hermes.core import metrics as m
 from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning, StopBy
+from hermes.core.json import JsonObject
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
@@ -132,6 +133,17 @@ class Delegations:
                           routes={task.index: route for task, route in runnable}, state=ctx.state,
                           refused=[route.refused_entry(task.index) for task, route in zip(tasks, routes, strict=True)
                                    if route.error], every=tasks, call=ctx.call_id, asker=ctx.ask)
+
+    def start(self, goal: str, context: str, state: ConversationState | None = None) -> JsonObject:
+        """One child started from outside a turn (`/review`): routed as a `delegate_task` call is, dispatched in the
+        background where this conversation takes background results (waited for otherwise, `main`'s synchronous
+        fallback). The parsed result; `{"error": ...}` when it cannot run."""
+        tasks = [Task(0, goal, context)]
+        routes, refusal = route_tasks(self.family, self.family.backend(), tasks, self.family.plugins)
+        if refusal is not None or routes[0].error:
+            return {"error": refusal or routes[0].error}
+        started = json.loads(self.spawn(tasks, Cancel(), context=context, routes={0: routes[0]}, state=state))
+        return started if isinstance(started, dict) else {"error": "the reviewer did not start"}
 
     def _charge(self, n: int) -> str | None:
         """A one-shot run's total children are capped (`delegation.oneshot_max_children`, 0 = no cap)."""
