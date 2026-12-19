@@ -6,51 +6,51 @@ hermes:api	merged	file:packages/wire/src/contract.ts	guess	main proxied the dash
 hermes:app:relaunch	kept	ipc:app.relaunch	read:main electron/main.ts:16439	Relaunch the app (main 16439: the About page's Restart); here unsaved edits are reviewed first.
 hermes:backend-exit	kept	ipc:backend.exited	read:main electron/main.ts:5958	The backend stopped (main 5958 sends its exit to the renderer).
 hermes:backend:recycle	kept	ipc:backend.recycle	test:apps/desktop/tests/e2e/real-backend.test.ts	Same: Restart Hermes.
-hermes:boot-progress	merged	ipc:backend.changed;ipc:runtime.changed	guess	Boot steps travel in BackendStatus.step and the installer's status.
-hermes:boot-progress:get	merged	ipc:backend.status;ipc:runtime.status	guess	The current boot step is read with the backend's status.
+hermes:boot-progress	merged	ipc:backend.changed;ipc:runtime.changed	read:main electron/main.ts:2397	Boot steps travel in BackendStatus.step and the installer's status.
+hermes:boot-progress:get	merged	ipc:backend.status;ipc:runtime.status	read:main electron/update-hold-wiring.ts:177	The current boot step is read with the backend's status.
 hermes:bootstrap:cancel	kept	ipc:runtime.cancel	read:main electron/main.ts:13725	Cancel the first-run install (main 13725).
 hermes:bootstrap:continue-local	merged	ipc:runtime.install	read:main electron/main.ts:13719	Continue on this computer starts the first-run install (main's continueFirstRunLocalBootstrap); here runtime.install starts it or joins the running one (ipc/features/runtime.ts).
-hermes:bootstrap:event	merged	ipc:runtime.line;ipc:runtime.changed	guess	Installer output lines and stage changes are two pushes.
+hermes:bootstrap:event	merged	ipc:runtime.line;ipc:runtime.changed	read:main electron/main.ts:2507	Installer output lines and stage changes are two pushes.
 hermes:bootstrap:get	kept	ipc:runtime.status	read:main electron/main.ts:13741	The installer's state after a reload (main 13741 getBootstrapState).
 hermes:bootstrap:repair	kept	ipc:runtime.repair	read:main electron/main.ts:13645	Repair the install (main 13645).
 hermes:bootstrap:reset	merged	ipc:backend.retry	read:main electron/main.ts:13631	Reload and retry: main tore down the primary backend, cleared the latched failures and started again; backend.retry retries the primary backend (main/handlers.ts backend.retry).
 hermes:browser-popout:closed	kept	ipc:window.browserClosed	test:apps/desktop/tests/e2e/app.test.ts	A browser pop-out closed: every window hears the tab id (main 11646 broadcasts to all), the tab docks again.
 hermes:capturePreview	kept	ipc:browser.capture	test:apps/desktop/tests/e2e/browser.test.ts	A guest of the caller's window to PNG, whole or a rect (main 15653 capturePreviewContents); another window's guest refused.
 hermes:close-preview-requested	merged	ipc:app.command	read:main electron/main.ts:5972	Cmd/Ctrl+W caught in main (main.ts:6404) asks the page to close its tab or preview; here the same chord is app.command 'close-tab' (main/shortcuts.ts), and a focused guest's is browser.navigate 'close'.
-hermes:cloud-signin:done	merged	ipc:cloud.signIn	guess	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
-hermes:cloud-signin:request	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
-hermes:cloud-signin:signed-in	merged	ipc:connections.changed	guess	Every window hears the signed-in state through the connections view.
-hermes:cloud-signin:start	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
-hermes:cloud-signin:take	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
-hermes:cloud:agent-sign-in	merged	ipc:connections.signIn	guess	Signing in to one cloud machine is a connection sign-in.
-hermes:cloud:discover	kept	ipc:cloud.discover	guess	Same.
-hermes:cloud:login	kept	ipc:cloud.signIn	guess	Same: sign in to Hermes Cloud.
+hermes:cloud-signin:done	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:16	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
+hermes:cloud-signin:request	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:13	As cloud-signin:done.
+hermes:cloud-signin:signed-in	merged	ipc:connections.changed	read:main electron/cloud-signin-window.ts:17	Every window hears the signed-in state through the connections view.
+hermes:cloud-signin:start	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:14	As cloud-signin:done.
+hermes:cloud-signin:take	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:15	As cloud-signin:done.
+hermes:cloud:agent-sign-in	merged	ipc:connections.signIn	read:main electron/hermes-cloud-runtime.ts:220	Signing in to one cloud machine is a connection sign-in.
+hermes:cloud:discover	kept	ipc:cloud.discover	read:main electron/hermes-cloud-runtime.ts:219	Same.
+hermes:cloud:login	kept	ipc:cloud.signIn	read:main electron/hermes-cloud-runtime.ts:200	Same: sign in to Hermes Cloud.
 hermes:cloud:login-cancel	missing		-	main cancels a cloud login in progress; not traced yet.
 hermes:cloud:login-url	missing		-	main hands the renderer the login URL to copy; not traced yet.
-hermes:cloud:logout	kept	ipc:cloud.signOut	guess	Same.
-hermes:cloud:status	merged	ipc:connections.list	guess	The Hermes Cloud sign-in state is part of ConnectionsView.
-hermes:connection	merged	ipc:backend.connect	guess	One call returns how to reach the profile's backend.
-hermes:connection-config:apply	merged	ipc:connections.select	guess	The single remote config of main became the saved connections list.
-hermes:connection-config:get	merged	ipc:connections.list	guess	As connection-config:apply.
-hermes:connection-config:oauth-login	merged	ipc:connections.signIn	guess	As connection-config:apply.
-hermes:connection-config:oauth-logout	merged	ipc:connections.signOut	guess	As connection-config:apply.
-hermes:connection-config:probe	merged	ipc:connections.test	guess	As connection-config:apply.
-hermes:connection-config:save	merged	ipc:connections.save	guess	As connection-config:apply.
-hermes:connection-config:test	merged	ipc:connections.test	guess	As connection-config:apply.
+hermes:cloud:logout	kept	ipc:cloud.signOut	read:main electron/hermes-cloud-runtime.ts:213	Same.
+hermes:cloud:status	merged	ipc:connections.list	read:main electron/hermes-cloud-runtime.ts:194	The Hermes Cloud sign-in state is part of ConnectionsView.
+hermes:connection	merged	ipc:backend.connect	read:main electron/main.ts:13268	One call returns how to reach the profile's backend.
+hermes:connection-config:apply	merged	ipc:connections.select	read:main electron/main.ts:14640	The single remote config of main became the saved connections list.
+hermes:connection-config:get	merged	ipc:connections.list	read:main electron/main.ts:13749	As connection-config:apply.
+hermes:connection-config:oauth-login	merged	ipc:connections.signIn	read:main electron/main.ts:14442	As connection-config:apply.
+hermes:connection-config:oauth-logout	merged	ipc:connections.signOut	read:main electron/main.ts:14579	As connection-config:apply.
+hermes:connection-config:probe	merged	ipc:connections.test	read:main electron/main.ts:14441	As connection-config:apply.
+hermes:connection-config:save	merged	ipc:connections.save	read:main electron/main.ts:14605	As connection-config:apply.
+hermes:connection-config:test	merged	ipc:connections.test	read:main electron/main.ts:13865	As connection-config:apply.
 hermes:connection:active-route	missing		-	main records which connection each window is on (recordWindowConnectionRoute); not traced yet.
-hermes:connection:applied	merged	ipc:connections.changed;ipc:backend.changed	guess	A switch of connection reaches every window as the new view and backend status.
-hermes:connection:for	merged	ipc:backend.connect	guess	As hermes:connection.
+hermes:connection:applied	merged	ipc:connections.changed;ipc:backend.changed	read:main electron/main.ts:9701	A switch of connection reaches every window as the new view and backend status.
+hermes:connection:for	merged	ipc:backend.connect	read:main electron/main.ts:13321	As hermes:connection.
 hermes:connection:revalidate	missing		-	main revalidates cached remote descriptors after wake or an auth failure; not traced yet.
-hermes:connections:changed	kept	ipc:connections.changed	guess	Same.
-hermes:connections:list	kept	ipc:connections.list	guess	Same.
-hermes:connections:remove	kept	ipc:connections.remove	guess	Same.
-hermes:connections:save	kept	ipc:connections.save	guess	Same.
-hermes:connections:set-last-used	merged	ipc:connections.select	guess	Choosing a connection records it as last used.
-hermes:connections:set-launch-mode	kept	ipc:connections.launchMode	guess	Same.
-hermes:connections:set-primary	kept	ipc:connections.setPrimary	guess	Same.
-hermes:connections:test	kept	ipc:connections.test	guess	Same.
+hermes:connections:changed	kept	ipc:connections.changed	read:main electron/main.ts:9714	Same.
+hermes:connections:list	kept	ipc:connections.list	read:main electron/main.ts:13877	Same.
+hermes:connections:remove	kept	ipc:connections.remove	read:main electron/main.ts:13883	Same.
+hermes:connections:save	kept	ipc:connections.save	read:main electron/main.ts:13878	Same.
+hermes:connections:set-last-used	merged	ipc:connections.select	read:main electron/main.ts:13919	Choosing a connection records it as last used.
+hermes:connections:set-launch-mode	kept	ipc:connections.launchMode	read:main electron/main.ts:13912	Same.
+hermes:connections:set-primary	kept	ipc:connections.setPrimary	read:main electron/main.ts:13905	Same.
+hermes:connections:test	kept	ipc:connections.test	read:main electron/main.ts:13925	Same.
 hermes:connections:update-all	missing		-	main's Update all fan-out across managed hosts; desktop-v1 lists it as left (plans/desktop-v1.md SSH item).
-hermes:connections:update-managed	kept	ipc:connections.updateManaged	guess	Same.
+hermes:connections:update-managed	kept	ipc:connections.updateManaged	read:main electron/main.ts:14362	Same.
 hermes:context-menu-spellcheck	kept	ipc:edit.spelling	read:main electron/main.ts:6586	The misspelled word and suggestions under the pointer, pushed after the page's context-menu event (main 6580-6590); the right-click menu (src/menus/edit-context.tsx) lists them.
 hermes:context-menu:copy-image	merged	ipc:edit.run	read:main electron/main.ts:15643	Copy the image at the sender's last context-menu point (main records it; Editing does the same).
 hermes:context-menu:edit	kept	ipc:edit.run	test:apps/desktop/src/tests/e2e/edit-context.e2e.test.ts	Cut, copy, paste on the sender's focused element (main 15627); the menu refocuses the field first and Select all runs in the page (main's fix).
@@ -64,17 +64,17 @@ hermes:desktop-metrics:crash:ack	kept	ipc:telemetry.crash.ack	read:main electron
 hermes:desktop-metrics:crash:take	kept	ipc:telemetry.crash.take	read:main electron/renderer-crash-metrics.ts:194	Same.
 hermes:desktop-metrics:set-enabled	kept	ipc:telemetry.setEnabled	read:main electron/renderer-crash-metrics.ts:191	Same.
 hermes:devtools:disable-f12	merged	ipc:settings.set	read:main electron/main.ts:6360	disableF12 is a desktop setting; with it F12 is stopped (main: block), unless a page claimed it.
-hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	guess	The media origin is a shared constant (MEDIA_ORIGIN), not a question to main.
+hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	read:main electron/main.ts:1208	The media origin is a shared constant (MEDIA_ORIGIN), not a question to main.
 hermes:external-open-failed	merged	ipc:shell.openExternal	read:main electron/main.ts:2321	main broadcast an open failure to every window; here shell.openExternal answers false to the asking page, which shows main's externalOpenFailed text (src/app/open-link.ts).
 hermes:f12-shortcut	kept	ipc:window.f12	read:main electron/main.ts:6353	Chromium takes F12 before the page, so main stops a claimed F12 and forwards it; the page dispatches it as a keydown (windows/f12.ts).
 hermes:f12ShortcutActive	kept	ipc:window.claimF12	read:main src/app/hooks/use-keybinds.ts:539	A window holds F12 while a binding ends in F12 or one is being recorded (main f12-shortcut.ts:14: forward before block before DevTools).
 hermes:feature-flags	merged	boot:flags	read:main electron/main.ts feature-flags sendSync	Launch flags (--local, --fresh-install) are boot facts (ipc/boot.ts flags); main's launchId has no reader here.
-hermes:fetchLinkTitle	merged	wire:links.preview	guess	The backend reads a link's title.
+hermes:fetchLinkTitle	merged	wire:links.preview	read:main electron/main.ts:16197	The backend reads a link's title.
 hermes:find-in-page	kept	ipc:window.find	read:main electron/main.ts:16120	Find in the sender's page (main 16120); results come back as window.found.
 hermes:focus-session	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	The click names the session (NotificationClick.sessionId) in the window that asked.
 hermes:found-in-page	kept	ipc:window.found	read:main electron/find-in-page.ts:152	Find results to the sender (main find-in-page.ts:152).
 hermes:freeTierChallenge:run	missing		-	main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
-hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	guess	The desktop plugins folder is a boot fact.
+hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	read:main electron/fs-ipc.ts:158	The desktop plugins folder is a boot fact.
 hermes:fs:gitRoot	kept	ipc:fs.gitRoot	read:main electron/fs-ipc.ts:70	The git root above a path (main fs-ipc.ts:70).
 hermes:fs:logsRoot	merged	ipc:shell.openProfileFolder	read:main electron/fs-ipc.ts:177	Its one use was opening the owning profile's logs or home folder from a failed chat (assistant-message.tsx:953 openProfileDir); main resolves the folder from the profile name, made if missing.
 hermes:fs:openDir	merged	ipc:shell.openProfileFolder;ipc:shell.reveal	read:main electron/fs-ipc.ts:105	main opened any path it was sent (mkdir -p first); here a profile folder by name (shell.openProfileFolder) or a known file shown in its folder (shell.reveal).
@@ -87,7 +87,7 @@ hermes:fs:writeText	kept	ipc:fs.writeText	test:apps/desktop/tests/integration/wo
 hermes:gateway-service:changed	kept	ipc:gatewayService.changed	read:main electron/gateway-service.ts:137	Same.
 hermes:gateway-service:get	kept	ipc:gatewayService.status	read:main electron/gateway-service.ts:297	Same.
 hermes:gateway-service:set	kept	ipc:gatewayService.set	read:main electron/gateway-service.ts:302	Same.
-hermes:gateway:ws-url-for	merged	ipc:backend.connect	guess	As hermes:connection.
+hermes:gateway:ws-url-for	merged	ipc:backend.connect	read:main electron/main.ts:14294	As hermes:connection.
 hermes:get-remote-display-reason	merged	boot:remoteDisplay	test:apps/desktop/tests/differential/remote-display.test.ts	Why the GPU is off for a remote display is a boot fact (main's detectRemoteDisplay, same reasons); the main window says it once per launch (src/notify/remote-display.ts).
 hermes:git:baseBranchList	merged	ipc:git.branches	test:apps/desktop/tests/integration/workspace-git.test.ts	Branch lists are one call.
 hermes:git:branchList	kept	ipc:git.branches	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
@@ -130,21 +130,21 @@ hermes:hud:session	kept	ipc:hud.session	test:apps/desktop/tests/e2e/windows.test
 hermes:hud:set-bounds	merged	ipc:overlay.place	test:apps/desktop/tests/e2e/windows.test.ts	Resize or place, answered with where it went.
 hermes:hud:windowing	merged	boot:window	read:main electron/hud-ipc.ts hud:windowing	The HUD's windowing facts (click-through, drag, cursor feed) are its boot facts (ipc/boot.ts window.hud.windowing).
 hermes:hud:workspace-transfer	missing		-	main keeps the HUD across a macOS Space switch; not traced yet.
-hermes:keep-awake	merged	ipc:settings.set	guess	keepAwake is a desktop setting.
+hermes:keep-awake	merged	ipc:settings.set	read:main electron/main.ts:15940	keepAwake is a desktop setting.
 hermes:keep-awake-offer	kept	ipc:power.keepAwakeOffer	test:apps/desktop/tests/property/sleep-offer.test.ts	Same: once per computer, after the idle timer slept the machine mid-turn with keep-awake off (main keep-awake-controller.ts:49); offered kept in keep-awake.json.
-hermes:local-backend:probe	merged	ipc:runtime.status	guess	Whether a first-run install is needed.
+hermes:local-backend:probe	merged	ipc:runtime.status	read:main electron/main.ts:13742	Whether a first-run install is needed.
 hermes:logs:recent	kept	ipc:log.recent	read:main electron/main.ts:16217	desktop.log's path and newest 200 lines (main's hermesLog ring of 300): the boot failure screen's Show recent logs. Main's debug-share extras for a remote backend are not carried (maintenance.run takes no files).
 hermes:logs:renderer-error	merged	ipc:log.write	read:main electron/main.ts:16224	A renderer error is a log line at level error.
 hermes:logs:renderer-line	kept	ipc:log.write	read:main electron/main.ts:16264	Same.
 hermes:logs:reveal	kept	ipc:log.reveal	read:main electron/main.ts:16201	Same.
-hermes:machine:profile	merged	wire:local_models.hardware	guess	The hardware probe runs in the backend.
+hermes:machine:profile	merged	wire:local_models.hardware	read:main electron/machine-profile.ts:16	The hardware probe runs in the backend.
 hermes:mcp-oauth:cancel	missing		-	main's loopback callback for MCP OAuth against a remote backend (mcp-oauth-callback-ipc.ts).
 hermes:mcp-oauth:listen	missing		-	As mcp-oauth:cancel.
 hermes:mcp-oauth:wait	missing		-	As mcp-oauth:cancel.
 hermes:minimize-to-tray:changed	kept	ipc:tray.changed	read:main electron/minimize-to-tray.ts:36	Same.
 hermes:minimize-to-tray:get	kept	ipc:tray.status	read:main electron/minimize-to-tray.ts:337	Same.
 hermes:minimize-to-tray:set	kept	ipc:tray.set	read:main electron/minimize-to-tray.ts:338	Same.
-hermes:native-theme	merged	ipc:window.setAppearance	guess	Theme and title bar colours are one call.
+hermes:native-theme	merged	ipc:window.setAppearance	read:main electron/main.ts:1427	Theme and title bar colours are one call.
 hermes:normalizePreviewTarget	missing		-	main normalises a preview target (path or URL) against a base folder; not traced yet.
 hermes:notification-action	kept	ipc:notify.action	test:apps/desktop/tests/integration/notify.test.ts	Same: a session's button goes only to the window that asked (main notification-ipc.ts:123).
 hermes:notification-activate	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	A body click (and a session-less button raises the window): notify.clicked / notify.action.
@@ -239,8 +239,8 @@ hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open;ipc:settings.set	re
 hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	test:apps/desktop/tests/e2e/app.test.ts	As defaultProjectDir:get.
 hermes:skin:local	missing		-	main reads the profile's display.skin and skins/<name>.yaml from HERMES_HOME before the first paint (local-skin.ts), so a window whose remote primary is offline still paints the user's skin; the rewrite takes the skin from the backend's config only.
 hermes:spellcheck:dictionary	merged	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:66	Add or remove one word in the caller's own session dictionary (learn/forget, same word pattern). main's plugin SDK door host.spellcheck has no counterpart in the rewrite's plugin SDK yet.
-hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	guess	Same.
-hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	guess	Same.
+hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	read:main electron/main.ts:13824	Same.
+hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	read:main electron/main.ts:13825	Same.
 hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	read:main electron/startup-latency-ipc.ts:24	Same.
 hermes:stop-find-in-page	kept	ipc:window.stopFind	read:main electron/main.ts:16135	Same.
 hermes:stopPreviewFileWatch	merged	ipc:watch.stop	read:main electron/main.ts:15700	File watches are one channel.
@@ -271,10 +271,10 @@ hermes:updates:check	kept	ipc:updates.check	read:main electron/main.ts:16320	Sam
 hermes:updates:metric:ack	missing		-	main's update-run metric (update-metrics.ts), telemetry as main (SPEC 6.2); not traced yet.
 hermes:updates:metric:pending	missing		-	As updates:metric:ack.
 hermes:updates:metric:take	missing		-	As updates:metric:ack.
-hermes:updates:prestage:get	merged	ipc:settings.get	guess	backgroundPrestage is a desktop setting.
-hermes:updates:prestage:set	merged	ipc:settings.set	guess	As updates:prestage:get.
+hermes:updates:prestage:get	merged	ipc:settings.get	read:main electron/updater/prestage-controller.ts:292	backgroundPrestage is a desktop setting.
+hermes:updates:prestage:set	merged	ipc:settings.set	read:main electron/updater/prestage-controller.ts:298	As updates:prestage:get.
 hermes:updates:progress	merged	ipc:updates.changed	read:main electron/main.ts:3353	Download progress is UpdateStatus downloading.percent.
-hermes:updates:status	kept	ipc:updates.changed	guess	Same.
+hermes:updates:status	kept	ipc:updates.changed	read:main electron/updater/prestage-controller.ts:280	Same.
 hermes:user-device:authorize	merged	wire:display.lease.acquire	guess	Computer use moved to the backend's display.* verbs (audit: a different design).
 hermes:user-device:cancel	merged	wire:display.lease.release	guess	As user-device:authorize.
 hermes:user-device:changed	merged	wire:display.status	guess	As user-device:authorize.
