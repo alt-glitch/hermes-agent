@@ -111,6 +111,9 @@ class Later:
     target: ReplyTarget
     held: list[Say | Result | File] | None = field(default_factory=list)   # touched on the loop only
 
+    def __post_init__(self) -> None:   # made on the loop, before the command runs
+        self.feed.answering += 1
+
     def line(self, text: str) -> None:
         self.loop.call_soon_threadsafe(self._push, Say(self.target, text))
 
@@ -123,16 +126,27 @@ class Later:
         self.loop.call_soon_threadsafe(self._push, File(self.target, path, caption))
 
     def replied(self) -> None:
-        """The command's reply is out (on the loop): what waited for it goes now, and the rest as it comes."""
-        waiting, self.held = self.held or [], None
+        """The command's reply is out (on the loop): what waited for it goes now, and the rest as it comes; the
+        conversation's review lines held while it was answered follow (`Answered`). Once; later calls do nothing."""
+        if self.held is None:
+            return
+        waiting, self.held = self.held, None
         for item in waiting:
             self.feed.push(item)
+        self.feed.push(Answered())
 
     def _push(self, item: Say | Result | File) -> None:
         if self.held is None:
             self.feed.push(item)
         else:
             self.held.append(item)
+
+
+@dataclass(frozen=True, slots=True)
+class Answered:
+    """A chat command's reply is in the queue ahead of this (`Later.replied`): the review lines the conversation
+    gave while the command was answered go now (`/refine` starts a review that may end before its reply is
+    said; `main` says the command's reply first)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +213,7 @@ def text_of(message: Message) -> str:
     return "".join(part.text for part in message.parts if isinstance(part, TextPart))
 
 
-type Item = ev.Event | Say | Result | File | Retarget
+type Item = ev.Event | Say | Result | File | Answered | Retarget
 
 
 class Feed:
@@ -220,6 +234,8 @@ class Feed:
         self.last: Served | None = None         # the chat the latest turn answered (None: not a chat's)
         self.started_at = 0.0                   # when this conversation's latest turn started (Unix seconds)
         self.held: list[str] = []               # review lines waiting for the running turn's answer
+        self.answering = 0                      # chat commands being answered (`Later`), counted on the loop
+        self.after_reply: list[str] = []        # review lines waiting for those commands' replies
         self.pushed = 0                         # items ever pushed / handled: what `follow` waits on
         self.handled = 0
         self._stepped = asyncio.Event()
@@ -276,7 +292,7 @@ class Feed:
             if served is not None:
                 served.target = item.target
             return
-        if not isinstance(item, Say | Result | File):
+        if not isinstance(item, Say | Result | File | Answered):
             for listener in list(self.listeners):
                 listener(item)
             if self.runtime.hooks.hooks:
@@ -292,6 +308,12 @@ class Feed:
                 lane = self.runtime.lane(target.chat)
                 if lane is not None:
                     await self._attach(lane, target, media.Directive(path, MediaKind.DOCUMENT), caption)
+            case Answered():
+                self.answering -= 1
+                if not self.answering:
+                    waiting, self.after_reply = self.after_reply, []
+                    for line in waiting:
+                        await self._notice("info", line)
             case ev.TurnStarted(turn=turn, request=request):
                 self._turn_started(turn, request)
             case ev.MessageStarted(turn=turn, message=message):
@@ -615,6 +637,9 @@ class Feed:
         if served is None or not text or _to_bot(served):
             return
         display = self.runtime.display(served.target.chat)
+        if level == "info" and self.answering and REVIEW.match(text):
+            self.after_reply.append(text)   # after the command's reply (a `/refine` review that ended first)
+            return
         if level == "info" and self.turns:
             if REVIEW.match(text):
                 self.held.append(text)   # after the running turn's answer, as `main` held it

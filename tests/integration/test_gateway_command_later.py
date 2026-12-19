@@ -15,7 +15,9 @@ from hermes.core.ids import SessionId
 from hermes.gateway.delivery.feed import Later, Say
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.gateway.process.assembly import start, stop
-from hermes.gateway.types import ChatRef, ChatType, MediaKind, Outbound, ReplyTarget, SendResult
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, Outbound, ReplyTarget, Sender, SendResult
+from hermes.rpc import events as ev
+from hermes.rpc.types import NoticeId
 
 
 def _sent(tmp_path: Path, act: str) -> list[Outbound]:
@@ -91,6 +93,42 @@ def test_a_line_ready_before_the_commands_reply_follows_it(tmp_path: Path) -> No
     answer), however fast the answer is."""
     assert [text for text, _, _ in _shown(_sent(tmp_path, "early"))] == [
         "💬 Thinking about it on the side...", "💬 /btw: the answer"]
+
+
+def test_a_review_that_ends_before_the_commands_reply_follows_it(tmp_path: Path) -> None:
+    """`/refine` starts the background review inside the command; when the review's "💾 Self-improvement review"
+    line comes before the command's reply is said, the chat still sees the reply first (`main`: the started line,
+    then the review's result)."""
+
+    async def scenario() -> list[str]:
+        adapter = LoopbackAdapter(bot="bot")
+        engine = Agent(tmp_path)
+        running = await start(Home.at(tmp_path), {"LOOPBACK_ALLOW_ALL_USERS": "true",
+                                                  "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")},
+                              {"loopback": {"home_channel": "c0"}}, {"loopback": {}}, engine=engine,
+                              adapters={"loopback": adapter})
+        try:
+            runtime = running.runtime
+            await until_async(lambda: runtime.platforms["loopback"].identity is not None)
+            chat = ChatRef("loopback", "c1", ChatType.DM)
+            adapter.deliver(Inbound(chat=chat, sender=Sender(id="u"), message_id="m1", text="hello", at=0.0))
+            await until_async(lambda: "ok" in adapter.chat.texts("c1"))   # a turn: the chat its notices go to
+            (feed,) = [feed for feed in runtime.feeds.values() if feed.last is not None]
+            await until_async(lambda: not feed.turns and feed.handled >= feed.pushed)   # the turn is over
+            later = Later(asyncio.get_running_loop(), feed, ReplyTarget(chat))   # the command is being answered
+            feed.push(ev.Notice(id=NoticeId("n1"), level="info", text="💾 Self-improvement review: saved a note"))
+            feed.push(Say(later.target, "⚗ Reviewing this conversation in the background..."))
+            done = feed.pushed + 1
+            later.replied()
+            await until_async(lambda: feed.handled >= done)
+            return adapter.chat.texts("c1")
+        finally:
+            await stop(running)
+            running.runtime.app.services.live.join(timeout=5)
+            engine.db.close()
+
+    assert asyncio.run(scenario())[-2:] == ["⚗ Reviewing this conversation in the background...",
+                                           "💾 Self-improvement review: saved a note"]
 
 
 def _retried(tmp_path: Path, *, rewrite: bool, words: str = "") -> tuple[list[bytes], list[str]]:

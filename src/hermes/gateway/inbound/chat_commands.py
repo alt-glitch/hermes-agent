@@ -139,6 +139,9 @@ class Commands:
         # a retired or mistyped name) and `/retry`, refused before it rewinds anything (main c4199a773a).
         if (command is None or name == "retry") and await rt.held(route, target, [request]):
             return
+        if command is None and registry().replacement(typed) is None and await self._plugin(
+                served, inbound, target, session, f"/{typed} {rest}".rstrip(), running=running):
+            return   # an enabled plugin's command (main runs them in chats)
         match name:
             case "start":
                 return
@@ -179,19 +182,6 @@ class Commands:
             case "restart":
                 await rt.say(session, target, rt.labels("gateway.restart.restarting"))
                 rt.request_restart(inbound.chat)
-            case _ if command is None and registry().replacement(typed) is None and (plugin := await asyncio.to_thread(
-                    slash_host.run_plugin, rt, inbound, session, f"/{typed} {rest}".rstrip(), running=running,
-                    admin=self._admin(served, inbound), deliver=(later := self._deliverer(session, target)),
-                    picked=())):
-                answer, _seed, _asked, pick = plugin   # an enabled plugin's command (main runs them in chats)
-                try:
-                    if pick is not None:
-                        await self._offer(session, target, Asking(f"/{typed} {rest}".rstrip(), pick, inbound.sender,
-                                                                  inbound.chat))
-                    elif answer:
-                        await rt.say(session, target, answer)
-                finally:
-                    later.replied()
             case _ if command is None and registry().replacement(typed) is None:
                 skill = await asyncio.to_thread(slash_host.skill_check, rt, inbound.chat.platform, session, typed, rest)
                 if skill is None:
@@ -228,6 +218,25 @@ class Commands:
                                    skill_revision=seed.revision, skill_replay=seed.replay, pausable=False)
                 elif seed:   # a command that starts a turn (/retry, /blueprint): the chat's next turn
                     await rt._send(route, inbound, target, [request], str(seed), "queue", pausable=False)
+
+    async def _plugin(self, served: Platform, inbound: Inbound, target: ReplyTarget, session: SessionId, line: str,
+                      *, running: bool) -> bool:
+        """Answer *line* when an enabled plugin owns its command; False when none does."""
+        rt = self.runtime
+        later = self._deliverer(session, target)
+        try:
+            plugin = await asyncio.to_thread(slash_host.run_plugin, rt, inbound, session, line, running=running,
+                                             admin=self._admin(served, inbound), deliver=later, picked=())
+            if plugin is None:
+                return False
+            answer, _seed, _asked, pick = plugin
+            if pick is not None:
+                await self._offer(session, target, Asking(line, pick, inbound.sender, inbound.chat))
+            elif answer:
+                await rt.say(session, target, answer)
+            return True
+        finally:
+            later.replied()
 
     def _skill_refusal(self, served: Platform, inbound: Inbound, name: str, rest: str, skill: ChatSkill) -> str:
         from hermes.gateway import slash_access
