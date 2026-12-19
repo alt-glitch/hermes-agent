@@ -163,7 +163,8 @@ async def custom(adapter, case):
     result = await adapter.send_exec_approval(case["chat"], case["command"], "agent:main:discord:dm:" + case["chat"],
                                               description=case["reason"])
     return {"ok": result.success}
-'''.replace("GATES", repr(GATES)).replace("VOICE_SITE", repr(VOICE_SITE)).replace("SITE", repr(SITE)).replace("TOKEN", repr(TOKEN))
+'''.replace("GATES", repr(GATES)).replace("VOICE_SITE", repr(VOICE_SITE)).replace("SITE", repr(SITE)) \
+    .replace("TOKEN", repr(TOKEN))
 
 
 def prepare(standin: StandIn, step: Step, files: Path) -> None:
