@@ -1059,6 +1059,33 @@ test("main's Ink-only commands left out: each says so plainly, and nothing runs 
     expect(existsSync(join(world.home, untouched))).toBe(false)
 }, 60_000)
 
+test("`hermes pause` holds a new message: main's words say so, the message is back in the composer, nothing ran", async () => {
+  const { pty, world } = await start('paused', [{ text: 'After resume.' }])
+  await waitFor(pty, '● ')
+  // what `hermes pause --reason …` writes (tests/e2e/test_rpc_pause.py)
+  const estop = join(world.home, 'ESTOP')
+  writeFileSync(
+    estop,
+    JSON.stringify({ engaged_at: '2026-12-13T00:00:00+00:00', reason: 'maintenance window' }),
+  )
+  await type(pty, 'deploy it\r')
+  const held = await waitFor(pty, screen =>
+    screen.replace(/\s+/g, ' ').includes('run `hermes resume` to pick things back up.'),
+  )
+  expect(held.replace(/\s+/g, ' ')).toContain('Hermes is paused (maintenance window). New work is on hold;')
+  expect(held).toMatch(/❯ deploy it/)
+  expect(existsSync(world.requests) ? readFileSync(world.requests, 'utf8') : '').not.toContain('deploy it')
+  rmSync(estop)
+  pty.write('\r') // after `hermes resume`: Enter sends it, once
+  await waitFor(pty, 'After resume.')
+  // stored once: the held send left nothing behind, and the one after resume ran
+  const users = new Database(join(world.home, 'state.db'), { readonly: true })
+    .query("SELECT content FROM messages WHERE role = 'user'")
+    .all()
+  expect(users).toEqual([{ content: 'deploy it' }])
+  expect(await text(pty)).not.toContain('Hermes is paused')
+}, 60_000)
+
 test('/mouse turns mouse tracking off and on (main: a terminal keeps its own selection with it off)', async () => {
   const { pty } = await start('mouse', [])
   await waitFor(pty, '● ')

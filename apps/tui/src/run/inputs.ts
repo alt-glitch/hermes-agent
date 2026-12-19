@@ -3,6 +3,8 @@ import {
   newRequestId,
   parseId,
   RpcError,
+  field,
+  isJson,
   type Attachment,
   type BusyMode,
   type NewSession,
@@ -35,6 +37,8 @@ export class ChatInputs {
   private readonly busy = new Set<RequestId>()
   private adding = 0
   error: string | null = null
+  /** `hermes pause` held the last message (main's words); it is back in the composer, to send after `hermes resume`. */
+  private held: string | null = null
   needsHistory = false
 
   /** `@path` completions for the token being typed: the token they answer, and the entries. */
@@ -67,6 +71,7 @@ export class ChatInputs {
   }
 
   get reminder(): string | null {
+    if (this.held !== null) return this.held
     const input = this.pending.values().next().value
     return input ? UNCONFIRMED_PREFIX + input.display : null
   }
@@ -247,6 +252,8 @@ export class ChatInputs {
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null
+    this.held = null
+    const files = this.attached
     let lost = false
     try {
       await deliver(this.journal, this.journal.home, item, {
@@ -276,6 +283,19 @@ export class ChatInputs {
           if (lost) this.error = LOST
         },
         failed: error => {
+          // `hermes pause` holds new work: the server refused it outright (nothing ran), so it is not kept to
+          // resend; it goes back in the composer, and main's words say why and what to run (GW-1, #134889).
+          const paused = heldByPause(error)
+          if (paused !== null) {
+            this.journal.remove(item.request)
+            this.pending.delete(item.request)
+            if (!retry && literal === undefined && this.draft.empty) {
+              this.draft.set(item.text)
+              this.attached = files
+            }
+            this.held = paused
+            return
+          }
           this.pending.set(item.request, item)
           this.error = errorMessage(error)
         },
@@ -338,4 +358,11 @@ export class ChatInputs {
       this.busy.delete(original)
     }
   }
+}
+
+/** main's words when `hermes pause` held a new message (`turn.send` refused: `data.paused`), else null. */
+function heldByPause(error: unknown): string | null {
+  return error instanceof RpcError && isJson(error.data) && field(error.data, 'paused') === true
+    ? error.message
+    : null
 }
