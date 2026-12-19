@@ -12,15 +12,16 @@ import os
 import posixpath
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
 from hermes.core import layout
 from hermes.tools.device.backend import not_run
 from hermes.tools.device.route import NOT_RUN_EXIT
+from hermes.tools.exec.backends.contract import Finished
 from hermes.tools.exec.environment import Environment, in_sandbox, where
-from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
+from hermes.tools.files import batch, ledger, lint, patch, paths, posix, read, search, write
 from hermes.tools.files.instruction_match import Instruction
 from hermes.tools.files.review import Review, patterns
 from hermes.tools.files.v4a import Kind, Operation, parse
@@ -43,7 +44,9 @@ for __hermes_py in python3 python; do
   then continue; fi
   exec "$__hermes_at" -I -S -c "$__hermes_peer" "${HERMES_HOME:-$HOME/.hermes}"
 done
+echo __HERMES_NO_PYTHON__
 exit 127"""
+_NO_PYTHON = b"__HERMES_NO_PYTHON__"
 
 
 @cache
@@ -109,28 +112,49 @@ class Peer:
         ctx.cancel.check()
         cwd = where(self.env, ctx.state)
         body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
-        done = self.env.backend.run(_LAUNCH, cwd="/", timeout=3 if action == "complete" else 60,
-                                    stop=lambda: ctx.cancel.is_set,
-                                    stdin=_source() + json.dumps(body).encode("ascii"))
+        timeout = 3 if action == "complete" else 60
+        if self.env.python_peer:
+            done = self._run(_LAUNCH, timeout, _source() + json.dumps(body).encode("ascii"))
+            if done.returncode == 127 and done.output.strip().endswith(_NO_PYTHON):
+                self.env.python_peer = False   # none there: shell commands answer from now on (main's way)
+            else:
+                result = self._answer(done)
+        if not self.env.python_peer:
+            result = posix.respond(body, partial(self._shell, timeout))
+        if result.get("error"):
+            raise ValueError(str(result["error"]))
+        if not isinstance(result.get("path"), str) or not posixpath.isabs(result["path"]):
+            raise ValueError("The terminal backend did not resolve the file path.")
+        return result
+
+    def _run(self, script: str, timeout: int, stdin: bytes | None) -> Finished:
+        ctx = self.ctx
+        done = self.env.backend.run(script, cwd="/", timeout=timeout, stop=lambda: ctx.cancel.is_set, stdin=stdin)
         ctx.cancel.check()
         if done.timed_out or done.interrupted:
             raise ValueError("File operation timed out or was interrupted in the terminal environment.")
         if done.returncode == NOT_RUN_EXIT and not_run(text := done.output.decode("utf-8", "replace")):
             raise ValueError(text.strip())
+        return done
+
+    def _answer(self, done: Finished) -> dict[str, Any]:
+        """The Python peer's reply."""
         if done.returncode:
-            raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}. "
-                             "File tools require Python 3.9 or newer inside the terminal environment.")
+            raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}.")
         try:
             result = json.loads(done.output)
         except ValueError as exc:
             raise ValueError("The terminal backend returned an incomplete file response.") from exc
         if not isinstance(result, dict):
             raise ValueError("The terminal backend returned an invalid file response.")
-        if result.get("error"):
-            raise ValueError(str(result["error"]))
-        if not isinstance(result.get("path"), str) or not posixpath.isabs(result["path"]):
-            raise ValueError("The terminal backend did not resolve the file path.")
         return result
+
+    def _shell(self, timeout: int, script: str) -> bytes:
+        """Run one of `posix`'s scripts there; its stdout."""
+        done = self._run(script, timeout, None)
+        if done.returncode:
+            raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}.")
+        return done.output
 
     def page(self, args: Mapping[str, object]) -> str:
         raw = str(args.get("path") or ".")

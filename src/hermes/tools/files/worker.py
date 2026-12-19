@@ -14,7 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
@@ -27,11 +27,31 @@ if TYPE_CHECKING:
 Request = dict[str, Any]
 
 
+def expand(raw: str, home: Path) -> Path:
+    """`~` and `~/...` against *home*, the home where the files are (never this process's own when it is not there)."""
+    return home if raw == "~" else home / raw[2:] if raw.startswith("~/") else Path(raw)
+
+
 class Guard:
-    def __init__(self, settings: Request, profile: Path) -> None:
+    """Which paths the file tools may read and write where the files are. The decision is made on resolved paths:
+    *resolve* resolves one there, *cwd* is where relative paths start, *homes* the Hermes homes there."""
+
+    def __init__(self, settings: Request, home: Path, homes: tuple[Path, ...], cwd: Path,
+                 resolve: Callable[[Path], Path]) -> None:
+        self.control, self.cwd, self.resolve = settings, cwd, resolve
+        self.home, self.homes = home, homes
+        self.safe = tuple(resolve(expand(p, home)) for p in settings["roots"])
+        self.blocked = {resolve(base / name) for base in homes for name in settings["files"]}
+        self.blocked_dirs = {resolve(base / name) for base in homes for name in settings["dirs"]}
+        self.protected = {resolve(home / name) for name in settings["user_files"]}
+        self.protected.update(resolve(base / "config.yaml") for base in homes)
+        self.protected_dirs = {resolve(home / name) for name in settings["user_dirs"]}
+        self.review: list[Instruction] = []
+
+    @classmethod
+    def here(cls, settings: Request, profile: Path) -> Guard:
+        """The guard of the computer this runs on (the Python peer, running where the files are)."""
         home = Path.home()
-        self.control = settings
-        self.safe = tuple(Path(p).expanduser().resolve() for p in settings["roots"])
         root = profile.resolve()
         if root.parent.name == "profiles":
             root = root.parent.parent
@@ -39,13 +59,7 @@ class Guard:
         for base in tuple(homes):
             if (base / "profiles").is_dir():
                 homes.update(p.resolve() for p in (base / "profiles").iterdir() if p.is_dir())
-        self.blocked = {(base / name).resolve() for base in homes for name in settings["files"]}
-        self.blocked_dirs = {(base / name).resolve() for base in homes for name in settings["dirs"]}
-        self.protected = {(home / name).resolve() for name in settings["user_files"]}
-        self.protected.update((base / "config.yaml").resolve() for base in homes)
-        self.protected_dirs = {(home / name).resolve() for name in settings["user_dirs"]}
-        self.homes = tuple(homes)
-        self.review: list[Instruction] = []
+        return cls(settings, home, tuple(homes), Path.cwd(), Path.resolve)
 
     def check(self, path: Path, write: bool) -> None:
         if (path.name.casefold() in self.control["env"] or path in self.blocked
@@ -61,15 +75,15 @@ class Guard:
                 raise PermissionError(f"Write denied to protected file: {path}")
 
     def path(self, raw: str, *, write: bool, entry: bool = False) -> Path:
-        path = Path(raw).expanduser()
-        named = path.parent.resolve() / path.name
-        resolved = path.resolve()
+        path = self.cwd / expand(raw, self.home)
+        named = self.resolve(path.parent) / path.name
+        resolved = self.resolve(path)
         self.check(resolved, write)
         if named != resolved:
             self.check(named, write)
         patterns = self.control["instructions"]
         if write and patterns is not None:
-            hit = instruction(Path.cwd() / path, resolved, self.homes, tuple(patterns))
+            hit = instruction(path, resolved, self.homes, tuple(patterns))
             if hit:
                 self.review.append(hit)
                 approved = self.control.get("approved")
@@ -294,7 +308,7 @@ def respond(request: Request, profile: Path) -> Request:
     settings = request["guard"]
     if action == "apply":
         settings["approved"] = request.get("approved") or []
-    guard = Guard(settings, profile)
+    guard = Guard.here(settings, profile)
     path = guard.path(request["path"], write=action in ("snapshot", "apply"), entry=request.get("entry", False))
     if action == "read":
         result = _read(path, request)

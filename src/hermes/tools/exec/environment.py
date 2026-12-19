@@ -79,6 +79,7 @@ class Environment:
         self.snapshot = shell.snapshot_path(backend.scratch)
         self.lock = threading.Lock()
         self.seeded = False   # the login shell snapshot was taken (`_from_login` ran there, whatever its exit)
+        self.python_peer = True   # the file tools' peer finds a Python 3 there (False: shell commands answer)
         self._clients = contextlib.ExitStack()
         # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
         self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \

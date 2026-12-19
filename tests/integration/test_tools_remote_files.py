@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -96,6 +97,60 @@ def test_an_interpreter_named_python_serves_where_there_is_no_python3(tmp_path: 
     assert json.loads(read_file({"path": "a.txt"}, ctx))["content"] == "1|alpha"
     assert json.loads(write_file({"path": "b.txt", "content": "beta\n"}, ctx))["verified"]
     assert (tmp_path / "sandbox" / "b.txt").read_bytes() == b"beta\n"
+
+
+# What main's shell file operations use there (tools/file_operations.py), and nothing else: no Python, no ripgrep.
+_SHELL_TOOLS = ("base64", "cat", "cut", "head", "od", "readlink", "sed", "sha256sum", "stat", "tail", "tr", "wc")
+
+
+def _shell_only(tmp_path: Path) -> str:
+    tools = tmp_path / "shell-tools"
+    tools.mkdir()
+    for name in _SHELL_TOOLS:
+        found = shutil.which(name)
+        assert found, name
+        (tools / name).symlink_to(found)
+    return str(tools)
+
+
+def test_reads_where_there_is_no_python_answer_as_the_python_peer_does(tmp_path: Path) -> None:
+    """main reads files on a sandbox with shell commands only (a slim image, a host or a Windows Git Bash with no
+    Python): every read here answers byte for byte what the Python peer answers for the same files."""
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    (sandbox / "notes.txt").write_bytes(b"alpha\nbeta\ngamma\n")
+    (sandbox / "no-newline.txt").write_bytes(b"one\ntwo")
+    (sandbox / "bom.txt").write_bytes(b"\xef\xbb\xbfhello\n")
+    (sandbox / "long.txt").write_bytes(b"x" * 9000 + b"\n" + "é".encode() * 5000 + b"\n")
+    (sandbox / "empty.txt").write_bytes(b"")
+    (sandbox / "blob.bin.txt").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(256)))
+    (sandbox / "pic.png").write_bytes(b"\x89PNG")
+    (sandbox / "sub dir").mkdir()
+    (sandbox / "sub dir" / "inner.md").write_text("inner\n")
+    (sandbox / ".hidden").write_text("h\n")
+    (sandbox / "link.txt").symlink_to(sandbox / "notes.txt")
+    (sandbox / "dangling").symlink_to(sandbox / "nowhere")
+    (sandbox / ".hermes").mkdir()
+    (sandbox / ".hermes" / ".env").write_text("OPENAI_API_KEY=sk-remote\n")
+    calls = [{"path": "notes.txt"}, {"path": "notes.txt", "offset": 2, "limit": 1}, {"path": "notes.txt", "offset": -2},
+             {"path": "notes.txt", "offset": 9}, {"path": "no-newline.txt"}, {"path": "bom.txt"},
+             {"path": "long.txt"}, {"path": "empty.txt"}, {"path": "blob.bin.txt"}, {"path": "pic.png"},
+             {"path": "."}, {"path": "sub dir"}, {"path": "~/sub dir/inner.md"}, {"path": "notes.text"},
+             {"path": "link.txt"}, {"path": "dangling"}, {"path": "~/.hermes/.env"}, {"path": "/proc/version"},
+             {"path": str(sandbox / "notes.txt")}]
+
+    def reads(path: str | None) -> list[dict]:
+        out = []
+        for args in calls:
+            (root := tmp_path / f"run-{len(out)}-{path is None}").mkdir()
+            ctx = _context(root)
+            _mount(ctx, sandbox, path=path)
+            out.append(json.loads(read_file(args, ctx)))
+        return out
+
+    theirs, ours = reads(None), reads(_shell_only(tmp_path))
+    assert [answer.get("error", "") for answer in ours][:2] == ["", ""]
+    assert ours == theirs
 
 
 def test_remote_denials_and_validation_never_land_an_earlier_change(tmp_path: Path) -> None:
@@ -206,7 +261,7 @@ def test_worker_rejects_a_replaced_folder_or_staging_entry(
     expected = {"sha": hashlib.sha256(b"old").hexdigest()} if existing else {"absent": True}
     request = {"resolved": str(target), "expected": expected, "data": base64.b64encode(b"mine").decode()}
     peer = remote.Peer(ctx.state.extra["exec.environment"], ctx)
-    guard = worker.Guard(peer._guard(), guest / ".hermes")
+    guard = worker.Guard.here(peer._guard(), guest / ".hermes")
     sync = os.fsync
     swapped: list[Path] = []
 

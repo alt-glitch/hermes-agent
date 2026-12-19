@@ -1,0 +1,211 @@
+"""The file peer's actions answered with POSIX shell commands, where the terminal has no Python 3.
+
+`main`'s file tools on a sandbox, a remote host or the user's computer need only a POSIX shell and its usual
+commands (tools/file_operations.py `ShellFileOperations`: stat, wc, head, sed, cut, base64): a slim image, a host
+without Python or a Windows Git Bash still reads its files. Where the Python peer (`worker.py`) cannot run, the same
+requests are answered here, from facts shell commands gather there; every decision is made by the code the Python
+peer runs (`worker.Guard`, `page.assemble`), here on this side.
+
+Two exchanges per request: the first gathers what the guard decides on (the home, the Hermes homes and profiles,
+the resolved path), the second runs the action on the path the guard allowed, so nothing is read before it is.
+Every answer travels as base64 (`LC_ALL=C`, binary-safe through a merged stdout and the Desktop's text channel).
+"""
+
+import base64
+import posixpath
+import shlex
+import uuid
+from collections.abc import Callable, Mapping
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from hermes.tools.files import page
+from hermes.tools.files.worker import Guard
+
+type Run = Callable[[str], bytes]   # a script run there -> its stdout (raises ValueError when it could not run)
+
+# Shell helpers every script starts with. `__hr` resolves an absolute path as pathlib's `resolve()` does (the part
+# that exists, links followed, the rest appended); `__hv` is `lstat`'s identity (device, inode, size, mtime, ctime:
+# GNU/busybox `stat -c`, else BSD's `stat -f`); `__hs` a SHA-256 by whichever tool is there.
+_PRELUDE = r"""export LC_ALL=C
+__hr() {
+  __p=$1 __rest= __n=0
+  while :; do
+    while [ "$__p" != / ] && [ ! -e "$__p" ] && [ ! -L "$__p" ]; do
+      __rest=/${__p##*/}$__rest; __p=${__p%/*}; [ -n "$__p" ] || __p=/
+    done
+    if [ -L "$__p" ] && [ "$__n" -lt 40 ]; then
+      __t=$(readlink -- "$__p"); __n=$((__n + 1))
+      case $__t in /*) __p=$__t ;; *) __p=${__p%/*}/$__t ;; esac
+      continue
+    fi
+    break
+  done
+  if [ -d "$__p" ]; then __p=$(cd -P -- "$__p" 2>/dev/null && pwd -P)
+  else __d=$(cd -P -- "${__p%/*}/" 2>/dev/null && pwd -P); __p=${__d%/}/${__p##*/}; fi
+  printf '%s%s\n' "${__p%/}" "$__rest"
+}
+__hv() { stat -c '%d %i %s %Y %Z' -- "$1" 2>/dev/null || stat -f '%d %i %z %m %c' -- "$1" 2>/dev/null; }
+__hs() {
+  { sha256sum -- "$1" 2>/dev/null || shasum -a 256 -- "$1" 2>/dev/null || openssl dgst -sha256 -r -- "$1"; } |
+    { read -r __h __rest; printf '%s\n' "$__h"; }
+}
+__hk() { if [ -d "$1" ]; then echo d; elif [ -L "$1" ] && [ ! -e "$1" ]; then echo l
+         elif [ ! -e "$1" ]; then echo m; elif [ -f "$1" ] && [ ! -L "$1" ]; then echo f; else echo o; fi; }
+__hl() { for __e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+           [ -e "$__e" ] || [ -L "$__e" ] || continue
+           if [ -d "$__e" ]; then printf 'd%s\0' "${__e##*/}"; else printf 'f%s\0' "${__e##*/}"; fi
+         done; }
+"""
+
+
+def _script(*lines: str) -> str:
+    return _PRELUDE + "\n".join(lines) + "\n"
+
+
+def _sections(out: bytes, marker: str) -> list[bytes]:
+    """The sections a script printed between *marker* lines, each base64."""
+    text = out.decode("ascii", "replace")
+    parts = text.split(marker + "\n")
+    if len(parts) < 3:
+        raise ValueError("The terminal backend returned an incomplete file response.")
+    try:
+        return [base64.b64decode("".join(part.split()), validate=True) for part in parts[1:-1]]
+    except ValueError as exc:
+        raise ValueError("The terminal backend returned an invalid file response.") from exc
+
+
+def _emit(marker: str, *commands: str) -> list[str]:
+    """Lines printing each command's stdout as one base64 section between *marker* lines."""
+    lines = [f"echo {marker}"]
+    for command in commands:
+        lines += [f"{{ {command}; }} 2>/dev/null | base64", f"echo {marker}"]
+    return lines
+
+
+def _version(raw: bytes) -> list[int]:
+    try:
+        dev, ino, size, mtime, ctime = (int(field) for field in raw.split())
+    except ValueError as exc:
+        raise ValueError("The terminal could not stat the file.") from exc
+    return [dev, ino, size, mtime * 1_000_000_000, ctime * 1_000_000_000]
+
+
+class _Resolved:
+    """`resolve` over the paths the first exchange resolved there: the nearest resolved ancestor, the rest appended
+    (nothing below it exists or is a link, or it would have been resolved itself)."""
+
+    def __init__(self, pairs: Mapping[str, str]) -> None:
+        self._known = {PurePosixPath(key): PurePosixPath(value) for key, value in pairs.items()}
+
+    def __call__(self, path: Path) -> Path:
+        pure = PurePosixPath(path)
+        for ancestor in (pure, *pure.parents):
+            if (found := self._known.get(ancestor)) is not None:
+                rest = pure.relative_to(ancestor).parts
+                return Path(posixpath.normpath(str(found.joinpath(*rest))))
+        return Path(posixpath.normpath(str(pure)))
+
+
+def _guard(request: Mapping[str, Any], run: Run) -> tuple[Guard, str]:
+    """The first exchange: what `worker.Guard.here` reads there, gathered by the shell, and what the request's path
+    resolves to there (`d` directory, `f` regular file, `m` missing, `l` dangling link, `o` anything else)."""
+    settings, marker = request["guard"], f"__HERMES_{uuid.uuid4().hex}"
+    cwd, raw = request["cwd"], request["path"]
+    keys = [raw, *(name for name in (request.get("destination"),) if isinstance(name, str)), *settings["roots"]]
+    lines = [
+        f"__hc={shlex.quote(cwd)}",
+        'cd -- "$__hc" || exit 3',
+        'case ${HERMES_HOME-} in "") __hp=$HOME/.hermes ;; *) __hp=$HERMES_HOME ;; esac',
+        '__hroot=$(__hr "$__hp")',
+        'case ${__hroot%/*} in */profiles) __hroot=${__hroot%/*}; __hroot=${__hroot%/*}; : "${__hroot:=/}" ;; esac',
+        '__hdir=$(__hr "$HOME/.hermes")',
+        "__hkey() { case $1 in '~') printf '%s\\n' \"$HOME\" ;; '~/'*) printf '%s/%s\\n' \"$HOME\" \"${1#'~/'}\" ;;"
+        " /*) printf '%s\\n' \"$1\" ;; *) printf '%s/%s\\n' \"$__hc\" \"$1\" ;; esac; }",
+        "__hpair() { printf '%s\\0%s\\0' \"$1\" \"$(__hr \"$1\")\"; }",
+        "__hhomes() {",
+        '  printf "%s\\0%s\\0" "$__hroot" "$__hdir"',
+        '  for __b in "$__hroot" "$__hdir"; do [ -d "$__b/profiles" ] || continue',
+        '    for __e in "$__b"/profiles/* "$__b"/profiles/.[!.]* "$__b"/profiles/..?*; do',
+        '      [ -d "$__e" ] && printf "%s\\0" "$(__hr "$__e")"; done; done',
+        "}",
+        "__hpairs() {",
+        '  __hpair "$HOME"; __hpair "$__hc"',
+        f"  for __k in {' '.join(shlex.quote(k) for k in keys)}; do __a=$(__hkey \"$__k\")",
+        '    __hpair "$__a"; __hpair "${__a%/*}"; done',
+        "}",
+        *_emit(marker, 'printf %s "$HOME"', "__hhomes", "__hpairs",
+               f'__hk "$(__hr "$(__hkey {shlex.quote(raw)})")"'),
+    ]
+    home, homes, pairs, kind = _sections(run(_script(*lines)), marker)
+    found = pairs.decode("utf-8", "surrogateescape").split("\0")[:-1]
+    resolve = _Resolved(dict(zip(found[::2], found[1::2], strict=True)))
+    there = tuple(dict.fromkeys(Path(h) for h in homes.decode("utf-8", "surrogateescape").split("\0")[:-1]))
+    guard = Guard(settings, Path(home.decode("utf-8", "surrogateescape")), there, Path(cwd), resolve)
+    return guard, kind.decode("ascii", "replace").strip()
+
+
+def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[str, Any]:
+    marker, q = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
+    if kind == "d":
+        names = _sections(run(_script(*_emit(marker, f"__hl {q}"))), marker)[0].decode("utf-8", "surrogateescape")
+        entries = sorted(((row[0] == "d", row[1:]) for row in names.split("\0")[:-1]),
+                         key=lambda entry: (not entry[0], entry[1]))
+        rows = [f"{path}: {len(entries)} entries"]
+        rows.extend(name + ("/" if is_dir else "") for is_dir, name in entries[:500])
+        return {"page": {"path": str(path), "is_directory": True, "total_entries": len(entries),
+                         "content": "\n".join(rows)[:request["budget"]], "truncated": len(entries) > 500}}
+    if kind in ("m", "l"):
+        if kind == "l":
+            return {"page": page.not_regular(str(path))}
+        names = _sections(run(_script(*_emit(marker, f"__hl {shlex.quote(str(path.parent))}"))), marker)[0]
+        listing = sorted(row[1:] for row in names.decode("utf-8", "surrogateescape").split("\0")[:-1]
+                         if not row[1:].startswith("."))
+        return {"page": page.missing(str(path), listing)}
+    if kind != "f":
+        raise ValueError(f"Expected a regular file: {path}")
+    if path.suffix.lower() in request["binary"]:
+        raise ValueError(f"Cannot read binary file '{path}' ({path.suffix.lower()}).")
+    offset, limit, length, tail = request["offset"], request["limit"], request["length"], int(request["tail"] or 0)
+    clamp = 4 * length + 1
+    lines = [
+        f"__f={q}",
+        "__nl=$(wc -l < \"$__f\" | tr -d ' ')",
+        "__last=$(tail -c 1 -- \"$__f\" | od -An -tx1 | tr -d ' \\n')",
+        "__size=$(wc -c < \"$__f\" | tr -d ' ')",
+        "__total=$__nl; [ \"$__size\" -gt 0 ] && [ \"$__last\" != 0a ] && __total=$((__total + 1))",
+        f"__off={offset}",
+        f"[ {tail} -gt 0 ] && {{ __off=$((__total - {tail} + 1)); [ \"$__off\" -ge 1 ] || __off=1; }}",
+        f"__end=$((__off + {limit} - 1))",
+        *_emit(marker, '__hv "$__f"', "echo $__off", 'head -c 1000 -- "$__f"',
+               f"sed -n \"${{__off}},${{__end}}p\" -- \"$__f\" | cut -b 1-{clamp}", "echo $__nl",
+               'tail -c 1 -- "$__f"', '__hs "$__f"', '__hv "$__f"'),
+    ]
+    before, start, sample, body, newlines, last, digest, after = _sections(run(_script(*lines)), marker)
+    version = _version(before)
+    if page.looks_binary(sample):
+        return {"page": page.binary(sample, version[2])}
+    start_line = int(start.strip() or offset)
+    rows = [line + b"\n" for line in body.split(b"\n")]
+    if rows and rows[-1] == b"\n" and body.endswith(b"\n"):
+        rows.pop()
+    found = page.assemble(version[2], rows if body else [], int(newlines.strip() or 0), last, start_line, limit,
+                          length)
+    if found.get("error"):
+        return {"page": found}
+    if _version(after) != version:
+        raise ValueError("File changed during read. Read it again.")
+    sha = digest.decode("ascii", "replace").strip()
+    if len(sha) != 64:
+        raise ValueError("The terminal has no SHA-256 tool (sha256sum, shasum or openssl).")
+    return {"page": found, "offset": start_line, "version": version, "sha": sha}
+
+
+def respond(request: Mapping[str, Any], run: Run) -> dict[str, Any]:
+    """`worker.respond` for *request*, through shell commands *run* there."""
+    action = request["action"]
+    if action != "read":
+        raise ValueError("This file operation needs Python 3.9 or newer inside the terminal environment.")
+    guard, kind = _guard(request, run)
+    path = guard.path(request["path"], write=False)
+    return {"path": str(path), **_read(path, request, kind, run)}

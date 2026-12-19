@@ -87,38 +87,51 @@ def read_page(path: str, offset: int, limit: int, max_len: int) -> dict[str, Any
     try:
         st = os.stat(path)
     except (FileNotFoundError, NotADirectoryError):
-        return _not_regular(path) if os.path.islink(path) else _missing(path)
+        return not_regular(path) if os.path.islink(path) else missing(path, _listing(os.path.dirname(path) or "."))
     if not stat.S_ISREG(st.st_mode):
-        return _not_regular(path)
-    end = offset + limit - 1
+        return not_regular(path)
     with open(path, "rb") as fh:
         sample = fh.read(1000)
         if looks_binary(sample):
-            return result(is_binary=True, file_size=st.st_size, error=describe_binary(sample, st.st_size))
+            return binary(sample, st.st_size)
         fh.seek(0)
-        page, total, last = _scan(fh, offset, end, 4 * max_len + 1)
-    text = b"".join(page).decode("utf-8", errors="replace")
-    ends_newline = (last == b"\n") if st.st_size else None
-    if st.st_size > 0 and ends_newline is False:
+        lines, newlines, last = _scan(fh, offset, offset + limit - 1, 4 * max_len + 1)
+    return assemble(st.st_size, lines, newlines, last, offset, limit, max_len)
+
+
+def binary(sample: bytes, size: int) -> dict[str, Any]:
+    return result(is_binary=True, file_size=size, error=describe_binary(sample, size))
+
+
+def assemble(size: int, lines: list[bytes], newlines: int, last: bytes, offset: int, limit: int,
+             max_len: int) -> dict[str, Any]:
+    """The page from what a read of the file found: its *size*, its *lines* from *offset* on (each cut at
+    `4 * max_len + 1` bytes and ended by a newline, as `sed -n 'a,bp' | cut -b1-N` prints them), its newline count
+    and its *last* byte. One answer for every way the file is read (here, or by shell commands where it lives)."""
+    end = offset + limit - 1
+    text = b"".join(lines).decode("utf-8", errors="replace")
+    total = newlines
+    ends_newline = (last == b"\n") if size else None
+    if size > 0 and ends_newline is False:
         total += 1
     if offset == 1:
         text = text.removeprefix(_BOM)
     truncated = total > end
     if not truncated and text.endswith("\n") and ends_newline is False:
         text = text[:-1]
-    if st.st_size == 0:
+    if size == 0:
         return result(hint="File is empty (0 bytes).")
     if offset > total > 0:
-        return result(total_lines=total, file_size=st.st_size, hint=(
+        return result(total_lines=total, file_size=size, hint=(
             f"Note: offset {offset} is beyond the end of the file ({total} lines total). "
             f"Retry with offset <= {total}."))
     long_line = any(len(line) > max_len for line in text.split("\n"))
     hint = f"Use offset={end + 1} to continue reading (showing {offset}-{end} of {total} lines)" if truncated else None
-    return result(content=numbered(text, offset, max_len), total_lines=total, file_size=st.st_size,
+    return result(content=numbered(text, offset, max_len), total_lines=total, file_size=size,
                   truncated=truncated, hint=hint, truncated_lines=True if long_line else None)
 
 
-def _not_regular(path: str) -> dict[str, Any]:
+def not_regular(path: str) -> dict[str, Any]:
     return result(error=(f"Cannot read '{path}': not a regular file (directory, dangling symlink, FIFO, socket, "
                          "or device). Reading it could block indefinitely."))
 
@@ -130,12 +143,13 @@ def _listing(directory: str) -> list[str]:
         return []
 
 
-def _missing(path: str) -> dict[str, Any]:
-    """"File not found" with up to 5 similar names from the same directory."""
+def missing(path: str, listing: list[str]) -> dict[str, Any]:
+    """"File not found" with up to 5 similar names among *listing* (the sorted names in its directory, hidden ones
+    left out)."""
     directory, name = os.path.dirname(path) or ".", os.path.basename(path)
     lower, (stem, ext) = name.lower(), os.path.splitext(name.lower())
     scored = []
-    for entry in _listing(directory)[:50]:
+    for entry in listing[:50]:
         score = _similarity(lower, stem, ext, entry.lower())
         if score:
             scored.append((score, os.path.join(directory, entry)))
