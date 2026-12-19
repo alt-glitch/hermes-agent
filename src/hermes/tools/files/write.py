@@ -17,7 +17,16 @@ from hermes.core import fs
 from hermes.core.edits import FileEdit
 from hermes.tools.files import ledger as ledger
 from hermes.tools.files import lint as lint
-from hermes.tools.files.paths import before_write, dumps, error, nt_namespace_error, resolve, write_block_error, wrote
+from hermes.tools.files.paths import (
+    before_write,
+    dumps,
+    error,
+    nt_namespace_error,
+    outside_warning,
+    resolve,
+    write_block_error,
+    wrote,
+)
 from hermes.tools.files.read import binary_extension
 from hermes.tools.files.review import Review
 from hermes.tools.files.routing import route
@@ -181,6 +190,8 @@ def _overwrite(raw: str, resolved: str, content: str, ctx: ToolContext) -> str:
             "stale_write_blocked": True, "path": raw, "resolved_path": resolved})
     written = write_text(Path(resolved), content, ctx, source=source)
     out = written.to_dict()
+    if warning := outside_warning(raw, Path(resolved), ctx):
+        out["_warning"] = warning
     out["resolved_path"] = resolved
     if isinstance(written, Refused):
         ledger.forget_served(ctx, resolved)

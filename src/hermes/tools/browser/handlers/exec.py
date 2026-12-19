@@ -6,15 +6,18 @@ local sidecar when the code names a private URL under a cloud provider; Browser 
 when its key is set (the harness starts it); another cloud provider's session; else the local engine.
 """
 
+import ipaddress
 import json
 import logging
 import os
 import re
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from hermes.core.redact import Mode, OneTimeCodes, Redacted, Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
@@ -30,7 +33,8 @@ from hermes.tools.browser.session import (
     Kind,
 )
 from hermes.tools.browser.settings import BROWSER_USE, Settings
-from hermes.tools.browser.urls import CODE_URL, Gate
+from hermes.tools.browser.urls import CODE_URL, PRIVATE, Gate
+from hermes.tools.exec.environment import active
 from hermes.tools.net import UrlPolicy, WebsitePolicy
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
@@ -184,6 +188,24 @@ def _screenshot(stdout: str, since: float) -> str | None:
     return None
 
 
+def _timed_out(limit: int, finished: tuple[str, ...], in_flight: str | None) -> str:
+    """The answer to a run stopped at its deadline: what it did, what it may have done, and never a bare "retry" (a
+    re-run would click submit a second time). Harness item 61; `main` says only to retry with a larger timeout."""
+    shown = finished[-12:]
+    steps = "".join(f"\n  done: {step}" for step in shown)
+    if len(finished) > len(shown):
+        steps = f"\n  ({len(finished) - len(shown)} earlier steps done)" + steps
+    if in_flight is not None:
+        steps += f"\n  may or may not have happened: {in_flight}"
+    report = (f" Page-changing steps of this run:{steps}" if steps
+              else " No page-changing step had started.")
+    return (f"browser-use exec timed out after {limit}s and was stopped; the browser may still be finishing its last "
+            f"step.{report}\nBefore running anything again, check the page (page_info(), or read the form) and run "
+            "only the steps that did not happen: repeating a submit, a payment or a message sends it twice. For long "
+            f"work use a larger timeout_s (max {MAX_TIMEOUT}), or split it into several calls that append to workspace "
+            "files — anything already written to the workspace is preserved.")
+
+
 def _clamp(value: Any) -> int:
     try:
         return max(MIN_TIMEOUT, min(int(value), MAX_TIMEOUT))
@@ -239,7 +261,8 @@ def _drive(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settin
                 settings.local_backend)
     blocked, sidecar = _verdict(code, gate, settings)
     if blocked:
-        return _error(blocked)
+        note = _loopback_elsewhere(code, ctx) if blocked == PRIVATE else None
+        return _error(f"{blocked}. {note}" if note else blocked)
     if not harness.available():
         return _error("browser-harness is missing from Hermes's Python environment. Run `hermes update` to re-sync it.")
     name = str(args.get("session") or "")
@@ -281,11 +304,14 @@ def _run(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings
         run.daemons.add(daemon)
     timeout = _clamp(args.get("timeout_s", DEFAULT_TIMEOUT))
     started = time.time()
+    journal = ctx.home.mkdir("cache", "browser-use", "journals") / f"{uuid.uuid4().hex}.jsonl"
     try:
-        done = harness.execute(ctx, route.env, code, timeout, route.activate)
+        done = harness.execute(ctx, route.env, code, timeout, route.activate, journal)
+        steps = screenshot.journal_of(journal)
     except OSError as exc:
         return _error(f"Failed to launch browser-use CLI: {exc}")
     finally:
+        journal.unlink(missing_ok=True)
         if run.closed:
             harness.stop_daemon(daemon)
     if run.closed:
@@ -293,15 +319,38 @@ def _run(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings
     if supervisor is not None:
         supervisor.driven_target = harness.current_target(daemon) or supervisor.driven_target
     if done.timed_out:
-        return _error(f"browser-use exec timed out after {timeout}s. The daemon may still be working; retry with a "
-                      f"larger timeout_s (max {MAX_TIMEOUT}), or split the work into several calls that append to "
-                      "workspace files — anything already written to the workspace is preserved.")
+        return _error(str(scrub.redact(_timed_out(timeout, *steps), Mode(force=True))))
     if done.interrupted:
         return _error("browser_exec was interrupted.")
     stdout = done.output.decode("utf-8", "replace")
     result = _result(ctx, state, scrub, route, done.returncode, stdout, done.stderr, workspace, name, route_key,
                      started)
+    if note := _loopback_elsewhere(code, ctx):
+        result["loopback_note"] = note
     return _with_screenshot(ctx, result) or json.dumps(result, ensure_ascii=False)
+
+
+def _loopback(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _loopback_elsewhere(code: str, ctx: ToolContext) -> str | None:
+    """Harness item 60: the browser runs on this computer, so `localhost` is this computer's. A server the agent
+    started in an isolated terminal (a container, a VM, another machine) listens on that environment's own loopback,
+    which this browser cannot reach: say so once the call names a loopback URL, rather than let the model read a
+    connection error as a broken server."""
+    env = active(ctx.state)
+    if env is None or not env.backend.caps.isolated or not any(_loopback(u) for u in CODE_URL.findall(code)):
+        return None
+    return (f"localhost here is this computer's, but your terminal runs in the {env.backend.name} environment: a "
+            "server started there listens on that environment's own localhost, which this browser cannot reach. "
+            "Check it from the terminal (curl), or publish its port to this computer and open that.")
 
 
 def _with_screenshot(ctx: ToolContext, result: dict[str, Any]) -> ToolOutcome | None:

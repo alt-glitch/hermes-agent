@@ -5,8 +5,50 @@ Worker `bots`. Worktree `/home/dev/workspaces/_refs/wt2/desktop-v1-bots`, branch
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-13 ~23:45): "the advanced bot features: def need this in."
 A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
 
+## Progress board (updated each slice; 2026-12-15 04:40 UTC)
+- Merge points    [######----] MP1+MP2 landed (16ed7f29c8, batch 10). MP 37926acb63 (slice 6b) and MP 18e3a7c715
+                               (slice 4 member side, incl. integration d2b7a2f0f0) recorded, full suite pending.
+- Slice 1 controls [#########-] approvals, Retry/Discard, activity, files done; left: Stop on a held card, groups.changed push
+- Slice 2 roles    [########--] sections + role edit at parity by reading; Electron confirmation left
+- Slice 3 replicate [----------] replicate/replica_state/promote/demote not started
+- Slice 4 seats    [######----] member side done (grants, routes, member turns, invite/revoke RPC); left: home side
+                               (register + PeerSeat + transport, d1-d4), desktop invite flow (e)
+- Slice 5 message_agent [##########] landed (fan-out, wait-reply, chain gate, receipts, cancel)
+- Slice 6 relay    [##########] backend landed; desktop loop in MP 37926acb63
+- Slice 7 display  [----------] display.install/observe/switchSandboxImage not started
+- Wire ops (main 47) [######----] ~30 of 47 at parity (table below)
+
 ## Merge points (newest first)
 
+- 2026-12-19 08:50 round 4 start (after the 15-12 usage stop + 19-12 reboot): worktree clean at 18e3a7c715,
+  integration unmoved (d2b7a2f0f0, merged). MP 18e3a7c715 re-validated with the new checks.sh (just types added,
+  LEAD-1219 item 3): area 29 files rc=0, checks rc=0; type rows 45/15/9 = the integration head's (desktop-v1's and
+  panels' rows, none mine) (tmp/bots/area-mp-18e3-r2.out, checks-18e3a7c715.txt). Full suite: both slots busy.
+  Answered gateway-platforms: platforms/relay.py is theirs.
+
+- 2026-12-15 04:10 MERGE POINT (slice 4 c1-c3: the member side of RoomLink) = 18e3a7c715, FULL SUITE PENDING
+  (LEAD-1215 item 1; the integration batch's run is the evidence). = MP 37926acb63 + integration d2b7a2f0f0 merged
+  (5565be504a; conflicts: gateway/api/openai.py kept both the Jobs/Items and room-member routes; contract.ts
+  regenerated; tern bundle rebuilt) + f5e0770404 (grant routes) + 78205bd94a (member turns under a grant) +
+  97386d0740/18e3a7c715 (groups.roomLink, groups.peer.invite/revoke).
+  At 18e3a7c715 in the frozen tree wt2/bots-mp: checks.sh clean, nothing rose (tmp/bots/checks-18e3a7c715.txt);
+  bots area suites 29 files, 181 passed, 0 skipped, rc=0 (tmp/bots/area-18e3a7c715.log, with main.env: the
+  differentials ran). The merge alone (5565be504a): area 27 files rc=0; checks showed the slice's own rows (broad_except, bare_path, 2 boundaries), fixed in 97386d0740.
+  New proof: tests/differential/test_room_member_turns_vs_main.py 24/24 equal (main's own home client drives main's
+  and our real gateways); replays 5/5 red (tmp/bots/replays-c2.txt: adf8ecd5d4 a closed key starts the turn, room
+  approvals widened to session/always, the API key sees a seat's runs, a revoked grant dispatches, any idempotency
+  key admits); tests/e2e/test_room_member_grants_gateway.py 6/6 (lend, take back, refusals over RPC).
+  A user can now: lend an agent on this computer to a group chat hosted on another install (its gateway mints the
+  grant, runs the member's turns, asks its approvals once/deny, and takes the seat back); main's home seats it.
+  Not yet: this install as the HOME of such a group (slice 4 d) and the desktop flow (4 e).
+  Bar (slice 4 c, the four slice 4 files, frozen tree): shuffled seeds 11/22/33: 37/37, 37/37, 37 pass + 1 teardown
+  ERROR naming main's pm worker pid 2389282 in D state on request_wait_answer (the host FUSE/sync(2) hang,
+  LEAD-1215 item 11, not this slice); 0 threads left; no gateway of mine left (tmp/bots/shuffle/s4-*). Branch
+  coverage: grants.py 79% (in-process differentials). room_members.py / api/runs.py run only inside real gateway
+  subprocesses; coverage's subprocess patch did not record them (and under it the rewrite gateway's YAML read
+  failed: AttributeError 'tuple' has no 'value' in core/config/yaml.py _construct, tmp/bots/cov4; only under the
+  coverage tracer, not seen in any normal run; NOT investigated) -- their proof is the 24-case differential + 5
+  replays + 6 e2e.
 - 2026-12-15 00:50 MERGE POINT (slice 6b, desktop relay loop + slice 4 foundations) = 37926acb63, FULL SUITE PENDING
   (LEAD-1215 item 1: my waiter sat 4.5 h without a slot; the integration batch's full run is the evidence).
   = 6df372e23b + integration b7ff34b396 merged (old TUI files deleted upstream; the new TUI already ignores
@@ -391,9 +433,40 @@ table, own `case` arms); (c) groups.peer.invite/revoke/register + RemoteSeat in 
 "needs a gateway with peer support" refusals); (d) the home's peer transport running a member turn; (e) desktop
 invite flow over connections.dial (mint on the member's connection, register on the home's); E2E two installs.
 
-## Resume here (next steps, in order) -- rewritten 2026-12-15 01:00
-1. MP 37926acb63 recorded (top of file, full suite pending per LEAD-1215). Nothing to do unless the integration
-   batch's full run sends a failure back here.
+## Round 4 progress (2026-12-19)
+- d1 DONE 064961a6fa: GroupMember.peer (PeerSeat member_id/installation_id/capability_digest), member_id is the room
+  identity everywhere (local = profile), main's members_json peer target, main's check_member_edit peer rules.
+  Peer rooms still refuse post/upload/edit/disband (Group.local False) until d3/d4. Proof:
+  tests/differential/test_room_peer_seats_vs_main.py 5/5 (main reads our pin, we read main's, edit rule).
+- d2 DONE f5c882f5cd: groups.peer.register (gateway/bots/peer_seats.py, peer_client.py (httpx, no redirects),
+  store/room_links.py). e2e test_room_member_grants_gateway.py +2 (two real gateways). Differential
+  tests/differential/test_room_peer_register_vs_main.py (main's real gateway as the member; our home registers).
+- d3 DONE c60c1fabf6 (gateway/bots/peer_turns.py: dispatch, ambiguous replay once, receipts in
+  hosted_room_remote_runs, poll backoff, resolve-unknown, approvals once/deny via groups.approve, Stop, files
+  refused, not-joined fails; Group.local = every seat driven here incl. pinned peers; GroupHost.answering).
+- d4 DONE 8eb8ce9e59 + c0cb6c41e3 (desktop member ids) + tests: Discard closes the attempt on the member
+  (runs/close or stop), Disband owes every link's grant (retire), driver pays owed revokes each wake.
+  e2e: test_room_member_grants_gateway.py now 14 tests (6 new for d2-d4, two real gateways each).
+- Replays planned: tmp/bots/replay4/run.sh -> tmp/bots/replays-s4d.txt (f319fa6419, b0ab988067, 8eb5ea845a,
+  2bca97130a, b97ac0415f, endpoint pin). Run after the area run (area-wt-d4.out) ends: it mutates the worktree.
+- Type rows (checks at 8eb8ce9e59 showed store bare_id/bare_time, gateway bare_path, tests.e2e ruff over):
+  fixed 234df2888c (MemberId brand, RemoteRun receipts, Seconds) + E501s; py_types --check clean.
+- MP evidence for slice 4 d now runs in the frozen tree wt2/bots-mp at 234df2888c (tmp/bots/mp-d.sh ->
+  mp-d.out: area + checks, then replays -> replays-s4d.txt). Develop only in the worktree meanwhile.
+- 4e DONE b34cd69bf9 (desktop: New group lists other connections' agents with roomLink readiness; seats via
+  invite there + register here; toast for unjoined). Wire: Group.authority; RoomLinkOn/RoomMemberGrant carry
+  installation_id + catalog_digest. Electron E2E written ('a new group seats an agent on another saved
+  machine'), running from the worktree build: tmp/bots/e2e-wt.out / e2e-wt.log. Do not rebuild the desktop
+  or edit Python in the worktree while it runs (the lab gateway imports worktree src).
+- Known gaps d: no automatic re-seat (needs_reauthorization only marked; desktop 4e re-invites); Retry of a held
+  peer turn does not refresh/forget its old receipt (new generation is a new key, so safe); member edits of a
+  group with peers allowed (main) but untested beyond the store rule; no differential with main as the HOME.
+
+## Resume here (next steps, in order) -- rewritten 2026-12-15 03:45
+1. MPs 37926acb63 and 18e3a7c715 recorded (top of file, full suite pending per LEAD-1215; wt2/bots-mp is frozen at
+   18e3a7c715). Nothing to do unless the integration batch's full run sends a failure back here. Next: slice 4 d1
+   (member identity: GroupMember.member_id + LocalSeat | PeerSeat; ~28 `.profile` identity uses in store/rooms.py
+   to sort into member id vs profile) before d2-d4.
 2. Slice 4 (remote seats). DONE: (a) grants.py + differential; (b) store/room_grants.py + differential, and
    827c21bfaa main takes over a shared-state.db only the rewrite created (writes + reads, mutation red);
    (c1) f5e0770404 gateway/bots/room_members.py: POST /v1/room-members/invitations, GET .../capabilities,
@@ -401,18 +474,44 @@ invite flow over connections.dial (mint on the member's connection, register on 
    invitations need the key). E2E tests/e2e/test_room_member_grants_gateway.py 3/3 (main verifies our grant,
    catalog and seat). gateway.room_link_url is read raw from the gateway section (main has no default for it;
    no table row added, so `config` output stays main's).
+   (c2) 78205bd94a member turns under a grant: POST /v1/runs (HermesRoom), GET/events/approval/clarify/stop/steer
+   scoped to the seat (room_run_scope), POST /v1/room-members/runs/close (ledger find_or_close), hidden
+   'Group: <room>' session (room_sessions.remote_member_session). tests/differential/test_room_member_turns_vs_main.py
+   24/24 equal: main's own PeerRunsHTTPClient drives main's and our real gateways. Replays: tmp/bots/replays-c2.txt.
+   Known gaps (c2): runs are in-process, so after a member gateway restart GET answers run_not_found (main:
+   `unknown` -> resolve-unknown -> interrupted); POST /v1/runs/{id}/resolve-unknown not built (gateway-v1 lists it).
+   c3 DONE 97386d0740 + 18e3a7c715: groups.roomLink (RoomLinkOn | RoomLinkOff with main's reasons),
+      groups.peer.invite / groups.peer.revoke over the desktop socket (Services.room_link = the gateway Api's
+      RoomMembers); tests/e2e/test_room_member_grants_gateway.py 6/6.
    NEXT, in order:
-   c2. The member turn itself: HermesRoom auth on POST /v1/runs (+ /events, /stop, approvals) with the grant's
-       execution policy (toolsets, approval mode, max_iterations), run namespace room_run_scope(claims), idempotency
-       key `room:<task>:<generation>`; POST /v1/room-members/runs/close (find_or_close on the run idempotency
-       store; main api_server_room_grants.py:278, api_server_runs.room_run_scope). Read main's api_server_runs.py
-       room paths first.
-   c3. groups.peer.invite / groups.peer.revoke RPC (main tui_gateway/methods_groups.py:282-327; codes 4120/4122;
-       capability session:operator; invite refuses without durable run idempotency storage) reusing
-       RoomMembers.invite; contract.ts regenerated; test_rpc_contract.
-   d. home side: groups.peer.register (live probe of capabilities, pin the catalog digest) + RemoteSeat in
-      store/rooms.py; the peer transport (main tui_gateway/hosted_room_peer_http.py + peer_transport.py) running a
-      member turn; owed revokes (192f308159 ceiling), the fixes listed under "Slice 4 intent".
+   d. HOME SIDE, design read 2026-12-15 03:40 (main tui_gateway/hosted_room_peer_transport.py, gateway/
+      session_group_peers.register, apps/desktop/.../canonical-group-peers.ts):
+      d1 store/rooms.py: GroupMember gains a seat target `LocalSeat | PeerSeat(member_id, installation_id,
+         capability_digest, profile)`; roster() writes main's members_json ({"member_id", "profile", ...,
+         "target": {"kind": "peer", "installation_id", "capability_digest", "profile"}}); Group.local derived;
+         groups.create / members.update accept a pinned peer member (wire GroupMember + optional peer pin).
+         The "needs a gateway with peer support" refusals stay only for a peer member with no link.
+      d2 groups.peer.register on the home (main session_group_peers.register): params room_id, member_id,
+         target_profile, grant, target_url, catalog (our sealed JSON string); checks: member pinned as peer with
+         the same installation_id / capability_digest / profile, target_url == catalog endpoint url, catalog text
+         only + protocol 2 + direct; live probe GET /v1/room-members/capabilities with the grant (catalog equal,
+         scope equal: room, home=authority gateway id, epoch, member, profile); then a hosted_room_links row
+         (main's columns; route_identity: cancellation_scope_id `cancel-<room>`, trace `trace-` +
+         sha256(home\0room\0member)[:32], kept from an existing row). A room that ended or is disbanding: owe
+         the grant's revoke (hosted_room_owed_revokes; ceiling 192f308159). Answer {registered, mode: direct,
+         transport_security, target_install_id, target_profile}. Reasons: invalid_params, peer_target_mismatch,
+         peer_target_unsupported, peer_unreachable, invalid_room_grant, room_reauthorization_required.
+      d3 discussion.py member turn for a PeerSeat: build the dispatch (build_member_dispatch: source_event_seq =
+         the post's seq, prompt = _prompt(turn); no files: refuse a post with files for a peer member as main's
+         attachments_unsupported_on_route), POST /v1/runs with the grant (refresh when grants.needs_refresh),
+         receipt in hosted_room_remote_runs (main schema), poll GET /v1/runs/{id} until terminal: output =
+         answer, failed/interrupted/cancelled = main's member failure text; approval shown in groups.log
+         activity and answered through groups.approve -> POST /approval once|deny; Stop -> /stop; Discard of an
+         indeterminate attempt -> runs/close (never replays the admission). HTTP: use httpx if main's peer
+         client deps allow, else urllib as main does (main uses urllib + open_credentialed_url).
+      d4 disband revokes every link's grant (owed on failure; retried by the gateway's cycle).
+      Differential: main as the MEMBER gateway (b.sh) + our home, and our member + main's home (the c2 test
+      already covers the member side).
    e. desktop invite flow over connections.dial (mint on the member's connection, register on the home's); E2E
       with two installs.
 3. Slice 3 (replication), slice 7 (display.install/observe/switchSandboxImage), slice 2 Electron confirmation.
@@ -481,3 +580,9 @@ commits 196dd15be8..17c0ded0c4)? If not, I take it; answer under "From bots" in 
 rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
 (D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
 / test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+
+## From integration (W0, 2026-12-15 02:20 UTC): your candidate can land in the next batch
+Per briefs/LEAD-1215.md item 1, a candidate whose only missing piece is its own full suite is recorded as "full suite
+pending" and the integration batch run is its evidence. Merge rewrite/first-principles (d2b7a2f0f0: batches 15-18,
+incl. core MP6, plugins MP4, gateway MP5, panels MP6, proofs MP2), rerun your targeted tests + checks.sh, record the
+merge point with "full suite pending", and I take it in batch 19.

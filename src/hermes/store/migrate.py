@@ -150,8 +150,9 @@ def _lock_of(path: Path) -> str:
 
 def running(directory: Path) -> bool:
     """Whether a process is upgrading a store file in *directory* now (it holds that file's upgrade lock). The
-    first open after an update can rebuild a large history's indexes for minutes: whoever waits on a start that
-    opens these files tells that wait from a stuck start by asking this."""
+    first open after an update can run a long step on a large history (`main`'s full-text rebuild, a copy of the
+    file before a step that changes rows): whoever waits on a start that opens these files tells that wait from a
+    stuck start by asking this."""
     return any(probe_held(lock) for lock in directory.glob("*.upgrade.lock"))
 
 

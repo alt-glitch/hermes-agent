@@ -404,6 +404,11 @@ class AgentEngine:
         opened = self._opened(key)
         return None if opened is None else stop_process(opened.session.tool_state, process, "user")
 
+    def open_keys(self) -> tuple[SessionId, ...]:
+        """The conversations this server holds open now (`/agents` lists their running processes)."""
+        with self._lock:
+            return tuple(self._open)
+
     def _opened(self, key: SessionId) -> _Open | None:
         with self._lock:
             return self._open.get(key)

@@ -315,11 +315,31 @@ async def _when_idle(process: Process, host: Any, warn_every: float, publish: Ca
     Ctrl+C) ends the wait with that stop's code."""
     loop = asyncio.get_running_loop()
     started = loop.time()
-    next_warn, next_status = started + warn_every, started
     units = host.work()
     if units:
         log.info("Restart requested; waiting for idle while serving normally (warn after %.0fs): %s", warn_every,
                  "; ".join(units))
+    while True:
+        units = await _wait_for(units, process, host, started, warn_every, publish)
+        if units is None:
+            return
+        # Cron claims stop first, then the work is read again: a run claimed while the last read was
+        # taken is waited for, not cut (formal/gateway_restart).
+        await asyncio.to_thread(host.close_cron)
+        units = host.work()
+        if not units:
+            break
+    host.close_admission()
+    log.info("Restart wait complete after %.1fs: gateway idle; restarting", loop.time() - started)
+    process.code, process.reason = EXIT_RESTART, "restart"
+    process.stop.set()
+
+
+async def _wait_for(units: list[str], process: Process, host: Any, started: float, warn_every: float,
+                    publish: Callable[[], None]) -> list[str] | None:
+    """Serve until *units* (re-read each poll) is empty; then []. None when a stop ended the wait."""
+    loop = asyncio.get_running_loop()
+    next_warn, next_status = started + warn_every, loop.time()
     while units:
         now = loop.time()
         if now >= next_warn:
@@ -331,12 +351,9 @@ async def _when_idle(process: Process, host: Any, warn_every: float, publish: Ca
             next_status = now + STATUS_EVERY
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(process.stop.wait(), IDLE_POLL)
-            return
+            return None
         units = host.work()
-    host.close_admission()
-    log.info("Restart wait complete after %.1fs: gateway idle; restarting", loop.time() - started)
-    process.code, process.reason = EXIT_RESTART, "restart"
-    process.stop.set()
+    return units
 
 
 def _warn_every(home: Home, environ: Mapping[str, str]) -> float:
