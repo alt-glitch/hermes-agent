@@ -28,7 +28,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         resume: str | None = None, reserved: str | None = None) -> int:
     """One turn on a new conversation, on the stored one *resume* names (its frozen route and directory),
     or on the row *reserved* for a title (`-c NAME --create-if-missing`: the turn fills it)."""
-    options = local_chat(replace(options, source="oneshot", oneshot=True))
+    options = local_chat(replace(options, source="oneshot", oneshot=True, hygiene=True))
     try:
         session = (Session.resume(home, resume, environ=environ, options=options) if resume else
                    Session.open(home, environ=environ, cwd=cwd, options=options,
@@ -55,6 +55,11 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         if stopped_short:
             return 2  # `completed: false` (the iteration cap, a reply still cut), whatever it printed
         return 0 if result.text.strip() else 1
+    if result.reason is EndReason.ERROR:
+        # As `main`: its words on stdout, and the turn counts as incomplete, not failed (exit 0)
+        sys.stdout.write(f"{result.notice}\n")
+        sys.stdout.flush()
+        return 0
     if result.reason in (EndReason.MODEL_ERROR, EndReason.TRUNCATED) and result.notice:
         # As `main`: the failure in words on stdout, closed by the turn's boundary notice; exit 2.
         sys.stdout.write(f"{result.notice}\n")

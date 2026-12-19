@@ -50,7 +50,7 @@ def finish(turn: Turn, result: TurnResult) -> None:
     if hooks := turn.tools.shell_hooks:
         fields: dict[str, object] = {"session_id": turn.session_id or "", "platform": turn.tools.platform,
                                      "model": turn.caller.route.model, "turn_exit_reason": result.exit_reason,
-                                     "completed": result.reason == EndReason.ANSWER,
+                                     "completed": result.reason in (EndReason.ANSWER, EndReason.ERROR),
                                      "failed": result.reason == EndReason.MODEL_ERROR,
                                      "interrupted": result.reason == EndReason.INTERRUPTED}
         if result.api_calls:

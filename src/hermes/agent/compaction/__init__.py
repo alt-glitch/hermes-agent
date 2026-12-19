@@ -15,6 +15,7 @@ by the model and replaced, in place, by the summary; the newest rows stay verbat
 - `assembly`: saving originals and building the new rows with the summary placed.
 - `attempt`: one attempt end to end (`compact`), its `Result`.
 - `guard`: when an automatic compaction may run (`Gauge`, `Guard`).
+- `partial` (public submodule): `/compress here [N]`'s split and rejoin, `/compress --preview`'s report.
 
 Names are imported on first use (PEP 562): the trigger reads `policy` and `guard` on every turn; the
 engine (`attempt` and what it needs) loads when a compaction runs.
@@ -80,6 +81,6 @@ def __dir__() -> list[str]:
 
 __all__ = [
     "CompactionPolicy", "Gauge", "Guard", "Outcome", "Place", "Result", "Summarize", "SummaryFailed", "Window",
-    "compact", "image_cost", "is_carrier", "learn", "plan", "request_tokens", "rough", "rough_rows", "row_price",
-    "stated_window", "texts",
+    "compact", "image_cost", "is_carrier", "learn", "partial", "plan", "request_tokens", "rough", "rough_rows",
+    "row_price", "stated_window", "texts",
 ]

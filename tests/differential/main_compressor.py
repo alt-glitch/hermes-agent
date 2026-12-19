@@ -3,8 +3,9 @@ conversation reaches cheaply. Run with `main`'s interpreter under `b.sh`:
 `python main_compressor.py <spec.json>`. The spec names the checkout, the home (archives go under it),
 the window (and `compression.threshold_tokens`, optional), the session id, today's date, the
 summarizer's reply, and the cases, each
-`{"rows": [...], "focus": str | null, "previous": str | null, "fail": str | null}` (*fail*: the
-summarizer raises this error, so the deterministic fallback summary is used). Prints one JSON line: per case, the
+`{"rows": [...], "focus": str | null, "previous": str | null, "fail": str | null, "keep": int | null}` (*fail*: the
+summarizer raises this error, so the deterministic fallback summary is used; *keep*: `/compress here N`, the last N
+exchanges split off before and rejoined after, as `compress_now` does). Prints one JSON line: per case, the
 summarizer's request (`null` when none was made) and the rows `compress` returned (each without
 `main`'s private bookkeeping keys).
 """
@@ -31,6 +32,7 @@ def main() -> None:
     sys.path.insert(0, spec["checkout"])
     import agent.context_compressor as cc
     import tools.results as results
+    from hermes_cli.partial_compress import rejoin_compressed_head_and_tail, split_history_for_partial_compress
 
     out = []
     for case in spec["cases"]:
@@ -52,8 +54,13 @@ def main() -> None:
         with patch.object(cc.ContextCompressor, "_call_summary_llm", summarize), \
                 patch.object(cc, "_today_for_prompt", lambda: spec["today"]), \
                 patch.object(results, "time", archive_clock(spec["archive_step"])):
-            rows = compressor.compress([dict(r) for r in case["rows"]], current_tokens=10**6,
-                                       focus_topic=case.get("focus"))
+            given, tail = [dict(r) for r in case["rows"]], []
+            if case.get("keep") is not None:  # `/compress here [N]` (compress_now's split and rejoin)
+                head, tail = split_history_for_partial_compress(given, case["keep"])
+                given = head if tail else given
+            rows = compressor.compress(given, current_tokens=10**6, focus_topic=case.get("focus"))
+            if tail:
+                rows = rejoin_compressed_head_and_tail(rows, tail)
         kept = ("role", "content", "api_content", "tool_calls", "tool_call_id")
         out.append({"requests": sent, "rows": [{k: r[k] for k in kept if k in r} for r in rows]})
     print(json.dumps(out, ensure_ascii=False))

@@ -186,10 +186,12 @@ def _priced(rows: Iterable[Mapping[str, Any]], image_cost: int) -> int:
     return sum(rough(str(_shadow(row))) + images(row) * image_cost for row in rows)
 
 
-def rough_rows(rows: Sequence[Mapping[str, Any]], image_cost: int = DEFAULT_IMAGE_COST, *, start: int = 0) -> int:
+def rough_rows(rows: Sequence[Mapping[str, Any]], image_cost: int = DEFAULT_IMAGE_COST, *, start: int = 0,
+               held: bool = True) -> int:
     """`main`'s estimate of rows *start* onward: each priced as its Python repr as `main` holds it
-    (`as_main`), each picture at *image_cost*. The rows before *start* only name tool results."""
-    return _priced(as_main(rows, start=start), image_cost)
+    (`as_main`; *held* False: without a reply's in-memory extras, as a copy of the rows is priced), each picture
+    at *image_cost*. The rows before *start* only name tool results."""
+    return _priced(as_main(rows, start=start, held=held), image_cost)
 
 
 def row_price(row: Mapping[str, Any], image_cost: int = DEFAULT_IMAGE_COST) -> int:
