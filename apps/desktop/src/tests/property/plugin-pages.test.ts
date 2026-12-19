@@ -75,7 +75,13 @@ test('only enabled plugins with a desktop page are asked for, and the digest is 
   }
   const pages = await discoverPages(await connect(served))
   expect(pages).toEqual([
-    { id: 'sounds', path: 'hermes:sounds', source: served.source, digest: await hex(served.source) },
+    {
+      id: 'sounds',
+      path: 'hermes:sounds',
+      source: served.source,
+      digest: await hex(served.source),
+      tools: [],
+    },
   ])
   served.refuse = 'sounds is not enabled. Enable it to load its desktop page.'
   const refused = await readPage(await connect(served), 'sounds')

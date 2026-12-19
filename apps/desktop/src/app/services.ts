@@ -279,6 +279,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
     listChanged: profile => void sessions(profile).load(profile),
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
+    observed: (session, observed) => services.desktopPlugins.observed(session, observed),
   })
 
   const choice = profileChoice(window.bridge, backends.terminal)

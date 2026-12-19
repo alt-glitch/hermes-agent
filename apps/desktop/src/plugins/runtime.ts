@@ -3,8 +3,8 @@
 import type { WindowBasics } from '../app/services'
 import { createStore, type ReadStore } from '../core/store'
 import {
+  connectedPlugins,
   discover,
-  discoverPages,
   isAgentPage,
   merged,
   readCandidate,
@@ -19,6 +19,7 @@ import { launch, type Sandbox } from './sandbox'
 import { watchPlugins } from './watch'
 import type { Toasts } from '../notify/toasts'
 import { parseRoute, type Route } from '../app/routes'
+import type { Observed } from '../session/live'
 
 /** Where a plugin's `host.navigate(path)` may go: one of its own pages (`/plugins/<id>/<page>`) or Settings
  * (main's plugins open `/settings?tab=plugins&agent=<id>` for their settings). Anything else stays put. */
@@ -61,13 +62,38 @@ interface Runtime extends Pick<WindowBasics, 'prefs' | 'writePrefs'> {
   call?(id: string, method: string, params: string): Promise<string>
 }
 
-/** The connected Hermes' desktop pages, or none while it is away (a disk plugin still loads). */
+/** The connected Hermes' desktop pages and plugin tools, or none while it is away (a disk plugin still loads). */
 const pagesOf = async (connected: ReadStore<boolean>, client: () => Promise<WireClient>) => {
-  if (!connected.get()) return []
+  const none = { pages: [], tools: new Map<string, readonly string[]>() }
+  if (!connected.get()) return none
   try {
-    return await discoverPages(await client())
+    return await connectedPlugins(await client())
   } catch {
-    return []
+    return none
+  }
+}
+
+/** The `ctx.onEvent` event a frame of plugin *id* hears for *seen*, or null: `tool.complete` for one of its own
+ * tools (main's payload: `tool_id`, `name`, `args`, `duration_s`; plus `ok`), and the events it sent itself
+ * (`plugin.<id>.<event>`). Nothing of another plugin's or of a tool it does not own. */
+export const eventFor = (
+  id: string,
+  tools: readonly string[] | undefined,
+  seen: Observed,
+): { readonly type: string; readonly payload: unknown } | null => {
+  if (seen.kind === 'plugin')
+    return seen.plugin === id ? { type: `plugin.${id}.${seen.event}`, payload: seen.payload } : null
+  if (!tools?.includes(seen.name)) return null
+  const args = seen.arguments.length <= RPC_LIMIT ? parseJson(seen.arguments) : undefined
+  return {
+    type: 'tool.complete',
+    payload: {
+      tool_id: seen.call,
+      name: seen.name,
+      args: args !== null && typeof args === 'object' && !Array.isArray(args) ? args : {},
+      duration_s: seen.duration,
+      ok: seen.ok,
+    },
   }
 }
 
@@ -94,7 +120,10 @@ export const createDesktopPlugins = (
       if (text.length > RPC_LIMIT) throw new Error('The answer is larger than a plugin frame takes.')
       return text
     },
-    scan: async () => merged(await discover(bridge), await pagesOf(connected, client)),
+    scan: async () => {
+      const [disk, served] = await Promise.all([discover(bridge), pagesOf(connected, client)])
+      return merged(disk, served.pages, served.tools)
+    },
     read: async candidate =>
       isAgentPage(candidate)
         ? readPage(await client(), candidate.id)
@@ -336,6 +365,17 @@ export const createRuntime = (io: Runtime) => {
     },
     run(id: string, command: string) {
       live.get(id)?.send({ kind: 'run', id: slotKey('command', command) })
+    },
+    /** A followed conversation's tool call ended or a plugin event arrived: each running plugin hears what is
+     * its own (`eventFor`). */
+    observed(session: string, seen: Observed) {
+      for (const row of state.get().plugins) {
+        const frame = live.get(row.id)
+        const event = frame && row.state === 'active' ? eventFor(row.id, row.tools, seen) : null
+        if (!frame || !event) continue
+        const payload = JSON.stringify(event.payload ?? null)
+        if (payload.length <= RPC_LIMIT) frame.send({ kind: 'event', type: event.type, session, payload })
+      }
     },
   }
 }
