@@ -262,6 +262,7 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                          else (request.command, None))
         if piped is not None and env.backend.name != "local":
             sudo.note_sent(env.backend.name, ctx)
+        environment.mask(ctx.state, sudo.secrets(ctx))   # a handed-off or adopted run's notices too
         script = shell.foreground(command, cwd, marker, env.snapshot, save=env.policy.persists_env,
                                   transient=tuple(ctx.state.skill_env))
         def stop() -> bool:

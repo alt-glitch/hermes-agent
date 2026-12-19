@@ -11,7 +11,7 @@ import posixpath
 import re
 import shlex
 import threading
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -44,6 +44,9 @@ if TYPE_CHECKING:
 _ENV, _LOCK, _CLOSER = "exec.environment", "exec.lock", "exec.closer"
 _DEVICES = "exec.devices"   # device id -> the user's computer's environment (`device="user"` calls)
 _PROCS = PROCESSES_KEY
+# Values masked in background and handed-off output from the moment they are known (a sudo password typed in this
+# conversation), guarded by their own lock: it is taken last, under the state's lock or an environment's.
+_MASKS, _MASKS_LOCK = "exec.masks", "exec.masks.lock"
 _HOST_PATH_PREFIXES = ("/home/", "/Users/")   # a host home: never a directory inside a sandbox
 
 
@@ -355,8 +358,23 @@ def grant(state: ConversationState, values: Mapping[str, str]) -> None:
                 return
             procs: Processes | None = state.extra.get(_PROCS)
             if procs is not None:
-                procs.redactor = Redactor(procs.redactor.policy, (*state.skill_env.values(), *new.values()))
+                with state.extra.setdefault(_MASKS_LOCK, threading.Lock()):
+                    # The masks so far stay (the profile's secrets, earlier grants, a typed password), the new join.
+                    procs.redactor = Redactor(procs.redactor.policy, (*procs.redactor.exact.pairs, *new.values()))
             state.skill_env.update(new)
+
+
+def mask(state: ConversationState, values: Iterable[str]) -> None:
+    """Mask *values* in background and handed-off output too, from now on: running jobs' notices included."""
+    with state.extra.setdefault(_MASKS_LOCK, threading.Lock()):
+        known: tuple[str, ...] = state.extra.get(_MASKS, ())
+        new = tuple(dict.fromkeys(value for value in values if value and value not in known))
+        if not new:
+            return
+        state.extra[_MASKS] = (*known, *new)
+        procs: Processes | None = state.extra.get(_PROCS)
+        if procs is not None:
+            procs.redactor = Redactor(procs.redactor.policy, (*procs.redactor.exact.pairs, *new))
 
 
 def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
@@ -366,7 +384,6 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
             enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
             # A background process's output reaches the model as a notice, outside the tool result: the secret
             # sources' values are masked there too.
-            redactor = Redactor(RedactPolicy(enabled=enabled), (*ctx.exact_secrets, *ctx.state.skill_env.values()))
             recover(Path(os.fspath(ctx.home)))  # what a crashed owner left reaches its one end first
             state = ctx.state
 
@@ -380,9 +397,12 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
             def posted() -> None:
                 if (observe := state.observe_notice) is not None:
                     observe()
-            procs = Processes(home=ctx.home, owner=ctx.session_id, redactor=redactor,
-                              grace=grace, observe=tell, printed=printed, posted=posted)
-            ctx.state.extra[_PROCS] = procs
+            with state.extra.setdefault(_MASKS_LOCK, threading.Lock()):
+                redactor = Redactor(RedactPolicy(enabled=enabled), (*ctx.exact_secrets, *state.skill_env.values(),
+                                                                    *state.extra.get(_MASKS, ())))
+                procs = Processes(home=ctx.home, owner=ctx.session_id, redactor=redactor,
+                                  grace=grace, observe=tell, printed=printed, posted=posted)
+                ctx.state.extra[_PROCS] = procs
             _register_close(ctx.state)
         return procs
 

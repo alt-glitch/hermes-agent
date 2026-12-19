@@ -321,6 +321,57 @@ def test_sudo_asks_the_person_once_per_conversation_and_forgets_a_rejected_passw
         ctx.state.close()
 
 
+@pytest.mark.parametrize("started_before", [False, True])
+def test_a_typed_sudo_password_is_masked_in_background_output_too(tmp_path: Path, started_before: bool) -> None:
+    """The password a person typed is masked wherever the conversation's commands print it: a background job's
+    output as well as a foreground result (main redacts it in every terminal output, 84c79670f8), whether the jobs
+    were already running when it was typed or not."""
+    from hermes.tools.questions.types import SecretReply
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sudo").write_text(
+        '#!/bin/sh\n[ "$1" = -n ] && exit 1\nshift 3; IFS= read -r pw; [ "$pw" = Kq7-typed ] || exit 1\nexec "$@"\n')
+    (bin_dir / "sudo").chmod(0o755)
+    ctx = _context(tmp_path, extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
+                   ask=lambda question: SecretReply("Kq7-typed"))
+    try:
+        if started_before:
+            first = run(ctx, command="true", background=True)["session_id"]
+            assert manage(ctx, action="wait", session_id=first, timeout=10)["status"] == "exited"
+        assert run(ctx, command="sudo echo ok")["output"] == "ok"
+        sid = run(ctx, command="echo Kq7-typed", background=True)["session_id"]
+        waited = manage(ctx, action="wait", session_id=sid, timeout=10)
+        assert waited["status"] == "exited" and "Kq7-typed" not in json.dumps(waited), waited
+        assert "Kq7-typed" not in json.dumps(manage(ctx, action="log", session_id=sid))
+    finally:
+        ctx.state.close()
+
+
+def test_a_skill_grant_keeps_a_typed_sudo_password_masked_in_background_output(tmp_path: Path) -> None:
+    """A skill's settings granted while jobs run join the masks; the masks before it (a typed password) stay."""
+    from hermes.tools.exec.environment import grant
+    from hermes.tools.questions.types import SecretReply
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sudo").write_text(
+        '#!/bin/sh\n[ "$1" = -n ] && exit 1\nshift 3; IFS= read -r pw; [ "$pw" = Kq7-typed ] || exit 1\nexec "$@"\n')
+    (bin_dir / "sudo").chmod(0o755)
+    ctx = _context(tmp_path, extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
+                   ask=lambda question: SecretReply("Kq7-typed"))
+    try:
+        first = run(ctx, command="true", background=True)["session_id"]
+        assert manage(ctx, action="wait", session_id=first, timeout=10)["status"] == "exited"
+        assert run(ctx, command="sudo echo ok")["output"] == "ok"
+        grant(ctx.state, {"SKILL_TOKEN": "tok-skill-7731"})
+        sid = run(ctx, command="echo Kq7-typed tok-skill-7731", background=True)["session_id"]
+        log = json.dumps(manage(ctx, action="wait", session_id=sid, timeout=10))
+        assert "Kq7-typed" not in log and "tok-skill-7731" not in log, log
+    finally:
+        ctx.state.close()
+
+
 @pytest.mark.parametrize(("fields", "tip"), [
     ({"oneshot": True}, "This session cannot prompt for a sudo password. Add SUDO_PASSWORD to"),
     ({"platform": "telegram"}, "To enable sudo over messaging, add SUDO_PASSWORD to"),
