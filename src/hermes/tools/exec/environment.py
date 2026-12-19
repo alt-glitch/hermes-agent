@@ -248,7 +248,9 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
             raise
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
         if plugin is None:
-            _from_login(env, built, policy)
+            here = policy.backend == "local"   # this computer: its init files and the PATH Hermes started with
+            _from_login(env, init_files(policy, built.environ) if here else (),
+                        built.environ.get("PATH", "") if here else "", transient=tuple(built.skill_env))
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)
         return env
@@ -270,17 +272,17 @@ def init_files(policy: TerminalPolicy, environ: Mapping[str, str]) -> tuple[str,
     return tuple(path for path in map(expand, names) if os.path.isfile(path))
 
 
-def _from_login(env: Environment, built: Setup, policy: TerminalPolicy) -> None:
+def _from_login(env: Environment, sourced: tuple[str, ...] = (), keep_path: str = "", *,
+                transient: tuple[str, ...] = (), stop: Callable[[], bool] = lambda: False) -> None:
     """Seed the snapshot from the login shell where commands run, once per environment (`main` `init_session`, every
-    backend), so what the profile there sets (PATH, variables, functions, aliases) is there when Hermes was not
-    started from that shell. On this computer the init files are sourced too and the PATH a resetting profile
-    dropped is put back (`main` local.py). A failure is logged and commands run without it."""
-    here = policy.backend == "local"
-    script = shell.login(env.snapshot, init_files(policy, built.environ) if here else (),
-                         built.environ.get("PATH", "") if here else "", transient=tuple(built.skill_env))
+    backend and the user's computer), so what the profile there sets (PATH, variables, functions, aliases) is there
+    when Hermes was not started from that shell. On this computer the init files (*sourced*) are sourced too and the
+    *keep_path* a resetting profile dropped is put back (`main` local.py). A failure is logged and commands run
+    without it."""
+    script = shell.login(env.snapshot, sourced, keep_path, transient=transient)
     try:
         done = env.backend.run(f'exec "$BASH" -l -c {shlex.quote(script)}', cwd=env.default_cwd, timeout=30,
-                               stop=lambda: False)
+                               stop=stop)
     except (BackendError, OSError) as error:
         logger.warning("terminal: the login shell snapshot could not be taken (%s)", error)
         return
@@ -312,8 +314,10 @@ def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Envir
             return env
         if env is not None:
             env.close()
-        env = Environment(DeviceBackend(call.route), replace(chosen, backend="device"), device.cwd or "~",
-                          own_dir=True)
+        backend = DeviceBackend(call.route)
+        env = Environment(backend, replace(chosen, backend="device"), device.cwd or "~", own_dir=True)
+        with backend.calling(call.grant):   # under this call's grant; never sent once the call is stopped
+            _from_login(env, stop=lambda: ctx.cancel.is_set)
         devices[device.device_id] = env
         _register_close(ctx.state)
         return env

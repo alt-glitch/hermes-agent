@@ -139,6 +139,24 @@ def test_a_write_lands_on_the_users_computer_with_consent(tmp_path: Path, comput
     close(ctx.state)
 
 
+def test_commands_on_the_users_computer_start_from_its_login_shell(tmp_path: Path, computer: Computer) -> None:
+    """main's DeviceEnvironment runs `init_session` like every backend: the first exec (under the call's grant) takes
+    the snapshot from a login shell there, so what the user's ~/.profile sets (PATH, variables, functions) is there
+    for commands the app runs with `bash -c`."""
+    (computer.root / "bin").mkdir()
+    (computer.root / "bin" / "mytool").write_text("#!/bin/sh\necho tool-ran\n")
+    (computer.root / "bin" / "mytool").chmod(0o755)
+    (computer.root / ".profile").write_text(
+        'export FROM_PROFILE=laptop\nPATH="$HOME/bin:$PATH"\ngreet() { echo "hi $1"; }\n')
+    ctx = _context(tmp_path, computer)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    ran = call("terminal", command="echo $FROM_PROFILE; mytool; greet ana", device="user")
+    assert ran["output"].splitlines() == ["laptop", "tool-ran", "hi ana"]
+    assert computer.methods()[:3] == ["device.authorize", "device.exec", "device.exec"]
+    assert "FROM_PROFILE" not in call("terminal", command="env")["output"]   # the agent's own terminal: untouched
+    close(ctx.state)
+
+
 def test_the_device_keeps_its_own_directory_and_the_agents_terminal_is_untouched(
         tmp_path: Path, computer: Computer) -> None:
     """main 5d70920c37: a device task keeps its own cwd record; the agent's terminal never runs in the user's
