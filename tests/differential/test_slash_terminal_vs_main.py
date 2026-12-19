@@ -27,11 +27,12 @@ from typing import Any
 
 import pytest
 from main_tree import CHECKOUT, launcher, requires_main, venv
+from tests.e2e import fake_provider
+from tests.integration.waiting import until
+
 from hermes.core.i18n import Strings
 from hermes.services import diagnostics
 from hermes.slash import info
-from tests.e2e import fake_provider
-from tests.integration.waiting import until
 
 pytestmark = requires_main
 
@@ -1188,7 +1189,7 @@ def test_debug_shows_the_notice_and_uploads_nothing_without_consent_as_mains_ter
 def test_debug_upload_is_the_clis_share_and_says_why_it_failed(debugged: Any) -> None:
     by_line = {line: (theirs, ours) for line, theirs, ours in debugged}
     for line in DEBUG_UPLOADS:
-        theirs, ours = by_line[line]
+        theirs, _ours = by_line[line]
         assert theirs[0] == "slash worker closed pipe"   # main: the worker died on the failed upload
     public, nous = by_line["/debug upload"][1][0], by_line["/debug nous upload"][1][0]
     assert public.startswith(diagnostics.PRIVACY_NOTICE) and "\nUpload failed: Failed to upload to any paste " \

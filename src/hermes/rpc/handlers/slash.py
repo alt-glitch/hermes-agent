@@ -541,14 +541,13 @@ class RpcHost(ServerHost):
 
 
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.APP_STEER, groups.TERMINAL,
-                             groups.REVIEW,
-                             groups.TOOLSETS, groups.PLATFORMS, groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
-                             groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
-                             groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
+                             groups.REVIEW, groups.TOOLSETS, groups.PLATFORMS, groups.APP_REPORTS, groups.CONFIG,
+                             groups.APP_CONTEXT, groups.APP_REWIND, groups.APP_WORKFLOWS, groups.APPROVALS,
+                             groups.APP_COMPRESS, groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.REFINE, groups.APP_PERSONALITY,
-                             groups.TOOLS,
-                             groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
-                             groups.CRON, groups.BACKUP, groups.APP_DEBUG, groups.APP_RELOAD, groups.APP_SAVE, groups.APP_WORKTREE,
+                             groups.TOOLS, groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS,
+                             groups.SUBCOMMANDS, groups.CRON, groups.BACKUP, groups.APP_DEBUG, groups.APP_RELOAD,
+                             groups.APP_SAVE, groups.APP_WORKTREE,
                              elsewhere=CLIENT | OWN)
 
 
