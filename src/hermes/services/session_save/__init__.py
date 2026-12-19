@@ -12,10 +12,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
 from importlib import resources
-from typing import Any
 
 from hermes.core.redact import Mode, Redactor
-from hermes.store.session_export import epoch, timings
+from hermes.store.session_export import Record, epoch, timings
+
+# A record as read back: the store's export record, or any mapping shaped like one.
+type Saved = Mapping[str, object]
 
 USAGE = """/save — export the current session to a file
 Usage: /save <format> [filename] [redact]
@@ -70,26 +72,26 @@ def parse(args: str, *, default_format: str | None = None) -> Request | Refused:
     return Request(_FORMATS[token], parts[1] if len(parts) > 1 else None, redact)
 
 
-def saved(record: Mapping[str, Any]) -> dict[str, Any]:
+def saved(record: Saved) -> Record:
     """The record `/save` writes: the rows a person sees or compaction archived (an undone or rewound row stays
     out, as `main`'s `drop_undone_rows` and transcript projection keep them out), `timings` over those rows."""
-    messages = [m for m in record["messages"] if m.get("active") or m.get("compacted")]
+    messages = [m for m in _messages(record) if m.get("active") or m.get("compacted")]
     return {**record, "messages": messages, "timings": timings(messages)}
 
 
-def redacted(value: Any) -> Any:
+def redacted(value: object) -> object:
     """*value* with every string, keys included, through the forced secret redaction (`main`'s
     `redact_session_data`: an explicit `redact` export never writes a raw secret, whatever the profile's
     `security.redact_secrets`); two keys that mask alike are numbered so neither entry is lost."""
     redactor, mode = Redactor(), Mode(force=True)
 
-    def clean(item: Any) -> Any:
+    def clean(item: object) -> object:
         if isinstance(item, str):
             return str(redactor.redact(item, mode))
         if isinstance(item, list):
             return [clean(v) for v in item]
         if isinstance(item, dict):
-            out: dict[Any, Any] = {}
+            out: dict[object, object] = {}
             for key, inner in item.items():
                 masked = clean(key) if isinstance(key, str) else key
                 unique, n = masked, 2
@@ -102,28 +104,28 @@ def redacted(value: Any) -> Any:
     return clean(value)
 
 
-def render(record: Mapping[str, Any], fmt: str) -> str:
+def render(record: object, fmt: str) -> str:
     """The file's text for *fmt* (json, md or html)."""
     match fmt:
         case "json":
             return json.dumps(record, indent=2, ensure_ascii=False, default=str)
         case "md":
-            return markdown(record)
+            return markdown(_mapping(record))
         case "html":
-            return page(record)
+            return page(_mapping(record))
         case _:
             raise ValueError(f"Unknown save format: {fmt!r}")
 
 
-def default_name(session_id: str, fmt: str) -> str:
-    """A chat's attachment name when none is typed (`main`'s `default_save_filename`)."""
-    safe = "".join(ch for ch in str(session_id) if ch.isalnum() or ch in ("-", "_")) or "session"
+def default_name(session: object, fmt: str) -> str:
+    """The file's name when none is typed (`main`'s `default_save_filename`), from the session's id."""
+    safe = "".join(ch for ch in str(session) if ch.isalnum() or ch in ("-", "_")) or "session"
     return f"hermes_session_{safe}.{fmt}"
 
 
 # --- Markdown (`main`'s `render_sessions_export(..., fmt="markdown")` of one session) ---
 
-def markdown(session: Mapping[str, Any]) -> str:
+def markdown(session: Saved) -> str:
     sid = _session_id(session)
     lines = [f"# Session: {_heading(str(session.get('title') or '').strip() or sid)}", *_metadata(session), ""]
     shown = [m for m in _messages(session) if m.get("role") != "system"]
@@ -146,7 +148,7 @@ def markdown(session: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _metadata(session: Mapping[str, Any]) -> list[str]:
+def _metadata(session: Saved) -> list[str]:
     lines = [f"- Session ID: `{_session_id(session)}`"]
     for key, label in (("source", "Source"), ("model", "Model")):
         if session.get(key):
@@ -160,17 +162,22 @@ def _metadata(session: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _messages(session: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    return [m for m in session.get("messages") or [] if isinstance(m, Mapping)]
+def _mapping(value: object) -> Saved:
+    return value if isinstance(value, Mapping) else {}
 
 
-def _text(content: Any) -> str:
+def _messages(session: Saved) -> list[Mapping[str, object]]:
+    rows = session.get("messages")
+    return [m for m in rows if isinstance(m, Mapping)] if isinstance(rows, list) else []
+
+
+def _text(content: object) -> str:
     if isinstance(content, list):
         return "\n".join(part for part in map(_part, content) if part)
     return "" if content is None else _part(content)
 
 
-def _part(part: Any) -> str:
+def _part(part: object) -> str:
     if not isinstance(part, dict):
         return part if isinstance(part, str) else str(part)
     for key in ("text", "content"):
@@ -179,7 +186,7 @@ def _part(part: Any) -> str:
     return json.dumps(part, ensure_ascii=False, sort_keys=True)
 
 
-def _iso(value: Any) -> str | None:
+def _iso(value: object) -> str | None:
     """A UTC ISO time with a Z; a corrupt cell as its own text (an odd date, never an aborted export)."""
     if value is None:
         return None
@@ -192,7 +199,7 @@ def _iso(value: Any) -> str | None:
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _session_id(session: Mapping[str, Any]) -> str:
+def _session_id(session: Saved) -> str:
     return str(session.get("id") or session.get("session_id") or "unknown")
 
 
@@ -213,7 +220,7 @@ def _resource(name: str) -> str:
     return resources.files(__package__).joinpath(name).read_text(encoding="utf-8")
 
 
-def page(session: Mapping[str, Any]) -> str:
+def page(session: Saved) -> str:
     icons: dict[str, str] = json.loads(_resource("icons.json"))
     return _resource("page.html").format(
         page_title=_html(session.get("title") or "Hermes Session"),
@@ -226,19 +233,19 @@ def page(session: Mapping[str, Any]) -> str:
     )
 
 
-def _html(text: Any) -> str:
+def _html(text: object) -> str:
     """`main`'s escaping (`'` as `&#39;`), byte for byte."""
     return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
             .replace("'", "&#39;"))
 
 
-def _local_time(ts: Any) -> str:
+def _local_time(ts: object) -> str:
     """Local wall time, or N/A for an unset or corrupt cell (never raw text: it would reach the page)."""
     when = epoch(ts) if ts else None
     return datetime.fromtimestamp(when).strftime("%Y-%m-%d %H:%M:%S") if when else "N/A"
 
 
-def _flat(content: Any) -> Any:
+def _flat(content: object) -> object:
     if not isinstance(content, list):
         return content
     parts = []
@@ -266,7 +273,7 @@ def _collapsible(kind: str, icon: str, title: str, inner: str, indent: str, chev
 {indent}"""
 
 
-def _messages_html(messages: list[Mapping[str, Any]], icons: Mapping[str, str]) -> str:
+def _messages_html(messages: list[Mapping[str, object]], icons: Mapping[str, str]) -> str:
     chevron = icons["chevron_right"].replace('class="', 'class="chevron ')
     role_icons = {"user": icons["user"], "assistant": icons["bot"], "system": icons["shield"]}
     shown = []
@@ -278,14 +285,17 @@ def _messages_html(messages: list[Mapping[str, Any]], icons: Mapping[str, str]) 
         # The role is externally influenced (tool and MCP rows): escaped as text, reduced to a safe class token.
         role_class = "".join(c if c.isalnum() or c in "-_" else "-" for c in str(role).lower())
         delay = f' style="animation-delay: {min(i * 0.05, 1.0)}s"' if i < 10 else ""
+        badge = role_icons.get(str(role), icons["terminal"])
         html = (f'<div class="message message-{role_class} active"{delay}>'
                 f'  <div class="message-header">'
-                f'    <div class="role-badge">{chevron} {role_icons.get(role, icons["terminal"])} {_html(role)}</div>'
+                f'    <div class="role-badge">{chevron} {badge} {_html(role)}</div>'
                 f'    <div class="timestamp">{_local_time(message.get("timestamp", 0))}</div>'
                 '  </div>'
                 '  <div class="message-body">')
-        for call in message.get("tool_calls") or ():
-            fn = call.get("function", {})
+        calls = message.get("tool_calls")
+        for call in calls if isinstance(calls, list) else ():
+            fn = call.get("function") if isinstance(call, Mapping) else None
+            fn = fn if isinstance(fn, Mapping) else {}
             html += _collapsible("tool-call", icons["wrench"], f"Tool Call: {_html(fn.get('name', 'unknown'))}",
                                  f"<pre><code>{_html(fn.get('arguments', '{}'))}</code></pre>", " " * 16, chevron)
         if content:
@@ -298,7 +308,7 @@ def _messages_html(messages: list[Mapping[str, Any]], icons: Mapping[str, str]) 
     return "\n".join(shown)
 
 
-def _session_view(session: Mapping[str, Any], icons: Mapping[str, str]) -> str:
+def _session_view(session: Saved, icons: Mapping[str, str]) -> str:
     sid = _html(str(session.get("id", "N/A")))
     chevron = icons["chevron_right"].replace('class="', 'class="chevron ')
     system = _collapsible("system-prompt", icons["shield"], "System Prompt (Persona)",
@@ -316,7 +326,7 @@ def _session_view(session: Mapping[str, Any], icons: Mapping[str, str]) -> str:
                 {system}
             </header>
             <main>
-                {_messages_html(list(session.get("messages", [])), icons)}
+                {_messages_html(_messages(session), icons)}
             </main>
         </div>
         """

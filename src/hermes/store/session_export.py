@@ -7,9 +7,9 @@ cell's value: it never aborts the export.
 
 import json
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from itertools import pairwise
-from typing import Any
 
 from hermes.store.session_dump import SessionDump
 
@@ -20,8 +20,8 @@ class TooLarge(ValueError):
     """A JSON export refused: the session has more stored messages than `sessions.max_export_messages`
     (`main`'s `ExportTooLarge`, its words)."""
 
-    def __init__(self, session_id: str, limit: int) -> None:
-        super().__init__(f"Session '{session_id}' has more than {limit:,} exportable messages; the JSON/JSONL backup is"
+    def __init__(self, session: object, limit: int) -> None:
+        super().__init__(f"Session '{session}' has more than {limit:,} exportable messages; the JSON/JSONL backup is"
                          " built in memory and capped per session. Use the dashboard Sessions page's streaming Export"
                          " action, or set sessions.max_export_messages: 0 in config.yaml to disable the guard.")
 
@@ -29,11 +29,11 @@ class TooLarge(ValueError):
 def export_limit(value: object) -> int:
     """`sessions.max_export_messages` as set (0 turns the guard off); the default when unset, unreadable or
     negative."""
-    if value is None:
+    if not isinstance(value, (int, float, str)):
         return DEFAULT_MAX_MESSAGES
     try:
-        limit = int(value)  # ty: ignore[invalid-argument-type]
-    except (TypeError, ValueError, OverflowError):
+        limit = int(value)
+    except (ValueError, OverflowError):
         return DEFAULT_MAX_MESSAGES
     return limit if limit >= 0 else DEFAULT_MAX_MESSAGES
 
@@ -67,10 +67,15 @@ _INVALID = object()
 
 # --- the record ---------------------------------------------------------------------------------
 
-def record(dump: SessionDump, *, stored_tools: bool) -> dict[str, Any]:
+# One exported object: a session's record, a message row, the timings. Cell values are what the store holds
+# (text, numbers, blobs, parsed JSON), written as JSON by the caller.
+type Record = dict[str, object]
+
+
+def record(dump: SessionDump, *, stored_tools: bool) -> Record:
     """One JSONL line's object. A whole-store export carries the stored `tool_names` and the row's
     last activity; a chosen session carries its tools[] text instead (as the original did)."""
-    row = {name: dump.row.get(name) for name in COLUMNS}
+    row: Record = {name: dump.row.get(name) for name in COLUMNS}
     row["system_prompt"] = dump.prompt
     if not stored_tools:
         row["tool_names"] = dump.tools
@@ -94,9 +99,12 @@ def _fork_markers(raw: object) -> list[tuple[str, str]]:
     return [(key, value.strip()) for key, value in found if isinstance(value, str) and value.strip()]
 
 
-def message(row: dict[str, object]) -> dict[str, Any]:
-    out: dict[str, Any] = {name: row.get(name) for name in MESSAGE_COLUMNS}
-    out["id"], out["session_id"] = int(row["id"]), str(row["session_id"])  # ty: ignore[invalid-argument-type]
+def message(row: Mapping[str, object]) -> Record:
+    out: Record = {name: row.get(name) for name in MESSAGE_COLUMNS}
+    ident = row["id"]
+    if not isinstance(ident, (int, float, str)):
+        raise TypeError(f"a message row's id is {type(ident).__name__}")
+    out["id"], out["session_id"] = int(ident), str(row["session_id"])
     out["content"] = _content(row.get("content"))
     calls = row.get("tool_calls")
     if calls:
@@ -111,9 +119,11 @@ def message(row: dict[str, object]) -> dict[str, Any]:
 
 
 def _json_or(raw: object, fallback: object) -> object:
+    if not isinstance(raw, (str, bytes, bytearray)):
+        return fallback
     try:
-        return json.loads(raw)  # ty: ignore[invalid-argument-type]
-    except (ValueError, TypeError):
+        return json.loads(raw)
+    except ValueError:
         return fallback
 
 
@@ -134,22 +144,22 @@ def _metadata(raw: object) -> object:
 
 def epoch(value: object) -> float | None:
     """A timestamp cell as epoch seconds, or None when unset or not trustworthy."""
-    if value is None or value == "":
+    if value == "" or not isinstance(value, (int, float, str, bytes, bytearray)):
         return None
     try:
-        ts = float(value)  # ty: ignore[invalid-argument-type]
-    except (TypeError, ValueError):
+        ts = float(value)
+    except ValueError:
         return None
     return ts if EPOCH_WINDOW[0] <= ts <= EPOCH_WINDOW[1] else None
 
 
-def timings(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def timings(messages: Sequence[Mapping[str, object]]) -> Record:
     """Timing evidence with no text in it: counts, roles, ids and the gaps between timestamps."""
     stamped = [(m, ts) for m in messages if (ts := epoch(m.get("timestamp"))) is not None]
     roles = Counter(str(m.get("role") or "unknown") for m in messages)
-    gaps: list[dict[str, Any]] = [
-        {"from_message_id": a.get("id"), "to_message_id": b.get("id"), "from_role": a.get("role"),
-         "to_role": b.get("role"), "gap_ms": max(0, round((tb - ta) * 1000))} for (a, ta), (b, tb) in pairwise(stamped)]
+    spans = [(a, b, max(0, round((tb - ta) * 1000))) for (a, ta), (b, tb) in pairwise(stamped)]
+    gaps: list[object] = [{"from_message_id": a.get("id"), "to_message_id": b.get("id"), "from_role": a.get("role"),
+                           "to_role": b.get("role"), "gap_ms": gap} for a, b, gap in spans]
     first, last = (stamped[0][1], stamped[-1][1]) if stamped else (None, None)
 
     def iso(ts: float | None) -> str | None:
@@ -161,7 +171,7 @@ def timings(messages: list[dict[str, Any]]) -> dict[str, Any]:
         "message_timestamps": {"available": len(stamped), "missing": len(messages) - len(stamped)},
         "first_message_at": iso(first), "last_message_at": iso(last),
         "wall_clock_ms": None if first is None or last is None else max(0, round((last - first) * 1000)),
-        "largest_gap_ms": max(g["gap_ms"] for g in gaps) if gaps else None,
+        "largest_gap_ms": max(gap for _a, _b, gap in spans) if spans else None,
         "role_counts": dict(roles), "tool_result_count": roles.get("tool", 0),
         "tool_calls_emitted": sum(len(c) if isinstance(c, list) else 1 for m in messages if (c := m.get("tool_calls"))),
         "intervals": gaps,

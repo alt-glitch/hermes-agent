@@ -56,7 +56,7 @@ from hermes.slash.reports import Facts
 from hermes.slash.session import SideAnswer, Stopped
 from hermes.slash.skills import offered_view
 from hermes.store import lineage
-from hermes.store.session_export import TooLarge, record
+from hermes.store.session_export import Record, TooLarge, record
 from hermes.store.sessions import SessionReader, SessionStore
 
 if TYPE_CHECKING:
@@ -345,7 +345,7 @@ class ServerHost:
         if self._session is not None and (reloaded.added or reloaded.removed):
             self._services.engine.note_next(self._session, skills_reloaded(reloaded.added, reloaded.removed))
 
-    def session_record(self, limit: int = 0) -> dict[str, Any] | None:
+    def session_record(self, limit: int = 0) -> Record | None:
         """`/save`: the conversation's export record as stored (`hermes sessions export`'s, for one session);
         `TooLarge` past *limit* stored rows (0: none), counted before anything is built."""
         if self._session is None:
