@@ -24,9 +24,12 @@ from typing import Any
 
 from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject, NotJson, parse_object
+from hermes.core.redact import Redactor, RedactPolicy
 from hermes.model import ToolCall
 from hermes.tools import registry, shell_hooks
 from hermes.tools.connectors import bridge, gateway
+from hermes.tools.device.descriptor import DEVICE_TOOL_NAMES
+from hermes.tools.device.routing import route_call
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
@@ -188,7 +191,8 @@ def check_arguments(spec: ToolSpec, args: Mapping[str, Any],
     rules = registry.ARG_RULES.get(spec.name, registry.ArgRules())
     missing, unknown = _findings(params, args, rules)
     live = (served or {}).get("parameters")
-    if (missing or unknown) and spec.render is not None and isinstance(live, dict):
+    # The schema a conversation renders for itself: a render, or the user's computer's `device` property.
+    if (missing or unknown) and (spec.render is not None or spec.name in DEVICE_TOOL_NAMES) and isinstance(live, dict):
         params = {**live, "properties": {**params["properties"], **(live.get("properties") or {})}}
         missing, unknown = _findings(params, args, rules)
     valid = ", ".join(params["properties"])
@@ -261,7 +265,9 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         return ToolOutcome(text, Status.ERROR)
     # A result that says the call failed ends it failed, as main reads results (terminal request R9).
     status = Status.ERROR if reads_failed(spec.name, result) else Status.OK
-    return ToolOutcome(_bound_json_error(result), status, shown=tuple(edits))
+    # One that came back because the turn was stopped (`[Command interrupted]`, exit 130) ended interrupted: the
+    # wire says so (terminal W3), while the status stays main's reading for every main-parity reader.
+    return ToolOutcome(_bound_json_error(result), status, shown=tuple(edits), stopped=ctx.cancel.is_set)
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
@@ -306,6 +312,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
                 outcome = _handler_result(spec, args, target)
         except DisplayError as error:
             outcome = ToolOutcome(tool_error(str(error)), Status.DENIED, denied_by="policy")
+    elif "device" in args and spec.name in DEVICE_TOOL_NAMES:
+        outcome = route_call(spec.name, args, ctx, lambda rest, on: _handler_result(spec, dict(rest), on))
     else:
         outcome = _handler_result(spec, args, ctx)
     if scripts is not None:
@@ -412,7 +420,7 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> Ran:
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
         return ran(ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
                                Status.ERROR))
-    outcome = _invoke(spec, args, surface, replace(ctx, call_id=call.id, tools=surface), call.id)
+    outcome = _masked(_invoke(spec, args, surface, replace(ctx, call_id=call.id, tools=surface), call.id), ctx)
     room = ctx.budget.per_result
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or room, room)
     produced = sum(len(p.text) for p in outcome.parts if isinstance(p, TextPart)) if outcome.parts \
@@ -422,6 +430,20 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> Ran:
         return ran(capped, produced, capped is not outcome)
     content = spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path)
     return ran(replace(outcome, content=content), produced, content != outcome.content)
+
+
+def _masked(outcome: ToolOutcome, ctx: ToolContext) -> ToolOutcome:
+    """Every value a secret source applied masked wherever the result shows it, before it is saved or sent
+    (`main` scrubs them in the tool-result builder, whatever `security.redact_secrets` says)."""
+    if not ctx.exact_secrets:
+        return outcome
+    redactor = Redactor(RedactPolicy(enabled=False), ctx.exact_secrets)
+
+    def mask(text: str) -> str:
+        return str(redactor.redact(text))
+
+    parts = tuple(TextPart(mask(p.text)) if isinstance(p, TextPart) else p for p in outcome.parts)
+    return replace(outcome, content=mask(outcome.content), parts=parts)
 
 
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:

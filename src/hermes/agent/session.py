@@ -11,6 +11,7 @@ and stops the running turn at once (the model stream is cut, a running command i
 question is cancelled). Questions tools put to the user go to the `ask` callable given at open.
 """
 
+import enum
 import itertools
 import logging
 import threading
@@ -30,7 +31,7 @@ from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
-from hermes.agent.conversation.parts import Message, PluginContext, Recalled, UserMessage
+from hermes.agent.conversation.parts import Message, PluginContext, Recalled, Upload, UserMessage
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.events import (
@@ -58,13 +59,13 @@ from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
-from hermes.agent.questions import Ask, Asking
+from hermes.agent.questions import TURN_ENDED, Ask, Asking, Channel, Showing
 from hermes.agent.redirect import Live
 from hermes.agent.review.background import BackgroundReview
 from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
-from hermes.agent.turn import Turn, run_turn
+from hermes.agent.turn import PendingSteer, Turn, run_turn
 from hermes.core import ids, units
 from hermes.core.background import Process
 from hermes.core.clock import Instant
@@ -76,20 +77,36 @@ from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.model.cancel import Stop, StopIssuer
-from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, lineage, open_state
+from hermes.store import (
+    ChatColumns,
+    MessageRecord,
+    SessionRecord,
+    SessionStore,
+    lineage,
+    open_state,
+    stable_prompt,
+)
 from hermes.store.delegations import DelegationLedger
 from hermes.store.holders import turn_path
 from hermes.tools import Budget, ConversationState, Provisioner, ToolSurface, restore_todos
 from hermes.tools import packages as tool_packages
+from hermes.tools.device.descriptor import agent_host_summary
+from hermes.tools.device.prompt import block as device_block
+from hermes.tools.device.schema import offered
 from hermes.tools.exec import Notice as ProcessEvent
+from hermes.tools.exec import PolicyError, process_values
 from hermes.tools.exec import completions as process_events
+from hermes.tools.exec import policy as terminal_policy
 from hermes.tools.exec.environment import reattach
+from hermes.tools.questions.waits import HumanWaits
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
     from hermes.agent.delegation.calls import Delegations
     from hermes.agent.review.curation import CuratorTask
     from hermes.tools.bots.message import BotDoor
+    from hermes.tools.device.route import DeviceRoute
+    from hermes.tools.mcp import Hub
     from hermes.tools.registry.types import Desktop, ToolContext
 
 logger = logging.getLogger(__name__)
@@ -106,11 +123,19 @@ class Rewound:
     uid: str
 
 
+class Refined(enum.Enum):
+    """What `Session.refine` did."""
+
+    STARTED = "started"            # the review runs in the background
+    EMPTY = "empty"                # nothing to review yet: the conversation has no message
+    UNAVAILABLE = "unavailable"    # this conversation does not review (one-shot, delegated child), or one still runs
+
+
 class SessionNotFound(LookupError):
     """No session with that id in this home's `state.db`."""
 
 
-class SessionBusy(RuntimeError):
+class SessionBusy(notice_delivery.NotStarted):
     """A turn is already running on this session."""
 
 
@@ -142,6 +167,9 @@ class SessionOptions:
     checkpoints: bool = False
     ignore_user_config: bool = False
     ignore_rules: bool = False
+    # the project's context files (AGENTS.md, CLAUDE.md, .cursorrules, ...) and the hints of the directories its
+    # tools reach; False keeps them out while SOUL.md stays (`main`'s cron without a workdir, #9441)
+    project_files: bool = True
     # a host takes background delegation results between turns (`Session.completions`); False
     # joins children inside the call (cron, workers). One-shot sessions always join.
     detached_results: bool = True
@@ -198,8 +226,10 @@ class Session:
         self._compaction = compaction
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
+        self.last_stop: Stop | None = None   # what stopped the last turn (None: it was not stopped)
         self._live: Live | None = None
         self._context, self._personality = setup.options.context, ""
+        self._device = ""   # the "User's computer" block for the device a Desktop declared (`run_turn(device=)`)
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
@@ -208,8 +238,10 @@ class Session:
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
-        self._channel: Asking | None = None   # a delegated child's: the asker of the turn it works for
+        self._channel: Channel | None = None   # a delegated child's: how it reaches the parent's person
+        self._showing: Showing | None = None   # the running turn, where a background child's question shows
         self._question_ids = itertools.count(1)
+        self._waits = HumanWaits.for_config(setup.config)
         self._listener: Callable[[CompletionReady], None] | None = None
         self._fired = Fired.of(setup.plugins, session_id)
         child = setup.options.child
@@ -265,8 +297,9 @@ class Session:
                 tool_surface=pinned.tools_document, billing_provider=setup.route.session_provider,
                 billing_base_url=setup.route.endpoint.url,
                 reasoning=options.reasoning,
-                model_config=options.child.model_config if options.child else (
-                    {"_preloaded_skills": setup.skills.text} if setup.skills.text else {}),
+                model_config={**(options.child.model_config if options.child else (
+                    {"_preloaded_skills": setup.skills.text} if setup.skills.text else {})),
+                    **(stable_prompt(pinned.prompt, len(pinned.prefix)) if pinned.prefix else {})},
                 parent_session_id=options.child.parent_id if options.child and not options.child.foreign else None,
                 chat=options.chat,
                 cron=options.cron)
@@ -286,11 +319,13 @@ class Session:
     def resume(cls, home: Home, session_id: str, *, environ: Mapping[str, str], cwd: Path | None = None,
                options: SessionOptions = _DEFAULTS, packages: Provisioner | None = None,
                ask: Ask | None = None, adopt: Callable[[SessionRecord], None] | None = None,
-               reopen: bool = True) -> Session:
+               reopen: bool = True, reprompt: bool = False) -> Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
         the directory it was started in (or the process's, when that one is gone). For a one-time
         change of surface, *adopt* commits a fresh launch snapshot over the existing history.
-        Inspection alone (`reopen=False`) preserves the session's end mark."""
+        Inspection alone (`reopen=False`) preserves the session's end mark. *reprompt*: the conversation moved to
+        another model, so its prompt and tools[] are rebuilt for the route it runs on now and stored as its pins
+        (`main` drops its cached prompt at a switch); the history is kept."""
         if options.curator:
             raise ValueError("A curator review cannot resume a chat.")
         require_local(home)
@@ -316,9 +351,17 @@ class Session:
             if cwd is None:
                 cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
             setup = _open.with_mcp(setup, cwd.resolve(), opening)
-            if adopt is None:
+            prefix = None
+            if reprompt and adopt is None:
+                pinned = _open.pin(setup, sid, cwd.resolve(), stored.started_at or time.time(), time.time())
+                surface, prefix = pinned.surface, pinned.prefix
+                stored = replace(stored, system_prompt=pinned.prompt, tool_surface=pinned.tools_document)
+                store.repin(sid, pinned.prompt, pinned.tools_document, len(prefix or ""))
+            elif adopt is None:
                 fresh = _open.surface(setup, sid)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
+                if 0 < stored.stable_prompt_chars < len(stored.system_prompt):
+                    prefix = stored.system_prompt[:stored.stable_prompt_chars]
             else:
                 pinned = _open.pin(setup, sid, cwd.resolve(), time.time())
                 surface = pinned.surface
@@ -340,6 +383,7 @@ class Session:
             compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                          rows, sent, anchor)
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
+            session._system_prefix = prefix
             if anchor is not None:
                 session._readings[0] = Reading(anchor.prompt + anchor.completion, anchor.rows,
                                                transcript.uids[anchor.rows - 1])
@@ -361,8 +405,9 @@ class Session:
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
+                 behind: Sequence[Notice] = (),
                  cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None,
-                 unattended: bool = False) -> TurnResult:
+                 device: DeviceRoute | None = None, unattended: bool = False) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -371,16 +416,18 @@ class Session:
         attached: sent as pictures or described, as `main` does on this session's platform
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
         message (a cron run's, shown and stored with it; a turn's guidance, `Kind.GUIDANCE`, on the
-        model's copy only, never in the system prompt, so the cached prefix holds). A caller that
+        model's copy only, never in the system prompt, so the cached prefix holds). *behind*: notes that ride on the
+        model's copy after the words (the first-contact note, `Kind.FIRST_CONTACT`). A caller that
         owns the work before the turn begins can supply its stop signal, including a stop already
-        requested. *unattended*: nobody can answer a question during this turn (an HTTP
-        request/response client), so its tools ask no one and the approval policy's unattended rules
-        decide at once."""
+        requested. *device*: the user's own
+        computer a Desktop declared for this conversation (its tools gain `device`, the request names it).
+        *unattended*: nobody can answer a question during this turn (an HTTP request/response client), so
+        its tools ask no one and the approval policy's unattended rules decide at once."""
         require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
-        if ahead:
-            base = UserMessage((*ahead, *base.parts))
+        if ahead or behind:
+            base = UserMessage((*ahead, *base.parts, *behind))
         typed = wire.stored(base).content
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
@@ -390,6 +437,7 @@ class Session:
             self._lock.release()
             raise
         self._rebuild_if_asked()
+        self._use_device(device)
         on_event, self._notices = shown(on_event or _ignore, self._notices), ()
         on_event = self._snapshots.watching(on_event) if self._snapshots else on_event
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
@@ -400,12 +448,15 @@ class Session:
             live = self._live = Live(cancel)
             asking = (None if unattended
                       else replace(self._channel, cancel=cancel) if self._channel is not None
-                      else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
+                      else Asking(self._ask, cancel, emit, self._question_ids, self.id, self._waits, self._fired)
                       if self._ask is not None else None)
+            if isinstance(asking, Asking):
+                self._showing = Showing(asking, Cancel())
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
-                                                            desktop=desktop)),
+                                                            desktop=desktop, user_device=device,
+                                                            yield_asked=live.take_yield)),
                         environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel,
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
@@ -413,7 +464,8 @@ class Session:
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
                         system_prefix=self._system_prefix, instructions=instructions, live=live,
                         verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"),
-                        hooks=self._fired, displayed=self._displayed, pictures=self._images)
+                        hooks=self._fired, displayed=self._displayed, pictures=self._images,
+                        hints=_open.context_files(self._setup.options))
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
@@ -444,8 +496,12 @@ class Session:
                                     request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
                                                                             system_prefix=self._system_prefix))
         finally:
+            if (showing := self._showing) is not None:
+                self._showing = None
+                showing.ended.set(TURN_ENDED)   # a background child's question shown in this turn closes with it
             result_steers = self._inbox.close()
             returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
+            self.last_stop = self._cancel.stop if self._cancel is not None else None
             self._cancel = self._live = None
             self._emit = _ignore
             if lease is not None:
@@ -490,6 +546,28 @@ class Session:
         self.surface = surface
         if self._sink is not None:
             self._sink.repin(_open.tools_document(surface))
+
+    def _use_device(self, route: DeviceRoute | None) -> None:
+        """The user's computer this turn may act on: its tools offer `device` and the request carries the "User's
+        computer" block (`main` rebuilds its agent for a new device: one prompt-cache break, here too). A route that
+        went away keeps neither; a withdrawn one keeps both (its calls are refused)."""
+        device = route.device if route is not None else None
+        host = agent_host_summary(self._terminal_backend())
+        surface = offered(self.surface, device, host)
+        if surface is not self.surface:
+            self.surface = surface
+            if self._sink is not None:
+                self._sink.repin(_open.tools_document(surface))
+        block = device_block(device, host) if device is not None else ""
+        if block != self._device:
+            self._device = block
+            self._compose()
+
+    def _terminal_backend(self) -> str:
+        try:
+            return terminal_policy(self._setup.config, self._setup.environ).backend
+        except PolicyError:
+            return "local"
 
     def _hook_context(self, text: str) -> str:
         """Plugin `turn.start`: each hook's text, in plugin order (`main`'s `pre_llm_call` context)."""
@@ -583,14 +661,19 @@ class Session:
             self._lock.release()
         return report
 
-    def steer(self, text: str, *, uid: str | None = None) -> bool:
+    def steer(self, text: str, *, uid: str | None = None, uploads: Sequence[Upload] = (),
+              pictures: Sequence[Path] = ()) -> bool:
         """Give the running turn *text* (from any thread): it reaches the model right after the next
         tool results, exactly once, or comes back in `TurnResult.unsent_steers`. Steers taken at
         the same point share one row, joined by newlines as `main` joins them; the row is stored
-        under the first one's *uid*, and `SteersLanded` names every uid it carries. False when no
-        turn is running or *text* is blank (send it as a turn of its own)."""
+        under the first one's *uid*, and `SteersLanded` names every uid it carries. *uploads* are the
+        files sent with it, kept on the row as an idle message keeps them; *pictures* the local files
+        among them that are pictures, sent as this session's route takes pictures when it lands. False
+        when no turn is running, or *text* is blank and nothing is attached (send it as a turn of its
+        own). A steer with files that comes back is the caller's to keep: `unsent_steers` holds words."""
         cleaned = text.strip()
-        return bool(cleaned) and self._inbox.put(cleaned, uid)
+        steer = PendingSteer(cleaned, uid, tuple(uploads), tuple(pictures))
+        return (bool(cleaned) or steer.files) and self._inbox.put(steer)
 
     def redirect(self, text: str, *, uid: str | None = None) -> bool:
         """`main`'s redirect, from any thread: during a model request only that request is cut, its
@@ -617,7 +700,8 @@ class Session:
         self._compose()
 
     def _compose(self) -> None:
-        self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._personality) if part)
+        self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._device, self._personality)
+                                              if part)
 
     def _reading(self, on_event: EventSink | None) -> EventSink:
         """Keep the provider's counts `/context` reads: the turn's first reply and its newest."""
@@ -669,17 +753,29 @@ class Session:
         owners = set(self._setup.store.db.read(lambda conn: lineage.conversation(conn, self.id)))
         return reattach(self._tools, owners)
 
-    def ask_through(self, channel: Asking | None) -> None:
-        """A delegated child's questions go to *channel*, the asker of the parent's turn it works for (None: nobody
-        can answer them). Each of its turns asks through it bound to that turn's stop, so stopping the child
-        withdraws its open question; the question shows where the parent's turn shows its own."""
+    def ask_through(self, channel: Channel | None) -> None:
+        """A delegated child's questions go to *channel*: the asker of the parent's turn a waiting child works for,
+        or a background child's `Relay` to whichever parent turn runs when it asks (None: nobody can answer them).
+        Each of its turns asks through it bound to that turn's stop, so stopping the child withdraws its open
+        question; the question shows where the parent's turn shows its own."""
         self._channel = channel
+
+    def showing(self) -> Showing | None:
+        """This conversation's running turn, as the place a background child's question is shown; None between
+        turns or when nobody can answer one."""
+        return self._showing
 
     @property
     def tool_state(self) -> ConversationState:
         """What the conversation's tools share (its background processes among it): a host reads processes and
         sets `observe_process` here; the tools own what is in it."""
         return self._tools.state
+
+    @property
+    def mcp(self) -> Hub | None:
+        """This conversation's MCP servers and their connections (None: the profile has none). Hosts read
+        their status; the conversation owns and closes them."""
+        return self._setup.mcp
 
     def title(self, text: str) -> tuple[str, Source] | None:
         """`main`'s title for a conversation whose user wrote *text*: one side call to the
@@ -752,8 +848,8 @@ class Session:
         Only a real end calls it (exit, `/new`, delete, shutdown, expiry), never `close()`: a server closes and
         reopens Sessions from memory while their conversations go on (`main`'s `on_session_finalize`)."""
         plugins = self._setup.plugins
-        if self._finished or plugins is None or not plugins.any_hooks:
-            return
+        if self._finished or plugins is None or not plugins.any_hooks or not self.started:
+            return   # a conversation with no message never started, so it does not end either
         self._finished = True
         from hermes_plugin.hooks import SessionEnd
 
@@ -843,6 +939,25 @@ class Session:
         self._waiting += coalesce(_process_notice(event) for event in process_events(self._tools.state))
         return [*self._delegations.notices(), *self._waiting]
 
+    @property
+    def working_in_background(self) -> bool:
+        """A background child or process of this conversation still runs: closing it now would stop that work."""
+        built = self._built
+        if built is not None:
+            with built.lock:
+                if built.units:
+                    return True
+        return any(not process.finished for process in process_values(self._tools.state))
+
+    @property
+    def results_waiting(self) -> bool:
+        """Background delegation results recorded for this conversation and not yet in it (the delegation machinery
+        stays unloaded): a host that just opened it runs them as turns of their own. Results past replay (older than
+        48 h, or out of claims) are dropped first, as `main` drops them when a process starts."""
+        ledger = DelegationLedger(self._setup.store.db)
+        ledger.drop_unreplayable(self.id)
+        return bool(ledger.pending(self.id))
+
     def deliver(self, notice: Notice, on_event: EventSink | None = None, *, uid: str | None = None
                 ) -> TurnResult | None:
         """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
@@ -874,6 +989,23 @@ class Session:
         callable while a turn runs. Raises `ModelError` when no answer could be had."""
         return fork.side_question(self._route, self.surface, self.transcript.wire(), self._setup.environ, question)
 
+    def refine(self, focus: str = "") -> Refined:
+        """`/refine [focus]`: review this conversation for memory (and skills, when it has skill_manage) now, in the
+        background, whatever the cadence or `auxiliary.background_review.enabled` say; *focus* is what the person
+        wants it to prioritise. What it saves reaches `on_review`. Raises `SessionBusy` while a turn runs."""
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
+        try:
+            if not any(m.get("role") == "user" for m in self.transcript.messages):
+                return Refined.EMPTY
+            started = self._review.refine(
+                focus, self.transcript.wire(), skills="skill_manage" in self.surface.names, surface=self.surface,
+                tools=self._tools, request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
+                                                                           system_prefix=self._system_prefix))
+            return Refined.STARTED if started else Refined.UNAVAILABLE
+        finally:
+            self._lock.release()
+
     def on_review(self, listener: Callable[[ReviewSaved], None] | None) -> None:
         """Be told (from the review's thread) what a background review saved; None stops it. Show
         `event.summary(lookup)` (`main`'s "💾 Self-improvement review: ..." line)."""
@@ -896,7 +1028,8 @@ class Session:
                 self._built = Delegations(
                     Family(setup.home, setup.environ, setup.config, setup.route, setup.options, self._cwd, self.id,
                            child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers,
-                           setup.plugins, lambda: self.surface.delegation_backend, setup.launch_environ),
+                           setup.plugins, lambda: self.surface.delegation_backend, setup.launch_environ,
+                           self.showing),
                     setup.store.db, self._completion_ready)
             return self._built
 
@@ -947,7 +1080,7 @@ class _Inbox:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._pending: list[tuple[str, str | None]] = []
+        self._pending: list[PendingSteer] = []
         self._open = False
 
     def open(self) -> _Inbox:
@@ -955,13 +1088,13 @@ class _Inbox:
             self._open, self._pending = True, []
         return self
 
-    def put(self, text: str, uid: str | None) -> bool:
+    def put(self, steer: PendingSteer) -> bool:
         with self._lock:
             if self._open:
-                self._pending.append((text, uid))
+                self._pending.append(steer)
             return self._open
 
-    def take(self) -> tuple[tuple[str, str | None], ...]:
+    def take(self) -> tuple[PendingSteer, ...]:
         with self._lock:
             taken, self._pending = tuple(self._pending), []
             return taken
@@ -969,7 +1102,7 @@ class _Inbox:
     def close(self) -> tuple[str, ...]:
         with self._lock:
             self._open = False
-            left, self._pending = tuple(text for text, _uid in self._pending), []
+            left, self._pending = tuple(steer.words for steer in self._pending), []
             return left
 
 

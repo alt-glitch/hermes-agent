@@ -177,3 +177,24 @@ def test_migrate_into_a_profile_that_does_not_exist_yet(tmp_path: Path) -> None:
     done = hermes(tmp_path / "missing" / "home", "migrate", "claude-code")
     assert done.returncode == 1 and "Traceback" not in done.stderr, done.stderr
     assert "Importing other agents is not available in this version of Hermes" in done.stdout
+
+
+def test_chat_q_prints_the_memory_notice_before_the_reply(tmp_path: Path) -> None:
+    """`hermes chat -q` shows the left-out provider's sentence on stdout before the reply, as main prints its
+    provider notice there."""
+    home = tmp_path / "home"
+    home.mkdir()
+    server = fake_provider.serve([{"text": "Hello."}, {"text": "Hello."}], tmp_path / "requests.jsonl")
+    try:
+        (home / "config.yaml").write_text("memory:\n  provider: honcho\nmodel:\n  provider: custom\n  default: m\n"
+                                          f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        done = hermes(home, "chat", "-q", "Say hello.")
+        quiet = hermes(home, "chat", "-Q", "-q", "Say hello.")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert done.returncode == 0, done.stdout + done.stderr
+    sentence = "The Honcho memory provider is not available in this version of Hermes: built-in memory is used instead."
+    assert sentence in done.stdout and done.stdout.index(sentence) < done.stdout.index("Hello."), done.stdout
+    assert quiet.returncode == 0 and quiet.stdout == "Hello.\n", quiet.stdout   # -Q: the reply alone

@@ -54,6 +54,7 @@ class Live:
         self._turn = turn
         self._request: Cancel | None = None
         self._tools = False
+        self._yield = False                # a correction arrived while tools ran: a running command may yield
         self._pending: list[tuple[str, str | None]] = []
         self._partial: list[str] = []
         self.returned: list[tuple[str, str | None]] = []   # corrections the turn could not take
@@ -78,12 +79,12 @@ class Live:
     @contextmanager
     def running_tools(self) -> Generator[None]:
         with self._lock:
-            self._tools = True
+            self._tools, self._yield = True, False
         try:
             yield
         finally:
             with self._lock:
-                self._tools = False
+                self._tools, self._yield = False, False
 
     def streamed(self, text: str) -> None:
         with self._lock:
@@ -106,11 +107,23 @@ class Live:
             if not tools and request is not None:
                 self._pending.append((text, uid))
         if tools:
-            return steer(text, uid)
+            if not steer(text, uid):
+                return False
+            with self._lock:
+                self._yield = self._tools
+            return True
         if request is None:
             return False
         request.set(Stop("redirected"))   # a person's message cut in
         return True
+
+    def take_yield(self) -> bool:
+        """True once after a correction arrived while tools run: the foreground command that asks first hands itself
+        to the background (`main`'s `request_yield`/`consume_yield`, 463292351f), so the correction is not held
+        behind it; the round's later commands run as usual."""
+        with self._lock:
+            taken, self._yield = self._yield, False
+            return taken
 
     def give_back(self, correction: Correction) -> None:
         self.returned.append((correction.text, correction.uid))

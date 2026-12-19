@@ -2,10 +2,14 @@
 or starting a browser sign-in requires an explicit request against the reviewed revision."""
 
 import os
+import re
+import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from hermes.core.config.env import NAME, UNWRITABLE, write_denied
+from hermes.core.fs import LockTimeout
 from hermes.core.profiles.ownership import marker
 from hermes.rpc import mcp_types as mt
 from hermes.rpc import methods as m
@@ -31,6 +35,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MCP_PROBE)(probe)
     handlers.add(m.MCP_LOGIN)(login)
     handlers.add(m.MCP_LOGOUT)(logout)
+    handlers.add(m.MCP_SET_KEY)(set_key)
+    handlers.add(m.MCP_STATUS)(status)
 
 
 def _local(home: Home) -> None:
@@ -232,3 +238,105 @@ def logout(call: Call[Services], params: mt.McpRef) -> m.Ok:
     commands.logout(call.services.home, params.name)
     config_files.changed(call.services, "mcp_servers")
     return m.Ok()
+
+
+def set_key(call: Call[Services], params: mt.SetMcpKey) -> mt.McpKeySaved:
+    """`main`'s `mcp.servers.set_api_key`: the secret into `.env` first, then only a reference into config.yaml
+    (an HTTP server's `Authorization: Bearer ${VAR}` header, a local server's `env` entry). Other headers and
+    env entries stay as they are."""
+    home = call.services.home
+    _local(home)
+    variable = params.env_var.strip() or commands.api_key_name(params.name)
+    if not NAME.fullmatch(variable) or write_denied(variable):
+        raise Fail("invalid_params", "Use a variable name of letters, digits and _.", path="$.env_var")
+    entry = _reviewed(home, params)
+    if not isinstance(entry, Mapping):
+        raise Fail("invalid_params", "Invalid MCP server configuration.", path="$.name")
+    remote = bool(entry.get("url"))
+    value = params.value.strip()
+    if remote:
+        try:
+            value = commands.bearer_token(value)
+        except ValueError:
+            raise Fail("invalid_params", "Enter the API key or bearer token.", path="$.value") from None
+    if not value:
+        raise Fail("invalid_params", "Enter the API key or bearer token.", path="$.value")
+    if UNWRITABLE.search(value):
+        raise Fail("invalid_params", "A key cannot hold line breaks or NUL.", path="$.value")
+    try:
+        commands.store_secrets(home, {variable: value})
+    except LockTimeout:
+        raise Fail("busy", "Another program is writing .env; retry.") from None
+    config_files.changed(call.services, "secrets")
+    reference = "${" + variable + "}"
+
+    def change(doc: Document) -> None:
+        current = _entry(doc.data, params.name)
+        block = "headers" if remote else "env"
+        keyed = current.get(block) if isinstance(current, Mapping) else None
+        if not isinstance(keyed, Mapping):
+            doc.set(("mcp_servers", params.name, block), {})
+        if remote:
+            doc.set(("mcp_servers", params.name, "headers", "Authorization"), commands.bearer_header(variable))
+        else:
+            doc.set(("mcp_servers", params.name, "env", variable), reference)
+
+    config_files.write(home, change, params.revision)
+    config_files.changed(call.services, "mcp_servers")
+    return mt.McpKeySaved(env_var=variable, revision=config_files.read(home).revision)
+
+
+_SEEN = ("connected", "connecting", "failed", "lazy")
+# main's desktop `isLoopbackPreviewUrl` (lib/local-preview.ts): the hosts that are this machine.
+_LOOPBACK = re.compile(r"^(localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|::1)$")
+
+
+def _local_server(raw: object) -> bool:
+    """A spawned command or a loopback URL (main's `isLocalMcpServer`)."""
+    url = raw.get("url") if isinstance(raw, Mapping) else None
+    if not isinstance(url, str):
+        return True
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(_LOOPBACK.match((parts.hostname or "").rstrip(".")))
+
+
+def _status_row(name: str, raw: Mapping[str, object], configured: object | None) -> mt.McpServerStatus:
+    tools = raw.get("tools")
+    return mt.McpServerStatus(
+        name=name, transport=str(raw.get("transport", "")), tools=tools if isinstance(tools, int) else 0,
+        connected=raw.get("connected") is True, disabled=raw.get("disabled") is True,
+        status=str(raw.get("status", "configured")), needs_auth=raw.get("needs_auth") is True,
+        source="plugin" if configured is None else "config",
+        local=raw.get("transport") == "stdio" if configured is None else _local_server(configured))
+
+
+def status(call: Call[Services], params: m.Empty) -> mt.McpStatus:
+    """What the conversations open in this server last saw of each server (`main`'s `mcp.servers.status`). It
+    never connects, probes or starts a sign-in: a probe of its own raced start-up connections, evicted
+    single-session servers and opened sign-in tabs nobody asked for (`main` #133155, #89576, #142406)."""
+    home = call.services.home
+    env = config_files.environ(home)
+    configured = _entries(config_files.read(home).user)
+    rows: dict[str, mt.McpServerStatus] = {}
+    for name, raw in configured.items():
+        cfg, _problem = _parse(home, str(name), raw, env)
+        disabled = not server_enabled(raw if isinstance(raw, Mapping) else {})
+        rows[str(name)] = mt.McpServerStatus(
+            name=str(name), transport=str(cfg.transport) if cfg else "", tools=0, connected=False,
+            disabled=disabled, status="disabled" if disabled else "configured", needs_auth=False, source="config",
+            local=_local_server(raw))
+    for hub in call.services.engine.mcp_hubs():  # most recently used conversation first
+        for raw in hub.status():
+            name = str(raw.get("name", ""))
+            known = rows.get(name)
+            if known is None and name not in hub.plugin_servers:
+                continue  # removed from config.yaml since that conversation opened: it is not configured
+            if known is not None and known.disabled:
+                continue  # turned off in config.yaml: config wins over a conversation that still holds it
+            seen = _status_row(name, raw, configured.get(name))
+            if known is None or (known.status not in _SEEN and (seen.status in _SEEN or seen.needs_auth)):
+                rows[name] = seen
+    return mt.McpStatus(servers=tuple(rows.values()), checked_at=int(time.time() * 1000))

@@ -1539,7 +1539,7 @@
           "toggleFailed": "無法更新密碼管理器",
           "notInstalled": "未偵測到。安裝 {name} 命令列工具並登入後，Hermes 會自動偵測。",
           "disabledDesc": "已偵測到，但已為 Hermes 關閉。",
-          "lockedDesc": "已偵測到。代理需要登入資訊時會請你解鎖，也可立即解鎖。",
+          "lockedDesc": "已偵測到。解鎖後可在此查看其中的登入資訊。",
           "unlockedDesc": "本工作階段已解鎖。閒置 30 分鐘或關閉 Hermes 後會自動鎖定。",
           "statusLocked": "已鎖定",
           "statusNotDetected": "未偵測到",
@@ -8818,7 +8818,7 @@
           "credentials": "已儲存的憑證",
           "credentialsDesc": "登入資訊、卡片和地址，加密儲存。模型永遠看不到密碼。",
           "managers": "密碼管理工具",
-          "managersDesc": "每個工作階段解鎖一次，智慧體即可使用。",
+          "managersDesc": "解鎖後可在此查看其中的登入資訊。此版本中，智慧體只會填寫儲存在 Hermes 中的登入資訊。",
           "offline": "Hermes 目前離線。重新連線後將顯示已儲存的憑證。"
         },
         "configuration": {

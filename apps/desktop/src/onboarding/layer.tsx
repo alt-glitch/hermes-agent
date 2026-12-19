@@ -442,7 +442,11 @@ export const SetupLayer = () => {
   const services = useServices()
   const { backends, models, kv } = services
   const [skipped, setSkipped] = useState(() => kv.get(SKIPPED_KEY) === '1')
-  const [needsSetup, setNeedsSetup] = useState(false)
+  // The runtime check's answer for the catalog it was asked about: null until it answers.
+  const [needsSetup, setNeedsSetup] = useState<{
+    readonly catalog: unknown
+    readonly needed: boolean
+  } | null>(null)
   const catalog = useStore(models.state, state => state.value)
   const checking = !skipped && catalog !== null && needsRouteCheck(catalog)
   useEffect(() => {
@@ -452,7 +456,7 @@ export const SetupLayer = () => {
       .client()
       .then(client => client.call('setup.runtime_check', {}))
       .then(
-        result => active && setNeedsSetup(!result.choice),
+        result => active && setNeedsSetup({ catalog, needed: !result.choice }),
         // Transport failure is not evidence that a user lost their credentials.
         () => undefined,
       )
@@ -460,11 +464,24 @@ export const SetupLayer = () => {
       active = false
     }
   }, [backends, checking, catalog])
+  const shown = checking && needsSetup?.catalog === catalog && needsSetup.needed
+  // What the setup-sensitive guidance waits on (the usage-stats offer, the first launch's splash).
+  const phase =
+    catalog === null
+      ? 'unknown'
+      : !checking
+        ? 'settled'
+        : needsSetup?.catalog !== catalog
+          ? 'unknown'
+          : shown
+            ? 'shown'
+            : 'settled'
+  useEffect(() => services.setupPhase.set(phase), [phase, services.setupPhase])
   const later = () => {
     kv.set(SKIPPED_KEY, '1')
     setSkipped(true)
   }
-  return checking && needsSetup ? (
+  return shown ? (
     <Card key={JSON.stringify([backends.connection, backends.home()])} services={services} later={later} />
   ) : null
 }

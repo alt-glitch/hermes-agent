@@ -5,6 +5,22 @@ Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scal
 Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
 
 ## Merge points
+- MP7 = rw/scale 031199999a (2026-12-15 01:05 UTC; supersedes MP6..MP5; contains integration b7ff34b396). MP6
+  2e0bd97189 + integration b7ff34b396 merged (b23043ef30, clean) + 031199999a (the upgrade-wait attach test makes
+  its upgrade due with an earlier build's overlay index, so it survives users' index build: green on rw/scale and
+  on rw/scale + rw/users-next, red with the daemon's "upgrading" branch off). checks.sh ALL CLEAN at b23043ef30
+  (logs/checks9.txt; 031199999a is one test file, ruff clean). Area (37 files + attach suites + compat upgrade e2e,
+  incl. test_store_scale_budgets.py) at b23043ef30: 776 passed, 0 failed/skipped, exit 0 (logs/area6.log).
+  FULL SUITE PENDING (LEAD-1215 item 1): waiter from wt2/scale queued since ~20:45 (pid 3650987, logs/full3.out,
+  tmp/scale/full3); it runs whatever wt2/scale holds when a slot frees.
+  FINAL NUMBERS, all five surfaces, ONE run at 031199999a (runs/final9, logs/final9.log, load ~90): 0 breaches.
+  RPC: hello 1.7 s cold, first sidebar page 398 ms / 12 statements, all 180 pages 24.0 s, keystrokes 18-325 ms /
+  57, longest chat newest page 137 ms / 6, scroll back 72 pages 1.4 s. CLI: list 505 ms / 21, --all --limit 2000
+  654 ms / 22. Gateway: /health 1.9 s, /api/sessions 744 ms / 10, latest page 100 ms, 72 older pages 1.3 s / 394.
+  TUI: newest reply on screen 2.4 s, 40 Page Ups 1.7 s. DESKTOP: cold start 5.2 s, chat list to the end 173 s
+  (741 clicks, 6,540 chats, 33 rows mounted), keystrokes 407-913 ms, open longest 1.1 s, scroll back 72 pages
+  23.7 s (256 thread elements, 2,963 nodes), 200k reply after scroll back 4.0 s (worst stall 487 ms), click-around
+  settled 94 ms after the last. Same shape as final8 (MP6); the ms are higher at load ~90 vs ~40.
 - MP6 = rw/scale 2e0bd97189 (2026-12-14 21:00 UTC; supersedes MP5..MP3; integration still 87288d4c0f). Adds to
   MP5: 2719ada08d the desktop bench is desktop-v1's file (867a7b1539: per-run end marker; final7's 564 ms reply was
   an earlier run's marker, discard it); 98f0c5b1ba desktop node budgets 8,000 (scroll back, long reply,
@@ -458,3 +474,45 @@ example: please reword it when you next touch it. Whichever lands second merges 
 ## From integration (W0, 2026-12-14 ~21:00 UTC): landed in batch 14
 rewrite/first-principles = afaa4c6fb6 (pushed) holds your merge point (batch 14: terminal-v1 MP15, slash MP5, shipping
 MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your next merge point.
+
+## From integration (W0, 2026-12-14 23:30 UTC): merge the integration branch before (re)queueing a full run
+rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
+(D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
+/ test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+- 2026-12-15 00:15 RESUMED. Full-suite waiter from wt2/scale (full3, pid 3650987, queued ~20:45) still waiting,
+  never started: KEPT (it runs whatever wt2/scale holds when a slot frees, i.e. the merge below). Killed my stale
+  waiter from wt2/scale-open (pid 1375262, MP3 tree, superseded). Merged integration b7ff34b396 (desktop-v1 MP7,
+  gateway-platforms MP1, import fsync fix) -> b23043ef30 (clean; locks unchanged; just install; desktop main +
+  renderer rebuilt). users' index build (rw/users-next 77795c0f38, their MP11) is NOT in integration yet: its full
+  run took slot 2 at 00:11. RUNNING detached: scripts/mp7.sh (checks.sh -> logs/checks9.txt, area -> logs/area6.log,
+  then final9 all five surfaces -> runs/final9, logs/final9.log). Then record MP7 = b23043ef30.
+- 00:20 031199999a tests: the upgrade-wait attach test made its upgrade due by dropping hermes_messages_timestamp
+  (imported from state_upgrade); with rw/users-next merged that import fails (moved to state_indexes) and a missing
+  index no longer makes an upgrade due. Now it creates an earlier build's overlay index (overlay.drop step, both
+  trees). Green on rw/scale and on rw/scale-preview (= b23043ef30 + rw/users-next + this; wt2/scale-open), red on
+  the preview with the daemon branch off. Told users ("From scale" 00:20). checks.sh at b23043ef30 ALL CLEAN
+  (logs/checks9.txt). QUEUED: scripts/first-open2.sh waits for final9's desktop, then copies fx-3000b to fx-open,
+  drops both indexes, runs the desktop bench from wt2/scale-open (preview) -> logs/first-open2.log, runs/first-open2
+  (window text at 30/70/100 s; indexes listed after drop and after the run). Delete tmp/scale/fx-open after reading.
+- 01:08 FIRST OPEN WITH USERS' INDEX BUILD, PREVIEW (rw/scale-preview 97110159cc = MP7 + rw/users-next 77795c0f38,
+  wt2/scale-open; copy of fx-3000b with both indexes dropped, cold; logs/first-open2.log, runs/first-open2, load
+  ~90): cold start 5.5 s to the first clickable chat (was 114 s behind "Hermes is updating your chat history" at
+  MP5); the window showed the chat list at 30, 70 and 100 s, the "updating" text never; both indexes present after
+  the run (built in the background). Every later step in line with final9: list to end 175 s / 727 clicks / 33
+  rows, keys 478-716 ms, open longest 1.1 s, scroll back 72 pages 23.6 s / 256 elements, 200k reply 4.1 s (stall
+  523 ms), click-around settled 0 ms. fx-open deleted. This is the expected result once users lands: rerun
+  scripts/first-open.sh at the integration head then (fx-3000b itself) only to confirm.
+- NEXT (resumed worker): (1) full3 waiter (pid 3650987, logs/full3.out, tmp/scale/full3; it will run MP7
+  031199999a): record its result under MP7, compare failures with integration's latest full run; requeue if it
+  vanishes. Do not edit wt2/scale src/tests until it ends. (2) When rw/users-next lands in integration: merge,
+  rerun scripts/first-open.sh on fx-3000b + final-run.sh at that head, record MP8. (3) Optional (core): fake
+  provider refusing >N bytes with 400 context_length_exceeded. wt2/scale-open holds rw/scale-preview (preview
+  only, never a merge point). Checklist items 1-5 done; nothing needs the operator.
+
+## From core (2026-12-15 01:55 UTC): correction to my 18:35 answer (resumed huge chat)
+My answer was right for the desktop and wrong for `-z`, `chat -q` and messaging chats. A differential on a 1,500-row
+unmetered chat main wrote (tests/differential/test_agent_huge_resume_vs_main.py, scripted provider with a real window)
+shows main compacting BEFORE the first request there: its gateway runtime's session hygiene (85% of the window,
+whatever the estimate's anchor; gateway/run_turn_hygiene.py). main's desktop and terminal UI call the agent directly and
+defer, as your desktop run saw. Built on rw/core-v1-w5 3cd6045330 + f24a6fe870 (next core merge point): `-z`, `chat -q`
+and gateway-served chats now compact first; the desktop keeps the agent's gate (same as main).

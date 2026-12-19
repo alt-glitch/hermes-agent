@@ -1,0 +1,72 @@
+{
+ "type": "object",
+ "properties": {
+  "status": {
+   "type": "string",
+   "enum": [
+    "all",
+    "completed",
+    "incomplete"
+   ],
+   "description": "Default incomplete."
+  },
+  "due_start": {
+   "type": "string",
+   "description": "Only reminders due at or after this ISO 8601 date and time with timezone."
+  },
+  "due_end": {
+   "type": "string",
+   "description": "Only reminders due before this (exclusive). For overdue reminders pass the current time with status incomplete."
+  },
+  "include_undated": {
+   "type": "boolean",
+   "description": "Also return reminders with no due date. Default true without a due range, false with one."
+  },
+  "completed_start": {
+   "type": "string",
+   "description": "Only with status completed: completed at or after this. Defaults to one year ago."
+  },
+  "completed_end": {
+   "type": "string",
+   "description": "Only with status completed: completed before this (exclusive)."
+  },
+  "list_ids": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "maxItems": 50,
+   "description": "Only these lists, by id from lists in an earlier result."
+  },
+  "query": {
+   "type": "string",
+   "maxLength": 200,
+   "description": "Case-insensitive text to find in the title or notes."
+  },
+  "limit": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 100,
+   "description": "Default 50."
+  },
+  "offset": {
+   "type": "integer",
+   "minimum": 0,
+   "description": "Skip this many matches; pass next_offset from the previous page."
+  },
+  "device_id": {
+   "type": "string"
+  },
+  "wait_seconds": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 20
+  },
+  "notify_when_ready": {
+   "type": "boolean",
+   "description": "Default true. When pending and push is configured, schedule one Hermes reply after data arrives or expires."
+  }
+ },
+ "required": [],
+ "additionalProperties": false
+}

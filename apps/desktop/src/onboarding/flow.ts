@@ -8,6 +8,9 @@ import type { ModelCatalog, ProviderEntry } from '@hermes/wire'
 
 /** A registered provider can still be missing its key. Ask about the effective route
  * before opening setup, because an explicit key or a fallback can still serve it. */
+/** The first-run setup card: not known yet (catalog or runtime check pending), on screen, or settled. */
+export type SetupPhase = 'unknown' | 'shown' | 'settled'
+
 export const needsRouteCheck = (catalog: ModelCatalog): boolean => {
   const active = catalog.providers.find(provider => provider.id === catalog.current?.provider)
   return !active?.configured && active?.credential?.state !== 'cooling'

@@ -143,6 +143,7 @@ class StoredSession:
     preloaded_skills: str = ""
     reasoning: str | None = None
     billing_base_url: str | None = None
+    stable_prompt_chars: int = 0       # the prompt's stable head, its own cache breakpoint (0: none recorded)
 
     def replay(self) -> tuple[list[MessageRecord], UsageAnchor | None]:
         """Repair only the model's history. Preserve the displayed rows and any exact API bytes."""
