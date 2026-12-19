@@ -15,7 +15,7 @@ from typing import Any, Final
 
 from hermes.core.config.views import VaultSection
 from hermes.core.redact import OneTimeCode
-from hermes.core.units import Seconds
+from hermes.core.units import seconds
 from hermes.tools.browser import session
 from hermes.tools.browser.session import BrowserState, Kind
 from hermes.tools.browser.vault import page as _vault_page
@@ -26,7 +26,7 @@ from hermes.tools.registry.types import ToolContext
 
 _PHONE = re.compile(r"(?:\(\s*)?\+?[\d\s().-]+")
 
-CODE_LIFETIME: Final = Seconds(600.0)   # a typed or generated code is spent or stale well before this
+CODE_LIFETIME: Final = seconds(600)   # a typed or generated code is spent or stale well before this
 
 
 def _dump(payload: dict[str, Any]) -> str:
