@@ -139,12 +139,14 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             except (OSError, ValueError, Unreadable):
                 answer = ""
             await asyncio.to_thread(book.finish, claimed, text=answer)
+            host.changed(room)
             continue
         member = turn.lead if isinstance(turn, Routing) else turn.member
         if member is None:
             raise Refused("This group has no responder.")
         if member.peer is not None:
             async def pending(post: str = turn.post.event_id) -> bool:
+                host.moved(room)   # the member's run as last read: its page hears of a new tool or approval
                 return post in await asyncio.to_thread(book.pending, room)
 
             try:
@@ -159,13 +161,16 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             if isinstance(outcome, peer_turns.Closed):   # an earlier Discard went through there: end it as one
                 if isinstance(turn, Routing):
                     await asyncio.to_thread(book.finish, turn, error="discarded")
+                    host.changed(room)
                 else:
                     await asyncio.to_thread(book.finish, turn, discarded=True)
+                    host.changed(room)
                 continue
             if outcome is None:
                 await asyncio.to_thread(book.defer, turn)
                 return
             await asyncio.to_thread(book.finish, turn, text=outcome[0], error=outcome[1])
+            host.changed(room)
             continue
         app = host.peers(member.profile)
         if app is None:
@@ -194,6 +199,7 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
                     # task may already hold the session. Only the requested input can stop.
                     live.cancel_request(session, RequestId(turn.run_request))
                     return
+                host.moved(room)
                 await asyncio.sleep(0.15)
             answer = await asyncio.to_thread(_reply, app, session, turn.run_request)
         except BusyElsewhere as busy:
@@ -210,6 +216,7 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             return
         text, error = answer
         await asyncio.to_thread(book.finish, turn, text=text, error=error)
+        host.changed(room)
 
 
 async def _guarded(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) -> None:
@@ -219,6 +226,8 @@ async def _guarded(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
         log.warning("Group unavailable: %s", error)
     except Exception:
         log.exception("Group worker failed")
+    finally:
+        host.changed(room)   # held, paused, done or failed: what the page shows has moved
 
 
 async def drive(host: LocalGroups, cwd: str) -> None:

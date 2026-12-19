@@ -378,6 +378,7 @@ export class SessionState {
       case 'sessions.changed':
       case 'config.changed':
       case 'bot_relay.outbox.pending':
+      case 'groups.changed':
       case 'plugin.event':
         return
       case 'delegation.changed':

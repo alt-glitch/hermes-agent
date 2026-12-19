@@ -56,6 +56,7 @@ export class LinePrinter {
         return
       case 'config.changed':
       case 'bot_relay.outbox.pending':
+      case 'groups.changed':
       case 'history.rewound':
       case 'message.committed':
       case 'message.started':

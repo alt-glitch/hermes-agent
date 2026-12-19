@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 from tests.differential.baseline import requires_baseline, run_baseline
+from tests.e2e.test_bot_relay_gateway import _server_events, _server_stream
 
 HERMES = str(Path(sys.executable).parent / "hermes")
 KEY = "test-key-0123456789abcdef"
@@ -354,6 +355,15 @@ def _until(check: Callable[[], Any], timeout: float = 60) -> Any:
     return found
 
 
+def _moved(stream: Any, room: str, seconds: float) -> bool:
+    """Whether a `groups.changed` naming *room* arrives on the desktop's server stream within *seconds*."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if any(e["room_ids"] == [room] for e in _server_events(stream, "groups.changed", deadline - time.monotonic())):
+            return True
+    return False
+
+
 def _log(home: Path) -> dict[str, Any]:
     return _rpc(home, "groups.log", room_id="room-across")["result"]
 
@@ -370,9 +380,13 @@ def test_a_member_on_another_computer_answers_in_the_group_and_asks_its_approval
         _home_client, home = gateway("approvals:\n  mode: manual\n")
         group, granted = _registered(home, member)
         assert _register(home, granted)["result"]["registered"] is True
-        sent = _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
-                    request="ask-scout", text="@scout please tidy the temp folder")
-        assert sent["result"] == {"seq": 1, "duplicate": False}
+        with _server_stream(home) as stream:
+            sent = _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"],
+                        revision=group["revision"], request="ask-scout", text="@scout please tidy the temp folder")
+            assert sent["result"] == {"seq": 1, "duplicate": False}
+            # main's groups.changed: an open page hears of the post, then of the member's approval, by push.
+            assert _server_events(stream, "groups.changed", 30) == [{"kind": "groups.changed", "room_ids": None}]
+            assert _moved(stream, "room-across", 60)
 
         def approval() -> dict[str, Any] | None:
             activity = _log(home)["activity"] or {}

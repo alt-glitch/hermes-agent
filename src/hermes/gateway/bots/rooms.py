@@ -28,6 +28,7 @@ from hermes.core.platform import system_tool
 from hermes.gateway.bots import grants, peer_seats, peer_turns
 from hermes.gateway.bots.peer_client import PeerClient
 from hermes.gateway.bots.peer_turns import PeerRun
+from hermes.rpc import events as ev
 from hermes.rpc.group_types import GroupDecision, MemberAnswering, PeerRoute, RegisterRoomMember, RoomMemberRegistered
 from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt
 from hermes.store.rooms import (
@@ -166,6 +167,8 @@ class LocalGroups:
         self.wake = asyncio.Event()
         self.runs: dict[RoomId, MemberRun | PeerRun] = {}
         """Memory only: what a restart loses is a held turn, read from the room log."""
+        self.shown: dict[RoomId, MemberAnswering | None] = {}
+        """The live activity each group's page was last told about (`moved`), owned by the driver's loop."""
 
     def _run(self, room: RoomId, task: str, attempt: int) -> MemberRun | PeerRun | None:
         run = self.runs.get(room)
@@ -196,7 +199,29 @@ class LocalGroups:
         return live.respond(run.session, prompt, ApprovalAnswer(decision=decision))
 
     def notify(self) -> None:
+        """A client changed a group: the driver looks at once, and every open group page reads again."""
+        self._changed(None)
         self.loop.call_soon_threadsafe(self.wake.set)
+
+    def changed(self, room: RoomId) -> None:
+        """The driver moved *room* (an answer, a hold, a pause): its open pages read it again."""
+        self.shown.pop(room, None)
+        self._changed((room,))
+
+    def moved(self, room: RoomId) -> None:
+        """While a member answers: tell the room's pages only when what they show live has changed (a tool, an
+        approval), not at every look the driver takes."""
+        run = self.runs.get(room)
+        now = None if run is None else self.answering(room, run.task, run.attempt)
+        if room in self.shown and self.shown[room] == now:
+            return
+        self.shown[room] = now
+        self._changed((room,))
+
+    def _changed(self, rooms: tuple[RoomId, ...] | None) -> None:
+        app = self.peers(self.home.profile.name)
+        if app is not None:
+            app.services.streams.emit(None, ev.GroupsChanged(room_ids=rooms))
 
     def book(self, *, create: bool = False) -> RoomBook | None:
         authority = gateway_id(self.home.root)

@@ -7,7 +7,7 @@ import {
   type ResolveGroupPause,
   type RoomId,
 } from '@hermes/wire'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
 import type { Translator } from '../i18n/load'
@@ -22,6 +22,7 @@ import { AgentOrb } from '../ui/agent-orb'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { assignmentLabel, memberId, readGroup } from './group-history'
+import { pollDelay, useGroupChanges } from './group-changes'
 import { useGroupRecovery } from './group-recovery'
 import { usePeerSeats } from './group-peer-seats'
 import { PeerState } from './group-peer-state'
@@ -71,7 +72,8 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   const [refresh, setRefresh] = useState(0)
   const latest = useRef<GroupLog | null>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
-  const reload = () => setRefresh(n => n + 1)
+  const reload = useCallback(() => setRefresh(n => n + 1), [])
+  const pushed = useGroupChanges(backends, room, reload)
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
@@ -95,7 +97,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
         if (!signal.aborted)
           timer = window.setTimeout(
             () => void update(),
-            latest.current?.pending.length || behind(latest.current) ? 450 : 3000,
+            pollDelay(pushed, Boolean(latest.current?.pending.length || behind(latest.current))),
           )
       }
     }
@@ -104,7 +106,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [room, backends, bots, refresh])
+  }, [room, backends, bots, refresh, pushed])
 
   const stale = !!readError || behind(log)
   const delivery = useGroupRecovery(room, log, pending || stale)

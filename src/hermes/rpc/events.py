@@ -361,11 +361,21 @@ class RelayPending:
     kind: Literal["bot_relay.outbox.pending"] = "bot_relay.outbox.pending"
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GroupsChanged:
+    """Server stream: a group's log, pending turns or live activity moved; an open group page reads it again now
+    (main's `groups.changed`) instead of at its next poll."""
+
+    kind: Literal["groups.changed"] = "groups.changed"
+    room_ids: tuple[str, ...] | None = None
+    """The groups that moved; None: every open group reads again."""
+
+
 type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
     | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged | PluginEvent
-    | ProcessChanged | ProcessOutput | DelegationChanged | ProgramChanged | RelayPending
+    | ProcessChanged | ProcessOutput | DelegationChanged | ProgramChanged | RelayPending | GroupsChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,

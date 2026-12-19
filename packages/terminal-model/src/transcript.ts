@@ -317,6 +317,7 @@ export class Transcript {
         return true
       case 'config.changed':
       case 'bot_relay.outbox.pending':
+      case 'groups.changed':
       case 'history.rewound':
       case 'notice':
       case 'plugin.event':

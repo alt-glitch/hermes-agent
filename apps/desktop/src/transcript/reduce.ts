@@ -477,6 +477,7 @@ const applyEvent = (t: Transcript, event: Event): Transcript => {
     case 'sessions.changed':
     case 'config.changed':
     case 'bot_relay.outbox.pending':
+    case 'groups.changed':
     case 'plugin.event':
     case 'delegation.changed':
     case 'process.changed':

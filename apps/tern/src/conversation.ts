@@ -125,6 +125,7 @@ export class Conversation {
         break
       case 'config.changed':
       case 'bot_relay.outbox.pending':
+      case 'groups.changed':
       case 'history.rewound':
       case 'process.output':
       case 'message.committed':
