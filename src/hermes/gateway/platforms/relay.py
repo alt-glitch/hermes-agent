@@ -146,8 +146,8 @@ def _media(event: Mapping[str, object]) -> tuple[MediaRef, ...]:
         meta = entry if isinstance(entry, Mapping) else {}
         mime = _text(meta.get("mime")) or _text(mime_alt)
         size = meta.get("size")
-        kind = _KINDS.get(str(meta.get("kind") or ""), None) or _KINDS.get((mime or "").split("/", 1)[0],
-                                                                       MediaKind.DOCUMENT)
+        kind = (_KINDS.get(str(meta.get("kind") or ""))
+                or _KINDS.get((mime or "").split("/", 1)[0], MediaKind.DOCUMENT))
         found.append(MediaRef(kind, url, mime, _text(meta.get("filename")) or _text(name_alt),
                               size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None))
     return tuple(found)
