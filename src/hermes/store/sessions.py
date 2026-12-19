@@ -292,7 +292,7 @@ class SessionStore:
             self._pricing = updated
         return True
 
-    def close_lost_turn(self, session_id: str, boundary: MessageRecord) -> bool:
+    def close_lost_turn(self, session_id: SessionId, boundary: MessageRecord) -> bool:
         """`main`'s `close_discarded_turn`: a turn a dead process lost left the person's words last in *session_id*;
         *boundary* (a Hermes-authored `failed_turn` row) closes it in one transaction, so the next message is not
         joined to them and resent as context. False (nothing written) when the tail is not an open user row."""

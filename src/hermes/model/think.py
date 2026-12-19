@@ -144,11 +144,11 @@ class Scrubber:
                 hits.append((at, len(tag)))
         return min(hits) if hits else (-1, 0)
 
-    def _boundary(self, buf: str, at: int, shown: list[str]) -> bool:
+    def _boundary(self, buf: str, index: int, shown: list[str]) -> bool:
         ended_line = shown[-1].endswith("\n") if shown else self._ended_line
-        if at == 0:
+        if index == 0:
             return ended_line
-        before = buf[:at]
+        before = buf[:index]
         newline = before.rfind("\n")
         return (ended_line if newline == -1 else True) and before[newline + 1:].strip() == ""
 

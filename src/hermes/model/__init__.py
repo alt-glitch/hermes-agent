@@ -376,6 +376,7 @@ __all__ += [
     "repetition",
     "routing",
     "runtimes",
+    "think",
     "types",
     "views",
     "vision",
