@@ -273,8 +273,9 @@ class TeamsAdapter:
                                                     content_url=f"data:{kind};base64,{base64.b64encode(data).decode()}"))
             if out.file.caption and not text:
                 text = out.file.caption
-        if isinstance(out.native, OutImage):   # by its URL, typed as `main`'s `send_image` typed every picture
-            activity.add_attachments(sdk.Attachment(content_type="image/png", content_url=out.native.url))
+        if isinstance(out.native, OutImage):   # by its URL, typed by its path as `main`'s `_send_media_attachment`
+            kind = mimetypes.guess_type(out.native.url.split("?")[0])[0] or _DEFAULT_MIME[MediaKind.IMAGE]
+            activity.add_attachments(sdk.Attachment(content_type=kind, content_url=out.native.url))
             text = text or out.native.alt or None
         if isinstance(out.native, OutApproval):
             activity.add_card(approval_card_of(out.native))

@@ -32,7 +32,7 @@ from typing import Any
 from tests.integration.whatsapp_cloud_standin import PHONE_ID, VERSION, StandIn, deliver
 from tests.integration.whatsapp_standin import free_port
 
-from capabilities.harness import FILES, Rig, Step, approval, file, inbound, linked
+from capabilities.harness import FILES, Rig, Step, approval, file, inbound, linked, pictures
 from hermes.gateway import ChatRef, ChatType, Inbound, Outcome, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.whatsapp_cloud import WhatsAppCloudAdapter, create
 from hermes.gateway.platforms.whatsapp_cloud.inbound import translate
@@ -50,6 +50,7 @@ APPROVAL = Step("approval", {"command": "rm -rf build/", "reason": "recursive de
 CASES = {
     "outbound:image": file("image", "photo.png"),
     "linked:image": linked("photo.png", "a photo"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", "a dance"), ("photo.jpg", "a cat")),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
