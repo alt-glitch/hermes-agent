@@ -30,9 +30,13 @@ def silent_tcp() -> Iterator[str]:
                 return
             conn.close()
 
-    threading.Thread(target=accept, daemon=True).start()
+    acceptor = threading.Thread(target=accept, daemon=True)
+    acceptor.start()
     yield f"ws://127.0.0.1:{listener.getsockname()[1]}/devtools/browser/x"
+    listener.shutdown(socket.SHUT_RDWR)   # wakes the blocked accept(); close alone does not
     listener.close()
+    acceptor.join(timeout=5)
+    assert not acceptor.is_alive()
 
 
 @pytest.fixture
@@ -42,9 +46,12 @@ def hangs_up() -> Iterator[str]:
         connection.socket.shutdown(socket.SHUT_RDWR)   # no close frame: the browser died
 
     with serve(handler, "127.0.0.1", 0) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        serving = threading.Thread(target=server.serve_forever, daemon=True)
+        serving.start()
         yield f"ws://127.0.0.1:{server.socket.getsockname()[1]}/devtools/browser/x"
         server.shutdown()
+    serving.join(timeout=5)
+    assert not serving.is_alive()
 
 
 @pytest.mark.parametrize("endpoint", ["silent_tcp", "hangs_up"])
