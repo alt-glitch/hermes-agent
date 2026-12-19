@@ -3383,7 +3383,10 @@ export interface BillingState {
   readonly monthly_spent_usd: string | null;
   /** The cap is the Portal's default ceiling, not one the account set (main's isDefaultCeiling). */
   readonly monthly_cap_default: boolean;
-  /** The account's organisation id: the Portal's manage-subscription page takes it (main's org_id), "" when unknown. */
+  /**
+   * The account's organisation id ("" when unknown): the Portal's manage-subscription page takes it (main's
+   * org_id).
+   */
   readonly org_id: string;
 }
 

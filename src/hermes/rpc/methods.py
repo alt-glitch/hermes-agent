@@ -2204,7 +2204,8 @@ class BillingState:
     monthly_cap_default: bool = False
     """The cap is the Portal's default ceiling, not one the account set (main's isDefaultCeiling)."""
     org_id: str = ""
-    """The account's organisation id: the Portal's manage-subscription page takes it (main's org_id), "" when unknown."""
+    """The account's organisation id ("" when unknown): the Portal's manage-subscription page takes it (main's
+    org_id)."""
 
 
 BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",
