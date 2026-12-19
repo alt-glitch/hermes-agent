@@ -1039,7 +1039,7 @@ test("main's Ink-only commands left out: each says so plainly, and nothing runs 
   const cases: [string, string][] = [
     [
       '/connectors',
-      '`/connectors` is not in this version of the terminal. Connector accounts: `hermes connectors`',
+      '`/connectors` is not in this version of the terminal. Manage connector accounts with `hermes connectors` or in the desktop.',
     ],
     [
       '/replay list',
@@ -1048,7 +1048,7 @@ test("main's Ink-only commands left out: each says so plainly, and nothing runs 
     ['/replay-diff 1 2', '`/replay-diff` is not in this version of the terminal.'],
     [
       '/widgets-reload',
-      '`/widgets-reload` is not in this version of the terminal. Widget apps are not loaded here',
+      '`/widgets-reload` is not in this version of the terminal. Widget apps are not loaded here; nothing in tui-widgets was changed.',
     ],
   ]
   for (const [line, said] of cases) {
