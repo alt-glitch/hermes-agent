@@ -625,8 +625,8 @@ class Session:
     def _close_failed(self, result: TurnResult, start: int) -> None:
         """`main`'s failed-turn boundary: a turn that ended without an answer and left its request
         (or a tool result) last gets a notice row (`Transcript.close_failed`): sent to the model with what follows,
-        shown by a client as Hermes's, not the model's. Not for an overflow (more rows would only grow what did not fit) nor a
-        content-policy refusal."""
+        shown by a client as Hermes's, not the model's. Not for an overflow (more rows would only grow what did not
+        fit) nor a content-policy refusal."""
         rows = self.transcript.messages
         if result.reason in (EndReason.ANSWER, EndReason.BUDGET) or not rows or rows[-1].get("role") not in (
                 "user", "tool"):
