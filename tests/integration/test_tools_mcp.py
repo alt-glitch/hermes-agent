@@ -361,6 +361,23 @@ def test_untrusted_server_asks_before_each_tool(profile: Any) -> None:
     assert len(p.asked) == 2
 
 
+def test_always_on_an_untrusted_tool_is_a_standing_permission(profile: Any) -> None:
+    """"Always" is kept (`command_allowlist`, under main's `mcp:<server>/<tool>` key, tools/mcp/policy.py
+    `_trust_approval_key`): a later conversation runs the tool without asking. Before, it was kept for this
+    conversation only, as "session" is (harness 41)."""
+    from hermes.tools.questions.types import ApprovalReply
+
+    p = profile(stdio_entry("u", trust="untrusted"))
+    surface = p.surface()
+    p.answers = [ApprovalReply("always"), ApprovalReply("deny")]
+    assert result(p.call(surface, "mcp__u__echo", {"text": "a"}, p.ctx())) == {"result": "a"}
+    assert "mcp:u/echo" in (p.path / "config.yaml").read_text()
+    assert result(p.call(surface, "mcp__u__echo", {"text": "b"}, p.ctx())) == {"result": "b"}   # a new conversation
+    assert result(p.call(surface, "mcp__u__add", {"a": 1, "b": 2}, p.ctx()))["error"].startswith(
+        "The user did not approve running MCP tool 'add'")                                    # another tool asks
+    assert len(p.asked) == 2
+
+
 def test_building_tools_imports_no_sdk_and_waits_at_most_the_discovery_timeout(profile: Any, tmp_path: Path) -> None:
     """A server that never answers costs a surface build the discovery window, not more."""
     hang = tmp_path / "hang.py"

@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.redact import SECRET_HEADER_NAME_LIST, Mode, Redactor, RedactPolicy, is_secret_field_name
 from hermes.model import Cancelled
+from hermes.tools.approval.grants import remember_always
+from hermes.tools.approval.policy import read_allowlist
 from hermes.tools.mcp import render, result_images
 from hermes.tools.mcp.client.connection import Connection, describe
 from hermes.tools.mcp.client.jsonrpc import Closed, HttpRefused, RpcError
@@ -129,9 +131,9 @@ class Route:
 def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext) -> str | None:
     if route.config.trust == "full":
         return None
-    key = f"mcp:{target.server}/{target.tool}"
+    key = f"mcp:{target.server}/{target.tool}"   # main's `_trust_approval_key`
     approvals = ctx.state.approvals
-    if approvals.yolo or key in approvals.session_keys:
+    if approvals.yolo or key in approvals.session_keys or key in read_allowlist(ctx.config.get("command_allowlist")):
         return None
     s, t = target.server, target.tool
     blocked = (f"The user did not approve running MCP tool '{t}' on untrusted server '{s}'. The command was NOT run. "
@@ -149,6 +151,8 @@ def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolConte
         return error(blocked)
     if reply.decision in ("session", "always"):
         approvals.session_keys.add(key)
+    if reply.decision == "always":   # a standing permission, as main's remember_key grant (`command_allowlist`)
+        remember_always(ctx.home.path, (key,))
     return None
 
 
