@@ -85,7 +85,7 @@ const paste = async (app: AppWindow, text: string): Promise<void> => {
 }
 
 // main paste-to-focus.ts (34e4ca14e8): a paste on the chrome is the composer's paste, by its own rules.
-test('portal: a paste with nothing focused lands in the composer, a long one as its file', async () => {
+test('portal: a paste with nothing focused lands in the composer: text, a long one as its file, an image', async () => {
   const world = await World.create([{ text: 'Read it.' }])
   try {
     const app = await world.launch()
@@ -101,10 +101,34 @@ test('portal: a paste with nothing focused lands in the composer, a long one as 
         'the long paste as a file',
       )
       expect(await app.eval<string>(boxText)).toBe('Shipping notes for Friday')
+      // An image on the clipboard attaches, as a paste in the box does.
+      await app.eval(`(document.querySelector(${JSON.stringify(TEXTBOX)}).blur(), true)`)
+      await app.eval(`(async () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 4
+        canvas.height = 4
+        canvas.getContext('2d').fillRect(0, 0, 4, 4)
+        const png = await new Promise(done => canvas.toBlob(done, 'image/png'))
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+        return true
+      })()`)
+      const v = { key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...v, commands: ['paste'] })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...v })
+      await app.waitFor(
+        "document.querySelectorAll('.composer-attachment-tile').length === 2",
+        'the pasted image beside the file',
+      )
+      // Send waits for the image's upload.
+      await app.waitFor(
+        "document.querySelector('.portal-composer-send')?.disabled === false",
+        'the image uploaded',
+      )
       await app.press('Enter')
       await app.waitFor(has('Read it.'), 'the reply')
       const request = world.requests().find(({ body }) => body['stream'] === true)
       expect(JSON.stringify(request?.body['messages']).includes('Shipping notes for Friday')).toBe(true)
+      expect(JSON.stringify(request?.body['messages']).includes('image')).toBe(true)
     })
   } finally {
     world.close()
