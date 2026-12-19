@@ -100,12 +100,13 @@ def test_linked_pictures_follow_the_text_as_a_photo_and_an_animation(gateway, pi
     reply = f"Here is the cat:\n\n![a cat]({pictures}/cat.png)\n\n\n\nAnd a dance <img src=\"{pictures}/dance.gif\">"
     standin, _home = gateway([{"text": reply}], "security:\n  allow_private_urls: true\n")
     standin.user_says("show me")
-    standin.wait(lambda: standin.sent("sendAnimation"))
+    standin.wait(lambda: standin.sent("sendAnimation") and standin.sent("sendPhoto"))
     writes = _writes(standin)
-    assert [name for name, _ in writes] == ["sendMessage", "sendPhoto", "sendAnimation"]
+    # `main`'s Telegram sends a reply's GIFs one by one ahead of its photos (`send_multiple_images`)
+    assert [name for name, _ in writes] == ["sendMessage", "sendAnimation", "sendPhoto"]
     assert writes[0][1]["text"] == "Here is the cat:\n\nAnd a dance"
-    assert (writes[1][1]["photo"], writes[1][1]["caption"]) == (f"{pictures}/cat.png", "a cat")
-    assert writes[2][1]["animation"] == f"{pictures}/dance.gif" and "caption" not in writes[2][1]
+    assert writes[1][1]["animation"] == f"{pictures}/dance.gif" and "caption" not in writes[1][1]
+    assert (writes[2][1]["photo"], writes[2][1]["caption"]) == (f"{pictures}/cat.png", "a cat")
 
 
 def test_a_photo_url_the_guard_refuses_goes_as_its_link(gateway, pictures: str) -> None:
