@@ -6,8 +6,10 @@ and turns, stops when it stops, and says what it is doing.
 The home is written through the store's own write path; a file `main` wrote is this file without the two indexes
 (`main`'s schema has neither: `hermes.store.state_indexes`)."""
 
+import os
 import sqlite3
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
@@ -22,6 +24,7 @@ from hermes.core.units import Seconds, seconds
 from hermes.rpc import assembly
 from hermes.rpc import events as ev
 from hermes.rpc.types import SessionId as WireSessionId
+from hermes.services.backup.sqlite import restore_into
 from hermes.store.catalog import Catalog
 from hermes.store.db import Database, build_lock, wanted_lock
 from hermes.store.queries import SessionQuery, query
@@ -202,6 +205,47 @@ def test_a_write_from_a_connection_the_server_does_not_own_lands_mid_build(home:
         db.close()
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM messages WHERE content = 'sent mid-build'").fetchone() == (1,)
+    assert _missing(home) == ()
+
+
+def test_a_restore_into_the_live_file_lands_mid_build_and_the_build_finishes_on_its_rows(
+        home: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """`hermes import` and the update's state.db guard write a backup into the live file page by page, outside
+    `Database`. `main` has no build to wait for, so such a restore made while a gateway builds must not wait for the
+    whole build (82 s on the scale fixture) or give up: the build gives way, the restore lands, and the build then
+    runs again on the restored rows."""
+    path = home / "state.db"
+    staged = tmp_path_factory.mktemp("archive") / "state.db"
+    with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(staged)) as copy:
+        source.backup(copy)
+    with closing(sqlite3.connect(staged)) as conn:
+        conn.execute("DELETE FROM messages WHERE session_id = 's001'")
+        conn.commit()
+    said: list[IndexProgress] = []
+    restoring: list[threading.Thread] = []
+
+    def report(progress: IndexProgress) -> None:
+        said.append(progress)
+        if progress.phase is Phase.STARTED and not restoring:
+            restoring.append(threading.Thread(target=restore_into, args=(staged, path)))
+            restoring[0].start()
+            # The build goes on once the restore says it waits: it then gives way mid-statement, whatever the load.
+            deadline = time.monotonic() + WAIT
+            while not probe_held(wanted_lock(path)):
+                assert time.monotonic() < deadline, "the restore never asked the build to give way"
+                os.sched_yield()
+
+    build = IndexBuild(path, busy=lambda: False, report=report, settle=NOW)
+    try:
+        assert build.start()
+        assert build.wait(WAIT)
+        restoring[0].join(WAIT)
+    finally:
+        build.close()
+    assert [p.phase for p in said] == [Phase.STARTED, Phase.PAUSED, Phase.DONE]
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM messages WHERE session_id = 's001'").fetchone() == (0,)
+        assert conn.execute("SELECT COUNT(*) FROM messages").fetchone() == ((SESSIONS - 1) * ROWS,)
     assert _missing(home) == ()
 
 

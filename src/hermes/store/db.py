@@ -48,6 +48,17 @@ def wanted_lock(path: Path) -> str:
     return f"{path}.build-wanted.lock"
 
 
+@contextmanager
+def giving_way(path: Path) -> Iterator[None]:
+    """Around a write into the file at *path* made outside `Database` (a backup restored page by page into the live
+    file): a build holding the file gives way for its length, as it does for `Database.write`, instead of the write
+    waiting the whole build out."""
+    with ExitStack() as waiting:
+        if probe_held(build_lock(path)):
+            waiting.enter_context(FileLock(wanted_lock(path), timeout=None))
+        yield
+
+
 class StoreError(Exception):
     pass
 
