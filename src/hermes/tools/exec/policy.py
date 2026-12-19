@@ -39,6 +39,8 @@ class TerminalPolicy:
     temp_dir: str = ""
     timeout: int = 180
     max_foreground_timeout: int = 600
+    background_on_timeout: bool = False             # a foreground command still running at its timeout goes on in
+                                                    # the background instead of being cut (harness 53; not in main)
     daemon_term_grace_seconds: float = 2.0
     env_passthrough: tuple[str, ...] = ()
     local_persistent: bool = True
