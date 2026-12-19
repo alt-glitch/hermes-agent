@@ -222,7 +222,7 @@ hermes:saveClipboardImage	kept	ipc:clipboard.readImage	read:main electron/main.t
 hermes:saveGatewayFile	kept	ipc:file.save	read:main electron/main.ts:15621	Same: save a file the gateway delivered.
 hermes:saveImageBuffer	merged	wire:attachments.put	read:main src/app/chat/hooks/use-composer-actions.ts:643	main wrote a pasted or dropped image's bytes to a temp file to attach its path; the composer uploads the bytes to the backend (attachments.put), local or remote.
 hermes:saveImageFromUrl	kept	ipc:image.save	read:main electron/main.ts:15623	Same.
-hermes:savePastedText	missing		-	main attaches a plain-text paste over 3,000 characters as pasted_content_<stamp>_<hex>.txt (large-paste.ts, composer-paste.ts); the composer inserts every paste inline. Asked of desktop-v1 (composer); the upload is wire:attachments.put.
+hermes:savePastedText	merged	file:apps/desktop/src/composer/attachments.tsx	test:apps/desktop/src/tests/e2e/large-paste.e2e.test.ts	main saves a plain-text paste over 3,000 characters as pasted_content_<stamp>_<hex>.txt and attaches it (large-paste.ts). Here the composer builds that file itself (large-paste.ts pastedContentName, attachments.tsx pasteText) and uploads it as any attachment (wire attachments.put); over the upload cap it is dropped after an error toast, as main drops one over its save cap. No main-process channel is needed.
 hermes:saveTextFileAs	merged	ipc:dialog.save;ipc:file.write	read:main electron/save-text-file.ts:120	Choose the place, then write.
 hermes:screenshot:capture	missing		-	main's macOS command-screenshot gesture (command-screenshot.ts); audit row 44.
 hermes:screenshot:permission	missing		-	As screenshot:capture.
