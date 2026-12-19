@@ -1,4 +1,4 @@
-import type { Group, GroupAssignment, GroupEvent, GroupLog, RoomId } from '@hermes/wire'
+import type { Group, GroupAssignment, GroupEvent, GroupLog, GroupMember, RoomId } from '@hermes/wire'
 import type { Translator } from '../i18n/load'
 import type { Backends } from '../app/backends'
 import { cursorPages } from '../core/cursor-pages'
@@ -60,10 +60,13 @@ export async function readGroup(
   return { ...last, events: additional.length === 0 ? retained : retained.concat(additional) }
 }
 
+/** A member's id in the group log: a local member's profile, a member on another computer its own id. */
+export const memberId = (member: GroupMember): string => member.peer?.member_id ?? member.profile
+
 export function assignmentLabel(t: Translator, group: Group, assignment: GroupAssignment): string | null {
   const byLead = assignment.lead_member_id !== null
   const label = (id: string) => {
-    const member = group.local && group.members.find(m => m.profile === id)
+    const member = group.local && group.members.find(m => memberId(m) === id)
     return member ? member.display_name || member.handle : byLead ? id : ''
   }
   const names = assignment.member_ids.map(label).filter(Boolean).join(', ')

@@ -21,7 +21,7 @@ import { GroupEditor, GroupPreferences, observed } from './group-editor'
 import { AgentOrb } from '../ui/agent-orb'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
-import { assignmentLabel, readGroup } from './group-history'
+import { assignmentLabel, memberId, readGroup } from './group-history'
 import { useGroupRecovery } from './group-recovery'
 import './group.css'
 
@@ -347,7 +347,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                 <AgentOrb className="group-orb" profile={m.profile} />@{m.handle}
                 {group.local &&
                   group.settings.routing === 'lead' &&
-                  group.settings.lead_member_id === m.profile && (
+                  group.settings.lead_member_id === memberId(m) && (
                     <small className="group-lead">{t.t('plugins.hermesBots.canonical.leadBadge')}</small>
                   )}
               </button>
@@ -500,9 +500,9 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   )
 }
 
-const memberName = (group: Group, profile: string | null) => {
-  const member = group.members.find(m => m.profile === profile)
-  return member ? member.display_name || '@' + member.handle : (profile ?? '')
+const memberName = (group: Group, id: string | null) => {
+  const member = group.members.find(m => memberId(m) === id)
+  return member ? member.display_name || '@' + member.handle : (id ?? '')
 }
 
 /** Who answers now, as main's typing line; before any member has started, the group as a whole. */

@@ -14,6 +14,7 @@ import { NONE } from '../core/store'
 import { profileLabel } from '../profiles/label'
 import { AgentOrb } from '../ui/agent-orb'
 import { Codicon } from '../ui/icon'
+import { memberId } from './group-history'
 
 export const observed = ({ room_id, epoch, revision, latest }: Group): GroupVersion => ({
   room_id,
@@ -102,8 +103,8 @@ export const GroupEditor = ({
         <legend>Choose 2–6 agents</legend>
         {people.map(p => {
           const label = profileLabel(p)
-          const selected = members.find(m => m.profile === p.name)
-          const kept = edit?.group.members.find(m => m.profile === p.name)
+          const selected = members.find(m => !m.peer && m.profile === p.name)
+          const kept = edit?.group.members.find(m => !m.peer && m.profile === p.name)
           return (
             <div className="group-choice" key={p.name}>
               <label>
@@ -141,7 +142,16 @@ export const GroupEditor = ({
           )
         })}
         {edit?.group.members
-          .filter(m => !people.some(p => p.name === m.profile))
+          .filter(m => m.peer)
+          .map(m => (
+            // Seated from another computer when the group was made: it stays (main: peers join only at creation).
+            <label className="group-choice" key={memberId(m)}>
+              <input type="checkbox" checked disabled />
+              <AgentOrb className="group-orb" profile={m.profile} />@{m.handle} (on another computer)
+            </label>
+          ))}
+        {edit?.group.members
+          .filter(m => !m.peer && !people.some(p => p.name === m.profile))
           .map(m => (
             <label className="group-choice" key={m.profile}>
               <input
@@ -256,7 +266,7 @@ export const GroupPreferences = ({ group, close }: Edit) => {
           >
             <option value="">Choose an agent</option>
             {group.members.map(member => (
-              <option key={member.profile} value={member.profile}>
+              <option key={memberId(member)} value={memberId(member)}>
                 @{member.handle}
               </option>
             ))}
