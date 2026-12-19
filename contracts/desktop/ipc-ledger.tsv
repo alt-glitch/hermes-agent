@@ -103,7 +103,7 @@ hermes:git:review:prList	kept	ipc:git.prs	test:apps/desktop/tests/integration/wo
 hermes:git:review:push	kept	ipc:git.push	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
 hermes:git:review:revParse	kept	ipc:git.revParse	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
 hermes:git:review:revert	kept	ipc:git.revert	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
-hermes:git:review:shipInfo	missing		-	main's ship info (upstream, ahead/behind, PR) for the review pane; not traced yet.
+hermes:git:review:shipInfo	merged	ipc:git.prs	read:main electron/git-review-ops.ts:724	main asks gh (auth status, then pr view for the checked-out branch) for {ghReady, pr}; the review pane here asks git.prs for that branch, which answers {ghReady, prs} through the same gh (one GraphQL query per branch: workspace-git.test.ts). A pull request whose head is a fork is not matched (same-repository heads only), where gh pr view may find it.
 hermes:git:review:stage	kept	ipc:git.stage	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
 hermes:git:review:unstage	kept	ipc:git.unstage	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
 hermes:git:scanRepos	kept	ipc:git.scan	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
