@@ -440,7 +440,8 @@ class Live:
                           skill_replay=skill_replay, unattended=params.unattended, pausable=pausable)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
-            entry.held = (params.hold and live.held) or self._resent_held(params.session, params.request)
+            resent = self._resent_held(params.session, params.request)
+            entry.held = (params.hold and live.held) or resent
             if live.claim is None and live.runnable() is None and not entry.held:
                 if pausable and (notice := self.paused()) is not None:
                     raise OnHold(notice)
@@ -475,6 +476,8 @@ class Live:
             if entry.held:
                 self._holds_changed_locked(params.session, live)
             self._queue_changed_locked(params.session, live)
+            if resent:   # what the dead process held, as it was there: seen before, nothing new (no ack)
+                return Receipt(request=params.request, status="queued", duplicate=True)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
 
     def completion(self, key: SessionId) -> None:
