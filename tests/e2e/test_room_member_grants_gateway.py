@@ -464,9 +464,17 @@ def test_disband_finishes_while_the_member_s_computer_is_away_and_owes_its_grant
     _home_client, home = gateway("approvals:\n  mode: manual\n")
     group, granted = _registered(home, member)
     assert _register(home, granted)["result"]["registered"] is True
+    # A second invitation is still on its way to the home when the group is disbanded (main 2bca97130a).
+    authority = "install:" + (home / "install_id").read_text().strip()
+    in_flight = _rpc(member, "groups.peer.invite", room_id="room-across", home_install_id=authority,
+                     authority_gateway_id=authority, authority_epoch=group["epoch"], member_id="scout",
+                     ttl_seconds=900)["result"]
     assert member_client.proc is not None
     member_client.proc.terminate()
     member_client.proc.wait(timeout=30)
     version = {k: group[k] for k in ("room_id", "epoch", "revision", "latest")}
     assert _rpc(home, "groups.disband", **version)["result"] == {"ok": True}
     assert _links(home) == [] and _owed(home) == [("scout", 0)]   # kept until its gateway answers
+    # Handed in after the end: refused, and owed back too, unprobed.
+    assert _register(home, in_flight)["error"]["data"]["reason"] == "room_not_found"
+    assert _owed(home) == [("scout", 0), ("scout", 0)]
