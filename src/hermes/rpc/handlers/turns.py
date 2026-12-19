@@ -150,12 +150,14 @@ def unqueue(call: Call[Services], params: m.Unqueue) -> m.Unqueued:
 
 def respond(call: Call[Services], params: m.Respond) -> m.Responded:
     try:
-        accepted = call.services.live.respond(_conversation(call, params.session), params.prompt, params.answer)
+        accepted, closed = call.services.live.answer(_conversation(call, params.session), params.prompt,
+                                                     params.answer, params.request)
     except DecisionNotOffered as error:
         raise Fail("invalid_params", str(error), path="$.answer.decision") from None
     except ValueError as error:
         raise Fail("invalid_params", str(error), path="$.answer.kind") from None
-    return m.Responded(accepted=accepted)
+    return m.Responded(accepted=accepted, closed=closed.outcome if closed is not None else None,
+                       reason=closed.reason if closed is not None else None)
 
 
 def lock_answer(call: Call[Services], params: m.LockAnswer) -> m.Locked:

@@ -1036,12 +1036,21 @@ class Respond:
     session: SessionId
     prompt: PromptId
     answer: Answer
+    request: RequestId | None = None
+    """The client's id for this answer: sent again after its reply was lost (a page refreshed), it is told it was
+    taken if it was the answer that closed the prompt."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Responded:
     accepted: bool
-    """False when the prompt was already answered or withdrawn."""
+    """True when this answer closed the prompt (now, or when the same `request` was sent before); False when the
+    prompt had closed another way."""
+    closed: Literal["answered", "withdrawn", "expired"] | None = None
+    """How the prompt had closed when this answer was not taken: another answer won, it was withdrawn, or nobody
+    answered in time. None when accepted, or when the prompt is not known to this server (closed long ago)."""
+    reason: ev.WithdrawReason | None = None
+    """Why it was withdrawn (`prompt.closed`'s reason)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

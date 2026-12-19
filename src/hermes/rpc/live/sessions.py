@@ -303,6 +303,18 @@ class Entry:
     admitted: bool = False          # its admission is in the ledger (it waits there across a restart)
 
 
+@dataclass(frozen=True, slots=True)
+class ClosedPrompt:
+    """How a prompt closed, kept a while so a late or resent answer can be told (harness 44)."""
+
+    outcome: Literal["answered", "withdrawn", "expired"]
+    reason: ev.WithdrawReason | None = None
+    request: RequestId | None = None   # the answer that closed it, when it said its id
+
+
+CLOSED_KEPT = 64   # closed prompts remembered per conversation
+
+
 @dataclass(slots=True)
 class SessionLive:
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -310,6 +322,7 @@ class SessionLive:
     compacting: Cancel | None = None
     inbox: deque[Entry] = field(default_factory=deque)
     prompts: dict[PromptId, Pending] = field(default_factory=dict)
+    closed: dict[PromptId, ClosedPrompt] = field(default_factory=dict)   # the newest closed prompts, how each closed
     generation: int = 0
     lease: Held | None = None
 
@@ -715,11 +728,21 @@ class Live:
             return pending.contributors if pending else None
 
     def respond(self, key: SessionId, prompt: PromptId, answer: Answer) -> bool:
+        """Whether *answer* closed the prompt."""
+        return self.answer(key, prompt, answer)[0]
+
+    def answer(self, key: SessionId, prompt: PromptId, answer: Answer,
+               request: RequestId | None = None) -> tuple[bool, ClosedPrompt | None]:
+        """(accepted, how it had closed when not). An answer sent again under the *request* that closed the prompt
+        is accepted again: its first reply was lost."""
         live = self.session(key)
         with live.lock:
             pending = live.prompts.get(prompt)
             if pending is None:
-                return False
+                closed = live.closed.get(prompt)
+                if closed is not None and request is not None and closed.request == request:
+                    return True, None
+                return False, closed
             if pending.prompt.kind != answer.kind:
                 raise ValueError(f"a {pending.prompt.kind} prompt takes a {pending.prompt.kind} answer")
             if (isinstance(pending.prompt, ApprovalPrompt) and isinstance(answer, ApprovalAnswer)
@@ -727,9 +750,20 @@ class Live:
                 raise DecisionNotOffered("This decision was not offered on the approval prompt.")
             del live.prompts[prompt]
             accepted = pending.close(answer)
-            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn",
-                                                   reason=None if accepted else "late"))
-            return accepted
+            closed = self._prompt_closed_locked(key, live, prompt, "answered" if accepted else "withdrawn",
+                                                None if accepted else "late", request if accepted else None)
+            return accepted, None if accepted else closed
+
+    def _prompt_closed_locked(self, key: SessionId, live: SessionLive, prompt: PromptId,
+                              outcome: Literal["answered", "withdrawn", "expired"],
+                              reason: ev.WithdrawReason | None = None,
+                              request: RequestId | None = None) -> ClosedPrompt:
+        """Every client hears the prompt closed (`prompt.closed`); how it closed is kept for a late answer."""
+        closed = live.closed[prompt] = ClosedPrompt(outcome, reason, request)
+        while len(live.closed) > CLOSED_KEPT:
+            del live.closed[next(iter(live.closed))]
+        self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome=outcome, reason=reason))
+        return closed
 
     def lock_answer(self, key: SessionId, prompt: PromptId, question: str, answer: ClarifyValue) -> tuple[bool, bool]:
         """One question of a clarify prompt answered on its own (`main`'s clarify.lock): it stands however the
@@ -751,8 +785,8 @@ class Live:
                 return True, False
             del live.prompts[prompt]
             accepted = pending.close(ClarifyAnswer(answers={}))
-            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn",
-                                                   reason=None if accepted else "late"))
+            self._prompt_closed_locked(key, live, prompt, "answered" if accepted else "withdrawn",
+                                       None if accepted else "late")
             return True, True
 
     def withdraw(self, key: SessionId, prompt: PromptId, *, undelivered: bool = False) -> bool:
@@ -765,8 +799,7 @@ class Live:
             if pending is None:
                 return False
             pending.close("undelivered" if undelivered else "withdrawn")
-            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="withdrawn",
-                                                   reason="undelivered" if undelivered else "cancelled"))
+            self._prompt_closed_locked(key, live, prompt, "withdrawn", "undelivered" if undelivered else "cancelled")
             return True
 
     def _idle_lease(self, key: SessionId, live: SessionLive) -> Held | None:
@@ -1109,7 +1142,7 @@ class Live:
             if pending.claim is claim:
                 del live.prompts[prompt_id]
                 pending.close("withdrawn")
-                self.streams.emit(key, ev.PromptClosed(prompt=prompt_id, outcome="withdrawn", reason="turn_ended"))
+                self._prompt_closed_locked(key, live, prompt_id, "withdrawn", "turn_ended")
 
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         """The inputs waiting, in the order they will run: what no Stop holds, then what is held (in arrival order
@@ -1263,7 +1296,7 @@ class TurnHost:
             pending = self.session.prompts.pop(prompt, None)
             if pending is not None:
                 pending.close("expired")
-                self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="expired"))
+                self.live._prompt_closed_locked(self.key, self.session, prompt, "expired")
 
     def close_prompt(self, prompt: PromptId, reason: ev.WithdrawReason = "cancelled") -> None:
         """The asker stopped waiting (*reason*): withdraw the card if it is still open."""
@@ -1272,7 +1305,7 @@ class TurnHost:
             if pending is not None:
                 if pending.timer is not None:
                     pending.timer.cancel()
-                self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="withdrawn", reason=reason))
+                self.live._prompt_closed_locked(self.key, self.session, prompt, "withdrawn", reason)
 
     def take_steer(self) -> SteerInput | None:
         """At a tool boundary: the inbox head, if it is a steer, is handed to this turn with its files. It stays
