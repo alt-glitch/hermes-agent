@@ -210,13 +210,13 @@ def test_mains_rule_for_a_messaging_platforms_question(tmp_path: Path, relay: Re
 
 
 PORT = Path(__file__).resolve().parents[2] / "plugins" / "hermes-mobile-app-connector"
+LOADED = testing.load(PORT)
+push: Any = importlib.import_module(f"{LOADED.package}.push")
 
 
 def _connector(tmp_path: Path, relay: Relay, events: list[QuestionOpen]) -> list[dict[str, Any]]:
     """This tree's connector, its real handlers under the SDK's stand-in host paired to *relay*, told a desktop turn
     started and then each of *events*: what reached the relay's `/notify`."""
-    loaded = testing.load(PORT)
-    push: Any = importlib.import_module(f"{loaded.package}.push")
     home = tmp_path / "ours-vault"
     _paired(home, relay)
     shutil.rmtree(home / "plugins")   # the stand-in host loads the port itself
