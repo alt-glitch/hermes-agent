@@ -15,6 +15,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
 import type { ChannelName, ConnectionsView, ProfileChoiceView, GroupJournalView } from '@hermes/desktop-ipc'
@@ -227,6 +228,16 @@ describe('the app', () => {
     'shell.reveal': async () => {
       // Revealing would start a file manager on the test display.
       await refusedSend('shell.reveal', { path: '' })
+      // A path that is not there asks nothing of the OS (main's fs:reveal answers false); `~` is home.
+      await send('shell.reveal', { path: '~/no-such-file.txt' })
+      await until(
+        () =>
+          readFileSync(join(app.home, 'logs', 'desktop.log'), 'utf8').includes(
+            JSON.stringify(join(homedir(), 'no-such-file.txt')),
+          ) || null,
+        5000,
+        'the missing reveal logged with the home expanded',
+      )
     },
     'shell.openProfileFolder': async () => {
       // Opening would start a file manager on the test display: a path is never accepted, only a profile.

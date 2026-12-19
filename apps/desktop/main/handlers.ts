@@ -21,6 +21,8 @@ import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
 import { join, resolve } from 'node:path'
 import { mkdir } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { lexical } from './workspace/paths.ts'
 import { pickedFiles, readFileContent } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
@@ -186,7 +188,12 @@ function coreHandlers(
         contents.off('did-start-navigation', navigate)
       }
     },
-    'shell.reveal': ({ path }) => shell.showItemInFolder(path),
+    // `~/…` is the user's home, as main's fs:reveal (fs-ipc.ts:76); a missing path asks nothing of the OS.
+    'shell.reveal': ({ path }) => {
+      const local = lexical(path, ctx.home)
+      if (existsSync(local)) shell.showItemInFolder(local)
+      else ctx.log.info('shell', 'nothing to reveal there', { path: local })
+    },
     'shell.openProfileFolder': async ({ profile, folder }) => {
       const home = profile === DEFAULT_PROFILE ? ctx.hermesHome : join(ctx.hermesHome, 'profiles', profile)
       const dir = folder === 'logs' ? join(home, 'logs') : home

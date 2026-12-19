@@ -81,7 +81,7 @@ hermes:fs:openDir	merged	ipc:shell.openProfileFolder;ipc:shell.reveal	read:main 
 hermes:fs:readDir	kept	ipc:fs.list	read:main electron/fs-ipc.ts:47	Same.
 hermes:fs:reconcileDesktopPlugins	missing		-	main reconciles installed desktop plugins with the folder; not traced yet.
 hermes:fs:rename	kept	ipc:fs.rename	test:apps/desktop/tests/integration/workspace-fs.test.ts	Same.
-hermes:fs:reveal	kept	ipc:shell.reveal	guess	Same.
+hermes:fs:reveal	kept	ipc:shell.reveal	read:main electron/fs-ipc.ts:76	main's reveal expands ~ and asks nothing of the OS for a missing path (shell.reveal does both, app.test row); main answers false so one renderer caller (attachment preview) can say 'not on this computer': shell.reveal is a send, so that notice is not given yet (plans/desktop-host.md).
 hermes:fs:trash	kept	ipc:fs.trash	test:apps/desktop/tests/integration/workspace-fs.test.ts	Same.
 hermes:fs:writeText	kept	ipc:fs.writeText	test:apps/desktop/tests/integration/workspace-fs.test.ts	Same.
 hermes:gateway-service:changed	kept	ipc:gatewayService.changed	read:main electron/gateway-service.ts:137	Same.
