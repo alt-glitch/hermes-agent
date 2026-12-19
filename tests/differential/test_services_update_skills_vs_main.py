@@ -88,12 +88,23 @@ def _tree(home: Path) -> dict[str, object]:
     return found
 
 
+# What the `work` profile's config.yaml holds when the update comes (the skills sync reads it for external skill
+# folders): a sound one, one no parser reads, one whose sections have the wrong types.
+_CONFIGS = {
+    "sound": "model:\n  default: m\n",
+    "unparseable": "model: [unclosed\n",
+    "wrong-typed": "_config_version: 40\nmodel: just-a-name\nmcp_servers: []\ndisplay: 3\nskills: 5\n",
+}
+
+
+@pytest.mark.parametrize("config", _CONFIGS)
 @pytest.mark.parametrize("update", ["a second bundle", "the same bundle"])
-def test_the_update_syncs_every_profiles_skills_as_main_does(tmp_path: Path, update: str) -> None:
+def test_the_update_syncs_every_profiles_skills_as_main_does(tmp_path: Path, update: str, config: str) -> None:
     first, second = _bundles(tmp_path)
     bundle = second if update == "a second bundle" else first
     main_user, ours_user = tmp_path / "main", tmp_path / "ours"
     main_home = _home(main_user, first)
+    (main_home / "profiles" / "work" / "config.yaml").write_text(_CONFIGS[config])
     shutil.copytree(main_user, ours_user, symlinks=True)
     home = ours_user / ".hermes"
 

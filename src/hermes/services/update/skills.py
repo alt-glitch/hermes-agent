@@ -29,19 +29,22 @@ def every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
     say("→ Syncing bundled skills...")
     try:
         result = _sync(home, environ)
-    except (OSError, Unreadable) as error:
+    except OSError as error:
         say(f"  ⚠ Skills sync during update failed: {error}")
     else:
         _report(result, say)
     store = home.store
-    profiles = [("default", store.home(ProfileId.DEFAULT)), *((p.name, store.home(p)) for p in store.profiles())]
+    try:
+        profiles = [("default", store.home(ProfileId.DEFAULT)), *((p.name, store.home(p)) for p in store.profiles())]
+    except OSError:  # `profiles/` cannot be listed: `main` skips the per-profile pass whole
+        return 0
     say("")
     say("→ Syncing bundled skills to all profiles...")
     for name, profile in profiles:
         try:
             say(f"  {name}: {_status(_sync(profile, environ))}")
-        except (OSError, Unreadable) as error:
-            say(f"  {name}: error ({error})")
+        except OSError:
+            say(f"  {name}: sync failed")
     seeded = [name for name, profile in profiles[1:] if _seed_env(profile.path)]
     if seeded:
         say("")
@@ -50,7 +53,12 @@ def every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
 
 
 def _sync(home: Home, environ: Mapping[str, str]) -> SyncResult:
-    return ensure_bundled(home, config=ConfigStore(home.path).load(lookup=environ.get), environ=environ)
+    """The config is read only for `skills.external_dirs`: one no parser reads syncs without them, as `main`'s."""
+    try:
+        config = ConfigStore(home.path).load(lookup=environ.get)
+    except Unreadable:
+        config = None
+    return ensure_bundled(home, config=config, environ=environ)
 
 
 def _report(result: SyncResult, say: Say) -> None:
