@@ -8,11 +8,14 @@ outbound carries its own platform and bot id, even on a one-bot installation.
 import asyncio
 import hashlib
 import json
+import mimetypes
 import secrets
 import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
@@ -26,9 +29,11 @@ from hermes.gateway.types import (
     Identity,
     Inbound,
     Length,
+    MediaKind,
     MediaRef,
     Outbound,
     Outcome,
+    OutFile,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -46,6 +51,8 @@ _LIMIT = 1024 * 1024
 # any other op is used only where a descriptor advertises it.
 LEGACY_OPS = frozenset({"send", "edit", "typing", "follow_up"})
 DEFAULT_LIMIT = 4096   # a descriptor's `max_message_length` of 0 or garbage (main's descriptor.from_json)
+MEDIA_LIMIT = 25 * 1024 * 1024   # the connector refuses a larger upload (contract: mediaStore MEDIA_MAX_BYTES)
+FILES = frozenset({MediaKind.IMAGE, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.VIDEO, MediaKind.DOCUMENT})
 
 
 class _Upgrade(connect):
@@ -212,7 +219,8 @@ class Relay:
         self.caps = AdapterCaps(max_len=min(limits), length=Length.UTF16 if utf16 else Length.CHARS, threads=True,
                                 typing=True,
                                 edit=all(self._edits(n) for n in names),
-                                delete=all("delete" in self._ops(n) for n in names))
+                                delete=all("delete" in self._ops(n) for n in names),
+                                files=FILES if all("send_media" in self._ops(n) for n in names) else frozenset())
 
     async def listen(self, sink: Sink) -> None:
         socket, reader = self._socket, self._reader
@@ -286,11 +294,45 @@ class Relay:
 
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
-            return SendResult.refused("Team Gateway cannot send this message.")
+            return await self._send_file(out, out.file)
         action: dict[str, object] = {"op": "send", "chat_id": out.target.chat.chat_id, "content": out.text}
         if out.target.reply_to:
             action["reply_to"] = out.target.reply_to
         return await self._outbound(out.target.chat, action)
+
+    async def _send_file(self, out: Outbound, file: OutFile) -> SendResult:
+        """A file by reference (`send_media`): uploaded to the connector first, as `main`'s relay re-hosts a
+        local file; only where the connector lists `send_media`."""
+        chat = out.target.chat
+        if "send_media" not in self._ops(chat.platform) or file.kind not in FILES:
+            return SendResult.refused("Team Gateway cannot send files on this platform.")
+        try:
+            source = await self._upload(Path(file.path))
+        except (OSError, ValueError, httpx.HTTPError, Fail) as error:
+            return SendResult.refused(f"Team Gateway did not take the file: {error}")
+        action: dict[str, object] = {"op": "send_media", "chat_id": chat.chat_id, "media_kind": file.kind.value,
+                                     "source_url": source, "content": file.caption or ""}
+        if out.target.reply_to:
+            action["reply_to"] = out.target.reply_to
+        return await self._outbound(chat, action)
+
+    async def _upload(self, path: Path) -> str:
+        """`POST /relay/media` (raw bytes, `Content-Type`, `X-Media-Filename`, the gateway's bearer); the reference
+        the connector sends from."""
+        data = await asyncio.to_thread(path.read_bytes)
+        if len(data) > MEDIA_LIMIT:
+            raise ValueError("the file is larger than the connector takes (25 MB)")
+        url = self.links.media_url()
+        headers = {"Authorization": self.links.authorization(), "X-Media-Filename": path.name,
+                   "Content-Type": mimetypes.guess_type(path.name)[0] or "application/octet-stream"}
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
+            answer = await client.post(url, content=data, headers=headers)
+            answer.raise_for_status()
+            found = answer.json()
+        ident = found.get("id") if isinstance(found, dict) else None
+        if not isinstance(ident, str) or not ident or "/" in ident:
+            raise ValueError("the connector did not name the upload")
+        return f"{url}/{ident}"
 
     async def _outbound(self, chat: ChatRef, action: dict[str, object]) -> SendResult:
         """One `outbound` frame for *chat*'s platform and bot, its `metadata` stamped with the chat's thread and,

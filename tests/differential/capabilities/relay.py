@@ -17,11 +17,11 @@ from typing import Any
 
 from tests.integration.relay_connector_standin import GATEWAY_ID, SECRET, Connector
 
-from capabilities.harness import Rig, Step
+from capabilities.harness import Rig, Step, digest
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, ReplyTarget
 from hermes.gateway.platforms import relay
 from hermes.gateway.relay_links import RelayLinks
-from hermes.gateway.types import Outcome, ids
+from hermes.gateway.types import MediaKind, Outcome, OutFile, ids
 
 PLATFORM = "relay"
 FRONTED = "telegram"
@@ -40,9 +40,15 @@ CASES = {
     "delete:legacy": _op("delete", True, text="a preview to remove"),
     "typing": _op("typing"),
     "typing:legacy": _op("typing", True),
+    "outbound:image": _op("file", kind="image", name="photo.png"),
+    "outbound:voice": _op("file", kind="voice", name="voice.ogg"),
+    "outbound:video": _op("file", kind="video", name="clip.mp4"),
+    "outbound:document": _op("file", kind="document", name="report.pdf"),
 }
 
 MAIN = r'''
+import os
+from urllib.parse import quote
 from gateway.config import PlatformConfig
 from gateway.relay.adapter import RelayAdapter
 from gateway.relay.descriptor import CONTRACT_VERSION, CapabilityDescriptor
@@ -50,6 +56,10 @@ from gateway.relay.ws_transport import WebSocketRelayTransport
 
 
 async def make(case):
+    # main's media client reads the relay's address and enrolment from here (gateway/relay/__init__.py)
+    os.environ.update({"GATEWAY_RELAY_URL": case["url"], "GATEWAY_RELAY_ID": "fixture",
+                       "GATEWAY_RELAY_SECRET": "private-token", "GATEWAY_RELAY_PLATFORMS": "telegram",
+                       "GATEWAY_RELAY_BOT_IDS": '{"telegram": {"botId": "bot-1"}}'})
     placeholder = CapabilityDescriptor(
         contract_version=CONTRACT_VERSION, platform="telegram", label="Relay", max_message_length=4096,
         supports_draft_streaming=False, supports_edit=True, supports_threads=False, markdown_dialect="plain",
@@ -77,6 +87,19 @@ async def custom(adapter, case):
     if op == "relay_typing":
         await adapter.send_typing(chat)
         return {"ok": True}
+    if op == "relay_file":   # as the harness drives every platform's files (its MAIN_DRIVER "file")
+        path, kind = os.path.join(case["files"], args["name"]), args["kind"]
+        if kind == "image":
+            result = await adapter.send_multiple_images(chat_id=chat, images=[("file://" + quote(path), "")],
+                                                        metadata={})
+            return {"ok": True if result is None else result.success}
+        if kind == "voice":
+            result = await adapter.send_voice(chat_id=chat, audio_path=path, metadata={})
+        elif kind == "video":
+            result = await adapter.send_video(chat_id=chat, video_path=path, metadata={})
+        else:
+            result = await adapter.send_document(chat_id=chat, file_path=path, metadata={})
+        return {"ok": result.success}
     raise AssertionError(op)
 '''
 
@@ -95,9 +118,16 @@ def received(connector: Connector, step: Step) -> dict[str, Any]:
         empty = {"metadata": {}, "reply_to": None}
         return {k: v for k, v in action.items() if k not in empty or v != empty[k]}
 
+    def named(action: dict[str, Any]) -> dict[str, Any]:   # an upload's id is random: compare what it holds
+        source = str(action.get("source_url", ""))
+        if source.startswith(f"{connector.url}/relay/media/"):
+            name, kind, data = connector.uploads[source.rsplit("/", 1)[1]]
+            action = {**action, "source_url": [name, kind, digest(data)]}
+        return action
+
     with connector.lock:
         hellos = [dict(frame) for frame in connector.hellos]
-    return {"hellos": hellos, "actions": [plain(a) for a in connector.actions()]}
+    return {"hellos": hellos, "actions": [named(plain(a)) for a in connector.actions()]}
 
 
 def ours(connector: Connector) -> relay.Relay:
@@ -127,6 +157,9 @@ async def step_ours(adapter: relay.Relay, connector: Connector, step: Step, file
             case "relay_typing":
                 await adapter.typing(CHAT)
                 result = {"ok": True}
+            case "relay_file":
+                file = OutFile(str(files / args["name"]), MediaKind(args["kind"]))
+                result = {"ok": (await adapter.send(Outbound(target, file=file))).outcome is Outcome.OK}
             case _:
                 raise AssertionError(step.op)
         await adapter.close()
