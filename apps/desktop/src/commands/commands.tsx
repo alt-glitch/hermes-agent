@@ -148,6 +148,22 @@ export const useCommands = (): CommandLayer => {
   return layer
 }
 
+/**
+ * Actions a plain or Shift chord still runs while the focus is in a text field (main's
+ * INPUT_SAFE_ACTIONS, lib/keybinds/combo.ts): a user who binds one to a function key (F12 for the
+ * shortcuts page, F5 for voice, main 352b89d466) gets it from the composer too.
+ */
+const INPUT_SAFE = new Set([
+  'composer.modelPicker',
+  'composer.voice',
+  'composer.dictate',
+  'keybinds.openPanel',
+  'nav.commandPalette',
+  'session.next',
+  'session.prev',
+  'view.findInPage',
+])
+
 // Printable keys belong to the focused control. Portal's [ shortcut also works
 // from buttons and splitters, but never inside an editor or another open surface.
 const keepForControl = (event: KeyboardEvent, chord: Chord): boolean => {
@@ -167,7 +183,8 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || composing(event) || event.repeat) return
       const chord = chordOfPress(event, platform)
-      if (chord === null || keepForControl(event, chord)) return
+      if (chord === null) return
+      const typing = keepForControl(event, chord)
       // Readline control letters (history, clear, EOF, word erase…) belong to
       // xterm. Shifted commands and the terminal toggle still work here.
       if (
@@ -181,7 +198,10 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       )
         return
       const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
-      const actions = actionsPressedBy(chord, user).filter(action => RUNS[action] !== undefined)
+      const actions = actionsPressedBy(chord, user).filter(
+        action => RUNS[action] !== undefined && (!typing || INPUT_SAFE.has(action)),
+      )
+      if (typing && actions.length === 0) return
       // Number keys overlap in the shipped map. Explicit bindings win, followed
       // by a visible tab strip. With tabs hidden the chord picks a profile.
       const id =
