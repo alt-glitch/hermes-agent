@@ -12,7 +12,6 @@ import importlib.util
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from hermes.core.config.views import ModelSection
 from hermes.model.nous_account import Account
@@ -96,7 +95,7 @@ class Probes:
     modal_login: bool
 
 
-def probe(home: Path, environ: Mapping[str, str], config: Mapping[str, Any]) -> Probes:
+def probe(home: Path, environ: Mapping[str, str], config: Mapping[str, object]) -> Probes:
     browser = _section(config, "browser")
     try:
         chromium = runtime.chromium(home, environ, str(browser.get("executable_path") or "").strip()) is not None
@@ -107,7 +106,7 @@ def probe(home: Path, environ: Mapping[str, str], config: Mapping[str, Any]) -> 
                   (user / ".modal.toml").exists())
 
 
-def _section(config: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+def _section(config: Mapping[str, object], key: str) -> Mapping[str, object]:
     value = config.get(key)
     return value if isinstance(value, Mapping) else {}
 
@@ -116,12 +115,12 @@ def _norm(value: object, default: str = "") -> str:
     return str(value or default).strip().lower()
 
 
-def _uses_gateway(section: Mapping[str, Any]) -> bool:
+def _uses_gateway(section: Mapping[str, object]) -> bool:
     value = section.get("use_gateway")
     return value is True or (isinstance(value, str) and value.strip().lower() in _TRUE)
 
 
-def _selected(section: Mapping[str, Any], name: str) -> str | None:
+def _selected(section: Mapping[str, object], name: str) -> str | None:
     """The stored choice: "nous" for the managed one (or the legacy `use_gateway: true`), a vendor, or None."""
     if _uses_gateway(section):
         return "nous"
@@ -129,7 +128,7 @@ def _selected(section: Mapping[str, Any], name: str) -> str | None:
     return None if value is None else (str(value).strip().lower() or None)
 
 
-def _toolset_enabled(table: Table, config: Mapping[str, Any], key: str) -> bool:
+def _toolset_enabled(table: Table, config: Mapping[str, object], key: str) -> bool:
     """Some platform's configured toolsets cover every tool of *key* (`main`'s `_toolset_enabled`)."""
     platforms = config.get("platform_toolsets")
     if not isinstance(platforms, Mapping) or not platforms:
@@ -148,7 +147,7 @@ def _toolset_enabled(table: Table, config: Mapping[str, Any], key: str) -> bool:
     return False
 
 
-def image_partner(config: Mapping[str, Any]) -> ImagePartner | None:
+def image_partner(config: Mapping[str, object]) -> ImagePartner | None:
     """Who serves a managed image request for the stored choice (`main`'s `managed_image_partner`, read from the
     same decision the image tool dispatches by); None when a direct vendor owns it."""
     gateway = managed_gateway(_section(config, "image_gen"))
@@ -159,7 +158,7 @@ def image_partner(config: Mapping[str, Any]) -> ImagePartner | None:
 class _Inputs:
     """One computation's facts: the config, the keys, the account, the machine."""
 
-    def __init__(self, config: Mapping[str, Any], environ: Mapping[str, str], account: Account,
+    def __init__(self, config: Mapping[str, object], environ: Mapping[str, str], account: Account,
                  probes: Probes) -> None:
         self.config, self.environ, self.account, self.probes = config, environ, account, probes
 
@@ -167,10 +166,14 @@ class _Inputs:
         return any(str(self.environ.get(name) or "").strip() for name in names)
 
 
-def _feature(key: str, **fields: Any) -> Feature:
+def _feature(key: str, *, available: bool, active: bool, managed_by_nous: bool, toolset_enabled: bool,
+             current_provider: str = "", explicit_configured: bool = False,
+             direct_override: bool | None = None) -> Feature:
+    """One row; a row active through anything but Nous is a direct override unless *direct_override* says."""
     spec = _SPECS[key]
-    fields.setdefault("direct_override", fields["active"] and not fields["managed_by_nous"])
-    return Feature(key, spec.label, spec.included_by_default, **fields)
+    direct = active and not managed_by_nous if direct_override is None else direct_override
+    return Feature(key, spec.label, spec.included_by_default, available, active, managed_by_nous, direct,
+                   toolset_enabled, current_provider, explicit_configured)
 
 
 def _web(i: _Inputs, enabled: bool, managed: bool, gateway: bool, direct_firecrawl: bool) -> Feature:
@@ -288,7 +291,7 @@ def _modal(i: _Inputs, enabled: bool, managed: bool, entitled: bool) -> Feature:
                     current_provider="Modal" if is_modal else backend or "local", explicit_configured=is_modal)
 
 
-def features(config: Mapping[str, Any], environ: Mapping[str, str], account: Account, probes: Probes, *,
+def features(config: Mapping[str, object], environ: Mapping[str, str], account: Account, probes: Probes, *,
              gateway_ready: bool) -> Features:
     """Every category's state. *gateway_ready*: `main`'s `is_managed_tool_gateway_ready`, judged apart from
     *account*: a Nous token is held (or `TOOL_GATEWAY_USER_TOKEN` set) and the account, read again as it is

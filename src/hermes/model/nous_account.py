@@ -49,68 +49,72 @@ class ToolAccess:
     coverage: Mapping[str, bool] = field(default_factory=dict)
 
     @classmethod
-    def parse(cls, value: object) -> ToolAccess | None:
+    def parse(cls, value: object) -> ToolAccess:
+        """A non-object is no pool (`main` fails closed)."""
         if not isinstance(value, Mapping):
-            return None
+            return cls()
         coverage = value.get("coverage")
         covered = {k: v is True for k, v in coverage.items() if isinstance(k, str)} if isinstance(
             coverage, Mapping) else {}
         return cls(value.get("enabled") is True, covered)
 
 
+_NO_POOL = ToolAccess()
+
+
 @dataclass(frozen=True, slots=True)
 class Account:
+    """*paid_access* None: the Portal did not say (an older token, a failed lookup). "" for a text it did not give."""
+
     logged_in: bool
     source: Source
-    portal_url: str | None = None
+    portal_url: str = ""
     paid_access: bool | None = None
-    tool_access: ToolAccess | None = None
-    tier: str | None = None
-    managed_tools: bool | None = None
-    error: str | None = None
+    tool_access: ToolAccess = _NO_POOL
+    tier: str = ""
+    error: str = ""
 
     @property
     def anonymous(self) -> bool:
         """The free tier: no Nous account behind the login (the claim is wire data: compared normalized)."""
-        return (self.tier or "").strip().lower() == _ANONYMOUS
+        return self.tier.strip().lower() == _ANONYMOUS
 
     @property
     def tool_gateway_entitled(self) -> bool:
         """Paid access, or a live free tool pool (`entitled_for` narrows it per category)."""
-        return self.paid_access is True or bool(self.tool_access and self.tool_access.enabled)
+        return self.paid_access is True or self.tool_access.enabled
 
     def entitled_for(self, category: str) -> bool:
         pool = self.tool_access
-        return self.paid_access is True or bool(pool and pool.enabled and pool.coverage.get(category) is True)
+        return self.paid_access is True or (pool.enabled and pool.coverage.get(category) is True)
 
 
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def _flag(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _portal(state: Mapping[str, object], environ: Mapping[str, str]) -> str | None:
-    """`main`'s `_portal_base_url`: the environment's override, else the login's own Portal, else None."""
+def _portal(state: Mapping[str, object], environ: Mapping[str, str]) -> str:
+    """`main`'s `_portal_base_url`: the environment's override, else the login's own Portal, else ""."""
     value = (environ.get("HERMES_PORTAL_BASE_URL") or environ.get("NOUS_PORTAL_BASE_URL")
              or state.get("portal_base_url"))
-    return value.strip().rstrip("/") if isinstance(value, str) and value.strip() else None
+    return value.strip().rstrip("/") if isinstance(value, str) else ""
 
 
-def _from_claims(token: str, state: Mapping[str, object], portal: str | None, now: float) -> Account | None:
+def _from_claims(token: str, state: Mapping[str, object], portal: str, now: float) -> Account | None:
     claims = jwt_claims(token)
     exp = claims.get("exp")
     if not claims or isinstance(exp, bool) or not isinstance(exp, int | float) or exp <= now + _MIN_TTL:
         return None
     return Account(True, Source.JWT, portal, _flag(claims.get("paid_access")),
                    ToolAccess.parse(claims.get("tool_access")),
-                   _text(claims.get("account_tier")) or _text(state.get("account_tier")),
-                   _flag(claims.get("managed_tools")))
+                   _text(claims.get("account_tier")) or _text(state.get("account_tier")))
 
 
-def _from_payload(payload: JsonObject, state: Mapping[str, object], portal: str | None) -> Account:
+def _from_payload(payload: JsonObject, state: Mapping[str, object], portal: str) -> Account:
     tier = _text(state.get("account_tier"))
     if not payload:
         return Account(True, Source.ERROR, portal, tier=tier, error="empty_account_response")
@@ -124,8 +128,7 @@ def _from_payload(payload: JsonObject, state: Mapping[str, object], portal: str 
     user = payload.get("user")
     return Account(True, Source.ACCOUNT_API, portal, paid, ToolAccess.parse(payload.get("tool_access")),
                    _text(payload.get("account_tier")) or (_text(user.get("account_tier")) if isinstance(user, Mapping)
-                                                          else None) or tier,
-                   _flag(payload.get("managed_tools")))
+                                                          else "") or tier)
 
 
 def held_token(state: Mapping[str, object]) -> str:
@@ -138,7 +141,7 @@ def held_token(state: Mapping[str, object]) -> str:
                  if isinstance(s, Mapping) and isinstance(s.get("access_token"), str) and s["access_token"]), "")
 
 
-def _fetched(token: str, portal: str | None, environ: Mapping[str, str]) -> JsonObject:
+def _fetched(token: str, portal: str, environ: Mapping[str, str]) -> JsonObject:
     """`main`'s `_fetch_nous_account_info` for a pool row's token, sent as it is (a pool row is not refreshed here)."""
     with httpx.Client(timeout=8.0, verify=tls.context(environ)) as client:
         response = client.get(f"{portal or nous.PORTAL}{ACCOUNT_ROUTE}",
@@ -148,7 +151,7 @@ def _fetched(token: str, portal: str | None, environ: Mapping[str, str]) -> Json
     return payload if isinstance(payload, dict) else {}
 
 
-def _from_pool(store: AuthStore, portal: str | None, environ: Mapping[str, str], now: float) -> Account:
+def _from_pool(store: AuthStore, portal: str, environ: Mapping[str, str], now: float) -> Account:
     rows = store.read().rows("nous")
     oauth = [r for r in rows if r.raw.get("access_token") and (r.is_oauth or r.refresh_token)]
     if oauth:

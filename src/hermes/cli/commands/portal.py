@@ -10,7 +10,7 @@ entitlement (`hermes.model.nous_account`) and the profile's tool settings (`herm
 import time
 import webbrowser
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.agent.census import recorder
 from hermes.cli.commands.auth.pool import FREE_TIER
@@ -81,7 +81,7 @@ def _heading(title: str, paint: Paint) -> None:
     print(paint("  " + "─" * len(title), MAGENTA))
 
 
-def _local_login(state: Mapping[str, Any] | None) -> tuple[bool, bool]:
+def _local_login(state: Mapping[str, object] | None) -> tuple[bool, bool]:
     """(logged in, free tier) from the stored login alone (`main`'s `get_nous_auth_status_local`): a usable
     inference token, or a refresh token not quarantined for good. A guest without the free tier is no login."""
     if not state or (is_guest(state) and state.get("welcome_claim") is not True):
@@ -95,7 +95,7 @@ def _local_login(state: Mapping[str, Any] | None) -> tuple[bool, bool]:
     return usable or (bool(state.get("refresh_token")) and not quarantined), is_guest(state)
 
 
-def _features(ctx: Context[object], config: Mapping[str, Any], environ: Mapping[str, str]) -> tool_gateway.Features:
+def _features(ctx: Context[object], config: Mapping[str, object], environ: Mapping[str, str]) -> tool_gateway.Features:
     """The routing as `main` judges it: the account once for the rows, and once more, as stored after any renewal
     the first read did, for whether the gateway is ready (`main` asks its account reader again there)."""
     account = nous_account.account(ctx.home.path, environ)
