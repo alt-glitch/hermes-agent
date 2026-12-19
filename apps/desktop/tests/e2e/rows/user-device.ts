@@ -41,10 +41,13 @@ export const userDeviceRows = (d: () => Driver): Rows => ({
     )
   },
   'userDevice.changed': async () => {
+    const before = (await d().pushes('userDevice.changed')).length
+    await d().invoke('userDevice.setMode', { agent: { connection: 'box', profile: 'pushed' }, mode: 'off' })
+    await d().invoke('userDevice.setMode', { agent: { connection: 'box', profile: 'pushed' }, mode: 'ask' })
     await until(
-      async () => ((await d().pushes('userDevice.changed')).length >= 2 ? true : null),
+      async () => ((await d().pushes('userDevice.changed')).length >= before + 2 ? true : null),
       5000,
-      'the setting pushed to the window',
+      'both changes pushed to the window',
     )
   },
   'userDevice.forgetAgent': async () => {
