@@ -124,6 +124,15 @@ def test_a_second_server_on_the_home_never_takes_a_running_turn_for_lost(world: 
     finally:
         first.kill()
         first.wait(timeout=10)
+    third, later = _serve(home)   # the second server's start left nothing behind that a later one takes for lost
+    try:
+        later.call("session.follow", {"session": "busy"})
+        assert later.until("reset", since=0)["event"]["state"]["lost"] == []
+    finally:
+        third.kill()
+        third.wait(timeout=10)
     with sqlite3.connect(home / "state.db") as db:
         rows = db.execute("SELECT role, content, display_kind FROM messages ORDER BY id").fetchall()
+        statuses = db.execute("SELECT status FROM session_admissions").fetchall()
     assert rows == [("user", "Slow one.", None), ("assistant", "Finished by the first server.", None)]
+    assert statuses == [("terminal",)]
