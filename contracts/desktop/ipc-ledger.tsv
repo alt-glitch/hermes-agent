@@ -114,20 +114,20 @@ hermes:hud-modifier:permission	missing		-	main's HUD modifier key tap (hud-modif
 hermes:hud-modifier:settings:get	missing		-	As hud-modifier:permission.
 hermes:hud-modifier:settings:set	missing		-	As hud-modifier:permission.
 hermes:hud-modifier:status	missing		-	As hud-modifier:permission.
-hermes:hud:begin-move	merged	ipc:overlay.move	guess	A drag is one channel with phases.
-hermes:hud:changed	kept	ipc:hud.changed	guess	Same.
-hermes:hud:close	kept	ipc:hud.close	guess	Same.
-hermes:hud:cursor	kept	ipc:hud.cursor	guess	Same.
-hermes:hud:end-move	merged	ipc:overlay.move	guess	As hud:begin-move.
-hermes:hud:frost	merged	ipc:overlay.surface	guess	The HUD band's frost is a surface state.
+hermes:hud:begin-move	merged	ipc:overlay.move	test:apps/desktop/tests/e2e/windows.test.ts	A drag is one channel with phases.
+hermes:hud:changed	kept	ipc:hud.changed	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:hud:close	kept	ipc:hud.close	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:hud:cursor	kept	ipc:hud.cursor	read:main electron/main.ts:12272	Same.
+hermes:hud:end-move	merged	ipc:overlay.move	test:apps/desktop/tests/e2e/windows.test.ts	As hud:begin-move.
+hermes:hud:frost	merged	ipc:overlay.surface	read:main electron/hud-ipc.ts:146	The HUD band's frost is a surface state.
 hermes:hud:game-overlay	missing		-	main watches for a fullscreen app under the HUD; not traced yet.
-hermes:hud:goto	kept	ipc:hud.goto	guess	Same.
-hermes:hud:ignore-mouse	merged	ipc:overlay.surface	guess	Click-through is a surface state.
-hermes:hud:move-by	merged	ipc:overlay.move	guess	As hud:begin-move.
-hermes:hud:open	kept	ipc:hud.open	guess	Same.
-hermes:hud:reset-layout	kept	ipc:hud.reset	guess	Same.
-hermes:hud:session	kept	ipc:hud.session	guess	Same.
-hermes:hud:set-bounds	merged	ipc:overlay.place	guess	Resize or place, answered with where it went.
+hermes:hud:goto	kept	ipc:hud.goto	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:hud:ignore-mouse	merged	ipc:overlay.surface	read:main electron/hud-ipc.ts:158	Click-through is a surface state.
+hermes:hud:move-by	merged	ipc:overlay.move	test:apps/desktop/tests/e2e/windows.test.ts	As hud:begin-move.
+hermes:hud:open	kept	ipc:hud.open	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:hud:reset-layout	kept	ipc:hud.reset	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:hud:session	kept	ipc:hud.session	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:hud:set-bounds	merged	ipc:overlay.place	test:apps/desktop/tests/e2e/windows.test.ts	Resize or place, answered with where it went.
 hermes:hud:windowing	merged	boot:window	read:main electron/hud-ipc.ts hud:windowing	The HUD's windowing facts (click-through, drag, cursor feed) are its boot facts (ipc/boot.ts window.hud.windowing).
 hermes:hud:workspace-transfer	missing		-	main keeps the HUD across a macOS Space switch; not traced yet.
 hermes:keep-awake	merged	ipc:settings.set	guess	keepAwake is a desktop setting.
@@ -155,9 +155,9 @@ hermes:open-folder-requested	merged	ipc:app.command	guess	The menu's Open Folder
 hermes:open-updates	merged	ipc:app.command	guess	The menu's Check for Updates is an app command.
 hermes:openExternal	kept	ipc:shell.openExternal	test:apps/desktop/tests/integration/external-open.test.ts	main's one external opener (external-open.ts, main.ts:16083): web and mail to the browser (inside WSL the Windows one through rundll32, #126939), //host as https, a bare local path opened unless launchable (then shown), a file: link shown in its folder, a missing file false.
 hermes:openPreviewInBrowser	merged	ipc:shell.openExternal	read:main electron/main.ts:2180	The preview's address through the same external opener (main 2180).
-hermes:pet-overlay:close	kept	ipc:pet.close	guess	Same.
-hermes:pet-overlay:control	merged	ipc:pet.request;ipc:pet.requested	guess	Overlay to main window requests.
-hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	guess	Click-through is a surface state.
+hermes:pet-overlay:close	kept	ipc:pet.close	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:pet-overlay:control	merged	ipc:pet.request;ipc:pet.requested	test:apps/desktop/tests/e2e/windows.test.ts	Overlay to main window requests.
+hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	read:main electron/pet-overlay-ipc.ts:115	Click-through is a surface state.
 hermes:pet-overlay:open	kept	ipc:pet.open	guess	Same.
 hermes:pet-overlay:set-bounds	merged	ipc:overlay.place	guess	As hud:set-bounds.
 hermes:pet-overlay:set-focusable	merged	ipc:overlay.surface	guess	Focusable is a surface state.
