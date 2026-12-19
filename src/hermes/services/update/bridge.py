@@ -41,6 +41,8 @@ class Request(NamedTuple):
     previous_version: str
     gateway_mode: bool
     restart_gateway: bool
+    #: The pre-update snapshots `main`'s updater took: `{"snapshot": ID | None, "siblings": {NAME: ID}}`.
+    snapshots: dict[str, object]
 
     @classmethod
     def parse(cls, data: Mapping[str, Any]) -> Request:
@@ -56,6 +58,8 @@ class Request(NamedTuple):
             previous_version=str(data.get("pre_update_version") or "the previous version"),
             gateway_mode=bool(data.get("gateway_mode")),
             restart_gateway=not data.get("no_gateway_restart"),
+            snapshots={"snapshot": snapshot if isinstance(snapshot := data.get("snapshot_id"), str) else None,
+                       "siblings": siblings if isinstance(siblings := data.get("sibling_snapshots"), dict) else {}},
         )
 
 
@@ -129,9 +133,10 @@ def complete_from_main(request_path: Path, result_path: Path, environ: Mapping[s
         installed = Outcome(False, "the installer did not publish the new launcher")
     if installed.ok:
         saved.discard()
-        # main's completion migrates every profile's config before its gateway restarts; the new code's pass does
-        # it here (a home main left at its own schema has nothing due), then reads the enabled plugins.
-        tree.migrate_configs(request.home, environ, say)
+        # What main's completion does once its code moved (state.db guard, every profile's config, the Relay
+        # migration, the safety nets against main's own snapshots), by the new code before it reads the enabled
+        # plugins and the gateway restarts (a home main left at its own schema has no config step due).
+        tree.complete_from_main(request.home, request.snapshots, environ, say)
         prepared = tree.prepare_plugins(request.home, environ, say)   # main's enabled plugins, before its gateway restarts
         if not prepared.ok:
             say(f"  ⚠ {prepared.detail}")

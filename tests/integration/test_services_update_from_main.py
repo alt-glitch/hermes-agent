@@ -146,6 +146,27 @@ def test_the_new_tree_installs_and_answers(tmp_path: Path, monkeypatch: pytest.M
     assert not (moved.home / ".update_exit_code").exists()  # only a chat `/update` reads it
 
 
+def test_the_new_code_completes_what_mains_completion_did_against_mains_snapshots(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """`main`'s completion runs, once its code moved, the state.db guard, every profile's config migration and the
+    safety nets against the pre-update snapshots its updater took (request `snapshot_id`, `sibling_snapshots`).
+    The bridge replaces that completion, so the new launcher does it, with those snapshots, before it prepares
+    plugins and the gateway restarts."""
+    moved = _moved(tmp_path, "ok")
+    code, _result = _complete(moved, tmp_path, monkeypatch, snapshot_id="20261219-101500-pre-update",
+                              sibling_snapshots={"alpha": "20261219-101501-pre-update"})
+    out = capsys.readouterr().out
+    assert code == 0, out
+    said = [line.strip() for line in out.splitlines() if line.strip().startswith("new update")]
+    snapshots = '{"snapshot": "20261219-101500-pre-update", "siblings": {"alpha": "20261219-101501-pre-update"}}'
+    assert said == [f"new update --complete-from-main {snapshots}", "new update --prepare-plugins"], out
+
+    moved = _moved(tmp_path / "none", "ok")  # main's backup was off: no snapshot, and the nets have nothing
+    code, _result = _complete(moved, tmp_path / "none", monkeypatch, snapshot_id=None, sibling_snapshots={})
+    assert code == 0
+    assert 'new update --complete-from-main {"snapshot": null, "siblings": {}}' in capsys.readouterr().out
+
+
 def test_a_chat_update_leaves_the_exit_code_for_mains_gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                capsys: pytest.CaptureFixture[str]) -> None:
     """`main` _publish_gateway_success: the gateway that ran `/update` reads `.update_exit_code` after it

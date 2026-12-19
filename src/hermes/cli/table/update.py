@@ -100,6 +100,9 @@ NODES = (
             # The new build's part of an update, before the safety nets and the gateway restart: every profile's
             # config.yaml migrated by the new ladder (hermes.services.update.configs). Not in main's help.
             A("--migrate-configs", action="store_true", help=SUPPRESS),
+            # The new build's part of the first update from main (hermes.services.update.bridge): main's completion
+            # after its code moved, against the pre-update snapshots main's updater took. Not in main's help.
+            A("--complete-from-main", metavar="SNAPSHOTS", help=SUPPRESS),
         ),
         # The updater's own pass reports what it migrated (--migrate-configs); the old code's ladder at the
         # start of `hermes update` would only migrate the invoking profile to the old schema first.

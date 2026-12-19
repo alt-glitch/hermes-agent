@@ -3,6 +3,7 @@ answers the metadata flags, refuses installs something else updates, and hands a
 `hermes.services.update`, which moves it and installs the new code."""
 
 import contextlib
+import json
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -13,7 +14,7 @@ from hermes.core import fs
 from hermes.core.json import JsonValue
 from hermes.services import install
 from hermes.services.update import configs, state_guard
-from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, mode_of, siblings
+from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, Saved, mode_of, siblings
 from hermes.services.update.parked import Policy
 from hermes.services.update.restore import restore
 
@@ -32,6 +33,8 @@ def main(ctx: Context) -> int:
         return plugins.prepare_every_profile(home, environ, lambda line: print(line, flush=True))
     if getattr(args, "migrate_configs", False):
         return configs.every_profile(home, environ, _say)
+    if getattr(args, "complete_from_main", None):
+        return _complete_from_main(home, environ, args.complete_from_main)
     root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
     if getattr(args, "install_id", False):
@@ -83,8 +86,8 @@ def main(ctx: Context) -> int:
         argv=tuple(sys.argv[1:]),
         snapshot=backup.take if backup is not None else None,
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
-        maintenance=lambda say: _maintenance(home, backup, say),
-        checks=lambda say: _state_guard(home, backup, say),
+        maintenance=lambda say: _maintenance(home, backup.saved if backup is not None else None, say),
+        checks=lambda say: _state_guard(home, backup.saved if backup is not None else None, say),
         ask=_ask if _interactive(args) else None,
     )
     if getattr(args, "desktop_handoff", False):
@@ -98,6 +101,27 @@ def main(ctx: Context) -> int:
 
 def _say(line: str) -> None:
     print(line, flush=True)
+
+
+def _complete_from_main(home: Home, environ: Mapping[str, str], snapshots: str) -> int:
+    """The first update from `main`, once this tree answers: what `main`'s completion does after its code moved,
+    done by this tree (the bridge runs it with the new launcher): the state.db guard, every profile's config
+    pass, the Relay migration, then the safety nets, against the pre-update snapshots `main`'s updater took
+    (its completion request's `snapshot_id` and `sibling_snapshots`, passed as
+    `{"snapshot": ID | null, "siblings": {NAME: ID}}`). Exit 1: the invoking profile's config migration is owed."""
+    try:
+        given = json.loads(snapshots)
+        snapshot, others = given.get("snapshot"), given.get("siblings") or {}
+        if not (snapshot is None or isinstance(snapshot, str)) or not isinstance(others, dict):
+            raise ValueError("expected {\"snapshot\": ID | null, \"siblings\": {NAME: ID}}")
+        saved = Saved(snapshot, {str(k): v for k, v in others.items() if isinstance(v, str)}, None)
+    except (ValueError, AttributeError) as error:
+        print(f"✗ --complete-from-main: {error}", file=sys.stderr)
+        return 2
+    _state_guard(home, saved, _say)
+    code = configs.every_profile(home, environ, _say)
+    _maintenance(home, saved, _say)
+    return code
 
 
 def _interactive(args: object) -> bool:
@@ -185,18 +209,17 @@ def _updates(home: Home) -> dict[str, JsonValue]:
     return updates if isinstance(updates, dict) else {}
 
 
-def _maintenance(home: Home, backup: PreUpdate | None, say: Callable[[str], None]) -> None:
+def _maintenance(home: Home, saved: Saved | None, say: Callable[[str], None]) -> None:
     """Once the new code answers: `main`'s relay migration, then its snapshot safety nets (cron jobs, agent
     prompts, model settings put back from this update's own snapshots)."""
     migrate_profiles(home)
-    if backup is not None and backup.saved is not None:
-        restore(home.root, home.path, backup.saved, say)
+    if saved is not None:
+        restore(home.root, home.path, saved, say)
 
 
-def _state_guard(home: Home, backup: PreUpdate | None, say: Callable[[str], None]) -> None:
+def _state_guard(home: Home, saved: Saved | None, say: Callable[[str], None]) -> None:
     """`main`'s post-update state.db guard: the invoking home ("default home", `main`'s label), then each sibling,
     each against this update's own snapshot of it (none when the backup was off: a damaged one is only said)."""
-    saved = backup.saved if backup is not None else None
     others = saved.siblings if saved is not None else {}
     state_guard.guard([("default home", home.path, saved.snapshot if saved is not None else None),
                        *((f"profile {name}", path, others.get(name)) for name, path in siblings(home.root, home.path))],
