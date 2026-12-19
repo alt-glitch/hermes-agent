@@ -84,6 +84,8 @@ export type UserDeviceAnswer<T> =
 
 const id = s.string({ min: 1, max: 200 })
 const text = s.string({ max: 1_000_000 })
+/** A command or its stdin: main sets no cap (a file written on the device travels in the script). */
+const script = s.string({ max: 1 << 30 })
 const anyAgent = s.object({ connection: s.nullable(id), profile: s.nullable(id) })
 const namedAgent = s.object({ connection: s.nullable(id), profile: id })
 /** Every request carries the device it was meant for and the profile its backend named. */
@@ -127,11 +129,11 @@ export const userDeviceChannels = {
       params: s.looseObject({
         ...request,
         exec_id: id,
-        command: text,
+        command: script,
         grant: id,
         login: s.optional(s.boolean),
         timeout_s: s.optional(s.number({ min: 0, max: 1e9 })),
-        stdin: s.optional(s.nullable(text)),
+        stdin: s.optional(s.nullable(script)),
         cwd: s.optional(s.nullable(s.string({ max: 4096 }))),
       }),
     }),

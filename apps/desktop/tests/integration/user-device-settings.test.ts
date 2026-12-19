@@ -8,7 +8,7 @@ import { afterAll, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
-import { userDeviceAgentKey, userDeviceDeclaration } from '@hermes/desktop-ipc'
+import { channels, userDeviceAgentKey, userDeviceDeclaration } from '@hermes/desktop-ipc'
 
 import { type DescriptorHost, detectDeviceFacts, shellPath } from '../../main/user-device/descriptor.ts'
 import { findOnPath, UserDevices } from '../../main/user-device/index.ts'
@@ -235,4 +235,16 @@ test("a removed connection's agents lose their settings, saved, and every window
   const pushes = pushed.length
   await devices.forgetConnection('never-saved')
   expect(pushed.length).toBe(pushes)
+})
+
+test('a command or its stdin is not held to the consent card cap: a large file write passes the channel', () => {
+  const big = 'x'.repeat(3_000_000)
+  const params = {
+    device_id: 'dev-1',
+    exec_id: 'e',
+    command: `cat > f <<'EOF'\n${big}\nEOF`,
+    grant: 'g',
+    stdin: big,
+  }
+  expect(channels['userDevice.exec'].params.parse({ connection: null, session: 's', params }).ok).toBe(true)
 })
