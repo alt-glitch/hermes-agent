@@ -16,6 +16,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Callable, Coroutine, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -75,6 +76,8 @@ if TYPE_CHECKING:
     from hermes.tools.media.stt import HomeSpeech
 
 log = logging.getLogger("hermes.gateway")
+# Set while a known bot's message is handled: the gateway's own words are not sent to it (`_process`).
+_TO_BOT: ContextVar[bool] = ContextVar("gateway_message_from_bot", default=False)
 
 ACK_EVERY = 30.0
 
@@ -467,6 +470,17 @@ class Runtime:
 
     async def _process(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
                        command: bool) -> None:
+        """Handle one admitted message. Nothing the gateway writes on its own reaches a known bot (`main`
+        bot_peer_notices, #137027: a bot peer reads each message as a new turn, so a busy ack, a command's answer or
+        a refusal sent to it starts a turn there whose reply starts one here); the model's reply is all it gets."""
+        token = _TO_BOT.set(inbound.sender.is_bot)
+        try:
+            await self._processing(served, inbound, target, request, text, command)
+        finally:
+            _TO_BOT.reset(token)
+
+    async def _processing(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
+                          command: bool) -> None:
         route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
         if not await self._accept_route(route, [request], target):
             return
@@ -788,7 +802,11 @@ class Runtime:
         return await Reply(served.lane, target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
 
     async def say(self, session: SessionId | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
-        """Write *text* to the chat; in the session's order when there is one."""
+        """Write *text* to the chat; in the session's order when there is one. Not while handling a known bot's
+        message (`_process`)."""
+        if _TO_BOT.get():
+            log.info("not telling a bot in %s: %s", target.chat.chat_id, text[:80])
+            return
         if session is None:
             served = self.for_chat(target.chat)
             if served is not None:

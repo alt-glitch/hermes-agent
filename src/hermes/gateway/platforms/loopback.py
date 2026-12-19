@@ -304,7 +304,7 @@ def _inbound(data: dict[str, Any], blobs: dict[str, bytes]) -> Inbound:
                    chat_type=ChatType(data.get("chat_type", "dm")),
                    thread_id=ids.thread_id(thread) if thread is not None else None, name=data.get("chat_name"))
     sender = Sender(id=ids.user_id(str(data["user"])) if data.get("user") is not None else None,
-                    name=data.get("user_name"))
+                    name=data.get("user_name"), is_bot=data.get("bot") is True)
     media = []
     for index, item in enumerate(data.get("files", ())):
         ref = f"{data['id']}/{index}"
