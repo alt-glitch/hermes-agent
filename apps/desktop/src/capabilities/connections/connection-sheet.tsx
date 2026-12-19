@@ -17,11 +17,13 @@ import { Button } from '../../ui/button'
 import { cn } from '../../ui/cn'
 import { Sheet, SheetCloseButton, SheetContent, SheetTitle } from '../../ui/sheet'
 import { StatusLabel } from '../../ui/status-label'
+import { Switch } from '../../ui/switch'
 import type { Hosted } from '../hosted-apps'
 import { HostedAccounts } from '../hosted-accounts'
-import { HostedTools } from '../hosted-tools'
+import { HostedTools, useConnectorPolicy } from '../hosted-tools'
 import type { AppCard } from './cards'
 import { AppMark } from './connections-directory'
+import { facetChange, facetSummary } from './tool-facets'
 
 const CARD = 'conn-card'
 const CARD_BODY = 'mt-1 text-[length:var(--portal-type-ui-size)] text-(--portal-text-tertiary)'
@@ -54,7 +56,6 @@ export const ConnectionSheet = ({
   readonly onClose: () => void
 }) => {
   const { t } = useServices()
-  const [showTools, setShowTools] = useState(false)
   useRootFlag('data-connection-sheet')
   const write = (operation: (client: WireClient) => Promise<unknown>) =>
     directory.write(client => {
@@ -139,35 +140,135 @@ export const ConnectionSheet = ({
                 write={write}
               />
             </section>
-            {snapshot.access === 'ready' && (
-              <section className={cn(CARD, 'conn-card-tools')}>
-                <div className="flex items-center gap-2">
-                  <h3 className={CARD_TITLE}>{t.t('features.connections.sheet.toolPermissions')}</h3>
-                  {!showTools && (
-                    <Button
-                      className="conn-section-link ms-auto"
-                      data-view-tools
-                      onClick={() => setShowTools(true)}
-                      size="inline"
-                      variant="textStrong"
-                    >
-                      {t.t('features.connections.sheet.reviewTools')}
-                    </Button>
-                  )}
-                </div>
-                {showTools && (
-                  <HostedTools
-                    app={app}
-                    client={snapshot.client}
-                    profile={profile}
-                    refresh={directory.refresh}
-                  />
-                )}
-              </section>
+            {snapshot.access === 'ready' && app.connected && (
+              <ToolCards app={app} client={snapshot.client} profile={profile} refresh={directory.refresh} />
             )}
           </div>
         </div>
       </SheetContent>
     </Sheet>
+  )
+}
+
+const FACET_LABEL = {
+  read: 'features.connections.badges.read',
+  write: 'features.connections.badges.write',
+  destructive: 'features.connections.badges.destructive',
+} as const
+
+const FACET_DESCRIPTION = {
+  read: 'features.connections.sheet.facetDescriptions.read',
+  write: 'features.connections.sheet.facetDescriptions.write',
+  destructive: 'features.connections.sheet.facetDescriptions.destructive',
+} as const
+
+/** A connected app's Available to agents switch and Tool permissions (main AvailabilitySection, account scope,
+ *  and ToolPermissionsCard): one row per facet with its tool count and a switch for all of its tools; Review all
+ *  opens every tool with its own switch. */
+const ToolCards = ({
+  profile,
+  app,
+  client,
+  refresh,
+}: {
+  readonly profile: string
+  readonly app: ConnectorInfo
+  readonly client: WireClient
+  readonly refresh: () => Promise<void>
+}) => {
+  const { t } = useServices()
+  const control = useConnectorPolicy(profile, app, client, refresh)
+  const [review, setReview] = useState(false)
+  const rules = control.policy.value
+  const off = new Set(rules?.tools.filter(tool => tool.disabled).map(tool => tool.slug))
+  const busy = control.policy.disabled || rules === null
+  const available = t.t('features.connections.sheet.availableToAgents')
+  return (
+    <>
+      <section className={cn(CARD, 'conn-card-availability flex items-center gap-4')}>
+        <div className="min-w-0 flex-1">
+          <h3 className={CARD_TITLE}>{available}</h3>
+          <p className={CARD_BODY}>{t.t('features.connections.sheet.availableSubtitle')}</p>
+        </div>
+        <Switch
+          aria-label={available}
+          checked={rules !== null && rules.enabled && !rules.locked}
+          disabled={busy || rules.locked}
+          onCheckedChange={enabled => rules && void control.save(rules, { kind: 'connector', enabled })}
+        />
+      </section>
+      <section className={cn(CARD, 'conn-card-tools')}>
+        <div className="flex items-center gap-2">
+          <h3 className={CARD_TITLE}>{t.t('features.connections.sheet.toolPermissions')}</h3>
+          {rules && rules.tools.length > 0 && !review && (
+            <Button
+              className="conn-section-link ms-auto"
+              data-view-tools
+              onClick={() => setReview(true)}
+              size="inline"
+              variant="textStrong"
+            >
+              {t.t('features.connections.sheet.reviewAll', { count: rules.tools.length })}
+            </Button>
+          )}
+        </div>
+        {review ? (
+          <HostedTools app={app} control={control} />
+        ) : control.policy.error ? (
+          <p className="cap-error mt-2" role="alert">
+            {control.policy.error}
+          </p>
+        ) : rules === null ? (
+          <p
+            className="mt-2 text-[length:var(--portal-type-ui-size)] text-(--portal-text-tertiary)"
+            role="status"
+          >
+            {t.t('connectorsPage.tools.loading')}
+          </p>
+        ) : (
+          <ul className="mt-1" data-tool-facets>
+            {facetSummary(rules.tools, off).map(row => {
+              const label = t.t(FACET_LABEL[row.facet])
+              return (
+                <li
+                  className="flex items-center gap-3 border-t border-(--portal-stroke-divider) py-2 first:border-t-0"
+                  data-facet={row.facet}
+                  key={row.facet}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn(
+                        'text-[length:var(--portal-type-body-size)] font-medium',
+                        row.facet === 'destructive'
+                          ? 'text-(--portal-text-danger)'
+                          : 'text-(--portal-text-primary)',
+                      )}
+                    >
+                      {label}
+                    </p>
+                    <p className="text-[length:var(--portal-type-meta-size)] text-(--portal-text-tertiary)">
+                      {t.t('features.connections.sheet.toolsCount', { count: row.total })} ·{' '}
+                      {t.t(FACET_DESCRIPTION[row.facet])}
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label={label}
+                    checked={row.switchState !== 'off'}
+                    disabled={busy || row.locked || !rules.enabled || rules.locked}
+                    onCheckedChange={on =>
+                      void control.save(rules, {
+                        kind: 'tools',
+                        disabled: facetChange(rules.tools, off, row.facet, on),
+                      })
+                    }
+                    size="xs"
+                  />
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+    </>
   )
 }
