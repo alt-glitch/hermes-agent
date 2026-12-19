@@ -246,3 +246,25 @@ def test_finished_processes_leave_memory_past_mains_cap_and_stay_readable(ctx: T
     assert manage(ctx, action="poll", session_id=keeper)["status"] == "running"
     newest_gone = gone[-1]
     assert f"done-{newest_gone}" in json.dumps(manage(ctx, action="log", session_id=started[newest_gone]))
+
+
+@pytest.mark.parametrize("yielding", [False, True])
+def test_sudo_gets_the_configured_password_on_stdin_and_it_never_shows(tmp_path: Path, yielding: bool) -> None:
+    """main's `sudo -S -p ''` rewrite with SUDO_PASSWORD (terminal_backends/sudo.py): one password line per sudo
+    ahead of the command's stdin, on either way a foreground command runs here (to its end, or yieldable to the
+    background); the password is masked wherever the command prints it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    sudo = bin_dir / "sudo"
+    sudo.write_text('#!/bin/sh\n[ "$1" = -S ] || { echo "sudo: a terminal is required" >&2; exit 1; }\n'
+                    'shift 3; IFS= read -r pw; [ "$pw" = "s3cret-pass" ] || { echo "sudo: wrong" >&2; exit 1; }\n'
+                    'exec "$@"\n')
+    sudo.chmod(0o755)
+    ctx = _context(tmp_path, extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}", "SUDO_PASSWORD": "s3cret-pass"},
+                   config_yaml="terminal:\n  background_on_timeout: true\n" if yielding else "")
+    try:
+        assert run(ctx, command="sudo echo one && sudo echo two; cat; echo end")["output"] == "one\ntwo\nend"
+        shown = run(ctx, command="printf '%s\\n' s3cret-pass")["output"]
+        assert "s3cret-pass" not in shown
+    finally:
+        ctx.state.close()

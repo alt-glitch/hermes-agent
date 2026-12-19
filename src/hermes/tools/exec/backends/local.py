@@ -120,10 +120,11 @@ class Local:
                          env={**self._env, **self._skill_env}, timeout=timeout, stop=stop, stdin=stdin)
 
     def run_or_yield(self, script: str, place: Path, timeout: Seconds, *, stop: Callable[[], bool],
-                     hand_off: Callable[[], bool]) -> spawn.Finished | Yielded:
+                     hand_off: Callable[[], bool], stdin: bytes | None = None) -> spawn.Finished | Yielded:
         child = spawn.spawn([self._bash, "-c", script], cwd=str(place) if place.is_dir() else "/",
-                            env={**self._env, **self._skill_env})
-        ran = spawn.wait_or_hand(child, timeout, stop=stop, hand_off=hand_off)
+                            env={**self._env, **self._skill_env},
+                            stdin=spawn.Stdin.NULL if stdin is None else spawn.Stdin.PIPE)
+        ran = spawn.wait_or_hand(child, timeout, stop=stop, hand_off=hand_off, feed=stdin or b"")
         return Yielded(LocalJob(ran.child), ran.output) if isinstance(ran, spawn.Handed) else ran
 
     def start(self, script: str, *, cwd: str, pty: bool) -> LocalJob:

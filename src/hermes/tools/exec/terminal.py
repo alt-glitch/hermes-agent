@@ -18,7 +18,7 @@ from typing import Any
 from hermes.core import units
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.tools.exec import environment, guards, shell, spawn
+from hermes.tools.exec import environment, guards, shell, spawn, sudo
 from hermes.tools.exec import hints as hints
 from hermes.tools.exec import output as output
 from hermes.tools.exec.backends.contract import (
@@ -253,8 +253,10 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                 fallback: dict[str, str] | None) -> str:
     timeout = request.timeout or env.policy.timeout
     marker = shell.new_marker()
+    piped = sudo.piped(request.command, ctx.environ)
+    command, feed = (piped.command, piped.stdin) if piped else (request.command, None)
     with env.lock:
-        script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env,
+        script = shell.foreground(command, cwd, marker, env.snapshot, save=env.policy.persists_env,
                                   transient=tuple(ctx.state.skill_env))
         def stop() -> bool:
             return ctx.cancel.is_set
@@ -272,13 +274,13 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                 return asked is not None and asked()
             # Adopted at its timeout: the backend's own cut-off comes later, so the hand-off is what ends the wait.
             ran = env.backend.run_or_yield(script, Path(cwd), units.seconds(timeout + 60 if adopt else timeout),
-                                           stop=stop, hand_off=hand_off)
+                                           stop=stop, hand_off=hand_off, stdin=feed)
             if isinstance(ran, Yielded):
                 launch = Launch(request.command, cwd, True, (), 0, False, False, turn=ctx.turn, call=ctx.call_id)
                 return _yielded(ctx, env, launch, fallback, ran, marker, timeout if late else None)
             done = ran
         else:
-            done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=stop)
+            done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=stop, stdin=feed)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if done.recreated and ended is None and not request.workdir and cwd != env.default_cwd \
                 and _gone(env, PurePosixPath(cwd), ctx):
@@ -286,16 +288,16 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
             # never ran: it runs once in the new environment's own directory, and the conversation moves there.
             fallback, cwd = {"requested": cwd, "used": env.default_cwd}, env.default_cwd
             environment.moved(env, ctx.state, None)
-            script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env,
+            script = shell.foreground(command, cwd, marker, env.snapshot, save=env.policy.persists_env,
                                       transient=tuple(ctx.state.skill_env))
-            done = replace(env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set),
-                           recreated=True)
+            done = replace(env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set,
+                                           stdin=feed), recreated=True)
             ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
             environment.moved(env, ctx.state, ended)
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
-    seen = _shown(ctx, raw, request.command, note)
+    seen = _shown(ctx, raw, request.command, note, sudo.secrets(ctx.environ))
     approval = ctx.approval_note
     if approval and done.interrupted:
         approval = approval.rstrip(".") + ", then interrupted."
@@ -310,10 +312,10 @@ def _gone(env: environment.Environment, directory: PurePosixPath, ctx: ToolConte
     return probe.returncode == 1
 
 
-def _shown(ctx: ToolContext, raw: str, command: str, note: str) -> output.Shown:
-    """A foreground command's output as the model is shown it (capped, redacted)."""
+def _shown(ctx: ToolContext, raw: str, command: str, note: str, secrets: tuple[str, ...] = ()) -> output.Shown:
+    """A foreground command's output as the model is shown it (capped, redacted; *secrets* masked by value)."""
     return output.shown(raw, command, note, ctx, limit=parse_int(ctx.config.get("tool_output.max_bytes"), 50_000),
-                        enabled=parse_bool(ctx.config.get("security.redact_secrets"), True))
+                        enabled=parse_bool(ctx.config.get("security.redact_secrets"), True), secrets=secrets)
 
 
 def _yielded(ctx: ToolContext, env: environment.Environment, launch: Launch, fallback: dict[str, str] | None,

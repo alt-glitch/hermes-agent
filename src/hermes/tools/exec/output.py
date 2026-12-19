@@ -136,9 +136,10 @@ def _spill(text: str, ctx: ToolContext) -> str | None:
     return str(path)
 
 
-def shown(raw: str, command: str, suffix: str, ctx: ToolContext, *, limit: int, enabled: bool) -> Shown:
+def shown(raw: str, command: str, suffix: str, ctx: ToolContext, *, limit: int, enabled: bool,
+          secrets: tuple[str, ...] = ()) -> Shown:
     # A secret source's values first: their placeholder wins over a shape pass that would mask only a part.
-    redactor = Redactor(RedactPolicy(enabled=enabled), (*ctx.exact_secrets, *ctx.state.skill_env.values()))
+    redactor = Redactor(RedactPolicy(enabled=enabled), (*ctx.exact_secrets, *ctx.state.skill_env.values(), *secrets))
     text, source = strip_ansi(raw), redaction_source(command)
     masked = redactor.redact(text, Mode(source=source))
     spill = None

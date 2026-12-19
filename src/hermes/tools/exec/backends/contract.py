@@ -79,9 +79,9 @@ class Yielding(Protocol):
     this host: `main` yields only on its local backend, 463292351f)."""
 
     def run_or_yield(self, script: str, place: Path, timeout: Seconds, *, stop: Callable[[], bool],
-                     hand_off: Callable[[], bool]) -> Finished | Yielded:
-        """`Backend.run` in the host directory *place*, except that once *hand_off* answers True while the command
-        runs, it is returned running."""
+                     hand_off: Callable[[], bool], stdin: bytes | None = None) -> Finished | Yielded:
+        """`Backend.run` in the host directory *place* (with *stdin* fed and closed), except that once *hand_off*
+        answers True while the command runs, it is returned running."""
         ...
 
 
