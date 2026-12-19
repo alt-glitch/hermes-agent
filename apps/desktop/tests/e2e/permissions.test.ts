@@ -37,6 +37,8 @@ test("the app's page holds notifications, clipboard reads, microphone and camera
 })
 
 test('a clipboard read needs no prompt', async () => {
+  // The clipboard API wants a focused document; a virtual display may not focus the window.
+  await d.page.call('Emulation.setFocusEmulationEnabled', { enabled: true })
   // The page writes then reads its own text: a read that needed a prompt would reject here.
   expect(
     await d.page.eval<string>(
