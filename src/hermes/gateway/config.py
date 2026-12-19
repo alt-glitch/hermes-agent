@@ -247,6 +247,13 @@ def _reply_mode(value: object) -> ReplyMode:
     return "off" if text == "off" else "all" if text == "all" else "first"
 
 
+def home_of(block: Mapping[str, Any], secrets: Mapping[str, str], variable: str) -> HomeChannel | None:
+    """A platform's home channel from *variable* (with its `_THREAD_ID` and `_NAME` siblings), else its block's
+    `home_channel`: what a Team Gateway (relay) platform reads, as the platform itself would (`main`'s relay
+    egress asks the gateway config's `get_home_channel`)."""
+    return _home(block.get("home_channel"), secrets, variable, None)
+
+
 def _home(value: object, secrets: Mapping[str, str], variable: str, default: str | None,
           constant: str | None = None) -> HomeChannel | None:
     if chat := _text(secrets.get(variable)):
