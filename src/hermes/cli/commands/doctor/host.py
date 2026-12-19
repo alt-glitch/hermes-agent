@@ -17,10 +17,13 @@ from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
+from hermes.core.config.store import Config
+from hermes.core.paths import expand_user
 from hermes.core.platform import is_termux
 from hermes.gateway import commands as gateway
 from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
 from hermes.tools.exec import BACKENDS
+from hermes.tools.exec.policy import policy
 from pm import InstallError, Layout, ensure_tool, find_tool
 
 if TYPE_CHECKING:
@@ -74,7 +77,7 @@ def refuse_unbuilt(f: Facts) -> None:
     if is_container():
         raise NotBuilt("hermes doctor (in a container: the image's install rows)")
     backend = terminal_backend(f)
-    if backend not in ("local", "docker", "modal", "managed_modal") and not _serves_terminal(f):
+    if backend not in ("local", "docker", "modal", "managed_modal", "ssh") and not _serves_terminal(f):
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
     if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
         raise NotBuilt("hermes doctor (with browser.engine: lightpanda: its engine rows)")
@@ -476,6 +479,7 @@ def external_tools(r: Report, f: Facts) -> None:
         installer = "pkg" if _termux(f) else "sudo apt"
         r.info(f"Install for faster search: {installer} install ripgrep")
     _docker(r, f, search)
+    _ssh(r, f, search)
     _plugin_terminal_rows(r, f)
     if _pm_tool(f, "node"):
         r.ok("Node.js")
@@ -514,6 +518,35 @@ def _docker(r: Report, f: Facts, search: Search) -> None:
     r.fail(f"{runtime} daemon not running" if runtime == "Docker" else f"{runtime} not reachable",
            "(needed for the 'docker' terminal backend)",
            issue=f"{start}, or run `hermes setup terminal` to switch backend.")
+
+
+def _ssh(r: Report, f: Facts, search: Search) -> None:
+    """`main`'s `_check_ssh_backend`: with the ssh backend chosen, the host is configured and a batch-mode
+    `ssh <user>@<host> echo ok` (5 s to connect) answers within 15 s."""
+    from hermes.core.platform import which
+
+    if terminal_backend(f) != "ssh":
+        return
+    settings = policy(Config(f.config, f.written), f.env)
+    if not settings.ssh_host:
+        r.fail("SSH host not configured", "(needed for the 'ssh' terminal backend)",
+               issue="run `hermes setup terminal` and enter the SSH host and user.")
+        return
+    command = [which("ssh", search) or "ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes"]
+    if settings.ssh_port != 22:
+        command += ["-p", str(settings.ssh_port)]
+    if settings.ssh_key:
+        command += ["-i", expand_user(settings.ssh_key, f.environ)]
+    command += [f"{settings.ssh_user}@{settings.ssh_host}" if settings.ssh_user else settings.ssh_host, "echo ok"]
+    try:
+        answered = subprocess.run(command, env=dict(f.env), stdin=subprocess.DEVNULL, capture_output=True,
+                                  timeout=15, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        answered = False
+    if answered:
+        r.ok(f"SSH connection to {settings.ssh_host}")
+    else:
+        r.fail(f"SSH connection to {settings.ssh_host}", issue=f"Check SSH configuration for {settings.ssh_host}")
 
 
 def _answers(binary: str, env: Mapping[str, str]) -> bool:

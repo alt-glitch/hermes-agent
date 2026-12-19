@@ -9,6 +9,7 @@ case is skipped with its reason.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -404,3 +405,42 @@ def test_doctor_plugins_turned_off_by_an_update_matches_main(name: str, tmp_path
     assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
     step = "Plugin 'foo' was turned off by an update; a later update retries it, or run: hermes plugins enable foo"
     assert (step in new[0], "Plugins Turned Off by an Update" in dict(mine)) == (step in old[0], name == "reasons")
+
+
+SSH_HOMES = {
+    "answers": ("terminal:\n  backend: ssh\n  ssh_host: box.example.test\n  ssh_user: me\n", "exit 0"),
+    "refuses": ("terminal:\n  backend: ssh\n  ssh_host: box.example.test\n  ssh_user: me\n  ssh_port: 2222\n",
+                "exit 255"),
+    "no-host": ("terminal:\n  backend: ssh\n", "exit 0"),
+}
+
+
+@pytest.mark.parametrize("name", list(SSH_HOMES))
+def test_doctor_ssh_backend_matches_main(name: str, tmp_path: Path) -> None:
+    """With the ssh terminal backend chosen: the host named, a batch-mode `ssh ... echo ok` through a stand-in
+    `ssh` on PATH (it records its words), and the same rows as main; an unconfigured host fails with main's
+    setup step."""
+    config, answer = SSH_HOMES[name]
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    (tmp_path / "bin" / "ssh").write_text(f'#!/bin/sh\necho "$@" >> "$HOME/ssh-calls"\n{answer}\n')
+    (tmp_path / "bin" / "ssh").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin")}
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": config})
+    run(["doctor"], seeded, False, path)
+    (seeded / "u" / "ssh-calls").unlink(missing_ok=True)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    # The summary numbers every issue; the install's own (packages, tools) differ between the builds.
+    rows = [[re.sub(r"^  \d+\. ", "  N. ", line) for line in out.splitlines() if "SSH" in line]
+            for out in (new[0], old[0])]
+    assert rows[0] == rows[1] and rows[0]
+    calls = [(root / "u" / "ssh-calls").read_text() if (root / "u" / "ssh-calls").exists() else ""
+             for root in (ours, theirs)]
+    assert calls[0] == calls[1]
