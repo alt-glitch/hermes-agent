@@ -12,6 +12,7 @@ from hermes.rpc.artifact_files import download_verified
 from hermes.rpc.artifacts import ArtifactChunk
 from hermes.rpc.group_types import (
     ApproveGroupTurn,
+    DemoteRoom,
     GroupActivity,
     GroupDecision,
     GroupTurn,
@@ -19,7 +20,10 @@ from hermes.rpc.group_types import (
     MemberAnswering,
     NotThisSeat,
     PeerRefused,
+    PromoteReplica,
+    ReadReplicaPage,
     RegisterRoomMember,
+    ReplicaOf,
     RevokeRoomMember,
     RoomLink,
     RoomLinkOff,
@@ -31,6 +35,7 @@ from hermes.rpc.group_types import (
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import PromptId
 from hermes.store.room_files import MAX_FILE
+from hermes.store.room_replicas import Demoted, Ingested, Promoted, ReplicaPage, ReplicaRefused, ReplicaState
 from hermes.store.rooms import Group, GroupAttachment, GroupMember, GroupVersion, Refused, RoomBook, RoomId
 
 if TYPE_CHECKING:
@@ -77,6 +82,11 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_PEER_INVITE)(peer_invite)
     handlers.add(m.GROUPS_PEER_REVOKE)(peer_revoke)
     handlers.add(m.GROUPS_PEER_REGISTER)(peer_register)
+    handlers.add(m.GROUPS_PAGE)(replica_page)
+    handlers.add(m.GROUPS_REPLICATE)(replicate)
+    handlers.add(m.GROUPS_REPLICA_STATE)(replica_state)
+    handlers.add(m.GROUPS_PROMOTE)(promote)
+    handlers.add(m.GROUPS_DEMOTE)(demote)
 
 
 @contextmanager
@@ -281,3 +291,53 @@ def peer_register(call: Call[Services], params: RegisterRoomMember) -> RoomMembe
             code = "not_found" if refused.reason == "room_not_found" else (
                 "busy" if refused.reason == "peer_unreachable" else "conflict")
             raise Fail(code, str(refused), reason=refused.reason) from refused
+
+
+# Replication (main gateway/hosted_room_replicas.py): a copy of a group hosted elsewhere, and fenced takeover.
+
+@contextmanager
+def _replica(call: Call[Services], *, create: bool = False) -> Generator[tuple[GroupHost, RoomBook]]:
+    with _access(call, create=create) as (host, book):
+        try:
+            yield host, book
+        except ReplicaRefused as refused:
+            missing = refused.reason in ("replica_not_found", "room_not_found")
+            kind: m.ErrorKind = "not_found" if missing else "conflict"
+            raise Fail(kind, str(refused), reason=refused.reason) from refused
+
+
+def replica_page(call: Call[Services], params: ReadReplicaPage) -> ReplicaPage:
+    if params.after < 0 or not 1 <= params.limit <= 500:
+        raise Fail("invalid_params", "A page starts at a sequence of 0 or more and holds 1 to 500 events.")
+    with _replica(call) as (_, book):
+        return book.replica_page(params.room_id, params.after, params.limit)
+
+
+def replicate(call: Call[Services], params: ReplicaPage) -> Ingested:
+    with _replica(call, create=True) as (_, book):
+        return book.replicate(params)
+
+
+def replica_state(call: Call[Services], params: ReplicaOf) -> ReplicaState:
+    with _replica(call, create=True) as (_, book):
+        found = book.replica(params.room_id)
+        if found is None:
+            raise Fail("not_found", "No replica of this group here.", reason="replica_not_found")
+        return found
+
+
+def promote(call: Call[Services], params: PromoteReplica) -> Promoted:
+    if not params.confirm:
+        raise Fail("invalid_params", "Promotion requires confirm=true: the previous host can no longer commit.",
+                   reason="confirmation_required")
+    with _replica(call, create=True) as (host, book):
+        promoted = book.promote(params.room_id, params.reason)
+        host.notify()
+        return promoted
+
+
+def demote(call: Call[Services], params: DemoteRoom) -> Demoted:
+    with _replica(call) as (host, book):
+        demoted = book.demote(params.room_id, params.observed_gateway_id, params.observed_epoch)
+        host.notify()
+        return demoted

@@ -81,6 +81,7 @@ __all__ += [
     "room_files",
     "room_grants",
     "room_links",
+    "room_replicas",
     "room_sessions",
     "rooms",
     "routes",

@@ -481,3 +481,59 @@ def test_disband_finishes_while_the_member_s_computer_is_away_and_owes_its_grant
     # Handed in after the end: refused, and owed back too, unprobed.
     assert _register(home, in_flight)["error"]["data"]["reason"] == "room_not_found"
     assert _owed(home) == [("scout", 0), ("scout", 0)]
+
+
+def test_a_group_is_replicated_promoted_on_the_replica_and_its_old_host_demoted(gateway) -> None:
+    """main's groups.replicate / replica_state / promote / demote (gateway/hosted_room_replicas.py): a gateway keeps a
+    copy of a group another hosts, page by page; when the host is gone the copy continues HERE at the next epoch
+    (authority.claimed), and the old host, shown that epoch, hands the group over (authority.lost) and can no longer
+    change it."""
+    _a_client, host = gateway("approvals:\n  mode: manual\n")
+    _b_client, replica = gateway("approvals:\n  mode: manual\n")
+    pin = {"member_id": "far", "installation_id": "install:" + "f" * 32, "capability_digest": "e" * 64}
+    group = _rpc(host, "groups.create", room_id="room-copy", name="Copied", members=[
+        {"profile": "default", "handle": "hermes", "display_name": "Hermes"},
+        {"profile": "default", "handle": "far", "display_name": "Far", "peer": pin}])["result"]
+    for purpose in ("Plan the garden", "Plan the orchard"):   # two log events, no model needed
+        latest = _rpc(host, "groups.log", room_id="room-copy")["result"]["group"]
+        observed = {k: latest[k] for k in ("room_id", "epoch", "revision", "latest")}
+        assert "result" in _rpc(host, "groups.configure", observed=observed, request=purpose.replace(" ", "-"),
+                                settings={"purpose": purpose, "notes": "", "routing": "everyone",
+                                          "lead_member_id": ""})
+
+    stored = 0
+    while True:   # the replica pulls pages until it has the whole log
+        page = _rpc(host, "groups.page", room_id="room-copy", after=stored, limit=1)["result"]
+        kept = _rpc(replica, "groups.replicate", **page)["result"]
+        assert kept["stored_seq"] == stored + len(page["events"])
+        stored = kept["stored_seq"]
+        if kept["caught_up"]:
+            break
+    assert _rpc(replica, "groups.replicate", **page)["result"]["ingested"] == 0   # a retried page changes nothing
+    state = _rpc(replica, "groups.replicaState", room_id="room-copy")["result"]
+    host_id = "install:" + (host / "install_id").read_text().strip()
+    assert (state["authority_gateway_id"], state["authority_epoch"], state["last_seq"]) == (host_id, 1, stored)
+    assert _rpc(replica, "groups.list")["result"]["groups"] == []   # a copy, not a group this gateway hosts
+
+    refused = _rpc(replica, "groups.promote", room_id="room-copy")["error"]
+    assert refused["data"]["reason"] == "confirmation_required"
+    promoted = _rpc(replica, "groups.promote", room_id="room-copy", confirm=True)["result"]
+    replica_id = "install:" + (replica / "install_id").read_text().strip()
+    assert promoted == {"room_id": "room-copy", "authority_gateway_id": replica_id, "authority_epoch": 2,
+                        "previous_gateway_id": host_id, "previous_epoch": 1, "claim_seq": stored + 1}
+    (moved,) = _rpc(replica, "groups.list")["result"]["groups"]
+    assert (moved["room_id"], moved["epoch"], moved["authority"]) == ("room-copy", 2, replica_id)
+    log = _rpc(replica, "groups.log", room_id="room-copy")["result"]
+    assert [e["kind"] for e in log["events"]][-1] == "authority.claimed"
+
+    # The old host comes back and is shown the newer epoch: it hands the group over, twice the same.
+    stale = _rpc(host, "groups.demote", room_id="room-copy", observed_gateway_id=replica_id, observed_epoch=1)
+    assert stale["error"]["data"]["reason"] == "replica_epoch_regression"
+    handed = {"room_id": "room-copy", "authority_gateway_id": replica_id, "authority_epoch": 2}
+    assert _rpc(host, "groups.demote", room_id="room-copy", observed_gateway_id=replica_id,
+                observed_epoch=2)["result"] == {**handed, "idempotent": False}
+    assert _rpc(host, "groups.list")["result"]["groups"] == []
+    refused = _rpc(host, "groups.send", room_id="room-copy", epoch=1, revision=latest["revision"] + 1,
+                   request="two", text="@hermes again")["error"]
+    assert refused["data"]["kind"] == "conflict"   # 'This group is unavailable on this gateway.'
+    assert stored == 2

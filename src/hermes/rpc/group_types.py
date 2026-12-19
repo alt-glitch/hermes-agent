@@ -209,3 +209,37 @@ class PeerRefused(Exception):
     def __init__(self, reason: PeerRefusal, message: str) -> None:
         super().__init__(message)
         self.reason: PeerRefusal = reason
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadReplicaPage:
+    """The hosting gateway's log of a group after *after*, verbatim, for a replica elsewhere (main's raw `groups.log`
+    page)."""
+
+    room_id: RoomId
+    after: int = 0
+    limit: int = 100
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReplicaOf:
+    room_id: RoomId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PromoteReplica:
+    """Continue a replicated group on this gateway at the next epoch (main's `groups.promote`). *confirm*: the caller
+    asserts the previous host can no longer commit; without it nothing happens."""
+
+    room_id: RoomId
+    confirm: bool = False
+    reason: str = "authority-unreachable"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DemoteRoom:
+    """Fence this gateway's stale hosting of a group against a proven newer epoch (main's `groups.demote`)."""
+
+    room_id: RoomId
+    observed_gateway_id: str
+    observed_epoch: int

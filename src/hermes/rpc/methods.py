@@ -77,6 +77,7 @@ from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import BotActivity, Span
 from hermes.store.queries import SessionQuery as StoreQuery
+from hermes.store.room_replicas import Demoted, Ingested, Promoted, ReplicaPage, ReplicaState
 from hermes.store.rooms import (
     Group,
     GroupAttachment,
@@ -1725,6 +1726,16 @@ GROUPS_PEER_INVITE = Method("groups.peer.invite", gt.InviteRoomMember, gt.RoomMe
                             "Seat this profile's agent in a group hosted on another install.", Lane.WRITE)
 GROUPS_PEER_REVOKE = Method("groups.peer.revoke", gt.RevokeRoomMember, Ok,
                             "Take back a seat this gateway granted.", Lane.WRITE)
+GROUPS_PAGE = Method("groups.page", gt.ReadReplicaPage, ReplicaPage,
+                     "This gateway's log of a group it hosts, verbatim, for a replica elsewhere.")
+GROUPS_REPLICATE = Method("groups.replicate", ReplicaPage, Ingested,
+                          "Keep a page of a group hosted elsewhere; refuses gaps and older epochs.", Lane.WRITE)
+GROUPS_REPLICA_STATE = Method("groups.replicaState", gt.ReplicaOf, ReplicaState,
+                              "The local replica's coverage and authority lineage for one group.")
+GROUPS_PROMOTE = Method("groups.promote", gt.PromoteReplica, Promoted,
+                        "Continue a replicated group here at the next epoch (requires confirm).", Lane.WRITE)
+GROUPS_DEMOTE = Method("groups.demote", gt.DemoteRoom, Demoted,
+                       "Hand a group this gateway hosted to a proven newer authority.", Lane.WRITE)
 GROUPS_PEER_REGISTER = Method("groups.peer.register", gt.RegisterRoomMember, gt.RoomMemberRegistered,
                               "Seat a group's member on another computer with the grant its gateway minted.",
                               Lane.WRITE)
@@ -2977,7 +2988,8 @@ METHODS: tuple[Method, ...] = (
     BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
     GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
     GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND, GROUPS_ROOM_LINK, GROUPS_PEER_INVITE,
-    GROUPS_PEER_REVOKE, GROUPS_PEER_REGISTER,
+    GROUPS_PEER_REVOKE, GROUPS_PEER_REGISTER, GROUPS_PAGE, GROUPS_REPLICATE, GROUPS_REPLICA_STATE, GROUPS_PROMOTE,
+    GROUPS_DEMOTE,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
     PROFILES_EXPORT, PROFILES_IMPORT,

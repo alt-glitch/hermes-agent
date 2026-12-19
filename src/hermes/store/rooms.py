@@ -16,10 +16,11 @@ from typing import TYPE_CHECKING, Literal, NewType
 
 from hermes.core.json import JsonObject
 from hermes.core.units import epoch_seconds
-from hermes.store import room_files, room_links
+from hermes.store import room_files, room_links, room_replicas
 from hermes.store.room_files import GroupAttachment as GroupAttachment
 from hermes.store.room_files import PublishedFile, manifest, published
 from hermes.store.room_links import OwedRevoke, RemoteRun, RoomLinkRow
+from hermes.store.room_replicas import Demoted, Ingested, Promoted, ReplicaPage, ReplicaState
 
 if TYPE_CHECKING:
     from hermes.store.db import Database
@@ -821,6 +822,41 @@ class RoomBook:
             except room_links.LinksFull:
                 raise Refused("Too many grants wait to be given back to other computers. Try again later.") from None
         self.db.write(write)
+
+    # Replication (main gateway/hosted_room_replicas.py): another gateway keeps a copy; takeover is fenced by epoch.
+
+    def replica_page(self, room: RoomId, after: int, limit: int) -> ReplicaPage:
+        """This gateway's log of a group it hosts, verbatim after *after*, for a replica elsewhere."""
+        def read(conn: sqlite3.Connection) -> ReplicaPage:
+            conn.execute("BEGIN")
+            try:
+                self._read(conn, room)
+                found = room_replicas.page(conn, room, after, limit)
+            finally:
+                conn.execute("ROLLBACK")
+            if found is None:
+                raise Refused("This group is unavailable on this gateway.")
+            return found
+        return self.db.read(read)
+
+    def replicate(self, page: ReplicaPage) -> Ingested:
+        if not _IDENTIFIER.fullmatch(page.room_id) or not page.name.strip():
+            raise room_replicas.ReplicaRefused("invalid_page", "Invalid group identifier or name.")
+        return self.db.write(lambda conn: room_replicas.ingest(conn, page, epoch_seconds(time.time())))
+
+    def replica(self, room: RoomId) -> ReplicaState | None:
+        return self.db.write(lambda conn: room_replicas.state(conn, room))
+
+    def promote(self, room: RoomId, reason: str) -> Promoted:
+        """Continue a replicated group here at the next epoch; the caller confirmed its host can no longer commit."""
+        return self.db.write(lambda conn: room_replicas.promote(
+            conn, room, local=self.authority, owner_key=OWNER_PREFIX + room, owner=self.owner, reason=reason,
+            now=epoch_seconds(time.time())))
+
+    def demote(self, room: RoomId, observed: str, observed_epoch: int) -> Demoted:
+        return self.db.write(lambda conn: room_replicas.demote(
+            conn, room, observed=observed, observed_epoch=observed_epoch, local=self.authority,
+            now=epoch_seconds(time.time())))
 
     def owed_revokes(self) -> tuple[OwedRevoke, ...]:
         return self.db.write(lambda conn: room_links.due(conn, epoch_seconds(time.time())))
