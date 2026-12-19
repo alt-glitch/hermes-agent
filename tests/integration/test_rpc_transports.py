@@ -353,7 +353,7 @@ def test_group_host_owns_the_roster_across_clients_and_discovery(home: Path) -> 
         members = [{"profile": name, "display_name": name.title(), "handle": name} for name in ("default", "fern")]
         params = {"room_id": "garden", "name": "Garden", "members": members}
         first = request("default", "groups.create", **params)
-        assert first["result"]["members"] == members
+        assert first["result"]["members"] == [{**member, "peer": None} for member in members]   # both seated here
         assert request("default", "groups.create", **params) == first
         assert request("fern", "groups.list")["result"]["groups"] == []
         assert "error" in request("fern", "groups.log", room_id="garden")
@@ -362,13 +362,13 @@ def test_group_host_owns_the_roster_across_clients_and_discovery(home: Path) -> 
         assert "error" in request("default", "groups.rename", room_id="garden", revision=1, name="Lost")
         history = request("default", "groups.log", room_id="garden")
         assert history["result"] == {"group": renamed["result"], "events": [], "pending": [], "pauses": [],
-                                     "activity": None}
+                                     "activity": None, "peers": []}
         observed = dict(room_id="garden", epoch=1, revision=2, latest=0)
         add = dict(observed=observed, request="join", members=[*members, dict(
             profile="ivy", display_name="Ivy", handle="ivy")])
         assert "error" in request("fern", "groups.members.update", **add)
         joined = request("default", "groups.members.update", **add)
-        assert joined["result"]["members"] == add["members"]
+        assert joined["result"]["members"] == [{**member, "peer": None} for member in add["members"]]
         assert request("default", "groups.members.update", **add) == joined
         assert "error" in request("default", "groups.disband", **observed)
         assert request("default", "groups.log", room_id="garden")["result"]["events"][0]["text"] == "Added @ivy"
