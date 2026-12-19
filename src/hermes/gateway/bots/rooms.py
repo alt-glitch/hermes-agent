@@ -196,7 +196,8 @@ class LocalGroups:
 
     def check_members(self, members: tuple[GroupMember, ...]) -> None:
         for member in members:
-            if self.peers(member.profile) is None:
+            # A peer is served by its own gateway: `groups.peer.register` checks it there, by a live probe.
+            if member.peer is None and self.peers(member.profile) is None:
                 raise Refused(f"This gateway is not serving profile {member.profile!r}.")
 
 

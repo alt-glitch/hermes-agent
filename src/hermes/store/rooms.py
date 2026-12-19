@@ -11,7 +11,7 @@ import sqlite3
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
-from typing import TYPE_CHECKING, Literal, NewType
+from typing import TYPE_CHECKING, Any, Literal, NewType
 
 from hermes.store import room_files
 from hermes.store.room_files import GroupAttachment as GroupAttachment
@@ -46,11 +46,36 @@ class Refused(Exception):
     """A room action cannot be completed. Safe to show to the caller."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PeerSeat:
+    """A member another install's gateway serves, pinned when the group was made (main's member target of kind
+    "peer"): its own id in the room, that gateway's installation id and the digest of the catalog it advertised.
+    Only a grant that gateway signs for this seat, under that catalog, can seat it (`groups.peer.register`)."""
+
+    member_id: str
+    installation_id: str
+    capability_digest: str
+
+
 @dataclass(frozen=True, slots=True)
 class GroupMember:
     profile: str
+    """The profile that answers: here for a local member, on the member's own gateway for a peer."""
     handle: str
     display_name: str
+    peer: PeerSeat | None = None
+
+    @property
+    def member_id(self) -> str:
+        """The member's identity in the room log (main's `member_id`): a local member's profile, a peer's own id."""
+        return self.peer.member_id if self.peer is not None else self.profile
+
+    def target(self) -> dict[str, str]:
+        """main's members_json `target`. A peer's `peer_id` is its installation, as main's desktop writes it."""
+        if self.peer is None:
+            return {"kind": "local", "profile": self.profile}
+        return {"kind": "peer", "peer_id": self.peer.installation_id, "installation_id": self.peer.installation_id,
+                "profile": self.profile, "capability_digest": self.peer.capability_digest}
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,21 +191,26 @@ def roster(members: tuple[GroupMember, ...]) -> str:
         raise Refused("Choose two to six agents.")
     handles = {"all", "everyone"}
     profiles: set[str] = set()
+    ids: set[str] = set()
     seats = []
     for member in members:
-        if not _IDENTIFIER.fullmatch(member.handle) or not _IDENTIFIER.fullmatch(member.profile):
+        pin = (member.peer.member_id, member.peer.installation_id, member.peer.capability_digest) if member.peer else ()
+        if not all(_IDENTIFIER.fullmatch(part) for part in (member.handle, member.profile, *pin)):
             raise Refused("Invalid agent profile or handle.")
         if member.handle.casefold() in handles:
             raise Refused("Choose distinct handles. @all and @everyone are reserved.")
-        if member.profile.casefold() in profiles:
+        # Two computers may each lend their own `default`: only the profiles served here must differ (main's
+        # canonicalGroupRoster), and every member id.
+        if (member.peer is None and member.profile.casefold() in profiles) or member.member_id.casefold() in ids:
             raise Refused("Choose distinct profiles.")
         if len(member.display_name) > 200:
             raise Refused("An agent name is too long.")
-        profiles.add(member.profile.casefold())
+        if member.peer is None:
+            profiles.add(member.profile.casefold())
+        ids.add(member.member_id.casefold())
         handles.add(member.handle.casefold())
-        seats.append({"member_id": member.profile, "profile": member.profile, "handle": member.handle,
-                      "display_name": member.display_name.strip(),
-                      "target": {"kind": "local", "profile": member.profile}})
+        seats.append({"member_id": member.member_id, "profile": member.profile, "handle": member.handle,
+                      "display_name": member.display_name.strip(), "target": member.target()})
     return compact(seats)
 
 
@@ -197,9 +227,20 @@ _GROUPS = """SELECT r.*, (
 ) AS settings FROM hosted_rooms r"""
 
 
+def _member(seat: dict[str, Any]) -> GroupMember:
+    target = seat.get("target") or {}
+    peer = None
+    if target.get("kind") == "peer":
+        peer = PeerSeat(member_id=seat["member_id"], installation_id=target.get("installation_id", ""),
+                        capability_digest=target.get("capability_digest", ""))
+    return GroupMember(seat["profile"], seat["handle"], seat.get("display_name", ""), peer)
+
+
 def _group(row: sqlite3.Row) -> Group:
     seats = json.loads(row["members_json"])
-    members = tuple(GroupMember(seat["profile"], seat["handle"], seat.get("display_name", "")) for seat in seats)
+    members = tuple(_member(seat) for seat in seats)
+    # A seat this gateway runs itself: its own profile, under that profile's id. Anything else waits for a gateway
+    # that can reach it.
     local = all(seat["profile"] == seat.get("member_id") and (not seat.get("target") or seat["target"] == {
         "kind": "local", "profile": seat["profile"]}) for seat in seats)
     return Group(RoomId(row["room_id"]), row["name"], members, row["revision"], row["authority_epoch"],
@@ -313,7 +354,7 @@ class Discussion:
     @property
     def request(self) -> str:
         """The turn's task id in the room log: the same across Retry."""
-        identity = (self.group.room_id, self.group.epoch, self.post.event_id, self.member.profile)
+        identity = (self.group.room_id, self.group.epoch, self.post.event_id, self.member.member_id)
         # Keep receipts from before multi-round discussions valid across an upgrade.
         key = (*identity, self.round_index) if self.round_index else identity
         return "group-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
@@ -371,10 +412,10 @@ class Routing:
         common = {"discussion_event_id": self.post.event_id, "thread_id": self.thread}
         if self.lead is not None:
             names = _lead_handles(text)
-            selected = [member.profile for member in self.group.members if member.handle.casefold() in names]
+            selected = [member.member_id for member in self.group.members if member.handle.casefold() in names]
             return "room.assignment", compact({
-                **common, "lead_member_id": self.lead.profile, "task_id": self.request,
-                "member_ids": selected or [self.lead.profile], "fallback": not selected,
+                **common, "lead_member_id": self.lead.member_id, "task_id": self.request,
+                "member_ids": selected or [self.lead.member_id], "fallback": not selected,
             })
 
         raw = text.strip()
@@ -386,7 +427,7 @@ class Routing:
             answer = None
         data = answer if isinstance(answer, dict) else {}
         choices = data.get("members") if set(data) == {"members"} else None
-        roster = {m.handle.casefold(): m.profile for m in self.group.members}
+        roster = {m.handle.casefold(): m.member_id for m in self.group.members}
         selected = []
         if isinstance(choices, list):
             for choice in choices:
@@ -438,26 +479,34 @@ def _require_idle(conn: sqlite3.Connection, group: Group, observed: GroupVersion
 
 
 def _check_seats(conn: sqlite3.Connection, group: Group, members: tuple[GroupMember, ...]) -> None:
-    """A past @handle must continue to refer to the same profile throughout the log."""
-    proposed = {member.profile.casefold(): member for member in members}
-    handles = {member.handle.casefold(): member.profile for member in members}
+    """A past @handle must continue to refer to the same member throughout the log (main's check_member_edit).
+    A member on another gateway is seated only when the group is made, and stays."""
+    proposed = {member.member_id.casefold(): member for member in members}
+    retained = {member.member_id.casefold(): member for member in group.members}
+    handles = {member.handle.casefold(): member.member_id for member in members}
+    for key, member in proposed.items():
+        old = retained.get(key)
+        if member.peer is not None and (old is None or old.peer is None):
+            raise Refused("Adding an agent from another gateway is only available when creating a group.")
+    if any(member.peer is not None and key not in proposed for key, member in retained.items()):
+        raise Refused("An agent from another gateway cannot be removed from this group yet.")
     for member in group.members:
-        if proposed.get(member.profile.casefold(), member) != member:
+        if proposed.get(member.member_id.casefold(), member) != member:
             raise Refused("An existing member's identity cannot be changed.")
-        if handles.get(member.handle.casefold(), member.profile) != member.profile:
+        if handles.get(member.handle.casefold(), member.member_id) != member.member_id:
             raise Refused("A member's handle cannot be transferred to another agent.")
     earlier = conn.execute("SELECT payload_json FROM hosted_room_events"
                            " WHERE room_id = ? AND kind = 'room.members_changed'", (group.room_id,))
     for (data,) in earlier:
         for seat in json.loads(data)["previous_members"]:
-            profile, handle = seat["member_id"], seat["handle"]
-            other = proposed.get(profile.casefold())
-            if handles.get(handle.casefold(), profile) != profile or (other is not None and (
-                other.profile != profile or other.handle != handle or seat["profile"] != profile or
-                (seat.get("target") and seat["target"] != {"kind": "local", "profile": profile})
+            ident, handle = seat["member_id"], seat["handle"]
+            other = proposed.get(ident.casefold())
+            if handles.get(handle.casefold(), ident) != ident or (other is not None and (
+                other.member_id != ident or other.handle != handle or seat["profile"] != other.profile or
+                (seat.get("target") and seat["target"] != other.target())
             )):
                 raise Refused("A former member's identity cannot be reassigned.")
-    if group.settings.routing == "lead" and group.settings.lead_member_id not in {m.profile for m in members}:
+    if group.settings.routing == "lead" and group.settings.lead_member_id not in {m.member_id for m in members}:
         raise Refused("Choose a different lead before removing that agent.")
 
 
@@ -534,17 +583,17 @@ def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEv
         return _Bound(post.event_id, thread, grants, "max_messages")
     cited: set[str] = set()
     for number in range(limits.max_rounds * (grants + 1)):
-        members = selected if number == 0 else tuple(m for m in group.members if m.profile in cited)
+        members = selected if number == 0 else tuple(m for m in group.members if m.member_id in cited)
         if not members and number in resumes:
             members = group.members
         if members:
             offset = number % len(members)
             ordered = members[offset:] + members[:offset]
-            waiting = [m for m in ordered if (number, m.profile) not in done
-                       and seen.get(m.profile, 0) < context[-1].seq]
+            waiting = [m for m in ordered if (number, m.member_id) not in done
+                       and seen.get(m.member_id, 0) < context[-1].seq]
             if waiting:
                 member = waiting[0]
-                watermark = seen.get(member.profile, 0)
+                watermark = seen.get(member.member_id, 0)
                 delta = tuple(event for event in context if event.seq > watermark)
                 direct = number == 0 and (member in addressed(group, post.text, default_all=False)
                                           or len(selected) < len(group.members))
@@ -557,8 +606,8 @@ def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEv
         cited.clear()
         for speaker, text in replies[number]:
             cited.discard(speaker)
-            cited.update(peer.profile for peer in addressed(group, text, default_all=False)
-                         if peer.profile != speaker)
+            cited.update(peer.member_id for peer in addressed(group, text, default_all=False)
+                         if peer.member_id != speaker)
     return _Bound(post.event_id, thread, grants, "max_rounds")
 
 
@@ -639,7 +688,7 @@ class RoomBook:
                     raise Refused("This settings identifier was already used for another change.")
                 return group
             _require_idle(conn, group, observed)
-            if value.routing == "lead" and value.lead_member_id not in {m.profile for m in group.members}:
+            if value.routing == "lead" and value.lead_member_id not in {m.member_id for m in group.members}:
                 raise Refused("The lead must be a member of this group.")
             append(conn, room, self.authority, event, "room.context_set", CONTROL, compact(asdict(value)), time.time())
             return _group(self._read(conn, room))
@@ -742,7 +791,7 @@ class RoomBook:
             roster(group.members)
             now = time.time()
             try:
-                bound = room_files.commit(conn, room, event, files, tuple(m.profile for m in group.members), now)
+                bound = room_files.commit(conn, room, event, files, tuple(m.member_id for m in group.members), now)
             except room_files.FileRefused as error:
                 raise Refused(str(error)) from None
             body = {"text": text, "thread_id": event}
@@ -874,12 +923,12 @@ class RoomBook:
             if decision is None:
                 lead = None
                 if group.settings.routing == "lead":
-                    lead = next((m for m in group.members if m.profile == group.settings.lead_member_id), None)
+                    lead = next((m for m in group.members if m.member_id == group.settings.lead_member_id), None)
                     if lead is None:
                         raise Refused("Choose a current member to lead this group.")
                 return Routing(group, post, thread, context, lead)
             if not decision.get("everyone"):
-                selected = tuple(m for m in group.members if m.profile in decision["member_ids"])
+                selected = tuple(m for m in group.members if m.member_id in decision["member_ids"])
                 if not selected:
                     raise Refused("This assignment no longer names a group member.")
         return _respond(group, post, thread, context, selected or group.members, results, self.limits)
@@ -1012,7 +1061,7 @@ class RoomBook:
                 passed = not output or re.fullmatch(r"\(?\s*pass\s*\)?\.?", output, re.I) is not None
                 message = None if passed else "reply-" + turn.request
                 if message:
-                    actor = compact({"kind": "member", "id": member.profile, "profile": member.profile,
+                    actor = compact({"kind": "member", "id": member.member_id, "profile": member.profile,
                                      "display_name": member.display_name or member.handle})
                     append(conn, room, self.authority, message, "message.member", actor,
                            compact({**coords, "text": output}), now)
@@ -1035,7 +1084,7 @@ def _coordinates(turn: Discussion | Routing) -> dict[str, object]:
     """A turn's fields in its log events (main's turn coordinates)."""
     if isinstance(turn, Routing):
         return {"discussion_event_id": turn.post.event_id, "thread_id": turn.thread, "task_id": turn.request}
-    return {"discussion_event_id": turn.post.event_id, "member_id": turn.member.profile, "member_index": turn.index,
+    return {"discussion_event_id": turn.post.event_id, "member_id": turn.member.member_id, "member_index": turn.index,
             "round_index": turn.round_index, "thread_id": turn.thread, "task_id": turn.request,
             "turn_id": turn.request}
 
