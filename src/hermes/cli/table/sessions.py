@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from hermes.cli.spec import A, Args, C, S, T, handlers
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class SessionsList(Args):
@@ -145,6 +145,71 @@ class SessionsCleanMarkers(Args):
     no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped state.db backup taken before writing (not recommended)')]
 
 
+class SessionsOptimizeStorage(Args):
+    no_vacuum: Annotated[bool, A('--no-vacuum', action='store_true', help="Skip the final VACUUM (index is rebuilt but freed pages aren't returned to the OS until a later VACUUM)")]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip the disk-space confirmation prompt')]
+    force: Annotated[bool, A('--force', action='store_true', help='Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped; the rebuild then paces itself so that process stays responsive (much slower)')]
+
+
+class SessionsRecover(Args):
+    source: Annotated[str, A('--source', required=True, help='Source state.db or preserved backup to inspect/recover')]
+    output: Annotated[str | None, A('--output', help='New recovery database path (required unless --inspect-only)')]
+    inspect_only: Annotated[bool, A('--inspect-only', action='store_true', help='Only report canonical table readability; do not create an output database')]
+    work_dir: Annotated[str | None, A('--work-dir', help='Existing directory for the disposable source copy (defaults beside the output)')]
+    chunk_size: Annotated[int, A('--chunk-size', default=1000, type=int, help='Rows committed per recovery batch (default: 1000)')]
+    allow_partial: Annotated[bool, A('--allow-partial', action='store_true', help='Best-effort salvage across damaged row ranges; the output remains separate and every skipped range is recorded')]
+    report: Annotated[str | None, A('--report', help='JSON report path (defaults to <output>.recovery.json)')]
+
+
+class SessionsRefreshPrompts(Args):
+    session: Annotated[str | None, A('--session', help='Refresh only this session (id or unique prefix)', metavar='SESSION_ID')]
+    json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output')]
+
+
+class SessionsDiscard(Args):
+    session: Annotated[str, A('session', help='Session ID or title')]
+    admission: Annotated[list[str] | None, A('--admission', action='append', help='Discard only this unknown admission (repeatable; default: every unknown admission)', metavar='ID')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Do not ask for confirmation (required when stdin is not a TTY)')]
+
+
+class SessionsAdopt(Args):
+    dry_run: Annotated[bool, A('--dry-run', action='store_true', help='Only count what would be adopted')]
+
+
+class SessionsRetitleSkills(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Write the new titles (default: dry run)')]
+    limit: Annotated[int, A('--limit', default=200, type=int, help='Maximum sessions to examine (default: 200)')]
+
+
+class SessionsRepairRouting(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Perform the adoptions (default: report only)')]
+    max_gap_seconds: Annotated[float | None, A('--max-gap-seconds', type=float, help="Window between a keyed predecessor's last activity and an orphan's start for them to count as the same conversation (default: 900)")]
+
+
+class SessionsRepairProfiles(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Perform the repairs (default: report only)')]
+    json: Annotated[bool, A('--json', action='store_true', help='Machine-readable report')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip the confirmation prompt')]
+    legacy_main: Annotated[Literal['report', 'rekey', 'move'], A('--legacy-main', default='report', choices=('report', 'rekey', 'move'), help="What to do with agent:main rows found inside a named profile's store: 'rekey' them to that profile (a standalone gateway's own history, e.g. after multiplexing was switched on), 'move' them to the default store (a default chat that leaked in), or 'report' (default) — the rows themselves cannot tell the two cases apart")]
+
+
+class SessionsRepairPrompts(Args):
+    apply: Annotated[bool, A('--apply', action='store_true', help='Clear the verified prompts (default: report only)')]
+    json: Annotated[bool, A('--json', action='store_true', help='Machine-readable output; with --apply, apply without an interactive confirmation')]
+    session_id: Annotated[str | None, A('session_id', nargs='?', help='Destructive override: clear this session even when its stored prompt is healthy')]
+
+
+class SessionsRepair(Args):
+    check_only: Annotated[bool, A('--check-only', action='store_true', help='Only report whether the database opens cleanly; do not modify it')]
+    no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)')]
+
+
+class SessionsSetJournalMode(Args):
+    mode: Annotated[Literal["delete", "wal"], A('mode', choices=('delete', 'wal'), help='Target journal mode')]
+    db: Annotated[str | None, A('--db', help="Convert another Hermes SQLite store (e.g. kanban.db) instead of the profile's state.db", metavar='PATH')]
+    force: Annotated[bool, A('--force', action='store_true', help='Proceed when the holder scan itself fails (cannot prove the store is quiet) after stopping every Hermes process yourself; a process the scan does find is still refused')]
+
+
 class SessionsBrowse(Args):
     source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
     limit: Annotated[int, A('--limit', default=500, type=int, help='Max sessions to load (default: 500)')]
@@ -155,6 +220,7 @@ _maintenance = handlers('hermes.cli.commands.sessions.maintenance')
 _sessions = handlers('hermes.cli.commands.sessions')
 _retention = handlers('hermes.cli.commands.sessions.retention')
 _browse = handlers('hermes.cli.commands.sessions.browse')
+_profiles_repair = handlers('hermes.cli.commands.sessions.profiles_repair')
 
 NODES = (
     C(('sessions',),
@@ -197,71 +263,45 @@ NODES = (
       description='Before the #78148 fix, a local tool-call template could persist a bare bracketed marker (e.g. "[memory]") as an assistant turn\'s content instead of real text. This is already repaired in memory on every session load, so running this is optional — it rewrites the affected rows once, in place, so long-lived sessions stop re-scanning/re-repairing the same rows on every resume. Only the content column is touched; tool_calls and every other column on the row are left untouched.',
       arguments=SessionsCleanMarkers),
     C(('sessions', 'optimize-storage'),
+      handler=_maintenance('optimize_storage'),
       help='Migrate the search index to the compact v23 layout (reclaims disk on large DBs)',
       description='Rebuild the full-text search index in the compact v23 external-content layout. On large databases this reclaims a large fraction of state.db (the old layout stored duplicate copies of every message and indexed tool output). Runs foreground with progress for every phase (refusing while a gateway or other Hermes process holds state.db, pacing itself if one opens it mid-run) and VACUUMs at the end. Safe to interrupt and re-run — it resumes where it left off. No conversation data is changed; only the search index is rebuilt.',
-      arguments=(
-        A('--no-vacuum', action='store_true', help="Skip the final VACUUM (index is rebuilt but freed pages aren't returned to the OS until a later VACUUM)"),
-        A('--yes', '-y', action='store_true', help='Skip the disk-space confirmation prompt'),
-        A('--force', action='store_true', help='Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped; the rebuild then paces itself so that process stays responsive (much slower)'),
-    )),
+      arguments=SessionsOptimizeStorage),
     C(('sessions', 'repair'),
+      handler=_maintenance('repair'),
       help='Repair a malformed state.db schema so hidden sessions reappear',
       description="Recover a state.db whose schema is malformed (e.g. 'table messages_fts already exists'), which makes Desktop/Dashboard show no sessions. A backup is made first; sessions and messages are preserved and the FTS search index is rebuilt if needed.",
-      arguments=(
-        A('--check-only', action='store_true', help='Only report whether the database opens cleanly; do not modify it'),
-        A('--no-backup', action='store_true', help='Skip the timestamped backup copy (not recommended)'),
-    )),
+      arguments=SessionsRepair),
     C(('sessions', 'set-journal-mode'),
+      handler=_maintenance('set_journal_mode'),
       help='Convert state.db between journal_mode=WAL and DELETE offline (every holder stopped)',
       description='Switch the on-disk journal mode of the session store. Hermes never live-downgrades a WAL database at startup (other processes may hold uncheckpointed commits), so `database.journal_mode: delete` cannot self-apply to an existing WAL store. Run this with the gateway, dashboard and every CLI stopped: it refuses while any process holds the file, switches the mode, and verifies the file header.',
-      arguments=(
-        A('mode', choices=('delete', 'wal'), help='Target journal mode'),
-        A('--db', help="Convert another Hermes SQLite store (e.g. kanban.db) instead of the profile's state.db", metavar='PATH'),
-        A('--force', action='store_true', help='Proceed when the holder scan itself fails (cannot prove the store is quiet) after stopping every Hermes process yourself; a process the scan does find is still refused'),
-    )),
+      arguments=SessionsSetJournalMode),
     C(('sessions', 'repair-routing'),
+      handler=_maintenance('repair_routing'),
       help='Re-stamp gateway sessions that lost their routing identity',
       description='Find gateway conversations stranded in session rows whose routing identity (session_key/chat_id/origin) was never written — the damage a corrupt state.db write path leaves behind (#82616). Such a row is invisible to restart recovery, so the chat resumes an older session instead. Re-stamps each orphan from the keyed predecessor it continues, and only when that predecessor is unambiguous. Reports without touching the database unless --apply is given.',
-      arguments=(
-        A('--apply', action='store_true', help='Perform the adoptions (default: report only)'),
-        A('--max-gap-seconds', type=float, help="Window between a keyed predecessor's last activity and an orphan's start for them to count as the same conversation (default: 900)"),
-    )),
+      arguments=SessionsRepairRouting),
     C(('sessions', 'repair-profiles'),
+      handler=_profiles_repair('repair_profiles'),
       help='Settle session/routing state that landed under the wrong profile',
       description="Scan every profile's state.db (and the gateway's voice-mode / sessions.json files) for durable state crossed between profiles: rows whose profile_name disagrees with their session key, rows sitting in another profile's store, parent links crossing namespaces, routing rows outside the default store or for a profile that no longer exists, and Telegram topic / voice-mode entries missing their bot's profile. Reports without touching anything unless --apply is given; --apply refuses while a gateway is running, snapshots every store first, and is safe to re-run.",
-      arguments=(
-        A('--apply', action='store_true', help='Perform the repairs (default: report only)'),
-        A('--json', action='store_true', help='Machine-readable report'),
-        A('--yes', '-y', action='store_true', help='Skip the confirmation prompt'),
-        A('--legacy-main', default='report', choices=('report', 'rekey', 'move'), help="What to do with agent:main rows found inside a named profile's store: 'rekey' them to that profile (a standalone gateway's own history, e.g. after multiplexing was switched on), 'move' them to the default store (a default chat that leaked in), or 'report' (default) — the rows themselves cannot tell the two cases apart"),
-    )),
+      arguments=SessionsRepairProfiles),
     C(('sessions', 'repair-prompts'),
+      handler=_maintenance('repair_prompts'),
       help='Report or clear stored system prompts degraded to a reduced-toolset build',
       description='Repair session rows degraded by the pre-#122822 gateway hygiene/compress bug. Automatic repair requires positive tools[] evidence; rows without a readable pin are reported as unverifiable and never changed by a scan. Clearing a prompt makes the next turn rebuild and persist healthy bytes. Reports without touching anything unless --apply is given; a session_id is an explicit destructive override and can clear even a healthy prompt.',
-      arguments=(
-        A('--apply', action='store_true', help='Clear the verified prompts (default: report only)'),
-        A('--json', action='store_true', help='Machine-readable output; with --apply, apply without an interactive confirmation'),
-        A('session_id', nargs='?', help='Destructive override: clear this session even when its stored prompt is healthy'),
-    )),
+      arguments=SessionsRepairPrompts),
     C(('sessions', 'refresh-prompts'),
+      handler=_maintenance('refresh_prompts'),
       help='Make continuing sessions rebuild their system prompt on their next turn',
       description='After updating SOUL.md, skills or context files in this profile, ask every continuing session (or one with --session) to rebuild its stored system prompt once, on its next turn, from the current sources. Conversation history and session ids are kept; each refreshed session pays one prompt-cache miss. Works while the gateway runs and across restarts. Use -p/--profile to target another profile.',
-      arguments=(
-        A('--session', help='Refresh only this session (id or unique prefix)', metavar='SESSION_ID'),
-        A('--json', action='store_true', help='Machine-readable output'),
-    )),
+      arguments=SessionsRefreshPrompts),
     C(('sessions', 'recover'),
+      handler=_maintenance('recover'),
       help='Rebuild canonical session data into a separate clean database',
       description='Offline, non-destructive recovery for a damaged state.db. The source database and its WAL/SHM/rollback-journal sidecars are copied before SQLite opens anything. Canonical rows are rebuilt into a new output database; derived search indexes are recreated and the active database is never replaced automatically.',
-      arguments=(
-        A('--source', type=T('pathlib:Path'), required=True, help='Source state.db or preserved backup to inspect/recover'),
-        A('--output', type=T('pathlib:Path'), help='New recovery database path (required unless --inspect-only)'),
-        A('--inspect-only', action='store_true', help='Only report canonical table readability; do not create an output database'),
-        A('--work-dir', type=T('pathlib:Path'), help='Existing directory for the disposable source copy (defaults beside the output)'),
-        A('--chunk-size', default=1000, type=int, help='Rows committed per recovery batch (default: 1000)'),
-        A('--allow-partial', action='store_true', help='Best-effort salvage across damaged row ranges; the output remains separate and every skipped range is recorded'),
-        A('--report', type=T('pathlib:Path'), help='JSON report path (defaults to <output>.recovery.json)'),
-    )),
+      arguments=SessionsRecover),
     C(('sessions', 'stats'),
       config_free=True,
       handler=_sessions('stats'),
@@ -271,19 +311,15 @@ NODES = (
       help="Set or change a session's title",
       arguments=SessionsRename),
     C(('sessions', 'discard'),
+      handler=_maintenance('discard'),
       help='Acknowledge turns lost in a gateway crash (unknown admissions) so the session runs again',
       description="After a gateway crash mid-turn, the lost turn is fenced 'unknown' and blocks the session: `hermes chat --resume <id> -q` exits 3 until it is acknowledged. This is the non-interactive form of `/discard <admission>`. The lost input is not replayed.",
-      arguments=(
-        A('session', help='Session ID or title'),
-        A('--admission', action='append', help='Discard only this unknown admission (repeatable; default: every unknown admission)', metavar='ID'),
-        A('--yes', '-y', action='store_true', help='Do not ask for confirmation (required when stdin is not a TTY)'),
-    )),
+      arguments=SessionsDiscard),
     C(('sessions', 'adopt'),
+      handler=_maintenance('adopt'),
       help="Bring this profile's pre-gateway chats under its gateway (run on the host)",
       description="Chats written before the gateway owned sessions become gateway sessions the first time a native client on this host opens them. This adopts them all at once, so remote clients such as the Webapp can continue them. Run it as the gateway's OS user; use `hermes -p <profile> sessions adopt` for another profile.",
-      arguments=(
-        A('--dry-run', action='store_true', help='Only count what would be adopted'),
-    )),
+      arguments=SessionsAdopt),
     C(('sessions', 'pin'),
       handler=_sessions('pin'),
       help='Pin session(s) — durable keep flag, exempt from auto-archive',
@@ -299,12 +335,10 @@ NODES = (
       help='List pinned sessions',
       arguments=SessionsPinned),
     C(('sessions', 'retitle-skills'),
+      handler=_maintenance('retitle_skills'),
       help="Re-title sessions whose auto-title came from a /skill's own text",
       description='Sessions opened with a /skill were auto-titled from the expanded message, which embeds the whole skill body — so the title describes the SKILL, not the request. This regenerates those titles from what the user actually typed. Lists what it would change unless --apply is passed.',
-      arguments=(
-        A('--apply', action='store_true', help='Write the new titles (default: dry run)'),
-        A('--limit', default=200, type=int, help='Maximum sessions to examine (default: 200)'),
-    )),
+      arguments=SessionsRetitleSkills),
     C(('sessions', 'browse'),
       config_free=True,
       handler=_browse('main'),

@@ -120,6 +120,12 @@ def expand_user(text: str, environ: Mapping[str, str], *, nt: bool = os.name == 
     return (home + text[end:]) or seps[-1]
 
 
+def anchored(raw: str, base: Path, environ: Mapping[str, str]) -> Path:
+    """Where *raw* points: `~` from *environ*, a relative path joined to *base*, then through symlinks."""
+    path = Path(expand_user(raw, environ))
+    return (path if path.is_absolute() else base / path).resolve()
+
+
 def apply_pardir(spelled: str, cwd: str | None = None) -> str:
     """*spelled* made absolute with its `.`, `..` and repeated separators applied as POSIX applies
     them: a `..` after a symlink climbs the link's target (that prefix comes back real), any other

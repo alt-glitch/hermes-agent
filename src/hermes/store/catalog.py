@@ -19,7 +19,7 @@ from hermes.core.json import JsonObject
 from hermes.store import bot_chat, lineage, retirement
 from hermes.store.db import Database, StoreError
 from hermes.store.records import decode_metadata, effort_pin, pinned_effort
-from hermes.store.state_upgrade import UID_INDEX
+from hermes.store.state_indexes import UID_INDEX
 from hermes.store.titles import next_title_in_lineage
 
 CONTENT_JSON_PREFIX: Final = "\x00json:"
@@ -48,7 +48,16 @@ class BotChatProtected(StoreError):
 
 
 class TitleTaken(StoreError):
-    """Another conversation already carries this title (titles are unique in `state.db`)."""
+    """Another conversation already carries this title (titles are unique in `state.db`): *holder*, when known."""
+
+    def __init__(self, title: str, holder: str | None = None) -> None:
+        super().__init__(title)
+        self.title, self.holder = title, holder
+
+    def __str__(self) -> str:
+        # `main`'s words (set_session_title's ValueError), which every surface shows
+        return f"Title '{self.title}' is already in use by session {self.holder}" if self.holder else \
+            f"Title '{self.title}' is already in use"
 
 
 class SessionExists(StoreError):
@@ -622,7 +631,9 @@ def _set(conn: sqlite3.Connection, session_id: str, values: dict[str, Any]) -> N
         conn.execute(f"UPDATE sessions SET {columns} WHERE id = ?", (*values.values(), session_id))
     except sqlite3.IntegrityError as error:
         if "sessions.title" in str(error):
-            raise TitleTaken(values["title"]) from error
+            holder = conn.execute("SELECT id FROM sessions WHERE title = ? AND id != ?",
+                                  (values["title"], session_id)).fetchone()
+            raise TitleTaken(values["title"], holder[0] if holder else None) from error
         raise
 
 

@@ -42,6 +42,13 @@ export class ComposerKeys {
   }
 
   /** The commands the draft's `/word` names, at most eight. */
+  /** The completion list under the composer: the `@` files that match, else the slash commands that do. */
+  choices(files: readonly string[]): { readonly name: string; readonly description: string }[] {
+    return files.length > 0
+      ? files.map(f => ({ name: `@${f}`, description: f.endsWith('/') ? 'directory' : '' }))
+      : this.matches().map(c => ({ name: `/${c.name}`, description: c.description }))
+  }
+
   matches(): readonly Command[] {
     const text = this.draft.text()
     if (!text.startsWith('/') || text.includes(' ')) return []

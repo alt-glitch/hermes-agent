@@ -7,12 +7,9 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from tests.property.test_cli_slash_handlers import FakeHost
 
 from hermes.cli.commands.tui import sessions
-from hermes.cli.slash import TABLE as TERMINAL
 from hermes.services.insights.command import generate
-from hermes.slash import dispatch
 from hermes.store import open_state
 
 
@@ -80,10 +77,6 @@ def test_terminal_history_lookups_and_insights_leave_a_pending_upgrade_to_the_wr
     before = path.read_bytes()
     assert sessions.named(tmp_path, "Original name") == "first"
     assert sessions.latest(tmp_path, tmp_path) == "first"
-    host = FakeHost(tmp_path)
-    assert dispatch("/resume first", host, TERMINAL).payload == "first"
-    host.session_id = "first"
-    assert "Title: Original name" in dispatch("/status", host, TERMINAL).plain()
     assert generate(tmp_path, days=1, source=None, now=1780000010) is not None
     assert path.read_bytes() == before
     assert not (tmp_path / "backups").exists()

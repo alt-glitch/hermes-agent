@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests.integration.rpc_slash import TABLE as TERMINAL
 
-from hermes.cli.slash import TABLE as TERMINAL
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.gateway.inbound.slash_host import TABLE as CHAT
@@ -15,6 +15,8 @@ from hermes.slash.registry import Surface
 
 
 def command(root: Path, option: str, surface: Surface = Surface.CLI, **env: str) -> str:
+    """`/autoprune` in a chat's table or the terminal UI's (its server's `commands.run`), on a host that holds only
+    the profile: the answer never opens the session store."""
     host = SimpleNamespace(home=Home.at(root), environ=env, surface=surface)
     table = CHAT if surface is Surface.GATEWAY else TERMINAL
     return dispatch("/autoprune " + option, host, table).plain().strip()

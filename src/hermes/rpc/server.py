@@ -205,9 +205,14 @@ class Dispatcher[S]:
                                separators=(",", ":"), allow_nan=False)
         except Fail as failure:
             reply = _error(request_id, failure.kind, failure.message, **failure.data)
-        except Exception:
-            log.exception("%s failed", method.name)
-            reply = _error(request_id, "internal", f"{method.name} failed; see the server log")
+        except Exception as error:
+            from hermes.store import HistoryMissing  # only on the failure path
+
+            if isinstance(error, HistoryMissing):  # any method that opens such a session: its words, as a conflict
+                reply = _error(request_id, "conflict", str(error))
+            else:
+                log.exception("%s failed", method.name)
+                reply = _error(request_id, "internal", f"{method.name} failed; see the server log")
         if request_id is not None:
             connection.send(reply)
 
