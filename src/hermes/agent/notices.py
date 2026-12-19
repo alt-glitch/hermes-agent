@@ -53,6 +53,7 @@ class Kind(enum.StrEnum):
     GUIDANCE = "turn-guidance"
     MODEL_SWITCH = "model-switch"
     SKILLS_RELOAD = "skills-reload"
+    MCP_RECONCILE = "mcp-reconcile"
     FIRST_CONTACT = "first-contact"
 
 
@@ -144,7 +145,7 @@ def _spec(kind: Kind) -> Spec:
             # such a note onto the model input and leaves the prompt alone, so the cached prefix survives
             # (`tui_gateway/session_notifications._prepend_note`, the CLI's voice prefix).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
-        case Kind.MODEL_SWITCH | Kind.SKILLS_RELOAD:
+        case Kind.MODEL_SWITCH | Kind.SKILLS_RELOAD | Kind.MCP_RECONCILE:
             # `/model` moved the conversation: the next message's model copy says so, as `main` prepends its note
             # to the next user message only (cli_model_switch_mixin.py, gateway slash_commands_model.py).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
@@ -320,3 +321,13 @@ def skills_reloaded(added: Sequence[tuple[str, str]], removed: Sequence[tuple[st
             sections += ["", header, *(f"    - {name}: {about}" if about else f"    - {name}" for name, about in items)]
     sections += ["", "Use skills_list to see the updated catalog.]"]
     return Notice(Kind.SKILLS_RELOAD, "\n".join(sections))
+
+
+def mcp_reconciled(added: Sequence[str], restarted: Sequence[str], removed: Sequence[str], tools: int) -> Notice:
+    """What the model is told after `/reload mcp`, in `main`'s words (tools/mcp/schema.py
+    `format_mcp_reconcile_notice`, there inside a `<system-reminder>`)."""
+    parts = [f"{label}: {', '.join(sorted(names))}"
+             for label, names in (("added", added), ("restarted", restarted), ("removed", removed)) if names]
+    detail = f" ({'; '.join(parts)})" if parts else ""
+    summary = f"{tools} MCP tool(s) available" if tools else "no MCP tools available"
+    return Notice(Kind.MCP_RECONCILE, f"MCP servers reconciled{detail}; {summary}.")

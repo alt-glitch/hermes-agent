@@ -109,7 +109,7 @@ if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off
     from hermes.agent.review.curation import CuratorTask
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.device.route import DeviceRoute
-    from hermes.tools.mcp import Hub
+    from hermes.tools.mcp import Hub, Reloaded
     from hermes.tools.registry.types import Desktop, ToolContext
 
 logger = logging.getLogger(__name__)
@@ -231,6 +231,7 @@ class Session:
         self._system_prefix: str | None = None   # the pinned prompt's stable tier (a resumed prompt has none)
         self._compaction = compaction
         self._lock = threading.Lock()
+        self._mcp_reloaded = False   # `reload_mcp` reconnected the servers: the next turn rebuilds the tools
         self._cancel: Cancel | None = None
         self.last_stop: Stop | None = None   # what stopped the last turn (None: it was not stopped)
         self._live: Live | None = None
@@ -545,11 +546,16 @@ class Session:
                                          previous=previous)
 
     def _rebuild_if_asked(self) -> None:
-        """A command saved a backend with `apply_now` for this session (`plugin.backends.select`): its tools are
-        rebuilt from the profile's config as it is now, once, at this turn's start (one prompt-cache break,
-        `main`'s apply_requested_tool_rebuild, 552f735368); never a subagent's. The system prompt is kept."""
+        """A command saved a backend with `apply_now` for this session (`plugin.backends.select`), or `/reload mcp`
+        reconnected its servers: its tools are rebuilt from the profile's config as it is now, once, at this turn's
+        start (one prompt-cache break, `main`'s apply_requested_tool_rebuild, 552f735368, and refresh_agent_mcp_tools);
+        never a subagent's. The system prompt and the toolset selection are kept."""
         setup = self._setup
-        if setup.plugins is None or setup.options.child is not None or not setup.plugins.take_rebuild(self.id):
+        if setup.options.child is not None:
+            return
+        asked = setup.plugins is not None and setup.plugins.take_rebuild(self.id)
+        reloaded, self._mcp_reloaded = self._mcp_reloaded, False
+        if not (asked or reloaded):
             return
         config = ConfigStore(setup.home.path).load(lookup=setup.environ.get, keep_good=True)
         surface = _open.surface(replace(setup, config=config), self.id)
@@ -558,6 +564,30 @@ class Session:
         self.surface = surface
         if self._sink is not None:
             self._sink.repin(_open.tools_document(surface))
+
+    def reload_mcp(self) -> Reloaded | None:
+        """`/reload mcp`: the conversation's MCP servers connect again from config.yaml as saved now (servers added
+        there since it opened too), and its tools are rebuilt from them at the next turn's start, as `main`'s reload
+        refreshes each cached agent (gateway/run_turn.py `_execute_mcp_reload`). Raises `SessionBusy` while a turn
+        runs; None when neither config.yaml nor a plugin names an MCP server. The caller tells the model
+        (`notices.mcp_reconciled`)."""
+        require_local(self._setup.owner)
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
+        try:
+            setup = self._setup
+            config = ConfigStore(setup.home.path).load(lookup=setup.environ.get, keep_good=True)
+            hub = setup.mcp
+            if hub is None:
+                hub = _open.mcp_hub(replace(setup, config=config), self.cwd)
+                if hub is None:
+                    return None
+                self._setup = replace(setup, mcp=hub)   # closed with the conversation (`close`)
+            reloaded = hub.reload(config)
+            self._mcp_reloaded = True
+            return reloaded
+        finally:
+            self._lock.release()
 
     def _use_device(self, route: DeviceRoute | None) -> None:
         """The user's computer this turn may act on: its tools offer `device` and the request carries the "User's

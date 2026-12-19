@@ -18,10 +18,10 @@ when `tools[]` is built).
 """
 
 from hermes.tools.mcp.config import ServerConfig, Settings
-from hermes.tools.mcp.hub import Hub, Offer
+from hermes.tools.mcp.hub import Hub, Offer, Reloaded
 from hermes.tools.mcp.screening import problems as screen
 
-__all__ = ["Hub", "Offer", "ServerConfig", "Settings", "screen"]
+__all__ = ["Hub", "Offer", "Reloaded", "ServerConfig", "Settings", "screen"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["commands", "config", "hub", "manage"]

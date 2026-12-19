@@ -78,6 +78,29 @@ def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
     return lambda name: (every or name in named) and name not in off
 
 
+@dataclass(frozen=True, slots=True)
+class Reloaded:
+    """What `/reload mcp` found: the servers live before it and after it, the enabled ones that start at once and did
+    not connect (named, never passed over as success), and how many tools the live ones offer."""
+
+    before: frozenset[str] = frozenset()
+    after: frozenset[str] = frozenset()
+    failed: tuple[str, ...] = ()
+    tools: int = 0
+
+    @property
+    def reconnected(self) -> tuple[str, ...]:
+        return tuple(sorted(self.after & self.before))
+
+    @property
+    def added(self) -> tuple[str, ...]:
+        return tuple(sorted(self.after - self.before))
+
+    @property
+    def removed(self) -> tuple[str, ...]:
+        return tuple(sorted(self.before - self.after))
+
+
 class Hub:
     def __init__(self, home: Home, environ: Mapping[str, str], *, cwd: str | None = None,
                  transports: Transports | None = None,
@@ -144,6 +167,27 @@ class Hub:
                     self._conns[name] = self._connection(cfg)
                     if start and not cfg.lazy:
                         self._conns[name].start()
+
+    def reload(self, config: Any) -> Reloaded:
+        """`/reload mcp`: every server connects again from *config* (config.yaml as saved now), as `main`'s gateway
+        shuts its servers down and connects them again (gateway/run_turn.py `_execute_mcp_reload`); waits up to the
+        discovery timeout for the enabled servers that start at once. A server that needs a sign-in stays parked:
+        connecting never starts one."""
+        before = self._live()
+        self.close()
+        settings = self.refresh(config)
+        deadline = time.monotonic() + settings.discovery_timeout
+        starting = [name for name, cfg in settings.servers.items() if cfg.enabled and not cfg.lazy]
+        for name in starting:
+            if (conn := self.connection(name)) is not None:
+                conn.settled(max(0.0, deadline - time.monotonic()))
+        after = self._live()
+        return Reloaded(before, after, tuple(name for name in starting if name not in after),
+                        sum(len(self.tool_names(name)) for name in sorted(after)))
+
+    def _live(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(name for name, conn in self._conns.items() if conn.state is State.LIVE)
 
     def _revive(self, conn: Connection) -> bool:
         """A parked server is rebuilt at every reload: one fresh attempt, whatever parked it (the user

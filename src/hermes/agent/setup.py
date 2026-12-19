@@ -458,17 +458,25 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
 
 def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
     """Keep discovery, tool calls and connections in this session's environment."""
-    require_local(setup.owner)
-    if setup.options.curator:
+    hub = mcp_hub(setup, cwd)
+    if hub is None:
         return setup
-    plugins = mcp_servers(setup.plugins) if setup.plugins else {}
-    if not plugins and not setup.config.get("mcp_servers"):
-        return setup
-    from hermes.tools.mcp import Hub
-
-    hub = Hub(setup.home, setup.environ, cwd=str(cwd), plugins=plugins)
     opening.callback(hub.close)
     return replace(setup, mcp=hub)
+
+
+def mcp_hub(setup: Setup, cwd: Path) -> Hub | None:
+    """The conversation's MCP servers, from *setup*'s config and its plugins; None when it names none (or it is the
+    curator's)."""
+    require_local(setup.owner)
+    if setup.options.curator:
+        return None
+    plugins = mcp_servers(setup.plugins) if setup.plugins else {}
+    if not plugins and not setup.config.get("mcp_servers"):
+        return None
+    from hermes.tools.mcp import Hub
+
+    return Hub(setup.home, setup.environ, cwd=str(cwd), plugins=plugins)
 
 
 def surface(setup: Setup, session_id: SessionId) -> ToolSurface:
