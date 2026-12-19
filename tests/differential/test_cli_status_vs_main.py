@@ -571,7 +571,8 @@ RESET_HOMES = {
     "daily under gateway": "gateway:\n  session_reset:\n    mode: daily\n    at_hour: 4\n",
     "both": "session_reset:\n  mode: both\n",
     "none mode": "session_reset:\n  mode: none\n",
-    "plugin named, not installed": "session_reset:\n  mode: idle\nplugins:\n  enabled:\n  - hermes-session-reset-policy\n",
+    "plugin named, not installed": ("session_reset:\n  mode: idle\n"
+                                    "plugins:\n  enabled:\n  - hermes-session-reset-policy\n"),
 }
 
 
