@@ -13,11 +13,13 @@ from urllib.parse import quote
 import httpx
 
 from hermes.core.json import JsonObject
+from hermes.core.units import Seconds, seconds
 from hermes.gateway.bots import grants
+from hermes.store.room_links import RemoteRun
 
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_ERROR_BYTES = 16 * 1024
-TIMEOUT_SECONDS = 30.0
+TIMEOUT = seconds(30)
 USER_AGENT = "Hermes-RoomLink/1.0"
 
 
@@ -44,7 +46,7 @@ class PeerClient:
     """One member gateway's RoomLink API, at the endpoint a pinned catalog advertised."""
 
     def __init__(self, base_url: str, *, transport: httpx.BaseTransport | None = None,
-                 timeout: float = TIMEOUT_SECONDS) -> None:
+                 timeout: Seconds = TIMEOUT) -> None:
         self.base_url, self.transport_security = grants.link_url(base_url)
         self._http = httpx.Client(base_url=self.base_url, timeout=timeout, follow_redirects=False,
                                   transport=transport, headers={"User-Agent": USER_AGENT})
@@ -58,12 +60,12 @@ class PeerClient:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def call(self, method: str, path: str, grant: str, body: JsonObject | None = None, *,
+    def call(self, method: str, route: str, grant: str, body: JsonObject | None = None, *,
              key: str | None = None) -> JsonObject:
         ambiguous = method == "POST"
         headers = {"Authorization": f"HermesRoom {grant}"} | ({"Idempotency-Key": key} if key else {})
         try:
-            with self._http.stream(method, path, json=body, headers=headers) as response:
+            with self._http.stream(method, route, json=body, headers=headers) as response:
                 limit = MAX_RESPONSE_BYTES if response.is_success else MAX_ERROR_BYTES
                 data = bytearray()
                 for chunk in response.iter_bytes():
@@ -82,7 +84,7 @@ class PeerClient:
         if not response.is_success:
             code = _code(bytes(data))
             conflict = status == 409 and code in (None, "idempotency_key_conflict")
-            raise PeerError(f"peer rejected {method} {path} with HTTP {status}", status=status, code=code,
+            raise PeerError(f"peer rejected {method} {route} with HTTP {status}", status=status, code=code,
                             retryable=status in (408, 425, 429) or status >= 500,
                             ambiguous=ambiguous and (status >= 500 or conflict))
         try:
@@ -122,15 +124,15 @@ class PeerClient:
                 raise PeerError(str(replay), status=replay.status, code=replay.code,
                                 retryable=first.retryable or replay.retryable, ambiguous=True) from replay
 
-    def run(self, grant: str, run_id: str) -> JsonObject:
-        return self.call("GET", f"/v1/runs/{quote(run_id, safe='')}", grant)
+    def run(self, grant: str, receipt: RemoteRun) -> JsonObject:
+        return self.call("GET", f"/v1/runs/{quote(receipt.run_id, safe='')}", grant)
 
-    def act(self, grant: str, run_id: str, action: str, body: JsonObject) -> JsonObject:
+    def act(self, grant: str, receipt: RemoteRun, action: str, body: JsonObject) -> JsonObject:
         """`POST /v1/runs/<id>/<action>`: approval, stop or resolve-unknown."""
-        return self.call("POST", f"/v1/runs/{quote(run_id, safe='')}/{action}", grant, body)
+        return self.call("POST", f"/v1/runs/{quote(receipt.run_id, safe='')}/{action}", grant, body)
 
-    def close_admission(self, grant: str, task_id: str, generation: int) -> JsonObject:
+    def close_admission(self, grant: str, attempt: RemoteRun) -> JsonObject:
         """Close an attempt's admission key: `{"closed": true}` when nothing runs under it and nothing ever will, else
         the run it started (`POST /v1/room-members/runs/close`, main `close_admission`)."""
         return self.call("POST", "/v1/room-members/runs/close", grant,
-                         {"task_id": task_id, "execution_generation": generation})
+                         {"task_id": attempt.task_id, "execution_generation": attempt.execution_generation})

@@ -12,8 +12,9 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal, NewType
+from typing import TYPE_CHECKING, Literal, NewType
 
+from hermes.core.json import JsonObject
 from hermes.core.units import epoch_seconds
 from hermes.store import room_files, room_links
 from hermes.store.room_files import GroupAttachment as GroupAttachment
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
     from hermes.store.db import Database
 
 RoomId = NewType("RoomId", str)
+MemberId = NewType("MemberId", str)
+"""A member's identity in a group's log: a local member's profile, a member on another computer its own id."""
 QUEUE_PREFIX = "hermes.group.pending.v1:"
 ATTEMPT_PREFIX = "hermes.group.attempt.v1:"
 """state_meta key of a room's retried turns: {task request: attempt}. Pruned when the room's queue empties."""
@@ -55,7 +58,7 @@ class PeerSeat:
     "peer"): its own id in the room, that gateway's installation id and the digest of the catalog it advertised.
     Only a grant that gateway signs for this seat, under that catalog, can seat it (`groups.peer.register`)."""
 
-    member_id: str
+    member_id: MemberId
     installation_id: str
     capability_digest: str
 
@@ -69,9 +72,9 @@ class GroupMember:
     peer: PeerSeat | None = None
 
     @property
-    def member_id(self) -> str:
+    def member_id(self) -> MemberId:
         """The member's identity in the room log (main's `member_id`): a local member's profile, a peer's own id."""
-        return self.peer.member_id if self.peer is not None else self.profile
+        return self.peer.member_id if self.peer is not None else MemberId(self.profile)
 
     def target(self) -> dict[str, str]:
         """main's members_json `target`. A peer's `peer_id` is its installation, as main's desktop writes it."""
@@ -232,13 +235,17 @@ _GROUPS = """SELECT r.*, (
 ) AS settings FROM hosted_rooms r"""
 
 
-def _member(seat: dict[str, Any]) -> GroupMember:
-    target = seat.get("target") or {}
+def _member(seat: JsonObject) -> GroupMember:
+    """One stored seat (main's members_json entry). A peer seat counts only with its gateway pinned."""
+    target = seat.get("target")
+    pin = target if isinstance(target, dict) else {}
+    installation, digest = pin.get("installation_id"), pin.get("capability_digest")
     peer = None
-    if target.get("kind") == "peer" and target.get("installation_id") and target.get("capability_digest"):
-        peer = PeerSeat(member_id=seat["member_id"], installation_id=target.get("installation_id", ""),
-                        capability_digest=target.get("capability_digest", ""))
-    return GroupMember(seat["profile"], seat["handle"], seat.get("display_name", ""), peer)
+    if pin.get("kind") == "peer" and isinstance(installation, str) and installation and isinstance(digest, str) \
+            and digest:
+        peer = PeerSeat(member_id=MemberId(str(seat["member_id"])), installation_id=installation,
+                        capability_digest=digest)
+    return GroupMember(str(seat["profile"]), str(seat["handle"]), str(seat.get("display_name") or ""), peer)
 
 
 def _group(row: sqlite3.Row) -> Group:
@@ -634,7 +641,7 @@ class RoomBook:
             raise Refused("This group is unavailable on this gateway.")
         return row
 
-    def seat(self, room: RoomId, member_id: str) -> tuple[Group, GroupMember | None, bool]:
+    def seat(self, room: RoomId, member_id: MemberId) -> tuple[Group, GroupMember | None, bool]:
         """A group this owner hosts here, live or ended, its member *member_id* and whether it was disbanded."""
         def read(conn: sqlite3.Connection) -> tuple[Group, GroupMember | None, bool]:
             row = _rows(conn).execute(_GROUPS + " JOIN state_meta m ON m.key = ? || r.room_id"
@@ -647,31 +654,33 @@ class RoomBook:
             return group, member, row["disbanded_at"] is not None
         return self.db.read(read)
 
-    def link(self, room: RoomId, epoch: int, member_id: str, route: Callable[[str, str], RoomLinkRow]) -> bool:
-        """Store the route to a peer member, built from its route identity (kept from an earlier route), only while
-        the group is live under the authority *epoch* it was checked against. False when it ended or moved."""
+    def link(self, group: Group, route: RoomLinkRow) -> bool:
+        """Store the route to a peer member, with its route identity (kept from an earlier route), only while the
+        group is live under the authority epoch it was checked against. False when it ended or moved."""
         def write(conn: sqlite3.Connection) -> bool:
             try:
-                group = _group(self._read(conn, room))
+                live = _group(self._read(conn, group.room_id))
             except Refused:
                 return False
-            if group.epoch != epoch:
+            if live.epoch != group.epoch:
                 return False
-            row = route(*room_links.route_identity(conn, home=self.authority, room_id=room, member_id=member_id))
-            room_links.save(conn, row, now=epoch_seconds(time.time()), expiry=self.grant_expiry)
+            scope, trace = room_links.route_identity(conn, authority=self.authority, room_id=group.room_id,
+                                                     member_id=route.member_id)
+            room_links.save(conn, replace(route, cancellation_scope_id=scope, trace_id=trace),
+                            now=epoch_seconds(time.time()), expiry=self.grant_expiry)
             return True
         return self.db.write(write)
 
-    def peer_link(self, room: RoomId, member_id: str) -> RoomLinkRow | None:
+    def peer_link(self, room: RoomId, member_id: MemberId) -> RoomLinkRow | None:
         return self.db.read(lambda conn: room_links.link(conn, room, member_id))
 
-    def renew_link(self, room: RoomId, member_id: str, previous: str, grant: str) -> None:
+    def renew_link(self, room: RoomId, member_id: MemberId, previous: str, grant: str) -> None:
         """Swap a route's grant for its renewal, only while the route still holds *previous*."""
         self.db.write(lambda conn: conn.execute(
             "UPDATE hosted_room_links SET grant=?, updated_at=? WHERE room_id=? AND member_id=? AND grant=?",
             (grant, time.time(), room, member_id, previous)))
 
-    def route_status(self, room: RoomId, member_id: str, status: str) -> None:
+    def route_status(self, room: RoomId, member_id: MemberId, status: str) -> None:
         self.db.write(lambda conn: room_links.set_status(conn, room, member_id, status, epoch_seconds(time.time())))
 
     def remote_run(self, attempt: RemoteRun) -> RemoteRun | None:
@@ -681,11 +690,10 @@ class RoomBook:
         self.db.write(lambda conn: room_links.save_remote_run(conn, run, epoch_seconds(time.time())))
         return run
 
-    def owe_revoke(self, room: RoomId, member_id: str, target_url: str, grant: str) -> None:
+    def owe_revoke(self, room: RoomId, member_id: MemberId, target_url: str, grant: str) -> None:
         """Record that this home must give a grant back to the member's gateway (paid by the gateway's cycle)."""
         self.db.write(lambda conn: room_links.owe_revoke(conn, room_id=room, member_id=member_id,
-                                                         target_url=target_url, grant=grant,
-                                                         expires_at=self.grant_expiry(grant),
+                                                         target_url=target_url, grant=grant, expiry=self.grant_expiry,
                                                          now=epoch_seconds(time.time())))
 
     def groups(self) -> tuple[Group, ...]:

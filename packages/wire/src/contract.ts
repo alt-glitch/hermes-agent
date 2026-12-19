@@ -33,6 +33,8 @@ export type Cursor = string & { readonly __brand: "Cursor" };
 export type ProjectId = string & { readonly __brand: "ProjectId" };
 export type ProjectSlug = string & { readonly __brand: "ProjectSlug" };
 export type RoomId = string & { readonly __brand: "RoomId" };
+/** A member's identity in a group's log: a local member's profile, a member on another computer its own id. */
+export type MemberId = string & { readonly __brand: "MemberId" };
 export type CronJobId = string & { readonly __brand: "CronJobId" };
 
 /** Every id type by name; `isId` in `ids.ts` is the one guard that makes one. */
@@ -51,12 +53,13 @@ export interface Brands {
   ProjectId: ProjectId;
   ProjectSlug: ProjectSlug;
   RoomId: RoomId;
+  MemberId: MemberId;
   CronJobId: CronJobId;
 }
 
 export type BrandName = keyof Brands;
 
-export const BRANDS = ["SessionId", "Epoch", "TurnId", "RequestId", "MessageId", "ToolCallId", "AttachmentId", "PromptId", "NoticeId", "ProcId", "Cursor", "ProjectId", "ProjectSlug", "RoomId", "CronJobId"] as const satisfies readonly BrandName[];
+export const BRANDS = ["SessionId", "Epoch", "TurnId", "RequestId", "MessageId", "ToolCallId", "AttachmentId", "PromptId", "NoticeId", "ProcId", "Cursor", "ProjectId", "ProjectSlug", "RoomId", "MemberId", "CronJobId"] as const satisfies readonly BrandName[];
 
 /** The params of every `event` notification. */
 export interface EventFrame {
@@ -2799,7 +2802,7 @@ export interface GroupMember {
  * Only a grant that gateway signs for this seat, under that catalog, can seat it (`groups.peer.register`).
  */
 export interface PeerSeat {
-  readonly member_id: string;
+  readonly member_id: MemberId;
   readonly installation_id: string;
   readonly capability_digest: string;
 }
@@ -3012,7 +3015,7 @@ export interface RevokeRoomMember {
  */
 export interface RegisterRoomMember {
   readonly room_id: RoomId;
-  readonly member_id: string;
+  readonly member_id: MemberId;
   readonly target_profile: string;
   readonly grant: string;
   readonly target_url: string;

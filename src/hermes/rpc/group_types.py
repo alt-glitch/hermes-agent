@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from hermes.rpc.types import ApprovalPrompt, LiveState, PromptId
-from hermes.store.rooms import Discussion, RoomId, Routing
+from hermes.store.rooms import Discussion, MemberId, RoomId, Routing
 
 type GroupDecision = Literal["once", "deny"]
 """What a group approval offers (main's room approvals: Allow once or Deny, never a lasting grant)."""
@@ -175,7 +175,7 @@ class RegisterRoomMember:
     the member the group pinned (main's `groups.peer.register`). The home checks it live at *target_url* first."""
 
     room_id: RoomId
-    member_id: str
+    member_id: MemberId
     target_profile: str
     grant: str
     target_url: str

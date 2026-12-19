@@ -50,11 +50,17 @@ class PeerRun:
 
     client: PeerClient
     grant: str
-    run_id: str
-    task: str
-    attempt: int
+    receipt: RemoteRun
     started_at: float
     status: JsonObject = field(default_factory=dict)
+
+    @property
+    def task(self) -> str:
+        return self.receipt.task_id
+
+    @property
+    def attempt(self) -> int:
+        return self.receipt.execution_generation
 
     def answering(self) -> MemberAnswering | None:
         if self.status.get("status") not in ACTIVE:
@@ -83,7 +89,7 @@ class PeerRun:
         if isinstance(generation, int):
             body["execution_generation"] = generation
         try:
-            self.client.act(self.grant, self.run_id, "approval", body)
+            self.client.act(self.grant, self.receipt, "approval", body)
         except PeerError as error:
             log.info("Group approval for %s not taken: %s", self.task, error)
             return False
@@ -175,13 +181,13 @@ def _admitted(book: RoomBook, turn: Discussion | Routing, member: GroupMember, p
             book.route_status(turn.group.room_id, member.member_id, "needs_reauthorization")
         log.info("Group turn %s held: the member's gateway did not admit it (%s)", turn.run_request, error)
         return None
-    return PeerRun(client, grant, receipt.run_id, turn.request, turn.attempt, time.time())
+    return PeerRun(client, grant, receipt, time.time())
 
 
 def _read(run: PeerRun) -> Outcome | str:
     """The run's outcome once it ended, else its status now (a transient failure reads as still running)."""
     try:
-        status = run.client.run(run.grant, run.run_id)
+        status = run.client.run(run.grant, run.receipt)
     except PeerError as error:
         if error.retryable:
             return "unreachable"
@@ -192,7 +198,7 @@ def _read(run: PeerRun) -> Outcome | str:
     if state == "unknown":
         # The member's gateway restarted mid-turn: acknowledge that exact admission, then the turn is over.
         try:
-            run.client.act(run.grant, run.run_id, "resolve-unknown",
+            run.client.act(run.grant, run.receipt, "resolve-unknown",
                            {"admission_id": status.get("admission_id"),
                             "execution_generation": status.get("execution_generation")})
         except PeerError as error:
@@ -231,7 +237,7 @@ async def answer(book: RoomBook, turn: Discussion | Routing, member: GroupMember
 
 def _stop(run: PeerRun) -> bool:
     try:
-        run.client.act(run.grant, run.run_id, "stop", {})
+        run.client.act(run.grant, run.receipt, "stop", {})
     except PeerError:
         return False
     return True
@@ -248,18 +254,17 @@ def close_attempt(book: RoomBook, turn: Discussion | Routing, member: GroupMembe
         catalog = grants.Catalog.parse(json.loads(link.catalog_json))
     except (ValueError, GrantError):
         return True
-    receipt = book.remote_run(_attempt(book, turn, member, link, catalog))
+    attempt = _attempt(book, turn, member, link, catalog)
+    receipt = book.remote_run(attempt)
     with PeerClient(link.target_url) as client:
         try:
             if receipt is None:
-                closed = client.close_admission(link.grant, turn.request, turn.attempt)
+                closed = client.close_admission(link.grant, attempt)
                 if closed.get("closed") is True:
                     return True
-                run_id = str(closed.get("run_id") or "")
-            else:
-                run_id = receipt.run_id
-            if run_id:
-                client.act(link.grant, run_id, "stop", {})
+                receipt = replace(attempt, run_id=str(closed.get("run_id") or ""))
+            if receipt.run_id:
+                client.act(link.grant, receipt, "stop", {})
         except PeerError as error:
             if error.status == 404 and error.code == "run_not_found":
                 return True

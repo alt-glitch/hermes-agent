@@ -95,16 +95,11 @@ def register(book: RoomBook, params: RegisterRoomMember, connect: Connect) -> Ro
     with connect(url) as client:
         # No lock is held across the network: Stop and Disband never wait behind a slow peer.
         _probe(client, params.grant, catalog, scope)
-    sealed = grants.canonical(catalog.mapping()).decode("ascii")
-
-    def route(cancellation_scope_id: str, trace_id: str) -> RoomLinkRow:
-        return RoomLinkRow(room_id=params.room_id, member_id=params.member_id, target_url=url,
-                           target_profile=params.target_profile, grant=params.grant, catalog_json=sealed,
-                           cancellation_scope_id=cancellation_scope_id, trace_id=trace_id,
-                           transport_security=security)
-
+    route = RoomLinkRow(room_id=params.room_id, member_id=member.member_id, target_url=url,
+                        target_profile=params.target_profile, grant=params.grant,
+                        catalog_json=grants.canonical(catalog.mapping()).decode("ascii"), transport_security=security)
     try:
-        linked = book.link(params.room_id, group.epoch, params.member_id, route)
+        linked = book.link(group, route)
     except LinksFull as error:
         _owe(book, params, url, connect)
         raise PeerRefused("room_link_storage_full", str(error)) from error
