@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.background import ProcId
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.ids import SessionId
+from hermes.gateway.adapter import VoiceChannels
 from hermes.gateway.config import HomeChannel
 from hermes.gateway.delivery.feed import Say
 from hermes.gateway.inbound import slash_host
@@ -140,7 +141,15 @@ class Commands:
                 await rt.answer_approvals(session, served, inbound, target, "deny", every=every,
                                           reason=reason or None)
             case "voice" if served.voice is not None:
-                reply = await asyncio.to_thread(served.voice.command, inbound.chat, rest)
+                action = rest.strip().lower()
+                action = "join" if action == "channel" else action
+                if action in ("join", "leave") and isinstance(served.adapter, VoiceChannels):
+                    reply = await served.voice.channel(served.adapter, inbound.chat, inbound.sender.id, action)
+                else:
+                    channels = served.adapter if isinstance(served.adapter, VoiceChannels) else None
+                    info = channels.voice_info(inbound.chat) if channels is not None else None
+                    reply = await asyncio.to_thread(served.voice.command, inbound.chat, rest, channels=channels,
+                                                    info=info)
                 await rt.say(session, target, reply)
             case "busy":
                 await rt.say(session, target, self._busy(rest))
