@@ -259,9 +259,12 @@ home_channel, extra, secrets)` with `env(name)`. The rules an adapter keeps are 
 conversation); `session_id` is the run's own conversation when the message is its answer, "" for a notice about the
 run (a failure). An adapter that keeps its own record of deliveries can link the run instead.
 
-`Outbound.native` is what a message is when it is more than text, one of `OutFile` (a file: build it as
-`Outbound(target, native=OutFile(...))`; read it as `out.file`), `OutImage`, `OutPictures` or `OutApproval`; a
-message is never two of them at once.
+(1.6) `Outbound.native` is what a message is when it is more than text, one of `OutFile` (a file: build it as
+`Outbound(target, native=OutFile(...))`; read it as `out.file`, as before), `OutImage` (a picture the reply links,
+`OutFile.url` when downloaded), `OutPictures` (several pictures as one message, up to `AdapterCaps.pictures`;
+`AdapterCaps.animations_alone`), or `OutApproval` (an approval card's parts and choices; `resolved` set when a
+press settled it); a message is never two of them at once. (1.6) `MediaRef.sticker` (`Sticker`) on an inbound
+sticker, `AdapterCaps.image_links` (`ImageLinks`).
 
 ## `hermes_plugin.browser` (1.6)
 
