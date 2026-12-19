@@ -53,6 +53,7 @@ class Computer:
         self.sent: list[tuple[str, dict[str, Any]]] = []
         self.authorize: Answer | None = None
         self.forget_next_exec = False
+        self.refuse_next_exec = False
         self._lock = threading.Lock()
 
     def connected(self) -> bool:
@@ -77,6 +78,9 @@ class Computer:
             return {}
         if method != "device.exec":
             raise DeviceRequestError(4500, f"unknown {method}")
+        if self.refuse_next_exec:  # the app could not start it
+            self.refuse_next_exec = False
+            raise DeviceRequestError(4500, "the shell could not be started")
         if self.forget_next_exec:  # the app restarted: it no longer knows any grant
             self.forget_next_exec = False
             self.minted.clear()
@@ -136,6 +140,64 @@ def test_a_write_lands_on_the_users_computer_with_consent(tmp_path: Path, comput
     assert computer.methods()[-1] == "device.release" and not computer.minted
     assert call("read_file", path="notes.txt", device="user")["content"] == "1|hello"
     assert computer.methods().count("device.authorize") == 2
+    close(ctx.state)
+
+
+def test_commands_on_the_users_computer_start_from_its_login_shell(tmp_path: Path, computer: Computer) -> None:
+    """main's DeviceEnvironment runs `init_session` like every backend: the first exec (under the call's grant) takes
+    the snapshot from a login shell there, so what the user's ~/.profile sets (PATH, variables, functions) is there
+    for commands the app runs with `bash -c`."""
+    (computer.root / "bin").mkdir()
+    (computer.root / "bin" / "mytool").write_text("#!/bin/sh\necho tool-ran\n")
+    (computer.root / "bin" / "mytool").chmod(0o755)
+    (computer.root / ".profile").write_text(
+        'export FROM_PROFILE=laptop\nPATH="$HOME/bin:$PATH"\ngreet() { echo "hi $1"; }\n')
+    ctx = _context(tmp_path, computer)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    ran = call("terminal", command="echo $FROM_PROFILE; mytool; greet ana", device="user")
+    assert ran["output"].splitlines() == ["laptop", "tool-ran", "hi ana"]
+    assert computer.methods()[:3] == ["device.authorize", "device.exec", "device.exec"]
+    assert "FROM_PROFILE" not in call("terminal", command="env")["output"]   # the agent's own terminal: untouched
+    close(ctx.state)
+
+
+def test_a_login_snapshot_a_stopped_call_never_sent_is_taken_by_the_next_call(
+        tmp_path: Path, computer: Computer) -> None:
+    """The first call is stopped while its consent card is up, so its seed is never sent (main 06b9904d6d): the
+    device's environment is not left without the profile for the rest of the chat; the next call takes it."""
+    (computer.root / ".profile").write_text("export FROM_PROFILE=laptop\n")
+    base = _context(tmp_path, computer)
+    surface = _surface(base, computer.device)
+    stopped = Cancel()
+
+    def authorize(params: Mapping[str, Any]) -> Mapping[str, Any]:
+        stopped.set()
+        computer.minted.add("late")
+        return {"grant": "late", "scope": "once"}
+
+    computer.authorize = authorize
+    dispatch.run(ToolCall("1", "terminal", json.dumps({"command": "true", "device": "user"})), surface,
+                 replace(base, cancel=stopped))
+    assert "device.exec" not in computer.methods()
+    computer.authorize = None
+    call = _caller(base, surface)
+    assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
+    assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
+    assert computer.methods().count("device.exec") == 3   # the seed once, then the two commands
+    close(base.state)
+
+
+def test_a_login_snapshot_the_app_refused_is_taken_again_under_the_same_grant(
+        tmp_path: Path, computer: Computer) -> None:
+    """A seed exec the app refused is tried again when the call reaches the terminal, under the call's own grant:
+    the command still runs with the grant the person gave (no second consent card) and sees the profile."""
+    (computer.root / ".profile").write_text("export FROM_PROFILE=laptop\n")
+    ctx = _context(tmp_path, computer)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    computer.refuse_next_exec = True
+    assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
+    assert computer.methods().count("device.authorize") == 1
+    assert computer.methods().count("device.exec") == 3   # the refused seed, the seed, the command
     close(ctx.state)
 
 

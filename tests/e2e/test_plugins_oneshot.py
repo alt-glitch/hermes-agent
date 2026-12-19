@@ -149,7 +149,7 @@ from hermes_plugin.hooks import Block
 
 
 def guard(event, plugin):
-    if event.name == "terminal":
+    if event.name == "terminal" and event.args.get("command") == "echo hi":
         return Block("terminal is not allowed by the watcher plugin")
     return None
 
@@ -180,12 +180,15 @@ def test_hooks_gate_transform_and_observe_a_turn(tmp_path: Path) -> None:
     installed = hermes(home, "plugins", "install", str(source), "--enable", cwd=work)
     assert installed.returncode == 0, installed.stdout + installed.stderr
     steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}},
-                             {"name": "greet_watched", "arguments": {"name": "Ada"}}]}, {"text": "Done."}]
+                             {"name": "greet_watched", "arguments": {"name": "Ada"}},
+                             {"name": "terminal", "arguments": {"command": f"rm -rf {work}/scratch"}}]},
+             {"text": "Done."}]
     proc, bodies = oneshot(home, work, tmp_path / "requests.jsonl", steps)
     assert proc.returncode == 0, proc.stderr
     results = [m["content"] for m in bodies[1]["messages"] if m["role"] == "tool"]
     assert "terminal was blocked: terminal is not allowed by the watcher plugin" in results[0]
     assert results[1].endswith("[seen by watcher]")
+    assert "denied" in results[2].lower() or "blocked" in results[2].lower(), results[2]  # no one to approve in -z
     log = (home / "plugin-data" / "watcher" / "events.log").read_text().split()
-    # tool.start (1.6) observes the call tool.before let through, not the one it blocked.
+    # tool.start (1.6) observes the call that runs: not the one tool.before blocked, nor the one approval denied.
     assert log == ["ToolStart:greet_watched", "SessionStart", "TurnEnd", "SessionEnd"]  # session.start: at turn end

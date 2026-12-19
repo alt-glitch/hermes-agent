@@ -375,15 +375,21 @@ def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
         output.writestr("notes-abc/skills/river-walk/SKILL.md", CONTENT)
         output.writestr("notes-abc/skills/travel/deeper/SKILL.md", CONTENT)   # main lists one folder deep only
         output.writestr("notes-abc/other/else/SKILL.md", CONTENT)
+    # A default tap with a match too: garrytan/gstack lists the folders at its root and is not a trusted repository,
+    # so its row and the user's rank alike and only the order of the taps puts one first.
+    default = io.BytesIO()
+    with zipfile.ZipFile(default, "w") as output:
+        output.writestr("gstack-abc/hill-walk/SKILL.md", "---\nname: hill-walk\ndescription: Walk uphill\n---\n")
+    served = {"/examples/notes/zip/HEAD": archive.getvalue(), "/garrytan/gstack/zip/HEAD": default.getvalue()}
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             calls.append(self.path)
-            mine = self.path == "/examples/notes/zip/HEAD"
-            self.send_response(200 if mine else 404)
+            body = served.get(self.path)
+            self.send_response(404 if body is None else 200)
             self.end_headers()
-            self.wfile.write(archive.getvalue() if mine else b"Not Found")
+            self.wfile.write(b"Not Found" if body is None else body)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     origin = f"http://127.0.0.1:{server.server_port}"
@@ -392,20 +398,23 @@ def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
         result = hub_index.search(local, {}, "weather", source="github", policy=UrlPolicy(allow_private=True),
                                   endpoints=Endpoints({"https://codeload.github.com": origin}))
         assert not result.rows
-        # main's default taps, then the user's; a repository several taps share is downloaded once.
-        assert calls[-1] == "/examples/notes/zip/HEAD" and "/anthropics/skills/zip/HEAD" in calls
-        assert len(calls) == len(set(calls)) == len({t["repo"] for t in hub_index.DEFAULT_TAPS}) + 1
+        # Every default tap's repository and the user's are asked, each once (a repository several taps share is
+        # downloaded once); the taps are read at once, so the order of the requests is not the order of the taps.
+        assert sorted(calls) == sorted({f"/{t['repo']}/zip/HEAD" for t in hub_index.DEFAULT_TAPS}
+                                       | {"/examples/notes/zip/HEAD"})
         calls.clear()
-        # The user's tap answers from its cache now; the default taps that could not be read are asked again.
+        # The taps read answer from their cache now; the default taps that could not be read are asked again. The
+        # rows come in main's order of the taps: the default ones, then the user's.
         results = hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
                                    endpoints=Endpoints({"https://codeload.github.com": origin}))
-        skill, = results.rows
-        assert skill.identifier == "examples/notes/skills/river-walk"
-        assert skill.trust == "community"
-        assert "/examples/notes/zip/HEAD" not in calls
+        assert [(r.identifier, r.trust) for r in results.rows] == [
+            ("garrytan/gstack/hill-walk", "community"), ("examples/notes/skills/river-walk", "community")]
+        assert "/examples/notes/zip/HEAD" not in calls and "/garrytan/gstack/zip/HEAD" not in calls
+        assert "/anthropics/skills/zip/HEAD" in calls
         hub_index.change_tap(local, "examples/notes", remove=True)
-        assert not hub_index.search(local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
-                                    endpoints=Endpoints({"https://codeload.github.com": origin})).rows
+        assert [r.identifier for r in hub_index.search(
+            local, {}, "walk", source="github", policy=UrlPolicy(allow_private=True),
+            endpoints=Endpoints({"https://codeload.github.com": origin})).rows] == ["garrytan/gstack/hill-walk"]
     finally:
         server.shutdown()
         server.server_close()

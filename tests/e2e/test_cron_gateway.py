@@ -78,9 +78,22 @@ class Platform:
 
 @pytest.fixture
 def world(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    yield from _world(tmp_path, "Three new emails, none urgent.")
+
+
+@pytest.fixture
+def picture_world(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    """The job's answer attaches a chart it made (`MEDIA:` on a line of its own, as the tools write it)."""
+    chart = tmp_path / "chart.png"
+    chart.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    for world in _world(tmp_path, f"Here is this week's chart.\nMEDIA:{chart}"):
+        yield world | {"chart": chart}
+
+
+def _world(tmp_path: Path, answer: str) -> Iterator[dict[str, Any]]:
     home, log = tmp_path / "home", tmp_path / "requests.jsonl"
     (home / "cron").mkdir(parents=True)
-    server = fake_provider.serve([{"text": "Three new emails, none urgent."}], log)
+    server = fake_provider.serve([{"text": answer}], log)
     (home / "config.yaml").write_text(
         f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
         "loopback:\n  port: 0\n  home_channel: home\n")
@@ -174,6 +187,26 @@ def test_a_due_job_runs_once_and_lands_in_the_home_channel(world: dict[str, Any]
     assert again.sends() == []
     assert len(_model_calls(world["log"])) == 1
     assert len(_rows(home)) == 1
+
+
+def test_a_picture_a_job_attaches_arrives_as_a_picture_after_its_text(picture_world: dict[str, Any]) -> None:
+    """`main`'s cron sends a result's `MEDIA:` files as native attachments after the text, the directive taken
+    out of the text (`cron/scheduler_delivery.py` `extract_media`, `scheduler_delivery_media.py`)."""
+    home: Path = picture_world["home"]
+    due = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
+    jobs = {"jobs": [_record("c3d4e5f6a1b2", "chart", due)], "updated_at": due.isoformat()}
+    (home / "cron" / "jobs.json").write_text(json.dumps(jobs, indent=2))
+
+    chat = picture_world["launch"]()
+    chat.until_sent(60)
+    chat.read_for(2)
+    sends = chat.sends()
+    assert [s.get("file") for s in sends] == [
+        None, {"path": str(picture_world["chart"]), "kind": "image", "caption": None}], sends
+    assert sends[0]["text"] == ("Cronjob Response: chart\n(job_id: c3d4e5f6a1b2)\n-------------\n\n"
+                                "Here is this week's chart.\n\n"
+                                "To stop or manage this job, send me a new message (e.g. \"stop reminder chart\").")
+    assert all(s["chat"] == "home" for s in sends)
 
 
 def test_a_webhook_route_fires_a_job_now_and_status_says_the_gateway_runs_cron(world: dict[str, Any]) -> None:

@@ -9,7 +9,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "83056aa0fc641b917eb9e6ea774d051f",
+        "revision": "5c11c0a0cd02808d59d58cb8755bfa69",
         "fields": [
           {
             "name": "TELEGRAM_BOT_TOKEN",
@@ -57,7 +57,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "b4e2730af38c5ff314d5d794842e13e2",
+        "revision": "b33927824a833ef496ad23b418525538",
         "fields": [
           {
             "name": "DISCORD_BOT_TOKEN",
@@ -94,7 +94,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "3252b1c8b4a59afe01ef992ddbbd1e9f",
+        "revision": "15d9e044dff7e90e7434d2b3a183324b",
         "fields": [
           {
             "name": "SLACK_BOT_TOKEN",
@@ -142,7 +142,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "4cce2438b468e622b5577f54c7235ed9",
+        "revision": "bef0486d502a046128c1bca58d42bab9",
         "fields": [
           {
             "name": "MATTERMOST_URL",
@@ -190,7 +190,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "44841501a080fe128db036b0818d576e",
+        "revision": "56f23caa1a7f2e5835cd5cfa859d432d",
         "fields": [
           {
             "name": "MATRIX_HOMESERVER",
@@ -282,7 +282,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "1be62dda13510e48d51286a53f8223ac",
+        "revision": "43955991a7e68bbc29e89e21f528a45a",
         "fields": [
           {
             "name": "WHATSAPP_ENABLED",
@@ -473,7 +473,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "86b014621a965585af72972778735082",
+        "revision": "d30990b55545b972826a90dd42ef6efe",
         "fields": [
           {
             "name": "SIGNAL_HTTP_URL",
@@ -543,7 +543,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d82fb48b39840881334dd03bfe6077fc",
+        "revision": "5af4f65122d480cdfd4394ec0f2ac869",
         "fields": [
           {
             "name": "BLUEBUBBLES_SERVER_URL",
@@ -646,7 +646,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a4ea22ebb655815da759e479505f8d8d",
+        "revision": "20b401ef773dd51dba9c2c3542b9694f",
         "fields": [
           {
             "name": "EMAIL_ADDRESS",
@@ -738,7 +738,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "67401f29836ac82cb3df1107036d23a5",
+        "revision": "5174800a4328b9e6c32f783b0b7ef656",
         "fields": [
           {
             "name": "TWILIO_ACCOUNT_SID",
@@ -797,7 +797,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "79ac38ef0bf898a992926d4e13e477a1",
+        "revision": "e6cd72fbebbae222f588e1c06ef548f8",
         "fields": [
           {
             "name": "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
@@ -889,7 +889,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "4c2a9d67ee9d6fbede51e864797b06fd",
+        "revision": "1253cba76eadf105f0988ed1c7de2901",
         "fields": [
           {
             "name": "WEBHOOK_ENABLED",
@@ -937,7 +937,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "ca9141292dc966563dc0ef79013c515c",
+        "revision": "887d5397511ba0561d2ee49104372911",
         "fields": [
           {
             "name": "A2A_AGENT_NAME",
@@ -1018,7 +1018,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "2a910629a1573c6c425ebe4fd14509d0",
+        "revision": "8203f640f0f4644b0bcf2662c9482dd1",
         "fields": [
           {
             "name": "BUZZ_RELAY_URL",
@@ -1143,7 +1143,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "113b994f70aeab45a2b41510cba6d243",
+        "revision": "c7e7c5a039974ba27a7c3036280a65bf",
         "fields": [
           {
             "name": "PHOTON_PROJECT_ID",
@@ -1312,7 +1312,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "5d706d04e1df2983742fca9d60bb3f3d",
+        "revision": "11e490e49e6bcd9c069eaba11902b078",
         "fields": [
           {
             "name": "IRC_SERVER",
@@ -1415,7 +1415,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a68c97c67f7bf018104346a4511c26a6",
+        "revision": "4cdee435a801574048a2920110ed92cf",
         "fields": [
           {
             "name": "LINE_CHANNEL_ACCESS_TOKEN",
@@ -1529,7 +1529,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "0fefe09c2a02bcea04438f1c7d3a41ce",
+        "revision": "57eb2906e2eb0676f984cc060b3676dd",
         "fields": [
           {
             "name": "MSGRAPH_WEBHOOK_ENABLED",
@@ -1599,7 +1599,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "66dfcee5d60a642efbc88855ade6f707",
+        "revision": "5aeb305eb16988178cc18d8a55357c5b",
         "fields": [
           {
             "name": "TEAMS_CLIENT_ID",
@@ -1702,7 +1702,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "509a41d5b4cd878890a8e160fadf9456",
+        "revision": "85505ac8dd19ff12d45f27923d93e13e",
         "fields": [
           {
             "name": "NTFY_TOPIC",
@@ -1783,7 +1783,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "6b3cb402032f6171222e41df47d3b1de",
+        "revision": "dd8e7c880e56448e4c05e745e6450357",
         "fields": [
           {
             "name": "RAFT_PROFILE",
@@ -1809,7 +1809,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "024c1861bbe39e8f766fa10f70975782",
+        "revision": "850ccec862292bc1cb0ccb84c7e25521",
         "fields": [
           {
             "name": "SIMPLEX_WS_URL",
@@ -1868,7 +1868,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "6a41502c47b4b6545be8876648078b49",
+        "revision": "9268e2a9d401c9513de9366244220c78",
         "fields": [
           {
             "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
@@ -2010,46 +2010,46 @@
     ],
     "available": [
       {
+        "name": "feishu",
+        "title": "feishu",
+        "summary": "Feishu / Lark messaging platform (DMs, groups and topics over the official lark-oapi SDK in WebSocket or webhook mode, QR scan-to-create onboarding, native images, files, audio and video, interactive approval and clarify cards, DM pairing and group @mention policies, drive document-comment replies, meeting invites, cron home-channel delivery) plus the feishu_doc / feishu_drive toolsets (feishu_doc_read, feishu_drive_list_comments, feishu_drive_list_comment_replies, feishu_drive_reply_comment, feishu_drive_add_comment).",
+        "badge": "official"
+      },
+      {
         "name": "hermes-mobile-app-connector",
         "title": "Hermes Mobile",
-        "summary": "Paired mobile device capabilities (Calendar, Reminders, Health, Contacts, location, alarms and timers) and push pairing for the Hermes Agent mobile apps.",
+        "summary": "Connector for the Hermes Agent mobile apps: push notifications through a push relay (APNs and FCM) for finished turns, approvals, questions, cron and webhook deliveries and gateway restarts, with end-to-end encrypted previews and Live Activity snapshots, plus a send-only `push` gateway platform (deliver: push) and the mobile_device toolset that reaches a paired phone's Calendar, Reminders, Health, Contacts, location, alarms and timers (mobile_devices, mobile_request_result, mobile_calendar_events, mobile_calendar_create, mobile_reminders_list, mobile_reminder_create, mobile_reminder_complete, mobile_reminder_update, mobile_health_summary, mobile_health_log, mobile_location, mobile_contacts_search, mobile_alarms_list, mobile_alarm_create, mobile_timer_start, mobile_alarm_cancel).",
         "badge": "official"
       },
       {
         "name": "homeassistant",
-        "title": "Home Assistant",
-        "summary": "Home Assistant for Hermes Agent: a gateway platform that forwards state-change events from Home Assistant's WebSocket event bus to the agent (with domain/entity filters and per-entity cooldowns) and answers as persistent notifications, plus four tools (ha_list_entities, ha_get_state, ha_list_services, ha_call_service) that query and control devices over the REST API.",
-        "badge": "official"
-      },
-      {
-        "name": "feishu",
-        "title": "feishu",
-        "summary": "Feishu / Lark messaging platform (DMs, groups and topics over the official lark-oapi SDK in WebSocket or webhook mode, QR scan-to-create onboarding, native images, files, audio and video, interactive approval and clarify cards, DM pairing and group @mention policies, drive document-comment replies, meeting invites, cron home-channel delivery) plus the feishu_doc / feishu_drive toolsets (feishu_doc_read, feishu_drive_list_comments, feishu_drive_list_comment_replies, feishu_drive_reply_comment, feishu_drive_add_comment). It stays idle, with no adapter and no tools offered to the model, until you set a Feishu App ID and App Secret, and then offers its tools on the Feishu platform only. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — messages, media, documents and comment threads travel between Feishu / Lark's servers (open.feishu.cn or open.larksuite.com) and your Hermes gateway using your own app ID and app secret. In webhook mode the gateway listens on a local HTTP port for Feishu's event callbacks. The plugin also downloads image and file URLs that appear in replies (SSRF-checked).",
+        "title": "homeassistant",
+        "summary": "Home Assistant gateway platform (state-change events in, persistent notifications and cron notify delivery out) plus the homeassistant toolset (ha_list_entities, ha_get_state, ha_list_services, ha_call_service).",
         "badge": "official"
       },
       {
         "name": "qqbot",
         "title": "qqbot",
-        "summary": "QQ Bot messaging platform on Tencent's official QQ Bot API v2, where messages and media travel between Tencent's QQ Bot servers (bots.qq.com, api.sgroup.qq.com and the bot WebSocket) and your Hermes gateway using your own QQ Bot App ID and App Secret: DMs, group and guild chats over QQ's bot WebSocket, native media, voice transcription, scan-to-configure setup and cron home-channel delivery. Installed by default on Hermes 0.24.0 and newer; it stays idle until you set a QQ App ID and secret. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — the plugin downloads attachment URLs from received messages, uploads voice audio to your configured speech-to-text provider (Zhipu GLM-ASR by default) when QQ has no transcript, contacts q.qq.com only during scan-to-configure setup, and its requests carry a User-Agent with the adapter, Python, OS and Hermes versions.",
-        "badge": "official"
-      },
-      {
-        "name": "weixin",
-        "title": "weixin",
-        "summary": "Weixin (personal WeChat) messaging platform over Tencent's iLink Bot API: QR login in `hermes gateway setup`, DMs with pairing or allowlists, native images, video, voice and documents through the encrypted CDN, and cron home-channel delivery (deliver=weixin). Installed by default on Hermes 0.24.0 and newer; it stays idle until you log in. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — messages and media travel between Tencent's iLink servers (ilinkai.weixin.qq.com, novac2c.cdn.weixin.qq.com) and your Hermes gateway using the bot token from your own QR login, which is saved in your profile's .env and weixin/accounts/. The plugin also downloads image URLs that appear in replies so it can send them as native media.",
-        "badge": "official"
-      },
-      {
-        "name": "xchat",
-        "title": "xchat",
-        "summary": "X Chat gateway platform: talk to Hermes in X's end-to-end encrypted DMs. Hermes runs as the X account you connect: chat with it in your own self-chat (\"message yourself\"), or give it a separate account and DM that. Messages are decrypted and encrypted locally with X's official Chat XDK, so X only routes ciphertext. Messages arrive by polling, or live over the X Activity API stream when an app Bearer token (XCHAT_BEARER_TOKEN) is set; each streamed message is billed like a DM event read. Encrypted media, threaded replies, group mention gating and cron delivery.",
+        "summary": "QQ Bot messaging platform on Tencent's official QQ Bot API v2, where messages and media travel between Tencent's QQ Bot servers (bots.qq.com, api.sgroup.qq.com and the bot WebSocket) and your Hermes gateway using your own QQ Bot App ID and App Secret: DMs, group and guild chats over QQ's bot WebSocket, native media, voice transcription, scan-to-configure setup and cron home-channel delivery.",
         "badge": "official"
       },
       {
         "name": "stream-platform",
         "title": "Stream",
-        "summary": "Talk to Hermes from a Stream voice ring. Stream's iPhone app posts what you say to a signed webhook on your machine; Hermes answers when you address it (\"Hermes, …\" or \"ask Hermes …\"), and the answer is saved as a note in your Stream \"Hermes\" folder, where Stream reads it back when you ask. Setup is guided in chat (\"Connect my Stream ring\"), with `hermes stream setup`, `status` and `watch` commands and a settings page in Hermes Desktop. Disclosure — opens an HTTP listener on 127.0.0.1 only (port 8655); you choose how it is reached from the internet (Tailscale Funnel, a Cloudflare named tunnel, a reverse proxy) and the plugin starts no tunnel itself; every request must carry Stream's HMAC-SHA256 signature, checked against a signing secret stored through Hermes as STREAM_WEBHOOK_SECRET; the platform is trusted_inbound, so signed requests skip user allowlists and pairing, and spoken text is never read as a gateway command; with the default STREAM_FILTER=instruction every utterance you say to your ring is sent to your configured model, which decides whether it was meant for Hermes (prefix or mention filters it on your machine first); talks to Stream only through your own Stream MCP connection in Hermes, after you add it to the plugin's mcp_allowlist: it lists folders, creates or updates the Hermes folder, saves notes there, and reads your last few interactions to see what Stream answered; during setup it posts one empty request to the public address you give it and checks local ports 20241-20245 for a Cloudflare quick tunnel so it can warn you; keeps your webhook address and last-request times in stream_session.json and a log of the ring conversation (about 1 MB) in logs/stream-ring.jsonl under the Hermes home; one Python dependency (aiohttp>=3.10,<4); no shell commands, child processes, telemetry or self-update.",
+        "summary": "Talk to Hermes from a Stream voice ring.",
         "badge": "verified"
+      },
+      {
+        "name": "weixin",
+        "title": "weixin",
+        "summary": "Weixin (personal WeChat) messaging platform over Tencent's iLink Bot API: QR login in `hermes gateway setup`, DMs with pairing or allowlists, native images, video, voice and documents through the encrypted CDN, and cron home-channel delivery (deliver=weixin).",
+        "badge": "official"
+      },
+      {
+        "name": "xchat",
+        "title": "xchat",
+        "summary": "X Chat gateway platform: talk to Hermes in X's end-to-end encrypted DMs.",
+        "badge": "official"
       }
     ]
   },

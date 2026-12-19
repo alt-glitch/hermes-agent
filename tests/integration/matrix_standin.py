@@ -35,6 +35,8 @@ class StandIn:
         self.direct: dict[str, list[str]] = {}
         self.txns: dict[str, str] = {}
         self.sent: list[tuple[str, str, dict[str, Any]]] = []    # (room, type, content) the bot wrote
+        self.sent_ids: list[str] = []                             # their event ids, in the same order
+        self.redacted: list[str] = []                             # event ids the bot redacted
         self.calls: list[tuple[str, str, Any]] = []
         self.refusals: deque[tuple[int, dict[str, Any]]] = deque()
         self.media: dict[str, tuple[bytes, str]] = {}
@@ -102,6 +104,11 @@ class StandIn:
         """The message events the bot sent (content), oldest first."""
         with self.lock:
             return [c for r, t, c in self.sent if t == "m.room.message" and room_id in (None, r)]
+
+    def event_ids(self, kind: str) -> list[str]:
+        """The ids of the events of *kind* the bot sent, oldest first."""
+        with self.lock:
+            return [ident for ident, (_r, t, _c) in zip(self.sent_ids, self.sent, strict=True) if t == kind]
 
     def reactions(self) -> list[dict[str, Any]]:
         with self.lock:
@@ -212,6 +219,9 @@ class StandIn:
         room_id, action = parts[1], parts[2]
         if action == "joined_members":
             return 200, {"joined": {u: {"display_name": n} for u, n in self.rooms[room_id]["members"].items()}}
+        if action == "redact":
+            with self.lock:
+                self.redacted.append(parts[3])
         if action in ("typing", "read_markers", "redact", "leave"):
             return 200, {} if action != "redact" else {"event_id": f"$r{next(self.ids)}:local"}
         if action == "send" and method == "PUT":
@@ -222,6 +232,7 @@ class StandIn:
                 return self.refusals.popleft()
             self.sent.append((room_id, kind, body))
             self.txns[ident] = self._append(room_id, {"type": kind, "sender": BOT, "content": body})
+            self.sent_ids.append(self.txns[ident])
             return 200, {"event_id": self.txns[ident]}
         return 404, {"errcode": "M_UNRECOGNIZED", "error": "unknown endpoint"}
 

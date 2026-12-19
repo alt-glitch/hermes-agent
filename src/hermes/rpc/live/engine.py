@@ -33,6 +33,7 @@ from hermes import plugins
 from hermes.agent import (
     Approval,
     ApprovalReply,
+    Attendance,
     Clarify,
     ClarifyReply,
     Compacted,
@@ -120,6 +121,8 @@ from hermes.tools.exec import follow_process, process_history, process_values, s
 from hermes.tools.exec.processes import orphaned
 
 if TYPE_CHECKING:
+    from hermes_plugin.hooks import Client
+
     from hermes.core.home import Home
     from hermes.rpc.methods import ControlChild
     from hermes.store.catalog import Catalog
@@ -193,6 +196,9 @@ class AgentEngine:
     bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
+    present: Callable[[], tuple[Client, ...] | None] = lambda: None
+    """The client connections open now, with when each person last gave input there (`presence.Clients`): told
+    to each turn's plugin `turn.end` with the kind of client that sent the turn. None: this host cannot say."""
     first_contact: Callable[[SessionId], str | None] = lambda _key: None
     """The one-shot note for a conversation's first message, after the person's words on the model's copy
     (`Kind.FIRST_CONTACT`), or None. Asked only when the conversation has no message yet; the host decides the rest
@@ -304,7 +310,8 @@ class AgentEngine:
                     result = opened.session.run_turn(message, relay, uid=job.request, ahead=ahead, behind=behind,
                                                      images=self._pictures(job.attachments),
                                                      instructions=job.instructions, desktop=desktop, device=device,
-                                                     unattended=job.unattended)
+                                                     unattended=job.unattended,
+                                                     attendance=Attendance(job.client, self.present))
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -326,7 +333,8 @@ class AgentEngine:
             stop = _Stop(job, opened.session)
             relay = _Relay(self.catalog, job, host, opened.session, False, stop, self._steer_files)
             with job.cancel.on_cancel(stop):
-                result = opened.session.deliver(waiting[0], relay, uid=job.request)
+                result = opened.session.deliver(waiting[0], relay, uid=job.request,
+                                                attendance=Attendance("", self.present))
             host.steers_returned(relay.pushed)
             opened.last = self.catalog.last_message(opened.session.id)
             more = bool(opened.session.notices())
@@ -807,9 +815,11 @@ class _Relay:
 
     def _name(self) -> None:
         """`main` titles a conversation from each of its first three user turns until a model title
-        (or the user's) holds: the derived title now, the model's after the answer."""
+        (or the user's) holds: the derived title now, the model's after the answer. One `chat -q` started stays
+        untitled when it is continued (`main`'s one-shot footprint is the session's: agent/oneshot_footprint.py)."""
         row = self.catalog.get(self.job.session)
-        if row is None or row.title_source in ("llm", "user") or (row.title and self.catalog.user_turns(row.id) > 3):
+        if row is None or row.title_source in ("llm", "user") or row.source == "oneshot" \
+                or (row.title and self.catalog.user_turns(row.id) > 3):
             return
         self.opening = self.job.text
         derived = titles.derive(self.job.text)

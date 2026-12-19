@@ -16,9 +16,9 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 from cli_pair import Ran, run, tree
 from main_tree import requires_main
+from ruamel.yaml import YAML
 
 pytestmark = [requires_main, pytest.mark.skipif(not sys.platform.startswith("linux"), reason="systemd")]
 
@@ -74,7 +74,7 @@ def _units(root: Path) -> list[str]:
 
 def _after(root: Path) -> tuple[object, list[str], bool]:
     config = root / "h" / "config.yaml"
-    data = yaml.safe_load(config.read_text()) if config.exists() else None
+    data = YAML(typ="safe").load(config.read_text()) if config.exists() else None
     gateway = data.get("gateway") if isinstance(data, dict) else None
     choice = gateway.get("service_install_choice") if isinstance(gateway, dict) else None
     return choice, _units(root), (root / "state" / "enabled").exists()

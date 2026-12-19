@@ -166,20 +166,23 @@ def notify_session_end(home: Home, environ: Mapping[str, str], session_id: Sessi
 
 class ToolHookBridge:
     """`tool.before` / `tool.start` / `tool.after` in the shape the tool dispatcher asks for (`hermes.tools.ToolHooks`):
-    `tool.start` once every `tool.before` let the call run."""
+    `tool.start` once the call runs (every hook, script and approval let it)."""
 
     def __init__(self, hooks: Hooks) -> None:
         self.hooks = hooks
 
     def before(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any]) -> tuple[Any, str]:
         """(new args or None, block reason or "")."""
-        answer = self.hooks.fire("tool.before", ToolBefore(session_id, call_id, name, dict(args))) \
-            if self.hooks.wants("tool.before") else None
+        if not self.hooks.wants("tool.before"):
+            return None, ""
+        answer = self.hooks.fire("tool.before", ToolBefore(session_id, call_id, name, dict(args)))
         if isinstance(answer, Block):
             return None, answer.reason
-        if self.hooks.wants("tool.start"):
-            self.hooks.fire("tool.start", ToolStart(session_id, call_id, name))
         return (dict(answer.args), "") if isinstance(answer, Rewrite) else (None, "")
+
+    def start(self, event: ToolStart) -> None:
+        if self.hooks.wants("tool.start"):
+            self.hooks.fire("tool.start", event)
 
     def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,
               duration_ms: int) -> str | None:

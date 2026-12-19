@@ -9,11 +9,14 @@ place; a 429 is waited out and the message still arrives once; slash commands an
 file comes in and goes out; a rejected token or a refused intent keeps Discord down and says why.
 """
 
+import functools
+import http.server
 import importlib.util
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -22,7 +25,8 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from discord_standin import ALICE, BOB, BOT, CHAT, DM, GENERAL, StandIn
+from discord_standin import ALICE, BOB, BOT, CHAT, DM, GENERAL, LOUNGE, StandIn
+from discord_voice_standin import SPEAKING, VoiceServer
 from tests.integration.waiting import until
 
 REPO = Path(__file__).resolve().parents[2]
@@ -43,8 +47,9 @@ def world(tmp_path: Path) -> Iterator[World]:
     closers: list[Callable[[], None]] = []
 
     def start(steps: list[dict[str, Any]], *, env: str = "DISCORD_ALLOWED_USERS=111", token: str = TOKEN,
-              privileged: bool = True, block: str = "") -> tuple[StandIn, Path, Path]:
+              privileged: bool = True, block: str = "", voice: VoiceServer | None = None) -> tuple[StandIn, Path, Path]:
         standin = StandIn(TOKEN, privileged=privileged)
+        standin.voice = voice
         closers.append(standin.close)
         home, log = tmp_path / "home", tmp_path / "requests.jsonl"
         home.mkdir()
@@ -58,6 +63,8 @@ def world(tmp_path: Path) -> Iterator[World]:
                                    "DISCORD_HOME_CHANNEL=700\nHERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS=0.2\n")
         environ = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "DISCORD_"))}
         environ |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        if voice is not None:   # discord.py dials the voice server over TLS only: trust the stand-in's CA
+            environ["SSL_CERT_FILE"] = str(voice.ca)
         procs.append(subprocess.Popen([HERMES, "gateway", "run", "-v"], env=environ, cwd=home,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         return standin, home, log
@@ -186,6 +193,33 @@ def test_slash_commands_and_buttons(world: World) -> None:
     assert {"type": 6} in standin.called("POST", r"/interactions/\d+/tok-\d+/callback")
 
 
+def test_a_pressed_approval_card_is_stamped_with_who_answered(world: World, tmp_path: Path) -> None:
+    """`main`'s Discord after a press (`ExecApprovalView._resolve`, `_finalize_embed`): the command runs and the
+    card is edited: the words kept, the embed green with "Approved once by <their name>" as its footer, every
+    button disabled."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin, home, _log = world([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+                                 {"text": "Removed."}])
+    _ready(standin, home)
+    standin.user_says("delete it")
+    standin.wait(lambda: any(m["components"] for m in standin.sent(DM)), timeout=60)
+    card = next(m for m in standin.sent(DM) if m["components"])
+    once = next(b["custom_id"] for row in card["components"] for b in row["components"]
+                if b["custom_id"].startswith("ea:once:"))
+    standin.interaction(3, {"custom_id": once, "component_type": 2}, message=card)
+    standin.wait(lambda: "Removed." in _texts(standin, DM), timeout=60)
+    path = rf"/channels/{DM}/messages/{card['id']}"
+    standin.wait(lambda: standin.called("PATCH", path), timeout=30)
+    [edit] = standin.called("PATCH", path)
+    assert edit["content"] == card["content"]
+    assert edit["embeds"] == [{"type": "rich", "title": "⚠️ Hermes wants to run a command that needs your OK",
+                               "color": 0x2ECC71,
+                               "footer": {"text": f"Approved once by {ALICE['global_name']}"}}]
+    assert [b["disabled"] for row in edit["components"] for b in row["components"]] == [True] * 4
+    assert not target.exists()
+
+
 def test_a_file_comes_in_and_a_file_goes_out(world: World, tmp_path: Path) -> None:
     picture = tmp_path / "chart.png"
     picture.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
@@ -199,6 +233,58 @@ def test_a_file_comes_in_and_a_file_goes_out(world: World, tmp_path: Path) -> No
     assert "Here it is:" in _texts(standin, DM)
     requests = [json.loads(line) for line in log.read_text().splitlines()]
     assert any("pineapple" in json.dumps(r["body"]) for r in requests)
+
+
+@pytest.fixture
+def served(tmp_path: Path) -> Iterator[str]:
+    """`cat.png` and `dog.jpg` over HTTP on this host."""
+    root = tmp_path / "served"
+    root.mkdir()
+    (root / "cat.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"c" * 64)
+    (root / "dog.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"d" * 64)
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def _pictures_reply(tmp_path: Path, served: str) -> str:
+    for name in ("one.png", "two.png"):
+        (tmp_path / name).write_bytes(b"\x89PNG\r\n\x1a\n" + name.encode() * 8)
+    return (f"Two linked, two made:\n![a cat]({served}/cat.png)\n![]({served}/dog.jpg)\n"
+            f"MEDIA:{tmp_path / 'one.png'}\nMEDIA:{tmp_path / 'two.png'}")
+
+
+def _attached(standin: StandIn) -> list[tuple[str | None, list[str]]]:
+    return [(m["content"] or None, [a["filename"] for a in m["attachments"]]) for m in standin.sent(DM)
+            if m["attachments"]]
+
+
+def test_a_replys_pictures_arrive_as_one_message_per_batch(world: World, tmp_path: Path, served: str) -> None:
+    """`main`'s final reply: its linked pictures as one message (downloaded, named by place, the first alt as
+    the text), then its image files as another (base `_deliver_attachments`)."""
+    standin, home, _log = world([{"text": _pictures_reply(tmp_path, served)}],
+                                block="security:\n  allow_private_urls: true\n")
+    _ready(standin, home)
+    standin.user_says("show me")
+    standin.wait(lambda: len(_attached(standin)) >= 2)
+    assert _texts(standin, DM)[0] == "Two linked, two made:"
+    assert _attached(standin) == [("a cat", ["image_0.png", "image_1.jpg"]), (None, ["one.png", "two.png"])]
+
+
+def test_a_streamed_replys_pictures_arrive_as_one_message(world: World, tmp_path: Path, served: str) -> None:
+    """`main` after a streamed reply: its files and linked pictures as one batch, the files first
+    (`run_notifications._deliver_media_from_response`)."""
+    standin, home, _log = world([{"text": _pictures_reply(tmp_path, served)}],
+                                block="security:\n  allow_private_urls: true\nstreaming:\n  enabled: true\n")
+    _ready(standin, home)
+    standin.user_says("show me")
+    standin.wait(lambda: _attached(standin))
+    assert _attached(standin) == [("a cat", ["one.png", "two.png", "image_2.png", "image_3.jpg"])]
 
 
 def test_a_rejected_token_keeps_discord_down(world: World) -> None:
@@ -251,3 +337,71 @@ def test_a_picture_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model(wo
     kinds = [part["type"] for part in user]
     assert user[kinds.index("image_url")]["image_url"]["url"].startswith("data:image/png")
     assert any(part["type"] == "text" and "what about this?" in part["text"] for part in user)
+
+
+FREE = f"DISCORD_ALLOWED_USERS=111\nDISCORD_FREE_RESPONSE_CHANNELS={CHAT}"
+# A spoken reply: a short tone made by ffmpeg, as a TTS provider would make speech.
+TTS = ("tts:\n  provider: tone\n  providers:\n    tone:\n      type: command\n      format: ogg\n"
+       "      command: ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=0.6 -c:a libopus -y "
+       "{output_path}\n")
+
+
+@pytest.fixture
+def voice(tmp_path: Path) -> Iterator[VoiceServer]:
+    server = VoiceServer(tmp_path)
+    yield server
+    server.close()
+
+
+def _said(standin: StandIn, channel: str, text: str) -> str:
+    """What the bot answered *text* with in *channel* (main's /voice texts)."""
+    before = len(standin.sent(channel))
+    standin.user_says(text, channel=channel)
+    standin.wait(lambda: len(standin.sent(channel)) > before)
+    return standin.sent(channel)[before]["content"]
+
+
+def test_voice_channel_commands_answer_as_main_where_nothing_can_be_joined(world: World) -> None:
+    standin, home, _log = world([], env=FREE)
+    _ready(standin, home)
+    assert _said(standin, DM, "/voice channel") == "This command only works in a Discord server."
+    assert _said(standin, CHAT, "/voice channel") == "You need to be in a voice channel first."
+    assert _said(standin, CHAT, "/voice leave") == "Not in a voice channel."
+    toggled = _said(standin, CHAT, "/voice")
+    assert toggled.startswith("Voice mode enabled.") and "**Live voice channels (Discord)**" in toggled
+    assert "I'll join and speak my replies (listening isn't available on Discord yet)" in toggled
+    assert not standin.bot_voice
+
+
+def test_the_bot_joins_the_voice_channel_and_speaks_its_replies_there(world: World, voice: VoiceServer) -> None:
+    """`main`'s `/voice channel`: the bot joins the person's voice channel and every reply in the chat is also
+    played there (`play_tts`), instead of being posted as a voice file; `/voice leave` disconnects."""
+    standin, home, _log = world([{"text": "Hello from the lounge"}], env=FREE, block=TTS, voice=voice)
+    _ready(standin, home)
+    standin.user_joins_voice(ALICE)
+    joined = _said(standin, CHAT, "/voice channel")
+    assert joined == ("Joined voice channel **Lounge**.\nI'll speak my replies there. Listening isn't available on "
+                      "Discord yet, so keep typing here. Use /voice leave to disconnect.")
+    assert standin.bot_voice[0]["channel_id"] == LOUNGE
+    status = _said(standin, CHAT, "/voice status")
+    assert status == "Voice mode: TTS (voice reply to all messages)\nVoice channel: #Lounge\nParticipants: 1\n  - Alice"
+    standin.user_says("say hello", channel=CHAT)
+    voice.wait(lambda: voice.packets >= 20)   # the reply's audio, as RTP: about 0.4 s of it
+    assert voice.ops(SPEAKING) and voice.connections == 1
+    assert "Hello from the lounge" in _texts(standin, CHAT)
+    assert not [m for m in standin.sent(CHAT) if m["attachments"]]   # played, not posted as a voice file
+    assert _said(standin, CHAT, "/voice leave") == "Left voice channel."
+    standin.wait(lambda: standin.bot_voice[-1]["channel_id"] is None)
+    modes = json.loads((home / "gateway_voice_mode.json").read_text())
+    assert modes[f"discord:{CHAT}"] == "off"
+
+
+def test_an_idle_voice_channel_is_left_with_mains_notice(world: World, voice: VoiceServer) -> None:
+    standin, home, _log = world([], env=FREE, voice=voice,
+                                block="  voice_channel_inactivity_timeout_seconds: 1\n")
+    _ready(standin, home)
+    standin.user_joins_voice(ALICE)
+    assert _said(standin, CHAT, "/voice channel").startswith("Joined voice channel **Lounge**.")
+    standin.wait(lambda: "Left voice channel (inactivity timeout)." in _texts(standin, CHAT))
+    assert standin.bot_voice[-1]["channel_id"] is None
+    assert json.loads((home / "gateway_voice_mode.json").read_text())[f"discord:{CHAT}"] == "off"

@@ -28,6 +28,7 @@ from hermes.slash import (
     skills,
     subcommands,
     workflows,
+    worktree_command,
     write_approval,
 )
 from hermes.slash.reply import Host, Queued, Rewinds, Workdirs
@@ -114,6 +115,7 @@ APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
 CHAT_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_chat})
 APP_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_app})
 APP_SAVE = Group[save_command.Saves]({"save": save_command.save_app})
+APP_WORKTREE = Group[worktree_command.Worktrees]({"worktree": worktree_command.worktree_app})
 CHAT_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_chat})
 REFINE = Group[session.Refines]({"refine": session.refine})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})

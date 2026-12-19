@@ -35,6 +35,9 @@ class PluginInfo:
     tools: tuple[str, ...]
     capabilities: tuple[str, ...]
     settings: tuple[PluginSetting, ...]
+    desktop_page: str = ""
+    """The label of the plugin's desktop half (`[[page]] surface = "desktop"`; `plugins.page` returns its
+    source); "" when it has none."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -95,6 +98,21 @@ class PluginSettings:
 class RemovePlugin:
     plugin: str
     revision: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginRef:
+    plugin: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DesktopPage:
+    """An enabled plugin's desktop half: one ES module, loaded in the Desktop's plugin frame after the person
+    approved this exact `sha256` (the same consent as a module in `desktop-plugins/`)."""
+    plugin: str
+    label: str
+    source: str
+    sha256: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

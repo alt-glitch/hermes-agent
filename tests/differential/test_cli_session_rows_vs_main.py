@@ -1,6 +1,8 @@
 """What a conversation at this terminal leaves in `state.db`, differential: the same scripted chats through
-main and through new code in one home each (REPL in a pty, `chat -q`, resume and `--continue` across the
-two kinds), then every `sessions` row compared column by column.
+main and through new code in one home each (main's REPL and this build's terminal UI, bare `hermes`, each in a pty;
+`chat -q`; resume and `--continue` across the two kinds), then every `sessions` row compared column by column. The
+terminal UI files a conversation at this terminal as main's REPL did (source `cli`, main's prompt's end stamps), so
+main's REPL stays the comparison.
 
 A row is compared after normalization: ids become their order of first appearance (`S1`, `S2`, ...), times
 become `<time>` (or stay None), the run directory and the fake provider's port are replaced. Columns that
@@ -8,7 +10,7 @@ depend on the install rather than on the chat (`tool_names`: the hash of the too
 offers) are left out; columns the rewrite does not write yet are named in `OWED` with their owner, and are
 reported, not compared, so the comparison of everything else stays strict.
 
-Not covered: rows a gateway, the TUI or the desktop make; `messages` rows (the REPL differential compares
+Not covered: rows a gateway, main's Ink TUI or the desktop make; `messages` rows (test_cli_tui_vs_main compares
 what the model received); compression continuations.
 """
 
@@ -21,30 +23,32 @@ from pathlib import Path
 
 import pytest
 from main_tree import requires_main
-from test_cli_repl_vs_main import (
-    BASE,
-    NO_CONFIRM,
-    TURN,
+from tests.differential.intended import translate
+from tests.differential.pty_pair import (
+    NEEDS_UI,
     Scenario,
     Side,
+    cleaner,
     drive,
-    normalizer,
     prepare_home,
     run_plain,
     stop_daemons,
 )
-from tests.differential.intended import translate
 from tests.e2e import fake_provider
 
-pytestmark = requires_main
+pytestmark = [requires_main, pytest.mark.platforms("linux"), NEEDS_UI]
 
+TURN = (("ready", None), ("type", "hello"), ("keys", ("enter",)), ("wait", "Hello there, friend."),
+        ("requests", 1), ("idle", 800))
 EXIT = (("keys", ("ctrl-d",)), ("exit", None))
+NO_CONFIRM = "approvals:\n  destructive_slash_confirm: false\n"
 SECOND = (("type", "and again"), ("keys", ("enter",)), ("wait", "Second answer."), ("idle", 800))
 NEW = (("type", "/new"), ("keys", ("enter",)), ("idle", 1000))
 SCRIPT = ({"text": "Hello there, friend."}, {"text": "Second answer."}, {"text": "Third answer."},
           {"text": "Fourth answer."})
 
-# Each case: runs in one home, in order. ("repl", argv, steps) in a pty; ("plain", argv) without one.
+# Each case: runs in one home, in order. ("repl", argv, steps) in a pty (main's REPL, this build's terminal UI);
+# ("plain", argv) without one.
 CASES: dict[str, tuple[tuple, ...]] = {
     "repl-turn-exit": (("repl", (), (*TURN, *EXIT)),),
     "chat-q": (("plain", ("chat", "-q", "hello")),),
@@ -77,6 +81,9 @@ TIMES = ("started_at", "ended_at", "last_activity_at", "lineage_activity_at")
 # routed row without the receipt it refuses: `hermes.agent.oneshot.local_chat`,
 # `test_agent_main_resumes_ours.py`). `main`'s row is compared as this build files it.
 ROUTE = ("chat_id", "chat_type", "origin_json", "session_key")
+# Intended differences (`contracts/intended/REASONS.md`, "a conversation `/new` starts at this terminal"), by case and
+# row: the value main leaves empty that this build files, compared as filed here only where main's is empty.
+INTENDED: dict[tuple[str, int], dict[str, object]] = {("repl-new", 2): {"cwd": "$RUN/work"}}
 
 
 def as_filed_here(row: dict[str, object]) -> dict[str, object]:
@@ -91,7 +98,7 @@ def run_case(main: bool, name: str, root: Path) -> list[dict[str, object]]:
     run.mkdir(parents=True)
     server = fake_provider.serve([dict(s) for s in SCRIPT], run / "requests.jsonl")
     side = Side(main=main, run=run, port=server.server_address[1])
-    clean = normalizer(BASE, run)
+    clean = cleaner(run)
     try:
         # Decide the startup prompt explicitly on both sides. On a nearly full disk
         # the resumed terminal otherwise waits for a pruning choice instead of a turn.
@@ -101,9 +108,9 @@ def run_case(main: bool, name: str, root: Path) -> list[dict[str, object]]:
             if step[0] == "plain":
                 run_plain(side, list(step[1]), clean)
             else:
-                drive(side, Scenario(step[2]), clean, list(step[1]), styled=False)
+                drive(side, step[2], list(step[1]), clean)
                 stop_daemons(run)
-                assert side.frames[-1].startswith("=== after exit (status 0)"), side.frames[-1]
+                assert side.frames[-1].startswith("=== exit status 0"), side.frames[-1]
     finally:
         server.shutdown()
         server.server_close()
@@ -168,5 +175,6 @@ def test_session_rows_match_main(name: str, tmp_path: Path, results: dict[str, t
     (main_rows, _), (new_rows, _) = split([as_filed_here(row) for row in theirs]), split(ours)
     assert len(new_rows) == len(main_rows), f"{name}: {len(main_rows)} rows in main, {len(new_rows)} here"
     for n, (a, b) in enumerate(zip(main_rows, new_rows, strict=True), start=1):
+        a = {**a, **{k: v for k, v in INTENDED.get((name, n), {}).items() if a.get(k) is None}}
         differ = {k: (a.get(k), b.get(k)) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}
         assert not differ, f"{name}, row {n}: (main, new) per column: {differ}"

@@ -16,7 +16,7 @@ import { sectionsFor, subgroupsFor, type AppCard, type CardFilter, type CardSect
 import { categoryOf, ctaKind, type ConnectionCategoryId, type InterfaceMode } from './taxonomy'
 
 /** The vendor's mark (main `connectorIconUrl`), a monogram where none loads or the app is local. */
-const AppMark = ({ card }: { readonly card: AppCard }) => {
+export const AppMark = ({ card }: { readonly card: AppCard }) => {
   const [failed, setFailed] = useState(false)
   const url = card.residency === 'hosted' ? `https://logos.composio.dev/api/${card.slug}` : null
   return (

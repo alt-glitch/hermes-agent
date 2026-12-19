@@ -35,7 +35,8 @@ def model_error(classified: Classified, route: Route, *, attempts: int, partial:
     copy, fields = _copy(), {"label": label(route), "model": route.model, "home": home, "attempts": attempts,
                              "relogin": _relogin(route.provider)}
     reason = classified.reason
-    summary = f"HTTP {classified.status}: {classified.message[:300]}" if classified.status else classified.message
+    summary = classified.said or (f"HTTP {classified.status}: {classified.message[:300]}" if classified.status
+                                  else classified.message)
     if classified.usage_window:
         return closed(classified.message, partial)
     if reason is Reason.billing:

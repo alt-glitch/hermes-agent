@@ -42,7 +42,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from tests.integration.google_chat_standin import BOT_TOKEN, SA_EMAIL, SUBSCRIPTION, StandIn, chat_event
 
-from capabilities.harness import DELETE, EDIT, FILES, TYPING, Rig, Step, file, inbound
+from capabilities.harness import DELETE, EDIT, FILES, TYPING, Rig, Step, file, inbound, linked
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, Outcome, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.google_chat import GoogleChatAdapter, create
@@ -64,6 +64,7 @@ CASES = {
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
+    "outbound:animation": linked("dance.gif", "a dance"),
     "edit": Step("edit_markup", EDIT.args),
     "delete": DELETE,
     "typing": TYPING,

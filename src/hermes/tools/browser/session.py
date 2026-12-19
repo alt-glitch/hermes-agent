@@ -16,6 +16,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hermes.core.redact import OneTimeCode
 from hermes.tools.browser import cloud as _cloud
 from hermes.tools.browser import harness, persistent, real_profile
 from hermes.tools.browser.local import LaunchError, LocalBrowser, launch_chromium, launch_lightpanda
@@ -284,6 +285,7 @@ class BrowserState:
         self.notes: dict[str, str] = {}
         self.noted: set[str] = set()
         self.secrets: set[str] = set()  # values the vault typed: masked in every output
+        self.codes: list[OneTimeCode] = []  # one-time codes it typed: masked as whole runs until they expire
         self._timer: threading.Timer | None = None
         self._turn: int | None = None
         self._active = 0

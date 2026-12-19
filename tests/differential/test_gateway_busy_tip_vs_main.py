@@ -11,8 +11,8 @@ import threading
 from pathlib import Path
 
 import pytest
-import yaml
 from main_tree import requires_main
+from ruamel.yaml import YAML
 from test_gateway_pause_vs_main import _since
 from test_slash_gateway_vs_main import USER, started
 from tests.integration.waiting import until
@@ -34,7 +34,7 @@ def _side(root: Path, main: bool, mode: str) -> tuple[list[str], object]:
             ack = chat.say("second")
             release.set()
             assert ack[0] in _since(chat, before)
-            config = yaml.safe_load((chat.home / "config.yaml").read_text()) or {}
+            config = YAML(typ="safe").load((chat.home / "config.yaml").read_text()) or {}
             return ack, ((config.get("onboarding") or {}).get("seen") or {}).get("busy_input_prompt")
         finally:
             release.set()

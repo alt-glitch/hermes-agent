@@ -351,3 +351,23 @@ def test_empty_profile_keeps_essential_skills_only_after_sync_and_cannot_be_a_cl
         sync = ensure_bundled(Home.at(profile), bundled_dir=bundled)
         assert sync.essential_only is (name == "empty") and not sync.copied
         assert optional.exists() is (name == "regular")
+
+
+def test_a_fresh_agent_from_the_desktop_gets_the_default_plugins(root: Path) -> None:
+    """As `hermes profile create`: main's desktop provisioned a fresh profile with the catalog's default plugins
+    (profile_provision `ensure_defaults`); a clone keeps what its source has."""
+    from hermes.core.config.store import ConfigStore
+    from hermes.plugins.installation.defaults import shipped_defaults
+
+    (root / "config.yaml").write_text("plugins:\n  disabled: [hermes-mobile-app-connector]\n")
+    c = Client(root)
+    try:
+        c.ok("profiles.create", {"name": "fresh"})
+        c.ok("profiles.create", {"name": "copy", "clone_from": "default"})
+    finally:
+        c.close()
+    fresh = ConfigStore(root / "profiles" / "fresh").user()
+    assert "hermes-mobile-app-connector" in fresh["plugins"]["enabled"]
+    assert fresh["_default_plugins_enabled"] == sorted(shipped_defaults())
+    copy = ConfigStore(root / "profiles" / "copy").user()
+    assert "hermes-mobile-app-connector" not in (copy.get("plugins") or {}).get("enabled", [])
