@@ -23,7 +23,9 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.clock import Instant
 from hermes.cron.deliver import Report, Sent, Target
+from hermes.cron.scheduler import Inflight
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -97,6 +99,7 @@ class Scheduler:
     lanes: Mapping[str, Lane] = field(default_factory=dict)
     state: State = State.STARTING
     error: str | None = None
+    inflight: Inflight = field(default_factory=Inflight)
     stop_event: threading.Event = field(default_factory=threading.Event)
     wake: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
@@ -110,7 +113,7 @@ class Scheduler:
 
         def loop() -> None:
             try:
-                serve(home, self.environ, self.tree, courier, self.stop_event, self.wake)
+                serve(home, self.environ, self.tree, courier, self.stop_event, self.wake, inflight=self.inflight)
             except Exception as error:   # the profile keeps chatting; status says cron is down and why
                 log.exception("cron for profile %s stopped", home.profile.name)
                 self.state, self.error = State.FAILED, f"{type(error).__name__}: {error}"
@@ -134,6 +137,17 @@ class Scheduler:
                 await asyncio.shield(asyncio.to_thread(thread.join, JOIN_TIMEOUT))
             if self.state is not State.FAILED:
                 self.state = State.STOPPED
+
+    def work(self) -> list[str]:
+        """The runs a restart when idle waits for, by job id (a wedged run is not among them)."""
+        return [f"cron(job={fire.job.id})" for fire in self.inflight.awaited(Instant.now())]
+
+    def close(self) -> None:
+        """The restart's verdict: no run is claimed here any more (blocks while a pass is claiming; the
+        next process takes what falls due). A claim made before it is in `work`."""
+        self.inflight.close()
+        self.stop_event.set()
+        self.wake.set()
 
     def fire(self, ref: str, context: str) -> str | None:
         """A webhook's `cron_job` route: run job *ref* (id or name) now with *context* as this run's

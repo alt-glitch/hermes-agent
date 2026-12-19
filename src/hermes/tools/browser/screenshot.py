@@ -136,9 +136,9 @@ def _journal(helpers: Any, journal: Path) -> None:
         with journal.open("a", encoding="utf-8") as out:
             out.write(json.dumps(entry) + "\n")
 
-    def wrap(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    def wrap[**P, R](name: str, fn: Callable[P, R]) -> Callable[P, R]:
         @functools.wraps(fn)   # the model's help() and the harness's docs still read the helper's own
-        def step(*args: Any, **kwargs: Any) -> Any:
+        def step(*args: P.args, **kwargs: P.kwargs) -> R:
             if depth[0]:
                 return fn(*args, **kwargs)
             n = next(numbers)
@@ -152,9 +152,9 @@ def _journal(helpers: Any, journal: Path) -> None:
             return result
         return step
 
-    def quiet(fn: Callable[..., Any]) -> Callable[..., Any]:
+    def quiet[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
         @functools.wraps(fn)
-        def look(*args: Any, **kwargs: Any) -> Any:
+        def look(*args: P.args, **kwargs: P.kwargs) -> R:
             depth[0] += 1
             try:
                 return fn(*args, **kwargs)

@@ -2,8 +2,8 @@
 back on the old one, local edits survive, one update at a time.
 
 The checkout's `pm` is a stand-in (another package, outside this one): its `install` writes a launcher whose
-`config path` answers or fails as a `MODE` file in the commit says, so each commit decides how its own install
-goes, as a real tree's `pm install` does.
+every command (`config path` among them) answers or fails as a `MODE` file in the commit says, so each commit
+decides how its own install goes, as a real tree's `pm install` does.
 """
 
 import json
@@ -30,12 +30,21 @@ def main(argv):
     if mode == "fail-install":
         print("error: the environment could not be built")
         return 1
+    if mode == "drop-jobs":  # a writer in the update window: the home's scheduled jobs emptied
+        (root.parent / "cron" / "jobs.json").write_text('{"jobs": []}')
     launcher = root / ".hermes" / "bin" / "hermes"
     launcher.parent.mkdir(parents=True, exist_ok=True)
     code = 1 if mode == "fail-verify" else 0
     calls = root / ".hermes" / "calls"
     # gateway-busy: `gateway restart` answers 75, the gateway's live work outlasted the command's wait
     busy = "[ \\"$1\\" = gateway ] && exit 75\\n" if mode == "gateway-busy" else ""
+    # the new code's config pass: drop-jobs-on-migrate empties the home's jobs (a migration that loses them),
+    # owed-migration exits 1 (the invoking profile's config could not be written)
+    migrate = "[ \\"$2\\" = --migrate-configs ] && "
+    if mode == "drop-jobs-on-migrate":
+        busy += migrate + "printf '{\\"jobs\\": []}' > \\"$HERMES_HOME/cron/jobs.json\\"\\n"
+    if mode == "owed-migration":
+        busy += migrate + "echo '  ⚠ Update follow-up' && exit 1\\n"
     launcher.write_text(
         f"#!/bin/sh\\n# pm.environments.boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\n"
         f"{busy}echo {mode}\\nexit {code}\\n"
@@ -169,7 +178,8 @@ def test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts(setup
         code, out = _update(tree, home)
         assert code == 0, out
         calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
-        assert calls == [" config path", f"{home} update --prepare-plugins", f"{home} gateway restart --detach"], calls
+        assert calls == [" --ignore-user-config config path", f"{home} update --migrate-configs",
+                         f"{home} update --prepare-plugins", f"{home} gateway restart --detach"], calls
         receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
         assert [s["ok"] for s in receipt["steps"] if s["name"] == "plugin_dependencies"] == [True]
     finally:
@@ -762,3 +772,106 @@ def test_an_app_that_does_not_exit_leaves_the_code_alone_and_is_started_again(
             pass
     assert hand_off(_run(tree, home), None, str(home / "no-such-app"), (), lines.append) == 0
     assert lines[-1].startswith(f"⚠ Could not start the desktop app again ({home / 'no-such-app'}): "), lines
+
+
+def test_jobs_lost_while_the_code_moved_come_back_from_this_updates_snapshot(setup: tuple[Path, Path, Tree]) -> None:
+    """The pre-update backup runs before any code moves and main's safety nets once the new code answers, so a
+    writer in between (here the install itself) cannot cost the person their scheduled jobs."""
+    from hermes.services.update.backups import Mode, PreUpdate
+    from hermes.services.update.restore import restore
+
+    work, home, tree = setup
+    jobs = {"jobs": [{"id": f"j{i}", "name": f"job {i}", "prompt": f"do {i}", "schedule": "every 1h"}
+                     for i in range(3)]}
+    (home / "cron").mkdir()
+    (home / "cron" / "jobs.json").write_text(json.dumps(jobs))
+    backup = PreUpdate(home, home, Mode.QUICK, 5, {"HOME": str(home.parent)})
+    _commit(work, "drop-jobs", "second")
+    lines: list[str] = []
+    run = _run(tree, home)._replace(snapshot=backup.take,
+                                    maintenance=lambda say: restore(home, home, backup.saved, say)
+                                    if backup.saved is not None else None)
+    assert update(run, lines.append) == 0, lines
+    assert [job["id"] for job in json.loads((home / "cron" / "jobs.json").read_text())["jobs"]] == ["j0", "j1", "j2"]
+    assert backup.saved is not None and backup.saved.snapshot is not None
+    assert (f"  ⚠️  cron/jobs.json lost jobs during this update — restored 3 job(s) from pre-update snapshot "
+            f"{backup.saved.snapshot}.") in lines
+
+
+def test_the_new_code_migrates_every_profile_before_the_safety_nets(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` migrates every profile's config inside the update, before its safety nets and the gateway restart
+    (update_cmd_config.py `_check_and_apply_config_migration`; the lead's answer 2, 2026-12-15): the new
+    launcher's `update --migrate-configs`, said as it prints, then the nets, so a migration that empties the jobs
+    is caught by this update's snapshot. The verify step no longer migrates (`--ignore-user-config`)."""
+    from hermes.services.update.backups import Mode, PreUpdate
+    from hermes.services.update.restore import restore
+
+    work, home, tree = setup
+    jobs = {"jobs": [{"id": f"j{i}", "name": f"job {i}", "prompt": f"do {i}", "schedule": "every 1h"}
+                     for i in range(2)]}
+    (home / "cron").mkdir()
+    (home / "cron" / "jobs.json").write_text(json.dumps(jobs))
+    backup = PreUpdate(home, home, Mode.QUICK, 5, {"HOME": str(home.parent)})
+    _commit(work, "drop-jobs-on-migrate", "second")
+    lines: list[str] = []
+    run = _run(tree, home)._replace(snapshot=backup.take,
+                                    maintenance=lambda say: restore(home, home, backup.saved, say)
+                                    if backup.saved is not None else None,
+                                    checks=lambda say: say("state.db checked"))
+    assert update(run, lines.append) == 0, lines
+    assert [job["id"] for job in json.loads((home / "cron" / "jobs.json").read_text())["jobs"]] == ["j0", "j1"]
+    # main's order: the state.db guard, then the config pass
+    assert lines.index("✓ Code updated!") < lines.index("state.db checked") < lines.index("drop-jobs-on-migrate")
+    calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+    assert calls[:2] == [" --ignore-user-config config path", f"{home} update --migrate-configs"], calls
+    assert "drop-jobs-on-migrate" in lines  # the child's own lines, unindented (main's screen)
+    restored = next(i for i, line in enumerate(lines) if "lost jobs during this update" in line)
+    finished = next(i for i, line in enumerate(lines) if "Update complete" in line)
+    assert lines.index("drop-jobs-on-migrate") < restored < finished
+
+
+def test_an_owed_config_migration_never_fails_the_update(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` records an owed migration as a follow-up: the code is committed, the update succeeds, the gateway
+    still restarts; the receipt's `config_migration` step says it failed. An update that finds the code current
+    runs the pass too (`main` completes on "Already up to date", #91360)."""
+    work, home, tree = setup
+    _commit(work, "owed-migration", "second")
+    code, out = _update(tree, home)
+    assert code == 0 and "✓ Update complete!" in out and "  ⚠ Update follow-up" in out, out
+    code, out = _update(tree, home)
+    assert code == 0 and "Up to date with your fork" in out and "  ⚠ Update follow-up" in out, out
+    receipts = sorted((home / "logs" / "update_receipts").glob("update_*.json"))
+    steps = [[s for s in json.loads(r.read_text())["steps"] if s["name"] == "config_migration"] for r in receipts]
+    assert [[s["ok"] for s in found] for found in steps] == [[False], [False]], steps
+
+
+def test_a_damaged_checkout_inside_another_repository_is_never_touched(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` 41655ba60f (#146032): with the checkout's `.git` damaged, git walks up to the repository enclosing it
+    (a home directory kept in git), where the update's lock, stash and reset would land. The update refuses before
+    any of them and names the installer's repair for this checkout."""
+    work, home, tree = setup
+    _git(home, "init", "-q", "-b", "main")
+    (home / "dotfile").write_text("the person's own\n")
+    _git(home, "add", "dotfile")
+    _git(home, "commit", "-q", "-m", "home in git")
+    (home / "dotfile").write_text("an edit of theirs\n")
+    (tree.root / ".git" / "HEAD").unlink()
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert f"✗ git resolves this checkout to the enclosing repository {home}; refusing" in out
+    assert f"✗ This Hermes checkout's git data is damaged (git no longer recognizes {tree.root / '.git'})" in out
+    assert f"bash -s -- --dir {tree.root}" in out
+    assert (home / "dotfile").read_text() == "an edit of theirs\n"
+    assert _git(home, "stash", "list") == "" and not (home / ".git" / "hermes-update.lock").exists()
+
+
+def test_a_checkout_git_rejects_gets_the_installer_repair(setup: tuple[Path, Path, Tree]) -> None:
+    """`main`'s `_print_fetch_failure`: a fetch that fails because git cannot open the checkout itself is no
+    network problem; the person is told to run the installer on this checkout, then git's words."""
+    _work, home, tree = setup
+    (tree.root / ".git" / "HEAD").unlink()
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert f"✗ This Hermes checkout's git data is damaged (git no longer recognizes {tree.root / '.git'})" in out
+    assert "  fatal: not a git repository" in out

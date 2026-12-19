@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.store import holders
+from hermes.store.db import StoreError
 from hermes.store.records import tool_marker
 
 if TYPE_CHECKING:
@@ -131,3 +133,91 @@ def clear_markers(db: Database, target: StoreFile, *, backup: bool) -> tuple[lis
         return ids, saved
 
     return db.write(change)
+
+
+# --- the journal mode, converted offline (`main` #100896) -------------------------------------------------
+
+SHARED_FS = frozenset({"virtiofs", "9p", "nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs"})
+CROSS_VM_FS = frozenset({"virtiofs", "9p"})  # where WAL's shared memory silently corrupts
+_MODE_BY_HEADER = {(1, 1): "delete", (2, 2): "wal"}
+
+
+class JournalRefused(StoreError):
+    """The journal mode was not changed; the message says why and what to do."""
+
+
+def fstype(path: Path) -> str:
+    """The filesystem type of the mount holding *path*'s directory (longest mount point); "" when unknown."""
+    directory = os.path.dirname(os.path.realpath(path)) or "/"
+    best, kind = -1, ""
+    try:
+        lines = Path("/proc/self/mountinfo").read_text().splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        head, _, tail = line.partition(" - ")
+        fields = head.split()
+        mount = fields[4] if len(fields) >= 5 and tail else ""
+        if mount and (directory == mount or directory.startswith(mount.rstrip("/") + "/")) and len(mount) > best:
+            best, kind = len(mount), tail.split()[0].lower()
+    return kind
+
+
+def wal_reset_vulnerable(info: tuple[int, ...]) -> bool:
+    """SQLite releases with the WAL-reset bug (https://sqlite.org/wal.html#walresetbug)."""
+    v = (*info, 0, 0, 0)[:3]
+    return not (v < (3, 7, 0) or v >= (3, 51, 3) or (3, 50, 7) <= v < (3, 51, 0) or (3, 44, 6) <= v < (3, 45, 0))
+
+
+def header_mode(path: Path) -> str:
+    """The journal mode the file's header records (bytes 18/19), read without opening SQLite."""
+    with path.open("rb") as handle:
+        head = handle.read(20)
+    if len(head) < 20 or head[:16] != b"SQLite format 3\x00":
+        return "not-a-database"
+    return _MODE_BY_HEADER.get((head[18], head[19]), f"unknown({head[18]}/{head[19]})")
+
+
+def set_journal_mode(path: Path, target: str, *, force: bool) -> tuple[str, str]:
+    """Convert *path* to journal mode *target* (`delete` or `wal`) with every holder stopped; (the mode before, the
+    mode the header reads after). Refused while another process holds the file or a sidecar (*force* waives only a
+    holder scan that could not finish), when an opener appears between the scan and the switch, for WAL on a
+    cross-VM filesystem or a SQLite with the WAL-reset bug, and for a file that is not a SQLite store."""
+    try:
+        current = header_mode(path)
+    except OSError as error:
+        raise JournalRefused(f"Cannot read {path}: {error}") from error
+    if current == target:
+        return current, current
+    if current == "not-a-database" or current.startswith("unknown("):
+        raise JournalRefused(f"Refusing to change the journal mode of {path}: its file header reads {current}, so it "
+                             "is not a Hermes SQLite store this command can convert (pass --db PATH to point at one).")
+    if target == "wal" and fstype(path) in CROSS_VM_FS:
+        raise JournalRefused(f"Refusing to change the journal mode of {path}: WAL shared memory silently corrupts on "
+                             "cross-VM filesystems (virtiofs/9p — Docker Desktop, OrbStack, Lima bind mounts). Keep "
+                             "this store on journal_mode=delete or move it to a native filesystem.")
+    if target == "wal" and wal_reset_vulnerable(sqlite3.sqlite_version_info):
+        raise JournalRefused(f"Refusing to enable WAL: the linked SQLite {sqlite3.sqlite_version} has the WAL-reset "
+                             "bug (https://sqlite.org/wal.html#walresetbug). Upgrade to 3.51.3+ first.")
+    try:
+        reader = holders.holder(path)
+    except holders.ScanIncomplete as incomplete:
+        if not force:
+            raise JournalRefused(f"Refusing to change the journal mode of {path}: cannot prove no other process holds "
+                                 f"it ({incomplete}). Stop every Hermes process, then re-run with --force.") from None
+        reader = None
+    if reader is not None:
+        raise JournalRefused(f"Refusing to change the journal mode of {path}: other processes hold it open (a live "
+                             f"switch would destroy their uncheckpointed commits). Stop them and re-run:\n"
+                             f"    pid {reader}: {path}")
+    try:  # no wait: an opener that appeared since the scan makes the switch fail instead of slipping in
+        with closing(sqlite3.connect(path, timeout=0.0, isolation_level=None)) as conn:
+            reported = conn.execute(f"PRAGMA journal_mode={target.upper()}").fetchone()[0]
+    except sqlite3.OperationalError as error:
+        raise JournalRefused(f"journal_mode={target.upper()} refused: {error} (another opener appeared; nothing was "
+                             "changed)") from error
+    after = header_mode(path)
+    if after != target:
+        raise JournalRefused(f"SQLite reported journal_mode={reported or '?'} but the file header reads {after}; not "
+                             "converted.")
+    return current, after

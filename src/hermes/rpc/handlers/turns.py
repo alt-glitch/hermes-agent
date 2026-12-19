@@ -96,7 +96,8 @@ def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skil
             raise Busy(params.session)
         return revision
 
-    services.devices.note(params.session, call.connection)  # a device-declaring Desktop: this chat's computer
+    if row is not None or params.create is not None:   # never for a deleted conversation (its route is released)
+        services.devices.note(params.session, call.connection)  # a device-declaring Desktop: this chat's computer
     try:
         # A person's prompt waits while `hermes pause` holds new work, as `main` holds every interactive
         # turn (GW-1, #134889); a completion notice is not new work.

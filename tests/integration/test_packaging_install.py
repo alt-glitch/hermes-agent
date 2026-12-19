@@ -168,7 +168,7 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     default and its parked-branch guard): a clean branch with work of its own is left alone and the checkout
     switches to `main`; `updates.parked_branch_strategy: update_in_place` merges into the branch instead, and
     `--switch-branch` switches for one run. Then the installed `hermes uninstall --yes` removes the code and
-    keeps the data."""
+    keeps the data. Each update migrates every profile's config with the new code."""
     source = _snapshot(place / "source")
     home = place / "home"
     home.mkdir()
@@ -199,6 +199,11 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
 
     # A profile still exporting traces through the variables Relay stopped reading: the update migrates it.
     (home / ".hermes" / ".env").write_text("HERMES_NEMO_RELAY_ATIF_ENABLED=true\n")
+    # A sibling profile whose config an older Hermes wrote: the new code migrates it inside the update (main's
+    # in-update config pass, before its safety nets and the gateway restart).
+    work = home / ".hermes" / "profiles" / "work"
+    work.mkdir(parents=True)
+    (work / "config.yaml").write_text("_config_version: 40\nmodel:\n  default: work-model\n")
     _git(checkout, "checkout", "-q", "-b", "feature")
     (checkout / "FEATURE.txt").write_text("mine\n")
     _git(checkout, "add", "FEATURE.txt")
@@ -211,6 +216,9 @@ def test_hermes_update_on_a_parked_checkout_updates_main(place: Path) -> None:
     assert head() == target and head("feature") == mine
     assert subprocess.run([str(link), "--version"], env=env, capture_output=True).returncode == 0
     assert "NeMo Relay exporter configuration migrated" in switched.stdout
+    assert "→ Checking configuration for new options..." in switched.stdout
+    assert "  ✓ Profile 'work': config format updated (v40 → v57)" in switched.stdout, switched.stdout
+    assert "_config_version: 57" in (work / "config.yaml").read_text()
     assert (home / ".hermes" / "relay-plugins.toml").is_file()
     dotenv = (home / ".hermes" / ".env").read_text()
     assert "# migrated to relay-plugins.toml: HERMES_NEMO_RELAY_ATIF_ENABLED=true" in dotenv
