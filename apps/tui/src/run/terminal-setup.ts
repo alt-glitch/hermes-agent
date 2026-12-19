@@ -82,6 +82,7 @@ export const overSsh = (env: Where['env']): boolean =>
 /** The IDE's user settings folder (main's getVSCodeStyleConfigDir); null on Windows without APPDATA. */
 export function settingsDir(ide: Ide, where: Where): string | null {
   const app = LABELS[ide].app
+  if (where.platform !== 'win32' && where.home === '') return null // never a folder relative to where this runs
   if (where.platform === 'darwin')
     return posix.join(where.home, 'Library', 'Application Support', app, 'User')
   if (where.platform === 'win32') {

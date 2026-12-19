@@ -212,6 +212,18 @@ test("main's words for the common cases, spelled out (so a host without main's c
   )
 })
 
+test('with no home folder known, nothing is written anywhere relative to where this runs', async () => {
+  const where: Where = { env: { TERM_PROGRAM: 'vscode' }, platform: 'linux', home: '' }
+  expect(settingsDir('vscode', where)).toBeNull()
+  const done = await configure('vscode', where, s, NOW)
+  expect(done).toEqual({
+    ok: false,
+    message: 'Could not determine VS Code settings path on this platform.',
+    restart: false,
+  })
+  expect(existsSync('.config')).toBe(false)
+})
+
 const ENVS: readonly Where['env'][] = [
   {},
   { TERM_PROGRAM: 'vscode' },

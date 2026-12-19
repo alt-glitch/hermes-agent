@@ -7,7 +7,7 @@
 
 import { expect, test } from 'bun:test'
 import type { Command } from '@hermes/wire'
-import { palette } from '../../src/run/commands'
+import { clientCommand, type ClientHost, palette } from '../../src/run/commands'
 
 const server = (name: string): Command => ({
   name,
@@ -28,4 +28,13 @@ test('typed-only names are never offered; the terminal adds its own after the se
   expect(names.slice(0, 2)).toEqual(['help', 'statusbar'])
   expect(names.filter(n => n === 'statusbar')).toHaveLength(1) // the server's row, not a second one
   expect(offered.find(c => c.name === 'terminal-setup')?.args).toBe('[auto|vscode|cursor|windsurf]')
+})
+
+test('a not-built name yields to a server command of that name (a skill called `replay`); a retired one does not', () => {
+  const host = {} as ClientHost // only looked up here, never run
+  expect(clientCommand(host, '/replay list', [])).not.toBeNull()
+  expect(clientCommand(host, '/replay list', [server('replay')])).toBeNull()
+  expect(clientCommand(host, '/connectors', [server('connectors')])).toBeNull()
+  expect(clientCommand(host, '/density on', [server('density')])).not.toBeNull()
+  expect(clientCommand(host, '/terminal-setup', [server('help')])).not.toBeNull()
 })

@@ -4,6 +4,7 @@
  * registry decides what it means (`/q` is `/queue`, `/compact` is `/compress`, as on `main`).
  */
 
+import { homedir } from 'node:os'
 import type { Command, Json } from '@hermes/wire'
 import { dailyNumber, fortune, type StringKey, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
@@ -81,6 +82,8 @@ interface ClientCommand {
   readonly run: (host: ClientHost, args: string) => void | Promise<void>
   /** In the palette and completion; a retired or not-built name answers when typed but is never offered (main). */
   readonly offered: boolean
+  /** A not-built name: the server's command of that name (a skill or plugin called so) runs instead. */
+  readonly yields?: boolean
 }
 
 const command = (
@@ -115,13 +118,9 @@ function retired(old: string, next: string, aliases: readonly string[] = []): Cl
 /** A command main's Ink TUI draws that this version of the terminal does not: one plain sentence, what to use
  * instead, and nothing runs (SPEC-v1 section 6's rule for what is left out; contracts/intended/REASONS.md). */
 function notBuilt(name: string, instead: StringKey): ClientCommand {
-  return command(
-    'not in this version',
-    host => host.note('info', host.strings().t('own.notBuilt', name, host.strings().t(instead))),
-    '',
-    [],
-    false,
-  )
+  const say = (host: ClientHost) =>
+    host.note('info', host.strings().t('own.notBuilt', name, host.strings().t(instead)))
+  return { ...command('not in this version', say, '', [], false), yields: true }
 }
 
 /** `/verbose density [on|off|toggle]` (main's densityCommand). */
@@ -139,7 +138,7 @@ function density(host: ClientHost, word: string): void {
 const here = (host: ClientHost): Where => ({
   env: process.env,
   platform: process.platform,
-  home: host.userHome(),
+  home: host.userHome() || homedir(), // main's os.homedir(): $HOME, else the account's
 })
 
 /** main's start-up `ide-setup` hint (lib/terminalParity.ts): an IDE terminal here whose bindings are not written. */
@@ -316,7 +315,7 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       const done = await (ide === undefined
         ? configureDetected(here(host), s)
         : configure(ide, here(host), s))
-      host.note('info', done.message)
+      host.note(done.ok ? 'info' : 'warning', done.message) // a refusal wraps in full: its file and keys matter
       if (done.restart) host.note('info', s.t('slashCmd.core.terminalSetup.restartIde'))
     },
     '[auto|vscode|cursor|windsurf]',
@@ -514,11 +513,16 @@ const NAMES = new Map<string, string>()
 for (const [name, c] of Object.entries(CLIENT)) for (const word of [name, ...c.aliases]) NAMES.set(word, name)
 
 /** How to run *line* here when it names a client command; null when it belongs to `commands.run`. */
-export function clientCommand(host: ClientHost, line: string): (() => void | Promise<void>) | null {
+export function clientCommand(
+  host: ClientHost,
+  line: string,
+  listed: readonly Command[] = [],
+): (() => void | Promise<void>) | null {
   const typed = line.trim()
   const [word = ''] = typed.slice(1).split(/\s+/)
   const name = NAMES.get(word)
   const found = name === undefined ? undefined : CLIENT[name]
+  if (found?.yields === true && listed.some(c => c.runs === 'server' && c.name === name)) return null
   const args = typed.slice(1 + word.length).trim()
   return found === undefined ? null : () => found.run(host, args)
 }
