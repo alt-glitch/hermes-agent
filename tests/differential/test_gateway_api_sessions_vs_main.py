@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main
 from tests.e2e import fake_provider
@@ -234,6 +235,12 @@ def start(side: str, home: Path, root: Path, api_port: int) -> subprocess.Popen[
 
 
 def stop(proc: subprocess.Popen[bytes]) -> None:
+    """Stop a gateway's whole process group, then every process still running on its home: main's gateway starts
+    its process-manager worker in a session of its own, which outlives the group under load."""
+    try:
+        home = psutil.Process(proc.pid).environ().get("HERMES_HOME")
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+        home = None
     with contextlib.suppress(ProcessLookupError):   # its whole group already exited
         os.killpg(proc.pid, signal.SIGINT)
     try:
@@ -241,6 +248,29 @@ def stop(proc: subprocess.Popen[bytes]) -> None:
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
         proc.wait(10)
+    if home is not None:
+        _end(_on_home(home))
+
+
+def _on_home(home: str) -> list[psutil.Process]:
+    found = []
+    for process in psutil.process_iter():
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            homed = process.environ().get("HERMES_HOME")
+            if process.uids().real == os.getuid() and homed and Path(homed).is_relative_to(home):
+                found.append(process)
+    return found
+
+
+def _end(processes: list[psutil.Process]) -> None:
+    for process in processes:
+        with contextlib.suppress(psutil.NoSuchProcess):
+            process.terminate()
+    _, alive = psutil.wait_procs(processes, timeout=10)
+    for process in alive:
+        with contextlib.suppress(psutil.NoSuchProcess):
+            process.kill()
+    psutil.wait_procs(alive, timeout=10)
 
 
 def _run(side: str, root: Path) -> Run:
