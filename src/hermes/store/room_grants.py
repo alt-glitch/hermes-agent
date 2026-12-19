@@ -19,6 +19,8 @@ from pathlib import Path
 from hermes.core.units import EpochSeconds
 
 SHARED_STATE = "shared-state.db"
+ISSUE_AFTER_FENCE = 0.001
+"""Seconds past a scope's fence a grant minted behind it is dated (milliseconds survive main's float columns)."""
 _DDL = (
     """CREATE TABLE IF NOT EXISTS hosted_room_revoked_grants (
             scope_key TEXT PRIMARY KEY,
@@ -135,10 +137,14 @@ class RoomGrants:
 
     def revoke(self, scope: Scope, expires_at: EpochSeconds, now: float) -> None:
         """Revoke every grant issued up to *now* for the scope, until *expires_at* (main's `revoke_room_grant_scope`);
-        the seat's reservation under that authority goes too. Nothing is written for a horizon already past."""
+        the seat's reservation under that authority goes too. Nothing is written for a horizon already past.
+
+        The fence covers at least the grant the revoke names (*scope*'s issue time): a wall clock that stepped back
+        since that grant was minted would otherwise leave it unfenced, and live again once the seat is re-invited."""
         key = scope.key()
         if expires_at <= now:
             return
+        fence = max(now, float(scope.issued_at or 0))
 
         def change(conn: sqlite3.Connection) -> None:
             conn.execute("DELETE FROM hosted_room_revoked_grants WHERE expires_at<=?", (now,))
@@ -147,13 +153,22 @@ class RoomGrants:
                 "ON CONFLICT(scope_key) DO UPDATE SET "
                 "expires_at=MAX(hosted_room_revoked_grants.expires_at, excluded.expires_at), "
                 "revoked_before=MAX(hosted_room_revoked_grants.revoked_before, excluded.revoked_before)",
-                (key, expires_at, now))
+                (key, expires_at, fence))
             conn.execute("UPDATE hosted_room_peer_reservations SET revoked_at=?, updated_at=? WHERE room_id=? AND "
                          "member_id=? AND target_profile=? AND authority_gateway_id=? AND authority_epoch=?",
                          (now, now, scope.room_id, scope.member_id, scope.target_profile, scope.authority_gateway_id,
                           int(scope.authority_epoch)))
 
         self._write(change)
+
+    def issue_time(self, scope: Scope, now: float) -> float:
+        """When a new grant for *scope* is issued: *now*, or just after the scope's fence when the wall clock stepped
+        back behind it (a grant minted after a revoke is never covered by it)."""
+        key = scope.key()
+        row = self._read(lambda conn: conn.execute(
+            "SELECT revoked_before FROM hosted_room_revoked_grants WHERE scope_key=? AND expires_at>?",
+            (key, now)).fetchone(), None)
+        return now if row is None or float(row[0]) < now else float(row[0]) + ISSUE_AFTER_FENCE
 
     def revoked(self, scope: Scope, now: float) -> bool:
         """Whether the grant was issued before its scope's live revocation fence."""

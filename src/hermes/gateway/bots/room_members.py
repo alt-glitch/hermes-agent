@@ -293,12 +293,16 @@ class RoomMembers:
                            authority_epoch=int(body["authority_epoch"]), member_id=str(body["member_id"]),
                            target_install_id=local.install_id, target_profile=local.profile)
         token = grants.issue(key, seat, grant_id=str(body.get("grant_id") or f"grant-{uuid.uuid4().hex}"),
-                             policy_digest=catalog.policy.policy_digest, issued_at=time.time(), ttl=ttl,
+                             policy_digest=catalog.policy.policy_digest, issued_at=self._issue_time(seat), ttl=ttl,
                              status_ttl=status_ttl)
         claims = grants.decode(key, token, "status", time.time())
         self.grants.reserve(_scope(claims), _hard_expiry(claims), time.time())
         return {"grant": token, "target_profile": local.profile, "catalog": catalog.mapping(),
                 "expires_at": _time(claims, "expires_at"), "status_expires_at": _time(claims, "status_expires_at")}
+
+    def _issue_time(self, seat: grants.Seat) -> float:
+        """Now, or just after the seat's revocation fence when the wall clock stepped back behind it."""
+        return self.grants.issue_time(Scope(**{name: getattr(seat, name) for name in _SEAT}), time.time())
 
     def _capabilities(self, request: Request) -> Response:
         try:
@@ -321,7 +325,7 @@ class RoomMembers:
         try:
             claims = self._claims(request, "dispatch")   # a status-only bearer never mints dispatch authority
             local = self._local(claims)
-            now = time.time()
+            now = self._issue_time(_seat(claims, local))
             horizon = _hard_expiry(claims)
             requested = float(body.get("ttl_seconds", grants.MAX_DISPATCH_GRANT_TTL))
             if horizon - now <= 0 or requested <= 0:

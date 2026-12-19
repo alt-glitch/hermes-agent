@@ -130,3 +130,32 @@ def test_main_takes_over_a_shared_file_only_the_rewrite_created(tmp_path: Path) 
     run_baseline(MAIN, {"root": str(theirs), "ops": [op for op in first if op[0] in ("reserve", "revoke")]})
     assert run_baseline(MAIN, {"root": str(ours), "ops": later}) == run_baseline(
         MAIN, {"root": str(theirs), "ops": later})
+
+
+
+SEAT = {"room_id": "room-7", "home_install_id": "install:home", "authority_gateway_id": "install:home",
+        "authority_epoch": 1, "member_id": "m1", "target_install_id": "install:member", "target_profile": "default"}
+
+
+def test_a_revoked_grant_stays_fenced_when_the_clock_stepped_back(tmp_path: Path) -> None:
+    """A grant minted at T is revoked after the wall clock stepped back 0.7 s (this host's clock steps back that much
+    about every 30 s under load), then the seat is invited again. The revoked grant stays fenced and the new one is
+    live, on this side and as main reads the file. main's own writer fences only up to its clock, so after the step
+    its revoked grant is live again once the seat is re-invited."""
+    clock = 1_700_000_000.0
+    ours = RoomGrants(tmp_path / "ours")
+    old = Scope(**SEAT, issued_at=clock)
+    ours.reserve(old, clock + 3600, clock)
+    ours.revoke(old, clock + 3600, clock - 0.7)
+    new = Scope(**SEAT, issued_at=ours.issue_time(Scope(**SEAT), clock - 0.5))
+    ours.reserve(new, clock + 3600, clock - 0.5)
+    reads = [[kind, asdict(grant), 0, clock - 0.4] for grant in (old, new) for kind in ("current", "revoked")]
+    answers = [["ok", True], ["ok", True], ["ok", True], ["ok", False]]   # old: current, revoked; new: the same
+    assert _ours(tmp_path / "ours", reads) == answers
+    assert run_baseline(MAIN, {"root": str(tmp_path / "ours"), "ops": reads}) == answers
+
+    stepped = {**SEAT, "issued_at": clock - 0.5}
+    writes = [["reserve", asdict(old), clock + 3600, clock], ["revoke", asdict(old), clock + 3600, clock - 0.7],
+              ["reserve", stepped, clock + 3600, clock - 0.5]]
+    run_baseline(MAIN, {"root": str(tmp_path / "theirs"), "ops": writes})
+    assert run_baseline(MAIN, {"root": str(tmp_path / "theirs"), "ops": reads[:2]}) == [["ok", True], ["ok", False]]
