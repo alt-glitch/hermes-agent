@@ -339,7 +339,6 @@ class _State:
     reminders: int = 0
     empty_retries: int = 0
     empties: list[empty_reply.Attempt] = field(default_factory=list)
-    housekeeping_line: str | None = None   # a housekeeping round's words: the answer if the next reply is empty
 
 
 def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnResult:
@@ -678,8 +677,6 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
     state.empty_retries = 0
     if calls:   # a landed round re-arms the after-tools nudge and the reasoning reminders (`main`'s tool round)
         state.nudged_after_tools, state.reminders = False, 0
-        state.housekeeping_line = empty_reply.housekeeping_line(
-            state.housekeeping_line, frozenset(call.name for call in calls), reply_text(reply.text))
     # The transcript keeps the model's own argument text (requests send the canonical form); the
     # handler reads it as written (key order is content: an output_schema is quoted back to a child).
     state.sent = {call.id: call.arguments for call in calls}
@@ -696,11 +693,6 @@ def _empty(turn: Turn, state: _State, reply: AssistantTurn, text: str, uid: ids.
             and empty_reply.machinery_turn(turn.transcript.messages, turn.transcript.typed):
         turn.transcript.append_assistant(replace(reply, text=empty_reply.QUIET, tool_calls=()), uid=uid)
         return TurnResult(EndReason.ANSWER, text="", exit_reason=empty_reply.NO_REPLY)
-    if (line := state.housekeeping_line) is not None:
-        # The words were streamed with the round; the closing row carries them so the turn ends answered.
-        state.housekeeping_line = None
-        turn.transcript.append_assistant(AssistantTurn(line, (), Finish.STOP, reply.usage), uid=uid)
-        return TurnResult(EndReason.ANSWER, text=line, exit_reason=empty_reply.FALLBACK)
     inline = empty_reply.inline_thinking(text)
     if not state.nudged_after_tools and not inline \
             and any(row.get("role") == "tool" for row in turn.transcript.messages[-5:]):

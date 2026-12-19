@@ -91,18 +91,6 @@ def test_an_empty_reply_to_a_background_notice_ends_the_turn_quietly(tmp_path: P
     assert turns[1][1]["content"] == empty_reply.QUIET and turns[1][2]["content"] == "hello"
 
 
-def test_words_beside_housekeeping_calls_are_the_answer_when_the_next_reply_is_empty(stdio: Any) -> None:
-    """main's fallback_prior_turn_content: 'Noted.' written with a memory call was the answer; the empty follow-up
-    ends the turn with it (no reminder, no retry) and the closing row carries it."""
-    peer, log = stdio([{"text": "Noted, I will remember that.",
-                        "tool_calls": [{"name": "memory", "arguments": {"action": "add", "target": "user",
-                                                                        "content": "Prefers tea."}}]},
-                       {"text": ""}, {"text": "never asked"}])
-    assert _run(peer, "I prefer tea.")["outcome"] == "answered"
-    assert len(_turns(log)) == 2
-    assert _stored(log)[-1] == ("assistant", "Noted, I will remember that.")
-
-
 def test_each_tool_round_re_arms_the_after_tools_reminder(stdio: Any) -> None:
     echo = {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
     peer, log = stdio([echo, {"text": ""}, echo, {"text": ""}, {"text": "Both ran."}])
