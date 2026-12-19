@@ -7,17 +7,22 @@ from hermes.services.update.checkout import Say, Tree
 from hermes.services.update.target import RELEASES, Relation, SourceError, Target, place, resolve
 
 
-def check(tree: Tree, channel: str, branch: str, current: str, say: Say, *, as_json: bool) -> int:
+def check(tree: Tree, channel: str, branch: str, current: str, say: Say, *, as_json: bool, fork_install: bool = False
+          ) -> int:
     """`main`'s `_cmd_update_check`: a release channel's verdict names the release (`channel_compare_branch`),
     a branch's counts the commits behind its tip (`report_rev_list_verdict`). `main` is compared with the
     official repository's when the checkout has an `upstream` remote (a fork that follows it) and that fetch
-    works, else with origin's (`fetch_compare_branch`)."""
+    works, else with origin's (`fetch_compare_branch`).
+
+    `--json` (the desktop's form, the rewrite's own) answers what `hermes update` would then install: on a fork
+    (*fork_install*) following upstream, upstream's commit only when the fork has none of its own (`fork.follow`,
+    the update's decision), so an app never offers an update the update then skips; elsewhere origin's."""
     release = channel in RELEASES
     if not as_json:
         say(f"→ Update channel: {channel}")
     target = None
-    if not release and branch == "main":
-        target = _upstream_target(tree, channel, _quiet if as_json else say)
+    if not release and branch == "main" and not as_json:
+        target = _upstream_target(tree, channel, say)
     try:
         if target is None:
             if not as_json and not release:
@@ -29,6 +34,9 @@ def check(tree: Tree, channel: str, branch: str, current: str, say: Say, *, as_j
         else:
             say(f"✗ {error}")
         return 1
+    if as_json and fork_install and not release and branch == "main" and fork.has_upstream(tree):
+        upstream = fork.fetch_upstream(tree)
+        target = fork.follow(tree, target, upstream, _quiet).target if upstream else target
     available = target.relation is not Relation.CURRENT
     if as_json:
         latest = target.ref if target.ref.startswith(("v", "canary.")) else tree.short(target.sha)

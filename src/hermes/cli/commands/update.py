@@ -69,7 +69,8 @@ def main(ctx: Context) -> int:
         return 1
     current = install.version(facts)[0]
     if args.check:
-        return service.check(tree, channel, branch, current, _say, as_json=getattr(args, "json", False))
+        return service.check(tree, channel, branch, current, _say, as_json=getattr(args, "json", False),
+                             fork_install=not checkout.official)
     backup = _backup(args, home, environ)
     run = service.Run(
         tree=tree,

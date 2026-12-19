@@ -984,3 +984,30 @@ def test_the_fork_receives_the_verified_commit_not_a_stale_local_main(setup: tup
     assert tree.head() == target and _git(tree.root, "branch", "--show-current") == "feature", out
     assert "  ✓ Fork synced with upstream" in out, out
     assert _git(work.parent / "origin.git", "rev-parse", "main") == target
+
+
+def test_the_desktops_check_offers_what_the_update_would_install_on_a_fork(setup: tuple[Path, Path, Tree]) -> None:
+    """`--check --json` (the desktop's form) on a fork following upstream: available when the fork trails upstream
+    with nothing of its own, naming upstream's commit; not available when the fork has commits upstream lacks,
+    since `hermes update` keeps those and stays (the text form still counts the commits behind upstream/main, as
+    `main` prints it)."""
+    work, home, tree = setup
+    _upstream(work, tree)
+    target = _commit_upstream(work, "ok", "only upstream")
+
+    def json_check() -> dict[str, object]:
+        lines: list[str] = []
+        assert check(tree, "main", "main", "0.0.0", lines.append, as_json=True, fork_install=True) == 0
+        return json.loads(lines[-1])
+
+    assert json_check() == {"available": True, "current": "0.0.0", "latest": tree.short(target)}
+    _git(work, "checkout", "-q", "HEAD~1")
+    _commit(work, "ok", "the fork's own")  # pushed to the fork's origin only
+    _git(tree.root, "fetch", "-q", "origin")
+    _git(tree.root, "merge", "-q", "--ff-only", "origin/main")
+    assert json_check()["available"] is False
+    code, out = _update(tree, home)
+    assert code == 0 and "Your fork has 1 commit(s) not on upstream." in out and "✓ Already up to date." in out, out
+    lines: list[str] = []
+    check(tree, "main", "main", "0.0.0", lines.append, as_json=False, fork_install=True)
+    assert "⚕ Update available: 1 commit behind upstream/main." in lines

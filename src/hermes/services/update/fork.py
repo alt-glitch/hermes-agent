@@ -52,6 +52,12 @@ def sync(tree: Tree, target: Target, home: Path, ask: Ask | None, say: Say) -> S
     if upstream is None:
         say("  ✗ Failed to fetch upstream. Skipping upstream sync.")
         return Synced(target, checked=False)
+    return follow(tree, target, upstream, say)
+
+
+def follow(tree: Tree, target: Target, upstream: str, say: Say) -> Synced:
+    """The fork's commit (*target*) against upstream's (*upstream*, fetched): kept when the fork has commits of
+    its own or none are missing, else upstream's commit becomes the target."""
     fork_ahead, upstream_ahead = _count(tree, upstream, target.sha), _count(tree, target.sha, upstream)
     if not upstream or fork_ahead is None or upstream_ahead is None:
         say("  ✗ Could not compare branches. Skipping upstream sync.")
