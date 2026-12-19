@@ -255,6 +255,10 @@ export async function start(
       windows.pushTo(main.id, 'app.deepLink', link)
     },
     () => windows.activateMain(),
+    () => {
+      const main = windows.showMain()
+      windows.pushTo(main.id, 'app.command', 'open-updates')
+    },
   )
 
   const preferences = new Preferences(startup.hermesHome)
@@ -680,10 +684,7 @@ export async function start(
     log,
     now: () => Date.now(),
     ask: async options => (await dialog.showMessageBox(options)).response,
-    openUpdates: () => {
-      const main = windows.main
-      if (main !== null) windows.pushTo(main.id, 'app.command', 'open-updates')
-    },
+    openUpdates: () => deepLinks.openUpdates(),
     reveal: path => shell.showItemInFolder(path),
   }).catch(error => log.warn('updates', 'could not report the last update', { error: String(error) }))
   void offerApplicationsFolder({

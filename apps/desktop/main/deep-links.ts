@@ -51,17 +51,33 @@ export function isLaunchLink(raw: string): boolean {
   )
 }
 
-/** Holds the latest link until the renderer is ready for it. */
+/**
+ * Holds the latest link until the renderer is ready for it, and a request to open the update
+ * panel (an update notice answered at start, before the page listens: main _pendingOpenUpdates).
+ */
 export class DeepLinks {
   readonly #deliver: (link: DeepLink) => void
   readonly #launch: () => void
+  readonly #openUpdates: () => void
   #pending: DeepLink | null = null
+  #updatesPending = false
   #ready = false
 
   /** `launch` brings the app up for `hermes://launch` (a window still booting keeps its own reveal). */
-  constructor(deliver: (link: DeepLink) => void, launch: () => void = () => undefined) {
+  constructor(
+    deliver: (link: DeepLink) => void,
+    launch: () => void = () => undefined,
+    openUpdates: () => void = () => undefined,
+  ) {
     this.#deliver = deliver
     this.#launch = launch
+    this.#openUpdates = openUpdates
+  }
+
+  /** Opens the update panel now, or once the main window's page says it is ready. */
+  openUpdates(): void {
+    if (this.#ready) this.#openUpdates()
+    else this.#updatesPending = true
   }
 
   receive(raw: string): boolean {
@@ -78,6 +94,10 @@ export class DeepLinks {
 
   ready(): void {
     this.#ready = true
+    if (this.#updatesPending) {
+      this.#updatesPending = false
+      this.#openUpdates()
+    }
     const pending = this.#pending
     this.#pending = null
     if (pending !== null) this.#deliver(pending)

@@ -56,3 +56,37 @@ test('hermes://launch only brings the app up: never queued or delivered, whateve
     }),
   )
 })
+
+test('an update panel asked for before the page listens opens once it does, and once per ask after', () => {
+  // main _pendingOpenUpdates: a boot-time update notice answered before the window mounted its
+  // listener was lost otherwise; a replaced main window must say ready again first.
+  fc.assert(
+    fc.property(fc.array(fc.constantFrom('ask', 'ready', 'reset'), { maxLength: 20 }), steps => {
+      let opened = 0
+      const links = new DeepLinks(
+        () => undefined,
+        () => undefined,
+        () => (opened += 1),
+      )
+      let ready = false
+      let held = false
+      let expected = 0
+      for (const step of steps) {
+        if (step === 'ask') {
+          links.openUpdates()
+          if (ready) expected += 1
+          else held = true
+        } else if (step === 'ready') {
+          links.ready()
+          ready = true
+          if (held) expected += 1
+          held = false
+        } else {
+          links.reset()
+          ready = false
+        }
+        expect(opened).toBe(expected)
+      }
+    }),
+  )
+})
