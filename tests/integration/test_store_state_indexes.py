@@ -6,6 +6,7 @@ and turns, stops when it stops, and says what it is doing.
 The home is written through the store's own write path; a file `main` wrote is this file without those indexes
 (`main`'s schema has none of them: `hermes.store.state_indexes`)."""
 
+import json
 import os
 import sqlite3
 import threading
@@ -13,6 +14,7 @@ import time
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -344,6 +346,34 @@ def test_a_server_on_such_a_home_answers_at_once_builds_beside_and_says_so(
     notices = [event.text for event in seen if isinstance(event, ev.Notice)]
     assert len(notices) == 2, notices
     assert "chats work" in notices[0].lower() and "done" in notices[1].lower()
+
+
+class _Window:
+    """A client following the server's own stream, as the desktop window and the terminal UI do from their start."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def deliver(self, text: str) -> None:
+        self.events.append(json.loads(text)["params"]["event"])
+
+
+def test_a_client_that_follows_the_server_from_its_start_is_told_the_build_began_and_ended(
+        home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """desktop-v1 (19-12 12:40): the first notice was said before any client could follow (the build began inside
+    `assembly.start`), so a window saw only "done". A server now serves for its settle time first: a client that
+    follows its stream once it answers hears the build begin, then end."""
+    app, _seen = _start(home, monkeypatch, seconds(5))
+    window = _Window()
+    try:
+        app.services.streams.follow(None, window, None, None)    # what `session.follow {session: null}` does
+        assert app.services.indexes.wait(WAIT)
+    finally:
+        app.close()
+    kinds = [event["kind"] for event in window.events]
+    assert kinds == ["reset", "notice", "notice"], kinds
+    texts = [str(event["text"]) for event in window.events[1:]]
+    assert "chats work" in texts[0].lower() and "done" in texts[1].lower(), texts
 
 
 def test_a_server_that_stops_before_it_settles_never_begins_the_scan(home: Path, monkeypatch: pytest.MonkeyPatch
