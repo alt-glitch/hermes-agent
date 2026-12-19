@@ -73,10 +73,17 @@ test(`portal: plugin catalog searches the release and installs a reviewed port o
     await open(app)
     // The release's catalogue shelves by tier on the discovery page.
     await app.waitFor(
-      `!!document.querySelector('[data-catalog-tier="official"] [data-entry-id="accent-picker"]')`,
+      `!!document.querySelector('[data-catalog-tier="official"] [data-entry-id="claude-subscription-directsdk"]')`,
       'official catalogue shelf',
     )
-    await app.click(card('accent-picker'))
+    // A plugin this version leaves out says so plainly on its card and offers no install.
+    const leftOut = '[data-entry-id="accent-picker"]'
+    await app.waitFor(`!!document.querySelector('${leftOut} [data-unavailable]')`, 'left-out plugin card')
+    expect(
+      await app.eval<string>(`document.querySelector('${leftOut} [data-unavailable]').innerText`),
+    ).toContain('not available in this version of Hermes')
+    expect(await app.eval(`!!document.querySelector('${leftOut} button[aria-label^="Add "]')`)).toBe(false)
+    await app.click(card('claude-subscription-directsdk'))
     await app.waitFor(`document.querySelector('[role=dialog]')?.innerText.includes('Reviewed commit')`, 'pin')
     await app.press('Escape')
     await app.waitFor("!document.querySelector('[role=dialog]')", 'review closed')

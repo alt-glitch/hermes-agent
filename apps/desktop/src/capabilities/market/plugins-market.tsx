@@ -194,7 +194,7 @@ export const PluginsMarket = ({
         disabled={catalog.disabled || (!entry.installed.enabled && !entry.installed.compatible)}
         onCheckedChange={enabled => entry.installed && setEnabled(entry.installed, enabled)}
       />
-    ) : entry.offer ? (
+    ) : entry.offer?.unavailable ? null : entry.offer ? (
       <Button
         aria-label={`${t.t(labeled ? 'catalog.install' : 'catalog.add')} ${entry.name}`}
         disabled={catalog.disabled}
@@ -221,6 +221,7 @@ export const PluginsMarket = ({
       action={action(entry, variant === 'hero')}
       entry={entry}
       key={entry.id}
+      note={entry.installed ? undefined : entry.offer?.unavailable}
       onOpen={open}
       variant={variant}
       {...(placement === undefined ? {} : { style: placement })}

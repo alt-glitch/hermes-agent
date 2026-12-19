@@ -65,6 +65,8 @@ export const CatalogSwitch = (props: ComponentProps<typeof Switch>) => {
 interface CatalogCardProps {
   readonly entry: CatalogEntry
   readonly action: ReactNode
+  /** Said under the description instead of an action: why this version cannot install it. */
+  readonly note?: string | undefined
   readonly accentIndex: number
   readonly variant?: CardVariant
   readonly onOpen: (entry: CatalogEntry) => void
@@ -74,6 +76,7 @@ interface CatalogCardProps {
 export const CatalogCard = ({
   entry,
   action,
+  note,
   accentIndex,
   onOpen,
   style,
@@ -129,6 +132,14 @@ export const CatalogCard = ({
           <span className="catalog-card-description line-clamp-4 min-h-0 text-[length:var(--conversation-caption-font-size)] leading-relaxed text-(--ui-text-secondary)">
             {entry.description}
           </span>
+          {note && (
+            <span
+              className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+              data-unavailable
+            >
+              {note}
+            </span>
+          )}
         </div>
       </div>
       {variant !== 'default' && (
