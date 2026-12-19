@@ -63,6 +63,28 @@ def foreground(command: str, cwd: str, marker: str, snap: str, *, save: bool = T
         "exit $__hermes_ec"))
 
 
+def login(snap: str, init_files: tuple[str, ...], keep_path: str, *, transient: tuple[str, ...] = ()) -> str:
+    """The script run once under `bash -l` that seeds the snapshot from the user's login shell (`main`
+    `init_session`, `_snapshot_bootstrap_script`): the init files sourced quietly (`_prepend_shell_init`), the
+    *keep_path* directories a resetting profile dropped put back after the login PATH (#56634), then exports,
+    functions (not `_private` ones) and aliases written owner-only and published whole."""
+    q, tmp = shlex.quote(snap), shlex.quote(snap + ".tmp")
+    sourced = [f"[ -r {shlex.quote(f)} ] && . {shlex.quote(f)} 2>/dev/null || true" for f in init_files]
+    kept = [d for d in dict.fromkeys(keep_path.split(":")) if d.startswith("/")]
+    restore = (f"for __hermes_p in {' '.join(shlex.quote(d) for d in kept)}; do case \":$PATH:\" in "
+               '*":$__hermes_p:"*) ;; *) PATH="${PATH:+$PATH:}$__hermes_p" ;; esac; done; unset __hermes_p; '
+               "export PATH") if kept else ":"
+    hide = "export -n " + shlex.join(transient) + " 2>/dev/null || true" if transient else ":"
+    return "\n".join((
+        "set +e", *sourced, restore, hide, "umask 077",
+        f"export -p > {tmp} || exit 1",
+        "__hermes_fns=$(declare -F | awk '{print $3}' | grep -vE '^_[^_]') || true",
+        f'[ -n "$__hermes_fns" ] && declare -f $__hermes_fns >> {tmp} 2>/dev/null || true',
+        f"alias -p >> {tmp}",
+        f"printf '%s\\n' 'shopt -s expand_aliases' 'set +e' 'set +u' >> {tmp}",
+        f"mv -f {tmp} {q} || rm -f {tmp}"))
+
+
 def background(command: str, cwd: str, snap: str) -> str:
     return "\n".join((*_restore(snap, cwd), _eval(command)))
 

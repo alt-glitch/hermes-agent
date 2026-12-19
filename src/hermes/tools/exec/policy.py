@@ -66,6 +66,8 @@ class TerminalPolicy:
     docker_shared_container_key: str = ""           # trusted profiles sharing one container (`main` #84671)
     docker_persist_across_processes: bool = True    # False: a conversation never reuses an earlier one's container
     sync_back_max_bytes: int = 2147483648           # the largest archive a remote sandbox's copy brings back
+    shell_init_files: tuple[str, ...] = ()          # sourced into the login snapshot (local); none: the defaults
+    auto_source_bashrc: bool = True                 # the defaults: ~/.profile, ~/.bash_profile, ~/.bashrc
     ssh_host: str = ""
     ssh_user: str = ""
     ssh_port: int = 22
