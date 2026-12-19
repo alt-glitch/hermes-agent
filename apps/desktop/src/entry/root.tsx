@@ -8,6 +8,7 @@ import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from '../app/app'
+import { EditContextMenu } from '../menus/edit-context'
 import { FileExitGuard } from '../workspace/file-exit'
 import {
   createServices,
@@ -75,6 +76,7 @@ const Provide = ({
         <>
           <ProfileFont />
           <App />
+          <EditContextMenu />
         </>
       )}
       <FileExitGuard switching={switching} />
