@@ -63,17 +63,21 @@ class ProviderError(Exception):
 
     `reason` is one of `REASONS`; `retryable` False stops Hermes retrying the same provider; `fallback`
     False keeps Hermes from moving to the user's next provider (for a plan limit the next one may bill);
-    `status` is the upstream HTTP status when there was one; `retry_after` seconds when the upstream said."""
+    `status` is the upstream HTTP status when there was one; `retry_after` seconds when the upstream said.
+    (1.6) `as_is` True: `message` is already a whole account for a person (the upstream's status, its words and
+    the fix), so Hermes shows it after "Provider said:" as written (up to 1,000 characters) instead of
+    "HTTP <status>: " and its first 300."""
 
     def __init__(self, message: str, *, reason: str = "unknown", retryable: bool | None = None,
                  fallback: bool | None = None, status: int | None = None,
-                 retry_after: float | None = None) -> None:
+                 retry_after: float | None = None, as_is: bool = False) -> None:
         super().__init__(message)
         self.reason = reason if reason in REASONS else "unknown"
         self.retryable = retryable
         self.fallback = fallback
         self.status = status
         self.retry_after = retry_after
+        self.as_is = as_is
 
 
 @dataclass(frozen=True, slots=True)

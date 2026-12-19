@@ -128,6 +128,9 @@ class Classified:
     plan_window: str = ""
     # Nous refused this model until the plan allowance resets. A paid fallback needs user action.
     usage_window: bool = False
+    # The provider's own account of the failure, shown after "Provider said:" as written (a plugin transport's
+    # `ProviderError(as_is=True)`: `main` showed a GeminiAPIError's one-liner whole, api_error_summary.py:211).
+    said: str = ""
 
     @property
     def account_window(self) -> bool:
