@@ -271,10 +271,8 @@ class AgentEngine:
                     job.cancel.check()
                     if opened.cwd:
                         ctx = opened.session.skill_context()
-                        route = opened.session.route
-                        window = context_window(route.model, route.provider,
-                                                ctx.config.view(ModelSection).context_length)
-                        extra = prompt_context.expand(ctx, job.text, job.context_paths, window, job.cancel)
+                        extra = prompt_context.expand(ctx, job.text, job.context_paths, _window(opened.session),
+                                                      job.cancel)
                     else:
                         extra = "No workspace was selected. Workspace references were not read."
                     if extra:
@@ -283,6 +281,18 @@ class AgentEngine:
                     return Ended("interrupted")
                 except prompt_context.TooLarge as error:
                     return _unavailable("context", str(error))
+            if (documents := self._documents(job.attachments)) and not job.notice:
+                # `main`'s desktop sends each non-picture file as an `@file:` reference the turn expands.
+                try:
+                    ctx = opened.session.skill_context()
+                    extra = prompt_context.attached(prompt_context.documents(ctx, documents),
+                                                    _window(opened.session), job.cancel)
+                except Cancelled:
+                    return Ended("interrupted")
+                except prompt_context.TooLarge as error:
+                    return _unavailable("context", str(error))
+                if extra:
+                    message = message.with_context(extra)
             if created:
                 _previous_api_notice(self.home, host)
             stop = _Stop(job, opened.session)
@@ -341,9 +351,15 @@ class AgentEngine:
 
     def _pictures(self, attachments: tuple[Attachment, ...]) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
-        as images or describes them, per route); other files stay referenced by the text only."""
+        as images or describes them, per route); other files are `_documents`."""
         return tuple(self.home.path / "attachments" / a.id / a.name for a in attachments
                      if a.mime.startswith("image/"))
+
+    def _documents(self, attachments: tuple[Attachment, ...]) -> tuple[Path, ...]:
+        """The other files the user attached (not pictures), as `attachments.put` stored them: the model is given
+        their text, or where its tools find them (`prompt_context.attached`)."""
+        return tuple(self.home.path / "attachments" / a.id / a.name for a in attachments
+                     if not a.mime.startswith("image/"))
 
     def _unavailable_file(self, attachments: tuple[Attachment, ...]) -> Attachment | None:
         """The first attached file that changed or is gone since it was attached (None: all are as sent)."""
@@ -936,6 +952,13 @@ def _unanswered(why: Unanswered) -> NoReply:
 def _ask(_question: OpenQuestion) -> None:
     """The session's host callable: the `QuestionOpened` event already put the question to the
     clients, and `turn.respond` answers the handle later."""
+
+
+def _window(session: Session) -> int:
+    """The context window of the route *session* runs on, as its config states or the model is known to have."""
+    route = session.route
+    return context_window(route.model, route.provider,
+                          session.skill_context().config.view(ModelSection).context_length)
 
 
 def _uploads(attachments: tuple[Attachment, ...]) -> tuple[Upload, ...]:

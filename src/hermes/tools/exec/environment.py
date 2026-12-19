@@ -186,6 +186,16 @@ def in_sandbox(path: Path, home: Path, base: str = layout.SANDBOX_HOME) -> str |
     return None
 
 
+def seen_by_agent(path: Path, home: Path, backend: str) -> str:
+    """Where the agent's tools on the configured *backend* find *path*, a file Hermes staged for it under the home
+    (`main`'s `to_agent_visible_cache_path`): docker and modal see the staged directories at `layout.SANDBOX_HOME`,
+    the other machines a copy under `~/.hermes` (their shell expands it); a local backend, or a path outside the
+    staged directories, keeps the host path."""
+    base = (layout.SANDBOX_HOME if backend in ("docker", "modal")
+            else "~/.hermes" if backend in staging.REMOTE else None)
+    return (in_sandbox(path, home, base) if base is not None else None) or str(path)
+
+
 def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
     """Where commands start: the conversation's directory on the host, else the configured
     directory when it makes sense inside the backend, else the backend's own default."""
