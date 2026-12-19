@@ -47,10 +47,12 @@ class Chat:
         self.term.press("enter", gap=0.15)
 
 
-def chat(root: Path, script: list[dict]) -> Iterator[Chat]:
+def chat(root: Path, script: list[dict], argv: tuple[str, ...] = ()) -> Iterator[Chat]:
+    """`hermes` (with *argv*) on a terminal in *root*'s home, the model answering *script*; again on the same
+    root, the same home."""
     home, work, log = root / "home", root / "work", root / "requests.jsonl"
-    home.mkdir()
-    work.mkdir()
+    home.mkdir(exist_ok=True)
+    work.mkdir(exist_ok=True)
     server = fake_provider.serve(script, log)
     port = server.server_address[1]
     (home / "config.yaml").write_text(
@@ -60,7 +62,7 @@ def chat(root: Path, script: list[dict]) -> Iterator[Chat]:
     env.update(HERMES_HOME=str(home), HOME=str(root), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                TZ="UTC", HERMES_NO_UPDATE_CHECK="1")
     try:
-        with Terminal.spawn([str(NEW)], env=env, cwd=work, columns=100, lines=30) as term:
+        with Terminal.spawn([str(NEW), *argv], env=env, cwd=work, columns=100, lines=30) as term:
             term.wait_text(READY, timeout=60, screen_only=True)
             yield Chat(term, log)
     finally:
@@ -94,6 +96,30 @@ def test_a_clarify_question_is_answered_with_the_keys_and_reaches_the_model(clar
     assert result["outcome"] == "submitted"
     assert result["responses"][0]["status"] == "answered"
     assert result["responses"][0]["user_response"] == "Amber"
+
+
+def test_a_question_that_takes_several_choices_sends_the_ticked_ones(tmp_path: Path) -> None:
+    """A `multi_select` question, as main's Ink TUI answers one: Space and a digit tick choices, Enter sends the
+    ticked ones in the order they were ticked, and the model gets them as a list."""
+    question = {"question": "Which colors should the logo use?", "choices": ["Teal", "Amber", "Plum"],
+                "multi_select": True}
+    many = {"tool_calls": [{"name": "clarify", "arguments": {"questions": [question]}}]}
+    for active in chat(tmp_path, [many, {"text": "Plum and teal it is."}]):
+        term = active.term
+        active.send("design a logo")
+        term.wait_text("space ticks", timeout=60, screen_only=True)
+        assert "[ ] 1 Teal" in "\n".join(term.screen_lines())
+        term.type("3")
+        term.wait_text("[x] 3 Plum", timeout=10, screen_only=True)
+        term.type(" ")   # Space ticks the selected row: Teal
+        term.wait_text("[x] 1 Teal", timeout=10, screen_only=True)
+        term.press("enter", gap=0.15)
+        term.wait_text("Plum and teal it is.", timeout=60, screen_only=True)
+        term.wait_text("Which colors should the logo use? → Plum, Teal", timeout=10, screen_only=True)
+        _, second = active.requests()
+        response = tool_result(second)["responses"][0]
+        assert response["status"] == "answered"
+        assert response["user_response"] == ["Plum", "Teal"]
 
 
 def test_ctrl_c_closes_the_question_with_its_turn_and_the_chat_goes_on(clarifying: Chat) -> None:
@@ -140,6 +166,35 @@ def test_slash_skills_stack_once_in_a_real_turn_without_echoing_their_contents(t
         assert last.count("Record each halt.") == last.count("File the map.") == 1
         assert "/trip-log /night-map Walk the coast." in last
         assert "Record each halt." not in "\n".join(active.term.screen_lines())
+
+
+def test_retry_keeps_the_reviewed_skill_and_rejects_a_changed_one_before_rewind(tmp_path: Path) -> None:
+    """`/retry` resends a skill turn as it was first sent (the reviewed skill text) and refuses one whose skill
+    changed since, before anything is taken back (main's REPL; `commands.run` /retry, rw/slash d439dcaccb)."""
+    with_steps = [{"text": text} for text in ("Initial route.", "Route checked.", "Still here.")]
+    for active in chat(tmp_path, with_steps):
+        path = tmp_path / "home/skills/route-log/SKILL.md"
+        path.parent.mkdir(parents=True)
+        source = "---\nname: route-log\ndescription: Travel\n---\nRecord each halt."
+        path.write_text(source)
+        active.send("/route-log Walk the coast.")
+        active.term.wait_text("Initial route.", timeout=45, screen_only=True)
+        active.send("/retry")
+        active.term.wait_text("Route checked.", timeout=45, screen_only=True)
+        first, second = active.requests()
+        original = first["messages"][-1]["content"]
+        assert "Record each halt." in str(original)
+        assert second["messages"][-1]["content"] == original
+        path.write_text(source.replace("halt", "mile"))
+        active.send("/retry")
+        active.term.wait_idle(600, timeout=10)
+        assert len(active.requests()) == 2
+        assert "Record each halt." not in "\n".join(active.term.screen_lines())
+        active.send("Continue.")
+        active.term.wait_text("Still here.", timeout=45, screen_only=True)
+        follow_up = str(active.requests()[-1]["messages"])
+        assert "Route checked." in follow_up and "Record each halt." in follow_up
+        assert "Record each mile." not in follow_up
 
 
 @pytest.mark.parametrize("draft", ["", "My newer draft"])

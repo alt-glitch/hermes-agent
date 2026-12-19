@@ -16,6 +16,8 @@
 - The update status is the passive update check's cache, ``<home>/source-checks/<id>.json``,
   the format the old tree reads and writes. A fresh entry for this install's identity is used as
   is; a stale one is recomputed for the ``main`` channel (git, and GitHub for GitHub origins).
+- Both caches are kept only for an install the home holds (its ``installs/<id>/`` folder, made by PM,
+  the installers and `hermes update`): a report run against any other home writes nothing into it.
 
 `hermes update` and the installers call `refresh` after they move or create a checkout.
 """
@@ -395,11 +397,17 @@ class Stamp:
             self.changed = True
         return value
 
-    def save(self) -> None:
+    def save(self, *, create: bool = False) -> None:
+        """Keep the changed facts in the install's folder. A report keeps them only where the install's
+        folder already is (PM, the installers and `hermes update` make it): run against a home this root
+        is not installed in, it writes nothing. *create*: the caller installed or moved the root."""
         if not (self.changed and self.path):
             return
         try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            if create:
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            elif not os.path.isdir(os.path.dirname(self.path)):
+                return
             fs.write_json(self.path, self.data, indent=None)
         except OSError:
             pass  # a read-only home or install state: the facts were computed and used uncached
@@ -534,7 +542,7 @@ def refresh(root: str, home: Home, environ: Mapping[str, str]) -> Install:
     """Recompute *root*'s git facts now and write the stamp. `hermes update` calls it after moving
     the checkout and the installers after cloning, so no later start pays the git cost."""
     install, stamp = _load(root, home, environ, force=True)
-    stamp.save()
+    stamp.save(create=True)
     return install
 
 
@@ -661,11 +669,12 @@ def update_status(install: Install, home: Home, environ: Mapping[str, str], stam
         "fetchedAt": int(now * 1000),
     }
     _check_branch(status, _Remote(_Git(install.root), repository, embedded, origin, environ), head, selected)
-    try:
-        home.mkdir("source-checks")
-        fs.write_json(cache, {"identity": identity, "ts": now, "status": status})
-    except OSError:
-        pass  # the status is still reported; the next run checks again
+    if os.path.isdir(os.path.join(home.root, "installs", install.id)):  # kept only for this home's own install
+        try:
+            home.mkdir("source-checks")
+            fs.write_json(cache, {"identity": identity, "ts": now, "status": status})
+        except OSError:
+            pass  # the status is still reported; the next run checks again
     return status
 
 

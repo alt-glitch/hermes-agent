@@ -51,6 +51,8 @@ export interface PendingInput {
   /** A queued input edited in place: the request it replaces (see `app.ts` reload). */
   readonly replaces: RequestId | null
   readonly attachments?: readonly AttachmentId[]
+  /** A spoken message's note to the model (`turn.send` guidance); kept in memory only, not in the journal. */
+  readonly guidance?: string
 }
 
 const NAME = /^[0-9a-f-]{36}\.json$/

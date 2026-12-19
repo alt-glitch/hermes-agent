@@ -1,6 +1,8 @@
 """Creating profiles and deciding which host may run them.
 
 - `archive`: portable, scrubbed exports and checked, atomic imports.
+- `distribution`: profile distributions (`hermes profile install|update|info`): manifest, staging, the
+  owned paths, install and update.
 - `names`: name validation and command aliases shared by local clients.
 - `ownership`: check whether a plugin runs the profile elsewhere before reading its keys
   or starting local services.
@@ -13,4 +15,4 @@
 Import the module you need (`from hermes.core.profiles import clone`).
 """
 
-__all__ = ["archive", "channels", "clone", "names", "ownership"]
+__all__ = ["archive", "channels", "clone", "distribution", "names", "ownership"]

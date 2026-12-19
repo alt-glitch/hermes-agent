@@ -27,6 +27,7 @@ import type { Delegated, ToolCall, ToolLive, ToolState } from '../transcript/lay
 import { Forest } from '../views/delegation'
 import { byPerson } from '../views/turn'
 import { TranscriptStore } from '../transcript/store'
+import { Speed } from '../model/speed'
 
 export type Turn =
   | {
@@ -94,6 +95,8 @@ export class SessionState {
 
   activity: Activity = { processes: [], delegations: [] }
   readonly work: SessionActivity
+  /** The model's recent speed in this conversation (the status line's latency and tokens per second). */
+  readonly speed = new Speed()
   private forest = new Forest([])
   private readonly local = new Set<MessageId>()
 
@@ -342,6 +345,7 @@ export class SessionState {
           finished: this.ended(now, event.outcome, event.error, event.usage.output_tokens),
         }
         this.usage = event.usage
+        this.speed.add(event.usage)
         // A call still running when the turn ended was cut off by the stop; a queued one never got to run.
         for (const [call, t] of this.tools)
           if (t.state === 'running' || t.state === 'queued')

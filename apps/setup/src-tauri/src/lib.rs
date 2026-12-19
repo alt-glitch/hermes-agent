@@ -19,7 +19,8 @@
 //! `--update [--branch NAME | --channel NAME]`: the window runs `hermes update` instead (`update.rs`).
 //!
 //! Every child runs through `child.rs` (Cancel, a bounded read after exit) and every line it prints is
-//! also kept in the installer log (`install_log.rs`), named on the failure screen.
+//! also kept in the installer log (`install_log.rs`), named on the failure screen, whose "Open logs" shows
+//! its folder in the file manager.
 //!
 //! Not carried from `main`'s commands: `get_bootstrap_status` and `get_hermes_home` (no screen of
 //! `main`'s showed what they returned), the retry of a stage that ended without a result line (a Windows
@@ -134,6 +135,18 @@ impl Installer {
 #[tauri::command]
 fn log_path() -> String {
     install_log::path(&marker::home(env)).display().to_string()
+}
+
+/// "Open logs": the installer log's folder in the system's file manager (`main`'s `open_log_dir`, through the
+/// same opener plugin; called from Rust, so the window's capabilities grant the page nothing more).
+#[tauri::command]
+fn open_log_dir(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let file = install_log::path(&marker::home(env));
+    let folder = file.parent().unwrap_or(&file);
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(|error| format!("could not open {}: {error}", folder.display()))
 }
 
 /// Cancel: stops the stage running now and every later one of this attempt.
@@ -294,6 +307,7 @@ async fn open_desktop() -> Result<(), String> {
 pub fn run() {
     install_log::init(&marker::home(env));
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .manage(Attempt::default())
         .manage(child::Cancel::default())
         .invoke_handler(tauri::generate_handler![
@@ -302,6 +316,7 @@ pub fn run() {
             run_stage,
             cancel_install,
             log_path,
+            open_log_dir,
             run_update,
             open_desktop
         ])

@@ -150,3 +150,16 @@ def test_skill_loaded_after_connect_forwards_only_to_its_conversation(server: tu
         assert run(ctx, command='echo "$DEMO_SECRET"')["output"] == "«redacted-secret»"
     finally:
         ctx.state.close()
+
+
+def test_a_command_that_exits_255_is_its_own_result(server: tuple[Path, int], tmp_path: Path) -> None:
+    """Harness item 57: ssh exits 255 when the connection fails, and also passes on a command's own 255. A live
+    connection (checked with a second, empty command) means the 255 was the command's: its output and exit code are
+    the result, never "SSH connection failed", and the connection stays in use."""
+    ctx = _context(tmp_path, *server)
+    try:
+        own = run(ctx, command="echo mine; exit 255")
+        assert (own["exit_code"], own["output"], own.get("status")) == (255, "mine", None), own
+        assert run(ctx, command="echo next")["output"] == "next"
+    finally:
+        ctx.state.close()

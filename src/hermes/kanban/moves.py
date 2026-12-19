@@ -14,7 +14,7 @@ from hermes.core.units import epoch_seconds
 from hermes.kanban import acceptance, cleanup
 from hermes.kanban.boards import BoardError, Boards, MissingBoard
 from hermes.kanban.workers import still_running, terminate
-from hermes.store.kanban import Task, TaskStatus, open_board
+from hermes.store.kanban import Reconciled, Task, TaskStatus, open_board
 from hermes.store.kanban_workflow import can_move
 from hermes.store.kanban_writes import BoardWriter, KanbanRefused, Verdict
 
@@ -40,8 +40,10 @@ class MoveFailed(Exception):
         self.message = message
 
 
-def move_task(boards: Boards, request: MoveRequest, *, home: Home | None = None) -> Task:
-    """Move the card and return it as it now is."""
+def move_task(boards: Boards, request: MoveRequest, *, home: Home | None = None,
+              reconciled: Reconciled | None = None) -> Task:
+    """Move the card and return it as it now is. *reconciled*: a long-lived caller's boards already opened up to
+    date (`hermes.store.kanban.open_board`)."""
     try:
         chosen = boards.resolve(request.board)
     except MissingBoard as error:
@@ -58,7 +60,7 @@ def move_task(boards: Boards, request: MoveRequest, *, home: Home | None = None)
     path = boards.database(chosen, explicit=True)
     if not path.is_file():
         raise MoveFailed("not_found", f"no such task: {task}")
-    store = open_board(path)
+    store = open_board(path, reconciled=reconciled)
     try:
         found = store.task(task)
         if found is None:
