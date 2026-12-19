@@ -22,5 +22,5 @@ __all__: list[str] = []
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["backup", "config_upgrade", "diagnostics", "estop", "insights", "install", "kanban", "maintenance",
-            "memory", "migrate", "projects", "security", "setup", "uninstall", "update", "version", "webhooks",
-            "working_diff", "worktrees"]
+            "memory", "migrate", "projects", "security", "session_save", "setup", "uninstall", "update", "version",
+            "webhooks", "working_diff", "worktrees"]

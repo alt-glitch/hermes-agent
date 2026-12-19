@@ -56,7 +56,8 @@ from hermes.slash.reports import Facts
 from hermes.slash.session import SideAnswer, Stopped
 from hermes.slash.skills import offered_view
 from hermes.store import lineage
-from hermes.store.sessions import SessionStore
+from hermes.store.session_export import record
+from hermes.store.sessions import SessionReader, SessionStore
 
 if TYPE_CHECKING:
     from hermes.agent import Checkpoint, CheckpointDiff, CompactionReport, ContextBreakdown, Rollback
@@ -344,6 +345,13 @@ class ServerHost:
         if self._session is not None and (reloaded.added or reloaded.removed):
             self._services.engine.note_next(self._session, skills_reloaded(reloaded.added, reloaded.removed))
 
+    def session_record(self) -> dict[str, Any] | None:
+        """`/save`: the conversation's export record as stored (`hermes sessions export`'s, for one session)."""
+        if self._session is None:
+            return None
+        dump = SessionReader(self._services.catalog.db).dump(stored_session_id(self._session))
+        return None if dump is None else record(dump, stored_tools=False)
+
     def workdir(self) -> Path:
         """The conversation's folder as stored (it is not opened to be read); this host's folder for one not
         stored yet or whose folder is gone."""
@@ -529,7 +537,7 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.AP
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.REFINE, groups.APP_PERSONALITY,
                              groups.TOOLS,
                              groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
-                             groups.CRON, groups.BACKUP, groups.APP_RELOAD,
+                             groups.CRON, groups.BACKUP, groups.APP_RELOAD, groups.APP_SAVE,
                              elsewhere=CLIENT | OWN)
 
 

@@ -977,3 +977,4 @@ def test_plugin_commands_are_listed_as_in_mains_terminal_ui(sides: Any) -> None:
             listed[main] = [(f"/{c['name']}", c["description"]) for c in commands if c["category"] == "Plugin commands"]
     assert listed[True] == [("/disk-cleanup", "Track and clean up ephemeral Hermes session files.")]
     assert listed[False] == listed[True]
+

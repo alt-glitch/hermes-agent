@@ -22,6 +22,7 @@ from hermes.slash import (
     reload,
     reports,
     rollback,
+    save_command,
     session,
     settings,
     skills,
@@ -112,6 +113,7 @@ CHAT_ASIDE = Group[session.Asides]({"btw": session.btw_chat})
 APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
 CHAT_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_chat})
 APP_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_app})
+APP_SAVE = Group[save_command.Saves]({"save": save_command.save_app})
 CHAT_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_chat})
 REFINE = Group[session.Refines]({"refine": session.refine})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
