@@ -55,4 +55,10 @@ export const notifyChannels = {
   'notify.clicked': push(out<NotificationClick>()),
   /** A button was pressed. A session's buttons go only to the window that asked, which stays where it is. */
   'notify.action': push(out<NotificationAction>()),
+  /**
+   * One window owns each cue several windows would play for the same event (a reply read aloud,
+   * `speak:<message id>`; a sound): true for the first to ask, false for the others (main's
+   * `hermes:ambient:claim`). A `speak:` claim holds ten minutes, anything else a second.
+   */
+  'ambient.claim': invoke(s.object({ key: s.string({ min: 1, max: 300 }) }), out<boolean>()),
 } as const

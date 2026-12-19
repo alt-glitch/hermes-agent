@@ -70,6 +70,7 @@ import { SleepOffer } from './sleep-offer.ts'
 import { TrayMode } from './tray.ts'
 import { electronToast, notifyWindows } from './notify/electron.ts'
 import { Notifier } from './notify/notifier.ts'
+import { AmbientClaims } from './notify/ambient.ts'
 import { linuxNotifier } from './notify/linux.ts'
 import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
@@ -241,6 +242,7 @@ export async function start(
     releaseOnClose: linuxToasts !== null,
   })
   const keepAwake = new KeepAwakeBlocker()
+  const ambient = new AmbientClaims()
   const deepLinks = new DeepLinks(
     link => {
       const main = windows.showMain()
@@ -544,6 +546,7 @@ export async function start(
             await settings.set({ minimizeToTray: enabled })
             applySettings()
           }),
+          'ambient.claim': ({ key }) => ambient.claim(key),
           'appearance.searchThemes': ({ query }, caller) => marketplace.search(query, caller.windowId),
           'appearance.fetchTheme': ({ id }) => marketplace.fetchTheme(id),
           'appearance.translucency': state => look.set(state),

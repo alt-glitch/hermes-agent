@@ -29,7 +29,7 @@ import './controls.css'
 /** Read only the transition from a running turn to its answer. Mounting a chat,
  * reconnecting or enabling the preference cannot replay a historical reply. */
 const useAutomaticReading = (live: ComposerProps['live']) => {
-  const { playback, voice, t, toasts, prefs, workspace } = useServices()
+  const { playback, voice, t, toasts, prefs, workspace, bridge } = useServices()
   const tab = useChatTab()
   useEffect(() => {
     if (live === null) return
@@ -49,8 +49,16 @@ const useAutomaticReading = (live: ComposerProps['live']) => {
       )
         return
       const reply = answerOf(t1, turn.id)
-      if (reply)
-        void playback.play({ ...reply, profile: tab.profile, source: 'automatic' }).catch((error: unknown) =>
+      if (!reply) return
+      // Another window showing this chat (the HUD, a pop-out) must not read it a second time; a
+      // claim that fails reads it here rather than nowhere (main's ownsAmbientCue).
+      void bridge
+        .invoke('ambient.claim', { key: `speak:${reply.message}` })
+        .catch(() => true)
+        .then(owns =>
+          owns ? playback.play({ ...reply, profile: tab.profile, source: 'automatic' }) : undefined,
+        )
+        .catch((error: unknown) =>
           toasts.show({
             kind: 'error',
             title: t.t('assistant.thread.readAloudFailed'),
@@ -58,7 +66,7 @@ const useAutomaticReading = (live: ComposerProps['live']) => {
           }),
         )
     })
-  }, [live, tab, playback, t, toasts, voice, prefs, workspace])
+  }, [live, tab, playback, t, toasts, voice, prefs, workspace, bridge])
 }
 
 export const useVoiceControls = (

@@ -310,6 +310,12 @@ describe('the app', () => {
     'notify.action': async () => {
       // notifications.test.ts (a stand-in notification service presses a button).
     },
+    'ambient.claim': async () => {
+      // The first window to claim a cue plays it; a peer asking again is refused.
+      expect(await invoke<boolean>('ambient.claim', { key: 'speak:e2e-message' })).toBe(true)
+      expect(await invoke<boolean>('ambient.claim', { key: 'speak:e2e-message' })).toBe(false)
+      expect(await refused('ambient.claim', { key: '' })).toContain('ambient.claim')
+    },
     'permission.microphone': async () => {
       expect(await invoke<boolean>('permission.microphone')).toBe(true)
     },
