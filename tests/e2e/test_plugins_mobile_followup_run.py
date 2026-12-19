@@ -112,6 +112,8 @@ def test_a_late_device_answer_comes_back_as_a_device_update(tmp_path: Path, rela
     private = note["private"]
     assert (private["title"], private["subtitle"], private["body"], note["public"]["kind"]) == (
         "Hermes", "Device update", ANSWER, "delivery")
+    with closing(sqlite3.connect(home / "state.db")) as db:   # it opens the run's own conversation, nothing filed
+        assert db.execute("SELECT id, source FROM sessions").fetchall() == [(private["hermes"]["session_id"], "cron")]
 
 
 def _outcome(home: Path, job_id: str) -> str | None:
