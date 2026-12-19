@@ -51,6 +51,7 @@ MAIN_SITES = {"discord": Path(discord.SITE), "google_chat": google_chat.MAIN_SIT
               "slack": Path("/home/dev/workspaces/_refs/tmp/platforms/slack/site"),
               "telegram": Path("/home/dev/workspaces/_refs/tmp/gateway/mainhome/site"),
               "matrix": Path("/home/dev/workspaces/_refs/tmp/gateway/mainhome/site")}
+ROW_SITES = {"discord:voice": Path(discord.VOICE_SITE)}   # a row whose main side needs more of main's packages
 
 
 class MainRuns:
@@ -97,6 +98,8 @@ def test_capability(row: str, main_runs: MainRuns, files: Path) -> None:
     site = MAIN_SITES.get(platform)
     if site is not None and not site.is_dir():
         pytest.skip(f"main's {platform} SDK site is not on this machine: {site}")
+    if (row_site := ROW_SITES.get(row)) is not None and not row_site.is_dir():
+        pytest.skip(f"main's packages for {row} are not on this machine: {row_site}")
     rig = BY_PLATFORM[platform]
     step = rig.cases[capability]
     theirs, theirs_received = main_runs.of(rig)[capability]

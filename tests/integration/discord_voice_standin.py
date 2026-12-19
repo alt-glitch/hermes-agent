@@ -8,8 +8,8 @@ with HEARTBEAT_ACK, SELECT_PROTOCOL answered with SESSION_DESCRIPTION (a secret 
 packet and counts the RTP packets a playing client sends (`packets`). DAVE itself is discord.py's and davey's
 and is not exercised here.
 
-The certificate is made for 127.0.0.1 by a CA of its own (`ca`): the process that connects trusts it through
-`SSL_CERT_FILE`.
+The certificate is made for 127.0.0.1 by a CA of its own (`ca`, shared by every server made in one directory):
+the process that connects trusts it through `SSL_CERT_FILE`.
 """
 
 import datetime
@@ -35,6 +35,10 @@ HELLO, IDENTIFY, SELECT, READY, HEARTBEAT, SESSION, SPEAKING, ACK, RESUME, RESUM
 
 
 def _certificates(directory: Path) -> tuple[Path, Path]:
+    """A CA and its certificate for 127.0.0.1 in *directory*, made once: every server made there shares them."""
+    if (directory / "voice-ca.pem").is_file() and (directory / "voice-leaf.pem").is_file():
+        return directory / "voice-ca.pem", directory / "voice-leaf.pem"
+
     def name(text: str) -> x509.Name:
         return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, text)])
 
@@ -97,6 +101,8 @@ class VoiceServer:
                 self.lock.wait(min(remaining, 0.1))
 
     def close(self) -> None:
+        if self._closed.is_set():
+            return
         self.ws.shutdown()
         self._ws_thread.join(timeout=10)
         self._closed.set()

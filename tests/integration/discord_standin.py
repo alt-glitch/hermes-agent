@@ -38,6 +38,7 @@ ALICE: dict[str, Any] = {"id": "111", "username": "alice", "global_name": "Alice
 BOB: dict[str, Any] = {"id": "222", "username": "bob", "global_name": "Bob", **_USER}
 OTHER_BOT: dict[str, Any] = {"id": "333", "username": "otherbot", "global_name": None, "bot": True, **_USER}
 GUILD, GENERAL, CHAT, FORUM, DM, OLD_THREAD, LOUNGE = "500", "700", "701", "702", "610", "800", "703"
+USERS = {u["id"]: u for u in (ALICE, BOB)}
 
 
 def _text_channel(channel_id: str, name: str, topic: str | None, position: int) -> dict[str, Any]:
@@ -75,6 +76,7 @@ class StandIn:
                      "rtc_region": None},
         }
         self.voice: Any = None   # a `discord_voice_standin.VoiceServer` where a test needs voice
+        self.closers: list[Any] = []   # what a test set up around this stand-in, undone at `close`
         self.voice_states: dict[str, str | None] = {}   # user id -> the voice channel they are in
         self.bot_voice: list[dict[str, Any]] = []        # the bot's voice state updates (gateway op 4)
         self.messages: dict[str, list[dict[str, Any]]] = {}
@@ -111,6 +113,10 @@ class StandIn:
         self.http.shutdown()
         self.http.server_close()
         self.ws.shutdown()
+        if self.voice is not None:
+            self.voice.close()
+        for undo in reversed(self.closers):
+            undo()
 
     # --- what a test does ---------------------------------------------------------------------
 
@@ -281,8 +287,14 @@ class StandIn:
                     "hoist": False, "managed": False, "mentionable": False, "flags": 0}
         me = {"user": BOT, "roles": [], "joined_at": "2024-01-01T00:00:00+00:00", "deaf": False, "mute": False,
               "flags": 0}
-        self.dispatch("GUILD_CREATE", {**self.guild, "unavailable": False, "member_count": 3, "members": [me],
-                                       "roles": [everyone], "emojis": [], "stickers": [], "voice_states": [],
+        with self.lock:   # who is in a voice channel already (`voice_states`), with their member
+            voice = [self._voice_state(USERS[user], channel, f"session-{user}")
+                     for user, channel in self.voice_states.items() if channel is not None and user in USERS]
+        members = [me] + [{k: v for k, v in state["member"].items()} for state in voice]
+        self.dispatch("GUILD_CREATE", {**self.guild, "unavailable": False, "member_count": 3, "members": members,
+                                       "roles": [everyone], "emojis": [], "stickers": [],
+                                       "voice_states": [{k: v for k, v in state.items() if k != "member"}
+                                                        for state in voice],
                                        "presences": [], "large": False, "joined_at": "2024-01-01T00:00:00+00:00",
                                        "channels": [c for c in self.channels.values() if c.get("guild_id")
                                                     and c["type"] not in (11, 12)],
