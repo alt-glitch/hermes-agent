@@ -212,9 +212,9 @@ hermes:quick-entry:shown	kept	ipc:quickEntry.shown	test:apps/desktop/src/tests/p
 hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	read:main electron/main.ts:12743	Main keeps the latest state and replays it.
 hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	test:apps/desktop/tests/e2e/windows.test.ts	Invoke from the quick-entry window, push to the main window.
 hermes:readClipboard	kept	ipc:clipboard.readText	read:main electron/clipboard-ipc.ts:20	Same.
-hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	read:main electron/main.ts:15474	Same.
+hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	read:main electron/main.ts:15474	main first bridges a backend-reported path on a Windows host (wsl-path-bridge.ts:316: /c/… and /mnt/c/… shell-drive forms to C:\…, other POSIX paths to \\wsl$\<distro>\… when the local backend runs in WSL); the rewrite reads the path as given, so on Windows only native paths open (plans/desktop-host.md Next).
 hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	test:apps/desktop/tests/integration/workspace-fs.test.ts	main's attach read (main.ts:15498) has its own 256 MiB cap, independent of the preview setting; here fs.readDataUrl {attach: true} (the composer's remote attach) uses that cap.
-hermes:readFileText	kept	ipc:fs.readText	read:main electron/main.ts:15516	Same.
+hermes:readFileText	kept	ipc:fs.readText	read:main electron/main.ts:15516	main first bridges a backend-reported path on a Windows host (wsl-path-bridge.ts:316: /c/… and /mnt/c/… shell-drive forms to C:\…, other POSIX paths to \\wsl$\<distro>\… when the local backend runs in WSL); the rewrite reads the path as given, so on Windows only native paths open (plans/desktop-host.md Next).
 hermes:readPluginSource	missing		-	main reads a plugin's source file for the plugin view; not traced yet.
 hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	read:main electron/main.ts:14772	Same.
 hermes:resolveFavicon	missing		-	main resolves a site's favicon; not traced yet.
