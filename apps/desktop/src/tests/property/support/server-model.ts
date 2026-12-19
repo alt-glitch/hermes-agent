@@ -332,6 +332,7 @@ const promptFor = (kind: Prompt['kind'], id: PromptId, turn: TurnId, call: ToolC
         call,
         questions: [{ id: 'q0', question: 'Which?', choices: ['yes', 'ok'], multi_select: false }],
         expires_at: null,
+        locked: {},
       }
     case 'secret':
       return { kind, id, turn, call, name: 'API_KEY', description: 'Done.' }

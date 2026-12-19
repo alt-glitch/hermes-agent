@@ -1027,6 +1027,7 @@ export class FakeBackend {
           call: null,
           questions: [{ id: 'q0', question: push.question, choices: push.choices, multi_select: false }],
           expires_at: null,
+          locked: {},
         }
         live?.prompts.add(prompt.id)
         this.emit(session, { kind: 'prompt.opened', prompt })

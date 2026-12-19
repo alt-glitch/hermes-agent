@@ -353,6 +353,7 @@ test('secret and multiple choice prompts leave the draft and history private', a
     id: 'q',
     call: null,
     expires_at: null,
+    locked: {},
     questions: [
       { id: 'a', question: 'Colors?', multi_select: true, choices: ['red', 'blue'] },
       { id: 'b', question: 'Which?', multi_select: false, choices: [] },

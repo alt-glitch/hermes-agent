@@ -90,6 +90,7 @@ test('a clarify with two questions asks them one at a time and answers both toge
     turn: id('TurnId', 't1'),
     call: null,
     expires_at: null,
+    locked: {},
     questions: [
       {
         id: 'q0',
