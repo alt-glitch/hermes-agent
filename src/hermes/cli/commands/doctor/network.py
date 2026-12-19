@@ -21,6 +21,7 @@ from functools import partial
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import Kind, Line, Probed, Report
 from hermes.cli.context import NotBuilt
+from hermes.model.wire import anthropic
 
 OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
 GITHUB_PROBE = "https://api.github.com/rate_limit"
@@ -229,8 +230,6 @@ def _anthropic(f: Facts, http: Http) -> Probed:
     key = next((f.env_value(n) for n in ANTHROPIC_KEYS if f.env_value(n)), "")
     if not key:
         return _skipped()
-    from hermes.model.wire import anthropic
-
     token = anthropic.oauth_key(key)
     headers = ({"anthropic-version": "2023-06-01", "Authorization": f"Bearer {key}",
                 "anthropic-beta": ",".join((*anthropic.BETAS, *anthropic.OAUTH_BETAS))}

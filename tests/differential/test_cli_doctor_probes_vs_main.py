@@ -53,8 +53,8 @@ def test_kimi_code_probe(name: str, answer: int, tmp_path: Path) -> None:
 
 
 ANTHROPIC_HEADERS = ("authorization", "x-api-key", "anthropic-beta", "anthropic-version")
-LONG_CONTEXT = {"type": "error", "error": {"type": "invalid_request_error",
-                                           "message": "The long context beta is not yet available for this subscription."}}
+LONG_CONTEXT = {"type": "error", "error": {
+    "type": "invalid_request_error", "message": "The long context beta is not yet available for this subscription."}}
 ANTHROPIC = {
     "a setup token": "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-token\n",
     "a JWT in ANTHROPIC_TOKEN": "ANTHROPIC_TOKEN=eyJhbGciOiJub25lIn0.e30.sig\n",
