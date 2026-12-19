@@ -19,7 +19,7 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hermes_plugin import Plugin
@@ -404,6 +404,10 @@ def model_requested(event: ModelRequest, plugin: Plugin) -> None:
     turn, state = TURNS.get(event.session_id), activation(plugin)
     if event.purpose != "main" or turn is None or state is None:
         return
+    if not turn.source and (facts := plugin.sessions.get(event.session_id)) is not None and facts.source:
+        # The conversation is stored by its first model call, not always by turn.start (a one-shot run).
+        turn = replace(turn, source=facts.source)
+        TURNS.started(event.session_id, turn)
     if not activity.counts(event.session_id, turn.platform, turn.source, natively_notifying=NATIVELY_NOTIFYING):
         return
     profile = Profile(plugin)

@@ -162,3 +162,29 @@ def test_a_desktop_turn_reports_its_moments_as_mains_reporter_does(tmp_path: Pat
     theirs = [[(a["session_key"], a["attention"]) for a in entry["snapshot"]["agents"]]
               for entry in mains["a desktop turn's moments"] if "snapshot" in entry]
     assert theirs == essentials
+
+
+def test_a_one_shot_turn_is_not_on_the_activity(tmp_path: Path, relay: Relay) -> None:
+    """`hermes -z` is a one-shot run (main's `_UNATTENDED_SOURCES`): nobody watches it on the phone."""
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    (work / "notes.txt").write_text("hello\n")
+    read = {"tool_calls": [{"name": "read_file", "arguments": {"path": str(work / "notes.txt")}}]}
+    model = fake_provider.serve([read, {"text": "Done."}], tmp_path / "model.jsonl")
+    shutil.copytree(PLUGIN, home / "plugins" / "hermes-mobile-app-connector",
+                    ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    (home / ".env").write_text(f"HERMES_MOBILE_PUSH_RELAY_URL={relay.url}\n"
+                               f"HERMES_MOBILE_PUSH_INSTALL_KEY={INSTALL_KEY}\nOPENAI_API_KEY=sk-fake\n")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [hermes-mobile-app-connector]\nmodel:\n"
+                                      "  provider: custom\n  default: fake\n"
+                                      f"  base_url: http://127.0.0.1:{model.server_address[1]}/v1\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")} | {"HERMES_HOME": str(home), "TZ": "UTC"}
+    try:
+        done = subprocess.run([str(Path(sys.executable).parent / "hermes"), "-z", "Read my notes."], env=env,
+                              cwd=work, capture_output=True, text=True, timeout=180, check=False)
+    finally:
+        model.shutdown()
+        model.server_close()
+    assert done.returncode == 0, done.stderr
+    assert relay.activity == []
