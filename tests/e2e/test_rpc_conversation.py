@@ -324,7 +324,7 @@ def test_a_question_reaches_the_client_and_its_answer_reaches_the_model(stdio: A
     answer = {"kind": "clarify", "answers": {"q0": "red (Recommended)", "q1": None}}
     assert peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})["accepted"]
     again = peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})
-    assert again == {"accepted": False}
+    assert again == {"accepted": False, "closed": "answered", "reason": None}   # another answer won (harness 44)
     assert peer.until("turn.finished")["event"]["outcome"] == "answered"
     closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
     assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered", "reason": None}]
@@ -345,7 +345,7 @@ def test_an_interrupt_withdraws_the_open_question_and_the_tool_hears_it_was_canc
                        "reason": "turn_ended"}]  # why it went away, typed (§7)
     late = peer.call("turn.respond", {"session": "chat-w", "prompt": prompt["id"],
                                       "answer": {"kind": "clarify", "answers": {"q0": "red"}}})
-    assert late == {"accepted": False}
+    assert late == {"accepted": False, "closed": "withdrawn", "reason": "turn_ended"}
     rows = peer.call("sessions.messages", {"session": "chat-w"})["messages"]
     tool = next(m for m in rows if m["role"] == "tool")
     assert json.loads(tool["parts"][0]["content"])["outcome"] == "cancelled"

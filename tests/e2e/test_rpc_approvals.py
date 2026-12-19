@@ -129,7 +129,7 @@ def test_nobody_answering_expires_the_card_and_runs_nothing(stdio: Any, tmp_path
     assert _closed(peer) == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "expired", "reason": None}]
     late = peer.call("turn.respond", {"session": "ap-late", "prompt": prompt["id"],
                                       "answer": {"kind": "approval", "decision": "once"}})
-    assert late == {"accepted": False}
+    assert late == {"accepted": False, "closed": "expired", "reason": None}   # it says why (harness 44)
     assert target.exists()
     result = _tool_result(peer, "ap-late")
     assert result["status"] == "blocked" and "timed out" in result["error"].lower()
