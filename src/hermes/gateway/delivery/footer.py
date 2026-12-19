@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core.units import Seconds
+
 DEFAULT_FIELDS = ("model", "context_pct", "cwd")
 SEPARATOR = " · "
 
@@ -38,7 +40,7 @@ def settings(user: Mapping[str, Any] | None, platform: str | None) -> Footer:
 
 
 def line(fields: Sequence[str], *, model: str, context_tokens: int, context_window: int, cwd: Path | None,
-         seconds: float | None, home: Path | None) -> str:
+         seconds: Seconds | None, home: Path | None) -> str:
     """`main`'s `format_runtime_footer`: the fields that have data, joined; "" when none has. *home* is the
     account home a `cwd` under it is shown from (`~/...`)."""
 
@@ -56,7 +58,7 @@ def line(fields: Sequence[str], *, model: str, context_tokens: int, context_wind
     return SEPARATOR.join(value for field in fields if (render := shown.get(field)) and (value := render()))
 
 
-def _latency(seconds: float) -> str:
+def _latency(seconds: Seconds) -> str:
     if seconds < 1:
         return "<1s"
     total = round(seconds)

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core import units
 from hermes.core.background import Process
 from hermes.core.ids import SessionId
 from hermes.core.media_delivery import Checked
@@ -553,7 +554,7 @@ class Feed:
         home = user_home(self.runtime.environ)
         return footers.line(settings.fields, model=info.model, context_tokens=usage.context_tokens,
                             context_window=info.context_window, cwd=Path(info.cwd) if info.cwd else None,
-                            seconds=time.monotonic() - served.started, home=Path(home) if home else None)
+                            seconds=units.seconds(time.monotonic() - served.started), home=Path(home) if home else None)
 
     async def _finished(self, turn: str, request: str, outcome: str, error: str | None, usage: Usage) -> None:
         served = self.turns.pop(turn, None)
