@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from hermes.model.local.service import LocalModels
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.handlers.bots import BotHost
-    from hermes.rpc.handlers.groups import GroupHost
+    from hermes.rpc.handlers.groups import GroupHost, RoomLinkHost
     from hermes.rpc.handlers.messaging import MessagingHost
     from hermes.rpc.handlers.pet_studio import Studio
     from hermes.rpc.live.engine import AgentEngine
@@ -78,6 +78,7 @@ class Services:
     """This server builds the store's own indexes on a file an older Hermes wrote, beside its work."""
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
+    room_link: RoomLinkHost | None = None
     bots: BotHost | None = None
     messaging: MessagingHost | None = None
     pet_studio: Studio | None = None

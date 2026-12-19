@@ -1775,6 +1775,12 @@ GROUPS_UPLOAD = Method("groups.upload", gt.UploadGroupFile, GroupAttachment,
                        "Keep a composer file for the next message.", Lane.WRITE)
 GROUPS_APPROVE = Method("groups.approve", gt.ApproveGroupTurn, Ok,
                         "Allow once or deny a member's pending tool call.", Lane.WRITE)
+GROUPS_ROOM_LINK = Method("groups.roomLink", Empty, gt.RoomLinkState,
+                          "Whether a group on another install can seat this profile's agent.")
+GROUPS_PEER_INVITE = Method("groups.peer.invite", gt.InviteRoomMember, gt.RoomMemberGrant,
+                            "Seat this profile's agent in a group hosted on another install.", Lane.WRITE)
+GROUPS_PEER_REVOKE = Method("groups.peer.revoke", gt.RevokeRoomMember, Ok,
+                            "Take back a seat this gateway granted.", Lane.WRITE)
 
 
 # Agent Screen.
@@ -3055,7 +3061,8 @@ METHODS: tuple[Method, ...] = (
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,
     BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
     GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
-    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
+    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND, GROUPS_ROOM_LINK, GROUPS_PEER_INVITE,
+    GROUPS_PEER_REVOKE,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
     PROFILES_EXPORT, PROFILES_IMPORT,

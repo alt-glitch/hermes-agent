@@ -58,3 +58,33 @@ def member_session(db: Database, group: Group, *, host: str, profile: str) -> Se
         raise Refused("A different chat already uses this group session or title.")
 
     return db.write(ensure)
+
+
+def remote_member_session(db: Database, *, home_install_id: str, room_id: str, member_id: str,
+                          profile: str) -> SessionId:
+    """The hidden conversation a group hosted on another install runs this profile's turns in (main's hosted member
+    session, `api_server_room_dispatch._ensure_hosted_member_session`): one per room seat, titled as the room's local
+    sessions are. One the user deleted stays deleted: the seat's next turn opens the next generation."""
+    title = f"Group: {room_id}"
+    seed = f"{home_install_id}\0{room_id}\0{member_id}\0{profile}"
+
+    def ensure(conn: sqlite3.Connection) -> SessionId:
+        generation = 1
+        while True:
+            key = SessionId("room_" + hashlib.sha256(
+                (seed if generation == 1 else f"{seed}\0{generation}").encode()).hexdigest()[:32])
+            if not conn.execute("SELECT 1 FROM state_meta WHERE key=?", (RETIRED_PREFIX + key,)).fetchone():
+                break
+            generation += 1
+        row = conn.execute("SELECT source, title FROM sessions WHERE id=?", (key,)).fetchone()
+        if row is not None:
+            if tuple(row) != ("bot_room", title):
+                raise Refused("A different chat already uses this group session.")
+            return key
+        if conn.execute("SELECT 1 FROM sessions WHERE title=? AND id<>?", (title, key)).fetchone():
+            raise Refused("Another chat already holds this group title.")
+        conn.execute("INSERT INTO sessions (id,source,created_source,title,title_source,hidden,started_at)"
+                     " VALUES (?, 'bot_room', 'bot_room', ?, 'user', 1, ?)", (key, title, Instant.now().epoch_seconds))
+        return key
+
+    return db.write(ensure)
