@@ -69,7 +69,9 @@ def _from_row(snapshot: AuthSnapshot, row: PoolRow, endpoint: Endpoint, now: flo
               places: Places | None) -> Credential | None:
     grant = None
     spec = specs().get(row.provider)
-    if row.is_oauth and spec is not None:
+    # A row seeded from the environment (an `sk-ant-oat` token is an oauth row, as main types it) carries the
+    # variable's value: no stored grant stands behind it, so none is looked up (or renewed) for it.
+    if row.is_oauth and spec is not None and not row.source.startswith("env:"):
         grant = GrantRef(row.provider, None if row.source == spec.mirror else row.id)
     state = _grant_state(snapshot, grant, now, places) if grant else None
     if state in (GrantState.SIGN_IN_AGAIN, GrantState.ABSENT):

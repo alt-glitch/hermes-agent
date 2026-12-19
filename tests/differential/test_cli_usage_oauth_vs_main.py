@@ -230,3 +230,18 @@ def test_claude_401_on_an_environment_token_is_reported(tmp_path: Path) -> None:
     files = {"home/config.yaml": "model:\n  provider: anthropic\n"}
     seen = claude_usage(tmp_path, files, Recorder(ok({}, 401)), env={"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-env"})
     assert [h["authorization"] for h in seen[1]] == ["Bearer sk-ant-oat01-env"]
+
+
+def test_claude_environment_token_still_answers_once_its_row_is_seeded(tmp_path: Path) -> None:
+    """`auth list` seeds the environment's OAuth token as a pool row (an `oauth` row, as main types it); usage
+    then reads the home with that row in it and still sends the environment's token."""
+    prepare(tmp_path, {"home/config.yaml": "model:\n  provider: anthropic\n"})
+    env = {**DIRECT, "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-env"}
+    both(tmp_path, ["auth", "list"], StandIn(), env=env)
+    stores = [json.loads((tmp_path / side / "home" / "auth.json").read_text()) for side in ("main", "new")]
+    assert [row["auth_type"] for row in stores[1]["credential_pool"]["anthropic"]] == ["oauth"]
+    usage = Recorder(ok(CLAUDE_PAYLOAD))
+    stand_in = StandIn()   # one server per run
+    stand_in.routes[CLAUDE] = usage
+    both(tmp_path, ["usage"], stand_in, env=env)
+    assert [[h["authorization"] for h in run] for run in usage.headers] == [["Bearer sk-ant-oat01-env"]] * 2
