@@ -20,6 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config import session_reset
 from hermes.core.home import account_home
 from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
@@ -122,6 +123,8 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
 
     if note := left_out_notice(tree):
         log.warning("%s", note)
+    if (retired := session_reset.retired_policy(tree)) and not session_reset.plugin_enabled(tree):
+        log.warning("Profile %s: %s", home.profile.name, session_reset.notice(*retired))   # main run_startup
 
     scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
     down: dict[str, str] = {}

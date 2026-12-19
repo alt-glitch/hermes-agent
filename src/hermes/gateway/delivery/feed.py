@@ -174,6 +174,11 @@ class Served:
     held: tuple[Reply, str] | None = None   # the final reply, held until the turn ends to carry the footer
 
 
+def _to_bot(served: Served) -> bool:
+    """The turn answers a known bot (the platform's bot flag, or its `allow_bots` opt-in)."""
+    return served.requester is not None and served.requester.is_bot
+
+
 def text_of(message: Message) -> str:
     return "".join(part.text for part in message.parts if isinstance(part, TextPart))
 
@@ -330,7 +335,7 @@ class Feed:
     async def _tool(self, turn: str, name: str, arguments: str) -> None:
         """A progress line for the call, where the platform shows them (`display.tool_progress`)."""
         served = self.turns.get(turn)
-        if served is None:
+        if served is None or _to_bot(served):
             return
         display = self.runtime.display(served.target.chat)
         if display.tool_progress == "off" or not served.lane.caps.edit:   # `main`: no edits, no progress
@@ -524,7 +529,7 @@ class Feed:
         """The footer line for a turn that answered, "" when it is off or has nothing to show (`main`
         `_hmwa_runtime_footer_line`)."""
         settings = self.runtime.footer(served.target.chat)
-        if not settings.enabled:
+        if not settings.enabled or _to_bot(served):
             return ""
         try:
             info = await asyncio.to_thread(self.runtime.app.services.engine.info, live_session(self.session), None)
@@ -589,7 +594,7 @@ class Feed:
         while a turn runs (compaction progress) stays in the log, as `main`'s chat filter kept it,
         unless `compression.progress_notices` is on."""
         served, text = self.last, text.strip()
-        if served is None or not text:
+        if served is None or not text or _to_bot(served):
             return
         display = self.runtime.display(served.target.chat)
         if level == "info" and self.turns:
@@ -609,7 +614,7 @@ class Feed:
         platform's `display.background_process_notifications` (`main`'s process watcher). One the model is told
         about (`notify`) is reported by the model's own turn, so the chat gets no separate line."""
         served = self.last
-        if served is None or not process.finished or process.notify:
+        if served is None or not process.finished or process.notify or _to_bot(served):
             return
         text = render.process_finished(process, self.runtime.display(served.target.chat).processes)
         if text:
@@ -620,6 +625,8 @@ class Feed:
             text, final=True)
 
     async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
+        if _to_bot(served):   # a known bot gets the model's reply and nothing else (`main` bot_peer_notices)
+            return
         await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,
                                                                                                         final=True)
 
