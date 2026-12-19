@@ -3,9 +3,10 @@ this directory first on that process's PYTHONPATH. A microphone stream, once sta
 `FAKE_MICROPHONE`: `speech` (a second of voice, then silence), `silence`, or `forever` (voice until the stream
 stops), or from the file `FAKE_MICROPHONE_SCRIPT` names (one word, read at every block; or one line per stream,
 `after:N` among them). `FAKE_MICROPHONE_OPENED`, when set, names a file written as a stream opens (a test can
-wait for the take to be recording). Speakers swallow what they are given, at once, or as fast as a real one
-plays it with `FAKE_SPEAKER=realtime`; `FAKE_SPEAKER_OPENED` names a file written as an output stream opens (a
-test can wait for a reply to be playing).
+wait for the take to be recording); `FAKE_MICROPHONE_SPOKE` one written once a stream has given ten blocks of voice
+(a test that stops a take and expects words waits for it: a Stop the moment the stream opens hears nothing).
+Speakers swallow what they are given, at once, or as fast as a real one plays it with `FAKE_SPEAKER=realtime`;
+`FAKE_SPEAKER_OPENED` names a file written as an output stream opens (a test can wait for a reply to be playing).
 """
 
 import os
@@ -72,11 +73,14 @@ class RawInputStream:
 
     def _play(self) -> None:
         voice, quiet = b"\x00\x20" * self._block, b"\x00\x00" * self._block
-        played = 0
+        played = voiced = 0
         while self._running.is_set():
             loud = _loud(self._fixed or _script(), played)
             self._callback(voice if loud else quiet, self._block, None, None)
-            played += 1
+            played, voiced = played + 1, voiced + loud
+            if voiced == 10 and loud and (spoke := os.environ.get("FAKE_MICROPHONE_SPOKE")):
+                with open(spoke, "a") as marker:
+                    marker.write("spoke\n")
             time.sleep(0.02)
 
     def __enter__(self) -> RawInputStream:

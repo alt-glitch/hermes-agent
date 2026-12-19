@@ -34,7 +34,7 @@ from hermes.tools.questions.types import (
     Secret,
     SecretReply,
 )
-from hermes.tools.registry.dispatch import fit_batch, normalize, result_chars
+from hermes.tools.registry.dispatch import after_hooks, fit_batch, normalize, result_chars
 from hermes.tools.registry.dispatch import run as run_tool
 from hermes.tools.registry.rounds import access as call_access
 from hermes.tools.registry.rounds import plan as plan_round
@@ -42,6 +42,7 @@ from hermes.tools.registry.spillover import Budget
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import (
+    Answered,
     ConversationState,
     DelegationSchema,
     DeniedBy,
@@ -67,6 +68,7 @@ from hermes.tools.registry.types import (
 from hermes.tools.registry.verdict import throttled, write_landed
 
 __all__ = [
+    "Answered",
     "Approval",
     "ApprovalReply",
     "Asker",
@@ -103,6 +105,7 @@ __all__ = [
     "ToolOutcome",
     "ToolSpec",
     "ToolSurface",
+    "after_hooks",
     "build_surface",
     "call_access",
     "fit_batch",

@@ -21,6 +21,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PETS_LIST)(listing)
     handlers.add(m.PETS_SELECT)(manage)
     handlers.add(m.PETS_READ)(read)
+    handlers.add(m.PETS_THUMB)(thumb)
 
 
 def listing(call: Call[Services], params: m.PetQuery) -> m.PetGallery:
@@ -29,7 +30,8 @@ def listing(call: Call[Services], params: m.PetQuery) -> m.PetGallery:
         entries = {row.slug: m.PetEntry(slug=row.slug, name=row.name, installed=True) for row in store.installed()}
         if params.online:
             for item in petdex.gallery(config_files.environ()):
-                entries.setdefault(item.slug, m.PetEntry(slug=item.slug, name=item.name, installed=False))
+                entries.setdefault(item.slug, m.PetEntry(slug=item.slug, name=item.name, installed=False,
+                                                         sheet_url=item.url))
     except (ValueError, OSError, httpx.HTTPError):
         raise Fail("conflict", "Could not load the pet gallery.") from None
     return m.PetGallery(pets=tuple(entries.values()))
@@ -68,3 +70,9 @@ def read(call: Call[Services], params: m.PetAsset) -> m.PetFile:
     except (OSError, ValueError):
         raise Fail("conflict", "Unable to read the pet sprite.") from None
     return m.PetFile(filename=filename, content_type=mime, data=base64.b64encode(data).decode("ascii"))
+
+
+def thumb(call: Call[Services], params: m.PetThumbRef) -> m.PetThumb:
+    found = petdex.thumbnail(pets.Pets(call.services.home.path), params.slug, params.url, config_files.environ())
+    return m.PetThumb(slug=params.slug, data_uri="data:image/png;base64," + base64.b64encode(found).decode()
+                      if found else "")

@@ -1624,6 +1624,8 @@ UNSEEDED = {
                                  "(keepassxc-cli, secret-tool, cat of a tmpfs file).", kind=Kind.TEXT),
     "secrets.command.helper_timeout_seconds": F(3.0, "Hard timeout for one helper run."),
     "secrets.command.override_existing": F(False, "Helper values overwrite .env/shell values."),
+    "terminal.background_on_timeout": F(False, "A foreground command still running at its timeout goes on in the "
+                                        "background (notify_on_complete) instead of being cut. Local backend."),
     "model.default": F("", "Model id the main agent uses.", kind=Kind.TEXT),
     "model.provider": F("", "Provider id that serves model.default.", kind=Kind.TEXT),
     "model.base_url": F("", "Endpoint URL for a custom or self-hosted provider.", kind=Kind.TEXT),

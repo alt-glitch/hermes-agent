@@ -225,6 +225,15 @@ class Hub:
         with self._lock:
             return self._conns.get(name)
 
+    def live(self, name: str) -> tuple[ServerConfig, Discovered] | None:
+        """What a live connection to `name` found, with the config it was opened with (main's
+        get_live_mcp_server_tools); None unless that connection is live now."""
+        with self._lock:
+            conn = self._conns.get(name)
+            if conn is None or conn.state is not State.LIVE or conn.discovered is None:
+                return None
+            return conn.config, conn.discovered
+
     def close(self) -> None:
         with self._reload:
             with self._lock:

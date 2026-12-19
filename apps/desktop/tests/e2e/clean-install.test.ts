@@ -139,7 +139,17 @@ test.skipIf(!wanted)(
     )
     expect(installed.state).toBe('done')
     expect(existsSync(join(hermesHome, 'hermes-agent', '.hermes', 'bin', 'hermes'))).toBe(true)
-    const reply = await page.eval<RoundTrip>(wireRoundTrip('are you there?'))
+    // The first connect starts the freshly installed backend (cold: its first imports compile), and the turn
+    // then runs: longer than one DevTools call may take. Start it in the page, then watch for its result.
+    await page.eval(
+      `window.__firstRoundTrip = null; ${wireRoundTrip('are you there?')}.then(` +
+        `r => (window.__firstRoundTrip = r), e => (window.__firstRoundTrip = { ok: false, error: String(e) })); true`,
+    )
+    const reply = await until(
+      async () => await page.eval<RoundTrip | null>('window.__firstRoundTrip'),
+      120_000,
+      'the first round trip on the installed backend',
+    )
     expect(reply).toEqual({ ok: true, protocol: 1, reply: 'installed and answering' })
     page.close()
   },

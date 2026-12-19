@@ -459,6 +459,8 @@ def test_a_resumed_session_keeps_the_model_it_ran_on(tmp_path: Path) -> None:
 
 
 def test_resuming_another_provider_does_not_reuse_the_defaults_endpoint_or_headers(tmp_path: Path) -> None:
+    """The stored provider has a key here, so the resumed session runs on it (without one it runs on the configured
+    route, as main keeps the ambient credentials: tests/differential/test_agent_resume_route_vs_main.py)."""
     with provider(tmp_path, [{"text": "one"}]) as (home, environ, _log):
         with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="previous") as session:
             session.run_turn("first")
@@ -466,7 +468,8 @@ def test_resuming_another_provider_does_not_reuse_the_defaults_endpoint_or_heade
             db.execute("UPDATE sessions SET billing_provider='anthropic' WHERE id='previous'")
         with (home.path / "config.yaml").open("a") as config:
             config.write("  default_headers: {X-Private: only-for-custom}\n")
-        with Session.resume(home, "previous", environ=environ) as resumed:
+        keyed = {**environ, "ANTHROPIC_API_KEY": "sk-ant-test-key"}
+        with Session.resume(home, "previous", environ=keyed) as resumed:
             assert resumed.route.provider == "anthropic"
             assert resumed.route.endpoint.host == "api.anthropic.com"
             assert "X-Private" not in dict(resumed.route.headers)

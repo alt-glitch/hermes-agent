@@ -311,7 +311,7 @@ test('portal: a project with the largest stored history mounts only the chats ne
   const app = await w.launch()
   const loaded = 4 * 25
   const mounted = "document.querySelectorAll('.portal-project-chats .portal-session-open').length"
-  const scroller = "document.querySelector('[data-slot=sidebar-content]')"
+  const scroller = "document.querySelector('[data-slot=sidebar-scroll]')"
   const more = '.portal-project-chats .session-search-more'
   await guard(w, app, 'window-rows', async () => {
     await app.waitFor(`${mounted}===25`, 'first project page')
@@ -352,8 +352,14 @@ test('portal: a project with the largest stored history mounts only the chats ne
     const box = await app.eval<{ x: number; y: number }>(
       `(() => { const r = ${scroller}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`,
     )
+    // The heading and New chat stay put over the scrolled list (main scrolls the agents section only).
+    const fixed = `['.portal-sidebar-head', '.portal-new-session-main'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().top))`
+    const top = await app.eval<number[]>(fixed)
+    expect(await app.eval<number>("document.querySelector('[data-slot=sidebar-content]').scrollTop")).toBe(0)
     await app.page.call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...box, deltaX: 0, deltaY: -1200 })
     await app.waitFor(`${scroller}.scrollTop < ${end - 200}`, 'the wheel scrolls the chat list')
+    expect(await app.eval<number[]>(fixed)).toEqual(top)
+    expect(await app.eval<number>("document.querySelector('[data-slot=sidebar-content]').scrollTop")).toBe(0)
   })
 }, 180_000)
 
@@ -1336,6 +1342,26 @@ test('portal: focus or hover to inspect a running delegation without interruptin
     await app.waitFor("!!document.querySelector('[data-child-state=running]')", 'a running worker')
     const row = "document.querySelector('.portal-session-item[data-selected=true] .portal-session-open')"
     await app.waitFor(`!!${row}`, 'chat row')
+    // The live mark spins inside its slot: at every phase of its turn the pointer over the row's title
+    // reaches the row, not the mark.
+    const reach = await app.eval<{ spins: number; missed: number }>(`(() => {
+      const open = ${row}
+      const box = open.getBoundingClientRect()
+      const spins = document.getAnimations().filter(a => a.effect?.target?.closest?.('.portal-row-mark'))
+      let missed = 0
+      for (const phase of [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]) {
+        for (const spin of spins) {
+          spin.pause()
+          spin.currentTime = phase * Number(spin.effect.getTiming().duration)
+        }
+        for (const across of [0.25, 0.5, 0.75]) {
+          if (!open.contains(document.elementFromPoint(box.x + box.width * across, box.y + box.height / 2))) missed++
+        }
+      }
+      for (const spin of spins) spin.play()
+      return { spins: spins.length, missed }
+    })()`)
+    expect(reach).toEqual({ spins: 1, missed: 0 })
     await app.eval(`${row}.focus()`)
     const tip = "document.querySelector('.portal-worker-details')"
     await app.waitFor(

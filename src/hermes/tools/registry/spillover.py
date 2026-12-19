@@ -52,6 +52,19 @@ class Budget:
 
 
 @dataclass(frozen=True, slots=True)
+class Limit:
+    """The room a result went over (harness 6): one result's (`chars`), or that of its batch's results together."""
+
+    chars: int
+    batch: bool = False
+
+    def sentence(self) -> str:
+        if self.batch:
+            return f"The results of one batch of tool calls may be at most {self.chars:,} characters together."
+        return f"One result may be at most {self.chars:,} characters."
+
+
+@dataclass(frozen=True, slots=True)
 class _Layout:
     """The saved file: `before + body + after`, where only `body` is the result's own text."""
 
@@ -65,16 +78,16 @@ class _Layout:
         return f"{self.before}{self.body}{self.after}"
 
 
-def cap(content: str, tool: str, call_id: str, threshold: float, home: Path) -> str:
-    """*content* when it fits *threshold*, else the saved-output notice (or an inline cut when no
-    file could be written)."""
+def cap(content: str, tool: str, call_id: str, threshold: float, home: Path, limit: Limit | None = None) -> str:
+    """*content* when it fits *threshold*, else the saved-output notice naming *limit* (default: one result of
+    *threshold* characters), or an inline cut when no file could be written."""
     if len(content) <= threshold:
         return content
     layout = _layout(content)
     preview, cut = _preview(layout)
     saved = _save(home / "cache" / "spillover", _file_name(call_id), layout.text)
     if saved is not None:
-        return _notice(preview, cut, len(layout.text), saved)
+        return _notice(preview, cut, len(layout.text), saved, limit or Limit(int(threshold)))
     logger.info("inline-truncating large tool result: %s (%d chars)", tool, len(content))
     return (f"{preview}\n\n[Truncated: tool response was {len(content):,} chars. "
             "Full output could not be saved to sandbox.]")
@@ -187,11 +200,11 @@ def _save(directory: Path, name: str, text: str) -> str | None:
     return None
 
 
-def _notice(preview: str, cut: bool, size: int, path: str) -> str:
+def _notice(preview: str, cut: bool, size: int, path: str, limit: Limit) -> str:
     kib = size / 1024
     size_text = f"{kib / 1024:.1f} MB" if kib >= 1024 else f"{kib:.1f} KB"
     return (f"{PERSISTED_TAG}\n"
-            f"This tool result was too large ({size:,} characters, {size_text}).\n"
+            f"This tool result was too large ({size:,} characters, {size_text}). {limit.sentence()}\n"
             f"Full output saved to: {path}\n"
             "Use the read_file tool with offset and limit to access specific sections of this output.\n"
             "Recovery: page through the saved file with read_file (offset/limit) or process it with execute_code — "

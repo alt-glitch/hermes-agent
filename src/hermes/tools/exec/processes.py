@@ -223,7 +223,9 @@ class Processes:
         gone = {p.id for p in done if now - p.started > _FINISHED_TTL_S}
         rest = [p for p in done if p.id not in gone]
         if len(self._procs) - len(gone) >= _RETAINED and rest:
-            gone.add(min(rest, key=lambda p: p.started).id)
+            # The oldest is the first tracked (the dict keeps that order), never the smallest wall-clock start: a
+            # clock stepped back (WSL after a resume, an NTP correction) would make a newer one look older.
+            gone.add(rest[0].id)
         for key in gone:
             del self._procs[key]
 

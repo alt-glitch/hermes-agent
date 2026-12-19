@@ -94,3 +94,44 @@ def test_an_unknown_or_foreign_session_is_an_error_outcome(backend: Client, oaut
     assert backend.ok("mcp.login.cancel", {"name": "other", "session": started["session"]})["status"] == "error"
     assert _poll(backend, started["session"])["status"] == "pending"   # a foreign cancel changed nothing
     backend.ok("mcp.login.cancel", {"name": "locked", "session": started["session"]})
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+def _where_the_browser_lands(link: str) -> dict[str, str]:
+    """The person approves in their browser; the authorization server sends it to the client's own loopback."""
+    try:
+        urllib.request.build_opener(_NoRedirect).open(link, timeout=10).read()
+    except urllib.error.HTTPError as moved:
+        assert moved.code == 302
+        return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(moved.headers["Location"]).query))
+    raise AssertionError("the authorization server did not redirect")
+
+
+def test_a_remote_backend_signs_in_through_the_clients_own_redirect(backend: Client, oauth_world: Any) -> None:
+    """main's client_redirect_uri + oauth.callback: a backend the browser cannot reach opens no listener; the
+    client catches the redirect on its own loopback and relays it, state checked, once."""
+    _, url = oauth_world
+    ref = _locked(backend, url)
+    for bad in ("https://127.0.0.1:9/callback", "http://example.org:9/callback", "http://127.0.0.1/callback",
+                "http://user@127.0.0.1:9/callback"):
+        assert backend.fails("mcp.login", {**ref, "client_redirect_uri": bad}) == "invalid_params"
+    started = backend.ok("mcp.login", {**_locked_ref(backend), "client_redirect_uri": "http://localhost:47011"})
+    redirect, state = _callback(started["url"])
+    assert redirect == "http://localhost:47011/callback"   # the client's, not a port opened here
+    landed = _where_the_browser_lands(started["url"])
+    relay = {"name": "locked", "session": started["session"]}
+    wrong = backend.ok("mcp.login.callback", {**relay, "code": landed["code"], "state": state + "x"})
+    assert wrong == {"status": "error", "error": "OAuth callback state mismatch"}
+    assert _poll(backend, started["session"])["status"] == "pending"   # a forged answer does not end it
+    backend.ok("mcp.login.callback", {**relay, "code": landed["code"], "state": landed["state"]})
+    done = backend.until("mcp.login.poll", lambda row: row["status"] != "pending", relay)
+    assert done == {"status": "approved", "error": ""}
+    assert backend.ok("mcp.list")["servers"][0]["signed_in"]
+    again = backend.ok("mcp.login.callback", {**relay, "code": landed["code"], "state": landed["state"]})
+    assert again == {"status": "error", "error": "OAuth callback already received"}
+    other = backend.ok("mcp.login.callback", {"name": "other", "session": started["session"], "state": state})
+    assert other["status"] == "error"
