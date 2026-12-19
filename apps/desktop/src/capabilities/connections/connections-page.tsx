@@ -25,9 +25,10 @@ import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog'
 import { Codicon } from '../../ui/icon'
 import { PageSearchShell, PageStickyControls } from '../../ui/page/page-search-shell'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
-import { AppDetails, PortalLogin, useHosted, type Hosted } from '../hosted-apps'
+import { PortalLogin, useHosted, type Hosted } from '../hosted-apps'
 import { useInventory, type Inventory } from '../inventory'
 import { McpDialog, useMcpPanel } from '../mcp'
+import { ConnectionSheet } from './connection-sheet'
 import { buildCards, NO_FILTER, type AppCard, type CardFilter } from './cards'
 import { ConnectionsCategory, ConnectionsDirectory } from './connections-directory'
 import { ConnectionsToolbar } from './connections-toolbar'
@@ -106,6 +107,7 @@ const Apps = ({
     [local.value, navigate, openPanel],
   )
   const active = snapshot?.connectors.find(row => row.slug === hostedOpen)
+  const activeCard = cards.find(card => card.hosted?.slug === hostedOpen)
   return (
     <div className="capabilities-page">
       <PageStickyControls>
@@ -200,19 +202,27 @@ const Apps = ({
           />
         )}
       </div>
-      {hostedOpen !== null && snapshot && (
-        <Dialog open onOpenChange={next => !next && setHostedOpen(null)}>
-          <DialogContent
-            className="max-h-[86vh] max-w-[min(92vw,38rem)] overflow-y-auto"
-            closeLabel={t.t('common.close')}
-          >
-            {active ? (
-              <AppDetails app={active} directory={hosted} profile={profile} snapshot={snapshot} />
-            ) : (
+      {hostedOpen !== null && snapshot && active && activeCard ? (
+        <ConnectionSheet
+          app={active}
+          card={activeCard}
+          directory={hosted}
+          onClose={() => setHostedOpen(null)}
+          profile={profile}
+          snapshot={snapshot}
+        />
+      ) : (
+        hostedOpen !== null &&
+        snapshot && (
+          <Dialog open onOpenChange={next => !next && setHostedOpen(null)}>
+            <DialogContent
+              className="max-h-[86vh] max-w-[min(92vw,38rem)] overflow-y-auto"
+              closeLabel={t.t('common.close')}
+            >
               <DialogTitle>{t.t('connectorsPage.tools.goneTitle', { name: hostedOpen })}</DialogTitle>
-            )}
-          </DialogContent>
-        </Dialog>
+            </DialogContent>
+          </Dialog>
+        )
       )}
       {panel && <McpDialog catalog={local} open={openPanel} panel={panel} profile={profile} />}
     </div>
