@@ -22,7 +22,10 @@ import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main
 
 NEW = Path(sys.executable).parent / "hermes"
-CAPTURE = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8", "TZ": "UTC", "PATH": "/usr/bin:/bin"}
+# main's own opt-out of its default-plugin pass (its tests/conftest.py sets it): main's pass fetches the catalog and
+# installs nothing here, this build's enables the defaults it ships; tests/e2e/test_plugins_defaults.py proves it.
+CAPTURE = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8", "TZ": "UTC", "PATH": "/usr/bin:/bin",
+           "HERMES_DISABLE_LAZY_INSTALLS": "1"}
 # The helpers are stub children this test reaps: gateway-shaped command lines, nothing listening.
 pytestmark = requires_main
 
