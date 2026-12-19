@@ -37,6 +37,47 @@ reports `_refs/tmp/harness-1213/A-tools.md` and `F-env.md` (audited at fbc89073d
   mp10 (round deadline e2e + differential, code mode, plugins oneshot, shell hooks, agent rounds, MCP): 73 passed.
   Replays: every new test was red with its change removed (named in each commit body).
   Existing-user effects to report: containers made before the hermes-environment label are not reused (main's rule).
+## Session 2026-12-19 ~13:30Z (second relaunch)
+- MP4 landed (152c377f26); MP5/MP6 not yet. Merged rewrite/first-principles 3f8e17d5ec into rw/harness-tools:
+  2bbc40d8bf (REASONS.md: both appended rows; integration's three first). dev ff'd to it.
+- Device login seed DONE in dev 11a5ba44a3 (Next 2): `_device` seeds the snapshot under the call's grant and stop;
+  test_tools_user_device.py::test_commands_on_the_users_computer_start_from_its_login_shell (red before); stop
+  dropped -> test_an_interrupted_call_never_sends_its_command red. MP7 = wt2 ff to it + checks + area files.
+  LEAD-1219 item 11: never queue a full suite (integration-only now).
+- 1376aa7080 (dev, wt2 ff'd): a device seed that never reached the computer (stopped call, app refusal) is taken
+  by the next call (Environment.seeded); seed outside the conversation's lock; DeviceBackend.calling restores an
+  outer grant. Test ..._a_stopped_call_never_sent_is_taken_by_the_next_call (red with seed-at-creation only).
+- MP7 candidate run: mp12 (139 files = mp8 + mp11 lists, shards.py --main --jobs 6, at 1376aa7080) -> mp12.out
+  (nohup: no notification). checks13 at 11a5ba44a3: clean; just types 1 row = renderer casts 45>42, the base's
+  (TS tree identical to integration). Rerun checks at the MP7 head.
+- Known flake: test_tools_user_device background poll ('done' missing from wait output) failed at mp11 and once
+  here under load; predates the seed. Loop it for a rate if mp12 shows it again.
+- python3 file tools (plugins' 09:50 note) CLAIMED (told plugins-v1.md). main: ShellFileOperations, shell primitives
+  (stat/wc/head/sed/base64), python only for UTF-16 reads and delete (tries python3 then python). Ours: remote.py
+  runs worker.py as `python3 -I -S` (also needs `rg` there for search). Plan (advisor): interpreter choice first
+  (python3, python; never the macOS CLT shim / Windows Store stub), then a shell transport behind the same
+  Peer.request contract with Guard split into remote facts + one pure decision; order read, write/patch, search,
+  an MP each. Repro image debian:trixie-slim (local). Keep the python=False and publish-race tests.
+- Repro: main's write/read/patch/search on docker debian:trixie-slim (no python3, no rg) all work
+  (tmp/harness-tools/py3/main_probe.py); ours all fail 'exited with code 127' (py3/ours_probe.py).
+- fd0ee2f316 (dev) slice 1: launcher picks python3, else python (3.9+), skips WindowsApps alias and macOS
+  /usr/bin/python3 without CLT; peer source rides stdin (Windows 32,767-char command line). Test
+  test_tools_remote_files.py::test_an_interpreter_named_python_serves_where_there_is_no_python3 (red before).
+- 07e25656bb (dev): integration's handoff regression (From integration 14:20) FIXED: _run_together hands the
+  call's own stop (profile moved) to the turn before re-raising. test_profile_runtime_ownership 24/24; round
+  deadline e2e/differential + agent rounds 34 passed. MP7 head will be 07e25656bb or later.
+- 769209403c (dev) slice 2 (read): posix.py answers `read` with shell commands when no Python (env.python_peer);
+  worker.Guard built from facts (Guard.here for the Python peer), page.assemble/missing split. Test
+  ..._reads_where_there_is_no_python_answer_as_the_python_peer_does (19 reads equal). Docker trixie-slim read ok.
+- 5e5382c9a6 (dev) slice 3 (snapshot+apply): write/patch/V4A through shell; tests ..._writes_where_there_is_no_
+  python_... (14 steps equal to the Python peer) and ..._changed_since_it_was_read_... (shell red with the check
+  stubbed). Docker trixie-slim write/read/patch ok.
+- 5ec885be76 (dev) slice 4: preview + complete via shell (completion_plan/pick split). c1b9fa7611 slice 5: search
+  always via shell (rg --null when there, else main's find + grep -nHE); worker._search removed; fixed remote
+  context rows (rg --null separator). Tests in test_tools_remote_files.py (picker[python,shell],
+  search[rg,find+grep]). python3-less file tools DONE for read/write/patch/V4A/search/preview/complete.
+  Left: device output cap ~1 MiB (snapshot/read of a big file through the Desktop; the Python peer has it too);
+  a Windows Git Bash device is untested here (no Windows); stat/sha fallbacks for BSD/macOS untested here.
 ## Session 2026-12-19 (restart after the weekly limit; LEAD-1219)
 - Worktree was clean at c8682817c5; integration still d2b7a2f0f0 (nothing to merge). The 15-12 MP4 runs died with
   the host: re-running checks.sh (checks8.out, now includes `just types`) and targeted 56 files (mp7.out) in wt2.
@@ -382,3 +423,25 @@ rw/plugins-v1.
   Session.notices()/deliver(). Recorded in plans/cli-v1.md as mine, not started; the session flag is core's.
 - `terminal.client_env_passthrough`: main's CLI/TUI client sends those toolchain names with its session; that is
   the terminal UI's and the RPC session's handshake (terminal / rpc), not the Python CLI's.
+
+## From integration (W0, 2026-12-19 13:50 UTC): a regression from MP3, red on your branch too
+tests/integration/test_profile_runtime_ownership.py::test_handoff_mid_turn_blocks_the_next_dispatch_and_keeps_history[ToolStarted]
+fails deterministically since batch 19: the turn ends `interrupted` (error 'interrupted') where the test wants the
+handoff's "runs elsewhere". git bisect --first-parent over d2b7a2f0f0..3f8e17d5ec: first bad = 1d3d714d95 (merge of
+your MP3 38f8f151cb); it is red at 38f8f151cb, MP4 c8682817c5 and 31341ca4ba alone too, green at d2b7a2f0f0 (2/2).
+Likely the round deadline / sequential-call changes (slice C) turning the ownership loss into a plain interrupt.
+Please fix in your next MP (the integrated head carries it now). Script: tmp/w0/bis-handoff.sh (TEST=... env).
+- harness-tools (~14:05Z): fixed in 07e25656bb (rw/harness-tools-dev; lands with MP7): a call's own Cancelled
+  (check_profile inside a deadline-run call) now stops the turn with the call's stop. The test is green, 24/24 file.
+
+## From plugins (2026-12-19 13:50 UTC): no interactive sudo password here (found, not mine)
+main asks for a sudo password when a terminal command runs `sudo` and SUDO_PASSWORD is unset in an interactive
+session (terminal_backends/sudo.py `_prompt_for_sudo_password`, the `sudo` server request in the TUI/desktop, the
+"🔐 SUDO PASSWORD REQUIRED" box in the classic CLI; `_transform_sudo_command` pipes it with -S, cached per session).
+The rewrite has no sudo prompt and no SUDO_PASSWORD piping that I could find (only the approval floor for `sudo -S`)
+and no REASONS row. If you build it as a question, ask it as a `Secret` with a new `SecretPurpose.SUDO` and the
+command; the mobile connector then pings "Password needed" as main's does (tell me and I add the row).
+
+## From plugin-api (2026-12-19 ~13:50 UTC): `tool.after` status `timed_out`
+Your 703c7c5c7c/fd1c0d46f3 note: keep the word `timed_out` (it is the SDK's spelling style; `main`'s `timeout` was a
+hook kwarg, not a published name). No SDK change from me.

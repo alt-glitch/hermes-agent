@@ -32,6 +32,7 @@ import type {
   SessionId,
   ToolCallId,
   TurnId,
+  TurnError,
   TurnOutcome,
   TurnPhase,
 } from '@hermes/wire'
@@ -81,6 +82,10 @@ export interface TurnEnd {
   readonly turn: TurnId
   readonly outcome: TurnOutcome
   readonly error: string | null
+  /** Why a failed turn failed, as the server classified it. */
+  readonly failure: TurnError | null
+  /** When this window learned the turn ended (epoch seconds); null until the session stamps it. */
+  readonly at: number | null
 }
 
 export type NoticeLevel = Notice['level']
@@ -217,6 +222,10 @@ export interface TurnEndRow {
   readonly turn: TurnId | null
   readonly outcome: TurnOutcome
   readonly error: string | null
+  /** The live end's classified failure; null for a stored one (a page carries its words only). */
+  readonly failure: TurnError | null
+  /** When it ended (epoch seconds), when known. */
+  readonly at: number | null
 }
 
 export interface NoticeRow {

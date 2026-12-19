@@ -6,6 +6,36 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
 `plans/cli.md` (table, typed `Args`, comparison harness). Audit `tmp/audit-1213/cli_tui.md`. No helper agents.
 
 ## Merge points
+- SESSION 2026-12-19 13:30Z (resumed): full suite at b089a3472c FINISHED (tmp/cli-v1/full-mp5/shard-*.log):
+  shard0 5F 5E, shard1 10F 1E, shard2 17F 7E, shard3 19F 4E, shard4 3F, shard5 13F 1E. Integration
+  3f8e17d5ec merged into rw/cli-v1b = 64d714adff (REASONS conflict only, both sides' rows kept); `just install`
+  done. wt2/cli-v1 is free to move. Classification (in progress, rerun of my-area files at 64d714adff:
+  tmp/cli-v1/rerun-mp6.txt): model_recovery x5 = core's timing (LEAD-1219 item 10); retention "holder scan
+  incomplete" x4 = users'; curator XPASS = gone with f4101b92c1 (merged); test_cli_table/entry[completion bash] =
+  integration's --migrate-configs; vault = env (keyring); tui/repl-consent/browser_real_profile/bubblewrap/
+  left_out memory = not mine (terminal/plugins/tools). MINE: (a) test_xai_rows_all_benched: the module read its
+  clock at import and the 2 h shard let the seeded cooldown lapse (fixed: per-test clock) -- and that exposed a
+  REAL gap: main's pool.select() clears every lapsed bench and persists `ok` (credential_pool._available_entries
+  clear_expired=True); this build's Pool never writes it (new case test_xai_row_whose_cooldown_lapsed, red).
+  (b) console[reads] left `git remote-https` children: _Git.run_program (services/install.py) uses
+  subprocess.run(timeout=) which kills only git, not its remote helper (both checkouts share one origin URL,
+  so the side is not proven yet; reproduce with a remote that never answers, then run through spawn.run).
+- 14:15Z commits on rw/cli-v1b after the merge 64d714adff: 07cfdc94ef REASONS tickets row names the left-out
+  item it serves (main redeems the tickets in its web dashboard server, dashboard_auth/native_http.py, and on its
+  desktop's WebSocket wire; main's desktop reads a failing probe as an older Hermes and falls back to `serve
+  --isolated`, also a plain sentence here) = my answer to LEAD-1219 item 9, behaviour unchanged; 5a585e6170
+  Pool.select/reserve/rotation save lapsed benches as ok (main's clear_expired; replay red
+  tmp/cli-v1/replay-lapsed.txt); 38811daa9c recovery harness keeps status last (MY regression from ee80282473:
+  test_model_plan_limits_vs_main x4 compared {} with 400/402); 0ea4aa8d48 _Git.run_program kills the whole
+  group at the deadline (main 605037755a; test_services_install_remote_probe red before, green after;
+  version differential green). Rerun at 64d714adff (tmp/cli-v1/rerun-mp6.txt): profile delete flakes under
+  load (passes 14/14 alone; not in my delta), setup x3 = env (the wt2 venv has faster_whisper: ours "Local
+  Whisper" available, main's env not), cli_slash context_all = slash's (not in my delta). My branch's delta vs
+  integration is 29 files (git diff --stat rewrite/first-principles): MP5 631e0dc1bb is IN integration.
+  RUNNING: model suites at 38811daa9c (tmp/cli-v1/model-lapsed.txt). For shipping (not changed by me):
+  services/update/checkout.py Tree.git("fetch", timeout=300) has the same timeout-kills-only-git leak.
+- LEAD-1219 item 9 OVERRULES my `gateway tickets` left-out row: build it at parity unless it only serves a
+  left-out item (SPEC 6.1 puts desktop SSH install/update IN scope, so likely build). TOP OF NEXT.
 - MP6 NOT RECORDED. CANDIDATE = rw/cli-v1b 82cb4f18e4 (the tip, 2026-12-19 12:45Z). DO NOT MERGE b089a3472c: it
   holds 27e9db42e8's seed change without 553f4ebe93 (an env CLAUDE_CODE_OAUTH_TOKEN stops resolving, for usage
   and turns, once its row is written; MP5 does not have that fault) and the container rows without 667d308dec.

@@ -184,6 +184,8 @@ export class App {
     options.prepare?.(join(dir, 'home'))
     const cdpPort = await freePort()
     const child = spawn(ELECTRON, [ROOT, ...(options.args ?? [])], {
+      // Its own process group: kill() takes Chromium's helpers and the ssh stand-ins it started with it.
+      detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
@@ -259,9 +261,22 @@ export class App {
     return found
   }
 
+  /** Kills the app's whole process group: a SIGKILL to the main process alone left its GPU and network
+   * helpers and its ssh stand-ins running, re-parented to init (a quit app may have left some too). */
   async kill(): Promise<void> {
-    if (this.process.exitCode === null && this.process.signalCode === null) this.process.kill('SIGKILL')
+    killGroup(this.process)
     await this.exited
+  }
+}
+
+/** SIGKILL to every process in `child`'s group (it was spawned detached, so it leads one). */
+export const killGroup = (child: ChildProcess): void => {
+  if (child.pid === undefined) return
+  try {
+    process.kill(-child.pid, 'SIGKILL')
+  } catch (error) {
+    // ESRCH: the group is empty, everything in it has exited.
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
   }
 }
 

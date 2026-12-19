@@ -34,8 +34,8 @@ export function useRevealAgent(selected: boolean) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const card = ref.current
-    // The sidebar's scroller (main's portal-sidebar-content), not the panel around it.
-    const panel = card?.closest<HTMLElement>('[data-slot=sidebar-content]')
+    // The sidebar's scroller (main's agents portal-section-scroll), not the panel around it.
+    const panel = card?.closest<HTMLElement>('[data-slot=sidebar-scroll]')
     if (!selected || !card || !panel) return undefined
     const reveal = () => {
       const row = card.getBoundingClientRect()

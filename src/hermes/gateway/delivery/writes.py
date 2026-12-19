@@ -34,7 +34,7 @@ from hermes.core.text import split_message
 from hermes.core.units import seconds
 from hermes.gateway.adapter import Adapter
 from hermes.gateway.process.supervisor import Link
-from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, PlatformMessageId, ReplyTarget, SendResult
+from hermes.gateway.types import Buttons, ChatRef, Origin, Outbound, Outcome, PlatformMessageId, ReplyTarget, SendResult
 
 log = logging.getLogger("hermes.gateway.egress")
 
@@ -173,6 +173,7 @@ class Reply:
     silent: bool = False           # no notification (progress lines, as `main`'s "important" mode)
     buttons: Buttons = ()          # under the last part
     wanted: int = 0
+    origin: Origin | None = None   # a scheduled job's delivery (`Outbound.origin`)
 
     async def show(self, text: str, *, final: bool) -> bool:
         """Make the chat show *text* as this reply. True when every part is known to be shown."""
@@ -269,4 +270,4 @@ class Reply:
         reply_to = self.target.reply_to if index == 0 else None
         last = index == self.wanted - 1
         return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
-                        silent=self.silent, buttons=self.buttons if last else ())
+                        silent=self.silent, buttons=self.buttons if last else (), origin=self.origin)

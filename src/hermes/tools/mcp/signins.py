@@ -14,7 +14,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from hermes.tools.mcp.client.oauth import Started
+from hermes.tools.mcp.client.oauth import Started, relay_redirect
+
+__all__ = ["MAX_PENDING", "NOT_FOUND", "TTL", "WRONG_SERVER", "Busy", "Poll", "SignIns", "relay_redirect"]
 
 type Outcome = Literal["pending", "approved", "error"]
 
@@ -78,6 +80,15 @@ class SignIns:
         if record.started.error:
             return Poll("error", record.started.error[0])
         return Poll("approved")
+
+    def deliver(self, session: str, server: str, query: dict[str, str]) -> Poll:
+        """The browser's redirect, caught by the client (`relay`); refused unless its state matches, and once."""
+        record, problem = self._find(session, server)
+        if record is None:
+            return Poll("error", problem)
+        if refused := record.started.deliver(query):
+            return Poll("error", refused)
+        return self.poll(session, server)
 
     def cancel(self, session: str, server: str) -> Poll:
         """End a sign-in still waiting for the browser; one that already ended keeps its outcome."""

@@ -26,7 +26,7 @@ from tests.e2e import fake_provider
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "integration"))
-from mobile_phone import STEPS, play  # noqa: E402
+from mobile_phone import STEPS, TASK, jobs, play  # noqa: E402
 from platform_world import HERMES, free_port, log_says  # noqa: E402
 
 PLUGIN = Path(os.environ.get("HERMES_OFFICIAL_PLUGINS", "/home/dev/workspaces/_refs/repos/hermes-official-plugins")
@@ -81,7 +81,7 @@ def _ours(tmp_path: Path) -> tuple[list[dict[str, Any]], Path]:
         try:
             (root / "config.yaml").write_text(config + "model:\n  provider: custom\n  default: fake\n"
                                               f"  base_url: http://127.0.0.1:{model.server_address[1]}/v1\n")
-            turn = subprocess.run([HERMES, "-z", "Ask the phone."], env=env, cwd=tmp_path, capture_output=True,
+            turn = subprocess.run([HERMES, "-z", TASK], env=env, cwd=tmp_path, capture_output=True,
                                   text=True, timeout=180, check=False)
         finally:
             model.shutdown()
@@ -92,7 +92,9 @@ def _ours(tmp_path: Path) -> tuple[list[dict[str, Any]], Path]:
 
     try:
         log_says(root, "API server listening", timeout=40)
-        return play(STEPS, http, tool), root
+        names: dict[str, str] = {}
+        out = play(STEPS, http, tool, names)
+        return [*out, {"jobs": jobs(root / "cron" / "jobs.json", names)}], root
     finally:
         gateway.terminate()
         gateway.wait(timeout=30)
@@ -103,6 +105,14 @@ def test_a_phone_pairs_registers_and_answers_as_with_main(tmp_path: Path) -> Non
     ours, root = _ours(tmp_path)
     for theirs, mine in zip(main, ours, strict=True):
         assert mine == theirs
+    # The location request the phone answered late: the tool promised a follow-up, and answering it scheduled one.
+    location = next(step["answer"] for step in main if step.get("tool") == "mobile_location")
+    assert location["followup"].startswith("A one-shot Hermes reply will be scheduled")
+    [job] = main[-1]["jobs"]
+    assert (job["deliver"], job["enabled_toolsets"], job["repeat"]) == ("push", ["mobile_device"],
+                                                                         {"times": 1, "completed": 0})
+    assert job["name"].startswith("hermes-mobile-device-access-") and "Original request: \"Ask the phone.\"" in job[
+        "prompt"]
     assert (root / "plugin-data" / "hermes-mobile-device-access" / "bridge.db").is_file()
     assert (root / "plugin-data" / "hermes-mobile-push" / "preview_key").is_file()
     assert not (root / "plugin-data" / "hermes-mobile-push" / "pairing.json").exists()  # removed by DELETE /pair
