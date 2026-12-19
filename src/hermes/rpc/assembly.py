@@ -22,7 +22,7 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.offered import Offered
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.program import Program
-from hermes.core.units import Seconds
+from hermes.core.units import Seconds, seconds
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.device import DeviceRoutes
@@ -446,7 +446,7 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
         if params.away:
             presence.away()
         else:
-            presence.reported(len(params.sessions), params.idle_seconds, params.basis, params.can_alert)
+            presence.reported(len(params.sessions), seconds(params.idle_seconds), params.basis, params.can_alert)
         return methods.Ok()
 
     @handlers.add(methods.SESSION_FOLLOW)

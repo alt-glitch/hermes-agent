@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Literal
 
 from hermes_plugin.hooks import Client
 
+from hermes.core.units import Seconds
+
 if TYPE_CHECKING:
     from hermes.rpc.server import Connection
 
@@ -68,15 +70,13 @@ class Presence:
             if self._seen is None or at >= self._seen.at:
                 self._seen = _Record(at, "input")
 
-    def reported(self, sessions: int, idle_seconds: float, basis: Basis, can_alert: bool | None) -> None:
-        """A `client.activity` report naming *sessions* sessions: it replaces the last report. An empty one records
-        only when it says outright that the client can alert (a client active on a view with no chat); otherwise it
-        withdraws, and input seen here goes with it."""
-        record = _Record(self.clock() - idle_seconds, basis, True if can_alert is None else can_alert)
+    def reported(self, sessions: int, idle: Seconds, basis: Basis, can_alert: bool | None) -> None:
+        """A `client.activity` report naming *sessions* sessions, the person idle for *idle*: it replaces the last
+        report. An empty one records only when it says outright that the client can alert (a client active on a view
+        with no chat); otherwise it withdraws, and input seen here goes with it."""
+        record = _Record(self.clock() - idle, basis, True if can_alert is None else can_alert)
         with self._lock:
-            if sessions:
-                self._report = record
-            elif can_alert is True:
+            if sessions or can_alert is True:
                 self._report = record
             else:
                 self._report = self._seen = None

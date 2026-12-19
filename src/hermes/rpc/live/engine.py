@@ -33,6 +33,7 @@ from hermes import plugins
 from hermes.agent import (
     Approval,
     ApprovalReply,
+    Attendance,
     Clarify,
     ClarifyReply,
     Compacted,
@@ -70,7 +71,6 @@ from hermes.agent import (
 )
 from hermes.agent.compaction.partial import Preview
 from hermes.agent.notices import Kind, Notice, model_switched
-from hermes.agent.plugin_hooks import Attendance
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
@@ -196,7 +196,7 @@ class AgentEngine:
     bot_door: Callable[[SessionId], BotDoor | None] = lambda _key: None
     """Bot Mode: the door a conversation's `message_agent` delivers through (a gateway serving its profiles);
     None: no live owner of the Bot Chats here, so the tool is not offered."""
-    present: Callable[[], tuple[Client, ...]] | None = None
+    present: Callable[[], tuple[Client, ...] | None] = lambda: None
     """The client connections open now, with when each person last gave input there (`presence.Clients`): told
     to each turn's plugin `turn.end` with the kind of client that sent the turn. None: this host cannot say."""
     first_contact: Callable[[SessionId], str | None] = lambda _key: None
@@ -311,8 +311,7 @@ class AgentEngine:
                                                      images=self._pictures(job.attachments),
                                                      instructions=job.instructions, desktop=desktop, device=device,
                                                      unattended=job.unattended,
-                                                     attendance=Attendance(job.client, self.present)
-                                                     if self.present is not None else None)
+                                                     attendance=Attendance(job.client, self.present))
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)

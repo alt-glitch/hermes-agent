@@ -58,7 +58,7 @@ from hermes.agent.notices import (
     coalesce,
     notice_ref,
 )
-from hermes.agent.plugin_hooks import Attendance, Fired
+from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
 from hermes.agent.prompt import stored as prompt_stored
 from hermes.agent.prompt.environment import toolchain_line
@@ -109,6 +109,8 @@ from hermes.tools.exec.environment import reattach
 from hermes.tools.questions.waits import HumanWaits
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
+    from hermes_plugin.hooks import Client
+
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
     from hermes.agent.delegation.calls import Delegations
     from hermes.agent.review.curation import CuratorTask
@@ -216,6 +218,17 @@ _DEFAULTS = SessionOptions()
 FAILED_TURN = "failed_turn"            # `messages.display_kind` of a failed turn's boundary row
 _NO_BOUNDARY = frozenset({Reason.context_overflow, Reason.payload_too_large, Reason.long_context_tier,
                           Reason.content_policy_blocked})
+
+
+@dataclass(frozen=True, slots=True)
+class Attendance:
+    """Who sent a turn and who sits at a client, as the server that took the turn knows them (`main`'s
+    `turn_client()` / `active_clients()`): *client* is the sending connection's kind ("" when Hermes started the
+    turn itself); *present* reads every client connected now (None: this host cannot say). The RPC engine gives
+    one to each turn it runs, for plugin `turn.end`; a turn without one tells plugins this host cannot say."""
+
+    client: str
+    present: Callable[[], tuple[Client, ...] | None]
 
 
 class Session:

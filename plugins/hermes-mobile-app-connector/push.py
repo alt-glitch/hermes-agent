@@ -357,12 +357,7 @@ def _active_seconds(settings: dict, plugin: Plugin) -> float:
     value = settings.get("active_seconds")
     if value is None:
         return DEFAULT_ACTIVE_SECONDS
-    seconds = None
-    if not isinstance(value, bool):
-        try:
-            seconds = float(value)
-        except (TypeError, ValueError, OverflowError):
-            pass
+    seconds = _number(value)
     if seconds is not None and math.isfinite(seconds) and seconds > 0:
         return seconds
     state = activation(plugin)
@@ -371,6 +366,16 @@ def _active_seconds(settings: dict, plugin: Plugin) -> float:
         plugin.log.warning("The push platform's active_seconds for Hermes home %s is not a positive number of "
                            "seconds; using %d", plugin.home, DEFAULT_ACTIVE_SECONDS)
     return DEFAULT_ACTIVE_SECONDS
+
+
+def _number(value: object) -> float | None:
+    """*value* as a float, None when it is a boolean or no number (an integer too big for a float included)."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
+    try:
+        return float(value)
+    except (ValueError, OverflowError):
+        return None
 
 
 def _quiet_while_active(settings: dict) -> bool:
