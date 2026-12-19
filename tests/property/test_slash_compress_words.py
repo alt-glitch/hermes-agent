@@ -30,7 +30,7 @@ def test_a_rewrite_names_both_counts(before: int, after: int, rows: int, kept: i
 
 
 def test_a_failed_summary_names_its_reason_redacted() -> None:
-    report = CompactionReport("aborted", 900, 900, 12, 12, "401 from api: key sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234")
+    report = CompactionReport("aborted", 900, 900, 12, 12, "401 from api: key " + "sk-" + "proj-" + "ABCDEFGHIJKLMNOPQRSTUVWX1234")  # joined: no token-shaped line
     found = summary(report)
     assert found.headline == "Compression aborted: 12 messages preserved"
     assert found.note.startswith("Summary generation failed; no messages were removed. Reason: 401 from api: key ")

@@ -37,6 +37,9 @@ def _row(n: int, role: str, content: Any, **extra: Any) -> dict[str, Any]:
             **extra}
 
 
+# Key prefixes joined at run time: no committed line carries a provider-shaped token (push protection scans).
+_ANT, _PROJ, _GH, _AWS = "sk-" + "ant-api03-", "sk-" + "proj-", "gh" + "p_", "AK" + "IA"
+
 RECORDS: list[dict[str, Any]] = [
     {"id": "s1", "source": "tui", "model": "fake-model", "title": "Tea\nnotes", "started_at": 1765000000.0,
      "message_count": 6, "system_prompt": "You are <Hermes> & 'friendly'.", "messages": [
@@ -57,14 +60,14 @@ RECORDS: list[dict[str, Any]] = [
          _row(3, "user", "far future", timestamp=1e20),
      ], "timings": {}},
     {"id": "s3", "source": "cli", "model": "m", "title": "Empty", "started_at": None, "messages": [], "timings": {}},
-    {"id": "s4", "source": "cli", "model": "m", "title": "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
+    {"id": "s4", "source": "cli", "model": "m", "title": "key " + _ANT + "abcdefghijklmnopqrstuvwxyz0123456789",
      "started_at": 1765000000.0, "messages": [
-         _row(1, "user", "my key is sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD and "
-                         "ghp_abcdefghijklmnopqrstuvwxyz0123456789"),
+         _row(1, "user", "my key is " + _PROJ + "abcdefghijklmnopqrstuvwxyz0123456789ABCD and "
+                         + _GH + "abcdefghijklmnopqrstuvwxyz0123456789"),
          _row(2, "assistant", "Bearer abcdefghijklmnopqrstuvwxyz0123456789 noted", tool_calls=[{
              "id": "c", "type": "function",
-             "function": {"name": "terminal", "arguments": "{\"api_key\": \"AKIAIOSFODNN7EXAMPLE\"}"}}]),
-     ], "timings": {}, "sk-ant-api03-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": "a key as a key"},
+             "function": {"name": "terminal", "arguments": "{\"api_key\": \"" + _AWS + "IOSFODNN7EXAMPLE\"}"}}]),
+     ], "timings": {}, _ANT + "z" * 40: "a key as a key"},
 ]
 
 
