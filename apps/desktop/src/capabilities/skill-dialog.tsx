@@ -96,6 +96,11 @@ export const SkillDialog = ({ profile, skill, close, refresh }: Props) => {
       >
         <DialogTitle className="me-8 break-words">{name}</DialogTitle>
         <DialogDescription>{skill.description}</DialogDescription>
+        {skill.usage !== null && skill.usage > 0 && (
+          <p className="text-xs text-(--ui-text-tertiary)" data-skill-usage>
+            {t.t('skills.usageCount', { count: skill.usage })}
+          </p>
+        )}
         {state.status === 'failed' ? (
           <div role="alert">
             {state.error instanceof Error ? state.error.message : t.t('skills.hub.previewFailed')}
@@ -193,6 +198,7 @@ export const SkillDialog = ({ profile, skill, close, refresh }: Props) => {
                 <div className="cap-doc">
                   <Markdown live={false} text={doc.content} />
                 </div>
+                <p className="text-xs text-(--ui-text-tertiary)">{t.t('skills.changesApplyNewSessions')}</p>
               </>
             )}
           </>

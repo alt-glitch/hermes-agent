@@ -71,9 +71,10 @@ test(`portal: plugin catalog searches the release and installs a reviewed port o
   const pick = '[data-entry-id="hermes-tern"]'
   await guard(w, app, 'plugin-catalog-portal', async () => {
     await open(app)
-    // The release's catalogue shelves by tier on the discovery page.
+    // The release's catalogue shelves by tier on the discovery page (a curated pick sits in the
+    // featured slider instead, so the shelf is checked on an official plugin main does not feature).
     await app.waitFor(
-      `!!document.querySelector('[data-catalog-tier="official"] [data-entry-id="claude-subscription-directsdk"]')`,
+      `!!document.querySelector('[data-catalog-tier="official"] [data-entry-id="singularity"]')`,
       'official catalogue shelf',
     )
     // A plugin this version leaves out says so plainly on its card and offers no install.
@@ -83,7 +84,7 @@ test(`portal: plugin catalog searches the release and installs a reviewed port o
       await app.eval<string>(`document.querySelector('${leftOut} [data-unavailable]').innerText`),
     ).toContain('not available in this version of Hermes')
     expect(await app.eval(`!!document.querySelector('${leftOut} button[aria-label^="Add "]')`)).toBe(false)
-    await app.click(card('claude-subscription-directsdk'))
+    await app.click(card('singularity'))
     await app.waitFor(`document.querySelector('[role=dialog]')?.innerText.includes('Reviewed commit')`, 'pin')
     await app.press('Escape')
     await app.waitFor("!document.querySelector('[role=dialog]')", 'review closed')
@@ -173,8 +174,9 @@ test(`portal: plugin review rejects changed files, settings survive restart and 
     await app.press('Escape')
     await app.waitFor("!document.querySelector('[role=dialog]')", 'settings form closed')
     await app.eval('location.hash="#/capabilities?tab=skills"')
-    await app.waitFor(`!!document.querySelector('[data-skill="trail:map"]')`, 'plugin skill')
-    await app.click('[data-skill="trail:map"] .cap-open')
+    await installedOnly(app)
+    await app.waitFor(`!!document.querySelector('[data-entry-id="installed:trail:map"]')`, 'plugin skill')
+    await app.click(card('installed:trail:map'))
     await app.waitFor(
       `document.querySelector('.cap-doc')?.innerText.includes('Plot the route')`,
       'skill content',

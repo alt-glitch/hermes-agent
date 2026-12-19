@@ -6,7 +6,7 @@
  * bento packing of a shelf (main `catalog-bento.ts`).
  */
 
-import type { PluginInfo, PluginOffer } from '@hermes/wire'
+import type { PluginInfo, PluginOffer, Skill, SkillOffer } from '@hermes/wire'
 
 import { BUILT_IN_FEATURES, type BuiltInFeature } from '../../plugins/decisions'
 
@@ -32,11 +32,15 @@ export interface CatalogEntry {
   readonly offer: PluginOffer | null
   /** A built-in desktop feature main shipped as a bundled desktop plugin (Agents, Kanban), with its switch. */
   readonly feature: { readonly id: BuiltInFeature; readonly on: boolean } | null
+  /** Skills tab: the agent's installed skill this row is. */
+  readonly skill: Skill | null
+  /** Skills tab: an official or Hub skill this agent can add (its install identifier). */
+  readonly skillOffer: SkillOffer | null
 }
 
 /** Installed for this machine or agent: a plugin the agent has, or a built-in feature. */
 export const isInstalled = (entry: CatalogEntry): boolean =>
-  entry.installed !== null || entry.feature !== null
+  entry.installed !== null || entry.feature !== null || entry.skill !== null
 
 /** main's catalogLabel: a slug as words ("disk-cleanup" -> "Disk Cleanup"); dotted names stay. */
 export const catalogLabel = (value: string): string =>
@@ -71,6 +75,8 @@ const fromInstalled = (plugin: PluginInfo, offer: PluginOffer | null): CatalogEn
   installed: plugin,
   offer,
   feature: null,
+  skill: null,
+  skillOffer: null,
 })
 
 const fromOffer = (offer: PluginOffer): CatalogEntry => ({
@@ -87,6 +93,8 @@ const fromOffer = (offer: PluginOffer): CatalogEntry => ({
   installed: null,
   offer,
   feature: null,
+  skill: null,
+  skillOffer: null,
 })
 
 const fromFeature = (id: BuiltInFeature, on: boolean): CatalogEntry => ({
@@ -103,6 +111,8 @@ const fromFeature = (id: BuiltInFeature, on: boolean): CatalogEntry => ({
   installed: null,
   offer: null,
   feature: { id, on },
+  skill: null,
+  skillOffer: null,
 })
 
 /** Installed plugins with the catalogue's facts for the same id, then the built-in features (main merges its
@@ -161,28 +171,111 @@ export const sortEntries = (
       ? entries.toSorted((a, b) => relevance(a, query) - relevance(b, query) || a.name.localeCompare(b.name))
       : [...entries]
 
-/** main's curated hero picks for plugins (apps/shared/src/catalog-curation.json `featured.plugins`), in
- *  rank order; the hero rotates through those the feed holds, weekly. */
-const CURATED = [
-  'claude-subscription-directsdk',
-  'hermes-memory-wiki',
-  'blender',
-  'touchdesigner',
-  'hermes-telegram-business',
-] as const
+/** main's curated hero picks (apps/shared/src/catalog-curation.json `featured`), in rank order; the hero
+ *  rotates through those the feed holds, weekly. A skill is named `category/name`, as main's feed keys it. */
+const CURATED: Readonly<Record<CatalogKind, readonly string[]>> = {
+  plugins: [
+    'claude-subscription-directsdk',
+    'hermes-memory-wiki',
+    'blender',
+    'touchdesigner',
+    'hermes-telegram-business',
+  ],
+  skills: [
+    'autonomous-ai-agents/hermes-agent',
+    'autonomous-ai-agents/computer-use',
+    'autonomous-ai-agents/codex',
+    'autonomous-ai-agents/claude-code',
+  ],
+}
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
+const curatedKey = (entry: CatalogEntry, kind: CatalogKind): string =>
+  kind === 'skills' ? `${entry.category}/${entry.name}` : entry.name
+
 /** The hero slides (main featuredPicks): the curated picks starting at this week's; with none in the
- *  feed, main's fallback, the first official entry. */
-export const featuredPicks = (entries: readonly CatalogEntry[], now = Date.now()): CatalogEntry[] => {
-  const curated = CURATED.flatMap(name => entries.filter(entry => entry.name === name))
+ *  feed, main's fallback, the first official entry (the feed has no art or stars to rank by). */
+export const featuredPicks = (
+  entries: readonly CatalogEntry[],
+  now = Date.now(),
+  kind: CatalogKind = 'plugins',
+): CatalogEntry[] => {
+  const curated = CURATED[kind].flatMap(key => entries.filter(entry => curatedKey(entry, kind) === key))
   if (curated.length) {
     const start = Math.floor(now / WEEK_MS) % curated.length
     return [...curated.slice(start), ...curated.slice(0, start)]
   }
+  if (kind === 'skills') return []
   const official = entries.find(entry => pluginTier(entry) === 'official')
   return official === undefined ? [] : [official]
+}
+
+const skillSource = (skill: Skill): string =>
+  skill.source === 'bundled' ? 'built-in' : skill.source === 'hub' ? 'hub' : 'local'
+
+const blank = {
+  title: '',
+  author: '',
+  version: '',
+  tools: [],
+  repository: '',
+  installed: null,
+  offer: null,
+  feature: null,
+} as const
+
+const fromSkill = (skill: Skill): CatalogEntry => ({
+  ...blank,
+  id: `installed:${skill.name}`,
+  name: skill.name,
+  title: skill.name,
+  description: skill.description,
+  category: skill.category,
+  source: skillSource(skill),
+  skill,
+  skillOffer: null,
+})
+
+const fromSkillOffer = (offer: SkillOffer, source: string): CatalogEntry => ({
+  ...blank,
+  id: offer.identifier,
+  name: offer.name,
+  title: offer.name,
+  description: offer.description,
+  category: offer.category,
+  source,
+  author: offer.upstream,
+  skill: null,
+  skillOffer: offer,
+})
+
+/**
+ * The Skills tab's rows (main skill-catalog.tsx installedSkillCatalog): the agent's skills, then the
+ * official optional skills it has not installed, then the Hub's rows. Skills install by name, so a
+ * name already installed is never offered beside it; a Hub row that reuses an installed name is a
+ * different skill, not this one, and is left out (main isSuperseded). One row per identifier.
+ */
+export const mergeSkillEntries = (
+  installed: readonly Skill[],
+  official: readonly SkillOffer[],
+  hub: readonly SkillOffer[] = [],
+): CatalogEntry[] => {
+  const names = new Set(installed.map(skill => skill.name))
+  const seen = new Set<string>()
+  const offers = (rows: readonly SkillOffer[], source: (offer: SkillOffer) => string) =>
+    rows
+      .filter(offer => {
+        if (offer.installed || names.has(offer.name) || seen.has(offer.identifier)) return false
+        seen.add(offer.identifier)
+        return true
+      })
+      .map(offer => fromSkillOffer(offer, source(offer)))
+  return [
+    ...installed.map(fromSkill),
+    ...offers(official, () => 'optional'),
+    ...offers(hub, offer => offer.source || 'hub'),
+  ]
 }
 
 export const BENTO_COLUMNS = 4
