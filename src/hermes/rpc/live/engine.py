@@ -119,6 +119,7 @@ from hermes.rpc.types import (
 from hermes.slash.skills import load_invocation, skill_revision
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
+from hermes.tools import shell_hooks
 from hermes.tools.exec import follow_process, process_history, process_values, stop_process
 from hermes.tools.exec.processes import orphaned
 
@@ -567,6 +568,9 @@ class AgentEngine:
         from its open Session or, when it is not open, from the profile's plugins directly."""
         with self._lock:
             opened = self._open.get(key)
+        if reason == "deleted":   # `main`'s on_session_delete reaches the profile's shell hooks too
+            shell_hooks.notify_session_delete(self.home, ConfigStore(self.home.path).load(lookup=self.environ.get),
+                                              self.environ, self.home.path, (key,), primary=key)
         if opened is not None:
             opened.session.finish(reason)
             return

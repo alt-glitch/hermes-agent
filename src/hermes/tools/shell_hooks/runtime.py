@@ -1,7 +1,7 @@
 """Resolve first-use consent at session open and recheck it before each configured command."""
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -98,3 +98,26 @@ def activate(home: Home, config: Config, env: Mapping[str, str], cwd: Path, *, a
     owned = not delegated and not env.get("HERMES_CRON_SESSION") and not env.get("HERMES_DELEGATED_CHILD_CONTEXT")
     task = env.get("HERMES_KANBAN_TASK", "").strip() if owned else ""
     return Live(Runner(home, cwd, env, task), {name: tuple(items) for name, items in commands.items()})
+
+
+def notify_session_delete(home: Home, config: Config, env: Mapping[str, str], cwd: Path,
+                          session_ids: Sequence[str], *, reason: str = "delete", primary: str | None = None) -> None:
+    """`on_session_delete` once for conversations a committed delete removed (`main`'s
+    session_retention.emit_session_deleted: `session_id` the one asked for, `deleted_ids` when more went, `reason`,
+    `profile`). Only commands already granted run (no consent is asked here); a failing hook never undoes the delete."""
+    from hermes.model import Cancel
+
+    ids = sorted({sid for sid in session_ids if sid})
+    if not ids:
+        return
+    live = activate(home, config, env, cwd, accept=False)
+    if live is None:
+        return
+    fields: dict[str, object] = {"session_id": primary if primary in ids else ids[0], "reason": reason,
+                                 "profile": str(home.profile)}
+    if len(ids) > 1:
+        fields["deleted_ids"] = ids
+    try:
+        live.fire("on_session_delete", fields, Cancel())
+    except OSError:
+        _log.warning("on_session_delete hook failed", exc_info=True)
