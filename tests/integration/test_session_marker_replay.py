@@ -51,10 +51,10 @@ def test_marker_inside_measured_prefix_invalidates_only_changed_api_bytes() -> N
     user = MessageRecord("user", "[memory]", 1)
     hidden = MessageRecord("assistant", "failure", 2, display_kind="failed_turn")
     marker = MessageRecord("assistant", "[memory]", 3, tool_calls=({"id": "item"},))
-    measured = UsageAnchor(120, 4, 2)
+    measured = UsageAnchor(120, 4, 3)   # user, the failed turn's notice (sent, as main sends it), marker
     session = StoredSession("one", "cli", "model", None, "", "", (user, hidden, marker), usage_anchor=measured)
     rows, anchor = session.replay()
-    assert rows == [user, replace(marker, content="")]
+    assert rows == [user, hidden, replace(marker, content="")]
     assert anchor is None
     assert session.messages[-1].content == "[memory]"
     prefix = replace(measured, rows=1)

@@ -67,7 +67,7 @@ from hermes.agent.redirect import Live
 from hermes.agent.review.background import BackgroundReview
 from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
-from hermes.agent.transcript import RowMeta, Transcript
+from hermes.agent.transcript import Transcript
 from hermes.agent.turn import PendingSteer, Turn, run_turn
 from hermes.core import ids, units
 from hermes.core.background import Process
@@ -208,7 +208,6 @@ class SessionOptions:
 
 
 _DEFAULTS = SessionOptions()
-FAILED_TURN = "failed_turn"            # `messages.display_kind` of a failed turn's boundary row
 _NO_BOUNDARY = frozenset({Reason.context_overflow, Reason.payload_too_large, Reason.long_context_tier,
                           Reason.content_policy_blocked})
 
@@ -625,8 +624,8 @@ class Session:
 
     def _close_failed(self, result: TurnResult, start: int) -> None:
         """`main`'s failed-turn boundary: a turn that ended without an answer and left its request
-        (or a tool result) last gets a stored notice row a client shows on reopening; the model is
-        never sent it. Not for an overflow (more rows would only grow what did not fit) nor a
+        (or a tool result) last gets a notice row (`Transcript.close_failed`): sent to the model with what follows,
+        shown by a client as Hermes's, not the model's. Not for an overflow (more rows would only grow what did not fit) nor a
         content-policy refusal."""
         rows = self.transcript.messages
         if result.reason in (EndReason.ANSWER, EndReason.BUDGET) or not rows or rows[-1].get("role") not in (
@@ -636,7 +635,7 @@ class Session:
             return
         acted = any(row.get("role") == "tool" or row.get("tool_calls") for row in rows[start:])
         notice = failures.closed("", acted)
-        self.transcript.record_only({"role": "assistant", "content": notice}, RowMeta(display_kind=FAILED_TURN))
+        self.transcript.close_failed(notice)
 
     def _hook_turn(self, text: str, result: TurnResult) -> None:
         """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications."""

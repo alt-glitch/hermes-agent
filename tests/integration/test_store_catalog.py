@@ -54,13 +54,14 @@ def test_usage_tracks_only_committed_model_rows_through_undo_and_compaction(db: 
     db.write(lambda c: c.execute("DROP TRIGGER reject_anchor"))
     store.append("chat", reply, usage)
     snapshot = store.load("chat")
-    assert snapshot and snapshot.usage_anchor == UsageAnchor(1040, 7, 3)
+    # The failed turn's notice is in the priced prefix: main sends it (8f0322da5b) and its anchor counts what it sent.
+    assert snapshot and snapshot.usage_anchor == UsageAnchor(1040, 7, 4)
     assert store.rewind("chat", "retry") == 2
     snapshot = store.load("chat")
     assert snapshot and snapshot.usage_anchor is None
     store.append("chat", MessageRecord("assistant", "replacement", 5), UsageDelta(1, 800, 1))
     snapshot = store.load("chat")
-    assert snapshot and snapshot.usage_anchor == UsageAnchor(800, 1, 2)
+    assert snapshot and snapshot.usage_anchor == UsageAnchor(800, 1, 3)
     store.replace_active("chat", [MessageRecord("user", "summary", 6, summary=True)], "updated", "[]")
     snapshot = store.load("chat")
     assert snapshot and snapshot.usage_anchor is None

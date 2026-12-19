@@ -33,6 +33,8 @@ from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
 from hermes.tools import Status, ToolOutcome
 
+FAILED_TURN = "failed_turn"            # `messages.display_kind` of a failed turn's boundary row
+
 
 class IllegalAppend(Exception):
     """An append that would break pairing or alternation. A bug in the caller, never repaired."""
@@ -335,11 +337,13 @@ class Transcript:
             self._round = None
         return True
 
-    def record_only(self, message: Mapping[str, Any], meta: RowMeta) -> None:
-        """Store a row a client shows and the model is never sent (`main`'s failed-turn boundary):
-        it does not enter the conversation."""
-        if self._sink is not None:
-            self._sink(message, replace(meta, uid=meta.uid or uuid.uuid4().hex))
+    def close_failed(self, notice: str) -> None:
+        """`main`'s failed-turn boundary (8f0322da5b): a Hermes-authored assistant row closing a turn that ended
+        without an answer. It is sent like any reply, so the next message is not joined to the failed one (the model
+        would be asked to act on it again) and the model reads that it was not carried out; its `display_kind` tells
+        a client it is not the model's answer."""
+        reply = AssistantMessage((Said(notice),))
+        self._append({"role": "assistant", "content": notice}, RowMeta(display_kind=FAILED_TURN, message=reply), reply)
 
     def close_open(self, reason: str) -> tuple[tuple[ToolCall, ToolOutcome], ...]:
         """Answer every open call from its own state; idempotent. Returns what each closed call

@@ -125,8 +125,7 @@ class _PricedPrefix:
         self.count = 0
         self.role = self.last = ""
         for row in rows:
-            if row.in_context:
-                self.add(row)
+            self.add(row)
 
     def add(self, row: MessageRecord) -> None:
         self.role, self.last = row.role, _fingerprint(row)
@@ -137,8 +136,6 @@ class _PricedPrefix:
 
     def extended(self, row: MessageRecord) -> _PricedPrefix:
         """Prepare before the write. The current digest survives a rolled-back append."""
-        if not row.in_context:
-            return self
         result = copy(self)
         result.digest = self.digest.copy()
         result.add(row)
@@ -184,7 +181,7 @@ class SessionStore:
         prefix = self._pricing if self._pricing and self._pricing.session_id == session_id else None
         updated = prefix.extended(message) if prefix else None
         anchor = None
-        if (prefix and updated and prefix.count and message.in_context and message.role == "assistant"
+        if (prefix and updated and prefix.count and message.role == "assistant"
                 and usage and usage.input_tokens > 0):
             anchor = prefix.anchor(usage, updated.last)
 
@@ -215,7 +212,7 @@ class SessionStore:
         """Match the writer's transcript before asking a model to summarize it. A second
         writer can edit a row without replacing its UID. Compare its content as well."""
         rows = self.db.read(lambda conn: _messages(conn, session_id))
-        if tuple(row.uid for row in rows if row.in_context) != uids:
+        if tuple(row.uid for row in rows) != uids:
             return None
         prefix = self._pricing
         if (prefix and prefix.session_id == session_id
@@ -450,7 +447,6 @@ def _usage_anchor(config: JsonObject, messages: Sequence[MessageRecord]) -> Usag
     anchor = as_object(config.get("_usage_anchor"))
     if not anchor:
         return None
-    messages = [message for message in messages if message.in_context]
     prompt = as_int(anchor.get("prompt_tokens")) or 0
     count = as_int(anchor.get("base_count")) or 0
     if prompt <= 0 or not 0 < count <= len(messages):

@@ -136,7 +136,8 @@ def test_interrupt_cuts_a_waiting_request(tmp_path: Path) -> None:
         result = session.run_turn("go")
         elapsed = time.monotonic() - started
         assert result.reason is EndReason.INTERRUPTED and elapsed < 5
-        assert [m["role"] for m in session.transcript.messages] == ["user"]
+        # Nothing was said: main's failed-turn boundary closes the turn (8f0322da5b), in memory as in the store.
+        assert [m["role"] for m in session.transcript.messages] == ["user", "assistant"]
 
 
 def test_interrupt_kills_a_running_command_and_answers_its_call(tmp_path: Path) -> None:
@@ -395,7 +396,7 @@ def test_history_shows_each_message_once_after_compactions(tmp_path: Path) -> No
     assert len(set(live) - set(stored)) == 1, "only the summary row is new to the live history"
 
 
-def test_a_failed_turn_leaves_a_notice_shown_on_reopening_and_never_sent(tmp_path: Path) -> None:
+def test_a_failed_turn_leaves_a_notice_shown_on_reopening_and_sent_before_the_next_message(tmp_path: Path) -> None:
     refused = {"status": 400, "error": "Invalid request: the model refused the message format"}
     with provider(tmp_path, [refused, {"text": "hello"}], "agent:\n  api_max_retries: 1\n") as (home, environ, log):
         with Session.open(home, environ=environ, cwd=tmp_path) as session:
@@ -409,8 +410,10 @@ def test_a_failed_turn_leaves_a_notice_shown_on_reopening_and_never_sent(tmp_pat
         sent = bodies(log)[-1]["messages"][1:]
     assert stored[-1] == ("assistant", "Your request was not processed. Send it again if you still want me to "
                                        "carry it out.", "failed_turn")
-    # The notice is never sent; the unanswered request and the next go as one message, as `main` sends them.
-    assert sent == [{"role": "user", "content": "first\n\nsecond"}]
+    # `main` sends the notice (8f0322da5b), so the next message is not joined to the failed one and asked again
+    # (tests/differential/test_agent_failed_turn_vs_main.py compares the request with main's).
+    assert sent == [{"role": "user", "content": "first"}, {"role": "assistant", "content": stored[-1][1]},
+                    {"role": "user", "content": "second"}]
 
 
 def test_rewind_takes_back_what_there_is_or_through_a_message(tmp_path: Path) -> None:

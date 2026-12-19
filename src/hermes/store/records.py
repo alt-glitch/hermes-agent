@@ -99,11 +99,6 @@ class MessageRecord:
     # message parts and tool outcomes there (`hermes_parts`, `hermes.agent.conversation.codec`).
     display_metadata: JsonObject | None = None
 
-    @property
-    def in_context(self) -> bool:
-        """A failed-turn notice belongs only to the displayed history."""
-        return self.display_kind != "failed_turn"
-
 
 @dataclass(frozen=True, slots=True)
 class UsageDelta:
@@ -150,8 +145,6 @@ class StoredSession:
         sent: list[MessageRecord] = []
         anchor = self.usage_anchor
         for row in self.messages:
-            if not row.in_context:
-                continue
             if row.role == "assistant" and row.tool_calls and tool_marker(row.content):
                 if anchor and len(sent) < anchor.rows and row.api_content is None:
                     anchor = None
