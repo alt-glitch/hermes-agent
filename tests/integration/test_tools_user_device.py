@@ -157,6 +157,32 @@ def test_commands_on_the_users_computer_start_from_its_login_shell(tmp_path: Pat
     close(ctx.state)
 
 
+def test_a_login_snapshot_a_stopped_call_never_sent_is_taken_by_the_next_call(
+        tmp_path: Path, computer: Computer) -> None:
+    """The first call is stopped while its consent card is up, so its seed is never sent (main 06b9904d6d): the
+    device's environment is not left without the profile for the rest of the chat; the next call takes it."""
+    (computer.root / ".profile").write_text("export FROM_PROFILE=laptop\n")
+    base = _context(tmp_path, computer)
+    surface = _surface(base, computer.device)
+    stopped = Cancel()
+
+    def authorize(params: Mapping[str, Any]) -> Mapping[str, Any]:
+        stopped.set()
+        computer.minted.add("late")
+        return {"grant": "late", "scope": "once"}
+
+    computer.authorize = authorize
+    dispatch.run(ToolCall("1", "terminal", json.dumps({"command": "true", "device": "user"})), surface,
+                 replace(base, cancel=stopped))
+    assert "device.exec" not in computer.methods()
+    computer.authorize = None
+    call = _caller(base, surface)
+    assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
+    assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
+    assert computer.methods().count("device.exec") == 3   # the seed once, then the two commands
+    close(base.state)
+
+
 def test_the_device_keeps_its_own_directory_and_the_agents_terminal_is_untouched(
         tmp_path: Path, computer: Computer) -> None:
     """main 5d70920c37: a device task keeps its own cwd record; the agent's terminal never runs in the user's

@@ -78,6 +78,7 @@ class Environment:
         self.key = (policy.backend, policy.image)
         self.snapshot = shell.snapshot_path(backend.scratch)
         self.lock = threading.Lock()
+        self.seeded = False   # the login shell snapshot was taken (`_from_login` ran there, whatever its exit)
         self._clients = contextlib.ExitStack()
         # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
         self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \
@@ -286,6 +287,9 @@ def _from_login(env: Environment, sourced: tuple[str, ...] = (), keep_path: str 
     except (BackendError, OSError) as error:
         logger.warning("terminal: the login shell snapshot could not be taken (%s)", error)
         return
+    if done.interrupted or isinstance(env.backend, DeviceBackend) and env.backend.refused(done):
+        return   # never reached the shell there (stopped, or the app did not run it): the next call tries again
+    env.seeded = True
     if done.returncode != 0:
         logger.warning("terminal: the login shell snapshot failed (exit %d): %s", done.returncode,
                        done.output.decode("utf-8", "replace").strip()[-300:])
@@ -310,17 +314,20 @@ def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Envir
     with _lock(ctx.state):
         devices: dict[str, Environment] = ctx.state.extra.setdefault(_DEVICES, {})
         env = devices.get(device.device_id)
-        if env is not None and isinstance(env.backend, DeviceBackend) and env.backend.route is call.route:
-            return env
-        if env is not None:
-            env.close()
-        backend = DeviceBackend(call.route)
-        env = Environment(backend, replace(chosen, backend="device"), device.cwd or "~", own_dir=True)
-        with backend.calling(call.grant):   # under this call's grant; never sent once the call is stopped
-            _from_login(env, stop=lambda: ctx.cancel.is_set)
-        devices[device.device_id] = env
-        _register_close(ctx.state)
-        return env
+        if env is None or not isinstance(env.backend, DeviceBackend) or env.backend.route is not call.route:
+            if env is not None:
+                env.close()
+            env = Environment(DeviceBackend(call.route), replace(chosen, backend="device"), device.cwd or "~",
+                              own_dir=True)
+            devices[device.device_id] = env
+            _register_close(ctx.state)
+    # Outside the conversation's lock (a renewed grant can put a consent card up), under this call's grant, and never
+    # sent once the call is stopped; a seed that did not reach the computer is tried again by the next call.
+    with env.lock:
+        if not env.seeded and isinstance(backend := env.backend, DeviceBackend):
+            with backend.calling(call.grant):
+                _from_login(env, stop=lambda: ctx.cancel.is_set)
+    return env
 
 
 def device_backend(ctx: ToolContext, call: DeviceCall) -> DeviceBackend:
