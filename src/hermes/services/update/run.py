@@ -2,9 +2,13 @@
 
     lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> (current: done) ->
     park local edits -> move the checkout ->
-    the new tree's own `pm install` -> its launcher answers -> restore local edits -> the profiles'
-    post-update migrations -> the new tree prepares enabled plugins' packages -> restart a running gateway ->
-    receipt
+    the new tree's own `pm install` -> its launcher answers -> restore local edits -> every profile's state.db
+    checked (one damaged restored from this update's snapshot) -> the new tree migrates
+    every profile's config -> the profiles' post-update maintenance (relay, then the safety nets) -> the new
+    tree prepares enabled plugins' packages -> restart a running gateway -> receipt
+
+A checkout already at the target still gets the config pass and the maintenance (`main` runs its whole
+completion on "Already up to date", #91360: an update interrupted after the code moved strands no config).
 
 The checkout moves only forward and only by fast-forward. pm builds the new environment beside the
 old one and switches the selection whole, and the old generation stays until `pm gc`, so a failed
@@ -39,6 +43,7 @@ class Phase(Enum):
     INSTALL = "install"
     VERIFY = "verify"
     RESTORE_EDITS = "restore_edits"
+    CONFIG = "config_migration"
     MAINTENANCE = "post_update_maintenance"
     PLUGINS = "plugin_dependencies"
     RESTART = "restart"
@@ -67,6 +72,9 @@ class Run(NamedTuple):
     #: Once the new code answers and before the gateway restarts: what `main`'s post-update maintenance
     #: migrates in every profile (the Relay exporter variables). Best effort: it never fails the update.
     maintenance: Callable[[Say], None] | None = None
+    #: Once the new code answers, before its config pass: `main`'s state.db integrity guard (every profile's
+    #: database checked, one this update damaged restored from this update's snapshot). Never fails the update.
+    checks: Callable[[Say], None] | None = None
 
 
 class Receipt:
@@ -108,6 +116,14 @@ class Receipt:
 
 
 def update(run: Run, say: Say) -> int:
+    enclosing = run.tree.enclosing()
+    if enclosing is not None:  # before the lock: git would put even that in the other repository (main #146032)
+        say(f"✗ git resolves this checkout to the enclosing repository {enclosing}; refusing to stash, reset or "
+            "clean it.")
+        say(f"✗ {run.tree.damaged()}")
+        receipt = Receipt(run)
+        receipt.step(Phase.RESOLVE, Outcome(False, f"git resolves the checkout to {enclosing}"))
+        return receipt.finish("failure", 1)
     common = run.tree.git("rev-parse", "--git-common-dir").stdout.strip() or ".git"
     lock = FileLock(run.tree.root / common / "hermes-update.lock", timeout=0)
     try:
@@ -171,6 +187,7 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
         if not installed.ok:
             say(f"✗ {installed.detail}")
             return receipt.finish("failure", 1)
+        _complete(run, receipt, say)
         what = "Already up to date." if run.official else "Up to date with your fork (official repo not checked)."
         say(f"✓ {what} [{run.branch} @ {tree.short()}]")
         return receipt.finish("success", 0)
@@ -223,13 +240,7 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
         return receipt.finish("failure", 1)
     say("✓ Code updated!")
     settled = _unpark(tree, stashed, keep=run.keep_stash, say=say)
-    if run.maintenance is not None:
-        try:
-            run.maintenance(say)
-            receipt.step(Phase.MAINTENANCE, Outcome(True, "profiles migrated"))
-        except (OSError, ValueError) as error:  # a profile's files that cannot be read or written
-            receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
-            say(f"  ⚠ Post-update migration failed: {error}")
+    _complete(run, receipt, say)
     prepared = receipt.step(Phase.PLUGINS, tree.prepare_plugins(run.home, run.environ, say))
     if not prepared.ok:
         say(f"  ⚠ {prepared.detail}")
@@ -243,6 +254,22 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
         return receipt.finish("partial", 1)
     say(f"✓ Update complete! ({before_label} → {run.label()}) [{run.branch} @ {tree.short()}]")
     return receipt.finish("success", 0)
+
+
+def _complete(run: Run, receipt: Receipt, say: Say) -> None:
+    """Once the new code answers: it migrates every profile's config, then the maintenance runs (its safety nets
+    after the migration, so they catch one that lost jobs or model settings), `main`'s order with its state.db guard
+    first. None of them fails the update."""
+    if run.checks is not None:
+        run.checks(say)
+    receipt.step(Phase.CONFIG, run.tree.migrate_configs(run.home, run.environ, say))
+    if run.maintenance is not None:
+        try:
+            run.maintenance(say)
+            receipt.step(Phase.MAINTENANCE, Outcome(True, "profiles migrated"))
+        except (OSError, ValueError) as error:  # a profile's files that cannot be read or written
+            receipt.step(Phase.MAINTENANCE, Outcome(False, str(error)))
+            say(f"  ⚠ Post-update migration failed: {error}")
 
 
 def _reconcile(run: Run, target: Target, previous: str, say: Say):

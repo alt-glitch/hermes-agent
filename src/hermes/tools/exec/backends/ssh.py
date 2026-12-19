@@ -44,6 +44,13 @@ class Ssh(FileJobs):
         return spawn.run([*self._base, *forward, self._target, remote], cwd="/", env={**self._env, **skills},
                          timeout=timeout, stop=stop, stdin=stdin)
 
+    def _alive(self) -> bool:
+        """Whether the host still answers an empty command."""
+        try:
+            return self._ssh("true", 15, lambda: False, None).returncode == 0
+        except OSError:
+            return False
+
     def connect(self) -> None:
         try:
             probe = self._ssh('printf %s "$HOME"', 15, lambda: False, None)
@@ -59,9 +66,11 @@ class Ssh(FileJobs):
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
+        self.prepared()
         started = time.monotonic()
         done = self._ssh("bash -c " + shlex.quote(shell.under_deadline(script, timeout)), timeout + 10, stop, stdin)
-        if done.returncode == 255 and not done.timed_out and not done.interrupted:
+        if done.returncode == 255 and not done.timed_out and not done.interrupted and not self._alive():
+            # ssh's own failure code; a command's own 255 comes back over a connection that still answers
             raise BackendDegraded(f"SSH connection failed: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
             return spawn.Finished(done.output, done.stderr, 124, timed_out=True)

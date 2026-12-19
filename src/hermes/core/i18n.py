@@ -45,6 +45,15 @@ def language_id(value: object, home: Path | None = None) -> str | None:
     return None
 
 
+def profile_language(home: Path | None, configured: object, environ: Mapping[str, str]) -> str:
+    """The profile's language: `HERMES_LANGUAGE` when it is set (one no catalog supplies reads English,
+    as on `main`, where the variable wins over config.yaml), else `display.language`, else English."""
+    chosen = environ.get("HERMES_LANGUAGE")
+    if chosen and chosen.strip():
+        return language_id(chosen, home) or DEFAULT
+    return language_id(configured, home) or DEFAULT
+
+
 def _supplied(lang: str, home: Path | None) -> bool:
     return (LOCALES / f"{lang}.yaml").is_file() or (home is not None and (home / "locales" / f"{lang}.yaml").is_file())
 
@@ -61,9 +70,8 @@ class Strings:
     @classmethod
     def for_profile(cls, home: Path, config: Mapping[str, Any], environ: Mapping[str, str]) -> Strings:
         display = config.get("display")
-        configured = display.get("language") if isinstance(display, Mapping) else None
-        language = language_id(environ.get("HERMES_LANGUAGE"), home) or language_id(configured, home) or DEFAULT
-        return cls(language, home)
+        return cls(profile_language(home, display.get("language") if isinstance(display, Mapping) else None,
+                                    environ), home)
 
     def __call__(self, key: str, **fields: object) -> str:
         text = self.get(key)

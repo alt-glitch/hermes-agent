@@ -1,6 +1,7 @@
 """The terminal and process_manage tools on the docker backend: a real daemon, a real container of
 `debian:trixie-slim` (pulled once when missing). Skipped where docker or its daemon is absent."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -36,17 +37,24 @@ pytestmark = [pytest.mark.platforms("linux"),
               pytest.mark.skipif(not _daemon(), reason="docker or its daemon is not available")]
 
 
+def _profile(prefix: str, tmp: Path) -> str:
+    """A profile name no other test run on this host has: the docker daemon is shared, and containers are found by
+    their profile label (two workers running one test under the same name each saw the other's container)."""
+    return prefix + hashlib.sha256(str(tmp).encode()).hexdigest()[:16]
+
+
 def _containers(profile: str) -> list[str]:
     out = subprocess.run(["docker", "ps", "-a", "-q", "--filter", "label=hermes-agent=1",
                           "--filter", f"label=hermes-profile={profile}"], capture_output=True, text=True, check=True)
     return out.stdout.split()
 
 
-def _context(tmp: Path, yaml: str, session: str = "conv-a", profile: str | None = None) -> ToolContext:
+def _context(tmp: Path, yaml: str, session: str = "conv-a", profile: str | None = None,
+             image: str = IMAGE) -> ToolContext:
     home_dir = tmp / "root" / "profiles" / profile if profile else tmp / "home"
     home_dir.mkdir(parents=True, exist_ok=True)
     (tmp / "work").mkdir(exist_ok=True)
-    (home_dir / "config.yaml").write_text(f"terminal:\n  backend: docker\n  docker_image: {IMAGE}\n{yaml}",
+    (home_dir / "config.yaml").write_text(f"terminal:\n  backend: docker\n  docker_image: {image}\n{yaml}",
                                           encoding="utf-8")
     environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "TMPDIR": str(tmp)}
     home = Home.at(home_dir)
@@ -101,7 +109,7 @@ def test_background_process_in_the_container(throwaway: ToolContext) -> None:
 
 
 def test_a_throwaway_container_is_removed_and_a_persistent_one_is_reused(tmp_path: Path) -> None:
-    profile = "t" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    profile = _profile("t", tmp_path)
     first = _context(tmp_path, "  container_persistent: true\n", session="one", profile=profile)
     assert first.home.profile.name == profile
     try:
@@ -145,7 +153,7 @@ def test_a_process_whose_container_restarted_is_lost_not_running(tmp_path: Path)
     """Harness invariant 57: a restarted (or stopped) container takes its processes with it and writes no exit
     file; the next look ends it lost (main's words: `completion_reason: lost`, exit -1, as its `kill -0` poller
     ends it), never `running` forever with a completion promised that cannot come."""
-    profile = "l" + "".join(c for c in tmp_path.name.lower() if c.isalnum())[-20:]
+    profile = _profile("l", tmp_path)
     ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
     try:
         sleeper = run(ctx, command="echo up; sleep 600", background=True)["session_id"]
@@ -169,3 +177,99 @@ def test_a_command_that_prints_the_daemons_words_runs_once(throwaway: ToolContex
     done = run(throwaway, command="echo x >> /root/count; echo 'Error: container abc is not running'; exit 1")
     assert done["exit_code"] == 1 and "is not running" in done["output"]
     assert run(throwaway, command="wc -l < /root/count")["output"].strip() == "1"
+
+
+@pytest.mark.parametrize("out_of_band", [["rm", "-f"], ["stop", "-t", "0"]], ids=["removed", "stopped"])
+def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tmp_path: Path,
+                                                                             out_of_band: list[str]) -> None:
+    """Harness items 58 and 59. A container removed or stopped outside Hermes (an idle reaper, `docker prune`, a
+    daemon restart) used to answer every later command `degraded ... is gone` for the rest of the conversation, or
+    was restarted without a word. As `main` (`_recreate_container`, a49a9d79b3), the next command runs in a
+    restarted or new container and its result carries `main`'s `environment_recreated` warning, once."""
+    from hermes.tools.exec.terminal import RECREATED_NOTE
+
+    profile = _profile("r", tmp_path)
+    ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    try:
+        assert run(ctx, command="echo one")["output"] == "one"
+        sleeper = run(ctx, command="sleep 600", background=True)["session_id"]
+        (container,) = _containers(profile)
+        subprocess.run(["docker", *out_of_band, container], capture_output=True, check=True, timeout=60)
+        again = run(ctx, command="echo two")
+        assert (again["output"], again["exit_code"], again.get("environment_recreated")) == ("two", 0, RECREATED_NOTE)
+        assert list(again) == ["output", "exit_code", "error", "environment_recreated"]
+        after = run(ctx, command="echo three")
+        assert after["output"] == "three" and "environment_recreated" not in after
+        waited = json.loads(process_manage({"action": "wait", "session_id": sleeper, "timeout": 30}, ctx))
+        assert (waited["status"], waited["completion_reason"]) == ("exited", "lost"), waited   # never running on
+    finally:
+        ctx.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+# The file tools run a Python worker inside the container; this repo's conformance image has python3 (build it with
+# the ssh conformance suite); debian:trixie-slim has none.
+PYTHON_IMAGE = "hermes-conformance-sshd:1"
+
+
+@pytest.mark.skipif(subprocess.run(["docker", "image", "inspect", PYTHON_IMAGE], capture_output=True,
+                                   check=False).returncode != 0 if _daemon() else True,
+                    reason=f"{PYTHON_IMAGE} is not built here")
+def test_files_handed_to_the_agent_open_inside_the_container(tmp_path: Path) -> None:
+    """Harness items 51 and 56. An attachment the user dropped and a long command's saved whole output are files in
+    the profile home; on docker, read_file of either path answered "File not found" (the path is a host path and
+    nothing was mounted). As `main` (`_CACHE_DIRS`, #76577), the staged directories are mounted read-only into the
+    container and the file tools open such a path there."""
+    from hermes.tools.files.read import read_file
+
+    ctx = _context(tmp_path, "  container_persistent: false\n  docker_network: false\n", image=PYTHON_IMAGE)
+    try:
+        note = Path(os.fspath(ctx.home)) / "attachments" / "a1" / "note.txt"
+        note.parent.mkdir(parents=True)
+        note.write_text("dropped by the user\n")
+        assert "1|dropped by the user" in read_file({"path": str(note)}, ctx)
+        long = run(ctx, command="seq 1 30000")
+        assert long["output_total_chars"] > len(long["output"]), long.keys()
+        page = json.loads(read_file({"path": long["full_output_path"], "offset": 29999, "limit": 2}, ctx))
+        assert page["content"] == "29999|29999\n30000|30000", page
+    finally:
+        ctx.state.close()
+
+
+def test_after_a_recreate_a_directory_that_went_with_the_container_does_not_strand_the_terminal(
+        tmp_path: Path) -> None:
+    """Harness item 58: the terminal had `cd`ed into a directory that lived only in the removed container (`/tmp`
+    is a tmpfs there). The command after the recreate must run (in the container's default directory, saying so
+    with main's recreate note), and so must every one after it."""
+    profile = _profile("d", tmp_path)
+    ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    try:
+        assert run(ctx, command="mkdir -p /tmp/gone && cd /tmp/gone")["cwd"] == "/tmp/gone"
+        (container,) = _containers(profile)
+        subprocess.run(["docker", "rm", "-f", container], capture_output=True, check=True, timeout=60)
+        again = run(ctx, command="echo two")
+        assert (again["output"], again["exit_code"]) == ("two", 0), again
+        assert "environment_recreated" in again
+        assert run(ctx, command="echo three")["output"] == "three"
+    finally:
+        ctx.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+def test_a_listed_credential_file_is_mounted_and_a_store_is_not(tmp_path: Path) -> None:
+    """Item 51 (`main` terminal_backends/credential_files.py): `terminal.credential_files` mounts each listed file
+    read-only at the same place under the container's `/root/.hermes`; a store the agent may not read is refused."""
+    ctx = _context(tmp_path, "  container_persistent: false\n  docker_network: false\n"
+                             "  credential_files: [secrets/svc.json, .env]\n")
+    home = Path(os.fspath(ctx.home))
+    (home / "secrets").mkdir()
+    (home / "secrets" / "svc.json").write_text('{"svc": 1}')
+    (home / ".env").write_text("OPENAI_API_KEY=sk-not-for-sandboxes\n")
+    try:
+        shown = run(ctx, command="cat /root/.hermes/secrets/svc.json; test -e /root/.hermes/.env && echo LEAKED; "
+                                 "(echo x >> /root/.hermes/secrets/svc.json) 2>/dev/null || echo read-only")
+        assert shown["output"] == '{"svc": 1}read-only', shown
+    finally:
+        ctx.state.close()

@@ -52,6 +52,11 @@ def site(tmp_path: Path) -> Iterator[str]:
 
 
 def run(side: str, home: Path, *argv: str) -> subprocess.CompletedProcess[str]:
+    # Both read the official repository's live optional skills from the same fresh cache, never from GitHub.
+    live = home / "skills" / ".hub" / "index-cache" / "official_optional_dirs.json"
+    live.parent.mkdir(parents=True, exist_ok=True)
+    if not live.exists():
+        live.write_text('{"zz-none/unrelated": true}')
     env = {"NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8", "TZ": "UTC", "PATH": "/usr/bin:/bin",
            "HOME": str(home.parent / "u"), "HERMES_HOME": str(home), "HERMES_ALLOW_PRIVATE_URLS": "1",
            "COLUMNS": "200"}

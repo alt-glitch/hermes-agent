@@ -20,6 +20,7 @@ from typing import Literal
 
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
+from hermes.rpc import billing_types as bl
 from hermes.rpc import bot_types as bt
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
@@ -286,9 +287,15 @@ class SkinLook:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VoiceRecord:
-    action: Literal["start", "stop"] = "start"
+    action: Literal["start", "stop", "peek"] = "start"
     """`start` records on this machine's microphone until silence (or `stop`) and answers with what was said;
-    `stop` ends the take that runs, which then answers."""
+    it first silences a spoken reply still playing (`voice.play`: the person cuts in). `stop` ends the take
+    that runs, which then answers. `peek` answers at once with the running take's phase and the words heard so
+    far (`TakeLive`), for the client to draw while it waits."""
+    barge: bool = False
+    """A take that listens while the agent works and while its reply is read (`voice.barge_in`): it records only
+    once the person starts talking (`TakeLive` phase `listening` until then), and that onset silences the reply.
+    `stop` before the onset ends it with nothing heard (`stopped`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -326,12 +333,47 @@ class TakeFailed:
     """Why, in words a person can act on (no transcription provider, no microphone, audio dropped)."""
 
 
-type TakeOutcome = Heard | Silent | TakeBusy | TakeStopped | TakeFailed
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StopPhrase:
+    """The person said exactly one of `voice.stop_phrases` (case and surrounding punctuation ignored): the voice
+    chat ends; the words are not a message."""
+
+    kind: Literal["stop_phrase"] = "stop_phrase"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TakeLive:
+    """The answer to `peek`: what the take that runs is doing (`idle` when none runs) and, with a streaming
+    transcription provider, the words heard so far."""
+
+    kind: Literal["live"] = "live"
+    phase: Literal["idle", "listening", "recording", "transcribing"]
+    partial: str = ""
+
+
+type TakeOutcome = Heard | Silent | TakeBusy | TakeStopped | TakeFailed | StopPhrase | TakeLive
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Take:
     outcome: TakeOutcome
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Play:
+    action: Literal["start", "stop"] = "start"
+    """`start` reads *text* aloud on this machine's speakers with the profile's voice (`tts`) and answers when it
+    has been said (or stopped); `stop` silences the reply that plays."""
+    text: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Played:
+    outcome: Literal["played", "stopped", "busy", "failed"]
+    """`played`: all of it was said (or there was nothing speakable); `stopped`: silenced by `stop` or by a take
+    starting; `busy`: a take holds the microphone and speakers; `failed`: see *reason*."""
+    reason: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -685,6 +727,8 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
 VOICE_RECORD = Method("voice.record", VoiceRecord, Take,
                       "The terminal's push-to-talk: one take on this machine's microphone, transcribed.", Lane.WRITE)
+VOICE_PLAY = Method("voice.play", Play, Played,
+                    "The terminal's spoken replies: text read aloud on this machine's speakers.", Lane.WRITE)
 SKIN_GET = Method("skin.get", Empty, SkinLook,
                   "The active skin (the profile's own `skins/<name>.yaml` or a built-in); read again on"
                   " `config.changed`.")
@@ -863,10 +907,13 @@ class Following:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Unfollow:
     session: SessionId | None
-    end_reason: Literal["tui_close", "tui_shutdown"] | None = None
-    """The terminal UI leaves this conversation for good (`tui_close`: /new or a switch; `tui_shutdown`: exit): once
-    no other client follows it and nothing runs or waits in it, it is ended with this reason (`sessions.end_reason`,
-    `main`'s `session.detach` stamp). Ignored for a conversation another surface owns (a chat, the desktop)."""
+    end_reason: Literal["tui_close", "tui_shutdown", "new_session", "resumed_other", "cli_close"] | None = None
+    """The terminal UI leaves this conversation for good: once no other client follows it and nothing runs or waits
+    in it, it is ended with this reason (`sessions.end_reason`, `main`'s `session.detach` stamp). The reasons are
+    `main`'s for the row's kind: a `tui` conversation (`main`'s Ink UI) takes `tui_close` (/new or a switch) and
+    `tui_shutdown` (exit); a `cli` one (`main`'s chat at this terminal, how the terminal UI files its own) takes
+    `new_session`, `resumed_other` and `cli_close`. Ignored for any other conversation (a chat, the desktop) or a
+    reason of the other kind."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -898,6 +945,9 @@ class NewSession:
     ignore_user_config: bool = False
     max_turns: int | None = None
     """Model calls per turn. Null uses agent.max_turns, zero or negative means unlimited."""
+    project_files: bool = True
+    """False: no project context files (AGENTS.md, .cursorrules, ...) and no subdirectory hints; SOUL.md stays (a
+    messaging platform's `gateway.platforms.<platform>.skip_context_files`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1415,6 +1465,9 @@ class ProviderRef:
 class LoginStart(ProviderRef):
     """Only an explicit upgrade can replace the free tier and move its apps."""
     upgrade: bool = False
+    step_up: bool = False
+    """Nous only: the signed-in account signs in again asking also for `billing:manage` (main's
+    `step_up_nous_billing_scope`: Remote Spending, granted only when an admin ticks "Allow Remote Spending")."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1462,6 +1515,9 @@ class LoginDone:
     kind: Literal["done"] = "done"
     label: str
     transfer: LoginTransfer | None = None
+    remote_spending: bool | None = None
+    """A Nous step-up: whether the Portal granted `billing:manage` (it silently narrows the scope when the person
+    did not allow Remote Spending). None for every other sign-in."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1719,6 +1775,12 @@ GROUPS_UPLOAD = Method("groups.upload", gt.UploadGroupFile, GroupAttachment,
                        "Keep a composer file for the next message.", Lane.WRITE)
 GROUPS_APPROVE = Method("groups.approve", gt.ApproveGroupTurn, Ok,
                         "Allow once or deny a member's pending tool call.", Lane.WRITE)
+GROUPS_ROOM_LINK = Method("groups.roomLink", Empty, gt.RoomLinkState,
+                          "Whether a group on another install can seat this profile's agent.")
+GROUPS_PEER_INVITE = Method("groups.peer.invite", gt.InviteRoomMember, gt.RoomMemberGrant,
+                            "Seat this profile's agent in a group hosted on another install.", Lane.WRITE)
+GROUPS_PEER_REVOKE = Method("groups.peer.revoke", gt.RevokeRoomMember, Ok,
+                            "Take back a seat this gateway granted.", Lane.WRITE)
 
 
 # Agent Screen.
@@ -2159,6 +2221,10 @@ class BillingTier:
     price_usd: str | None
     monthly_credits: str | None
     current: bool
+    tier_id: str = ""
+    """The stable id `subscription.preview` / `change` / `upgrade` take ("" when the Portal sent none)."""
+    tier_order: int = 0
+    """Ranks the tiers: above the current one is an upgrade (charges now), below a scheduled downgrade."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2180,10 +2246,34 @@ class BillingState:
     cycle_ends_at: str | None = None
     cancel_at_period_end: bool | None = None
     tiers: tuple[BillingTier, ...] = ()
+    can_change_plan: bool = False
+    """main's can_change_plan: the Portal's own answer when it sends one, else an OWNER or ADMIN role."""
+    team: bool = False
+    """A team plan: changed on the Portal by its admins, not here."""
+    pending_tier_name: str = ""
+    """A scheduled downgrade's tier ("" when none); `subscription.resume` clears it, or a cancellation."""
+    pending_at: str = ""
+    cancellation_effective_at: str = ""
 
 
 BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",
                        Lane.PLUGIN)
+BILLING_CHARGE = Method("billing.charge", bl.BuyCredits, bl.CreditsCharge, "Buy Nous credits with the card on file.",
+                        Lane.PLUGIN)
+BILLING_CHARGE_STATUS = Method("billing.charge_status", bl.ChargeRef, bl.ChargeStatus,
+                               "Read whether a credits charge has settled.", Lane.PLUGIN)
+BILLING_AUTO_RELOAD = Method("billing.auto_reload", bl.SetAutoReload, bl.BillingChanged,
+                             "Turn Nous credit auto-reload on or off.", Lane.PLUGIN)
+BILLING_KEEP_GOING = Method("billing.keep_going_on_credits", bl.SetKeepGoing, bl.BillingChanged,
+                            "Let a plan with usage windows keep going on credits.", Lane.PLUGIN)
+SUBSCRIPTION_PREVIEW = Method("subscription.preview", bl.PlanRef, bl.PlanPreview,
+                              "Quote what choosing a plan would do, charging nothing.", Lane.PLUGIN)
+SUBSCRIPTION_CHANGE = Method("subscription.change", bl.ChangePlan, bl.PlanChanged,
+                             "Schedule a plan downgrade or a cancellation at the end of the period.", Lane.PLUGIN)
+SUBSCRIPTION_RESUME = Method("subscription.resume", Empty, bl.PlanChanged,
+                             "Clear a scheduled downgrade or cancellation.", Lane.PLUGIN)
+SUBSCRIPTION_UPGRADE = Method("subscription.upgrade", bl.UpgradePlan, bl.PlanUpgrade,
+                              "Upgrade the plan now, charging the card on file.", Lane.PLUGIN)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2624,9 +2714,10 @@ class CommandPick:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CommandEffect:
     """What only the client can do after a command. `value`: the text for `draft`, the setting's
-    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes."""
+    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes; `commands`: the
+    commands offered changed (`/reload skills`), so the client lists them again (`commands.list`)."""
 
-    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]
+    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft", "commands"]
     value: str = ""
 
 
@@ -2877,6 +2968,9 @@ MCP_FILTER = Method("mcp.filter", mt.FilterMcp, Ok, "Choose an MCP server's tool
 MCP_REMOVE = Method("mcp.remove", mt.McpRef, Ok, "Remove an MCP server and tokens.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_PROBE = Method("mcp.probe", mt.McpRef, mt.McpProbe, "Connect once and list an MCP server's tools.", Lane.PLUGIN)
 MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
+MCP_LOGIN_POLL = Method("mcp.login.poll", mt.McpSignInRef, mt.McpSignIn, "Whether a started MCP sign-in came back.")
+MCP_LOGIN_CANCEL = Method("mcp.login.cancel", mt.McpSignInRef, mt.McpSignIn,
+                          "Cancel an MCP sign-in still waiting for the browser.", Lane.CONTROL)
 MCP_LOGOUT = Method("mcp.logout", mt.McpRef, Ok, "Clear an MCP server's sign-in.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_SET_KEY = Method("mcp.set_key", mt.SetMcpKey, mt.McpKeySaved, "Save an MCP server's API key to the profile's .env.",
                      Lane.WRITE, (ev.ConfigChanged,))
@@ -2945,7 +3039,8 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    VOICE_RECORD, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_FIND,
+    VOICE_RECORD, VOICE_PLAY, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH,
+    SESSIONS_FIND,
     SESSIONS_GET,
     SESSIONS_MESSAGES,
     SESSIONS_UPDATE,
@@ -2970,7 +3065,8 @@ METHODS: tuple[Method, ...] = (
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,
     BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
     GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
-    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
+    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND, GROUPS_ROOM_LINK, GROUPS_PEER_INVITE,
+    GROUPS_PEER_REVOKE,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
     PROFILES_EXPORT, PROFILES_IMPORT,
@@ -2981,7 +3077,9 @@ METHODS: tuple[Method, ...] = (
     MEMORY_STATUS,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE, BROWSER_REAL_PROFILE, VAULT_SOURCES, VAULT_SOURCE_SET,
     VAULT_UNLOCK, VAULT_LOCK,
-    BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    BILLING_STATE, BILLING_CHARGE, BILLING_CHARGE_STATUS, BILLING_AUTO_RELOAD, BILLING_KEEP_GOING,
+    SUBSCRIPTION_PREVIEW, SUBSCRIPTION_CHANGE, SUBSCRIPTION_RESUME, SUBSCRIPTION_UPGRADE,
+    MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
@@ -3001,7 +3099,8 @@ METHODS: tuple[Method, ...] = (
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
     CONNECTORS_TOOLS, CONNECTORS_POLICY,
     TERMINAL_BACKENDS, TERMINAL_BACKEND_SELECT,
-    MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
+    MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGIN_POLL, MCP_LOGIN_CANCEL,
+    MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGINS_PAGE, PLUGIN_CALL,
     LOCAL_MODELS_STATUS, LOCAL_MODELS_HARDWARE, LOCAL_MODELS_CATALOG, LOCAL_MODELS_JOBS, LOCAL_MODELS_JOB,

@@ -209,7 +209,7 @@ def test_foreground_opt_out_never_enables_a_service(tmp_path: Path, monkeypatch:
     home.mkdir()
     scan = _start(tmp_path, "gateway", "run", "--no-supervise")
     tools = _manager(tmp_path, scan, monkeypatch)
-    monkeypatch.setattr(serve, "run", lambda *_args: 75)
+    monkeypatch.setattr(serve, "run", lambda *_args, **_kwargs: 75)
     monkeypatch.setattr("os.execl", lambda *_args: pytest.fail("a foreground invocation cannot be parked"))
     for env, args in [({}, {"no_supervise": True}), ({"HERMES_GATEWAY_NO_SUPERVISE": "1"}, {}),
                       ({"HERMES_S6_SUPERVISED_CHILD": "1"}, {}), ({}, {"force": True})]:

@@ -66,3 +66,15 @@ def test_the_compaction_row_keeps_active_work_and_its_parents(tmp_path: Path) ->
     assert board(ctx.state).injection_text() == expected
     _call(ctx, todos=[{"id": "c", "status": "cancelled"}], merge=True)
     assert board(ctx.state).injection_text() is None
+
+
+def test_a_list_past_the_cap_says_what_it_dropped(tmp_path: Path) -> None:
+    """Harness item 6: past 256 items `main` drops the rest without a word, and the model believes they are kept.
+    The answer names the cap, how many were kept and how many dropped; a list within the cap says nothing."""
+    ctx = _ctx(tmp_path / "home")
+    many = [{"id": str(n), "content": f"step {n}", "status": "pending"} for n in range(300)]
+    answer = _call(ctx, todos=many)
+    assert answer["summary"]["total"] == 256
+    assert answer["dropped"] == ("The list holds at most 256 items: kept the first 256 of 300, dropped 44. "
+                                 "Finish or remove items before adding more.")
+    assert "dropped" not in _call(ctx, todos=PLAN) and "dropped" not in _call(ctx)

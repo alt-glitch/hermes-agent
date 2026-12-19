@@ -13,34 +13,26 @@
  *   (`answered`) or on Dismiss (`dismissed`, after which the tray offers it again for this window).
  */
 
-import { ledgerOf } from './guidance'
+import { FINISHED_TASK_CHATS_KEPT, ledgerText, readLedger, withGuidanceMark } from './guidance'
 
-export const FINISHED_TASK_CHATS_KEPT = 2
+export { FINISHED_TASK_CHATS_KEPT }
 export const AWAY_AFTER_MS = 30 * 24 * 60 * 60 * 1000
 
 export type LandingMoment = 'first' | 'back' | 'away'
 export type CheckInMark = 'answered' | 'dismissed'
 
 export const isNewcomer = (raw: string | undefined): boolean =>
-  ledgerOf(raw)['renameSplash'] === 'not_applicable'
+  readLedger(raw).renameSplash === 'not_applicable'
 
-/** The stored chats, as main's sanitize reads them: distinct non-empty ids, at most two. */
-const finishedOf = (ledger: Readonly<Record<string, unknown>>): readonly string[] => {
-  const chats = ledger['finishedTaskChats']
-  if (!Array.isArray(chats)) return []
-  const ids = chats.filter((id): id is string => typeof id === 'string' && id.length > 0)
-  return [...new Set(ids)].slice(0, FINISHED_TASK_CHATS_KEPT)
-}
-
-export const finishedChats = (raw: string | undefined): number => finishedOf(ledgerOf(raw)).length
+export const finishedChats = (raw: string | undefined): number => readLedger(raw).finishedTaskChats.length
 
 /** The ledger with `chat` counted, or null when it does not move the count. */
 export const withFinishedChat = (raw: string | undefined, chat: string): string | null => {
-  const ledger = ledgerOf(raw)
-  const chats = finishedOf(ledger)
+  const ledger = readLedger(raw)
+  const chats = ledger.finishedTaskChats
   if (!isNewcomer(raw) || !chat || chats.includes(chat) || chats.length >= FINISHED_TASK_CHATS_KEPT)
     return null
-  return JSON.stringify({ ...ledger, finishedTaskChats: [...chats, chat] })
+  return ledgerText({ ...ledger, finishedTaskChats: [...chats, chat] })
 }
 
 /** What a newcomer's empty chat says; null for anyone else. `lastActivity` is the newest chat's last
@@ -55,10 +47,7 @@ export const landingMoment = (
   return lastActivity !== null && now - lastActivity >= AWAY_AFTER_MS ? 'away' : 'back'
 }
 
-export const checkInMark = (raw: string | undefined): CheckInMark | null => {
-  const mark = ledgerOf(raw)['checkIn']
-  return mark === 'answered' || mark === 'dismissed' ? mark : null
-}
+export const checkInMark = (raw: string | undefined): CheckInMark | null => readLedger(raw).checkIn
 
 /** Due for a newcomer with two finished-task chats and no mark, or brought back from the tray. */
 export const checkInDue = (raw: string | undefined, reopened: boolean): boolean =>
@@ -66,8 +55,7 @@ export const checkInDue = (raw: string | undefined, reopened: boolean): boolean 
 
 /** An answer retires it for good; Dismiss puts it in the tray unless it was answered already. */
 export const withCheckIn = (raw: string | undefined, mark: CheckInMark): string | null => {
-  const ledger = ledgerOf(raw)
   const before = checkInMark(raw)
   if (before === mark || (mark === 'dismissed' && before === 'answered')) return null
-  return JSON.stringify({ ...ledger, checkIn: mark })
+  return ledgerText(withGuidanceMark(readLedger(raw), 'checkIn', mark))
 }

@@ -252,5 +252,6 @@ def test_preview_with_no_skills_has_a_readable_report_but_no_schedule(tmp_path: 
     output = command(tmp_path, "run", "--consolidate", "--dry-run")
     assert "skipped (no candidates)" in output
     assert _report(tmp_path)["counts"]["after"] == 0
+    report = json.loads((tmp_path / "skills" / ".curator_state").read_text())["last_report_path"]
     status = command(tmp_path, "status")
-    assert "last run: never" in status and "REPORT.md" in status
+    assert "  last run:       never\n" in status and f"  last report:    {report}\n" in status

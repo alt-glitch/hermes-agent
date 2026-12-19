@@ -65,6 +65,7 @@ class Options:
     checkpoints: bool = False
     ignore_user_config: bool = False
     ignore_rules: bool = False
+    hygiene: bool = False           # `chat -q` answers over `main`'s gateway runtime: its session hygiene first
 
     def session(self) -> SessionOptions:
         from hermes.agent import SessionOptions
@@ -102,7 +103,7 @@ def parse(ctx: Context) -> Launch:
                   continue_name=getattr(args, "continue_last", False) or False,
                   create_if_missing=bool(getattr(args, "create_if_missing", False)), images=images,
                   no_restore_cwd=pinned(args),
-                  options=replace(chosen, oneshot=True, stream_deltas=streaming) if single else chosen)
+                  options=replace(chosen, oneshot=True, stream_deltas=streaming, hygiene=True) if single else chosen)
 
 
 def options(args: Any, environ: Mapping[str, str], *, source: str) -> Options:

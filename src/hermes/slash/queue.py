@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, indent, number
+from hermes.slash.reply import Call, Effect, Host, Queued, Reply, Span, Tone, indent, number
 
 _PREVIEW = 80
 
@@ -139,6 +139,21 @@ def steer(call: Call[Host]) -> Reply:
                           payload=payload)
 
 
+def steer_app(call: Call[Host]) -> Reply:
+    """`/steer <prompt>` in the terminal UI and the desktop, in `main`'s `tui_gateway` words (`_cmd_steer`): into
+    the running turn after its next tool call; with no turn running it is sent as the next turn (an idle agent's
+    steer would wait for the next turn's first tool boundary, #64578)."""
+    payload = call.args.strip()
+    if not payload:
+        return Reply.say("usage: /steer <prompt>", tone=Tone.ERROR)
+    shown = f"{payload[:80]}{'...' if len(payload) > 80 else ''}"
+    if call.host.busy:
+        return Reply.say(f"⏩ Steer queued — arrives after the next tool call: {shown}", effect=Effect.STEER,
+                         payload=payload)
+    # sent as a message is (SUBMIT carries a draft conversation's `create`, so the first line may be a steer)
+    return Reply.say(f"No agent running; sent as next turn: {shown}", effect=Effect.SUBMIT, payload=payload)
+
+
 @dataclass(frozen=True, slots=True)
 class Waiting:
     """An input the server holds for a conversation, in the order it will run (`queue.changed`'s rows)."""
@@ -214,7 +229,11 @@ def queue_app(call: Call[ServerQueue]) -> Reply:
 
 
 def _ascii_position(token: str) -> bool:
-    return token.isascii() and token.isdigit()
+    """`main`'s terminal UI `indexToken`: ASCII digits making a safe integer (anything else is a prompt word)."""
+    return token.isascii() and (n := number(token)) is not None and n <= _SAFE_INTEGER
+
+
+_SAFE_INTEGER = 2**53 - 1   # JavaScript's Number.MAX_SAFE_INTEGER
 
 
 def _clip(text: str) -> str:

@@ -77,6 +77,13 @@ def test_a_core_era_key_and_a_name_only_in_the_list(tmp_path: Path) -> None:
     assert not (home / "plugins").exists()
 
 
+# Files main's providers write in the home (their upstream code): left for main or a later version to read.
+PROVIDER_STATE = {"honcho": {"honcho.json": '{"workspace": "kept", "peerName": "ada"}\n'},
+                  "hindsight": {"hindsight/config.json": '{"bank_id": "kept"}\n'},
+                  "holographic": {"memory_store.db": "not a real database, only bytes to keep\n"},
+                  "supermemory": {"supermemory.json": '{"container_tag": "kept"}\n'}}
+
+
 @pytest.mark.parametrize("name", sorted(LEFT_OUT_MEMORY))
 def test_a_left_out_memory_provider_falls_back_to_built_in_memory(tmp_path: Path, name: str) -> None:
     home = tmp_path / "home"
@@ -89,6 +96,12 @@ def test_a_left_out_memory_provider_falls_back_to_built_in_memory(tmp_path: Path
                   f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
         (home / "config.yaml").write_text(config)
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        # What the provider kept in the home under main: its catalog plugin folder and the state it wrote there.
+        own = {f"plugins/{name}/plugin.yaml": f"name: {name}\nkind: memory\n",
+               f"plugins/{name}/__init__.py": "# the provider\n", **PROVIDER_STATE.get(name, {})}
+        for relative, text in own.items():
+            (home / relative).parent.mkdir(parents=True, exist_ok=True)
+            (home / relative).write_text(text)
         sentence = (f"{LEFT_OUT_MEMORY[name]} is not available in this version of Hermes: built-in memory is used "
                     "instead.")
         turn = hermes(home, "-z", "Say hello.")
@@ -100,6 +113,7 @@ def test_a_left_out_memory_provider_falls_back_to_built_in_memory(tmp_path: Path
         setup = hermes(home, "memory", "setup", name)
         assert setup.returncode == 1 and f"{sentence} Its folder" in setup.stdout, setup.stdout
         assert (home / "config.yaml").read_text() == config
+        assert {relative: (home / relative).read_text() for relative in own} == own
     finally:
         server.shutdown()
         server.server_close()

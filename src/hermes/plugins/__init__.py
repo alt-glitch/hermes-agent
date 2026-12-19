@@ -46,7 +46,7 @@ _WHERE = {
     "disable": "installation.ops", "enable": "installation.ops", "install": "installation.ops",
     "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
     "CatalogPin": "installation.records", "Record": "installation.records",
-    "left_out": "scope", "left_out_command": "scope",
+    "left_out": "scope", "left_out_command": "scope", "plugin_commands": "bindings.slash",
     "prepare_at_start": "installation.prepared", "prepare_every_profile": "installation.prepared",
     "enable_defaults_at_start": "installation.defaults",
 }
@@ -89,6 +89,7 @@ __all__ = [
     "notify_memory_renamed",
     "open_delegation",
     "platform_specs",
+    "plugin_commands",
     "plugin_pages",
     "plugin_table",
     "plugin_terminals",
@@ -135,6 +136,7 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.profile_memory import create_with_memory, notify_memory_renamed
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.skills import profile_skill_dirs, skill_dirs
+    from hermes.plugins.bindings.slash import plugin_commands
     from hermes.plugins.bindings.terminal import BoundTerminal, plugin_terminals, terminal_choices
     from hermes.plugins.bindings.tools import plugin_table, plugin_toolsets, tool_specs
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry

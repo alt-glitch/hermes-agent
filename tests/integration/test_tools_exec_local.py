@@ -196,3 +196,26 @@ def test_one_wait_on_a_slow_job_returns_its_end_and_exit_code(ctx: ToolContext) 
     assert manage(ctx, action="poll", session_id=sid)["status"] == "running"
     ended = manage(ctx, action="wait", session_id=sid, timeout=30)
     assert (ended["status"], ended["exit_code"]) == ("exited", 3)
+
+
+def test_finished_processes_leave_memory_past_mains_cap_and_stay_readable(ctx: ToolContext) -> None:
+    """Harness item 55: a long conversation kept every finished process (and its 200 000-character tail) in memory.
+    As `main` (`MAX_PROCESSES` 64, `_prune_if_needed`), the oldest finished one is forgotten when 64 are held; a
+    forgotten one whose saved result is still kept (the 64 newest, `RESULT_KEEP_N`) is still answered by id, and a
+    running one is never forgotten."""
+    from hermes.tools.exec.environment import existing_processes
+
+    keeper = run(ctx, command="sleep 30", background=True)["session_id"]
+    started = []
+    for n in range(70):
+        started.append(sid := run(ctx, command=f"echo done-{n}", background=True)["session_id"])
+        assert manage(ctx, action="wait", session_id=sid, timeout=10)["exit_code"] == 0
+    procs = existing_processes(ctx.state)
+    assert procs is not None
+    held = {p.id for p in procs.all()}
+    assert len(held) == 64 and keeper in held
+    gone = [n for n, sid in enumerate(started) if sid not in held]
+    assert gone == list(range(len(gone))) and len(gone) == 7, gone   # the oldest finished ones, in order
+    assert manage(ctx, action="poll", session_id=keeper)["status"] == "running"
+    newest_gone = gone[-1]
+    assert f"done-{newest_gone}" in json.dumps(manage(ctx, action="log", session_id=started[newest_gone]))

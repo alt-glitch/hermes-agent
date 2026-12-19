@@ -195,10 +195,11 @@ def toolset_of(name: str, surface: ToolSurface) -> str:
 
 _OUTCOMES: Final[dict[Status, m.ToolOutcome]] = {
     Status.OK: "success", Status.ERROR: "failed", Status.DENIED: "blocked", Status.INVALID: "failed",
-    Status.UNKNOWN_TOOL: "failed", Status.NOT_RUN: "cancelled", Status.OUTCOME_UNKNOWN: "cancelled"}
+    Status.UNKNOWN_TOOL: "failed", Status.NOT_RUN: "cancelled", Status.OUTCOME_UNKNOWN: "cancelled",
+    Status.TIMED_OUT: "timed_out"}
 _ERRORS: Final = {Status.OK: "none", Status.ERROR: "tool_error", Status.DENIED: "blocked",
                   Status.INVALID: "invalid_arguments", Status.UNKNOWN_TOOL: "invalid_arguments",
-                  Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted"}
+                  Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted", Status.TIMED_OUT: "timeout"}
 
 
 def tool_failed(event: ToolFinished) -> bool:
@@ -246,7 +247,8 @@ def compaction_class(event: CompactionEnded) -> tuple[Literal["failed", "skipped
 
 
 _COMPACTION_TRIGGERS: Final[Mapping[str, Literal["auto", "manual", "overflow"]]] = {
-    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "overflow": "overflow", "manual": "manual"}
+    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "hygiene": "auto", "overflow": "overflow",
+    "manual": "manual"}
 
 
 def reply_issue(reply: AssistantTurn) -> m.ReplyIssue:
@@ -642,7 +644,9 @@ def _terminal(result: TurnResult) -> tuple[m.TaskOutcome, m.EndReason, m.Termina
             return "cancelled", "user_cancelled", "user_cancelled"
         case EndReason.BUDGET:
             return "failed", "iteration_limit", "system_aborted"
-        case EndReason.ANSWER:
+        case EndReason.ANSWER | EndReason.ERROR:   # `main`: local_processing_error is not a failed turn
             return "success", "completed", "none"
         case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             return "failed", "failed", "none"
+        case EndReason.REFUSED:   # `Session.turn` refuses before a metered turn starts, as `main` counts none
+            raise AssertionError("a refused message never starts a metered turn")

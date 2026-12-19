@@ -10,6 +10,12 @@ a seeded update-check cache or a `-p` profile. The baseline runs that tree's own
 own. stdout and the exit code must match byte for byte. The network is cut for both (a dead
 proxy), so a status that needs GitHub is unknown on both sides. Skipped when the baseline venv
 is absent.
+
+Disk: the session checks the baseline out once, into a reference tree whose files are made
+read-only; every case's clone gets its own `.git` and index but hard links to those files, so the
+~55 trees of a session cost one checkout (about 90 MB), not one each (about 4 GB). A step that
+edits a tree's file replaces the link (`_rewrite`); an in-place write by either program fails on
+the read-only file instead of changing every tree at once.
 """
 
 import json
@@ -72,6 +78,7 @@ class World:
     base: Path
     origin: Path
     env: dict[str, str]
+    reference: Path  # the sparse checkout of main every clone links its files to (read-only files)
     packaged: Path | None = None
 
     def push_empty(self, origin: Path, count: int) -> None:
@@ -82,22 +89,39 @@ class World:
             git("-C", origin, "update-ref", "refs/heads/main", sha, env=self.env)
 
     def clone(self, name: str, *args: str, url: str | None = None) -> Path:
+        """A sparse clone of main at the baseline commit, as `git checkout` would leave it: its files are hard
+        links to the reference tree's (same paths, same bytes), its index is built from HEAD over them."""
         co = self.base / name
         git("clone", "-q", "--no-checkout", *args, url or self.origin, co, env=self.env)
         git("-C", co, "sparse-checkout", "set", "--no-cone", *SPARSE, env=self.env)
-        git("-C", co, "checkout", "-q", "main", env=self.env)
+        assert git("-C", co, "rev-parse", "HEAD", env=self.env) == BASELINE_COMMIT
+        _link_tree(self.reference, co)
+        git("-C", co, "reset", "-q", env=self.env)  # the index from HEAD; the working tree is not written
+        git("-C", co, "sparse-checkout", "reapply", env=self.env)  # skip-worktree bits outside the patterns
         return co
 
     def package(self, stamp: dict | None, method: str | None = None) -> Path:
         if self.packaged is None:
             self.packaged = self.base / "packaged"
-            shutil.copytree(self.clone("pkgsrc", "--shared"), self.packaged, ignore=shutil.ignore_patterns(".git"))
+            _link_tree(self.reference, self.packaged)
         for name, value in (("install-stamp.json", stamp and json.dumps(stamp)), (".install_method", method)):
             target = self.packaged / name
             target.unlink(missing_ok=True)
             if value is not None:
                 target.write_text(value)
         return self.packaged
+
+
+def _link_tree(source: Path, target: Path) -> None:
+    """*source*'s working tree (not its `.git`) at *target*: new directories, every file a hard link."""
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns(".git"), copy_function=os.link, symlinks=True,
+                    dirs_exist_ok=True)
+
+
+def _rewrite(path: Path, text: str) -> None:
+    """Edit a tree's file: a new file in place of the link, so no other tree sees the edit."""
+    path.unlink()
+    path.write_text(text)
 
 
 @pytest.fixture(scope="session")
@@ -111,7 +135,16 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> World:
         git("-C", origin, "update-ref", "-d", ref, env=env)
     git("-C", origin, "update-ref", "refs/heads/main", BASELINE_COMMIT, env=env)
     git("-C", origin, "symbolic-ref", "HEAD", "refs/heads/main", env=env)
-    return World(base, origin, env)
+    # Serve `--filter=blob:none` (the shallow case's clone) as asked: otherwise git sends every blob (~120 MB).
+    git("-C", origin, "config", "uploadpack.allowFilter", "true", env=env)
+    reference = base / "reference"
+    git("clone", "-q", "--no-checkout", "--shared", origin, reference, env=env)
+    git("-C", reference, "sparse-checkout", "set", "--no-cone", *SPARSE, env=env)
+    git("-C", reference, "checkout", "-q", "main", env=env)
+    for file in (reference / name for name in git("-C", reference, "ls-files", env=env).splitlines()):
+        if file.is_file() and not file.is_symlink():
+            file.chmod(file.stat().st_mode & 0o555)
+    return World(base, origin, env, reference)
 
 
 def _commit(co: Path, world: World, count: int) -> None:
@@ -151,7 +184,7 @@ def _variant(name: str, *steps: list[str], clone: tuple[str, ...] = ("--shared",
         for step in steps:
             git("-C", co, *step, env=world.env)
         if edit:
-            (co / edit).write_text((co / edit).read_text() + "\nedited\n")
+            _rewrite(co / edit, (co / edit).read_text() + "\nedited\n")
         return co
     return build
 
@@ -161,7 +194,7 @@ def _tagged(world: World) -> Path:
     git("-C", co, "tag", "v0.5.0", "HEAD~4", env=world.env)
     git("-C", co, "tag", "v0.4.9", "HEAD~6", env=world.env)
     git("-C", co, "tag", "v1.0.0-rc1", "HEAD~1", env=world.env)
-    (co / "README.md").write_text("dirty\n")
+    _rewrite(co / "README.md", "dirty\n")
     return co
 
 
@@ -265,10 +298,14 @@ def _with_stamp(world: World, name: str, *, live: bool) -> Path:
     return co
 
 
-def _home(case: Case, world: World, root: Path, side: str) -> Path:
+def _home(case: Case, world: World, root: Path, side: str, *, installed: bool = True) -> Path:
+    """The home *root* reports against; *installed*: the installer or `hermes update` put this root's install
+    folder in it (`installs/<id>/`, PM's state), where the report keeps its cache."""
     home = world.base / "homes" / f"{case.name}-{side}"
     home.mkdir(parents=True)
     iid = install_id(str(root))
+    if installed:
+        (home / "installs" / iid).mkdir(parents=True)
     if case.config:
         (home / "config.yaml").write_text(case.config.replace("{id}", iid))
     for rel, text in case.files.items():
@@ -348,6 +385,19 @@ def test_warm_stamp_runs_no_git_and_matches(world: World) -> None:
     assert (home / "installs" / install_id(str(root)) / "version-stamp.json").is_file()
 
 
+def test_a_report_writes_nothing_into_a_home_this_root_is_not_installed_in(world: World) -> None:
+    """A checkout run against a home that holds no install of it (another machine's copy, a source checkout):
+    the report computes every fact and keeps none, neither the stamp nor the update check's cache."""
+    case = Case("foreign", _ahead_behind(1, 1))
+    root = case.tree(world)
+    home = _home(case, world, root, "new", installed=False)
+    (home / "config.yaml").write_text("model: x\n")
+    before = sorted(p.relative_to(home) for p in home.rglob("*"))
+    first, again = run_new(root, home, world, case), run_new(root, home, world, case)
+    assert first.returncode == 0 and first.stdout == again.stdout, first.stderr
+    assert sorted(p.relative_to(home) for p in home.rglob("*")) == before
+
+
 def test_dirty_is_as_of_the_last_refresh(world: World) -> None:
     """Intended difference: editing a tracked file shows `.dirty` once something rewrites the
     index (any git status, add, commit, checkout); the old code ran `git status` on every start."""
@@ -355,7 +405,7 @@ def test_dirty_is_as_of_the_last_refresh(world: World) -> None:
     root = case.tree(world)
     home = _home(case, world, root, "new")
     before = run_new(root, home, world, case).stdout
-    (root / "README.md").write_text("edited\n")
+    _rewrite(root / "README.md", "edited\n")
     assert run_new(root, home, world, case).stdout == before
     git("-C", root, "add", "README.md", env=world.env)
     after = run_new(root, home, world, case).stdout

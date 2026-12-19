@@ -6,6 +6,7 @@ whose capability the host lacks, and `build` refuses a command the surface does 
 """
 
 from hermes.slash import (
+    agents,
     automations,
     backup_command,
     billing,
@@ -18,8 +19,10 @@ from hermes.slash import (
     insights,
     login,
     queue,
+    reload,
     reports,
     rollback,
+    save_command,
     session,
     settings,
     skills,
@@ -40,10 +43,14 @@ BASE = Group[Host]({
     "title": session.title,
     "resume": session.resume,
     "autoprune": session.autoprune,
-    "steer": queue.steer,
     "reasoning": settings.reasoning,
     "insights": insights.insights,
 })
+
+# `/steer` where the host keeps its own queue (the classic REPL; a chat's /steer is the gateway's own arm), and the
+# terminal UI's and the desktop's (`main`'s `tui_gateway` words: sent as the next turn when nothing runs).
+STEER = Group[Host]({"steer": queue.steer})
+APP_STEER = Group[Host]({"steer": queue.steer_app})
 
 # `/stop` where the host reaches no background work (the classic REPL; a chat's /stop is the gateway's own arm),
 # and where it does (the terminal UI and the desktop).
@@ -86,6 +93,7 @@ APPROVALS = Group[Host]({"approvals": settings.approvals})
 CHAT_WORKFLOWS = Group[Host]({"plan": workflows.plan_chat, "learn": workflows.learn_chat})
 CHAT_INFO = Group[Host]({"version": info.version_chat})
 CHAT_ROLLBACK = Group[rollback.Rollbacks]({"rollback": rollback.rollback_chat})
+CHAT_AGENTS = Group[agents.Watches]({"agents": agents.agents_chat})
 APP_DIFF = Group[diff.Diffs]({"diff": diff.diff_app})
 PAUSE = Group[Host]({"pause": estop.pause})
 APP_INIT = Group[Workdirs]({"init": workflows.init_app})
@@ -101,7 +109,13 @@ APP_YOLO = Group[settings.Bypasses]({"yolo": settings.yolo_app})
 APP_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_app})
 CHAT_GOAL = Group[goal_command.GoalHost]({"goal": goal_command.goal_chat})
 APP_ASIDE = Group[session.Asides]({"btw": session.btw_app})
+CHAT_ASIDE = Group[session.Asides]({"btw": session.btw_chat})
 APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
+CHAT_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_chat})
+APP_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_app})
+APP_SAVE = Group[save_command.Saves]({"save": save_command.save_app})
+CHAT_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_chat})
+REFINE = Group[session.Refines]({"refine": session.refine})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
 APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})
 # `hermes curator` and `hermes kanban` as slash commands (`main` ran their handlers in-process); a chat's /kanban
