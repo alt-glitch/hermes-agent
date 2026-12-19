@@ -25,12 +25,14 @@ import {
   KEYBINDS_PREF,
   typesInFields,
   type Chord,
+  type UserBindings,
 } from '../settings/keymap'
 import { sessionTitle } from '../sessions/title'
 import { UpdatePanel } from '../updates/updates'
 import { focusFromWorkspace } from '../workspace/selection'
 import { WorktreeDialog } from '../workspace/worktree-dialog'
 import { Palette } from './palette'
+import { composerTakesKey, typedChar, typeIntoComposer } from './type-to-focus'
 import { FindBar } from './find-bar'
 import type { FindRequest } from './find'
 import {
@@ -168,6 +170,30 @@ const PAGES_ITSELF = [
   '.workspace-xterm',
 ].join(',')
 
+// Keys the composer reads itself (send, steer, @, /, ?, Esc): outside it they bind nothing.
+const COMPOSER_OWN = new Set([
+  'composer.send',
+  'composer.steer',
+  'composer.mention',
+  'composer.slash',
+  'composer.help',
+  'composer.cancel',
+])
+
+/**
+ * Type-to-focus (main use-keybinds.ts: an unbound printable focuses the composer and types; the soft `/`
+ * of composer.focus types itself). True when the press went to the composer.
+ */
+const typeToComposer = (event: KeyboardEvent, chord: Chord, user: UserBindings, route: Route): boolean => {
+  const typed = typedChar(event)
+  if (typed === null || !composerTakesKey(event, route)) return false
+  const bound = actionsPressedBy(chord, user).filter(action => !COMPOSER_OWN.has(action))
+  if (bound.some(action => action !== 'composer.focus')) return false
+  if (!typeIntoComposer(typed)) return false
+  event.preventDefault()
+  return true
+}
+
 // Printable keys belong to the focused control. Portal's [ shortcut also works
 // from buttons and splitters, but never inside an editor or another open surface.
 const keepForControl = (event: KeyboardEvent, chord: Chord): boolean => {
@@ -188,7 +214,10 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || composing(event)) return
       const chord = chordOfPress(event, platform)
-      if (chord === null || keepForControl(event, chord)) return
+      if (chord === null) return
+      const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
+      if (typeToComposer(event, chord, user, services.route.get())) return
+      if (keepForControl(event, chord)) return
       // A held key repeats a page (main pages on every repeat); other commands run once per press.
       if (event.repeat && !paging(chord)) return
       // Readline control letters (history, clear, EOF, word erase…) belong to
@@ -203,7 +232,6 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
         event.target.closest('.workspace-xterm')
       )
         return
-      const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
       const actions = actionsPressedBy(chord, user).filter(action => RUNS[action] !== undefined)
       // Number keys overlap in the shipped map. Explicit bindings win, followed
       // by a visible tab strip. With tabs hidden the chord picks a profile.
