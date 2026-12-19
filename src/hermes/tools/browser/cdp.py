@@ -26,6 +26,11 @@ class CdpError(RuntimeError):
     pass
 
 
+class Disconnected(OSError):
+    """The browser's DevTools socket failed (its handshake, or it closed mid-call): a network error like any other,
+    so a caller that handles a refused connection handles this one too."""
+
+
 def redact_cdp_url(text: object) -> str:
     """A CDP endpoint's path token, credential parameters and password can drive a remote browser:
     never echo them (the kernel's one rule, `hermes.core.redact.cdp_url`)."""
@@ -54,7 +59,18 @@ def connect(url: str, environ: Mapping[str, str], timeout: float) -> Any:
 
 def call_once(url: str, method: str, params: Mapping[str, Any], target_id: str | None, timeout: float,
               environ: Mapping[str, str]) -> dict[str, Any]:
-    """One CDP command on a fresh connection; with *target_id*, inside a flattened session on that tab."""
+    """One CDP command on a fresh connection; with *target_id*, inside a flattened session on that tab. A socket
+    that fails raises `Disconnected`."""
+    from websockets.exceptions import WebSocketException
+
+    try:
+        return _call_once(url, method, params, target_id, timeout, environ)
+    except WebSocketException as error:
+        raise Disconnected(str(error)) from error
+
+
+def _call_once(url: str, method: str, params: Mapping[str, Any], target_id: str | None, timeout: float,
+               environ: Mapping[str, str]) -> dict[str, Any]:
     with connect(url, environ, timeout) as ws:
         ids = itertools.count(1)
 

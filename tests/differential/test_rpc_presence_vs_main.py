@@ -13,9 +13,11 @@ its clock back) is the case a report saying the person has been idle longer than
 """
 
 import json
+import operator
 import os
 import random
 import subprocess
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +62,7 @@ def _ours(sequences: list[list[list[Any]]]) -> list[list[list[Any] | None]]:
     out = []
     for steps in sequences:
         now = [0.0]
-        presence = Presence(clock=lambda: now[0])
+        presence = Presence(clock=partial(operator.getitem, now, 0))
         reads: list[list[Any] | None] = []
         for t, op, params in steps:
             now[0] = t

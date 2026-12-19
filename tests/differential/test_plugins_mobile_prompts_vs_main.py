@@ -231,7 +231,8 @@ def _connector(tmp_path: Path, relay: Relay, events: list[QuestionOpen]) -> list
     _paired(home, relay)
     shutil.rmtree(home / "plugins")   # the stand-in host loads the port itself
     plugin = _Redacting(id="hermes-mobile-app-connector", root=PORT, data_dir=tmp_path / "data", home=home,
-                        secrets={"HERMES_MOBILE_PUSH_RELAY_URL": relay.url, "HERMES_MOBILE_PUSH_INSTALL_KEY": INSTALL_KEY})
+                        secrets={"HERMES_MOBILE_PUSH_RELAY_URL": relay.url,
+                                 "HERMES_MOBILE_PUSH_INSTALL_KEY": INSTALL_KEY})
     before = len(relay.received)
     push.turn_started(TurnStart(events[0].session_id, 1, "Sign me in.", "desktop"), plugin)
     for event in events:
