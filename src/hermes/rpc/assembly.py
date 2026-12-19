@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from hermes.tools.browser.vault.sources import Sessions
     from hermes.tools.desktop.screen import Display
     from hermes.tools.mcp import Hub
+    from hermes.tools.mcp.signins import SignIns
     from hermes.tools.toolsets import Selection
 
 
@@ -90,6 +91,9 @@ class Services:
     # Password managers unlocked in this process (handlers/vault.py); created on first use.
     vault_sessions: Sessions | None = None
     vault_sessions_lock: threading.Lock = field(default_factory=threading.Lock)
+    # MCP browser sign-ins started in this process (handlers/mcp.py); created on first use.
+    mcp_signins: SignIns | None = None
+    mcp_signins_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.

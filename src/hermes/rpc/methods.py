@@ -20,6 +20,7 @@ from typing import Literal
 
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
+from hermes.rpc import billing_types as bl
 from hermes.rpc import bot_types as bt
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
@@ -1464,6 +1465,9 @@ class ProviderRef:
 class LoginStart(ProviderRef):
     """Only an explicit upgrade can replace the free tier and move its apps."""
     upgrade: bool = False
+    step_up: bool = False
+    """Nous only: the signed-in account signs in again asking also for `billing:manage` (main's
+    `step_up_nous_billing_scope`: Remote Spending, granted only when an admin ticks "Allow Remote Spending")."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1511,6 +1515,9 @@ class LoginDone:
     kind: Literal["done"] = "done"
     label: str
     transfer: LoginTransfer | None = None
+    remote_spending: bool | None = None
+    """A Nous step-up: whether the Portal granted `billing:manage` (it silently narrows the scope when the person
+    did not allow Remote Spending). None for every other sign-in."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2208,6 +2215,10 @@ class BillingTier:
     price_usd: str | None
     monthly_credits: str | None
     current: bool
+    tier_id: str = ""
+    """The stable id `subscription.preview` / `change` / `upgrade` take ("" when the Portal sent none)."""
+    tier_order: int = 0
+    """Ranks the tiers: above the current one is an upgrade (charges now), below a scheduled downgrade."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2229,10 +2240,34 @@ class BillingState:
     cycle_ends_at: str | None = None
     cancel_at_period_end: bool | None = None
     tiers: tuple[BillingTier, ...] = ()
+    can_change_plan: bool = False
+    """main's can_change_plan: the Portal's own answer when it sends one, else an OWNER or ADMIN role."""
+    team: bool = False
+    """A team plan: changed on the Portal by its admins, not here."""
+    pending_tier_name: str = ""
+    """A scheduled downgrade's tier ("" when none); `subscription.resume` clears it, or a cancellation."""
+    pending_at: str = ""
+    cancellation_effective_at: str = ""
 
 
 BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",
                        Lane.PLUGIN)
+BILLING_CHARGE = Method("billing.charge", bl.BuyCredits, bl.CreditsCharge, "Buy Nous credits with the card on file.",
+                        Lane.PLUGIN)
+BILLING_CHARGE_STATUS = Method("billing.charge_status", bl.ChargeRef, bl.ChargeStatus,
+                               "Read whether a credits charge has settled.", Lane.PLUGIN)
+BILLING_AUTO_RELOAD = Method("billing.auto_reload", bl.SetAutoReload, bl.BillingChanged,
+                             "Turn Nous credit auto-reload on or off.", Lane.PLUGIN)
+BILLING_KEEP_GOING = Method("billing.keep_going_on_credits", bl.SetKeepGoing, bl.BillingChanged,
+                            "Let a plan with usage windows keep going on credits.", Lane.PLUGIN)
+SUBSCRIPTION_PREVIEW = Method("subscription.preview", bl.PlanRef, bl.PlanPreview,
+                              "Quote what choosing a plan would do, charging nothing.", Lane.PLUGIN)
+SUBSCRIPTION_CHANGE = Method("subscription.change", bl.ChangePlan, bl.PlanChanged,
+                             "Schedule a plan downgrade or a cancellation at the end of the period.", Lane.PLUGIN)
+SUBSCRIPTION_RESUME = Method("subscription.resume", Empty, bl.PlanChanged,
+                             "Clear a scheduled downgrade or cancellation.", Lane.PLUGIN)
+SUBSCRIPTION_UPGRADE = Method("subscription.upgrade", bl.UpgradePlan, bl.PlanUpgrade,
+                              "Upgrade the plan now, charging the card on file.", Lane.PLUGIN)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2926,6 +2961,9 @@ MCP_FILTER = Method("mcp.filter", mt.FilterMcp, Ok, "Choose an MCP server's tool
 MCP_REMOVE = Method("mcp.remove", mt.McpRef, Ok, "Remove an MCP server and tokens.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_PROBE = Method("mcp.probe", mt.McpRef, mt.McpProbe, "Connect once and list an MCP server's tools.", Lane.PLUGIN)
 MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
+MCP_LOGIN_POLL = Method("mcp.login.poll", mt.McpSignInRef, mt.McpSignIn, "Whether a started MCP sign-in came back.")
+MCP_LOGIN_CANCEL = Method("mcp.login.cancel", mt.McpSignInRef, mt.McpSignIn,
+                          "Cancel an MCP sign-in still waiting for the browser.", Lane.CONTROL)
 MCP_LOGOUT = Method("mcp.logout", mt.McpRef, Ok, "Clear an MCP server's sign-in.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_SET_KEY = Method("mcp.set_key", mt.SetMcpKey, mt.McpKeySaved, "Save an MCP server's API key to the profile's .env.",
                      Lane.WRITE, (ev.ConfigChanged,))
@@ -3028,7 +3066,9 @@ METHODS: tuple[Method, ...] = (
     MEMORY_STATUS,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE, BROWSER_REAL_PROFILE, VAULT_SOURCES, VAULT_SOURCE_SET,
     VAULT_UNLOCK, VAULT_LOCK,
-    BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    BILLING_STATE, BILLING_CHARGE, BILLING_CHARGE_STATUS, BILLING_AUTO_RELOAD, BILLING_KEEP_GOING,
+    SUBSCRIPTION_PREVIEW, SUBSCRIPTION_CHANGE, SUBSCRIPTION_RESUME, SUBSCRIPTION_UPGRADE,
+    MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     LEARNING_GRAPH, LEARNING_NODE, LEARNING_EDIT, LEARNING_DELETE,
     CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
@@ -3048,7 +3088,8 @@ METHODS: tuple[Method, ...] = (
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
     CONNECTORS_TOOLS, CONNECTORS_POLICY,
     TERMINAL_BACKENDS, TERMINAL_BACKEND_SELECT,
-    MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
+    MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGIN_POLL, MCP_LOGIN_CANCEL,
+    MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
     LOCAL_MODELS_STATUS, LOCAL_MODELS_HARDWARE, LOCAL_MODELS_CATALOG, LOCAL_MODELS_JOBS, LOCAL_MODELS_JOB,
