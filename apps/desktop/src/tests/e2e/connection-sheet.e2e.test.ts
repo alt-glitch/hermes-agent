@@ -141,3 +141,26 @@ test(`portal: a connected app whose accounts cannot be read stays connected in i
     expect(text).not.toContain('Sign in with')
   })
 }, 120_000)
+
+test(`portal: an app not connected yet previews its tools by facet and offers its sign-in`, async () => {
+  const w = await World.create([])
+  world = w
+  const portal = await startWorld(w.home, 'not-connected')
+  const app = await w.launch({ env: { HERMES_PORTAL_BASE_URL: portal } })
+  await guard(w, app, 'connection-sheet-preview-portal', async () => {
+    await app.eval(`location.hash='#/connections'`)
+    await app.waitFor(`!!document.querySelector('[data-app="docs"] .conn-app-trigger')`, 'app card')
+    await app.click('[data-app="docs"] .conn-app-trigger')
+    await app.waitFor(`!!document.querySelector('${SHEET} [data-facet="destructive"]')`, 'facet preview')
+    const text = await app.text(SHEET)
+    expect(text).toContain('Sign in with Documents')
+    expect(text).not.toContain('CONNECTED')
+    expect(text).not.toContain('Available to agents')
+    expect(await app.text(`${SHEET} [data-facet="destructive"]`)).toContain('Starts off')
+    expect(await app.text(`${SHEET} [data-facet="read"]`)).toContain('Starts on')
+    expect(text).toContain('You can change these after you connect.')
+    expect(
+      await app.eval<boolean>(`!!document.querySelector('${SHEET} [data-tool-facets] [role=switch]')`),
+    ).toBe(false)
+  })
+}, 120_000)

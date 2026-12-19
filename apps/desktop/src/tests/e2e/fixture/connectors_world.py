@@ -3,7 +3,8 @@ Documents) connected with one account and five tools (two read, two write, one d
 kept in memory with a revision that moves on every write, and an account that can be removed. Signs the home given
 as the first argument in to it (a managed-tools login) and points the home's CONNECTOR_GATEWAY_URL at it, prints
 {"portal": url}, and stops when stdin closes. GET /__seen lists the writes that reached it. A second argument
-`no-accounts` makes the Portal's account list fail (503) while the gateway still reports the app connected."""
+`no-accounts` makes the Portal's account list fail (503) while the gateway still reports the app connected;
+`not-connected` starts with no account (the app listed, not connected)."""
 
 import base64
 import json
@@ -108,6 +109,8 @@ class World:
 def main() -> None:
     home = Path(sys.argv[1])
     world = World(accounts=sys.argv[2:3] != ["no-accounts"])
+    if sys.argv[2:3] == ["not-connected"]:
+        world.accounts = []
     try:
         (home / "auth.json").write_text(json.dumps({"version": 1, "active_provider": "nous", "providers": {"nous": {
             "access_token": _token(), "token_type": "Bearer", "expires_at": "2099-01-01T00:00:00+00:00",

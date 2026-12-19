@@ -211,10 +211,11 @@ export const ConnectionSheet = ({
                 write={write}
               />
             </section>
-            {snapshot.access === 'ready' && app.connected && (
+            {snapshot.access === 'ready' && (
               <ToolCards
                 app={app}
                 client={snapshot.client}
+                connected={app.connected}
                 key={tools}
                 profile={profile}
                 refresh={directory.refresh}
@@ -282,10 +283,13 @@ const ToolCards = ({
   profile,
   app,
   client,
+  connected,
   refresh,
 }: {
   readonly profile: string
   readonly app: ConnectorInfo
+  /** Not connected yet: main previews the facets ("Starts on", destructive "Starts off") with nothing to switch. */
+  readonly connected: boolean
   readonly client: WireClient
   readonly refresh: () => Promise<void>
 }) => {
@@ -298,22 +302,24 @@ const ToolCards = ({
   const available = t.t('features.connections.sheet.availableToAgents')
   return (
     <>
-      <section className={cn(CARD, 'conn-card-availability flex items-center gap-4')}>
-        <div className="min-w-0 flex-1">
-          <h3 className={CARD_TITLE}>{available}</h3>
-          <p className={CARD_BODY}>{t.t('features.connections.sheet.availableSubtitle')}</p>
-        </div>
-        <Switch
-          aria-label={available}
-          checked={rules !== null && rules.enabled && !rules.locked}
-          disabled={busy || rules.locked}
-          onCheckedChange={enabled => rules && void control.save(rules, { kind: 'connector', enabled })}
-        />
-      </section>
+      {connected && (
+        <section className={cn(CARD, 'conn-card-availability flex items-center gap-4')}>
+          <div className="min-w-0 flex-1">
+            <h3 className={CARD_TITLE}>{available}</h3>
+            <p className={CARD_BODY}>{t.t('features.connections.sheet.availableSubtitle')}</p>
+          </div>
+          <Switch
+            aria-label={available}
+            checked={rules !== null && rules.enabled && !rules.locked}
+            disabled={busy || rules.locked}
+            onCheckedChange={enabled => rules && void control.save(rules, { kind: 'connector', enabled })}
+          />
+        </section>
+      )}
       <section className={cn(CARD, 'conn-card-tools')}>
         <div className="flex items-center gap-2">
           <h3 className={CARD_TITLE}>{t.t('features.connections.sheet.toolPermissions')}</h3>
-          {rules && rules.tools.length > 0 && !review && (
+          {connected && rules && rules.tools.length > 0 && !review && (
             <Button
               className="conn-section-link ms-auto"
               data-view-tools
@@ -364,22 +370,37 @@ const ToolCards = ({
                       {t.t(FACET_DESCRIPTION[row.facet])}
                     </p>
                   </div>
-                  <Switch
-                    aria-label={label}
-                    checked={row.switchState !== 'off'}
-                    disabled={busy || row.locked || !rules.enabled || rules.locked}
-                    onCheckedChange={on =>
-                      void control.save(rules, {
-                        kind: 'tools',
-                        disabled: facetChange(rules.tools, off, row.facet, on),
-                      })
-                    }
-                    size="xs"
-                  />
+                  {connected ? (
+                    <Switch
+                      aria-label={label}
+                      checked={row.switchState !== 'off'}
+                      disabled={busy || row.locked || !rules.enabled || rules.locked}
+                      onCheckedChange={on =>
+                        void control.save(rules, {
+                          kind: 'tools',
+                          disabled: facetChange(rules.tools, off, row.facet, on),
+                        })
+                      }
+                      size="xs"
+                    />
+                  ) : (
+                    <span className="shrink-0 text-[length:var(--portal-type-meta-size)] text-(--portal-text-tertiary)">
+                      {t.t(
+                        row.facet === 'destructive'
+                          ? 'features.connections.sheet.startsOff'
+                          : 'features.connections.sheet.startsOn',
+                      )}
+                    </span>
+                  )}
                 </li>
               )
             })}
           </ul>
+        )}
+        {!connected && (
+          <p className="mt-2 text-[length:var(--portal-type-meta-size)] text-(--portal-text-tertiary)">
+            {t.t('features.connections.sheet.changeAfterConnect')}
+          </p>
         )}
       </section>
     </>
