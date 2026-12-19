@@ -962,3 +962,25 @@ def test_a_declined_upstream_is_not_offered_again(setup: tuple[Path, Path, Tree]
         assert update(_run(tree, home)._replace(ask=no), lines.append) == 0
     assert len(asked) == 1 and (home / ".skip_upstream_prompt").exists()
     assert "✓ Up to date with your fork (official repo not checked)." in "\n".join(lines)
+
+
+def test_the_fork_receives_the_verified_commit_not_a_stale_local_main(setup: tuple[Path, Path, Tree]) -> None:
+    """Updated in place on a branch of the person's (unmerged into the fork, an ancestor of upstream's), while the
+    local `main` still sits on an older commit: the fork's `main` moves to the commit the update verified, never
+    back to that stale local `main` (a push of the branch named `main` under a lease would have rewound it)."""
+    work, home, tree = setup
+    stale = tree.head()
+    _upstream(work, tree)
+    first = _commit_upstream(work, "ok", "upstream one")
+    _git(work, "push", "-q", "origin", "HEAD:main")  # the fork caught up with that one earlier
+    _git(tree.root, "fetch", "-q", "origin")
+    second = _commit_upstream(work, "ok", "upstream two")
+    _git(tree.root, "fetch", "-q", "upstream")
+    _git(tree.root, "checkout", "-q", "-b", "feature", second)  # ahead of the fork, behind upstream
+    target = _commit_upstream(work, "ok", "upstream three")
+    assert _git(tree.root, "rev-parse", "main") == stale and first != stale
+    code, out = _update(tree, home, parked=IN_PLACE)
+    assert code == 0, out
+    assert tree.head() == target and _git(tree.root, "branch", "--show-current") == "feature", out
+    assert "  ✓ Fork synced with upstream" in out, out
+    assert _git(work.parent / "origin.git", "rev-parse", "main") == target

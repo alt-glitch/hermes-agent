@@ -92,7 +92,11 @@ def publish(tree: Tree, synced: Synced, say: Say) -> None:
     if synced.origin is None or tree.head() != synced.target.sha:
         return
     say("→ Syncing fork...")
-    if tree.git("push", "--quiet", "origin", "main", "--force-with-lease", timeout=300).returncode == 0:
+    # The verified commit itself, never the local `main` branch (a checkout updated in place on another branch may
+    # hold an older `main`), and only over the fork commit this update compared against.
+    pushed = tree.git("push", "--quiet", f"--force-with-lease=refs/heads/main:{synced.origin}", "origin",
+                      f"{synced.target.sha}:refs/heads/main", timeout=300)
+    if pushed.returncode == 0:
         say("  ✓ Fork synced with upstream")
         return
     say("  ℹ Got updates from upstream but couldn't push to fork (no write access?)")  # noqa: RUF001 (main's text)
