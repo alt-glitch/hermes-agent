@@ -43,6 +43,7 @@ const frame = (jpeg: string): DisplayFrame => ({
     height: 480,
     generation: 'one',
     blocker: null,
+    installable: false,
     memory_available_mb: null,
     memory_limit_mb: null,
   },

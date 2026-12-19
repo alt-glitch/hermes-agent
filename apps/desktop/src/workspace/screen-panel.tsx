@@ -10,6 +10,7 @@ import { useConfigReady, useConfigValue } from '../settings/fields'
 import { pendingKey } from '../settings/store'
 import { Codicon } from '../ui/icon'
 import { screenKey, screenPoint, startedScreenTool } from './screen'
+import { ScreenInstall } from './screen-install'
 import { useWorkspace } from './use-workspace'
 import './screen.css'
 
@@ -140,6 +141,7 @@ export const ScreenPanel = () => {
           <Codicon name="device-desktop" />
           <strong>{t.t('plugins.hermesBots.screen.stoppedTitle')}</strong>
           <p>{status.blocker ?? t.t('plugins.hermesBots.screen.stoppedBody')}</p>
+          {status.installable && <ScreenInstall profile={state.profile} onInstalled={screen.watch} />}
           <button
             type="button"
             disabled={busy || Boolean(status.blocker)}
