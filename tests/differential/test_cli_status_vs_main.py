@@ -375,3 +375,32 @@ def test_doctor_gateway_service_linger_matches_main(answer: str, unit: str, tmp_
     mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
     assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
     assert ("Gateway Service" in dict(mine)) == (unit == "hermes-gateway.service")
+
+
+PLUGINS_OFF = {
+    "reasons": "plugins:\n  disabled: [foo, bar]\n  disabled_by_update:\n    foo:\n      reason: needs numpy 3\n"
+               "    bar: {}\n    baz:\n      reason: no longer disabled\n",
+    "not-disabled": "plugins:\n  disabled_by_update:\n    foo:\n      reason: x\n",
+}
+
+
+@pytest.mark.parametrize("name", list(PLUGINS_OFF))
+def test_doctor_plugins_turned_off_by_an_update_matches_main(name: str, tmp_path: Path) -> None:
+    """config.yaml's `plugins.disabled_by_update` record: a section of the plugins still disabled, each with its
+    reason, and the summary's manual step to turn it back on; a record of plugins no longer disabled says
+    nothing."""
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    path = {"PATH": str(tmp_path / "bin")}
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": PLUGINS_OFF[name]})
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    step = "Plugin 'foo' was turned off by an update; a later update retries it, or run: hermes plugins enable foo"
+    assert (step in new[0], "Plugins Turned Off by an Update" in dict(mine)) == (step in old[0], name == "reasons")
