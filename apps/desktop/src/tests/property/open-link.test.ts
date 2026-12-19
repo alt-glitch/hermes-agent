@@ -7,7 +7,7 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 
-import { isLocalLink, openFailure } from '../../app/open-link'
+import { isLocalLink, isOpenableLink, openFailure } from '../../app/open-link'
 import { loadTranslator } from '../../i18n/load'
 
 const t = await loadTranslator('en')
@@ -50,4 +50,19 @@ test('every link is one of the two kinds, and the address is always in the notic
       expect(notice.title).toBe(isLocalLink(url) ? 'File not found' : 'Couldn’t open this link')
     }),
   )
+})
+
+test('only a link the opener acts on gets a notice when it does not open (main rejects the rest quietly)', () => {
+  for (const url of [
+    'https://x.com',
+    'MAILTO:a@b.c',
+    '//cdn.example.com/x',
+    '/tmp/a',
+    '~/a',
+    'C:\\a',
+    'file:///a',
+  ])
+    expect(isOpenableLink(url)).toBe(true)
+  for (const url of ['#section', 'docs/x.md', 'javascript:alert(1)', 'hermes://x', 'vscode://file/x', ''])
+    expect(isOpenableLink(url)).toBe(false)
 })
