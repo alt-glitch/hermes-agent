@@ -53,6 +53,15 @@ REPOS: dict[str, dict[str, str]] = {
     "acme/moved": {"skills/new/SKILL.md": _skill("new", "a different skill")},
     # A lone folder with another name.
     "acme/named": {"skills/bar/SKILL.md": _skill("bar", "not foo")},
+    # The official repository's live branch: optional skills that landed after this install was cut, one of them a
+    # catalog stub pointing at a folder another repository maintains.
+    "NousResearch/hermes-agent": {
+        "optional-skills/research/new-skill/SKILL.md": _skill("new-skill", "landed on live main"),
+        "optional-skills/research/new-skill/scripts/run.py": "print('run')\n",
+        "optional-skills/research/new-skill/.hidden": "never shipped\n",
+        "optional-skills/vendors/kit-tidy/SKILL.md": "---\nname: kit-tidy\ndescription: stub\nmetadata:\n  hermes:\n"
+                                                 "    upstream: {repo: acme/kit, path: skills/clean/tidy}\n---\n",
+        "README.md": "hermes\n"},
 }
 INDEX = {"version": 1, "skills": [
     {"name": "tidy", "description": "Tidy up", "source": "skills.sh", "identifier": "skills-sh/acme/kit/tidy",
@@ -127,6 +136,8 @@ def _github(request: Recorded) -> Reply | None:
             return Reply({"full_name": repo, "default_branch": "main"})
         if parts[3:5] == ["git", "trees"]:
             return Reply({"sha": REVISION, "truncated": False, "tree": _tree(repo)})
+        if parts[3:4] == ["contents"] and "/".join(parts[4:]) in REPOS[repo]:   # main's unpinned raw read
+            return Reply(REPOS[repo]["/".join(parts[4:])], headers={"Content-Type": "text/plain"})
     return Reply({"message": "Not Found"}, 404)
 
 
@@ -171,13 +182,21 @@ CASES = {
     "a-skill-at-the-repository-root": ("skills-sh/acme/rooty/disk-cleaner", "at the root"),
     "a-gone-github-folder-stays-gone": ("github/acme/moved/skills/old", None),
     "a-lone-folder-with-another-name-is-not-the-slug": ("skills-sh/acme/named/foo", None),
+    "an-official-skill-only-on-live-main": ("official/research/new-skill", "landed on live main"),
+    "an-official-skill-on-live-main-by-its-name": ("official/new-skill", "landed on live main"),
+    "a-live-catalog-stub-installs-its-upstream": ("official/vendors/kit-tidy", "the indexed skill"),
+    "the-official-skill-of-that-name-comes-first": ("skills-sh/acme/kit/new-skill", "landed on live main"),
+    "a-shipped-official-skill-of-that-name-comes-first": ("github/acme/kit/shipped-one", "shipped with this install"),
+    "an-official-skill-nowhere": ("official/research/missing", None),
 }
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_an_indexed_skill_is_fetched_from_where_main_fetches_it(stand: StandIn, tmp_path: Path, case: str) -> None:
     identifier, marker = CASES[case]
-    (tmp_path / "optional").mkdir()
+    shipped = tmp_path / "optional" / "productivity" / "shipped-one"
+    shipped.mkdir(parents=True)
+    (shipped / "SKILL.md").write_text(_skill("shipped-one", "shipped with this install"))
     theirs = _main(stand, identifier, tmp_path)
     if marker is None:
         assert theirs is None

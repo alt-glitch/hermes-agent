@@ -9,15 +9,14 @@ skills_hub_clawhub.py, skills_hub_sources.py `LobeHubSource`).
 import json
 import re
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote
 
 from hermes.core.fs import atomic_write
-from hermes.core.units import Seconds
 from hermes.tools.knowledge.skills.hub_registries import CLAWHUB, LOBEHUB, clawhub_id
-from hermes.tools.knowledge.skills.hub_sources import TRUSTED_REPOS, Offer
+from hermes.tools.knowledge.skills.hub_sources import TRUSTED_REPOS, Budget, Offer
 from hermes.tools.net import Blocked, Endpoints, Http, HttpError, TooLarge
 
 SKILLS_SH = "https://skills.sh/api/search"
@@ -25,19 +24,6 @@ _TTL = 3600   # `main`'s INDEX_CACHE_TTL for the registries' catalogs
 _PAGES = 750  # `main`'s rail against a cursor that never ends (200 a page)
 _RETRIES = 3  # `main`'s CATALOG_PAGE_RETRIES: a failed page is a hole, not the end
 _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
-class Budget:
-    """The time a search may still spend: every request's timeout is cut to it."""
-
-    def __init__(self, length: Seconds, clock: Callable[[], float] = time.monotonic) -> None:
-        self._clock, self._end = clock, clock() + length
-
-    def left(self) -> float:
-        return max(0.0, self._end - self._clock())
-
-    def timeout(self, most: float) -> float:
-        return min(most, self.left())
 
 
 def _json(http: Http, endpoints: Endpoints, url: str, budget: Budget, most: float,

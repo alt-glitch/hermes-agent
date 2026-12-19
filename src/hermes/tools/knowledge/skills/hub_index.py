@@ -20,7 +20,10 @@ from hermes.core.json import JsonValue
 from hermes.core.units import Seconds, seconds
 from hermes.tools.knowledge.skills import hub_registries, hub_search, hub_sources
 from hermes.tools.knowledge.skills.hub_sources import (
+    LIVE_DESCRIPTION,
     TRUSTED_REPOS,
+    Budget,
+    LiveOfficial,
     Offer,
     Repositories,
     catalog,
@@ -166,15 +169,25 @@ def _read_tap(local: Path, tap: Mapping[str, str], repos: Repositories) -> tuple
 
 def _tapped(local: Path, text: str, repos: Repositories, most: int) -> tuple[list[Offer], bool]:
     """`main`'s GitHubSource.search: the skills of every tap (the default ones, then the user's) whose name,
-    description or tags hold *text*, one per identifier (the higher trust kept), at most *most*. A tap that cannot
+    description or tags hold *text*, one per identifier (the higher trust kept), at most *most*. The taps are read at
+    once, a repository several of them share downloaded once, none after *repos*' budget runs out; a tap that cannot
     be read is passed over, as `main` does."""
+    every = (*DEFAULT_TAPS, *taps(local))
+
+    def read(tap: Mapping[str, str]) -> tuple[list[Any], bool] | None:
+        try:
+            return _read_tap(local, tap, repos)
+        except ValueError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="skills-taps") as pool:
+        read_taps = list(pool.map(read, every))
     found: dict[str, Offer] = {}
     stale = False
-    for tap in (*DEFAULT_TAPS, *taps(local)):
-        try:
-            rows, old = _read_tap(local, tap, repos)
-        except ValueError:
+    for answer in read_taps:
+        if answer is None:
             continue
+        rows, old = answer
         stale |= old
         for row in rows:
             if not isinstance(row, dict) or not isinstance(row.get("identifier"), str):
@@ -215,17 +228,38 @@ def _matches(text: str, *fields: object) -> bool:
     return text in " ".join(" ".join(map(str, f)) if isinstance(f, list | tuple) else str(f) for f in fields).lower()
 
 
-def _official(optional: Path, text: str, most: int = _EACH) -> list[Offer]:
+def _official(optional: Path, text: str, live: Callable[[], list[str]], most: int = _EACH) -> list[Offer]:
     """`main`'s OptionalSkillSource.search over this install's optional skills: name, description (its first 200
-    characters, as listed) and tags."""
+    characters, as listed) and tags; then, while there is room, the ones that landed on the official repository's
+    live branch since this install was cut (*live*: their `category/skill` folders), matched on that folder."""
     found = []
+    shipped = set()
     for offer in catalog(optional):
+        shipped.add(offer.identifier.removeprefix("official/"))
         offer = replace(offer, description=offer.description[:200])
         if _matches(text, offer.name, offer.description, offer.tags):
             found.append(offer)
         if len(found) >= most:
+            return found
+    for folder in live():
+        if folder in shipped or (text and text not in folder.lower()):
+            continue
+        found.append(Offer(f"official/{folder}", folder.rsplit("/", 1)[-1], LIVE_DESCRIPTION,
+                           folder.rpartition("/")[0], rated="builtin"))
+        if len(found) >= most:
             break
     return found
+
+
+def _live_dirs(local: Path, http: Http, endpoints: Endpoints) -> Callable[[], list[str]]:
+    """The official repository's live optional-skill folders, read when first asked for and kept in the shared index
+    cache for an hour (`main`'s official_optional_dirs memo); none when it cannot be read."""
+    def read() -> list[str]:
+        # `main`'s file: {"category/skill": true, ...}, so either build reads what the other wrote.
+        value = _memo(contained(local, ".hub/index-cache/official_optional_dirs.json"),
+                      lambda: json.dumps(dict.fromkeys(LiveOfficial(http, endpoints).dirs(), True)).encode())
+        return sorted(d for d in value if isinstance(d, str)) if isinstance(value, dict) else []
+    return read
 
 
 def _provider(row: Mapping[str, object]) -> str:
@@ -328,7 +362,7 @@ FALLBACK = seconds(8)     # `main`'s _INDEX_MISS_FALLBACK_BUDGET
 
 
 def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: Endpoints,
-          budget: hub_search.Budget, each: Mapping[str, int] = SEARCH) -> list[Offer]:
+          budget: Budget, each: Mapping[str, int] = SEARCH) -> list[Offer]:
     """The registries in *ids* searched at once; each stops when *budget* runs out, so this returns by then."""
     cache = contained(local, ".hub/index-cache")
     def most(name: str) -> int:
@@ -348,12 +382,12 @@ def _live(ids: Iterable[str], local: Path, text: str, http: Http, endpoints: End
 
 def search(local: Path, environ: Mapping[str, str], query: str, *, source: str = "all", limit: int | None = None,
            policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT, fallback: Seconds = FALLBACK,
-           each: Mapping[str, int] = SEARCH) -> Results:
+           each: Mapping[str, int] = SEARCH, overall: Seconds = _OVERALL) -> Results:
     """The Skills Hub's search (`main`'s unified_search). With the Skills index answering: the optional skills, the
     index and browse.sh's live catalog; the registries the index covers are asked only when it has nothing for a
     query (within *fallback* seconds). Without it: those registries, browse.sh and the taps. *limit* None keeps
     every row (a caller pages them). *each*: how many rows a source gives (`SEARCH`: 50 each; `BROWSE`: main's browse
-    limits, the index whole)."""
+    limits, the index whole). *overall*: the time every source of one search shares (`main`'s 30 s)."""
     text = query.lower()
     optional = optional_skills_dir(environ)
     if source in ("all", "well-known") and (index := well_known_index(query)) is not None:
@@ -363,12 +397,13 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
         except (Blocked, HttpError, TooLarge) as error:
             raise ValueError(f"Unable to read {index}: {error}") from None
         base = index.removesuffix("/index.json")
-        found = [o for o in _official(optional, text) if source == "all"]
+        found = [o for o in _official(optional, text, _live_dirs(local, http, endpoints)) if source == "all"]
         found += [well_known_offer(base, row) for row in rows if isinstance(row.get("name"), str) and row["name"]]
         return Results(merged(found, limit), False)
     # `main` asks the optional skills alongside any source id; a provider (`--source nvidia`) narrows to that
     # provider's rows, which the optional skills never carry.
-    found = _official(optional, text, each.get("official", _EACH)) if source in SOURCE_IDS else []
+    found = (_official(optional, text, _live_dirs(local, Http(environ, policy=policy or UrlPolicy()), endpoints),
+                       each.get("official", _EACH)) if source in SOURCE_IDS else [])
     shipped = frozenset(o.identifier for o in catalog(optional))
     stale = False
     if source != "official":
@@ -396,16 +431,18 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
             found += _browse_sh(local, text, http, endpoints, each.get("browse-sh", _EACH))
         # The registries' own search: one a --source names; all of them when there is no index; or, within a
         # short budget, when the index (which lags them) has nothing for the words asked.
+        # `main` gives every source of one search the same 30 s.
+        budget = Budget(overall)
         if source in _LIVE:
-            found += _live((source,), local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
+            found += _live((source,), local, text, http, endpoints, budget, each)
         elif source == "all" and not index_rows:
-            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(_OVERALL), each)
+            found += _live(_LIVE, local, text, http, endpoints, budget, each)
         elif source in ("all", "hermes-index") and text.strip() and not indexed:
-            found += _live(_LIVE, local, text, http, endpoints, hub_search.Budget(fallback), each)
+            found += _live(_LIVE, local, text, http, endpoints, Budget(fallback), each)
         # GitHub's taps: named by --source, or standing in for the index when there is none.
         if source == "github" or (source == "all" and not index_rows):
             try:
-                tapped, old = _tapped(local, text, Repositories(http, endpoints), each.get("github", _EACH))
+                tapped, old = _tapped(local, text, Repositories(http, endpoints, budget), each.get("github", _EACH))
             except ValueError as error:   # the user's taps.json cannot be read
                 issues.append(str(error))
             else:
@@ -545,13 +582,32 @@ def _from_index(row: IndexEntry, identifier: str, name: str, repos: hub_sources.
     return hub_sources.package(offer, files, name or named)
 
 
+def _official_named(local: Path, environ: Mapping[str, str], identifier: str, policy: UrlPolicy | None,
+                    endpoints: Endpoints) -> str | None:
+    """`main` asks the official optional skills before any other source, by the identifier's last segment: a folder
+    of that name in this install, else the one folder of that name on the official repository's live branch. Their
+    identifier when one answers, so `skills-sh/x/y/pdf` installs the official `pdf` as `main` does."""
+    if identifier.startswith(("official/", "https://", "http://")) or "/" not in identifier.strip("/"):
+        return None
+    tail = identifier.rstrip("/").rsplit("/", 1)[-1]
+    shipped = [o.identifier for o in catalog(optional_skills_dir(environ)) if o.identifier.rsplit("/", 1)[-1] == tail]
+    if shipped:
+        return shipped[0]
+    live = [d for d in _live_dirs(local, Http(environ, policy=policy or UrlPolicy()), endpoints)()
+            if d.rsplit("/", 1)[-1] == tail]
+    return f"official/{live[0]}" if len(live) == 1 else None
+
+
 def fetch(local: Path, environ: Mapping[str, str], identifier: str, *, name: str = "",
           policy: UrlPolicy | None = None, endpoints: Endpoints = DIRECT) -> hub_sources.Package:
     """What `hermes skills install|inspect <identifier>` fetches, in `main`'s source order: a short name resolved
-    through the search first; this install's optional skill; the folder the Skills index names for an identifier it
+    through the search first; the official optional skill of the identifier's name (here or on the live branch);
+    the folder the Skills index names for an identifier it
     lists (76019320fb: never a same-named folder found by looking); otherwise the source the identifier names."""
     identifier = target(local, environ, identifier, policy=policy, endpoints=endpoints)
     optional = optional_skills_dir(environ)
+    if (official := _official_named(local, environ, identifier, policy, endpoints)) is not None:
+        identifier = official
     plain = (not identifier.startswith(("official/", "https://", "http://"))
              and hub_sources.well_known(identifier) is None and hub_registries.registry_of(identifier) is None)
     if plain:
