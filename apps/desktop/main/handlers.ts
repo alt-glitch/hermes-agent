@@ -57,7 +57,7 @@ export interface HandlerContext {
   readonly relaunch: () => void
   readonly settingsChanged: () => void
   /** Lets a local dial held by an update go on (`updates/hold.ts`). */
-  readonly startAnyway: () => boolean
+  readonly startAnyway: (pid: number) => boolean
   /** Persists the theme the renderer pinned (`native-theme.json`), for the next cold launch. */
   readonly pinTheme: (source: 'system' | 'light' | 'dark') => void
   readonly workChanged: () => void
@@ -108,7 +108,7 @@ function coreHandlers(
       const backend = ctx.backends.get(profileOf(profile))
       return retry ? backend.retry() : backend.connect()
     },
-    'backend.startAnyway': () => ctx.startAnyway(),
+    'backend.startAnyway': ({ pid }) => ctx.startAnyway(pid),
     'backend.recycle': ({ profile }, caller) => {
       checkWindow(caller)
       return ctx.backends.get(profileOf(profile)).recycle()

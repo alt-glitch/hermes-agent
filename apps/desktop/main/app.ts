@@ -483,7 +483,7 @@ export async function start(
             lifecycle.requestQuit(true)
           },
           settingsChanged: applySettings,
-          startAnyway: () => updateGate.startAnyway(),
+          startAnyway: pid => updateGate.startAnyway(pid),
           pinTheme: source => void look.pinTheme(source),
           workChanged,
           openOutside,

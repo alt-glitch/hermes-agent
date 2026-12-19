@@ -73,7 +73,8 @@ export const coreChannels = {
       out<{ readonly profile: ProfileId; readonly code: number | null; readonly signal: string | null }>(),
     ),
   /** While `held` by an update: start the local backend now (the user's choice, logged). */
-  'backend.startAnyway': invoke(s.none, out<boolean>()),
+  /** Start over the update hold the user was shown (its process); false if another holds now. */
+  'backend.startAnyway': invoke(s.object({ pid: s.number({ int: true, min: 1 }) }), out<boolean>()),
   'backend.changed': push(out<BackendStatus>()),
 
   // The app as a whole.

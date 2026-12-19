@@ -107,7 +107,7 @@ describe('the app', () => {
     },
     'backend.startAnyway': async () => {
       // Nothing holds the install here (the hold runs in update-hold.test.ts).
-      expect(await invoke('backend.startAnyway')).toBe(false)
+      expect(await invoke('backend.startAnyway', { pid: 1 })).toBe(false)
     },
     'backend.connect': async () => {
       const result = await invoke<{

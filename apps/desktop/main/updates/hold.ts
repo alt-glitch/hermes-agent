@@ -152,10 +152,20 @@ export class UpdateGate {
     }
   }
 
-  /** The user chose to start over a live update; logged, and the marker is left alone. */
-  startAnyway(): boolean {
+  /**
+   * The user chose to start over the live update they were shown (`pid`); logged, and the marker
+   * is left alone. A click on a hold that has since been replaced by another update is refused, as
+   * main binds Start anyway to the confirmed hold's id (update-hold-wiring.ts:208).
+   */
+  startAnyway(pid: number): boolean {
     const marker = readMarker(this.#root)
     if (marker === null) return false
+    if (marker.pid !== pid) {
+      this.#log(
+        `Start anyway refused: the update shown (process ${pid}) is not the one holding now (process ${marker.pid}).`,
+      )
+      return false
+    }
     this.#overridden = keyOf(marker)
     this.#log(
       `USER OVERRIDE: Start anyway over the update marker of process ${marker.pid}; starting the local backend without waiting. The marker is left in place.`,

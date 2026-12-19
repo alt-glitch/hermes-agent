@@ -70,9 +70,10 @@ test('the app waits for a running update and connects when it ends', async () =>
 }, 60_000)
 
 test('Start anyway connects over a running update and is logged', async () => {
-  const { d } = await heldApp()
+  const { d, owner } = await heldApp()
   await held(d)
-  expect(await d.invoke('backend.startAnyway')).toBe(true)
+  expect(await d.invoke('backend.startAnyway', { pid: (owner.pid ?? 0) + 1 })).toBe(false)
+  expect(await d.invoke('backend.startAnyway', { pid: owner.pid })).toBe(true)
   expect((await d.page.eval<{ ok: boolean }>('window.connecting')).ok).toBe(true)
   const log = join(d.app.home, 'logs', 'desktop.log')
   await until(

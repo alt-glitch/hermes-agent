@@ -71,9 +71,15 @@ test('the gate holds while the owner lives, goes on when it exits, and on Start 
   expect(holds[0]?.message).toBe(
     `An update is still finishing (process ${pid}) — Hermes will start automatically when it completes…`,
   )
-  expect(gate.startAnyway()).toBe(true)
+  // A click on a hold that is not the one holding now (another update's process) is refused.
+  expect(gate.startAnyway(pid + 1)).toBe(false)
+  expect(passed).toBe(false)
+  expect(gate.startAnyway(pid)).toBe(true)
   await waiting
-  expect(logged[0]).toContain('USER OVERRIDE')
+  expect(logged).toEqual([
+    `Start anyway refused: the update shown (process ${pid + 1}) is not the one holding now (process ${pid}).`,
+    expect.stringContaining('USER OVERRIDE'),
+  ])
 
   // A fresh wait on the same marker after Start anyway does not hold again.
   await gate.wait(() => undefined)

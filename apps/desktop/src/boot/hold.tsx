@@ -57,7 +57,9 @@ export const HoldScreen = ({
       setConfirming(false)
       setBusy(null)
     }
-    void bridge.invoke('backend.startAnyway').then(ok => (ok ? undefined : refuse()), refuse)
+    void bridge
+      .invoke('backend.startAnyway', { pid: hold.pid })
+      .then(ok => (ok ? undefined : refuse()), refuse)
   }
 
   return (
