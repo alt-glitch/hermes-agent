@@ -24,7 +24,6 @@ a fallback provider after the retries, and the smaller retry budget for a reques
 import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import UserMessage
@@ -54,7 +53,7 @@ def inline_thinking(text: str) -> bool:
     return any(tag in lowered for tag in _INLINE)
 
 
-def machinery_turn(rows: Sequence[Mapping[str, Any]], typed: Sequence[object]) -> bool:
+def machinery_turn(rows: Sequence[Mapping[str, object]], typed: Sequence[object]) -> bool:
     """The newest user row is one Hermes wrote for itself and no tool result came after it (`main`'s
     `_notification_turn_without_tool_round`): a tool row first means the model is mid-task on the notice."""
     for row, message in zip(reversed(rows), reversed(typed), strict=True):
@@ -94,7 +93,7 @@ def wait(retry: int, rng: random.Random | None = None) -> float:
     return recovery.backoff(retry, rng or random.Random(), base=5.0, cap=60.0)
 
 
-def with_hint(messages: Sequence[Mapping[str, Any]], hint: str) -> tuple[Mapping[str, Any], ...]:
+def with_hint(messages: Sequence[Mapping[str, object]], hint: str) -> tuple[Mapping[str, object], ...]:
     """*messages* with *hint* after the last row's content when that row is the user's or a tool's (`main`'s
     `add_empty_response_retry_hint`); unchanged otherwise."""
     if not messages or messages[-1].get("role") not in ("user", "tool"):
@@ -102,6 +101,6 @@ def with_hint(messages: Sequence[Mapping[str, Any]], hint: str) -> tuple[Mapping
     tail = messages[-1]
     content = tail.get("content")
     suffix = "\n\n" + hint
-    decorated: Any = [*content, {"type": "text", "text": suffix}] if isinstance(content, list) \
-        else (content or "") + suffix
+    decorated: object = [*content, {"type": "text", "text": suffix}] if isinstance(content, list) \
+        else (content if isinstance(content, str) else "") + suffix
     return (*messages[:-1], {**tail, "content": decorated})
