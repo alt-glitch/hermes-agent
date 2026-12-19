@@ -190,6 +190,7 @@ def test_the_updates_step_names_the_catalog_installs_the_new_catalog_moved_past(
     done = run(home, NO_INDEX, "update", "--prepare-plugins")
     assert done.returncode == 0, done.stdout + done.stderr
     told = [line for line in done.stdout.splitlines() if "new catalog" in line or "apply:" in line]
-    assert told == ["→ 1 plugin update(s) from the new catalog in this profile: phones", "  apply: hermes plugins update",
-                    "→ 1 plugin update(s) from the new catalog in work: behind", "  apply: hermes plugins update"]
+    apply = "  apply: hermes plugins update"
+    assert told == ["→ 1 plugin update(s) from the new catalog in this profile: phones", apply,
+                    "→ 1 plugin update(s) from the new catalog in work: behind", apply]
     assert {p: records.path(p / "plugins").read_text() for p in (home, work)} == before
