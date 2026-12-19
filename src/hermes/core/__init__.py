@@ -40,6 +40,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
   `skins/<name>.yaml` first.
 - `program`: a code-mode execute_code program as a value (`Program`, its `ProgramCall`s and their states),
   declared for every surface; the tools' execute_code produces it.
+- `offered`: the skill commands a server last offered, per scope, and what `/reload skills` found against them.
 - `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
   every surface; the agent's delegation produces it.
 
@@ -68,6 +69,7 @@ __all__ = [
     "log_tail",
     "media_delivery",
     "metrics",
+    "offered",
     "owner",
     "paths",
     "platform",

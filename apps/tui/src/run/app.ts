@@ -10,7 +10,6 @@ import {
   newRequestId,
   parseId,
   type Answer,
-  type Command,
   type Event,
   type NewSession,
   type QueuedInput,
@@ -32,7 +31,7 @@ import type { Over } from '../ui/root'
 import { Asking } from './asking'
 import { epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
 import { Menu } from './menu'
-import { clientCommand, palette, type ClientHost } from './commands'
+import { clientCommand, Palette, type ClientHost } from './commands'
 import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
 import { hasInterpolation, interpolate, runShell, spliced } from './shell'
@@ -135,7 +134,7 @@ export class TerminalApp {
     note: (level, text) => this.note(level, text),
     render: () => this.render(),
   })
-  private commands: readonly Command[] = []
+  private readonly palette = new Palette()
   private connection: Connection = { s: 'starting' }
   /** Notices before this index were seen before the last send and are no longer shown. */
   private noticesFrom = 0
@@ -167,7 +166,7 @@ export class TerminalApp {
   private readonly composer = new ComposerKeys({
     inputs: () => this.inputs,
     history: () => this.history,
-    commands: () => this.commands,
+    commands: () => this.palette.commands,
     cwd: () => this.launch.cwd,
     render: () => this.render(),
     unqueueLast: () => {
@@ -303,14 +302,6 @@ export class TerminalApp {
     this.render()
   }
 
-  /** The palette from the server's command list again (main's client re-reads its catalog after a reload). */
-  private async relist(): Promise<void> {
-    const listed = await this.backend.client.call('commands.list').catch(() => null)
-    if (listed === null || this.stopped) return
-    this.commands = palette(listed.commands)
-    this.render()
-  }
-
   private async boot(first: boolean): Promise<void> {
     const client = this.backend.client
     if (first && this.launch.resume !== null)
@@ -319,13 +310,12 @@ export class TerminalApp {
     const session = this.session
     if (this.stopped || !(await this.chat.follow(session.id))) return
     this.inputs.reload(this.session)
-    const [commands, info] = await Promise.all([
-      client.call('commands.list').catch(() => null),
+    const [, info] = await Promise.all([
+      this.palette.list(client),
       client.call('session.info', { session: this.session.id, create: this.create() }).catch(() => null),
       this.readProfile(), // the words, settings and skin are the profile's from the first ready frame
     ])
     if (session !== this.session || this.stopped) return
-    if (commands !== null) this.commands = palette(commands.commands)
     if (info && !this.inputs.route.selection.model) this.inputs.route.observe(info)
     this.render()
     trace('ready')
@@ -704,7 +694,7 @@ export class TerminalApp {
     notice: text => this.note('info', text),
     draft: text => this.draft.set(text),
     reread: () => void this.readProfile(),
-    relist: () => void this.relist(),
+    relist: () => void this.palette.list(this.backend.client).then(() => this.render()),
     quit: () => this.quit(0),
     checkDisk: () => this.checkDisk(),
     open: id => this.chat.open(id),

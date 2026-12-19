@@ -17,7 +17,8 @@ def test_a_stored_conversation_refines_after_the_server_restarts(stdio: Any) -> 
     with (log.parent / "home" / "config.yaml").open("a") as config:
         config.write("auxiliary:\n  background_review:\n    enabled: false\n")
     first.call("session.follow", {"session": "tea"})
-    first.call("turn.send", {"session": "tea", "request": "t-1", "text": "I like green tea.", "create": {"source": "tui"}})
+    first.call("turn.send", {"session": "tea", "request": "t-1", "text": "I like green tea.",
+                             "create": {"source": "tui"}})
     assert first.until("turn.finished", since=0)["event"]["outcome"] == "answered"
     peer, _log = stdio(None)   # a new server on the same home: the conversation is only stored
     peer.call("session.follow", {"session": "tea"})

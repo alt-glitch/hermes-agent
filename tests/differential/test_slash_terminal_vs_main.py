@@ -654,7 +654,8 @@ def test_curator_reads_as_mains(subcommands: Any, line: str) -> None:
 
 
 CRON_LINES = ("/cron", "/cron list", '/cron add "every 2h" "Check server status" --name nightly', "/cron",
-              "/cron list", "/cron list --all", "/cron pause nightly", "/cron list --all", "/cron run nightly", "/cron resume nightly",
+              "/cron list", "/cron list --all", "/cron pause nightly", "/cron list --all", "/cron run nightly",
+              "/cron resume nightly",
               "/cron edit nightly --schedule 'every 4h'", "/cron pause", "/cron add", '/cron add "every 2h"',
               "/cron add 'every 1h' ping --repeat soon", "/cron bogus", "/cron remove nightly", "/cron list")
 
@@ -792,8 +793,8 @@ def test_refine_while_a_turn_runs_answers_as_mains_terminal_ui(sides: Any) -> No
             else:
                 server.send("turn.send", {"session": side.session, "request": "t-held", "text": "hello", "create": {}})
                 side.created = True
-            until(lambda: "Agent Running: Yes" in shown(server.main, side.command("/status"))[0], timeout=60,
-                  why="the turn never started")
+            until(lambda side=side: "Agent Running: Yes" in shown(side.server.main, side.command("/status"))[0],
+                  timeout=60, why="the turn never started")
             found[main] = shown(server.main, side.command("/refine"))
         finally:
             hold.set()

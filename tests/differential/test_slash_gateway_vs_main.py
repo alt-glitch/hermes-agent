@@ -746,8 +746,8 @@ def test_reload_skills_in_a_chat_answers_as_mains_gateway(chats: Callable[..., C
         chat.say("and now?")
         chat.idle()
         asked[main] = chat.asked()[-1]
-    assert shown[True][3] == ["🔄 Skills Reloaded\n\n\u2795 Added Skills:\n    - tea-brewer: Brew green tea at the right "
-                              "heat.\n\n📚 40 skill(s) available"]
+    assert shown[True][3] == ["🔄 Skills Reloaded\n\n\u2795 Added Skills:\n    - tea-brewer: Brew green tea at the "
+                              "right heat.\n\n📚 40 skill(s) available"]
     assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nRemoved Skills:\n    - tea-brewer: ")
     assert shown[False] == shown[True]
     assert asked[False] == as_intended(asked[True])

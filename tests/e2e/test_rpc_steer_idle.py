@@ -12,7 +12,7 @@ world, stdio = conversation.world, conversation.stdio  # the conversation tests'
 
 
 def test_an_idle_steer_as_the_first_line_starts_the_conversation(stdio: Any) -> None:
-    peer, log = stdio([{"text": "Kept it short."}])
+    peer, _log = stdio([{"text": "Kept it short."}])
     reply = peer.call("commands.run", {"request": "s-1", "line": "/steer keep it short"})
     assert reply["output"] == "No agent running; sent as next turn: keep it short"
     started = reply["session"]
