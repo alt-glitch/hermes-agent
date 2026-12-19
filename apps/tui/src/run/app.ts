@@ -673,8 +673,7 @@ export class TerminalApp {
   }
 
   private async command(line: string): Promise<void> {
-    // Shared metrics count each command a person types once, locally handled ones too; the backend keeps
-    // only its registry name (`main`'s reportSlashCommand). Fire and forget.
+    // Shared metrics count each typed command once, local ones too; the backend keeps its registry name only.
     this.backend.client.call('shared_metrics.slash_command', { command: line }).catch(() => null)
     const local = clientCommand(this.host, line)
     if (local !== null) {

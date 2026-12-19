@@ -33,6 +33,8 @@ export interface Asked {
   readonly question: number
   /** For a clarify: the answers given so far, by question id ('' = skipped). */
   readonly answers: Readonly<Record<string, string>>
+  /** For a clarify: each answer as it reads under its question (a list's choices joined; `(skipped)`). */
+  readonly said: Readonly<Record<string, string>>
   /** For a question that takes several choices: the ticked ones' indexes, in the order they were ticked. */
   readonly checked: readonly number[]
   /** For an approval: the person chose "tell" and is typing what Hermes should do instead. */
@@ -42,7 +44,15 @@ export interface Asked {
 }
 
 /** A prompt nobody has answered any of yet. */
-export const UNASKED: Asked = { selected: 0, question: 0, answers: {}, checked: [], telling: false, page: 0 }
+export const UNASKED: Asked = {
+  selected: 0,
+  question: 0,
+  answers: {},
+  said: {},
+  checked: [],
+  telling: false,
+  page: 0,
+}
 
 export interface CommandPage {
   /** The wrapped lines on this page. */
@@ -76,19 +86,6 @@ export function commandPage(p: ApprovalPrompt, page: number, rows: number, width
 /** The approval's rows: the server's choices, and main Ink's "No, and tell Hermes…" wherever deny is one. */
 export function approvalRows(p: ApprovalPrompt): readonly (ApprovalDecision | 'tell')[] {
   return p.choices.includes('deny') ? [...p.choices, 'tell'] : p.choices
-}
-
-/** A clarify answer as it reads under its question: a multi-select's JSON array as a list. */
-export function answerText(answer: string, multi: boolean): string {
-  if (answer === '') return '(skipped)'
-  if (!multi) return answer
-  try {
-    const values: unknown = JSON.parse(answer)
-    if (Array.isArray(values) && values.every(v => typeof v === 'string')) return values.join(', ')
-  } catch {
-    // a typed answer that is not the picker's array reads as typed
-  }
-  return answer
 }
 
 /** Rows a clarify card takes inside its border. */

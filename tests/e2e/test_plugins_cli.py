@@ -9,7 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 HERMES = Path(sys.executable).with_name("hermes")
 
 MANIFEST = """\

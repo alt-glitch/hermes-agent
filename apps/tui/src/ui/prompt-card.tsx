@@ -12,7 +12,7 @@ import { APPROVAL_WORDS } from '../run/asking'
 import { sanitize } from '../text/sanitize'
 import { padEnd, truncate } from '../text/width'
 import type { Theme } from '../view/theme'
-import { answerText, approvalRows, type Asked, cardInner, commandPage } from '../views/card'
+import { approvalRows, type Asked, cardInner, commandPage } from '../views/card'
 import { duration } from '../views/process'
 import { LineView, Plain } from './line'
 import { PLAIN_FG } from './surface'
@@ -147,10 +147,7 @@ function ClarifyBody(props: {
                 <LineView
                   line={[
                     {
-                      text: truncate(
-                        `  ${sanitize(answerText(answer() ?? '', q.multi_select))}`,
-                        props.width,
-                      ),
+                      text: truncate(`  ${sanitize(asked().said[q.id] ?? '')}`, props.width),
                       style: answer() === '' ? { fg: t().muted, italic: true } : { fg: t().ok },
                     },
                   ]}
