@@ -1044,3 +1044,68 @@ test("portal: an agent's role is edited from its page and the roster names it so
     await app.waitFor("document.body.innerText.includes('Editor')", 'the roster under its new role')
   })
 }, 120_000)
+
+/** One JSON-RPC call on the world's gateway as another client makes it (its own socket, `gateway attach`). */
+const gatewayCall = async (w: World, method: string, params: Record<string, unknown>) => {
+  const attached = spawnSync(HERMES, ['gateway', 'attach', '--json'], {
+    cwd: w.dir,
+    env: { ...process.env, HOME: w.dir, HERMES_HOME: w.home },
+    timeout: 60_000,
+  })
+  expect(attached.status).toBe(0)
+  const lines = attached.stdout.toString().trim().split('\n')
+  const address = JSON.parse(lines[lines.length - 1] ?? '{}') as { url: string; protocols: string[] }
+  const socket = new WebSocket(address.url, address.protocols)
+  const replies = new Map<number, (value: { result?: unknown; error?: unknown }) => void>()
+  socket.addEventListener('message', event => {
+    const frame = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: unknown }
+    if (frame.id !== undefined) replies.get(frame.id)?.(frame)
+  })
+  await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }))
+  const ask = (id: number, name: string, body: unknown) =>
+    new Promise<{ result?: unknown; error?: unknown }>(resolve => {
+      replies.set(id, resolve)
+      socket.send(JSON.stringify({ jsonrpc: '2.0', id, method: name, params: body }))
+    })
+  try {
+    await ask(1, 'hello', { client: 'test', protocol: 1 })
+    const reply = await ask(2, method, params)
+    expect(reply.error).toBeUndefined()
+    return reply.result as Record<string, unknown>
+  } finally {
+    socket.close()
+  }
+}
+
+test('portal: an open group page shows what another client posted at once', async () => {
+  const w = await World.create([{ text: 'Work answers the other client.' }])
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-push-portal', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Studio')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await app.waitFor("document.querySelector('.group-page h2')?.innerText === 'Studio'", 'the new group')
+    const { groups } = (await gatewayCall(w, 'groups.list', {})) as {
+      groups: { room_id: string; epoch: number; revision: number }[]
+    }
+    const [group] = groups
+    expect(group).toBeDefined()
+    // Idle, the page reads its group by itself every 15 s only: main's groups.changed brings the post now.
+    await gatewayCall(w, 'groups.send', {
+      room_id: group?.room_id,
+      epoch: group?.epoch,
+      revision: group?.revision,
+      request: 'other-client',
+      text: '@work from the other client',
+    })
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Work answers the other client.')",
+      "the other client's post and its answer",
+      8_000,
+    )
+  })
+})
