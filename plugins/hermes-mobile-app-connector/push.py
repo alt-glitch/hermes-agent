@@ -31,7 +31,7 @@ from hermes_plugin.hooks import (
     SessionEnd,
     StreamStart,
     ToolAfter,
-    ToolBefore,
+    ToolStart,
     TurnEnd,
     TurnStart,
 )
@@ -416,8 +416,8 @@ def model_requested(event: ModelRequest, plugin: Plugin) -> None:
     state.tracker.begin(event.session_id, profile=plugin.profile, relay=relay, turn_id=turn.id)
 
 
-def tool_started(event: ToolBefore, plugin: Plugin) -> None:
-    """Observes only: the turn uses a tool."""
+def tool_started(event: ToolStart, plugin: Plugin) -> None:
+    """The turn uses a tool (main's observer on_tool_start)."""
     if (state := activation(plugin)) is not None and (turn := TURNS.get(event.session_id)) is not None:
         state.tracker.tool_started(event.session_id, turn.id)
 

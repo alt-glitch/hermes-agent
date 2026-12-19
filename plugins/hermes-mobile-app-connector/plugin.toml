@@ -49,7 +49,7 @@ event = "model.request"
 handler = "push:model_requested"
 
 [[hook]]
-event = "tool.before"
+event = "tool.start"
 handler = "push:tool_started"
 
 [[hook]]

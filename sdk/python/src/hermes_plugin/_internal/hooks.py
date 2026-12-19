@@ -3,7 +3,8 @@
 Each event has one composition rule, so a hook author knows what an answer does without reading Hermes:
 
 - notify (session.start, session.end, turn.end, model.request, model.response, subagent.start,
-  subagent.end, approval.request, approval.response, question.open, question.close, stream.start, curator.end):
+  subagent.end, approval.request, approval.response, question.open, question.close, stream.start, tool.start,
+  curator.end):
   the answer is ignored; a hook that raises or overruns its deadline is logged and the session goes on.
 - contribute (turn.start): returned text is added, in plugin order, as context to the model's copy of
   the user's message; a failing hook adds nothing.
@@ -217,6 +218,16 @@ class StreamStart:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolStart:
+    """(1.6) A tool call starts, after every `tool.before` let it run (`main`'s observer `on_tool_start`). For a
+    plugin that only watches: unlike `tool.before`, nothing it does can stop or change the call."""
+
+    session_id: str
+    call_id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class Block:
     """`tool.before` answer: do not run the call; the model is told *reason*."""
 
@@ -249,6 +260,7 @@ EVENTS: Mapping[str, tuple[type, str]] = {
     "question.open": (QuestionOpen, NOTIFY),
     "question.close": (QuestionClose, NOTIFY),
     "stream.start": (StreamStart, NOTIFY),
+    "tool.start": (ToolStart, NOTIFY),
 }
 """Event name -> (the class a hook is handed, its composition rule)."""
 

@@ -95,7 +95,8 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `pre_approval_request`, `post_approval_response` | `approval.request`, `approval.response` |
 | `on_human_input_request`, `on_session_prompt` / `on_human_input_resolved`, `on_session_prompt_settled` | (1.6) `question.open` / `question.close`: every wait on a person (approval, clarify, secret) on any surface |
 | `on_stream_start` | (1.6) `stream.start` |
-| the other 27 (`on_stream_delta`, `on_stream_end`, `pre_gateway_dispatch`, `transform_llm_output`, kanban, ...) | not in API 1 |
+| `on_tool_start` | (1.6) `tool.start` (observes; `tool.before` gates) |
+| the other 26 (`on_stream_delta`, `on_stream_end`, `pre_gateway_dispatch`, `transform_llm_output`, kanban, ...) | not in API 1 |
 
 ## Imports of Hermes internals
 

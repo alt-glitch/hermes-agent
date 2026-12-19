@@ -659,7 +659,8 @@ def _tool_hooks(setup: Setup) -> ToolHooks | None:
     from hermes.plugins.bindings.hooks import ToolHookBridge
 
     hooks = setup.plugins.hooks()
-    return ToolHookBridge(hooks) if hooks.wants("tool.before") or hooks.wants("tool.after") else None
+    wanted = hooks.wants("tool.before") or hooks.wants("tool.start") or hooks.wants("tool.after")
+    return ToolHookBridge(hooks) if wanted else None
 
 
 def tools_document(surface: ToolSurface) -> str:
