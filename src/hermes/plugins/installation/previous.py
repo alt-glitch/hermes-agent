@@ -41,6 +41,7 @@ HOOKS: Mapping[str, str] = {
     "post_approval_response": "approval.response", "post_curator_run": "curator.end",
     "on_human_input_request": "question.open", "on_human_input_resolved": "question.close",
     "on_session_prompt": "question.open", "on_session_prompt_settled": "question.close",
+    "on_stream_start": "stream.start",
 }
 # `main`'s other hooks (its `VALID_HOOKS`), which API 1 has no event for.
 OTHER_HOOKS = frozenset({
@@ -48,7 +49,7 @@ OTHER_HOOKS = frozenset({
     "kanban_task_completed", "on_interim_message", "on_kanban_dispatch_tick", "on_kanban_task_updated",
     "on_kanban_worker_exited", "on_kanban_worker_spawned", "on_kanban_worker_stale_claim", "on_room_member_activity",
     "on_session_delete", "on_session_open", "on_skill_lifecycle", "on_stream_delta", "on_stream_end",
-    "on_stream_start", "on_tool_start", "post_compaction", "post_gateway_admission", "pre_command",
+    "on_tool_start", "post_compaction", "post_gateway_admission", "pre_command",
     "pre_gateway_dispatch", "pre_transcription", "pre_verify", "transform_api_error_classification",
     "transform_llm_output", "transform_terminal_output"})
 # Hermes modules a previous-API plugin imported, longest prefix first, and what replaces them.

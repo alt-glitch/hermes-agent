@@ -18,6 +18,7 @@ from hermes_plugin._internal.hooks import (
     Rewrite,
     SessionEnd,
     SessionStart,
+    StreamStart,
     SubagentEnd,
     SubagentStart,
     ToolAfter,
@@ -30,5 +31,6 @@ from hermes_plugin._internal.hooks import (
 __all__ = [
     "CONTRIBUTE", "EVENTS", "GATE", "NOTIFY", "TRANSFORM", "ApprovalRequest", "ApprovalResponse", "Asked", "Block",
     "CuratorEnd", "ModelRequest", "ModelResponse", "QuestionClose", "QuestionOpen", "Rewrite", "SessionEnd",
-    "SessionStart", "SubagentEnd", "SubagentStart", "ToolAfter", "ToolBefore", "TurnEnd", "TurnStart", "Usage",
+    "SessionStart", "StreamStart", "SubagentEnd", "SubagentStart", "ToolAfter", "ToolBefore", "TurnEnd", "TurnStart",
+    "Usage",
 ]

@@ -261,6 +261,8 @@ class Turn:
 
         def call() -> AssistantTurn:
             self.tools.check_profile()
+            if self.displayed and self.hooks is not None:
+                self.hooks.stream_started()   # main's on_stream_start: the shown reply's call begins
             return self.caller.complete(request, on_delta=delta if self.displayed else None, on_notice=self.notice,
                                         cancel=cancel or self.cancel)
 

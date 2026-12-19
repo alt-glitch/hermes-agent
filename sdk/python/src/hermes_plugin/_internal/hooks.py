@@ -3,8 +3,8 @@
 Each event has one composition rule, so a hook author knows what an answer does without reading Hermes:
 
 - notify (session.start, session.end, turn.end, model.request, model.response, subagent.start,
-  subagent.end, approval.request, approval.response, question.open, question.close, curator.end): the
-  answer is ignored; a hook that raises or overruns its deadline is logged and the session goes on.
+  subagent.end, approval.request, approval.response, question.open, question.close, stream.start, curator.end):
+  the answer is ignored; a hook that raises or overruns its deadline is logged and the session goes on.
 - contribute (turn.start): returned text is added, in plugin order, as context to the model's copy of
   the user's message; a failing hook adds nothing.
 - gate (tool.before): `Block(reason)` stops the call (any one block wins over every rewrite);
@@ -209,6 +209,14 @@ class QuestionClose:
 
 
 @dataclass(frozen=True, slots=True)
+class StreamStart:
+    """(1.6) A model call whose reply is shown as it is written starts streaming (`main`'s `on_stream_start`):
+    the agent is writing. Not sent where nobody watches the stream (a one-shot run, a cron job)."""
+
+    session_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class Block:
     """`tool.before` answer: do not run the call; the model is told *reason*."""
 
@@ -240,6 +248,7 @@ EVENTS: Mapping[str, tuple[type, str]] = {
     "approval.response": (ApprovalResponse, NOTIFY),
     "question.open": (QuestionOpen, NOTIFY),
     "question.close": (QuestionClose, NOTIFY),
+    "stream.start": (StreamStart, NOTIFY),
 }
 """Event name -> (the class a hook is handed, its composition rule)."""
 

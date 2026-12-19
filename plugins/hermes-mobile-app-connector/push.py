@@ -29,6 +29,7 @@ from hermes_plugin.hooks import (
     QuestionClose,
     QuestionOpen,
     SessionEnd,
+    StreamStart,
     ToolAfter,
     ToolBefore,
     TurnEnd,
@@ -425,6 +426,12 @@ def tool_finished(event: ToolAfter, plugin: Plugin) -> None:
     """Observes only: the result is kept as it is."""
     if (state := activation(plugin)) is not None and (turn := TURNS.get(event.session_id)) is not None:
         state.tracker.tool_finished(event.session_id, turn.id)
+
+
+def stream_started(event: StreamStart, plugin: Plugin) -> None:
+    """The shown reply starts streaming (main's on_stream_start): the agent is writing."""
+    if (state := activation(plugin)) is not None and (turn := TURNS.get(event.session_id)) is not None:
+        state.tracker.writing(event.session_id, turn.id)
 
 
 def question_closed(event: QuestionClose, plugin: Plugin) -> None:

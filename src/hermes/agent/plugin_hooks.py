@@ -1,7 +1,8 @@
 """The plugin hooks a conversation fires around its own work (`hermes_plugin.hooks`): `model.request` and
 `model.response` around each model call, `subagent.start` and `subagent.end` around each child,
 `approval.request` and `approval.response` around each command a person is asked to allow, `question.open` and
-`question.close` around every wait on a person (an approval, a clarify, a secret). Each is a
+`question.close` around every wait on a person (an approval, a clarify, a secret), `stream.start` when a shown
+reply starts streaming. Each is a
 notify event: the plugin host delivers it off the turn's thread and its answer is ignored. Built only
 when an enabled plugin declares one of these events, so a profile without such hooks pays nothing."""
 
@@ -19,6 +20,7 @@ from hermes_plugin.hooks import (
     ModelResponse,
     QuestionClose,
     QuestionOpen,
+    StreamStart,
     SubagentEnd,
     SubagentStart,
     Usage,
@@ -32,7 +34,7 @@ if TYPE_CHECKING:
     from hermes.plugins import Plugins
 
 _EVENTS = ("model.request", "model.response", "subagent.start", "subagent.end", "approval.request",
-           "approval.response", "question.open", "question.close")
+           "approval.response", "question.open", "question.close", "stream.start")
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +78,10 @@ class Fired:
         respond(text=reply.text, tool_calls=tuple({"id": c.id, "name": c.name, "arguments": c.arguments}
                                                   for c in reply.tool_calls), usage=_usage(reply))
         return reply
+
+    def stream_started(self) -> None:
+        if "stream.start" in self.wants:
+            self.fire("stream.start", StreamStart(self.session_id))
 
     def subagent_started(self, child_id: str, goal: str) -> None:
         if "subagent.start" in self.wants:

@@ -6,8 +6,7 @@
 # a question or secret prompt of the terminal's, terminal UI's or desktop's sessions, the follow-up reply a device
 # request answered late schedules (plugin.cron), and the send-only `push` platform (`deliver: push`: a cron job's
 # result reaches the phones), and the Live Activity reports (working agents, as opaque counts). Not yet ported: the
-# desktop-presence quieting (the desktop reports no idle time) and the Live Activity's "writing" status (no hook
-# when a reply starts streaming).
+# desktop-presence quieting (the desktop reports no idle time).
 
 [plugin]
 id = "hermes-mobile-app-connector"
@@ -56,6 +55,10 @@ handler = "push:tool_started"
 [[hook]]
 event = "tool.after"
 handler = "push:tool_finished"
+
+[[hook]]
+event = "stream.start"
+handler = "push:stream_started"
 
 [[hook]]
 event = "session.end"

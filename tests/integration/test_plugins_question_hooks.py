@@ -1,4 +1,5 @@
-"""`question.open` / `question.close` (API 1.6): every wait on a person reaches a plugin, the answer never does.
+"""`question.open` / `question.close` (API 1.6): every wait on a person reaches a plugin, the answer never does;
+`stream.start` (1.6) marks each shown model call.
 
 `main` fired `on_human_input_request` / `on_human_input_resolved` wherever the agent blocked for a person
 (approval/human_input_hooks.py, #132333) and `on_session_prompt` / `_settled` for a gateway session's prompts; its
@@ -29,6 +30,10 @@ handler = "watch:seen"
 
 [[hook]]
 event = "question.close"
+handler = "watch:seen"
+
+[[hook]]
+event = "stream.start"
 handler = "watch:seen"
 """
 CODE = """import dataclasses, json
@@ -80,7 +85,10 @@ def test_each_wait_on_a_person_opens_and_closes_once(tmp_path: Path) -> None:
         with Session.open(home, environ=env, cwd=tmp_path, ask=ask, session_id="s-1") as session:
             assert session.run_turn("go", lambda _event: None).text == "done"
         text = (home.path / "plugin-data" / "watcher" / "seen.jsonl").read_text()
-    seen = [json.loads(line) for line in text.splitlines()]
+    rows = [json.loads(line) for line in text.splitlines()]
+    # Each of the four model calls is shown as it streams (main's on_stream_start), before its tool asks.
+    assert [row for row in rows if row["event"] == "StreamStart"] == [{"event": "StreamStart", "session_id": "s-1"}] * 4
+    seen = [row for row in rows if row["event"] != "StreamStart"]
     ids = [row["question_id"] for row in seen]
     assert [(row["event"], row["kind"]) for row in seen] == [
         ("QuestionOpen", "clarify"), ("QuestionClose", "clarify"), ("QuestionOpen", "secret"),
