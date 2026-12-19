@@ -49,7 +49,7 @@ def wanted_lock(path: Path) -> str:
 
 
 @contextmanager
-def giving_way(path: Path) -> Iterator[None]:
+def giving_way(path: Path) -> Generator[None]:
     """Around a write into the file at *path* made outside `Database` (a backup restored page by page into the live
     file): a build holding the file gives way for its length, as it does for `Database.write`, instead of the write
     waiting the whole build out."""
