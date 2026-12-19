@@ -19,7 +19,7 @@ from typing import Any
 from hermes.core import units
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.tools.exec import environment, guards, shell, spawn, sudo
+from hermes.tools.exec import environment, guards, shell, spawn, sudo, sudo_askpass
 from hermes.tools.exec import hints as hints
 from hermes.tools.exec import output as output
 from hermes.tools.exec.backends.contract import (
@@ -258,7 +258,8 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
         # The user's computer keeps its own sudo: this host's password and cache never go there (`main` device.py).
         piped = None if env.backend.name == "device" else sudo.piped(request.command, ctx,
                                                                       partial(_nopasswd, env, cwd, ctx))
-        command, feed = (piped.command, piped.stdin) if piped else (request.command, None)
+        command, feed = ((sudo_askpass.with_timeout(piped.command, timeout), piped.stdin) if piped
+                         else (request.command, None))
         if piped is not None and env.backend.name != "local":
             sudo.note_sent(env.backend.name, ctx)
         script = shell.foreground(command, cwd, marker, env.snapshot, save=env.policy.persists_env,
@@ -302,12 +303,18 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
             environment.moved(env, ctx.state, ended)
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
-    seen = _shown(ctx, sudo.annotated(raw, request.command, piped, ctx), request.command, note, sudo.secrets(ctx))
+    noted = sudo.annotated(raw, request.command, piped, ctx)
+    seen = _shown(ctx, noted.output, request.command, note, sudo.secrets(ctx))
     approval = ctx.approval_note
     if approval and done.interrupted:
         approval = approval.rstrip(".") + ", then interrupted."
-    return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval,
-                         recreated=done.recreated))
+    result = _result(request.command, cwd, done.returncode, seen, ended, fallback, approval,
+                     recreated=done.recreated)
+    if noted.auth_failed:
+        result["sudo_auth_failed"] = True
+    if noted.cache_cleared:
+        result["sudo_cache_cleared"] = True
+    return dumps(result)
 
 
 # The backends `main` probes for passwordless sudo (`_passwordless_sudo_probe_supported`); elsewhere a person is asked.

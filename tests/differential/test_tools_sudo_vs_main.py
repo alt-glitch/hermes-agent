@@ -18,18 +18,25 @@ from hermes.tools.exec.sudo import rewrite
 
 PASSWORD = "hunter2-long-pass"
 FAKE_SUDO = f"""#!/bin/sh
-if [ "$1" = "-S" ]; then
-  shift; [ "$1" = "-p" ] && shift 2
-  IFS= read -r pw || pw=
-  [ "$pw" = "{PASSWORD}" ] || {{ echo "sudo: 1 incorrect password attempt" >&2; exit 1; }}
-  [ "$1" = "-u" ] && shift 2
-  exec "$@"
-fi
-echo "sudo: a terminal is required to read the password; either use the -S option to read from standard input" >&2
-exit 1
+mode=
+while :; do case "$1" in
+  -A) mode=A; shift ;; -S) mode=S; shift ;; -p) shift 2 ;; -V) echo "Sudo version 1.9.15p5"; exit 0 ;; *) break ;;
+esac; done
+case $mode in
+  A) pw=$("$SUDO_ASKPASS") || {{ echo "sudo: no askpass program specified" >&2; exit 1; }} ;;
+  S) IFS= read -r pw || pw= ;;
+  *) echo "sudo: a terminal is required to read the password; either use the -S option to read from standard input" >&2
+     exit 1 ;;
+esac
+[ "$pw" = "{PASSWORD}" ] || {{ echo "sudo: 1 incorrect password attempt" >&2; exit 1; }}
+[ "$1" = "-u" ] && shift 2
+exec "$@"
 """
 COMMANDS = ["sudo echo ran-as-root", "sudo -u bob echo one && sudo echo two", "sudo true; cat; echo end",
-            'x=$(sudo echo inner) && echo "got $x"', "FOO=1 sudo env | grep -c FOO"]
+            'x=$(sudo echo inner) && echo "got $x"', "FOO=1 sudo env | grep -c FOO",
+            # sudo fed its own input: the askpass form (main's sudo_askpass.py), and a sudo with its own -S
+            "printf 'piped data\\n' | sudo tee out.txt; cat out.txt", "sudo tee here.txt <<EOF\nfrom a heredoc\nEOF",
+            "printf 'x\\n' | sudo -S cat"]
 STEPS = [*({"tool_calls": [{"name": "terminal", "arguments": {"command": c}}]} for c in COMMANDS), {"text": "done"}]
 
 
@@ -63,6 +70,7 @@ def test_sudo_reads_the_configured_password_from_stdin_as_in_main(tmp_path: Path
     assert main[0] == ours[0] == 0, (main, ours)
     theirs, mine = _results(main[2]), _results(ours[2])
     assert "ran-as-root" in theirs[0] and "one\\ntwo" in theirs[1] and "got inner" in theirs[3], theirs
+    assert "piped data\\npiped data" in theirs[5] and "from a heredoc" in theirs[6], theirs
     assert mine == theirs
     assert PASSWORD not in json.dumps(ours[2])
 
@@ -108,3 +116,29 @@ def test_the_same_sudo_words_are_rewritten_as_in_main() -> None:
     assert {c: rewrite(c) for c in BETTER} == BETTER
     assert all(count < BETTER[c][1] or text != BETTER[c][0] for c, (text, count) in zip(BETTER, theirs[len(CORPUS):],
                                                                                        strict=True))
+
+
+ASKPASS_CORPUS = ["printf x | sudo tee f", "sudo tee f <<EOF\nx\nEOF", "sudo a && sudo b", "env A=1 sudo z < in",
+                  "/usr/bin/sudo k | sudo tee g", "sudo -u bob cat", "sudo -S cat", "sudo -nS cat", "sudo -u S cat",
+                  "sudo --askpass cat", "sudo -p S cat", "sudo a &", "(sudo a) & wait", "x=$(sudo id)", "echo none"]
+ASKPASS_MAIN = """
+import json, sys
+from terminal_backends.sudo import _rewrite_real_sudo_invocations
+from terminal_backends.sudo_askpass import (SUDO_ASKPASS_TIMEOUT_TOKEN, build_prologue, has_background_sudo,
+                                            has_own_stdin_or_askpass, sudo_command_words)
+def form(c):
+    marked, n = _rewrite_real_sudo_invocations(c, askpass=True)
+    if not n or has_own_stdin_or_askpass(c) or (words := sudo_command_words(c)) is None:
+        return None
+    return build_prologue(n, SUDO_ASKPASS_TIMEOUT_TOKEN, has_background_sudo(c), sudo_words=words) + marked
+print(json.dumps([form(c) for c in json.load(sys.stdin)]))
+"""
+
+
+@requires_baseline
+def test_the_askpass_form_is_mains_byte_for_byte() -> None:
+    """A sudo fed its own input gets `main`'s askpass prologue and marks (sudo_askpass.py), the same shell text; one
+    that brings its own -S / -A, or none at all, keeps the stdin form."""
+    from hermes.tools.exec.sudo import _askpass
+
+    assert [_askpass(c) for c in ASKPASS_CORPUS] == run_baseline(ASKPASS_MAIN, ASKPASS_CORPUS)

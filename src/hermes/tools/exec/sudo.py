@@ -23,6 +23,7 @@ from pathlib import Path
 
 from hermes.core.paths import user_home
 from hermes.tools.approval.detect.lexer import Cmd, Limits, Script, parse
+from hermes.tools.exec import sudo_askpass
 from hermes.tools.questions.types import Secret, SecretReply
 from hermes.tools.registry.types import ToolContext
 
@@ -79,23 +80,92 @@ def _scripts(script: Script, source: str) -> Iterator[Script]:
             yield from _scripts(inner, source)
 
 
-def rewrite(command: str) -> tuple[str, int]:
-    """*command* with ` -S -p ''` after every `sudo` it runs at a command position, and how many there are."""
-    ends: list[int] = []
-    for cmd in (cmd for script in _scripts(parse(command, Limits(_BUDGET)), command) for cmd in script.cmds):
+@dataclass(frozen=True, slots=True)
+class _Sudo:
+    """One `sudo` the command runs: where its word is, how it is written, the words after it (its options, then
+    its command), and whether the shell puts it (or what follows it in its list) in the background."""
+
+    start: int
+    end: int
+    word: str
+    rest: tuple[tuple[str, str], ...]   # (as written, as the shell reads it)
+    background: bool
+
+
+def _found(command: str) -> list[_Sudo]:
+    script = parse(command, Limits(_BUDGET))
+    cmds = sorted((cmd for inner in _scripts(script, command) for cmd in inner.cmds), key=lambda cmd: cmd.start)
+    # `main` errs toward serving a backgrounded sudo: any `&` at or after it, or a `case` / `coproc` it cannot follow.
+    untracked = any(word.value in ("case", "coproc") for cmd in cmds for word in cmd.words[:1])
+    found: list[_Sudo] = []
+    for position, cmd in enumerate(cmds):
         if cmd.data or (index := _sudo_index(cmd)) is None:
             continue
-        at = cmd.start
+        at = start = cmd.start
         for word in (*cmd.assigns, *cmd.words[:index + 1]):
-            found = command.find(word.raw, at, cmd.end)
-            if found < 0:
+            start = command.find(word.raw, at, cmd.end)
+            if start < 0:
                 break
-            at = found + len(word.raw)
+            at = start + len(word.raw)
         else:
-            ends.append(at)
-    for end in sorted(ends, reverse=True):
-        command = command[:end] + _OPTION + command[end:]
-    return command, len(ends)
+            background = untracked or any(later.sep == "&" for later in cmds[position:])
+            found.append(_Sudo(start, at, cmd.words[index].raw,
+                               tuple((w.raw, w.value) for w in cmd.words[index + 1:]), background))
+    return found
+
+
+def rewrite(command: str) -> tuple[str, int]:
+    """*command* with ` -S -p ''` after every `sudo` it runs at a command position, and how many there are."""
+    found = _found(command)
+    for sudo in reversed(found):
+        command = command[:sudo.end] + _OPTION + command[sudo.end:]
+    return command, len(found)
+
+
+def _askpass(command: str) -> str | None:
+    """*command* in the askpass form (`sudo_askpass`), or None where the stdin form stays: a sudo that brings its own
+    stdin or askpass option (sudo refuses `-A` with `-S`), or whose word holds an expansion (`main`
+    `has_own_stdin_or_askpass`, `sudo_command_words`)."""
+    found = _found(command)
+    if not found or any(_own_input(sudo.rest) or "$" in sudo.word or "`" in sudo.word for sudo in found):
+        return None
+    for sudo in reversed(found):
+        command = (command[:sudo.start] + sudo_askpass.PREFIX + command[sudo.start:sudo.end] + sudo_askpass.SUFFIX
+                   + command[sudo.end:])
+    words = tuple(dict.fromkeys(sudo.word for sudo in found))
+    return sudo_askpass.prologue(len(found), any(sudo.background for sudo in found), words) + command
+
+
+# sudo options that take a separate value word (sudo 1.9 and sudo-rs), as `main` lists them.
+_VALUE_SHORT = frozenset("ugpCDrtUTRhc")
+_VALUE_LONG = frozenset({"--user", "--group", "--prompt", "--close-from", "--chdir", "--chroot", "--role", "--type",
+                         "--other-user", "--command-timeout", "--host", "--login-class"})
+
+
+def _own_input(words: tuple[tuple[str, str], ...]) -> bool:
+    """Whether sudo's option words (up to its command) include a stdin or askpass option (`main`
+    `_option_words_carry_own_input`: clusters count, `-nS`; option values are skipped, `-u S`, `-pS`)."""
+    skip = False
+    for raw, word in words:
+        if skip:
+            skip = False
+            continue
+        if "$" in raw or "`" in raw:
+            return True   # an expansion could make the option: keep the stdin form
+        if word in ("--stdin", "--askpass"):
+            return True
+        if word == "--" or not word.startswith("-") or word == "-":
+            return False
+        if word.startswith("--"):
+            skip = word in _VALUE_LONG
+            continue
+        for index, char in enumerate(word[1:], start=1):
+            if char in "SA":
+                return True
+            if char in _VALUE_SHORT:
+                skip = index == len(word) - 1
+                break
+    return False
 
 
 # Where a person is at the keyboard to type a password (`main` prompts only with a UI callback or
@@ -155,7 +225,8 @@ def piped(command: str, ctx: ToolContext, nopasswd: Callable[[], bool]) -> Piped
             password = ctx.state.extra[_CACHE] = reply.value
     if password is None:
         return None
-    return Piped(rewritten, ((password + "\n") * count).encode("utf-8", "surrogateescape"), source)
+    lines = ((password + "\n") * count).encode("utf-8", "surrogateescape")
+    return Piped(_askpass(command) or rewritten, lines, source)
 
 
 def note_sent(backend: str, ctx: ToolContext) -> None:
@@ -175,13 +246,29 @@ def secrets(ctx: ToolContext) -> tuple[str, ...]:
     return tuple(p for p in (ctx.environ.get("SUDO_PASSWORD"), ctx.state.extra.get(_CACHE)) if p)
 
 
-def annotated(output: str, command: str, piped: Piped | None, ctx: ToolContext) -> str:
-    """*output* with `main`'s sudo notes (tools/terminal_tool_result.py `_sudo_annotations`): a typed password sudo
-    rejected is forgotten (asked again next time); a sudo that failed for want of a password where nobody can type
-    one gets the SUDO_PASSWORD tip."""
-    if piped is not None and piped.source is Source.TYPED and _WRONG.search(output) and rewrite(command)[1]:
+@dataclass(frozen=True, slots=True)
+class Noted:
+    """A command's output with `main`'s sudo notes, and the two result keys `main` adds."""
+
+    output: str
+    auth_failed: bool       # sudo said the password was wrong
+    cache_cleared: bool     # the typed password was forgotten for it
+
+
+def annotated(output: str, command: str, piped: Piped | None, ctx: ToolContext) -> Noted:
+    """*output* with `main`'s sudo notes (tools/terminal_tool_result.py `_sudo_annotations`): a sudo that failed for
+    want of a password where nobody can type one gets the SUDO_PASSWORD tip; a typed password sudo rejected is
+    forgotten (asked again next time)."""
+    output = _tip(output, ctx)
+    failed = bool(_WRONG.search(output))
+    cleared = failed and piped is not None and piped.source is Source.TYPED and rewrite(command)[1] > 0
+    if cleared:
         ctx.state.extra.pop(_CACHE, None)
-        return output + (_CLEARED if _can_ask(ctx) else "")
+        output += _CLEARED if _can_ask(ctx) else ""
+    return Noted(output, failed, cleared)
+
+
+def _tip(output: str, ctx: ToolContext) -> str:
     if not any(failure in output for failure in HEADLESS):
         return output
     home = _shown_home(ctx)

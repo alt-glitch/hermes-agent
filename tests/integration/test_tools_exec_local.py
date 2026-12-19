@@ -310,6 +310,7 @@ def test_sudo_asks_the_person_once_per_conversation_and_forgets_a_rejected_passw
         ctx.state.extra.pop("exec.sudo")                # a new conversation: asked again, and the typo is caught
         rejected = run(ctx, command="sudo echo three")
         assert rejected["exit_code"] == 1 and "cached password cleared" in rejected["output"], rejected
+        assert rejected["sudo_auth_failed"] is True and rejected["sudo_cache_cleared"] is True
         assert "typo" not in json.dumps(rejected)
         assert run(ctx, command="sudo echo four")["output"] == "four" and len(asked) == 3
         assert (bin_dir / "auth.log").read_text().split() == ["right", "right", "typo", "right"]
