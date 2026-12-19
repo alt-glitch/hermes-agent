@@ -199,7 +199,9 @@ class Peer:
                               query={"target": q.target, "pattern": q.pattern, "mode": q.mode, "context": q.context,
                                      "file_glob": q.glob, "glob": words[2] if q.target == "files" else None,
                                      "multiline": multiline})
-        rows = search._parsed(result["lines"], q, "output_limit" if result.get("cut") else None, warning)
+        rows = search._parsed(result["lines"], q, None, warning)
+        if result.get("cut"):   # the output stopped at what the far side may send: there may be more
+            rows["truncated"] = True
         if "matches" in rows:
             rows["matches"] = [(path, n, paths.redact_file_text(text, path, self.ctx))
                                for path, n, text in rows["matches"]]

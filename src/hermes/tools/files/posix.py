@@ -418,10 +418,10 @@ def _search(path: Path, request: PeerRequest, guard: Guard, kind: str, run: Run)
     rows whose file the guard protects are left out and counted."""
     if kind in ("m", "l"):
         raise FileNotFoundError(f"Path not found: {path}")
-    marker, root = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
+    marker, root, listing = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path)), request["listing"]
     words, query = request["words"], request["query"]
     hidden = f"\\( -name '.*' ! -path {root} \\) -prune"
-    if request["listing"] and query["target"] == "files":
+    if listing and query["target"] == "files":
         fallback = f"find -H {root} {hidden} -o -type f -name {shlex.quote(query['glob'] or '*')} -print"
     else:
         if query["multiline"]:
@@ -441,12 +441,14 @@ def _search(path: Path, request: PeerRequest, guard: Guard, kind: str, run: Run)
         "__herr=$(mktemp 2>/dev/null || echo /tmp/hermes-search-$$)",
         "if command -v rg >/dev/null 2>&1; then __heng=rg; __hrun() { " + rg + "; }",
         "else __heng=grep; __hrun() { " + fallback + "; }; fi",
-        f'__hrun 2>"$__herr" | head -c {_SEARCH_BYTES} > "$__herr.out"',
+        # The rows a page needs, as `main` keeps them (`| head -n fetch_limit`); a listing is NUL-separated there.
+        f'__hrun 2>"$__herr" | {"" if listing else f"head -n {int(request['fetch'])} | "}'
+        f'head -c {_SEARCH_BYTES} > "$__herr.out"',
         *_emit(marker, 'printf %s "$__heng"', 'cat -- "$__herr.out"', 'head -c 1024 -- "$__herr"'),
         'rm -f -- "$__herr" "$__herr.out"',
     ]
     engine, out, err = _sections(_run(run, _script(*lines)), marker)
-    listing, cut = request["listing"], len(out) >= _SEARCH_BYTES
+    cut = len(out) >= _SEARCH_BYTES
     if cut:   # the last row may be cut short
         out = out[:out.rfind(b"\0" if listing and engine == b"rg" else b"\n") + 1]
     text = out.decode("utf-8", "replace")
