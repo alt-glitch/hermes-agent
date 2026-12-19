@@ -8,6 +8,9 @@ at 87288d4c0f). Wrapper `/home/dev/workspaces/_refs/wt2/proofs.sh`. Scratch `/ho
 formal models (4 asked)        [##########] 4/4 + GatewayRestartGap_Next5 (gateway's cron fix: still fails, as expected)
 replays >=5 per package (13)   [##########] 13/13
 coverage >= 75% own-set (13)   [###-------] 4/13 pass: agent 76.0, core 75.6, rpc 75.3 (mp3), cron 82.8 (mp4)
+                               mp5 (after the 211-commit merge): agent 76.2 (2957/3880), rpc 75.2 (2842/3780),
+                               core 74.4 (2642/3552; integration added
+                               core/profiles/distribution.py, 0/140 here, tested by test_cli_profile_distribution_vs_main)
                                below (mp4, * = run had the BENCH_CWD leak, lower bound; re-measuring on mp5):
                                gateway 72.9*, model 72.5*, kanban 64.3* (65.0 with 138e8e4e5e), plugins 64.3*,
                                tools 63.2*, services 46.4*, slash 44.7*; cli, store running (mp4)
@@ -90,6 +93,15 @@ intervals across processes). A packed blob in the shared repo was corrupt (repai
   mp4 keeps the MP3 full suite (waiting for a slot) and its cov runs (runs-mp4: kanban 64.3, model 72.5,
   gateway 72.9; cli/plugins/services/slash/tools/store running). Some mp4 shuffles started before its queue was
   stopped; they are valid evidence for 71d3552c0b.
+- 14:0x bubblewrap differential on mp5 alone: 3 F + 2 E = "Tool 'terminal' does not exist" (the bwrap probe passed
+  its 5 s timeout) and two `bwrap --unshare-user --ro-bind / / true` probes left running. The probe takes 0.01 s on
+  an idle shell; at that moment 8 processes of other workers sat in D state on the ext4 journal
+  (jbd2_log_wait_commit, up to 25 min). Host I/O, not code. Same for the 14-12 "bubblewrap (host)" rows.
+- test_telemetry_vs_main: flaky (one case per run, a different one; passed on the 3rd run); handed to telemetry.md.
+- mp5 cov agent: 2 F. handoff[ToolStarted] = BASE (integration.md 1618: harness-tools MP3 regression, fails alone).
+  test_agent_cron_session_vs_main: main answered with a provider failure instead of its refusal once; passes alone
+  (load). cov rpc: 1069 passed, clean. cov core: 1 F linear-cost (load). shuf cron s1 (mp5): 157 passed, clean.
+- gateway_session held-message invariant failure (mp4 cov gateway) handed to gateway-v1 (14:02).
 - 09:15 harness: bin/run_one2.sh now sets TMPDIR=/tmp/pf-MODE-SET-SEED (deleted after the run) instead of
   runs/.../tmp: the long scratch path pushed tests' AF_UNIX sockets past 108 bytes (gateway notify socket, cli
   uninstall stale socket: "env" failures in every earlier shuffled run). Runs started before 09:15 keep the old path.
@@ -154,6 +166,15 @@ intervals across processes). A packed blob in the shared repo was corrupt (repai
 - Model/CLI-fallback regression for routing.is_local at HEAD running: tmp/proofs/t13-model.log.
 
 ## Merge points
+- **MP4 RECORDED (2026-12-19 13:18 UTC): rw/proofs 7daa3ad918** = MP3 + test-only fixes for races and harness traps
+  every worker's runs hit: voice Stop waits for voice (e5174264f5); differential conftest stops whatever runs from
+  main's trees on a test's homes (83fa0fc7f7); compaction differential line diff + picture named as long as main's
+  (76bfab27ab, e97a88995b); kanban create options one at a time vs main (138e8e4e5e, 24 cases); model recovery
+  intervals on the monotonic clock (7daa3ad918). rewrite/first-principles still 25c222ef28 (merged in MP3).
+  Checks at 7daa3ad918: checks.sh (checks10.log) clean except `just types` 3 rows = integration's own (as MP3).
+  Touched files: voice terminal, rpc conversation, compaction, oneshot, kanban create, session-in-main, render,
+  takeover differentials: all passed (t29-mp4.log); model recovery + e2e recovery passed (t27/recovery2.log).
+  Full suite: integration's batch (LEAD-1219 item 11: workers no longer run full suites).
 - **MP3 RECORDED (2026-12-19 10:27 UTC): rw/proofs 71d3552c0b** = merge of rewrite/first-principles 25c222ef28
   (one conflict, agent/setup.py `_title`: integration's `environ` + my `source=text`). Adds since MP2:
   model routing.is_local = main's (8ce7250db3); census install fields (0714516e9a); titles mojibake restored
@@ -166,8 +187,7 @@ intervals across processes). A packed blob in the shared repo was corrupt (repai
   record 15>11, jsonParse 9>8; LEAD-1219 item 3, panels/desktop). formal/run.sh: 19 models as expected
   (formal5.log). Targeted: my 13 changed test files, 0 failed (t25.log). Frozen mp3 (040b0d8e45, same product code
   but the redact fix): cov agent 76.0, core 75.6, rpc 75.3 branches; shuffled rpc s1 1054 passed, nothing left.
-  Full suite: PENDING (both slots held since 08:41; queued on frozen copy tmp/proofs/mp4 = 71d3552c0b, out
-  full/mp4.out), LEAD-1215 item 1.
+  Full suite: integration's batch (LEAD-1219 item 11; my queued waiter on mp4 was stopped by the lead at 14:10Z).
 - **MP2 RECORDED (2026-12-15 01:10 UTC): rw/proofs 3c5331ce1c** = MP1 + the store follow-up (refused link is
   an ordinary open error, one plain CLI line; operator's linked store tightened as main's registry does).
   rewrite/first-principles had not moved. checks.sh at 3c5331ce1c clean (tmp/proofs/checks5.log); store own set
@@ -341,8 +361,8 @@ reads the setting from the nearest ancestor (runs-v2, runs-wt2, runs-b2 use it).
 
 ## Next (for whoever resumes this plan; updated 2026-12-19 13:10 UTC)
 1. Queues: mp5 (7daa3ad918) runs jobs-mp5.txt (cov agent/core/rpc/model/gateway, shuffles s1 x 13, cov
-   cli/plugins/services/tools/slash/kanban, shuffles s2/s3) into runs-mp5; mp4 (71d3552c0b) finishes cov cli/store
-   and holds the MP3 full suite (waiting for a host slot; out full/mp4.out). Restart commands in Round 4.
+   cli/plugins/services/tools/slash/kanban, shuffles s2/s3) into runs-mp5; mp4 (71d3552c0b) finishes cov cli and
+   a few shuffles. No full suites from workers any more (LEAD-1219 item 11). Restart commands in Round 4.
    Triage each finished run: read FAILED/ERROR + junit; classify order / temp-path / clock / load / env / real;
    reproduce alone, with the run's TMPDIR length, and with the prefix replay (plug/order_plugin.py, ORDER_FILE).
 2. Record MP4 (test-only fixes after MP3: e5174264f5 .. 7daa3ad918): merge integration if it moved, checks.sh

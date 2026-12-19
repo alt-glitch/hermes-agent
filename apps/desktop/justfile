@@ -33,9 +33,11 @@ renderer-e2e only='': build renderer
 start: build renderer
     {{ electron }} .
 
-# Differential tests against main's own code; set HERMES_MAIN to a main checkout.
+# Differential tests against main's own code; set HERMES_MAIN to a main checkout (and
+# HERMES_MAIN_PYTHON to a command that runs main's Python, for the renderer's).
 differential:
     bun --no-install test tests/differential
+    cd src && bun --no-install test tests/differential
 
 # Launch to first window, main against this app: needs a launcher for main's built copy.
 bench main_launcher runs='5':

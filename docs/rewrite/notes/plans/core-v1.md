@@ -11,6 +11,12 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
+LATEST: MP9 candidate rw/core-v1 3ebd7735ed (contains MP8 4aceec0d8e, which has not landed; MP7 has). At the merged
+head so far: checks.sh ALL CLEAN incl. TS, TS tests green, t10 (30 core files) 669 passed. NOT yet: the area run
+(area15: 406 files = the core area list + batch 20's 94 changed tests, started 13:51 at load ~60, ~10% at 14:11; log
+tmp/core-v1/area15.log, may be killed with this session) and the full suite (both slots held by integration).
+Next session: rerun/classify area15 at 3ebd7735ed (or the head then), then the full suite, then call MP9 recorded.
+
 - MP1 LANDED as ab6735cace (batch 10). MP2 ccbc669afe and MP3 5884e220fd are contained in MP4 (MP3's full run was
   the broken `snap` layout: 213 of 234 failures were its install-path mismatch; see the 18:20 session note).
 
@@ -111,12 +117,38 @@ package as a typed value with its lifecycle, rendered by every surface without r
   wrong: the TUI e2e still needs its run in wt2. 2dae52e2e9 item 35. BASE failure seen:
   test_profile_runtime_ownership::test_handoff_mid_turn...[ToolStarted] fails at integration 25c222ef28 too
   (scratch worktree tmp/core-v1/integ, integ.sh): harness-tools' 4a73870eef area, not core's.
-- **MP9 CANDIDATE: rw/core-v1 899a6e897c** (wt2 ff from w5) = MP8 + d9caf4c312/797b9fc7f2/d6dd14c710 (terminal's
+- (superseded) MP9 candidate rw/core-v1 899a6e897c (wt2 ff from w5) = MP8 + d9caf4c312/797b9fc7f2/d6dd14c710 (terminal's
   reopen ask; the TUI e2e passes in wt2 with the built UI, red with the old guard), d63e09a13b (reprompt settles a
   refresh epoch), 2dae52e2e9 (item 35), 899a6e897c (turn-claim test race). checks.sh at 899a6e897c: all clean but
   the 3 `just types` base rows (checks/mp9-checks.log); contract 0; tern 0; tui build 0. The full suite queued
   at 11:55 never got a slot (both slots busy) and was stopped at ~12:25; 899a6e897c is superseded below.
-- **MP9 CANDIDATE (replaces the above): rw/core-v1 035f951872** (= bbc7664cc2 + 0570060605 TS fake servers +
+- **MP9 CANDIDATE (2026-12-19 13:50 UTC): rw/core-v1 3ebd7735ed** = 24b6f64e61 (below) + merge of integration 3f8e17d5ec (batch 20, which
+  landed while 24b6f64e61 was being recorded; core MP7 is in it). Conflicts kept both sides (EndReason order, the
+  Event union with PromptProgress + RelayPending, slash imports, REASONS rows moved by integration); contract and tern
+  regenerated (--check 0). checks.sh at 3ebd7735ed: ALL CLEAN incl. TS (`just types` down to the 1 base row,
+  renderer casts) (checks/mp9m-checks.log); tui build 0; TS tests tui 222/0, tern 25/0, desktop 672/0; t10 (30
+  core files: rpc properties incl. turn-claim/stop-holds/steer-order, conversation/clarify/respond/approvals/
+  session-close/slow-close/model-note e2e, the TUI session-end e2e, session, delegation, MCP, vault, context, and
+  the slash/review/MCP-card/unanswered/cron-session/hosted-search differentials): 669 passed, 7 xfailed. Full
+  suite: PENDING (both slots held by integration's own runs at 13:49; nothing of core's queued now: run it first
+  next session: `cd wt2/core-v1 && REWRITE_TREE=$PWD _refs/full-suite.sh --wrapper ... --main ... --homes
+  tmp/core-v1/full-mp9`). Landing needs `just tui build`; the tern bundle is committed.
+  integration's aef62aa52b fixed another turn-claim race (late_stop waits for a stopping turn); 899a6e897c's
+  _settle fix is a different race (a starting turn); both kept.
+- (was) MP9 at rw/core-v1 24b6f64e61, superseded by the merge above before it was reported (its area14 and runs
+  still hold for everything but the merge): = the candidate below + 24b6f64e61 (/context
+  names a chat's SOUL.md, slash 17:00 gap 1; test red before). Integration still 25c222ef28 (contained).
+  area14 (342 area files at w5 53bd8068ad, venv5, 3838 s): 2652 passed, 4 failed + 1 error, none core's:
+  test_profile_runtime_ownership handoff[ToolStarted] (BASE: fails at integration 25c222ef28 in tmp/core-v1/integ),
+  test_tools_browser_exec persistent browser reopens (BASE: fails at integration too), test_slash_gateway
+  personality (main still "Agent is running" at load ~100; passes in t8 at 24b6f64e61), ts02 linear (load), ERROR at
+  teardown of test_compaction_vs_main[second-compaction] = main's pm processes left on its home (ENV; the test
+  passes in t9). After area14's head, run in wt2/w6: t7 (474 passed incl. the TUI e2e), t8 (context + gateway slash
+  differentials 25 passed), t9 (browser + compaction differentials), and each commit's own files. checks.sh ALL
+  CLEAN at 24b6f64e61's tree (Python, w6) and at 035f951872 incl. TS (only Python changed since). Full suite:
+  PENDING (queued ~12:40 at full-mp9.log; both slots busy; it dies with this session; run it first next session).
+  Landing needs the tern bundle (committed) and `just tui build`.
+- MP9 candidate history: rw/core-v1 035f951872 (= bbc7664cc2 + 0570060605 TS fake servers +
   f24955c0b2 harness 32 steer-order property (test only, mutant red) + 20cc1cd0d7 (b772a10cb3 had raised hermes.rpc
   brand_call 28 > 27: session_ref now) + 035f951872 /context all skills only with the index (slash 17:00 gap 2,
   property red before)). checks.sh at 035f951872: ALL CLEAN incl. TS but the 3 `just types` base rows
@@ -195,10 +227,21 @@ package as a typed value with its lifecycle, rendered by every surface without r
   dropped only my own uncommitted test edit), the merge staged with `git add -A <dirs>`, mutant backups under /tmp
   restored with cp (the tree was re-checked clean each time). Scratch worktrees: w5 (area14 on it), w6 (now branch
   rw/core-v1-w7 at wt2's head, venv6), integ (integration 25c222ef28 for BASE checks, integ.sh).
-- NEXT (core): classify area14 and the MP9 full suite; record MP9. Then: 34 rest (lost_turn row / outcome lost),
-  39 batch approvals (wire + desktop + gateway), 40 typed ApprovalSubject, 41 typed Grant, 46 connect operation,
-  32 stateful steer property, /context chat gaps (slash 17:00: files, expanded skills, occupancy), 16's in-memory
-  picture limit. Clients still to adopt: turn.lock_answer per question (45), turn.respond{request} (44).
+- After 12:40: area14 classified (none core's); 32's steer-order property (f24955c0b2), /context gaps 1 and 2
+  (24b6f64e61, 035f951872), the brand_call rise fixed (20cc1cd0d7); integration 3f8e17d5ec merged (3ebd7735ed) and
+  MP9 recorded there. Also a slip: `git checkout --theirs` on the conflicted tern bundle in both merges (rebuilt
+  right after; next time rebuild it in place instead).
+- NEXT (core): run MP9's full suite first (nothing queued). Then: 34 rest (lost_turn row / outcome lost), 39 batch
+  approvals (wire + desktop + gateway), 40 typed ApprovalSubject, 41 typed Grant, 46 connect operation, /context
+  gap 3 (occupancy source, then the gateway strict xfail comes off), 16's in-memory picture limit, the REPL's one
+  inbox (32), a test driving the personality note through an aliased id.
+  Checked (advisor's question): a `cli` conversation resumed and left with no message is ended again through a
+  Session, so its plugins hear `session.end` and its meter ends a second time; main's prompt does the same at exit
+  (cli.py `_run_cleanup` -> `_notify_session_finalize` for the session in use, after /resume reopened it). Not
+  counted by a test yet. Clients still to adopt:
+  turn.lock_answer per question (45), turn.respond{request} (44), Session.review (slash). Scratch: w5 (rw/core-v1-w5
+  at 53bd8068ad), w6 (on rw/core-v1-w7 = MP9's pre-merge head 24b6f64e61, venv6/w6v.sh), integ (integration
+  25c222ef28; move it with the integration head before using it for BASE checks).
 
 ## Session 2026-12-15 01:15 UTC (progress: [##########] MP7 recorded 714f7040af, full suite pending)
 - Kickoff (LEAD-1215 round): continue after MP6 with harness items, huge-chat resume with compaction, stop blind
@@ -1287,3 +1330,27 @@ from your list. Also FYI: d4138daf28 changed `agent/setup.py _session_route` (th
   secret-file modes) and 541 (code mode); most are ours masking more (percent-encoded tokens, PEM runs glued to a
   header). Inputs and main's outputs: _refs/tmp/proofs/t22/texts.json, t22/main.json; scripts t22/gen.py,
   main_batch.py, ours_batch.py.
+- (users, ~15:45 UTC, FYI) Shell hooks: `tools/shell_hooks/config.py` accepts `on_session_delete`, but nothing fires
+  it (the CLI delete/prune and the RPC delete/prune now fire plugins' `session.end` `deleted`: rw/users-next
+  d5599bbd5e, c58e0d46f4). main fires `on_session_delete` for shell hooks too (session_retention.emit_session_deleted
+  -> invoke_hook). Whoever owns shell hooks: one call beside `notify_session_end` would close it.
+
+## From gateway (2026-12-19 ~13:50 host clock): two small hermes.core additions (in MP9 rw/gateway-v1-mp9 cd7372c754)
+- `hermes.core.media_delivery.Checked` (ef2754c9be): a file's size+sha256 when checked for sending; `unchanged()`
+  re-reads it. Used by gateway feed._attach (harness 65). No change to Policy.
+- `hermes.core.config.session_reset` (f080d3d481, listed in core.config __all__): retired_policy / plugin_enabled /
+  notice, main's session_reset_retirement.py; used by gateway start-up and doctor.
+- Ask (not blocking): turn.finished Usage has no "last prompt tokens" reading; the footer's context % uses
+  context_tokens (after the reply). main's footer uses last_prompt_tokens. A field would make it exact.
+
+## From plugins (2026-12-19 14:05 UTC): one additive parameter in agent/session.py run_turn (presence for plugins)
+For the mobile connector's desktop_active (main's turn_client / active_clients): `Session.run_turn(...,
+attendance: Attendance | None = None)` (new agent type: the kind of client connection that sent the turn and a
+reader of the live client connections, given by the RPC engine as it gives `desktop`/`device`), and plugin
+`turn.end` (SDK 1.6) gains `client: str = ""` and `present: tuple[Client, ...] | None = None` (None: this host
+cannot tell, e.g. the REPL). `_hook_turn` reads `present()` only when a plugin wants turn.end. No other change in
+your files; tell me here if you want it shaped otherwise.
+- (integration, 14:45) LEAD-1219 item 10 (recovery retry timing): every early retry measured 0.9-1.07 s short, the
+  size of this host's wall-clock step (~0.9 s every 30 s, found by proofs). proofs MP4 (batch 21) measures the
+  interval on time.monotonic() and the differential is green on the batch-21 tree. Change product code only if it
+  still reproduces on the monotonic clock.

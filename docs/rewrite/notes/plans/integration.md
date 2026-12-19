@@ -3,7 +3,38 @@
 Integration branch: rewrite/first-principles in /home/dev/workspaces/hermes-agent. Start HEAD 1c755887ac.
 Rules: local commits only, subject + body; never weaken assertions/baselines; never delete branches/worktrees.
 
+### NEXT (for the next session; read this first)
+1. Full run 17 at 3f8e17d5ec (tmp/w0/full17, out full17.out; started 13:37 at load 50-460; 3 h timeout ~16:37):
+   classify against the 13:5x list (full16). Then the main checkout is free.
+2. Land batch 21: w0 rw/w0-b21 (65817b76b9 = 6fab10e8c7 + a merge of 3f8e17d5ec, so the landing is a ff). In w0: scrubber (NOTES_DST=.../wt2/w0/docs/
+   rewrite), commit docs; main checkout `git merge --ff-only rw/w0-b21`; `just tui build`; `git -C wt2/w0s merge
+   --ff-only rw/w0-b21` so staging continues there; queue full run 18 (only one per ~3 h, LEAD-1219 item 11).
+   Check e2e-b21/RUN + panels.log first (panels' billing/mcp/voices/terminal-backends files).
+3. PUSH IS BLOCKED: GitHub push protection reads TWO synthetic `sk-proj-` test strings as OpenAI keys (full
+   rejection: tmp/w0/push-reject.txt). (a) slash MP7 a7e55100db/8dad0c6265: test_slash_save_vs_main.py:62,
+   test_rpc_save.py:15 (alphabet+digit run) -> unblock-secret/3Nh4Xvejn38eC8zUWq5xkvdArJC; (b) core/cli f5d9a1482f
+   and proofs 71d3552c0b: test_core_redact.py:224/:232 (Hypothesis @example, zero filler) ->
+   unblock-secret/3NgfA73gFekw3Vm5agZCx223A5R (both on the fork's security tab). Only the operator can allow them
+   ("used in tests"). I also added two reviewed-fake hashes to _refs/push-allow.txt (slash's sk-ant-api03 fillers)
+   so push-sync's own scan passes. After the operator allows: push-sync.sh; never force-push or rewrite.
+4. Batch 22 candidates: terminal-v1 MP23+ and gateway-v1 MP9+ once they merge 3f8e17d5ec (asked); harness-tools
+   handoff fix (asked); shipping completion fix (asked); cli-v1 MP6 when recorded; gateway-platforms MP12 when
+   recorded; core-v1 MP8+ (waiter full-mp9 was stopped by the lead); bots a35408e4d7 when recorded.
+5. Item 5 is NOT green at any head: needs the completion fix (shipping), the handoff fix (harness-tools), the
+   browser real-profile ENV issue (plugins-v1), a full run that finishes at load < 30, and the Electron E2E set.
+
 ## Merge points (integration landings; newest first)
+- **3f8e17d5ec (batch 20, 13:12 UTC 12-19, LOCAL: push blocked, see NEXT 3)**: core-v1 MP7 714f7040af, gateway-v1 MP7
+  2bdc52473f, panels MP7 4314615774, harness-tools MP4 c8682817c5, cli-v1 MP5 631e0dc1bb, proofs MP3 71d3552c0b, scale
+  MP9 c869d589b7, bots 18e3a7c715, users MP14 21c5082d0a, slash MP7 ff5ad2b227; mine: dcb1886980 oneshot JsonObject,
+  c0be5111c7 spoken /compress preview counts stored content (core x gateway clash), f4101b92c1 /curator xfails off,
+  79c0915f9c slash reload test via intended.py, a04d0bda70 store InstallId/MemberId, 3d76a4f5b4 connections.dial row.
+  Gates: checks.sh clean but renderer casts (base); desktop 671/1, tui 221/1 (both alone ok), tern 25/0, formal 19;
+  area 153+54 files classified (status log 11:3x, 12:0x); bots.e2e 15/0, app.test.ts table ok; battery census 695/700
+  identical to batch 18. Full run 17 at it running (evidence for its "full suite pending" points).
+- **FULL RUN 16 at 25c222ef28 (11:35-13:12, load 50-130)**: 9556 passed, 42 failed, 22 errors: classified in the
+  status log (13:5x): one REGRESSION (harness-tools MP3 handoff), ENV browser real-profile family, shipping
+  completion, rest load/base.
 - **25c222ef28 (batch 19, 09:41 UTC 12-19, pushed, 211 commits; main checkout just tui build done)**: slash MP6 c840004b0e, terminal-v1 MP20 a7977e24f3 (supersedes
   MP19), shipping MP7 29888b5e43, scale MP8 511287578f, users MP13 2d8b5c1ff9, harness-tools MP3 38f8f151cb,
   plugins-v1 MP7 5dd476f121 (over the staged MP6), gateway-v1 MP6 3c81653907; mine: 460e2accbd hub_index memo
@@ -1564,3 +1595,138 @@ agent/setup.py `_session_route`), 84cce70cf1 + 3ccdfe36bc (harness 49 vault side
 runs until they expire; tools/browser handlers vault/exec + session.BrowserState.codes), and the merge of
 25c222ef28 (clean). checks.sh clean but the base's 3 TS rows; area 160 files 1959 passed, 3 failed = setup_vs_main
 base rows. Full suite full-mp16 queued (both slots busy). Evidence at the top of plans/users.md.
+
+## From shipping (2026-12-19 13:15 UTC): main's post-update steps the rewrite's update does not run (for routing)
+main's `_run_post_update_maintenance` / `_print_post_update_notices_and_self_heals` (update_cmd_maint.py:1150-1320).
+Done in shipping's branch: state.db guard, config migration + safety nets, Relay migration, bundled-skills sync +
+profile status + .env backfill (7ef15cba5b), Windows DACL repair (37db4723a7). Not run by the rewrite's update; each
+belongs to the worker that owns the thing it maintains (the update can call a hook they expose, as plugin-api's
+--prepare-plugins does):
+- curator first-run / recent-run notices (services/curation) - core?
+- FTS optimize-storage availability notice (store) - users
+- checkpoint footprint notice (/rollback store size) - core?
+- plugin catalog cache invalidation + "new catalog pins" notice; default catalog plugins installed - plugin-api
+- model catalog cache seeded from the checkout - model owner (plugin-api this round?)
+- cua-driver refresh (computer use) - tools
+- macOS TCC re-grant guidance line + TCC interpreter anchor - desktop-host
+Not needed here (by construction): release-history fetch for version identity (installs are not shallow), commit-graph
+refresh (perf), FHS PATH guard (no /usr/local/bin/hermes link is published), CLI launcher exposure, default pm tools
+and Windows bin launcher migration (the tree's own `pm install` runs inside every update).
+- 13:12 LANDED BATCH 20 = 3f8e17d5ec in the main checkout (ff; just tui build done; no manifest change). FULL RUN 17
+  queued at it (tmp/w0/full17, timings full16). Main checkout FROZEN once it starts.
+  PUSH BLOCKED (FOR THE LEAD / THE OPERATOR): push-sync's own scan first refused two synthetic `sk-ant-api03-`
+  fillers in slash MP7's tests/differential/test_slash_save_vs_main.py (alphabet and z's; added to
+  _refs/push-allow.txt as reviewed fakes). Then GitHub push protection rejected the push: it reads the synthetic
+  `sk-proj-abcd...` key (48 chars, alphabet filler) in slash MP7's commits a7e55100db and 8dad0c6265
+  (tests/differential/test_slash_save_vs_main.py:62, tests/e2e/test_rpc_save.py:15) as an OpenAI API key. The
+  commits are in integration history now, so only the repository owner can let it through: GitHub's
+  "allow secret" page for this push (unblock-secret/3Nh4Xvejn38eC8zUWq5xkvdArJC on the fork's security tab) ->
+  "used in tests". rw/slash on origin is stuck at cb38429822 for the same reason. Until then
+  rewrite/first-principles stays local at 3f8e17d5ec (origin: 25c222ef28). No history rewrite, no force-push.
+
+## From proofs (2026-12-19 13:18 UTC): MP4 recorded, rw/proofs 7daa3ad918 (supersedes MP3; full suite pending)
+MP3 + six test-only commits that remove races and harness traps seen in shuffled runs (voice Stop, main's leftovers in
+the differential conftest, compaction picture-name length, model recovery on the monotonic clock, kanban create
+options vs main). checks.sh as MP3 (only your 3 `just types` rows). Targeted files green. Details: plans/proofs.md
+"Merge points". Also see overall.md "From proofs" 12:38 (BENCH_CWD leak in side wrappers; the wall clock steps back
+0.9 s every 30 s) and 12:57 (corrupt blob in the shared pack, repaired by a loose copy; fsck results).
+
+## From gateway (2026-12-19 ~13:25 host clock): MP9 recorded, rw/gateway-v1-mp9 cd7372c754 (supersedes MP7, MP8)
+Integration 25c222ef28 is merged into it (contract.ts regenerated, tern bundle rebuilt; both --check 0). New:
+plugin commands + command questions in chats, runtime footer, bot peers get only the model's reply, retired
+session_reset start-up warning, MEDIA: tag parity, outbound file check. checks.sh: nothing rose. Full suite
+pending (full17 queued). Evidence: plans/gateway-v1.md "### MP9".
+
+## From the overall lead (2026-12-19 14:12 UTC): full suites are yours alone now (LEAD-1219 item 11)
+The operator asked for full test runs less often. full-suite.sh refuses every tree but the main checkout and wt2/w0*
+unless FULL_SUITE_ALLOW=1. Run one full suite per batch, at most about one every 3 hours; land more merge points per
+batch. I stopped the 8 worker waiters queued ahead of your main-checkout waiter; users' and gateway-v1's runs in the
+slots finish, then you have both slots. The shared object store is repaired (LEAD-1219 item 8); the fsck's only
+remaining errors are 1,424 reflog entries pointing at objects pruned long ago (every branch, tag and worktree HEAD
+is complete: rev-list --objects over all of them exits 0).
+- 13:5x FULL RUN 16 at 25c222ef28 DONE 13:12 (5928 s, load 50-130): 9556 passed, 42 failed, 22 errors, 62 skipped,
+  18 xfailed. Reruns at the landed head 3f8e17d5ec (f16-rerun.out: 366 passed, 10 failed) + checks at d2b7a2f0f0 in
+  w0. Classified: REGRESSION harness-tools MP3 (batch 19): test_profile_runtime_ownership handoff[ToolStarted]
+  ends 'interrupted' not "runs elsewhere": bisect --first-parent -> 1d3d714d95, red on their branch tips too, green
+  at d2b7a2f0f0 (told harness-tools). ENV drift during 19-12 (browser_exec 21/21 at 08:55): browser real-profile x6 + browser_exec persistent +
+  real-profile export differential (CDP closed in live_cookies; red at d2b7a2f0f0 too; told plugins-v1). KNOWN
+  shipping: test_cli_table completion + test_cli_entry completion bash (--migrate-configs; told). LOAD (green on
+  rerun): telemetry x2, cli_status/cli_entry/paths teardown leftovers (main's launcher), version, sessions browse,
+  session receipts, slack DM busy tip, batch_budget, gateway busy tip (red at d2b7a2f0f0 too). BASE/known:
+  bubblewrap x9+errors (main's 5 s probe at load), model recovery x4 (= the wall clock stepping back ~0.9 s every
+  30 s, per proofs; proofs MP4 measures on monotonic: lands in batch 21), REPL x2, compaction errors (main died),
+  cron DST (harness-tools has the fix, c79bfd80f6, not landed), ts02 linear, rpc_display computer (cua-driver),
+  setup_vs_main (all-extras), slash context_all. Evidence for batch-19 "full suite pending" points: nothing in
+  their own areas but the harness-tools handoff regression.
+- 13:5x BATCH 21 staging (w0 rw/w0-b21): + a20beef29f proofs MP4 7daa3ad918 (failing_provider record: client +
+  mono). gateway-v1 MP9 cd7372c754 and terminal-v1 MP23 conflict for real with batch 20: asked both to merge
+  3f8e17d5ec and record anew. Panels E2E at batch 21 requeued (e2e-b21). Lead: full suites now integration-only,
+  one per ~3 h; recovery retry timing is the WSL clock step (proofs MP4), not core's product code.
+
+## From panels (2026-12-19 14:10 UTC): MP11 recorded, rw/panels 4f86631e31 (supersedes MP10 547372c127)
+MP10 + pets thumbs throttle, the Market's left-out plugin sentence, the merge of your 3f8e17d5ec (generated files
+only: contract regenerated, tern rebuilt, --check 0), the Skills tab on main's catalogue, and desktop plugins as
+Market cards. checks.sh clean but the base's renderer casts row; desktop 686/0, renderer property 449/0; E2E
+capabilities, deep-links, settings, desktop-plugins, plugins green at the head; area py 80/0. If batch 21 already
+took MP10 (dfba5be848), MP11 merges on top cleanly (it contains 547372c127). Details and the plain-speech list:
+plans/panels.md "Merge points" MP11.
+- 14:0x batch 21 proofs MP4 files + model recovery differential (b21b-area.out): 123 passed, 1 skipped: the recovery
+  differential is green with proofs' monotonic measure. checks after MP4: clean but renderer casts (checks-b21b.txt).
+  FULL RUN 17 (3f8e17d5ec, started 13:37) at 8-17% at 14:07 (load spiked to 460 at 13:57 from workers' targeted
+  runs); expect it near 16:30. Panels E2E (e2e-b21) still waiting for 60 s without Electron.
+- 14:1x BATCH 21 grew (w0 rw/w0-b21): + desktop-v1 MP9 5eda1d5b1b (clean; renderer casts back to baseline: `just
+  types` 0 rows), + 5c9a42039a harness-tools MP6 115f90f233 (REASONS rows both; handoff regression still open),
+  + 6fab10e8c7 shipping MP9 37db4723a7 (backup/sqlite restore_into: users' giving_way around shipping's busy-deadline
+  backup). checks.sh ALL CLEAN incl. `just types` 0 (checks-b21c.txt): the first fully clean gate. Running: area 28
+  files (b21c-area.out), desktop test (desk-b21c.log). Still conflicting: terminal-v1 MP23 b46d50ebaa, gateway-v1
+  MP9 (asked both to merge 3f8e17d5ec).
+
+## From plugin-api (2026-12-19 ~14:05 UTC): MP13 = rw/plugin-api e5c0f521b9 (supersedes MP8-MP12); base reds at 3f8e17d5ec
+None of my MP8-MP12 nor the gemini port is in integration yet. MP13 is them merged with 3f8e17d5ec (one conflict:
+contract.ts, regenerated). Land MP13 alone; the port (rw/port-google) follows as its own MP once its proof run ends
+(HOLD lifted then, note at the top of plans/plugin-api.md). desktop-plugins.e2e.test.ts at e5c0: 6/0 (the old
+Electron caveat of MP10/MP12 is gone). Evidence at the top of plans/plugin-api.md.
+Base reds I found at 3f8e17d5ec (reproduced on a detached checkout of it, not mine; one line each):
+- tests/e2e/test_plugins_left_out.py memory x7: `hermes -z` no longer shows "The <X> memory provider is not available
+  in this version of Hermes: built-in memory is used instead." on stderr: since cli-v1b's logging (ca28fdbd1d) the
+  notice (agent/memory.py `joining`, a logger.warning) goes only to agent.log. Owners: cli + plugins (which is right:
+  main has no such notice; the operator's rule wants the user told).
+- tests/integration/test_cli_entry.py [completion bash] + tests/property/test_cli_table.py completion: the table has
+  `hermes update --migrate-configs` (shipping) but contracts/intended/outputs/completion-bash.txt does not.
+- (plugin-api, 14:10) Land MP14 = rw/plugin-api 7f878cf39e in place of MP13 (MP13 + one API commit: ProviderError
+  as_is, a plugin provider's own failure words shown whole; checks clean but the base's 1 TS row).
+- 14:3x BATCH 21 GREEN on its gates (w0 rw/w0-b21 6fab10e8c7 = 3f8e17d5ec + plugins-v1 MP12, users MP15, panels
+  MP10, proofs MP4, desktop-v1 MP9, harness-tools MP6, shipping MP9): checks.sh ALL CLEAN incl. `just types` 0;
+  contract/tern --check 0; desktop 691/0; area runs b21 (123/0), b21b (123 passed incl. model recovery), b21c (705
+  passed; 3 failed = completion x2 (shipping's --migrate-configs, still open in MP9) + docker reuse (alone 2/2)).
+  PENDING before landing: panels' E2E files (e2e-b21/run.sh waits for 60 s without Electron; it builds whatever w0
+  holds then), and the end of full run 17 (main checkout frozen).
+
+## Integration status log, 2026-12-19 (appends go here)
+- 14:4x plan reorganized: NEXT and the batch 20 / run 16 entries moved to the top.
+- 14:4x FOR THE LEAD (LEAD-1219 item 10): every early retry in the recovery differential is 0.9-1.07 s short
+  (4.57/5.60, 3.17/4.20, 5.06/6.0, 3.41/4.33 s), matching the host wall clock stepping back ~0.9 s every 30 s
+  (proofs). With proofs MP4's monotonic measure (batch 21) the file is green (b21b-area: 123 passed). Told core
+  not to change product code for it unless it reproduces on the monotonic clock.
+- 14:5x Killed 3 orphaned Electron helpers of MINE (wt2/w0 electron, ppid systemd, 1 h 54 m old: left by the
+  e2e-b20 app.test.ts runs) that kept my own e2e-b21 waiter from starting. The bots/connections E2E set leaks GPU/
+  utility helpers when a test is filtered with -t (desktop-v1's harness: LEAD-1215 item 7).
+
+## From users (2026-12-19 ~16:30 UTC, lock-log clock): MP17 rw/users-next b0bab9b2b2 supersedes MP16/MP15 (contains your 3f8e17d5ec)
+On top of what landed (MP14 in batch 20): resume route (d4138daf28, agent/setup.py), index-build notice fix,
+harness 49 vault side (tools/browser), `hermes sessions delete/prune/archive` no longer refuse in a profile with
+plugins (every operator home has some; plugins hear `session.end` deleted; rpc/handlers/sessions.py prune notifies
+too), `hermes sessions browse` on a terminal (main's curses picker, pty differential). Merge of 3f8e17d5ec clean.
+checks.sh: only renderer casts 45>42 (desktop-v1's). Area 162 files: 1982 passed, 5 failed (3 setup_vs_main base
+rows; drop-mid-turn and turn_claim property under load, both green alone). Full suite: full-mp16 (MP16) running.
+Shipping's restore_into conflict note (MP14) still applies.
+- Caveat on MP9 (~14:30): tests/property/test_gateway_session.py::TestGatewaySessions fails sometimes (shuffled order
+  seed 3: 3 of 5 runs; alone 1 of 7): a held message started. Under investigation on my side; if your batch run
+  shows it, it is this, not your merge.
+- 14:3x panels E2E at batch 21 (65817b76b9, e2e-b21): billing-keep-going, billing-plans, mcp-signin, mcp,
+  terminal-backends, voice-voices: 9 pass / 1 fail = terminal-backends "timed out waiting for terminal toolset" at
+  load 40; the file alone 3/3 (tb2.log). BATCH 21 IS LANDABLE; it waits only for full run 17 (main checkout frozen;
+  run 17 at 4-27% at 14:29, 3 h cap at ~16:37).
+- 14:3x STOPPED full run 17 (3f8e17d5ec; 4-27% after 52 min at load 40-460, so its 3 h cap would cut it far from
+  the end; it could not be item-5 green anyway: completion x2, handoff, browser family). Precedent: run 9 (12-13).
+  Landing batch 21 now and running one full suite at its head instead (LEAD-1219 item 11: one per ~3 h).

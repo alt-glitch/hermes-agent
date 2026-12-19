@@ -16,10 +16,12 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
 from hermes.tools import Budget, ToolContext, fit_batch, result_chars
+from hermes.tools.registry import spillover
 from hermes.tools.registry.spillover import PERSISTED_TAG
 from hermes.tools.registry.types import ConversationState, Status, ToolOutcome
 
-SAVED = f"{PERSISTED_TAG}\nThis tool result was too large (300,000 characters, 293.0 KB).\nFull output saved to: /x\n"
+SAVED = (f"{PERSISTED_TAG}\nThis tool result was too large (300,000 characters, 293.0 KB). One result may be at "
+         "most 100,000 characters.\nFull output saved to: /x\n")
 results = st.lists(st.one_of(st.integers(0, 150_000).map(lambda n: "y" * n), st.just(SAVED)), min_size=1, max_size=6)
 windows = st.one_of(st.none(), st.integers(4_000, 400_000))
 
@@ -47,8 +49,10 @@ def test_fitting_a_batch_never_adds_and_stops_only_when_nothing_shrinks(tmp_path
         if original == SAVED:
             assert outcome.content == SAVED
     if after > room:
-        # Over the room only when every result still whole is no longer than its notice would be: a
-        # 1,500-character preview, a few lines and the saved file's path.
-        notice = 1_500 + 400 + len(str(tmp_path))
-        for original, outcome in zip(texts, fitted, strict=True):
-            assert outcome.content.startswith(PERSISTED_TAG) or len(original) <= notice
+        # Over the room only when every result still whole is no longer than its notice would be (the notice
+        # itself, made aside: its preview, its lines and the saved file's path).
+        for i, (original, outcome) in enumerate(zip(texts, fitted, strict=True)):
+            if not outcome.content.startswith(PERSISTED_TAG):
+                notice = spillover.cap(original, "terminal", f"c{i}", 0, tmp_path / "aside",
+                                       spillover.Limit(room, batch=True))
+                assert len(original) <= len(notice)

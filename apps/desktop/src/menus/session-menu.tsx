@@ -240,22 +240,28 @@ export const SessionMenu = ({
           close={() => setDialog(null)}
         />
       )}
-      <RenameDialog
-        current={title}
-        onOpenChange={close}
-        onRename={next => renameChat(services, chat, next)}
-        open={dialog === 'rename'}
-      />
-      <ConfirmDialog
-        busyLabel={t.t('sidebar.row.deleting')}
-        confirmLabel={t.t('common.delete')}
-        description={t.t('sidebar.row.deleteDesc', { title })}
-        failedLabel={t.t('settings.sessions.deleteFailed')}
-        onConfirm={() => deleteChat(services, chat)}
-        onOpenChange={close}
-        open={dialog === 'delete'}
-        title={t.t('sidebar.row.deleteTitle')}
-      />
+      {/* Mounted only while open: a long list (a search at the operator's sizes) mounts a menu per
+          row, and two closed dialogs per row were most of a row's cost (they have no exit animation). */}
+      {dialog === 'rename' && (
+        <RenameDialog
+          current={title}
+          onOpenChange={close}
+          onRename={next => renameChat(services, chat, next)}
+          open
+        />
+      )}
+      {dialog === 'delete' && (
+        <ConfirmDialog
+          busyLabel={t.t('sidebar.row.deleting')}
+          confirmLabel={t.t('common.delete')}
+          description={t.t('sidebar.row.deleteDesc', { title })}
+          failedLabel={t.t('settings.sessions.deleteFailed')}
+          onConfirm={() => deleteChat(services, chat)}
+          onOpenChange={close}
+          open
+          title={t.t('sidebar.row.deleteTitle')}
+        />
+      )}
     </>
   )
 }
