@@ -4,7 +4,8 @@ at a time. `next_page` is opaque to the model: a page number or a cursor token."
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from hermes.model import Cancel
 from hermes.tools.net import Http, HttpError
@@ -106,3 +107,37 @@ def search(find: Mapping[str, Any], own: Mapping[str, Any], key: str, environ: M
     if source == "library" and body.get("total_count"):
         result["total"] = body["total_count"]
     return json.dumps(result, ensure_ascii=False)
+
+
+@dataclass(frozen=True, slots=True)
+class AccountVoices:
+    """(voice_id, "Name (category)") pairs, or why there are none: `unauthorized` for a refused key (a state the
+    person fixes, not an outage), `unreachable` for anything else."""
+    voices: tuple[tuple[str, str], ...] = ()
+    refused: Literal["", "unauthorized", "unreachable"] = ""
+
+
+def account_voices(own: Mapping[str, Any], key: str, environ: Mapping[str, str]) -> AccountVoices:
+    """The account's voices for a settings picker (main's /api/audio/elevenlabs/voices: `GET /v1/voices`). Only
+    voice metadata leaves; the key stays here."""
+    base = str(own.get("base_url") or "https://api.elevenlabs.io").rstrip("/")
+    try:
+        response = Http(environ, timeout=10.0).get(base + "/v1/voices", raise_for_status=False,
+                                                   headers={"xi-api-key": key, "accept": "application/json"})
+    except (OSError, HttpError):
+        return AccountVoices(refused="unreachable")
+    if response.status in (401, 403):
+        return AccountVoices(refused="unauthorized")
+    try:
+        body = response.json() if response.status == 200 else None
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return AccountVoices(refused="unreachable")
+    voices = []
+    for voice in body.get("voices") or ():
+        if isinstance(voice, dict) and (voice_id := str(voice.get("voice_id") or "").strip()):
+            name = str(voice.get("name") or voice_id).strip() or "Voice"
+            category = str(voice.get("category") or "").strip()
+            voices.append((voice_id, f"{name} ({category})" if category else name))
+    return AccountVoices(voices=tuple(voices))

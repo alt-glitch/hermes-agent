@@ -71,3 +71,21 @@ class DictationResult:
     token: str = ""
     transcript: str = ""
     final: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ElevenLabsVoice:
+    voice_id: str
+    label: str
+    """Its name and category, "Rachel (premade)"."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ElevenLabsVoices:
+    """The ElevenLabs account's voices for the `tts.elevenlabs.voice_id` picker (main's
+    /api/audio/elevenlabs/voices). Not `available` without a key (`error` ""), with a refused one
+    ("unauthorized") or when ElevenLabs did not answer ("unreachable"): the field stays free text."""
+    available: bool
+    voices: tuple[ElevenLabsVoice, ...]
+    error: Literal["", "unauthorized", "unreachable"]
+

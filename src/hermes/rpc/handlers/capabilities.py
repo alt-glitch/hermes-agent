@@ -88,6 +88,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.VOICE_RENDER)(voice.render)
     handlers.add(m.VOICE_LIVE_STATUS)(voice.status)
     handlers.add(m.VOICE_LIVE_SESSION)(voice.session)
+    handlers.add(m.VOICE_ELEVENLABS_VOICES)(voice.elevenlabs_voices)
     handlers.add(m.WAKE_CONTROL)(wake.control)
 
 

@@ -2913,6 +2913,9 @@ VOICE_LIVE_STATUS = Method("voice.live_status", Empty, vt.LiveVoiceStatus,
                            "The profile's live voice mode and credential readiness.")
 VOICE_LIVE_SESSION = Method("voice.live_session", vt.LiveVoiceOffer, vt.LiveVoiceAnswer,
                             "Exchange a WebRTC offer for a live voice answer.", Lane.WRITE)
+VOICE_ELEVENLABS_VOICES = Method("voice.elevenlabs_voices", Empty, vt.ElevenLabsVoices,
+                                 "The ElevenLabs account's voices for the voice picker; the key stays here.",
+                                 Lane.PLUGIN)
 WAKE_CONTROL = Method("wake.control", vt.WakeControl, vt.WakeStatus,
                       "Start, feed or stop the profile's on-device wake word listener.", Lane.WRITE)
 CONNECTORS_LIST = Method("connectors.list", cn.ConnectorQuery, cn.ConnectorList,
@@ -3061,7 +3064,7 @@ METHODS: tuple[Method, ...] = (
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_BROWSE, FILES_PREVIEW, FILES_DOWNLOAD, FILES_RENAME,
     ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, ATTACHMENTS_PREVIEW,
     VOICE_TRANSCRIBE, VOICE_SPEAK,
-    VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
+    VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, VOICE_ELEVENLABS_VOICES, WAKE_CONTROL,
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
     CONNECTORS_TOOLS, CONNECTORS_POLICY,
     TERMINAL_BACKENDS, TERMINAL_BACKEND_SELECT,
