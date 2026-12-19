@@ -30,6 +30,7 @@ import type { Logger } from './log.ts'
 import type { Settings } from './settings.ts'
 import type { WindowLook } from './translucency.ts'
 import { shortcutFor } from './shortcuts.ts'
+import { keepZoom } from './zoom-reassert.ts'
 import { KINDS, windowOptions } from './windows/kinds.ts'
 import { WindowRegistry } from './windows/registry.ts'
 import { WindowSizing } from './windows/sizing.ts'
@@ -445,6 +446,7 @@ export class Windows {
     window.on('unmaximize', state)
     window.on('enter-full-screen', state)
     window.on('leave-full-screen', state)
+    if (policy.zoom) keepZoom(window, () => settings.get().zoomLevel, platform)
     contents.on('did-finish-load', () => {
       if (policy.zoom) contents.setZoomLevel(settings.get().zoomLevel)
       const published =
