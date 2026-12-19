@@ -70,7 +70,7 @@ from hermes.agent import (
 )
 from hermes.agent.compaction.partial import Preview
 from hermes.agent.notices import Kind, Notice, model_switched
-from hermes.core import ids
+from hermes.core import ids, owner
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
@@ -202,6 +202,8 @@ class AgentEngine:
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _closer: owner.Background = field(default_factory=lambda: owner.Background("engine-close"))
+    _closing: dict[SessionId, owner.Job] = field(default_factory=dict)   # evicted, still closing (`_close_later`)
 
     @contextmanager
     def _running_session(self, key: SessionId) -> Generator[None]:
@@ -499,6 +501,7 @@ class AgentEngine:
         for entry in opened:
             entry.session.finish("closed")
             entry.session.close()
+        self._closer.close(timeout=None)   # the evicted ones still closing finish before the store closes
 
     def end(self, key: SessionId, reason: str) -> bool:
         """End the stored conversation *key* with *reason* (`sessions.end_reason`; its plugins hear `session.end`)
@@ -540,6 +543,10 @@ class AgentEngine:
             return self._session_locked(key, create, delivering)
 
     def _session_locked(self, key: SessionId, create: NewSession | None, delivering: bool) -> tuple[_Open, bool]:
+        with self._lock:
+            closing = self._closing.get(key)
+        if closing is not None:   # evicted a moment ago: its close ends before it opens again
+            closing.wait()
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
@@ -651,8 +658,30 @@ class AgentEngine:
         with self._lock:
             idle = [key for key, opened in self._open.items()
                     if key not in self._running and not opened.session.working_in_background]
-            closing = [self._open.pop(key) for key in idle[:max(0, len(idle) - KEEP_OPEN)]]
-        for opened in closing:
+            closing = [(key, self._open.pop(key)) for key in idle[:max(0, len(idle) - KEEP_OPEN)]]
+        for key, opened in closing:
+            self._close_later(key, opened)
+
+    def _close_later(self, key: SessionId, opened: _Open) -> None:
+        """Close an evicted conversation on the engine's closer, off the thread of the turn whose end evicted it: a
+        slow close (a memory provider's flush, an MCP server's exit, a sandbox's stop) must not hold back that turn's
+        `turn.finished` (harness 36). Opening it again waits for the close; the engine's own close waits for all."""
+        def close(_stop: owner.Stop) -> None:
+            try:
+                opened.session.close()
+            finally:
+                with self._lock:
+                    if self._closing.get(key) is job:
+                        del self._closing[key]
+
+        with self._lock:
+            try:
+                job = self._closer.thread(f"close-{key}", close)
+            except owner.Closed:   # the engine is closing: close it here
+                job = None
+            else:
+                self._closing[key] = job
+        if job is None:
             opened.session.close()
 
     def _forget(self, key: SessionId) -> None:
