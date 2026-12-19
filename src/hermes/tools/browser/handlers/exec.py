@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy
+from hermes.core.redact import Mode, OneTimeCodes, Redacted, Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
 from hermes.tools.browser import harness, real_profile, screenshot
 from hermes.tools.browser import session as _state
@@ -214,8 +214,11 @@ def _clamp(value: Any) -> int:
 
 
 def redactor(ctx: ToolContext, state: BrowserState) -> Redactor:
+    """The vault's typed values masked everywhere; its one-time codes as whole runs while current (the output's page
+    is not known here, so a code counts for every page until it expires)."""
     enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
-    return Redactor(RedactPolicy(enabled=enabled), sorted(state.secrets))
+    return Redactor(RedactPolicy(enabled=enabled), sorted(state.secrets),
+                    codes=OneTimeCodes(state.codes, origin=None, now=time.time()))
 
 
 def masker(ctx: ToolContext) -> Callable[[str], str]:

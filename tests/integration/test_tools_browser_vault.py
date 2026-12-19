@@ -136,6 +136,24 @@ def test_enter_code_types_the_authenticator_code(tmp_path: Path, site: str) -> N
         ctx.state.close()
 
 
+def test_a_typed_code_is_masked_as_a_whole_run_only(tmp_path: Path, site: str) -> None:
+    """A verification code the user typed is masked in later results, but only where it stands alone: the same
+    digits inside a longer number (an order id, a PR number) are not the code and stay readable (harness 49; main
+    masks them as a substring everywhere for the browser's life)."""
+    seen: list[Question] = []
+    ctx = _ctx(tmp_path)
+    try:
+        _open(ctx, site + "/otp")
+        asked = replace(ctx, ask=_asker([SecretReply("482913")], seen))
+        entered = _vault(asked, action="enter_code")
+        assert entered["success"] and entered["source"] == "user" and isinstance(seen[0], Secret)
+        assert "482913" not in _values(ctx)
+        said = json.loads(browser_exec({"code": "print('order 94829131, PR #482913 is not it; code 482913')"}, ctx))
+        assert said["output"].strip() == "order 94829131, PR #«redacted-secret» is not it; code «redacted-secret»"
+    finally:
+        ctx.state.close()
+
+
 def test_a_card_needs_the_users_approval(tmp_path: Path, site: str) -> None:
     ctx = _ctx(tmp_path)
     card = VaultStore(ctx.home.path).add("payment", "Visa", {"card_number": "4242424242424242", "cvc": "123",

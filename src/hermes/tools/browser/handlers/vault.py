@@ -10,9 +10,11 @@ again inside the page right before the write.
 
 import json
 import re
+import time
 from typing import Any
 
 from hermes.core.config.views import VaultSection
+from hermes.core.redact import OneTimeCode
 from hermes.tools.browser import session
 from hermes.tools.browser.session import BrowserState, Kind
 from hermes.tools.browser.vault import page as _vault_page
@@ -248,10 +250,29 @@ def _enter_code(ctx: ToolContext, state: BrowserState, handle: str) -> dict[str,
             code = (answer or "").strip().replace(" ", "").replace("-", "")
             if not code:
                 return _fail("The user did not enter a code. Do not ask again this turn.", "code_declined")
-        state.secrets.add(code)
+        # A code is six digits that also spell PR numbers and order ids: masked as a whole run, for the page it
+        # was entered on, until it expires (harness 49), never as a password is.
+        state.codes.append(OneTimeCode(code, page.origin, _code_expiry(seed, time.time())))
         filled = _vault_page.write(page, nonce, _vault_page.otp_fills(controls, code))
     return {"success": bool(filled), "filled_fields": filled, "origin": page.origin, "source": source,
             "next": "Submit the form (many sites auto-submit when the last digit lands)."}
+
+
+_TYPED_CODE_LIFE = 600.0   # a code the user typed: ten minutes
+
+
+def _code_expiry(seed: str, now: float) -> float:
+    """When a code entered *now* stops being worth masking: an authenticator's at the end of its step plus one
+    step (a site may accept the previous code), a typed one after ten minutes."""
+    if not seed:
+        return now + _TYPED_CODE_LIFE
+    period = 30
+    if "|" in seed:
+        try:
+            period = int(seed.split("|", 3)[2])
+        except (IndexError, ValueError):
+            period = 30
+    return (now // period + 2) * period
 
 
 def browser_vault(args: dict[str, Any], ctx: ToolContext) -> str:
