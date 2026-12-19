@@ -69,7 +69,7 @@ hermes:external-open-failed	merged	ipc:shell.openExternal	read:main electron/mai
 hermes:f12-shortcut	kept	ipc:window.f12	read:main electron/main.ts:6353	Chromium takes F12 before the page, so main stops a claimed F12 and forwards it; the page dispatches it as a keydown (windows/f12.ts).
 hermes:f12ShortcutActive	kept	ipc:window.claimF12	read:main src/app/hooks/use-keybinds.ts:539	A window holds F12 while a binding ends in F12 or one is being recorded (main f12-shortcut.ts:14: forward before block before DevTools).
 hermes:feature-flags	merged	boot:flags	read:main electron/main.ts feature-flags sendSync	Launch flags (--local, --fresh-install) are boot facts (ipc/boot.ts flags); main's launchId has no reader here.
-hermes:fetchLinkTitle	merged	wire:links.preview	read:main electron/main.ts:16197	The backend reads a link's title.
+hermes:fetchLinkTitle	merged	wire:links.preview	read:main electron/main.ts:16197	Read side by side (19-12, session 6): main fetched titles on the user's machine (curl, then a hidden window for JS-rendered pages, auth walls detected; link-metadata.ts). Here the backend answers links.preview: for a remote gateway the server fetches, and a page whose title only appears after scripts run has no renderer tier. Left as a known difference (backend's).
 hermes:find-in-page	kept	ipc:window.find	read:main electron/main.ts:16120	Find in the sender's page (main 16120); results come back as window.found.
 hermes:focus-session	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	The click names the session (NotificationClick.sessionId) in the window that asked.
 hermes:found-in-page	kept	ipc:window.found	read:main electron/find-in-page.ts:152	Find results to the sender (main find-in-page.ts:152).
@@ -157,11 +157,11 @@ hermes:openExternal	kept	ipc:shell.openExternal	test:apps/desktop/tests/integrat
 hermes:openPreviewInBrowser	merged	ipc:shell.openExternal	read:main electron/main.ts:2180	The preview's address through the same external opener (main 2180).
 hermes:pet-overlay:close	kept	ipc:pet.close	test:apps/desktop/tests/e2e/windows.test.ts	Same.
 hermes:pet-overlay:control	merged	ipc:pet.request;ipc:pet.requested	test:apps/desktop/tests/e2e/windows.test.ts	Overlay to main window requests.
-hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	read:main electron/pet-overlay-ipc.ts:115	Click-through is a surface state.
-hermes:pet-overlay:open	kept	ipc:pet.open	read:main electron/pet-overlay-ipc.ts:42	Same.
-hermes:pet-overlay:set-bounds	merged	ipc:overlay.place	read:main electron/pet-overlay-ipc.ts:84	As hud:set-bounds.
-hermes:pet-overlay:set-focusable	merged	ipc:overlay.surface	read:main electron/pet-overlay-ipc.ts:131	Focusable is a surface state.
-hermes:pet-overlay:state	merged	ipc:window.publish;ipc:window.published	read:main electron/pet-overlay-ipc.ts:145	Main keeps the latest state and replays it.
+hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	read:main electron/pet-overlay-ipc.ts:115	Read side by side (19-12, session 6): click-through with forward on macOS/Windows; never on Linux, where a click-through window could not be re-armed (main petOverlayClickThrough).
+hermes:pet-overlay:open	kept	ipc:pet.open	read:main electron/pet-overlay-ipc.ts:42	Read side by side (19-12, session 6): a fresh pop-out's page bounds are moved to screen space by the main window's content origin, a saved spot is used as is; both land wholly on a work area (the one overlapped most, else centred on the main window's display) and the placed bounds are answered for the page to save (main pet-overlay-ipc.ts, resolvePetOverlayBounds).
+hermes:pet-overlay:set-bounds	merged	ipc:overlay.place	read:main electron/pet-overlay-ipc.ts:84	Read side by side (19-12, session 6): placed as at open; a size change flips resizable on for the setBounds and back (main: Windows/Linux block sizing a non-resizable window).
+hermes:pet-overlay:set-focusable	merged	ipc:overlay.surface	read:main electron/pet-overlay-ipc.ts:131	Read side by side (19-12, session 6): focusable while the pop-up composer is open, then non-activating again; focus() when made focusable, as main.
+hermes:pet-overlay:state	merged	ipc:window.publish;ipc:window.published	read:main electron/pet-overlay-ipc.ts:145	Read side by side (19-12, session 6): main forwarded the main window's latest pet state to the overlay; here main keeps the latest published state and replays it to an overlay that loads later.
 hermes:plugin-profile-routes	missing		-	main resolves each profile's backend route for desktop plugins; not traced yet.
 hermes:plugin:installDesktop	missing		-	main installs a desktop plugin from a repo; not traced yet.
 hermes:plugin:probe	missing		-	main probes a plugin repo before install; not traced yet.
@@ -180,7 +180,7 @@ hermes:prepared-submissions:read	missing		-	As prepared-submissions:compare-and-
 hermes:prepared-submissions:update	missing		-	As prepared-submissions:compare-and-set.
 hermes:presence	merged	ipc:power.changed	read:main electron/presence.ts:156	Idle seconds and lock state are part of the power state.
 hermes:presence:get	merged	ipc:power.state	read:main electron/presence.ts:215	As presence.
-hermes:preview-file-changed	merged	ipc:watch.changed	read:main electron/preview-file-watch.ts:10	File watches are one channel.
+hermes:preview-file-changed	merged	ipc:watch.changed	read:main electron/preview-file-watch.ts:10	Read side by side (19-12, session 6): pushed to the window that asked, once per coalesced burst.
 hermes:preview-guest-activity:begin	missing		-	main lets the agent drive the preview guest page (preview-guest-ipc.ts); not traced yet.
 hermes:preview-guest-activity:end	missing		-	As preview-guest-activity:begin.
 hermes:preview-guest-activity:script	missing		-	As preview-guest-activity:begin.
@@ -189,7 +189,7 @@ hermes:preview-nav	kept	ipc:browser.navigate	read:main electron/main.ts:5997	Sam
 hermes:preview-signins:profile-deleted	missing		-	main signs the browser tab in with the real browser profile (preview-signins.ts); not traced yet.
 hermes:preview-signins:profile-renamed	missing		-	As preview-signins:profile-deleted.
 hermes:preview-signins:sync	missing		-	As preview-signins:profile-deleted.
-hermes:preview:reach	kept	ipc:browser.reach	read:main electron/main.ts:16147	Same.
+hermes:preview:reach	kept	ipc:browser.reach	read:main electron/main.ts:16147	Read side by side (19-12, session 6): a loopback preview URL on an SSH gateway gets a local port forward for that window's gateway only (main reachablePreviewUrl + PreviewReachRegistry; connections' SSH forward here).
 hermes:previewShortcutActive	merged	ipc:app.command	read:main electron/main.ts:14741	main stores the flag but nothing reads it since the Cmd+W gate was removed (main.ts:6401: every closeable tab); the chord always reaches the page as app.command 'close-tab'.
 hermes:profile-backend:clear	missing		-	main routes a profile to a saved connection (profile-backend-ipc.ts); not traced yet.
 hermes:profile-backend:confirm-clear	missing		-	As profile-backend:clear.
@@ -243,7 +243,7 @@ hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	read:main electron/main.ts
 hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	read:main electron/main.ts:13825	Same.
 hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	read:main electron/startup-latency-ipc.ts:24	Same.
 hermes:stop-find-in-page	kept	ipc:window.stopFind	read:main electron/main.ts:16135	Read side by side (19-12, session 6): stopFindInPage('clearSelection') on the asking window, as main's stopFind default.
-hermes:stopPreviewFileWatch	merged	ipc:watch.stop	read:main electron/main.ts:15700	File watches are one channel.
+hermes:stopPreviewFileWatch	merged	ipc:watch.stop	read:main electron/main.ts:15700	Read side by side (19-12, session 6): stops one watch; every watch of a window also stops when it closes, and all at quit (main closePreviewWatchers).
 hermes:stream-work-ready	missing		-	The wake's answer to the window (main stream-work-clock.ts); see stream-work-wake.
 hermes:stream-work-wake	missing		-	main (1c75623ca1, stream-work-clock.ts): a hidden chat window asks main for one bounded wake (<= 400 ms) so stream flushes and the in-flight journal run while Chromium throttles its timers, without painting. The rewrite's chat windows keep default throttling and have no wake; with stream-throttle.ts (visible chat windows unthrottled while a turn runs, fed by active-work) this is one slice.
 hermes:terminal:attach	kept	ipc:terminal.attach	read:main electron/terminal-ipc.ts:444	Read side by side (19-12, session 6): only the window that started the terminal may attach (main compares sender ids); output held before the attach is delivered then (main terminal-output-gate; here the last 1 MB), and an exit held for a late attach is delivered once.
@@ -285,13 +285,13 @@ hermes:user-device:release	kept	ipc:userDevice.release	test:apps/desktop/tests/p
 hermes:user-device:set-mode	kept	ipc:userDevice.setMode	test:apps/desktop/tests/property/user-device-authority.test.ts	Saved first, then applied (a change revokes that agent's grants; Off stops its commands), then pushed to every window (userDevice.changed).
 hermes:user-device:state	kept	ipc:userDevice.state	test:apps/desktop/tests/integration/user-device-settings.test.ts	main user-device/ipc.ts: each agent's setting and the computer's facts (descriptor.ts: OS and version, bash or Git Bash, shell-form home and temp, cua-driver); user-device.json is main's file and key format.
 hermes:version	merged	boot:version	read:main electron/main.ts hermes:version	The app version is a boot fact (ipc/boot.ts version).
-hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	read:main electron/main.ts:16759	Same.
-hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	read:main electron/main.ts:16764	Same.
+hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	read:main electron/main.ts:16759	Read side by side (19-12, session 6): downloads the extension from the Marketplace hosts only and reads its colour-theme JSON from the .vsix without running anything (main vscode-marketplace.ts); main/themes/marketplace.ts + archive.ts.
+hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	read:main electron/main.ts:16764	Read side by side (19-12, session 6): Marketplace search for colour themes, 20 results, empty query = most installed (main searchMarketplaceThemes).
 hermes:wake-indicator:get	merged	ipc:wake.state	read:main electron/main.ts:13566	A wake window that loads is sent the current state (main/windows/wake.ts did-finish-load), so it never asks.
 hermes:wake-indicator:set	kept	ipc:wake.set	read:main electron/main.ts:13567	Same.
 hermes:wake-indicator:state	kept	ipc:wake.state	read:main electron/wake-indicator-window.ts:61	Same.
-hermes:watchDirectory	merged	ipc:watch.start	read:main electron/main.ts:15698	File watches are one channel.
-hermes:watchPreviewFile	merged	ipc:watch.start	read:main electron/main.ts:15696	File watches are one channel.
+hermes:watchDirectory	merged	ipc:watch.start	read:main electron/main.ts:15698	Read side by side (19-12, session 6): entry churn of a folder (the desktop-plugins door), as main's watchDirectory; macOS polls every 2 s as main.
+hermes:watchPreviewFile	merged	ipc:watch.start	read:main electron/main.ts:15696	Read side by side (19-12, session 6): a file is watched through its folder, filtered by name (a save by rename is seen), changes coalesced (main: 120 ms debounce; here 150 ms quiet, 1 s at most); macOS polls (main 500 ms for a file, here 2 s); a Windows event storm turns into a poll (#118974). A missing file answers missing instead of throwing, as main. Here the change carries exists (main sent nothing for a deleted file).
 hermes:window-control	kept	ipc:window.control	test:apps/desktop/tests/differential/window-control.test.ts	Differential (19-12, session 6) against main's performWindowControl/windowControlState over generated presses: same calls on the window in the same order. It found the maximize button could not restore a maximized window (the page sent maximize only; main toggles) and the keyboard focus was not taken back after maximize/restore (main 8ffc2f0369, WSLg); both fixed (window.control toggleMaximize, main/windows/control.ts); 2 replays red. Also here: fullscreen and devtools actions.
 hermes:window-state-changed	kept	ipc:window.changed	read:main electron/main.ts:6180	Read side by side (19-12, session 6): focused/maximized/fullscreen pushed on each change, as main's sendWindowStateChanged; main also baked the state into its first connection answer, here the page asks window.state (E2E row) and draws the restore glyph and hides the buttons in full screen as main's WindowControls.
 hermes:window:openBrowser	kept	ipc:window.openBrowser	read:main electron/main.ts:13480	Same.
