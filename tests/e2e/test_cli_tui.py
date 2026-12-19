@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.integration.waiting import until
 
 HERE = Path(__file__).resolve().parent
 NEW = Path(sys.executable).parent / "hermes"
@@ -333,6 +334,11 @@ def test_native_mode_leaves_scrollback_and_mouse_to_the_terminal(world: World, f
     assert b"Hello from the fake model." in output
 
 
+def counters(database: Path) -> list[tuple[str, str, int]]:
+    with sqlite3.connect(database) as db:
+        return db.execute("SELECT metric_name, dimensions_json, value FROM counter_aggregates").fetchall()
+
+
 @needs_ui
 def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(world: World) -> None:
     """With collection on, a command typed in the UI and the UI's launch-to-ready time are counted for the
@@ -346,11 +352,15 @@ def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(wor
         term.type("/help zqsecret")
         term.press("enter")
         term.wait_text("Filtered by", timeout=30)   # it ran
+        # The status dot shows when the backend answers; the UI reports its ready time once its first screen's
+        # reads finish, which a loaded host can take past the /help above: quit once it has, not before.
+        database = world.home / "telemetry" / "shared_metrics" / "metrics.sqlite3"
+        until(lambda: database.exists() and any(row[0] == "hermes.startup.latency" for row in counters(database)),
+              timeout=60,
+              why=lambda: counters(database) if database.exists() else "no metrics database")
         term.press("ctrl-c")
         term.wait_exit(30)
-    database = world.home / "telemetry" / "shared_metrics" / "metrics.sqlite3"
-    with sqlite3.connect(database) as db:
-        rows = db.execute("SELECT metric_name, dimensions_json, value FROM counter_aggregates").fetchall()
+    rows = counters(database)
     counted = {(name, dims): value for name, dims, value in rows}
     assert counted.get(("hermes.slash_command.count", '{"command":"help","execution_surface":"tui"}')) == 1, rows
     assert [json.loads(dims)["surface"] for name, dims, _ in rows if name == "hermes.startup.latency"] == ["tui"]
