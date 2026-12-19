@@ -136,7 +136,7 @@ def ours(connector: Connector) -> relay.Relay:
     return relay.Relay(RelayLinks(connector.home, env, {}, launch=True), "default")
 
 
-async def step_ours(adapter: relay.Relay, connector: Connector, step: Step, files: Path) -> dict[str, Any]:
+async def step_ours(adapter: Any, connector: Connector, step: Step, files: Path) -> dict[str, Any]:
     async def sink(found: Inbound) -> None:
         return None
 
