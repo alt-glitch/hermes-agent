@@ -14,8 +14,10 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import socket
 import subprocess
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -159,8 +161,13 @@ def _both(tmp_path: Path, temp_dir: Path, bin_dir: Path, display: str, windows: 
 @pytest.mark.parametrize("deep", [False, True])
 def test_the_real_driver_on_a_linux_computer_is_driven_as_main_drives_it(tmp_path: Path, display: str,
                                                                         deep: bool) -> None:
-    temp_dir = tmp_path / ("t" + "/deeper" * 12 if deep else "t")
-    ours, theirs = _both(tmp_path, temp_dir, DRIVER.parent, display, False, CALLS)
+    # A short temp dir has to be short wherever pytest puts tmp_path: a private one under /tmp, removed after.
+    short = Path(tempfile.mkdtemp(prefix="hc-", dir="/tmp"))
+    temp_dir = tmp_path / ("t" + "/deeper" * 12) if deep else short
+    try:
+        ours, theirs = _both(tmp_path, temp_dir, DRIVER.parent, display, False, CALLS)
+    finally:
+        shutil.rmtree(short, ignore_errors=True)
     assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1)[:6000]
     starts = [s for s, _, _ in theirs["scripts"] if "serve" in s]
     assert len(starts) == 1 and ("--socket /tmp/hcua-X.sock" in starts[0]) is deep
