@@ -1,18 +1,18 @@
 main_channel	verdict	target	basis	reason
-hermes:active-work	kept	ipc:app.activeWork	guess	The renderer reports running turns and unsaved files; main uses it for keep-awake and the quit prompt.
+hermes:active-work	kept	ipc:app.activeWork	read:main electron/main.ts:15748	The renderer reports running turns (and speech, voiceActive) and unsaved files; main merges them per window for keep-awake, the quit prompt and the chat windows' throttling (main 15748; a dead renderer's report is forgotten).
 hermes:agents:roster	missing		-	main unions the agent roster across every saved connection (main.ts:14264); not found in the rewrite yet.
 hermes:ambient:claim	kept	ipc:ambient.claim	test:apps/desktop/tests/property/ambient-claims.test.ts	One window owns a cue several would play (main's createAmbientClaimArbiter: speak:* holds 10 min, others 1 s); automatic read-aloud claims speak:<message> (src/voice/controls.tsx); the completion chime shares a Web Lock per turn (src/notify/sounds.ts).
 hermes:api	merged	file:packages/wire/src/contract.ts	guess	main proxied the dashboard REST API through main; the rewrite renderer speaks the typed wire to the backend directly (backend.connect gives the socket).
 hermes:app:relaunch	kept	ipc:app.relaunch	read:main electron/main.ts:16439	Relaunch the app (main 16439: the About page's Restart); here unsaved edits are reviewed first.
-hermes:backend-exit	kept	ipc:backend.exited	guess	Same: the backend stopped answering.
+hermes:backend-exit	kept	ipc:backend.exited	read:main electron/main.ts:5958	The backend stopped (main 5958 sends its exit to the renderer).
 hermes:backend:recycle	kept	ipc:backend.recycle	guess	Same: Restart Hermes.
 hermes:boot-progress	merged	ipc:backend.changed;ipc:runtime.changed	guess	Boot steps travel in BackendStatus.step and the installer's status.
 hermes:boot-progress:get	merged	ipc:backend.status;ipc:runtime.status	guess	The current boot step is read with the backend's status.
-hermes:bootstrap:cancel	kept	ipc:runtime.cancel	guess	Same: cancel the first-run install.
+hermes:bootstrap:cancel	kept	ipc:runtime.cancel	read:main electron/main.ts:13725	Cancel the first-run install (main 13725).
 hermes:bootstrap:continue-local	merged	ipc:runtime.install	read:main electron/main.ts:13719	Continue on this computer starts the first-run install (main's continueFirstRunLocalBootstrap); here runtime.install starts it or joins the running one (ipc/features/runtime.ts).
 hermes:bootstrap:event	merged	ipc:runtime.line;ipc:runtime.changed	guess	Installer output lines and stage changes are two pushes.
-hermes:bootstrap:get	kept	ipc:runtime.status	guess	Same: the installer's state after a reload.
-hermes:bootstrap:repair	kept	ipc:runtime.repair	guess	Same: repair the install.
+hermes:bootstrap:get	kept	ipc:runtime.status	read:main electron/main.ts:13741	The installer's state after a reload (main 13741 getBootstrapState).
+hermes:bootstrap:repair	kept	ipc:runtime.repair	read:main electron/main.ts:13645	Repair the install (main 13645).
 hermes:bootstrap:reset	merged	ipc:backend.retry	read:main electron/main.ts:13631	Reload and retry: main tore down the primary backend, cleared the latched failures and started again; backend.retry retries the primary backend (main/handlers.ts backend.retry).
 hermes:browser-popout:closed	kept	ipc:window.browserClosed	test:apps/desktop/tests/e2e/app.test.ts	A browser pop-out closed: every window hears the tab id (main 11646 broadcasts to all), the tab docks again.
 hermes:capturePreview	kept	ipc:browser.capture	test:apps/desktop/tests/e2e/browser.test.ts	A guest of the caller's window to PNG, whole or a rect (main 15653 capturePreviewContents); another window's guest refused.
@@ -56,8 +56,8 @@ hermes:context-menu:copy-image	merged	ipc:edit.run	read:main electron/main.ts:15
 hermes:context-menu:edit	kept	ipc:edit.run	test:apps/desktop/src/tests/e2e/edit-context.e2e.test.ts	Cut, copy, paste on the sender's focused element (main 15627); the menu refocuses the field first and Select all runs in the page (main's fix).
 hermes:context-menu:guest-add-word	kept	ipc:browser.guestEdit	read:main apps/desktop/src/app/chat/right-rail/preview-pane.tsx:1287	Add to dictionary from the in-app browser's menu adds the word in the guest's own partition (addressed by its webContents id, refused for another window's guest); the same channel copies the picture where the guest's menu opened.
 hermes:context-menu:spellcheck	kept	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:38	Replace the misspelling or add the word to the dictionary, word-validated (main's WORD_RE; here spellWord).
-hermes:data-url-read-max:get	merged	ipc:settings.get	guess	dataUrlReadMaxMb is a desktop setting.
-hermes:data-url-read-max:set	merged	ipc:settings.set	guess	As data-url-read-max:get.
+hermes:data-url-read-max:get	merged	ipc:settings.get	test:apps/desktop/tests/property/settings.test.ts	dataUrlReadMaxMb is a desktop setting stored in main's data-url-read-max.json {maxMb} (main 15457), clamped 1-4096.
+hermes:data-url-read-max:set	merged	ipc:settings.set	test:apps/desktop/tests/property/settings.test.ts	As data-url-read-max:get (main 15464 persistDataUrlReadMaxMb).
 hermes:deep-link	kept	ipc:app.deepLink	test:apps/desktop/tests/e2e/app.test.ts	A parsed link to the main window after it is shown (main 16878); a second launch hands it over (app.test.ts).
 hermes:deep-link-ready	kept	ipc:app.deepLinkReady	read:main electron/main.ts:16889	The main window's page is listening: the link held during boot is delivered once (main 16889).
 hermes:desktop-metrics:crash:ack	kept	ipc:telemetry.crash.ack	guess	Same.
@@ -72,10 +72,10 @@ hermes:feature-flags	merged	boot:flags	read:main electron/main.ts feature-flags 
 hermes:fetchLinkTitle	merged	wire:links.preview	guess	The backend reads a link's title.
 hermes:find-in-page	kept	ipc:window.find	read:main electron/main.ts:16120	Find in the sender's page (main 16120); results come back as window.found.
 hermes:focus-session	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	The click names the session (NotificationClick.sessionId) in the window that asked.
-hermes:found-in-page	kept	ipc:window.found	guess	Same.
+hermes:found-in-page	kept	ipc:window.found	read:main electron/find-in-page.ts:152	Find results to the sender (main find-in-page.ts:152).
 hermes:freeTierChallenge:run	missing		-	main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
 hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	guess	The desktop plugins folder is a boot fact.
-hermes:fs:gitRoot	kept	ipc:fs.gitRoot	guess	Same.
+hermes:fs:gitRoot	kept	ipc:fs.gitRoot	read:main electron/fs-ipc.ts:70	The git root above a path (main fs-ipc.ts:70).
 hermes:fs:logsRoot	merged	ipc:shell.openProfileFolder	read:main electron/fs-ipc.ts:177	Its one use was opening the owning profile's logs or home folder from a failed chat (assistant-message.tsx:953 openProfileDir); main resolves the folder from the profile name, made if missing.
 hermes:fs:openDir	merged	ipc:shell.openProfileFolder;ipc:shell.reveal	read:main electron/fs-ipc.ts:105	main opened any path it was sent (mkdir -p first); here a profile folder by name (shell.openProfileFolder) or a known file shown in its folder (shell.reveal).
 hermes:fs:readDir	kept	ipc:fs.list	guess	Same.
