@@ -245,3 +245,34 @@ def test_a_plugin_providers_key_check_can_refuse_the_key(tmp_path: Path) -> None
             assert isinstance(step, Step) and isinstance(step.ask, Choice)   # on to the model menu
     assert said["free-123"][-2:] == ["  This key is on the free tier.", "Not saving Tiered as the default provider."]
     assert "  Tier check: paid" in said["paid-456"]
+
+
+LEVELED = TIERED.replace('models = ["tiered-large"]\n', 'models = ["tiered-large", "tiered-small", "tiered-fixed", '
+                         '"tiered-other"]\nefforts = { "tiered-large" = ["low", "high", "xhigh"], '
+                         '"tiered-small" = ["minimal", "low"], "tiered-fixed" = [] }\n')
+
+
+def test_a_plugin_providers_levels_per_model_are_what_the_effort_step_offers(tmp_path: Path) -> None:
+    """(1.6) `[[provider]] efforts`: `hermes model` offers exactly a listed model's levels (main's
+    `setup_reasoning_efforts`, google-ai-ultra's thinking levels), skips the step for a model listed with none, and
+    offers the whole ladder for a model not listed."""
+    offered: dict[str, tuple[str, ...] | None] = {}
+    for model in ("tiered-large", "tiered-small", "tiered-fixed", "tiered-other"):
+        home = tmp_path / model
+        folder = home / "plugins" / "tiered"
+        folder.mkdir(parents=True)
+        (folder / "plugin.toml").write_text(LEVELED)
+        (folder / "tiered.py").write_text(TIERED_CODE)
+        (home / "config.yaml").write_text("plugins:\n  enabled: [tiered]\n")
+        wizard = start(home, {}, Request.MODEL)
+        step = wizard.now
+        assert isinstance(step, Step) and isinstance(step.ask, Choice)
+        step = wizard.answer(Picked(step.ask.options.index("Tiered Cloud (plugin)")))
+        step = wizard.answer(Keyed(Secret("paid-1")))
+        assert isinstance(step, Step) and isinstance(step.ask, Choice)
+        step = wizard.answer(Picked(step.ask.options.index(model)))
+        offered[model] = step.ask.options[:-2] if isinstance(step, Step) and isinstance(step.ask, Choice) else None
+        assert "provider: tiered" in (home / "config.yaml").read_text()
+    ladder = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+    assert offered == {"tiered-large": ("low", "high", "xhigh"), "tiered-small": ("minimal", "low"),
+                       "tiered-fixed": None, "tiered-other": ladder}

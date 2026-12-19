@@ -124,12 +124,22 @@ def test_nothing_is_enabled_where_lazy_installs_are_off(tmp_path: Path) -> None:
     assert CONNECTOR not in config(other)
 
 
+def test_a_new_profile_gets_the_default_when_it_is_created(tmp_path: Path) -> None:
+    """main's `hermes profile create` ran the default pass for a fresh profile (profile_provision.py
+    `ensure_defaults`)."""
+    home = home_at(tmp_path)
+    made = run(home, NO_INDEX, "profile", "create", "work")
+    assert made.returncode == 0, made.stdout + made.stderr
+    work = home / "profiles" / "work"
+    assert CONNECTOR in enabled(work) and data(work)["_default_plugins_enabled"] == [CONNECTOR]
+
+
 def test_the_updates_step_gives_every_profile_the_default(tmp_path: Path) -> None:
     home = home_at(tmp_path)
     made = run(home, NO_INDEX, "profile", "create", "work")
     assert made.returncode == 0, made.stdout + made.stderr
     work = home / "profiles" / "work"
-    assert CONNECTOR not in config(work)   # a new profile gets it at its first start or the next update
+    (work / "config.yaml").write_text("")   # a profile an earlier build made, before any default pass
     done = run(home, NO_INDEX, "update", "--prepare-plugins")
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"✓ Installed default plugin '{CONNECTOR}' for profile 'default'" in done.stdout

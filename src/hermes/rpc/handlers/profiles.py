@@ -129,6 +129,8 @@ def _create(home: Home, profile: ProfileId, params: m.CreateProfile) -> None:
             raise clone.CloneRefused(clone.Refusal.SOURCE_CHANGED, home.path)
 
     plugins.create_with_memory(home.store.home(profile), build, source=prepared.request.source if prepared else None)
+    if prepared is None:   # main's fresh profile got the catalog's default plugins at creation (`ensure_defaults`)
+        plugins.enable_defaults_at_start(home.store.home(profile), config_files.environ())
 
 
 def _seed_skills(staging: Path, no_skills: bool) -> None:

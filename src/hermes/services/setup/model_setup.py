@@ -15,6 +15,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from importlib import resources
+from types import MappingProxyType
 from typing import Any
 
 from hermes.core.endpoint import provider_id
@@ -84,6 +85,8 @@ class Facts:
     menu: tuple[str, ...] | None
     menu_note: str
     hint: tuple[str, ...]
+    efforts: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+    """(plugin providers) the levels the effort step offers per model; a model not listed gets the ladder."""
 
 
 def facts(slug: str) -> Facts:
@@ -146,7 +149,8 @@ def plugin_providers(files: Files, environ: Mapping[str, str]) -> tuple[Facts, .
         menu = tuple(dict.fromkeys(m for m in (declared.default_model, *declared.models) if m))
         out.append(Facts(slug=declared.id, label=declared.label, name=declared.label, flow=flow,
                          keys=declared.key_variables, base_url=declared.base_url,
-                         base_url_env="", api_mode=None, menu=menu, menu_note="", hint=()))
+                         base_url_env="", api_mode=None, menu=menu, menu_note="", hint=(),
+                         efforts=MappingProxyType(dict(declared.efforts))))
     return tuple(out)
 
 
@@ -314,7 +318,7 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
         return False
     files.apply(SetRoute(provider_id(known.slug), model_id(picked), known.base_url or None))
     ctx.say(f"Default model set to: {picked} (via {known.name})")
-    yield from effort(ctx, files)
+    yield from effort(ctx, files, known.efforts.get(picked))
     files.finish()
     return True
 
@@ -555,15 +559,19 @@ def model_menu(ctx: Ctx, ids: list[str], present: str) -> Flow[str | None]:
     return None
 
 
-def effort(ctx: Ctx, files: Files) -> Flow[None]:
-    """`main`'s effort menu: the ladder (the current level marked), "Disable reasoning", "Skip"."""
-    efforts = list(picker()["efforts"])
+def effort(ctx: Ctx, files: Files, declared: tuple[str, ...] | None = None) -> Flow[None]:
+    """`main`'s effort menu: the ladder (the current level marked), "Disable reasoning", "Skip". *declared*: the
+    levels a plugin provider lists for the model (main's `setup_reasoning_efforts`); none listed skips the step."""
+    if declared is not None and not declared:
+        return
+    efforts = list(declared if declared is not None else picker()["efforts"])
     present = current.read(files.store, ctx.environ).effort
     labels = (*(f"{e}{_CURRENT}" if e == present else e for e in efforts), "Disable reasoning", "Skip (keep current)")
     if present == "none":
         selected = len(efforts)
     else:
-        selected = efforts.index(present) if present in efforts else efforts.index("medium")
+        fallback = efforts.index("medium") if "medium" in efforts else 0
+        selected = efforts.index(present) if present in efforts else fallback
     answer = yield from ask(Choice("Select reasoning effort:", labels, selected), "model.effort")
     if not isinstance(answer, Picked):
         return
