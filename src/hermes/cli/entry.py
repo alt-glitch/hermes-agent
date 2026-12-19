@@ -56,14 +56,17 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         container.route(home, environ, invocation.argv)  # returns only when the home is served here
     from hermes.cli import file_log
 
-    file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
     if not invocation.help and invocation.rest in _VERSION_ARGV:
         from types import SimpleNamespace  # argparse is not needed to know this argv
 
         from hermes.cli import table
 
+        file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
         return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
+    # Before the log files exist, as `main` applies the sources while it imports: a source's warning (a failed
+    # helper, a dropped endpoint) reaches the terminal, not only agent.log.
     _report_secret_sources(home, environ)
+    file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
     if invocation.command_word is not None and not invocation.command_path:
         _trust_the_os_store()
         code = _plugin_command(invocation, home, environ)

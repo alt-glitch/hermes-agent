@@ -14,19 +14,22 @@ The prompt and the banner appear only on a terminal. `help [command]`, `history`
 and `quit` are the console's own.
 """
 
+import argparse
 import difflib
 import enum
 import shlex
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, NoReturn
 
 from hermes.cli.commands import cron
 from hermes.cli.context import Context
 from hermes.cli.parser import node
 from hermes.cli.spec import Arg
+from hermes.store.sessions import ListedSession, SessionFilter, SessionReader, Unsupported, inspect_history
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -117,6 +120,13 @@ class Result:
 
 class Refused(Exception):
     """A line the console will not run; the message says why."""
+
+
+class _Parser(argparse.ArgumentParser):
+    """A command's words read as `main`'s console reads them: a mistake is a refusal in argparse's words."""
+
+    def error(self, message: str) -> NoReturn:
+        raise Refused(f"{self.prog}: {message}")
 
 
 # A command's words -> the `hermes` argv it runs (after the console's own checks on them).
@@ -234,6 +244,65 @@ def _cron_resume(ctx: Context[object], args: list[str]) -> str:
     return _job_action("cron resume <job>", "resume", "Resumed")(ctx, args)
 
 
+# `main`'s INTERNAL_LISTING_SOURCES: the console's list and its "Listable" count leave these out.
+_INTERNAL_SOURCES = ("kanban", "tool", "oneshot")
+_STATS_SOURCES = ("cli", "tui", "telegram", "discord", "slack", "cron")
+
+
+def _read_sessions[T](ctx: Context[object], use: Callable[[SessionReader], T], empty: T) -> T:
+    """*use* on a read-only snapshot of the profile's state.db; *empty* when the profile has none (`main`'s
+    console stops with a traceback there: contracts/intended/REASONS.md)."""
+    try:
+        with inspect_history(ctx.home.path) as reader:
+            return empty if reader is None else use(reader)
+    except (sqlite3.Error, Unsupported) as error:
+        raise Refused(f"Could not read the session history: {error}") from None
+
+
+def _sessions_list(ctx: Context[object], args: list[str]) -> str:
+    """`sessions list [--limit N]`: one line per conversation, most recently active first (`main`'s console
+    `_format_sessions`, not the CLI's table)."""
+    parser = _Parser(prog="sessions list", add_help=False)
+    parser.add_argument("--limit", type=int, default=20)
+    limit = parser.parse_args(args).limit
+    if not 1 <= limit <= 200:
+        raise Refused("sessions list --limit must be between 1 and 200")
+    rows = _read_sessions(ctx, lambda reader: reader.list_conversations(
+        SessionFilter(exclude_sources=_INTERNAL_SOURCES), limit), [])
+    return _session_lines(rows)
+
+
+def _session_lines(rows: Sequence[ListedSession]) -> str:
+    if not rows:
+        return "No sessions found."
+    lines = [f"{'ID':<32} {'Source':<12} {'Msgs':>5}  Title / Preview", "-" * 82]
+    for row in rows:
+        title = (row.title or row.preview or "").replace("\n", " ")[:60]
+        lines.append(f"{row.id[:32]:<32} {(row.source or '-')[:12]:<12} {row.message_count:>5}  {title}")
+    return "\n".join(lines)
+
+
+def _sessions_stats(ctx: Context[object], args: list[str]) -> str:
+    """`sessions stats`: every row, the listable conversations, the messages, then the rows of the main
+    surfaces (`main`'s console `_sessions_stats`)."""
+    if args:
+        raise Refused("Usage: sessions stats")
+
+    # `main` counts hidden rows here (its count has no hidden filter) and a source by its own name only.
+    listable = SessionFilter(exclude_sources=_INTERNAL_SOURCES, include_hidden=True)
+
+    def report(reader: SessionReader) -> list[str]:
+        lines = [f"Total sessions: {reader.count(SessionFilter(listable_only=False))}",
+                 f"Listable sessions: {reader.count(listable)}",
+                 f"Total messages: {reader.message_total()}"]
+        for source in _STATS_SOURCES:
+            if count := reader.count(SessionFilter(sources=(source,), listable_only=False, local_rows=False)):
+                lines.append(f"  {source}: {count}")
+        return lines
+
+    return "\n".join(_read_sessions(ctx, report, ["Total sessions: 0", "Listable sessions: 0", "Total messages: 0"]))
+
+
 class _Delegate(Exception):
     """Run these words as a `hermes` command after all."""
 
@@ -249,9 +318,9 @@ BUILTINS: tuple[Command, ...] = (
     Command(("doctor",), "doctor", "Run diagnostics without auto-fix.", _no_args("doctor", ["doctor"])),
     Command(("logs",), "logs [name] [-n N]", "Show recent Hermes logs.", _logs),
     Command(("sessions", "list"), "sessions list [--limit N]", "List recent sessions.",
-            _bounded("sessions list", ("--limit",), 1, 200, ["sessions", "list"])),
+            _bounded("sessions list", ("--limit",), 1, 200, ["sessions", "list"]), own=_sessions_list),
     Command(("sessions", "stats"), "sessions stats", "Show session store statistics.",
-            _no_args("sessions stats", ["sessions", "stats"])),
+            _no_args("sessions stats", ["sessions", "stats"]), own=_sessions_stats),
     Command(("config", "show"), "config show", "Show current configuration.",
             _no_args("config show", ["config", "show"])),
     Command(("config", "path"), "config path", "Print config.yaml path.", _no_args("config path", ["config", "path"])),
@@ -372,7 +441,7 @@ class Engine:
                     argv = delegated.argv
                 else:
                     self.history.append(raw)
-                    return Result(Status.OK, _capped(text), raw)
+                    return Result(Status.OK, _capped(text.rstrip()), raw)
             code, text = self.run(argv)
             if code:
                 raise Refused(text.strip() or f"Command exited with status {code}")

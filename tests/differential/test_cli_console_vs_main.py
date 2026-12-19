@@ -11,8 +11,11 @@ Each program's own install path (`hermes status`'s Project line, `hermes --versi
 """
 
 import os
+import random
 import re
+import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -43,7 +46,7 @@ def _both(tmp_path: Path, lines: list[str], config: str = "") -> list[Ran]:
     results = []
     for side in ("main", "new"):
         root = tmp_path / _DIR[side]
-        (root / "h").mkdir(parents=True)
+        (root / "h").mkdir(parents=True, exist_ok=True)
         if config:
             (root / "h" / "config.yaml").write_text(config)
         ran = run(side, ["console"], root, stdin="".join(f"{line}\n" for line in lines), timeout=900)
@@ -126,3 +129,35 @@ def test_console_cron_actions_on_a_terminal(tmp_path: Path) -> None:
     masked = [re.sub(r"\([0-9a-f]{12}\)", "(<id>)", seen[s]) for s in ("main", "new")]
     assert masked[1] == masked[0]
     assert "Paused job: j1 (<id>) [paused]" in masked[1] and "Resumed job: j1 (<id>) [scheduled]" in masked[1]
+
+
+SESSION_LINES = ["sessions list", "sessions list --limit 2", "sessions stats", "sessions list --limit x",
+                 "sessions list --limit 201", "sessions list --bogus", "sessions stats now"]
+
+
+@pytest.mark.parametrize("seed", range(16))
+def test_console_sessions_list_and_stats_read_as_mains(tmp_path: Path, seed: int) -> None:
+    """`sessions list` and `sessions stats` are the console's own (`main`'s `_format_sessions`, its
+    "Listable sessions" count), not the CLI's table: one generated state.db (compression chains, forks,
+    subagent runs, archived and hidden rows, internal sources) copied to each side's home."""
+    from test_cli_sessions_vs_main import build
+
+    made = tmp_path / "made"
+    made.mkdir()
+    build(random.Random(seed), made, time.time())
+    for side in ("main", "new"):
+        shutil.copytree(made, tmp_path / _DIR[side] / "h")
+    main, new = _both(tmp_path, SESSION_LINES)
+    assert new == main
+    assert "Listable sessions: " in new.out and "sessions list: unrecognized arguments: --bogus" in new.err
+
+
+def test_console_sessions_without_a_history(tmp_path: Path) -> None:
+    """A profile that never chatted: `main`'s console stops with a traceback (it opens a reader on a missing
+    state.db); this one answers as an empty history and keeps no state.db (contracts/intended/REASONS.md)."""
+    root = tmp_path / _DIR["new"]
+    (root / "h").mkdir(parents=True)
+    ran = run("new", ["console"], root, stdin="sessions list\nsessions stats\n")
+    assert (ran.out, ran.err, ran.code) == (
+        "No sessions found.\nTotal sessions: 0\nListable sessions: 0\nTotal messages: 0\n", "", 0)
+    assert not (root / "h" / "state.db").exists()
