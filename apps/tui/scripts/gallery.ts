@@ -219,6 +219,7 @@ const u = (input: number, written: number): Usage => ({
   api_calls: 1,
   cost_usd: null,
   context_tokens: 0,
+  prompt_tokens: 0,
   model_seconds: 0,
 })
 

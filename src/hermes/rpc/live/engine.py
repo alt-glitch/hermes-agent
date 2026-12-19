@@ -838,7 +838,7 @@ class _Relay:
                                       cache_read_tokens=usage.cache_read_tokens,
                                       cache_write_tokens=usage.cache_write_tokens,
                                       reasoning_tokens=usage.reasoning_tokens, api_calls=1,
-                                      context_tokens=usage.prompt_tokens,
+                                      context_tokens=usage.prompt_tokens, prompt_tokens=usage.prompt_tokens,
                                       model_seconds=time.monotonic() - self.asked))
             case TurnEnded(context=context) if context is not None:
                 self.host.usage(Usage(context_tokens=context.tokens))

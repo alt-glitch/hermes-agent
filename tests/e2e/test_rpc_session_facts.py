@@ -48,6 +48,9 @@ def test_a_new_conversation_is_described_before_its_first_message_and_titled_aft
     # reading plus the tool result and final reply, separately from the two billed calls.
     assert (usage["input_tokens"], usage["output_tokens"]) == (20, 10)
     assert usage["context_tokens"] == 85
+    # The newest request's whole prompt as the provider counted it (main's last_prompt_tokens, a chat footer's
+    # reading; gateway's 19-12 ask): ten here, not the agent's reading after the reply.
+    assert usage["prompt_tokens"] == 10
     titled = peer.until("session.updated", timeout=30, since=0)["event"]["session"]
     # With the turn's end (the derived title, unless the model's has landed already).
     assert titled["title"] in ("Run echo.", "Fake title") and titled["system_prompt_chars"] is not None

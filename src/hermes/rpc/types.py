@@ -70,6 +70,9 @@ class Usage:
     context_tokens: int = 0
     """Current context occupancy. A completed turn uses the agent's reading including reply and
     tool rows. While running, the newest request's prompt count. Zero before the first reading."""
+    prompt_tokens: int = 0
+    """The newest model request's whole prompt as the provider counted it (`main`'s `last_prompt_tokens`, what a
+    chat's footer shows as context used). Zero before the first request."""
     model_seconds: float = 0.0
     """Seconds the model calls took, request to last streamed token, summed: with `api_calls` the
     average latency, with `output_tokens` the tokens per second a status line shows."""

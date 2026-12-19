@@ -308,6 +308,7 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
     api_calls: 1,
     cost_usd: null,
     context_tokens: 0,
+    prompt_tokens: 0,
     model_seconds: 0,
   }
   state.apply(

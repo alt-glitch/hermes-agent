@@ -1352,6 +1352,7 @@ class TurnHost:
                            reasoning_tokens=total.reasoning_tokens + usage.reasoning_tokens,
                            api_calls=total.api_calls + usage.api_calls,
                            context_tokens=usage.context_tokens or total.context_tokens,
+                           prompt_tokens=usage.prompt_tokens or total.prompt_tokens,
                            model_seconds=total.model_seconds + usage.model_seconds)
 
     def notice(self, level: Literal["info", "warning", "error"], text: str) -> None:

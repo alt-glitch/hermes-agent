@@ -48,6 +48,7 @@ function session(n: number, title: string | null, at: number, extra: Partial<Ses
       api_calls: 0,
       cost_usd: 0.85,
       context_tokens: 0,
+      prompt_tokens: 0,
       model_seconds: 0,
     },
     ended: false,

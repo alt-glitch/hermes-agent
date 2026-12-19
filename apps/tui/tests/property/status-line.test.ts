@@ -31,6 +31,7 @@ const usage = (u: Partial<Usage>): Usage => ({
   api_calls: 0,
   cost_usd: null,
   context_tokens: 0,
+  prompt_tokens: 0,
   model_seconds: 0,
   ...u,
 })

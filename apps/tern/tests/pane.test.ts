@@ -184,6 +184,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
             api_calls: 1,
             cost_usd: null,
             context_tokens: 8,
+            prompt_tokens: 0,
             model_seconds: 1,
           },
         }
