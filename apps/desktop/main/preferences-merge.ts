@@ -54,20 +54,19 @@ function mergeLists(
   const dropped = new Set(b.filter(item => !inTheirs.has(item) || !inMine.has(item)))
   const theirsLead = reordered(b, t) && !reordered(b, m)
   const [lead, leadIds, rest, restIds] = theirsLead ? [theirs, t, mine, m] : [mine, m, theirs, t]
+  // As main's rebaseList: a list that repeats an item keeps the repeats; the other side's
+  // additions join once, after the leading side's items.
   const merged: unknown[] = []
-  const seen = new Set<string>()
-  const take = (value: unknown, key: string): void => {
-    if (seen.has(key)) return
-    seen.add(key)
-    merged.push(value)
-  }
+  const led = new Set<string>()
   lead.forEach((value, index) => {
     const key = leadIds[index] ?? ''
-    if (!dropped.has(key)) take(value, key)
+    if (dropped.has(key)) return
+    merged.push(value)
+    led.add(key)
   })
   rest.forEach((value, index) => {
     const key = restIds[index] ?? ''
-    if (!inBase.has(key)) take(value, key)
+    if (!led.has(key) && !inBase.has(key)) merged.push(value)
   })
   return merged
 }

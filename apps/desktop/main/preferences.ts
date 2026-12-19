@@ -20,6 +20,7 @@ import { rebase } from './preferences-merge.ts'
 export const PREFERENCES_FILE = 'ui-preferences.json'
 const SHELL_CHOICE = 'hermes.desktop.agentShell.v1'
 const MAX_KEYS = 512
+const MAX_VALUE_CHARS = 256 * 1024
 const MAX_TOTAL_CHARS = 2 * 1024 * 1024
 const POLL_MS = 1500
 
@@ -74,6 +75,9 @@ export function applyChanges(
       continue
     }
     const value = base === undefined ? wanted : rebase(base, now, wanted)
+    // A rebased value can outgrow what one write may set (main refuses it the same way).
+    if (value !== null && value.length > MAX_VALUE_CHARS)
+      throw new RangeError(`The preference ${key} would exceed its size limit.`)
     if (value === null) delete values[key]
     else values[key] = value
   }
@@ -127,7 +131,10 @@ export class Preferences {
       const before = snapshotOf(current)
       const values = applyChanges(before.values, changes, seed)
       if (tooBig(values)) throw new RangeError('The preferences would exceed their size limit.')
-      if (current.doc !== null && JSON.stringify(values) === JSON.stringify(before.values)) {
+      // Nothing to store: an unchanged store, or an empty write where there is no store (main does
+      // not create the file, nor replace an unreadable one, for that).
+      const empty = Object.keys(values).length === 0
+      if ((current.doc !== null || empty) && JSON.stringify(values) === JSON.stringify(before.values)) {
         return { snapshot: before, changed: false }
       }
       // A store that was missing or unreadable starts a new generation every window rejoins.
