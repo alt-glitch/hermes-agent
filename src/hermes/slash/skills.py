@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from hermes.core.config import yaml
 from hermes.core.config.store import Config
 from hermes.core.fs import read_regular_bytes
+from hermes.core.offered import Scope
 from hermes.plugins import profile_skill_dirs
 from hermes.slash.registry import Surface, normalize, registry
 from hermes.slash.reply import Call, Reply
@@ -76,11 +77,16 @@ def skill_commands(host: Host, cwd: Path | None = None) -> dict[str, SkillComman
     return offered
 
 
-def offered_view(host: Host, cwd: Path) -> tuple[tuple[str, str], dict[str, str]]:
-    """(the key `Offered` keeps it under, {name: description} of the skill commands *host* offers in *cwd*)."""
+def offered_view(host: Host, cwd: Path) -> tuple[Scope, dict[str, str]]:
+    """(the scope `Offered` keeps it under, {name: description} of the skill commands *host* offers in *cwd*)."""
     platform = (host.environ.get("HERMES_SESSION_PLATFORM", "gateway") if host.surface is Surface.GATEWAY else "cli")
-    view = {key[1:]: command.description for key, command in skill_commands(host, cwd).items() if key != "/skill"}
-    return (platform, str(cwd)), view
+    settings = _settings(host, cwd)
+    return scope(settings, platform), described(command_entries(settings, load_catalog(settings), platform))
+
+
+def scope(settings: SkillSettings, platform: str) -> Scope:
+    """Where a view of the skill commands holds: *platform* and the project skill folders *settings* add."""
+    return platform, tuple(str(folder) for folder in settings.project_dirs)
 
 
 def described(commands: Mapping[str, SkillEntry]) -> dict[str, str]:

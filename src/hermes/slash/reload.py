@@ -9,7 +9,7 @@ from typing import Protocol
 from hermes.core.i18n import Strings
 from hermes.core.offered import SkillsReloaded
 from hermes.slash.dispatch import not_built
-from hermes.slash.reply import Call, Host, Reply, Tone
+from hermes.slash.reply import Call, Effect, Host, Reply, Tone
 
 
 class ReloadsSkills(Host, Protocol):
@@ -50,7 +50,8 @@ def reload_app(call: Call[ReloadsSkills]) -> Reply:
     for label, items in (("Added skills:", reloaded.added), ("Removed skills:", reloaded.removed)):
         if items:
             lines += [label, *(f"  - {name}" for name, _about in items)]
-    return Reply.say(*lines, f"{reloaded.total} skill(s) available")
+    # `main`'s client fetches its command catalog again after every reload (ui-tui ops.ts `reloadSkills`).
+    return Reply.say(*lines, f"{reloaded.total} skill(s) available", effect=Effect.COMMANDS)
 
 
 def _chat_words(t: Strings, reloaded: SkillsReloaded) -> str:

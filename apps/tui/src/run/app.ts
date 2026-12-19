@@ -303,6 +303,14 @@ export class TerminalApp {
     this.render()
   }
 
+  /** The palette from the server's command list again (main's client re-reads its catalog after a reload). */
+  private async relist(): Promise<void> {
+    const listed = await this.backend.client.call('commands.list').catch(() => null)
+    if (listed === null || this.stopped) return
+    this.commands = palette(listed.commands)
+    this.render()
+  }
+
   private async boot(first: boolean): Promise<void> {
     const client = this.backend.client
     if (first && this.launch.resume !== null)
@@ -696,6 +704,7 @@ export class TerminalApp {
     notice: text => this.note('info', text),
     draft: text => this.draft.set(text),
     reread: () => void this.readProfile(),
+    relist: () => void this.relist(),
     quit: () => this.quit(0),
     checkDisk: () => this.checkDisk(),
     open: id => this.chat.open(id),

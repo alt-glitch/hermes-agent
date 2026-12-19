@@ -34,7 +34,7 @@ from hermes.rpc.handlers import slash as _slash
 from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 from hermes.slash import registry, split
-from hermes.slash.skills import bundle_commands, command_entries, described, explicit_command
+from hermes.slash.skills import bundle_commands, command_entries, described, explicit_command, scope
 from hermes.tools.knowledge.skills import (
     ESSENTIAL_SKILLS,
     TIER_EXTERNAL,
@@ -466,7 +466,7 @@ def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
     entries = command_entries(settings, catalog, "cli")
     # What `/reload skills` later compares with: the skill commands this client was offered (`main`'s
     # `commands.catalog` publishes them the same way).
-    call.services.skills_offered.offer(("cli", str(cwd or call.services.home.path)), described(entries))
+    call.services.skills_offered.offer(scope(settings, "cli"), described(entries))
     descriptions = {key: entry.record.index_description() for key, entry in entries.items()}
     if selector := explicit_command(settings, catalog, "cli"):
         descriptions.setdefault("/skill", selector.description)
