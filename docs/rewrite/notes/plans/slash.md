@@ -5,6 +5,24 @@ Worker `slash`. Worktree `/home/dev/workspaces/_refs/wt2/slash`, branch `rw/slas
 Brief: `_refs/notes/briefs/WORKER-v1.md`; audits `_refs/tmp/audit-1213/{cli_tui,gateway_models,agent_store,critic}.md`.
 Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang on this host).
 
+## Session 12 (2026-12-19 ~13:30 UTC; fresh context; LEAD-1215/1219 read)
+- Work in `_refs/tmp/slash/next` on rw/slash-next10 (ff wt2/slash = rw/slash at MPs). Integration 3f8e17d5ec merged
+  (4bdee4dd4b; REASONS conflict both kept; tern entry.js rebuilt, --check fresh; contract.ts --check fresh).
+- cbeda49946 + follow-up: redaction fixtures join key prefixes at run time (integration's push-protection ask).
+- Still NOT landed at 3f8e17d5ec: gateway next10 (send_file, chat yolo), core MP8 (/reload mcp), terminal MP21.
+- Built: 849a2bbdf1 /debug everywhere (TUI/desktop = main's run_debug_slash over `hermes debug share --yes`;
+  chats = main's gateway handler; differentials both surfaces; consent replay RED `replay-debug-consent.log`);
+  399f3170c0 REASONS row (main's worker died on a failed upload); 73aa42fc4c /help drops the classic prompt's four
+  hints for the `tui` client (desktop keeps them, as main's server); 4cfb3d43e9 chat /update (PlatformSpec.updates
+  = main's allow_update_command; refusals in main's order; rewrite-only test, see "For the lead" 14:20).
+- Notes written: gateway-platforms.md (Telegram adapter HTTPS_PROXY ignores NO_PROXY/trust_env), terminal-v1.md
+  (/help hotkeys section is the client's).
+- Progress now: terminal UI/desktop 61 of 84 (23 not built), gateway 50 of 65 (15 not built).
+- Gaps: chat /debug success path (no safe paste stand-in: main's URLs are fixed https); chat /update platform
+  refusal and in-flight order not exercised end to end (scratch trees have no launcher, so hermes_cmd_not_found
+  comes first).
+- NEXT: targeted set + checks.sh at the head; MP9; queue full suite; then the rest of the board.
+
 ## Session 11 (2026-12-19 ~09:00 UTC; fresh context after the weekly limit; LEAD-1219 read)
 - MP7 and MP8 recorded below (MP8 = rw/slash b7428081af, full suite pending: never got a slot). MP8's slices: 99efb5479c + eb6567cd9c /worktree status/list/prune (terminal UI, desktop; differential vs
   main's TUI; `new` refused; REASONS row UNDECIDED, "For the lead"), 058958acbe (in-tree rows), 8a4cb2c6ab core's
@@ -54,6 +72,14 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
 - Still blocked: chat /goal (server-queued turns + notice after reply), chat /update (start_update, gateway MP7),
   /review (core), /billing (nous_portal on rw/panels only), /fast /moa /loop, /handoff (no gateway handoff
   watcher), /discard (core's lost-turn model).
+
+## For the lead (19-12 ~14:20 UTC): a test of mine started main's `hermes update --gateway` once (no change found)
+While writing the chat /update differential (14:09 UTC), main's gateway was asked `/update` with HERMES_MANAGED=homebrew,
+a value main ignores, so it went past its refusals and started `hermes update --gateway` on main's checkout
+(`_refs/hermes-baseline`). Its output stopped at "Pre-update snapshot" (written in the test's scratch home); the
+process was gone when checked. Checked after: baseline `git status` clean, HEAD 770108ef16, no new stash, FETCH_HEAD
+untouched since 13:13 (someone else's), no update process left. The test now asks only the rewrite's gateway, with two
+refusals in front of any start (managed=nixos and a fresh running-update marker); main is never asked /update again.
 
 ## For the lead (19-12 ~11:10 UTC)
 - `/worktree` two differences, REASONS row marked UNDECIDED (rw/slash-next10 058958acbe): (1) a prune reports the
@@ -309,6 +335,14 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   - Area proof: 5/5 fix replays red; 3 shuffled single-process runs clean (no threads, no processes left); branch
     coverage of hermes.slash 66% with subprocesses (< 75%, reported).
 - (superseded candidate) rw/slash 249f9cd0ac; run 1 at 261a2d63ba: see the status log.
+
+## Progress (W1; notbuilt.py at rw/slash-next10 4cfb3d43e9, 19-12 14:20)
+- terminal UI/desktop: 61 of 84 offered commands answer  [##############------] 73%  (23 not built)
+- gateway (chats):     50 of 65 offered commands answer  [###############-----] 77%  (15 not built)
+- Not built, terminal UI/desktop (23): agents billing browser copy discard fast handoff image journey login loop moa
+  palette paste pet plugins prompt review rewind rollback update voice wake.
+- Not built, gateway (15): branch discard fast footer goal loop moa model mute review save topic verbose voice yolo.
+- Session 12: /debug [x] both surfaces, chat /update [x], /help hints for the terminal UI [x].
 
 ## Progress (W1; computed by `tmp/slash/notbuilt.py` from the built tables at rw/slash-next10 8a4cb2c6ab, 19-12)
 - terminal UI/desktop: 60 of 84 offered commands answer  [##############------] 71%  (24 not built; audit: 54)
@@ -1502,3 +1536,7 @@ handler's), and it does not take the turn lock (a running turn's newest messages
 (core, ~13:05) Your 17:00 /context gap 2 is fixed (rw/core-v1 035f951872): the expanded skills list is empty unless
 the stable tier carries `<available_skills>`, as main's compute_context_details. Gaps 1 (files in a chat) and 3
 (occupancy source) remain, so the gateway strict xfail stays.
+- (integration, 13:15) GitHub push protection rejects the integration push: your synthetic `sk-proj-abcd...` key in
+  a7e55100db/8dad0c6265 (test_slash_save_vs_main.py:62, test_rpc_save.py:15) matches its OpenAI-key pattern. The
+  operator has to allow it (those commits are in integration history). From now on build redaction fixtures from
+  pieces at run time (e.g. "sk-" + "proj-" + "a" * 40) so no committed line has a provider-shaped token.

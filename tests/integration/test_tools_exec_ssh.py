@@ -266,3 +266,80 @@ def test_skills_written_inside_the_remote_come_back_when_it_closes(server: tuple
     assert (home / "skills" / "fresh" / "SKILL.md").read_text() == "brand new\n"
     assert (skill / "kept.md").stat().st_mtime == 1_000_000_000
     assert not (skill / "node_modules").exists() and not (skill / "link").exists()
+
+
+def test_staged_caches_written_inside_the_remote_come_back_when_it_closes(server: tuple[Path, int],
+                                                                          tmp_path: Path) -> None:
+    """Item 51 (`main` file_sync.py `sync_back`, `mapped_dirs`): closing brings back a staged cache file changed in the
+    sandbox and a new file beside one that was sent; a cache directory nothing was sent into, a link, and a credential
+    file (upload-only, even inside a cache directory) stay behind."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  credential_files: [cache/documents/cred.txt]\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))
+    documents = home / "cache" / "documents"
+    (documents / "deep").mkdir(parents=True)
+    (documents / "report.txt").write_text("v1\n")
+    (documents / "deep" / "kept.txt").write_text("as sent\n")
+    os.utime(documents / "deep" / "kept.txt", (1_000_000_000, 1_000_000_000))
+    (documents / "cred.txt").write_text("secret v1\n")
+    try:
+        done = run(ctx, command="cd ~/.hermes/cache/documents && printf 'v2\\n' > report.txt && "
+                                "printf 'made\\n' > made.txt && printf 'deeper\\n' > deep/new.txt && "
+                                "printf 'changed\\n' > cred.txt && mkdir -p ../images && printf img > ../images/x.png "
+                                "&& ln -s /etc/hostname link && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (documents / "report.txt").read_text() == "v2\n"
+    assert (documents / "made.txt").read_text() == "made\n"
+    assert (documents / "deep" / "new.txt").read_text() == "deeper\n"
+    assert (documents / "deep" / "kept.txt").stat().st_mtime == 1_000_000_000
+    assert (documents / "cred.txt").read_text() == "secret v1\n"
+    assert not (home / "cache" / "images").exists()
+    assert not (documents / "link").exists()
+
+
+def test_caches_over_the_sync_back_cap_stay_behind_and_skills_still_come_back(server: tuple[Path, int],
+                                                                               tmp_path: Path) -> None:
+    """`terminal.sync_back_max_bytes` (`main` file_sync.py: an archive larger than it is not extracted): staged caches
+    whose archive is over it are left in the sandbox, with a warning, and the skills, read back on their own, still
+    come back."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  sync_back_max_bytes: 16384\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))
+    skill = home / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nfirst\n")
+    documents = home / "cache" / "documents"
+    documents.mkdir(parents=True)
+    (documents / "seed.bin").write_bytes(b"seed")
+    try:
+        done = run(ctx, command="printf 'edited\\n' >> ~/.hermes/skills/demo/SKILL.md && "
+                                "head -c 65536 /dev/urandom > ~/.hermes/cache/documents/big.bin && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (skill / "SKILL.md").read_text() == "---\nname: demo\n---\nfirst\nedited\n"
+    assert not (documents / "big.bin").exists()
+
+
+def test_the_remote_login_profile_reaches_the_commands(server: tuple[Path, int], tmp_path: Path) -> None:
+    """`main`'s ssh environment seeds its snapshot from a `bash -l` on the remote host (`init_session`): what the
+    remote user's ~/.profile exports (a PATH entry, a variable) is there in every command."""
+    remote_home = server[0] / "remote-home"
+    (remote_home / "rbin").mkdir(parents=True, exist_ok=True)
+    (remote_home / "rbin" / "remote-hello").write_text("#!/bin/sh\necho remote-bin\n")
+    (remote_home / "rbin" / "remote-hello").chmod(0o755)
+    profile = remote_home / ".profile"
+    profile.write_text('export REMOTE_MARK=from-remote-profile\nexport PATH="$HOME/rbin:$PATH"\n')
+    ctx = _context(tmp_path, *server)
+    try:
+        assert run(ctx, command='echo "$REMOTE_MARK"; remote-hello')["output"] == "from-remote-profile\nremote-bin"
+        assert run(ctx, command='cd /tmp && echo "$REMOTE_MARK"')["output"] == "from-remote-profile"
+    finally:
+        ctx.state.close()
+        profile.unlink()

@@ -292,6 +292,8 @@ def validate(key: str) -> tuple[bool, str | None]:
     if known or not key:
         return known, suggestion
     parts = split_key(key)
+    if schema.field(tuple(parts)) is not None:   # a key the runtime reads without a seeded default (`UNSEEDED`)
+        return True, None
     dotted = ".".join(parts)
     preset = (
         len(parts) in (4, 5)

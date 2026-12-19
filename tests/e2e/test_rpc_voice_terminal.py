@@ -74,8 +74,9 @@ def test_a_reply_read_aloud_is_not_heard_back_and_a_take_cuts_it_off(speech: Pat
     opened = speech / "speaker-opened"
     monkeypatch.setenv("FAKE_SPEAKER_OPENED", str(opened))
     monkeypatch.setenv("FAKE_MICROPHONE", "forever")
-    mic = speech / "mic-opened"
+    mic, spoke = speech / "mic-opened", speech / "mic-spoke"
     monkeypatch.setenv("FAKE_MICROPHONE_OPENED", str(mic))
+    monkeypatch.setenv("FAKE_MICROPHONE_SPOKE", str(spoke))
     (speech / "heard").write_text("wait a moment\n")
     talker, _ = stdio(None)
     playing = talker.request("voice.play", {"text": "A long answer that is still being read."})
@@ -87,6 +88,7 @@ def test_a_reply_read_aloud_is_not_heard_back_and_a_take_cuts_it_off(speech: Pat
     assert talker.call("voice.record", {"action": "peek"})["outcome"] == {"kind": "live", "phase": "recording",
                                                                          "partial": ""}
     assert talker.call("voice.play", {"text": "Not now."})["outcome"] == "busy"      # the take holds the device
+    until(spoke.exists, timeout=60)                     # it has voice to transcribe before the Stop
     assert talker.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": True}
     talker.pump(lambda: take in talker.replies, timeout=60)
     assert talker.replies[take]["result"]["outcome"] == {"kind": "heard", "text": "wait a moment"}

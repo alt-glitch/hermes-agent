@@ -246,7 +246,7 @@ def _code(args: object, home: Home, account: Path, root: Path, environ: Mapping[
         _dry_run(target, userdata, profiles, full=full)
         return 0
     if getattr(args, "yes", False):  # the desktop app's unattended run: never removes other profiles
-        if not code.perform(target, _say, full=full):
+        if not code.perform(target, _say, full=full, registry=code.user_environment()):
             return 1
         _closing(target, userdata, full=full)
         return 0
@@ -303,7 +303,8 @@ def _code(args: object, home: Home, account: Path, root: Path, environ: Mapping[
     if not _confirmed("to confirm"):
         return 0
     print("\nUninstalling...\n")
-    if not code.perform(target._replace(home=vetted), _say, full=full, profiles=chosen):
+    if not code.perform(target._replace(home=vetted), _say, full=full, profiles=chosen,
+                        registry=code.user_environment()):
         return 1
     _closing(target, userdata, full=full)
     return 0

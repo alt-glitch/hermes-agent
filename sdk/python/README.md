@@ -115,7 +115,7 @@ Users see and change them with `hermes plugins config <id>`; they live in `confi
 
 | Event | Rule | What an answer does |
 |---|---|---|
-| `session.start`, `session.end`, `turn.end`, `model.request`, `model.response`, `subagent.start`, `subagent.end`, `approval.request`, `approval.response` | notify | nothing; run on a background worker so a slow hook never holds up a turn |
+| `session.start`, `session.end`, `turn.end`, `model.request`, `model.response`, `subagent.start`, `subagent.end`, `approval.request`, `approval.response`, `question.open`, `question.close` (1.6) | notify | nothing; run on a background worker so a slow hook never holds up a turn |
 | `turn.start` | contribute | text you return is added as context to the model's copy of the user's message |
 | `tool.before` | gate | `Block(reason)` stops the call; `Rewrite(args)` changes its arguments; a hook that fails blocks |
 | `tool.after` | transform | a string you return replaces the result the model sees |

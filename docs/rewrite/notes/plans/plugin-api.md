@@ -6,40 +6,25 @@ rewrite/first-principles 9442ebf908, which holds plugins' merge point 69c050dad8
 Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plans/plugins-v1.md "From ports (...)".
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
-## Progress (session 9, 2026-12-19 ~11:45 UTC; base rewrite/first-principles d2b7a2f0f0, unchanged since 15-12)
+## Progress (session 10, 2026-12-19 ~13:45 UTC; base rewrite/first-principles 3f8e17d5ec merged)
 ```
 S7b-d provider API (names, status/sign_out, root_home, redirect, desktop card)    [##########] 100%  (MP7 + MP8)
 Google port: google-ai-ultra (+ account replace, per-model efforts)              [##########] 100%
 Default install of google + mobile connector (incl. profile create, desktop)     [##########] 100%  (MP9, MP12)
-Google port: gemini API key (key order, Interactions, long decode, free tier,    [#########-]  90%  (port MP pending
-  fallback/aux/side tasks/doctor, wire cells, REASONS)                                                  final run)
+Google port: gemini API key (key order, Interactions, long decode, free tier,    [#########-]  90%  (HOLD: refusal
+  fallback/aux/side tasks/doctor, wire cells, REASONS)                                        words, effort pickers)
 S5 desktop plugin SDK (agent pages over RPC, ctx.rpc done; toolMedia, events)    [#####-----]  50%  (MP10)
 Coverage to 75% (google 75%; meet 51% (meet_bot 12); MP1 73%)                     [####------]  40%
 ```
-Branch heads: rw/plugin-api ba572c75bf (MP12); rw/port-google 4c1da125ae (= plugin-api ba57 merged + the port; HOLD).
-State at session end of 9 (read this first):
-- (done, see Merge points) port final run on ad4eb6b7c3 (proof-google/final-ad4e.txt: defaults, profile differential,
-  kanban/rpc profiles, setup/model differentials, every test_plugins_google*, setup flow, wire snapshot, signin,
-  provider keys, rpc plugins, + s8/corefiles.txt); plugin-api area at ba57 (runs/area-ba57.txt). Read both; record
-  MP12 (rw/plugin-api ba572c75bf) and the gemini port MP (rw/port-google ad4eb6b7c3) if only known base reds remain.
-- Known base reds seen this session (not mine): test_cli_repl_vs_main[secret], [slash-confirm] (also on
-  rw/plugin-api; plans/cli-v1.md:598, gateway-v1.md:229); [paste-3/8-lines] fail only under load (pass alone);
-  test_services_setup_vs_main x4 (tool-category count from extras); terminal-ui (no TUI bundle); teardown "left
-  processes" = main's launcher bootstraps under load (test_plugins_bubblewrap_vs_main, test_agent_tool_images_vs_main).
-- Port evidence so far: area at ee7ca4c76b (83 files) 1011 passed, 2 failed (terminal-ui; defaults differential,
-  fixed cfe35fcf51) (proof-google/area-ee7c.txt; two shards timed out at 3600 s, rerun as area-left on c55fca00e3:
-  1350 passed, failures = kanban_profiles (fixed 9596f2f5ea), profile differential (fixed 60a68ffa16), defaults
-  first-start (fixed ba572c75bf), repl base reds, tool_images teardown). checks.sh at ee7c clean (base TS rows).
-  Replays S8 8/8 red (replays/s8/result.txt), vision red (replays/s8/vision-red.txt), model default red
-  (replays/s8/model-default-red.txt). TO DO for the port MP: proof-gemini/run.sh (coverage + shuffled x3) on the
-  final head, checks.sh on the final head.
-- Next after the MPs, in order: (1) Electron E2E apps/desktop/src/tests/e2e/desktop-plugins.e2e.test.ts when no other
-  worker runs Electron (pgrep -f electron), plus a new case: an agent plugin page from the connection + ctx.rpc round
-  trip. (2) S5 rest: port main's elevenlabs-sound-effects and -music desktop halves (source in
-  _refs/repos/hermes-official-plugins/<p>/src, esbuild) to ctx.rpc and ship them under plugins/<p>/desktop/ with a
-  [[page]] row; then TOOL_MEDIA_RENDERER_AREA (a frame per card, fallback() to the built-in player), onEvent
-  (tool.complete of own tools), host.openWorkspace. (3) meet_bot coverage: a stand-in Meet page in real Chromium.
-  (4) generic `-z` unknown-provider words (cli owner; main: "Unknown provider 'x'. Check 'hermes model'...").
+Session 10 (start 13:33): none of MP8-MP12 nor the port was in integration. MP13 (e5c0) + MP14 (7f87) recorded.
+- rw/plugin-api e5c0f521b9 = ba572c75bf + integration 3f8e17d5ec (one conflict: contract.ts, regenerated).
+  checks.sh at e5c0: clean, just types 1 row = base's (renderer casts 45>42, not mine: services.ts:332 is
+  desktop-ui's) (runs/checks-e5c0.txt). Area running (runs/area-e5c0.txt). Then: record MP13 (supersedes MP8-MP12).
+- rw/port-google e2b9e9ede2 = 4c1da125ae + e5c0 (conflicts REASONS, oneshot.py, setup.py, plugins/__init__.py).
+  Port still HOLD: fix (b) API_KEY_INVALID words, (a) 429 words via typed ProviderError, effort pickers from the
+  session table; then proof-gemini/run.sh + checks on the final head.
+- Not mine but routed to me by shipping (integration.md 13:15): at `hermes update`, plugin catalog cache
+  invalidation + "new catalog pins" notice (default plugins already done by S9).
 Session 9 commits (detail in each commit body):
 - rw/plugin-api: b83a80c0ba setup/model differentials with main's lazy-install opt-out; 6c6b08daad REASONS default
   plugins; 52745f7fc5 + c5f9b7ff5b plugins.page + Desktop discovery of agent pages; 9114c69a0e ctx.rpc; cfe35fcf51,
@@ -60,6 +45,23 @@ Session 9 commits (detail in each commit body):
   across_processes; passed on rerun).
 
 ## Merge points (newest first)
+- **MP14 (ProviderError as_is): rw/plugin-api 7f878cf39e** (2026-12-19 ~14:10; = MP13 + 7f878cf39e; land in place
+  of MP13). What a user can now do: a plugin provider's own one-line account of a failure (status, the upstream's
+  words, the fix) is shown whole after "Provider said:" (main's GeminiAPIError summary, 1,000 characters) instead of
+  "HTTP <status>: " + 300 characters. Test: tests/e2e/test_plugins_provider_keys.py::test_a_transports_own_account_
+  of_a_failure_is_shown_as_written (red with the old summary: replays/s10/result.txt R1). Provider e2e/containment/
+  fallback files: all pass. checks.sh at 7f87: clean, just types 1 row = base's (runs/checks-7f87.txt). Full suite:
+  pending.
+- **MP13 (MP8-MP12 on today's integration): rw/plugin-api e5c0f521b9** (2026-12-19 ~14:05; = ba572c75bf + integration
+  3f8e17d5ec; supersedes MP8, MP9, MP10, MP11, MP12, none of which landed). One conflict: contract.ts (regenerated,
+  --check 0). checks.sh: clean, just types 1 row = base's (renderer casts 45>42, apps/desktop/src/app/services.ts:332
+  is desktop-ui's) (runs/checks-e5c0.txt). Electron: apps/desktop/src/tests/e2e/desktop-plugins.e2e.test.ts 6 pass,
+  0 fail (runs/e2e-plugins-e5c0.txt): the MP10/MP12 Electron caveat is gone. Area (all test_plugin* + 23 provider,
+  auth, setup, profile, rpc, kanban, cli files): 1384 passed, 13 failed, all base at 3f8e17d5ec (reproduced on a
+  detached checkout of it, tmp/plugin-api/basewt): setup differential x3 (tool categories, known), terminal-ui (no
+  TUI bundle, known), test_plugins_left_out memory x7 (cli-v1b's logging sends the left-out memory notice to
+  agent.log only), completion bash x2 (`update --migrate-configs` not in the golden) (runs/area-e5c0.txt).
+  Full suite: pending. Told integration (integration.md 14:05).
 - **HOLD, do not land yet: port candidate (gemini API key on the google port): rw/port-google ad4eb6b7c3, now 4c1da125ae** (2026-12-19 ~12:20; contains rw/plugin-api
   ba572c75bf = MP12: land MP12 first, then this; supersedes port MPs 1cb72bcb14/f00865d9ff). What a user can now do:
   a profile whose model is gemini (main's google plugin, now installed by default) chats through the port with main's
