@@ -1,21 +1,22 @@
 """Keep a degenerate model reply out of the next request (#86581, #112764)."""
 
 import math
+import re
 from collections import Counter
-
-from hermes.model.think import visible as think_visible
 
 _WIDTH = 60
 _COPIES = 5
 _MIN_LENGTH = 400
 STOP_MIN = 16_000
 _TAIL = 4 * STOP_MIN
+_THINK = re.compile(
+    r"<(think|thinking|reasoning|thought|reasoning_scratchpad)\b[^>]*>.*?(?:</\1>\s*|\Z)", re.I | re.S,
+)
 
 
 def visible(text: str) -> str:
-    """Discard inline reasoning before judging a finished or interrupted answer (`main` judges and replays the
-    reply through `strip_think_blocks`: `think.visible`)."""
-    return think_visible(text).strip()
+    """Discard inline reasoning before judging a finished or interrupted answer."""
+    return _THINK.sub("", text).strip()
 
 
 class StreamWatch:
