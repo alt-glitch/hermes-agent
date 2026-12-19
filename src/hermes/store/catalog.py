@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Literal
 
-from hermes.core.ids import SessionId
+from hermes.core.ids import MessageUid, SessionId
 from hermes.core.json import JsonObject
 from hermes.store import bot_chat, lineage, retirement, tool_preview
 from hermes.store.db import Database, StoreError
@@ -384,8 +384,10 @@ def _stored_message(row: Sequence[Any], conn: sqlite3.Connection | None = None,
     (rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp,
      kind, metadata, api_content) = row
     content, images = decode_content(raw)
-    cut = (tool_preview.preview(conn, tool_preview.ToolRow(rowid, session_id, tool_name, call_id, raw), preview)
-           if conn is not None and preview is not None and role == "tool" else None)
+    cut = None
+    if conn is not None and preview is not None and role == "tool":
+        cut = tool_preview.preview(conn, tool_preview.ToolRow(rowid, SessionId(session_id), tool_name or "", call_id,
+                                                              raw), preview)
     return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
                          reasoning, finish, timestamp, kind, decode_metadata(metadata), api_content, cut)
 
@@ -479,7 +481,7 @@ class Catalog:
 
         return self.db.read(query)
 
-    def shown_message(self, session_id: SessionId, uid: str) -> StoredMessage | None:
+    def shown_message(self, session_id: SessionId, uid: MessageUid) -> StoredMessage | None:
         """One message history shows in the conversation, whole (where it was first stored, as `messages` reads
         it); None when the conversation shows no message *uid*."""
         def query(conn: sqlite3.Connection) -> StoredMessage | None:

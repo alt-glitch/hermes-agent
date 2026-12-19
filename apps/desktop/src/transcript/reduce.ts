@@ -106,9 +106,8 @@ const withExtra = (t: Transcript, row: Extra, after: RowKey | null): Transcript 
 /** A row the live stream created: it follows the stream's newest row and becomes it. */
 const liveExtra = (t: Transcript, row: Extra): Transcript => ({ ...withExtra(t, row, t.tip), tip: row.key })
 
-/** A tool row a page sent as a preview (`ToolResultPart.cut`). */
-const previewed = (message: Message): boolean =>
-  message.parts.some(part => part.kind === 'tool_result' && part.cut !== null)
+/** A tool row a page sent as a preview (it carries a `ToolOutputCut`). */
+const previewed = (message: Message): boolean => message.parts.some(part => part.kind === 'output_cut')
 
 /**
  * The first content stored under an id stays, but for a preview: the same row whole (the live

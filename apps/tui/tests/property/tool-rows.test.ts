@@ -71,7 +71,6 @@ function result(
     end,
     edits: [],
     ending: null,
-    cut: null,
   }
 }
 

@@ -12,6 +12,7 @@ import type {
   QueuedInput,
   Session,
   ToolCallId,
+  ToolOutputCut,
   ToolResultPart,
   TurnId,
 } from '@hermes/wire'
@@ -70,11 +71,16 @@ const userFromPending = (prompt: PendingPrompt): UserRow => ({
   at: prompt.at,
 })
 
-/** A stored tool result and the `tool` row holding it. */
+/** A stored tool result, the `tool` row holding it, and how long it is whole when that row is a preview. */
 interface StoredResult {
   readonly part: ToolResultPart
   readonly message: MessageId
+  readonly cut: ToolOutputCut | null
 }
+
+const cutOf = (message: Message | undefined, call: ToolCallId): ToolOutputCut | null =>
+  message?.parts.find((part): part is ToolOutputCut => part.kind === 'output_cut' && part.call === call) ??
+  null
 
 /** Each tool result row answers the newest call with its id before it, within one run. */
 const toolResults = (t: Transcript): ReadonlyMap<string, StoredResult> => {
@@ -86,7 +92,7 @@ const toolResults = (t: Transcript): ReadonlyMap<string, StoredResult> => {
         if (part.kind === 'tool_call') latest.set(part.call, `${id}/${part.call}`)
         const key = part.kind === 'tool_result' ? latest.get(part.call) : undefined
         if (part.kind === 'tool_result' && key !== undefined && !results.has(key))
-          results.set(key, { part, message: id })
+          results.set(key, { part, message: id, cut: cutOf(t.stored.get(id), part.call) })
       }
     }
   }
@@ -139,7 +145,7 @@ const toolsOf = (c: Context, message: MessageId, stored: Message | undefined): T
       end: result?.end ?? live?.end ?? null,
       progress: status === 'running' ? (live?.progress ?? '') : '',
       result: result?.content ?? null,
-      cut: held !== undefined && held.part.cut !== null ? { ...held.part.cut, message: held.message } : null,
+      cut: held?.cut ? { chars: held.cut.chars, bytes: held.cut.bytes, message: held.message } : null,
       edits: result?.edits.length && status === 'done' ? result.edits : undefined,
     }
   })

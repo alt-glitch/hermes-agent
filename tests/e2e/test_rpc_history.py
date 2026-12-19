@@ -187,22 +187,23 @@ def test_a_page_previews_a_long_tool_output_and_the_row_reads_whole(stdio: Any, 
     live = next(e["event"]["message"] for e in peer.events
                 if e["event"]["kind"] == "message.committed" and e["event"]["message"]["role"] == "tool")
     whole = live["parts"][0]["content"]
-    assert len(whole) > 9000 and live["parts"][0]["cut"] is None
+    assert len(whole) > 9000 and [part["kind"] for part in live["parts"]] == ["tool_result"]
 
     def tool(page: dict[str, Any]) -> dict[str, Any]:
         return next(m for m in page["messages"] if m["role"] == "tool")
 
     cut = tool(peer.call("sessions.messages", {"session": "pv", "tool_preview_chars": 2048}))
     part = cut["parts"][0]
-    assert part["cut"] == {"chars": len(whole), "bytes": len(whole.encode())}
+    assert cut["parts"][1] == {"kind": "output_cut", "call": part["call"], "chars": len(whole),
+                               "bytes": len(whole.encode())}
     assert part["content"].startswith('{"output":"a long line') and len(part["content"]) < 2300
     assert part["end"] == live["parts"][0]["end"] and part["is_error"] is False   # read from the whole row
-    assert tool(peer.call("sessions.messages", {"session": "pv"}))["parts"][0] == live["parts"][0]
+    assert tool(peer.call("sessions.messages", {"session": "pv"}))["parts"] == live["parts"]
     assert peer.call("sessions.message", {"session": "pv", "message": cut["id"]}) == live
-    for wrong in (0, 65537):
-        refused = peer.request("sessions.messages", {"session": "pv", "tool_preview_chars": wrong})
-        peer.pump(lambda: refused in peer.replies)
-        assert peer.replies.pop(refused)["error"]["data"]["kind"] == "invalid_params"
+    refused = [peer.request("sessions.messages", {"session": "pv", "tool_preview_chars": wrong})
+               for wrong in (0, 65537)]
+    peer.pump(lambda: all(ident in peer.replies for ident in refused))
+    assert [peer.replies.pop(ident)["error"]["data"]["kind"] for ident in refused] == ["invalid_params"] * 2
     missing = peer.request("sessions.message", {"session": "pv", "message": "nope"})
     peer.pump(lambda: missing in peer.replies)
     assert peer.replies.pop(missing)["error"]["data"]["kind"] == "not_found"

@@ -21,6 +21,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Final
 
+from hermes.core.ids import SessionId
 from hermes.core.units import ByteCount
 
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
@@ -68,15 +69,15 @@ class ToolRow:
     """What the decision reads of one stored `tool` row: where it is and what it holds, as stored."""
 
     rowid: int
-    session_id: str
-    tool_name: str | None
+    session: SessionId
+    tool_name: str                 # "" when the row names none
     tool_call_id: str | None
     raw: str | None
 
 
 def preview(conn: sqlite3.Connection, row: ToolRow, limit: int) -> Preview | None:
     """The preview a page sends for *row*, or None when the row goes whole."""
-    raw, tool = row.raw, row.tool_name or ""
+    raw, tool = row.raw, row.tool_name
     if raw is None or len(raw) <= limit or raw.startswith(STRUCTURED_PREFIX) or "MEDIA:" in raw:
         return None
     if not tool or tool in WHOLE_CARD_TOOLS:
@@ -111,7 +112,7 @@ def _delivers(conn: sqlite3.Connection, row: ToolRow) -> bool:
     """The call that issued this result, on its session's nearest earlier assistant row, is the delivery command."""
     found = conn.execute(
         "SELECT tool_calls FROM messages WHERE session_id = ? AND id < ? AND role = 'assistant'"
-        " ORDER BY id DESC LIMIT 1", (row.session_id, row.rowid)).fetchone()
+        " ORDER BY id DESC LIMIT 1", (row.session, row.rowid)).fetchone()
     if found is None or not isinstance(found[0], str):
         return False
     return bool(conn.execute(_ISSUED_BY_DELIVERY, (found[0], row.tool_call_id)).fetchone()[0])
@@ -123,7 +124,7 @@ def _media_reply_in_turn(conn: sqlite3.Connection, row: ToolRow) -> bool:
         "SELECT 1 FROM messages WHERE session_id = ? AND id > ? AND id < COALESCE((SELECT id FROM messages"
         " WHERE session_id = ? AND id > ? AND role = 'user' ORDER BY id LIMIT 1), 9223372036854775807)"
         " AND role = 'assistant' AND content IS NOT NULL AND instr(content, 'MEDIA:') > 0 LIMIT 1",
-        (row.session_id, row.rowid, row.session_id, row.rowid)).fetchone() is not None
+        (row.session, row.rowid, row.session, row.rowid)).fetchone() is not None
 
 
 def cut(raw: str, tool_name: str, limit: int) -> str:

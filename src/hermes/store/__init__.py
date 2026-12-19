@@ -110,6 +110,7 @@ __all__ += [
     "state_meta",
     "sweep",
     "titles",
+    "tool_preview",
     "usage",
     "worktree_pins",
 ]

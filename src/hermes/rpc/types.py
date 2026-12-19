@@ -179,13 +179,15 @@ class ToolResultPart:
     ending: ToolEnding | None = None
     """How the call ended as its row recorded it: `end` again, why a refused call did not run and how long it ran,
     as `tool.finished` said them live (None for older rows)."""
-    cut: ToolCut | None = None
-    """`content` is a preview (a page read with `tool_preview_chars`): how long the output is whole. Read the
-    message with `sessions.message` for all of it. None: `content` is whole."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ToolCut:
+class ToolOutputCut:
+    """Follows a `ToolResultPart` whose `content` is a preview (a page read with `tool_preview_chars`): how long
+    the output is whole. `sessions.message` reads the message with all of it."""
+
+    kind: Literal["output_cut"] = "output_cut"
+    call: ToolCallId
     chars: int
     bytes: int
 
@@ -216,7 +218,7 @@ class ProgramPart:
     program: Program
 
 
-type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart | ProgramPart
+type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | ToolOutputCut | AttachmentPart | ProgramPart
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

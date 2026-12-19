@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, assert_never
 
 from hermes.core.config import retention as preferences
 from hermes.core.config.store import Unreadable
-from hermes.core.ids import stored_session_id
+from hermes.core.ids import InvalidId, message_uid, stored_session_id
 from hermes.core.metrics import Metric, ModelFriction, ModelSwitch
 from hermes.core.profiles.ownership import RunsElsewhere, require_local
 from hermes.core.scalars import parse_bool
@@ -338,7 +338,10 @@ def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:
 def message(call: Call[Services], params: m.ReadMessage) -> Message:
     catalog = call.services.catalog
     _row(catalog, params.session)
-    row = catalog.shown_message(params.session, params.message)
+    try:
+        row = catalog.shown_message(params.session, message_uid(params.message))
+    except InvalidId:
+        row = None
     if row is None:
         raise Fail("not_found", f"no message {params.message} in {params.session}", path="$.message")
     return transcript_message(row)

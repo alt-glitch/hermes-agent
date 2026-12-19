@@ -17,7 +17,7 @@ from tests.differential.baseline import requires_baseline, run_baseline
 from hermes.rpc import methods as m
 from hermes.rpc.handlers.records import transcript_message
 from hermes.rpc.handlers.sessions import message_page
-from hermes.rpc.types import SessionId, ToolResultPart
+from hermes.rpc.types import SessionId, ToolOutputCut, ToolResultPart
 from hermes.store import open_state
 from hermes.store.catalog import Catalog
 
@@ -110,10 +110,10 @@ def _ours(home: Path, limit: int | None) -> list[dict[str, object]]:
         page = message_page(Catalog(db), m.ReadMessages(session=SessionId(SESSION), limit=500), limit)
     out: list[dict[str, object]] = []
     for message in page.messages:
-        for part in message.parts:
-            if isinstance(part, ToolResultPart):
-                out.append({"uid": message.id, "content": part.content, "cut": part.cut is not None,
-                            "bytes": part.cut.bytes if part.cut else None, "chars": part.cut.chars if part.cut else None})
+        cut = next((part for part in message.parts if isinstance(part, ToolOutputCut)), None)
+        out.extend({"uid": message.id, "content": part.content, "cut": cut is not None,
+                    "bytes": cut.bytes if cut else None, "chars": cut.chars if cut else None}
+                   for part in message.parts if isinstance(part, ToolResultPart))
     return out
 
 
@@ -126,7 +126,7 @@ def _theirs(rows: list[dict[str, object]]) -> list[dict[str, object]]:
 def test_a_previewed_page_cuts_the_rows_mains_cuts_to_the_same_text(tmp_path: Path) -> None:
     whole, previewed = run_baseline(MAIN, _rows(), home=str(tmp_path))
     theirs = _theirs(previewed)
-    assert sum(row["cut"] for row in theirs) == 11, "the fixture exercises both kept and cut rows"
+    assert sum(bool(row["cut"]) for row in theirs) == 11, "the fixture exercises both kept and cut rows"
     assert _ours(tmp_path, LIMIT) == theirs
     # without the parameter every output goes whole, as main's page without it (f41f44189a)
     assert _ours(tmp_path, None) == _theirs(whole)
@@ -143,6 +143,7 @@ def test_a_previewed_row_reads_whole_on_its_own(tmp_path: Path) -> None:
         for row in cut:
             stored = catalog.shown_message(SessionId(SESSION), str(row["uid"]))
             assert stored is not None
-            part = transcript_message(stored).parts[0]
-            assert isinstance(part, ToolResultPart) and part.cut is None and part.content == wanted[row["uid"]]
+            parts = transcript_message(stored).parts
+            assert not any(isinstance(part, ToolOutputCut) for part in parts)
+            assert isinstance(parts[0], ToolResultPart) and parts[0].content == wanted[row["uid"]]
         assert catalog.shown_message(SessionId("elsewhere"), str(cut[0]["uid"])) is None

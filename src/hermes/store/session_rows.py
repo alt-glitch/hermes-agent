@@ -442,8 +442,8 @@ def _message(conn: sqlite3.Connection, row: Sequence[object], limit: int | None)
                              bool(summary))
     if limit is None or role != "tool":
         return message
-    cut = tool_preview.preview(conn, tool_preview.ToolRow(_count(ident), str(session_id), tool, _text(call_id), raw),
-                               limit)
+    stored = tool_preview.ToolRow(_count(ident), SessionId(str(session_id)), tool or "", _text(call_id), raw)
+    cut = tool_preview.preview(conn, stored, limit)
     return message if cut is None else replace(message, content=cut.text, cut=cut.cut)
 
 

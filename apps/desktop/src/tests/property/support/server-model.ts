@@ -618,7 +618,6 @@ class TurnRun {
       is_error: t.isError,
       end,
       ending: null,
-      cut: null,
     }
     const message: Message = {
       id: result,

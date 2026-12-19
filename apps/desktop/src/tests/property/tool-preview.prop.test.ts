@@ -1,5 +1,5 @@
 /**
- * A page sends a long tool output as a preview (`ToolResultPart.cut`); the live turn's
+ * A page sends a long tool output as a preview (a `ToolOutputCut` part beside it); the live turn's
  * `message.committed` and a Show all read (`sessions.message`) send it whole. Delivered in any order,
  * any number of times, the thread shows the row whole from the first whole delivery on and never
  * takes it back to the preview (main keeps the full output it holds through a later page's preview,
@@ -7,7 +7,14 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import type { Message, MessageId, MessagePage, SessionId, ToolCallId } from '@hermes/wire'
+import {
+  parseId,
+  type Message,
+  type MessageId,
+  type MessagePage,
+  type SessionId,
+  type ToolCallId,
+} from '@hermes/wire'
 import fc from 'fast-check'
 
 import { emptyTranscript, receive, receivePage, receiveWhole } from '../../transcript/reduce'
@@ -16,6 +23,8 @@ import { thread } from '../../transcript/view'
 import { holds } from './support/holds'
 
 const session = 's1' as SessionId
+const epoch = parseId('Epoch', 'e1')
+if (epoch === null) throw new Error('epoch')
 const call = 'call-1' as ToolCallId
 const WHOLE = 'line\n'.repeat(1000)
 const PREVIEW = WHOLE.slice(0, 2048)
@@ -49,8 +58,8 @@ const result = (whole: boolean): Message => ({
       end: 'succeeded',
       edits: [],
       ending: null,
-      cut: whole ? null : { chars: WHOLE.length, bytes: WHOLE.length },
     },
+    ...(whole ? [] : [{ kind: 'output_cut' as const, call, chars: WHOLE.length, bytes: WHOLE.length }]),
   ],
   created_at: 3,
   display_kind: null,
@@ -68,7 +77,7 @@ const deliver = (t: Transcript, step: Step, seq: number): Transcript => {
     case 'committed':
       return receive(t, {
         session,
-        epoch: 'e1',
+        epoch,
         seq,
         event: { kind: 'message.committed', message: result(true), turn: null },
       })
@@ -101,7 +110,11 @@ describe('tool output previews', () => {
             expect(tool?.cut).toBeNull()
           } else {
             expect(tool?.result).toBe(PREVIEW)
-            expect(tool?.cut).toEqual({ chars: WHOLE.length, bytes: WHOLE.length, message: 't1' as MessageId })
+            expect(tool?.cut).toEqual({
+              chars: WHOLE.length,
+              bytes: WHOLE.length,
+              message: 't1' as MessageId,
+            })
           }
         })
       }),
