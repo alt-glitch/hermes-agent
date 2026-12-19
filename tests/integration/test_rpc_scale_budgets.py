@@ -43,6 +43,7 @@ class Calls:
     scans: tuple[str, ...]           # full scans of messages or a full-text table
     result: Any
     every_session: tuple[str, ...] = ()   # full scans of `sessions`
+    rows: int = 0                    # rows the call's statements returned to the server
 
 
 class Traced:
@@ -148,7 +149,8 @@ def calls(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[Calls]]:
         shapes = Counter(_shape(e["sql"]) for e in mine)
         costs.setdefault(name, []).append(Calls(len(mine), max(shapes.values(), default=0),
                                                 _scans(home / "state.db", mine), result,
-                                                _scans(home / "state.db", mine, "sessions")))
+                                                _scans(home / "state.db", mine, "sessions"),
+                                                sum(e["rows"] for e in mine)))
     return costs
 
 
@@ -191,11 +193,15 @@ def test_a_long_chat_opens_and_pages_back_at_a_pages_cost(calls: dict[str, list[
     assert len(opened.result["messages"]) == 50 and opened.result["more"]
     assert opened.scans == () and opened.every_session == (), opened
     assert opened.statements <= 18 and opened.repeated <= 4, opened   # this build 9, at most 3 of one shape
+    # Rows the server read for it: the page and the lookups beside it (this build 110). An older page read by
+    # skipping every newer row (`main` before a8215d9a75) reads 1,000 rows at this depth.
+    assert opened.rows <= 250, opened
     pages = calls["a page back"]
     assert sum(len(p.result["messages"]) for p in pages) == 20 * 50 < LONG
     for cost in pages:
         assert cost.scans == () and cost.every_session == (), cost
         assert cost.statements <= 18 and cost.repeated <= 4, cost   # this build 9 a page, at most 2 of one shape
+        assert cost.rows <= 250, cost                               # this build 60-111 a page
 
 
 def test_clicking_around_costs_each_chat_its_newest_page(calls: dict[str, list[Calls]]) -> None:
@@ -204,3 +210,4 @@ def test_clicking_around_costs_each_chat_its_newest_page(calls: dict[str, list[C
     for cost in clicks:
         assert cost.scans == () and cost.every_session == (), cost
         assert cost.statements <= 20 and cost.repeated <= 4, cost   # this build 10, at most 3 of one shape
+        assert cost.rows <= 250, cost                               # this build 18 (short chats)
