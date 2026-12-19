@@ -208,13 +208,17 @@ export const CatalogDiscovery = ({
   const [categoryLimit, setCategoryLimit] = useState(CATEGORY_PAGE)
   const [looseRows, setLooseRows] = useState(LOOSE_ROWS_PAGE)
   const [tierRows, setTierRows] = useState<Readonly<Record<string, number>>>({})
-  const featured = featuredPicks(entries)
+  const featured = featuredPicks(entries, Date.now(), kind)
   const others = entries.filter(entry => !featured.includes(entry))
-  const tiers = TIERS.map(tier => ({
-    tier,
-    items: others.filter(entry => pluginTier(entry) === tier),
-  })).filter(({ items }) => items.length > 0)
-  const community = others.filter(entry => pluginTier(entry) === 'community')
+  // Plugins shelve Official and Verified by tier; skills (main skillSections) shelve every row by category.
+  const tiers =
+    kind === 'plugins'
+      ? TIERS.map(tier => ({
+          tier,
+          items: others.filter(entry => pluginTier(entry) === tier),
+        })).filter(({ items }) => items.length > 0)
+      : []
+  const community = kind === 'plugins' ? others.filter(entry => pluginTier(entry) === 'community') : others
   const byCategory = new Map<string, CatalogEntry[]>()
   for (const entry of community) {
     const key = entry.category || 'general'

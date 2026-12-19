@@ -85,8 +85,8 @@ def thumbnail(store: Pets, slug: str, url: str, environ: Mapping[str, str]) -> b
     cache = store.root / ".thumbs" / f"{slug}.png"
     with contextlib.suppress(OSError):
         return cache.read_bytes()
-    pet = store.load(slug)
     try:
+        pet = store.load(slug)
         sheet = pet.read_sheet() if pet else _download(url, environ) if url else None
     except (OSError, PetError, httpx.HTTPError):
         return None
