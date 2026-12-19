@@ -291,6 +291,38 @@ def yolo_app(call: Call[Bypasses]) -> Reply:
     return Reply.say("yolo on" if state else "yolo off")
 
 
+class ChatBypass(Host, Protocol):
+    """A chat's `/yolo`: its bypass, who may turn it on, and whether anyone else shares its conversation."""
+
+    admin: bool
+
+    def chat_yolo(self) -> bool:
+        """The bypass is on for this chat (stored on its route, or on in its open conversation)."""
+        ...
+
+    def set_chat_yolo(self, on: bool) -> None:
+        """Turn the bypass *on* or off: kept across a restart, and on the open conversation now."""
+        ...
+
+    def single_principal(self) -> bool:
+        """The chat's conversation is its sender's alone."""
+        ...
+
+
+def yolo_chat(call: Call[ChatBypass]) -> Reply:
+    """`/yolo` in a chat (`main`'s gateway `_handle_yolo_command`): the bypass the other way, for this chat. Only
+    turning it on is checked, against the gateway's admins (a non-admin may have been allowed the command) and a
+    shared chat (every member would inherit it); off is the safe direction and always goes."""
+    host, t = call.host, call.host.strings
+    enable = not host.chat_yolo()
+    if enable and not host.admin:
+        return Reply.say(t("gateway.yolo.admin_only"))
+    if enable and not host.single_principal():
+        return Reply.say(t("gateway.yolo.shared_refused"))
+    host.set_chat_yolo(enable)
+    return Reply.say(t("gateway.yolo.enabled" if enable else "gateway.yolo.disabled"))
+
+
 # --- /personality -----------------------------------------------------------------------------------
 
 class Personas(Host, Protocol):

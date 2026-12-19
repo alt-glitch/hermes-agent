@@ -167,8 +167,8 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_PERSONALITY, groups.CHAT_INFO,
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
-                                groups.CHAT_SUBCOMMANDS, groups.CHAT_DEBUG, groups.CHAT_UPDATE, groups.CHAT_BILLING,
-                                groups.CHAT_LOGIN,
+                                groups.CHAT_SUBCOMMANDS, groups.CHAT_DEBUG, groups.CHAT_UPDATE, groups.CHAT_YOLO,
+                                groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
                                 elsewhere=CHAT)
 

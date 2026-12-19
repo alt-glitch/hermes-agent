@@ -881,3 +881,21 @@ def test_update_in_a_managed_install_is_refused_in_mains_words(chats: Callable[.
     assert chat.say("/update") == ["✗ Cannot update Hermes Agent: this Hermes installation is managed by nixos.\n"
                                    "Use your package manager to upgrade or reinstall Hermes."]
     assert marker.read_text(encoding="utf-8") == first and not (chat.home / ".update_output.txt").exists()
+
+
+def test_yolo_in_a_chat_answers_as_mains_gateway(tmp_path: Path) -> None:
+    """Chat `/yolo` turns this chat's bypass the other way: on and off in a DM; in a group (its conversation shared
+    unless sessions are per user: they are by default, so the group's is the sender's own) as main decides; a
+    sender main does not count as admin, allowed the command, may not turn it on."""
+    shown: dict[bool, list[str]] = {}
+    for main in (True, False):
+        with started(tmp_path / ("open-main" if main else "open-new")) as start:
+            chat = start(main)
+            shown[main] = [*(chat.say(line)[0] for line in ("/yolo", "/yolo", "/yolo")), _in_group(chat, "/yolo")]
+        with started(tmp_path / ("gated-main" if main else "gated-new")) as start:
+            chat = start(main, block={"allow_admin_from": ["999"], "user_allowed_commands": ["yolo"]})
+            shown[main].append(chat.say("/yolo")[0])
+    assert shown[True][:2] == ["⚡ YOLO mode ON for this session — all commands auto-approved. Use with caution.",
+                               "⚠️ YOLO mode OFF for this session — dangerous commands will require approval."]
+    assert shown[True][-1] == "Only gateway admins can turn on YOLO mode."
+    assert shown[False] == shown[True]
