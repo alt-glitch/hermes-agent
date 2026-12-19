@@ -131,6 +131,37 @@ def test_a_throwaway_container_is_removed_and_a_persistent_one_is_reused(tmp_pat
     assert _containers(profile + "x") == []
 
 
+def test_a_persistent_container_is_reused_only_with_the_same_image_and_mounts(tmp_path: Path) -> None:
+    """Item 51 (`main` `_reuse_environment_fingerprint`, the `hermes-environment` label): a later conversation reuses
+    the profile's persistent container only when its image, mounts and home are what the settings ask for now. With
+    a volume added to `docker_volumes` the next command runs in a fresh container that has it (its /root kept: the
+    persistent home is a mount), and the conversation after that reuses the fresh one."""
+    profile = _profile("v", tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "note.txt").write_text("from the host\n")
+    plain = "  container_persistent: true\n  docker_network: false\n"
+    with_volume = plain + f"  docker_volumes: ['{shared}:/mnt/shared:ro']\n"
+    try:
+        first = _context(tmp_path, plain, session="one", profile=profile)
+        run(first, command="echo mark > /root/kept")
+        (old,) = _containers(profile)
+        first.state.close()
+        second = _context(tmp_path, with_volume, session="two", profile=profile)
+        shown = run(second, command="cat /mnt/shared/note.txt /root/kept")
+        assert shown["output"] == "from the host\nmark", shown
+        new = [cid for cid in _containers(profile) if cid != old]
+        assert len(new) == 1, _containers(profile)
+        second.state.close()
+        third = _context(tmp_path, with_volume, session="three", profile=profile)
+        assert run(third, command="cat /mnt/shared/note.txt")["output"] == "from the host"
+        assert sorted(_containers(profile)) == sorted([old, *new])
+        third.state.close()
+    finally:
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
+
+
 def test_mounting_the_work_directory_is_host_access(tmp_path: Path) -> None:
     ctx = _context(tmp_path, "  container_persistent: false\n  docker_mount_cwd_to_workspace: true\n")
     try:
