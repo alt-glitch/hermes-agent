@@ -10,11 +10,11 @@ The walk never enters or grants through a junction, symlink or other reparse poi
 hard-linked file (its other names live outside the home): `icacls /T` follows junctions, so a same-user
 junction in the home would have turned the elevated grant into full control of whatever it points at. Each
 grant is `icacls PATH /grant *SID:(OI)(CI)F /Q /L`, `/L` acting on a link itself should one appear between the
-walk and the grant. `icacls` applies an inheritable entry through `SetNamedSecurityInfo`, which propagates it
-down the existing subtree, so a directory that holds a link or hard-linked file below it gets the entry for
-itself only (`*SID:F`, as files do): its other entries are granted one by one. `main`'s icacls fallback refused
-such a directory outright; its pywin32 path (per-handle, never propagating) granted it, and that is what a home
-needs whose venvs hold uv's hard links. This port has no pywin32: `icacls` only.
+walk and the grant. `icacls` writes through `SetNamedSecurityInfo`, which propagates inheritable entries down
+the existing subtree, so a directory that holds a link or hard-linked file below it is not granted at all (its
+other entries are, one by one), as `main`'s icacls fallback refuses it. `main`'s pywin32 path writes on the handle
+(`SetKernelObjectSecurity`, no propagation walk) and can grant such a directory; this port has no pywin32, so a
+home holding a hard link keeps that directory chain unrepaired (REASONS).
 
 Standard library only. Unverified on this host (no Windows): the elevation probe, `whoami` and `icacls`.
 """
@@ -29,14 +29,14 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import NamedTuple
 
-Grant = Callable[[Path, bool], None]  # one entry (inheritable: a directory with no link below); raises OSError ...
+Grant = Callable[[Path, bool], None]  # one entry (is it a directory); raises OSError or CalledProcessError
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
 _TOKEN_QUERY, _TOKEN_ELEVATION = 0x0008, 20
 
 
 class Repaired(NamedTuple):
     granted: int
-    skipped: list[Path]  # links and hard-linked files: never granted
+    skipped: list[Path]  # links, hard-linked files and the directories holding them: never granted
     failed: list[tuple[Path, str]]
 
 
@@ -50,10 +50,12 @@ def repair(root: Path, grant: Grant) -> Repaired:
     holds_link = {parent for bad in linked for parent in bad.parents if parent == root or root in parent.parents}
     granted, failed = 0, []
     for path, is_dir in entries:
-        if path in linked:
+        if path in linked or (is_dir and path in holds_link):
+            if path not in linked:
+                skipped.append(path)
             continue
         try:
-            grant(path, is_dir and path not in holds_link)
+            grant(path, is_dir)
         except (OSError, subprocess.SubprocessError) as error:  # like icacls /C: keep going, say the first
             failed.append((path, str(error) or type(error).__name__))
         else:
@@ -64,8 +66,8 @@ def repair(root: Path, grant: Grant) -> Repaired:
 def repair_home(home: Path, say: Callable[[str], None], *, elevated: bool | None = None,
                 grant: Grant | None = None) -> bool:
     """The update's step: nothing unless this process is elevated (default: probed; False off Windows). False when
-    the repair is still owed (said as `main`'s follow-up line, which the desktop hand-off reads); a few failures
-    beside real grants are not. Nothing records it: an elevated update is what can retry it, so the line says so."""
+    the repair is still owed (said in `main`'s follow-up line form); a few failures beside real grants are not.
+    Nothing records it: an elevated update is what can retry it, so the line says so."""
     if not (process_is_elevated() if elevated is None else elevated):
         return True
     try:
@@ -85,8 +87,8 @@ def repair_home(home: Path, say: Callable[[str], None], *, elevated: bool | None
 
 
 def icacls_grant(sid: str) -> Grant:
-    def grant(path: Path, inheritable: bool) -> None:
-        ace = f"*{sid}:(OI)(CI)F" if inheritable else f"*{sid}:F"
+    def grant(path: Path, is_dir: bool) -> None:
+        ace = f"*{sid}:(OI)(CI)F" if is_dir else f"*{sid}:F"
         subprocess.run(["icacls", str(path), "/grant", ace, "/Q", "/L"], capture_output=True, check=True,
                        timeout=60, stdin=subprocess.DEVNULL)
 
