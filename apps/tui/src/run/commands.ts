@@ -4,9 +4,12 @@
  * registry decides what it means (`/q` is `/queue`, `/compact` is `/compress`, as on `main`).
  */
 
+import { homedir } from 'node:os'
 import type { Command, CommandScope, Json, WireClient } from '@hermes/wire'
-import { dailyNumber, fortune, type Strings } from '../strings'
+import { dailyNumber, fortune, type StringKey, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
+import type { BatteryWatch } from './battery'
+import { configure, configureDetected, IDES, setupHint, type Where } from './terminal-setup'
 import type { Voice } from './voice'
 import type { Wake } from './wake'
 import { INDICATOR_STYLES } from './settings'
@@ -48,6 +51,8 @@ export interface ClientHost {
   compact(on?: boolean): boolean
   /** Focus view on, off, or (undefined) as it is; whether it is now on. */
   focus(on?: boolean): boolean
+  /** The status line's battery read-out (`display.battery`) and whether it is on. */
+  battery(): { readonly watch: BatteryWatch; readonly on: boolean }
   /** Run *line* through the registry (`commands.run`), as if this terminal did not draw it. */
   forward(line: string): Promise<void>
   find(text: string): void
@@ -75,6 +80,10 @@ interface ClientCommand {
   readonly args: string
   readonly aliases: readonly string[]
   readonly run: (host: ClientHost, args: string) => void | Promise<void>
+  /** In the palette and completion; a retired or not-built name answers when typed but is never offered (main). */
+  readonly offered: boolean
+  /** A not-built name: the server's command of that name (a skill or plugin called so) runs instead. */
+  readonly yields?: boolean
 }
 
 const command = (
@@ -82,7 +91,8 @@ const command = (
   run: ClientCommand['run'],
   args = '',
   aliases: readonly string[] = [],
-): ClientCommand => ({ description, run, args, aliases })
+  offered = true,
+): ClientCommand => ({ description, run, args, aliases, offered })
 
 /** main's detail words (`hidden|collapsed|expanded`) and this terminal's (`none|some|all`), to a level. */
 const DETAILS = new Map<string, 'some' | 'all' | 'none'>([
@@ -101,7 +111,16 @@ function retired(old: string, next: string, aliases: readonly string[] = []): Cl
     host => host.note('info', host.strings().t('slash.retired', old, next)),
     '',
     aliases,
+    false,
   )
+}
+
+/** A command main's Ink TUI draws that this version of the terminal does not: one plain sentence, what to use
+ * instead, and nothing runs (SPEC-v1 section 6's rule for what is left out; contracts/intended/REASONS.md). */
+function notBuilt(name: string, instead: StringKey): ClientCommand {
+  const say = (host: ClientHost) =>
+    host.note('info', host.strings().t('own.notBuilt', name, host.strings().t(instead)))
+  return { ...command('not in this version', say, '', [], false), yields: true }
 }
 
 /** `/verbose density [on|off|toggle]` (main's densityCommand). */
@@ -113,6 +132,59 @@ function density(host: ClientHost, word: string): void {
   const now = host.compact(on)
   host.note('info', s.t('slashCmd.core.density.state', now ? 'on' : 'off'))
   void host.save('display.tui_compact', now) // main's `/density` keeps it (config.set density)
+}
+
+/** The terminal this runs in, as `/terminal-setup` reads it (main reads `process.env` and the platform too). */
+const here = (host: ClientHost): Where => ({
+  env: process.env,
+  platform: process.platform,
+  home: host.userHome() || homedir(), // main's os.homedir(): $HOME, else the account's
+})
+
+/** main's start-up `ide-setup` hint (lib/terminalParity.ts): an IDE terminal here whose bindings are not written. */
+export async function startHints(host: ClientHost): Promise<void> {
+  const ide = await setupHint(here(host)).catch(() => null)
+  if (ide !== null) host.note('info', host.strings().t('libText.terminalParity.ideSetup', ide))
+}
+
+/** `/statusbar indicator [kaomoji|emoji|unicode|ascii]`: the busy indicator, said or saved. */
+async function indicator(host: ClientHost, word: string): Promise<void> {
+  const s = host.strings()
+  const style = word.toLowerCase()
+  if (style === '') {
+    const current = await host.setting('display.tui_status_indicator')
+    return host.note(
+      'info',
+      s.t('slashCmd.session.indicator.current', typeof current === 'string' ? current : 'kaomoji'),
+    )
+  }
+  if (!INDICATOR_STYLES.some(known => known === style))
+    return host.note('info', s.t('slashCmd.session.indicator.usage', INDICATOR_STYLES.join('|')))
+  if (await host.save('display.tui_status_indicator', style))
+    host.note('info', s.t('slashCmd.session.indicator.switched', style))
+}
+
+/** `/statusbar battery [on|off|toggle|status]` (main's display.ts batteryCommand): the read-out first on the
+ * status line. (`/battery` and `/indicator` are main's retired names: the registry answers them.) */
+async function battery(host: ClientHost, word: string): Promise<void> {
+  const s = host.strings()
+  const mode = word.toLowerCase()
+  const { watch, on } = host.battery()
+  const state = on ? 'on' : 'off'
+  if (mode === 'status' || mode === 'show') {
+    const now = await watch.read()
+    if (now === null) return host.note('info', s.t('slashCmd.core.battery.state', state))
+    return host.note(
+      'info',
+      now.available && now.percent !== null
+        ? s.t('slashCmd.core.battery.statusLive', state, now.plugged === true ? '⚡' : '🔋', now.percent)
+        : s.t('slashCmd.core.battery.statusNoBattery', state),
+    )
+  }
+  const next = mode === '' || mode === 'toggle' ? !on : mode === 'on' ? true : mode === 'off' ? false : null
+  if (next === null) return host.note('info', s.t('slashCmd.core.battery.usage'))
+  if (await host.save('display.battery', next))
+    host.note('info', s.t('slashCmd.core.battery.state', next ? 'on' : 'off'))
 }
 
 /** `/verbose focus [on|off|status]` (main's focusCommand): only your prompts and the final answers. */
@@ -139,6 +211,9 @@ function details(host: ClientHost, word: string): void {
   host.cycleDetails(level)
 }
 
+/** The exit code that asks the launcher to run `hermes update` (main's main_tui_launch). */
+const UPDATE_EXIT = 42
+
 export const CLIENT: Readonly<Record<string, ClientCommand>> = {
   quit: command('Exit Hermes', host => host.quit(0), '', ['exit']),
   new: command('Start a new conversation', (host, title) => startNew(host, 'new', title), '[title]', [
@@ -146,6 +221,11 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
   ]),
   clear: command('Clear the screen and start a new conversation', host => startNew(host, 'clear', '')),
   setup: command('run full setup wizard (launches `hermes setup`)', (host, args) => setup(host, args)),
+  // main's Ink /update: say so, then exit 42; the launcher becomes `hermes update` (the server never sees it)
+  update: command('update Hermes Agent to the latest version (exits TUI)', host => {
+    host.note('info', host.strings().t('slashCmd.core.update.exiting'))
+    setTimeout(() => host.quit(UPDATE_EXIT), 100) // the line is drawn before the screen goes, as main
+  }),
   ps: command('Background processes and delegated agents', host => host.openWork('processes')),
   agents: command('Delegated agents, every level', host => host.openWork('agents')),
   sessions: command('Browse and search conversations', host => host.openSessions()),
@@ -191,6 +271,10 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     '[off|new|all|verbose] | density|details [args]',
   ),
   density: retired('density', 'verbose density'),
+  connectors: notBuilt('connectors', 'own.insteadConnectors'),
+  replay: notBuilt('replay', 'own.insteadReplay'),
+  'replay-diff': notBuilt('replay-diff', 'own.insteadReplay'),
+  'widgets-reload': notBuilt('widgets-reload', 'own.insteadWidgets'),
   details: retired('details', 'verbose details', ['detail']),
   fortune: command(
     'local fortune',
@@ -228,24 +312,33 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       ),
     )
   }),
-  indicator: command(
-    'pick the busy indicator: kaomoji (default), emoji, unicode (braille), or ascii',
+  'terminal-setup': command(
+    'configure IDE terminal keybindings for multiline + undo/redo',
     async (host, word) => {
       const s = host.strings()
-      const style = word.toLowerCase()
-      if (style === '') {
-        const current = await host.setting('display.tui_status_indicator')
-        return host.note(
-          'info',
-          s.t('slashCmd.session.indicator.current', typeof current === 'string' ? current : 'kaomoji'),
-        )
-      }
-      if (!INDICATOR_STYLES.some(known => known === style))
-        return host.note('info', s.t('slashCmd.session.indicator.usage', INDICATOR_STYLES.join('|')))
-      if (await host.save('display.tui_status_indicator', style))
-        host.note('info', s.t('slashCmd.session.indicator.switched', style))
+      const target = word.toLowerCase()
+      const ide = IDES.find(known => known === target)
+      if (target !== '' && target !== 'auto' && ide === undefined)
+        return host.note('info', s.t('slashCmd.core.terminalSetup.usage'))
+      const done = await (ide === undefined
+        ? configureDetected(here(host), s)
+        : configure(ide, here(host), s))
+      host.note(done.ok ? 'info' : 'warning', done.message) // a refusal wraps in full: its file and keys matter
+      if (done.restart) host.note('info', s.t('slashCmd.core.terminalSetup.restartIde'))
     },
-    '[kaomoji|emoji|unicode|ascii]',
+    '[auto|vscode|cursor|windsurf]',
+  ),
+  statusbar: command(
+    'Toggle the context/model status bar; battery [on|off|status], indicator [kaomoji|emoji|unicode|ascii]',
+    (host, args) => {
+      const [word = '', ...rest] = args.split(/\s+/)
+      const sub = word.toLowerCase()
+      if (sub === 'battery') return battery(host, rest.join(' '))
+      if (sub === 'indicator') return indicator(host, rest.join(' '))
+      return host.forward(`/statusbar ${args}`.trimEnd())
+    },
+    '[battery [on|off|status] | indicator [kaomoji|emoji|unicode|ascii]]',
+    ['sb'],
   ),
   mouse: command(
     'set mouse tracking preset [on|off|toggle|wheel|buttons|all]',
@@ -379,11 +472,6 @@ async function theme(host: ClientHost, word: string): Promise<void> {
 }
 
 /**
- * `/new [title]` and `/clear`, as main's Ink TUI runs them (ui-tui slash/commands/core.ts `clear`): `/new` while a
- * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
- * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
- */
-/**
  * `/setup [args]` (main Ink's setupHandoff): `hermes setup` runs in this terminal with the UI suspended; when it
  * exits 0 the profile is read again and a new conversation starts with what it configured.
  */
@@ -400,6 +488,11 @@ async function setup(host: ClientHost, args: string): Promise<void> {
   host.note('info', s.t('slashCmd.setup.setup.done'))
 }
 
+/**
+ * `/new [title]` and `/clear`, as main's Ink TUI runs them (ui-tui slash/commands/core.ts `clear`): `/new` while a
+ * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
+ * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
+ */
 function startNew(host: ClientHost, kind: 'new' | 'clear', title: string): Promise<void> | void {
   const s = host.strings()
   if (host.busy()) {
@@ -428,11 +521,16 @@ const NAMES = new Map<string, string>()
 for (const [name, c] of Object.entries(CLIENT)) for (const word of [name, ...c.aliases]) NAMES.set(word, name)
 
 /** How to run *line* here when it names a client command; null when it belongs to `commands.run`. */
-export function clientCommand(host: ClientHost, line: string): (() => void | Promise<void>) | null {
+export function clientCommand(
+  host: ClientHost,
+  line: string,
+  listed: readonly Command[] = [],
+): (() => void | Promise<void>) | null {
   const typed = line.trim()
   const [word = ''] = typed.slice(1).split(/\s+/)
   const name = NAMES.get(word)
   const found = name === undefined ? undefined : CLIENT[name]
+  if (found?.yields === true && listed.some(c => c.runs === 'server' && c.name === name)) return null
   const args = typed.slice(1 + word.length).trim()
   return found === undefined ? null : () => found.run(host, args)
 }
@@ -453,10 +551,10 @@ export class Palette {
 }
 
 /** The palette: the server's commands, then this terminal's own that the server does not list. */
-function palette(server: readonly Command[]): Command[] {
+export function palette(server: readonly Command[]): Command[] {
   const known = new Set(server.flatMap(c => [c.name, ...c.aliases]))
   const own = Object.entries(CLIENT)
-    .filter(([name]) => !known.has(name))
+    .filter(([name, c]) => c.offered && !known.has(name))
     .map(([name, c]) => ({
       name,
       description: c.description,

@@ -29,6 +29,10 @@ const EN = {
   'hints.killLine': 'kill to line start / end (repeat across lines)',
   'hints.newline': 'insert newline',
   'hints.shell': 'run a shell command (e.g. !ls, !git status)',
+  'hints.interpolate': 'interpolate shell output inline (e.g. "branch is {!git branch --show-current}")',
+  'slashCmd.core.help.tuiSection': 'TUI',
+  'slashCmd.core.help.detailsGlobal': 'set global agent detail visibility mode',
+  'slashCmd.core.help.fortune': 'show a random or daily local fortune',
   'slashCmd.core.clear.switchSessions': 'switch sessions',
   'slashCmd.core.clear.newSessionStarted': 'new session started',
   'slashCmd.core.clear.previousKeptRunning':
@@ -121,6 +125,31 @@ const EN = {
   'slashCmd.session.indicator.current': 'indicator: {0}',
   'slashCmd.session.indicator.switched': 'indicator → {0}',
   'slashCmd.session.indicator.usage': 'usage: /statusbar indicator [{0}]',
+  'libText.terminalSetup.mustRunLocally':
+    '{0} terminal setup must be run on the local machine, not inside an SSH session.',
+  'libText.terminalSetup.settingsPathUnknown': 'Could not determine {0} settings path on this platform.',
+  'libText.terminalSetup.keybindingsNotArray': '{0} keybindings.json is not a JSON array: {1}',
+  'libText.terminalSetup.readFailed': 'Failed to read {0} keybindings: {1}',
+  'libText.terminalSetup.conflicts': 'Existing terminal keybindings would conflict in {0}: {1}',
+  'libText.terminalSetup.alreadyConfigured': '{0} terminal keybindings already configured.',
+  'libText.terminalSetup.addedOne': 'Added {0} {1} terminal keybinding',
+  'libText.terminalSetup.addedOther': 'Added {0} {1} terminal keybindings',
+  'libText.terminalSetup.migratedOne': 'migrated {0} legacy binding to CSI u encoding',
+  'libText.terminalSetup.migratedOther': 'migrated {0} legacy bindings to CSI u encoding',
+  'libText.terminalSetup.summaryIn': '{0} in {1}',
+  'libText.terminalSetup.configureFailed': 'Failed to configure {0} terminal shortcuts: {1}',
+  'libText.terminalSetup.noSupportedIde':
+    'No supported IDE terminal detected. Supported: VS Code, Cursor, Windsurf.',
+  'libText.terminalParity.ideSetup':
+    'Detected {0} terminal · run /terminal-setup for best Cmd+Enter / undo parity',
+  'slashCmd.core.terminalSetup.usage': 'usage: /terminal-setup [auto|vscode|cursor|windsurf]',
+  'slashCmd.core.terminalSetup.restartIde': 'restart the IDE terminal for the new keybindings to take effect',
+  'slashCmd.core.terminalSetup.failed': 'terminal setup failed: {0}',
+  'slashCmd.core.battery.statusLive': 'battery indicator {0} — currently {1} {2}%',
+  'slashCmd.core.battery.statusNoBattery': 'battery indicator {0} — no battery detected on this machine',
+  'slashCmd.core.battery.state': 'battery indicator {0}',
+  'slashCmd.core.battery.usage': 'usage: /statusbar battery [on|off|status]',
+  'slashCmd.core.update.exiting': 'exiting TUI to run update...',
   'slashCmd.core.mouse.usage': 'usage: /mouse [on|off|toggle|wheel|buttons|all]',
   'slashCmd.core.mouse.tracking': 'mouse tracking {0}',
   'session.handoff.launching': 'launching `hermes {0}`…',
@@ -161,6 +190,11 @@ const OWN = {
   // main's classic prompt (cli.voice.interjection): the person talked over the answer
   'own.interjection': '🎤 Voice interjection — interrupting…',
   'own.voiceFailed': 'voice: {0}',
+  // main's Ink-only commands this version of the terminal leaves out (contracts/intended/REASONS.md)
+  'own.notBuilt': '`/{0}` is not in this version of the terminal.\n{1}',
+  'own.insteadConnectors': 'Manage connector accounts with `hermes connectors` or in the desktop.',
+  'own.insteadReplay': "This session's subagents, running and finished: /agents.",
+  'own.insteadWidgets': 'Widget apps are not loaded here; nothing in tui-widgets was changed.',
 } as const
 
 const ALL = { ...EN, ...OWN }

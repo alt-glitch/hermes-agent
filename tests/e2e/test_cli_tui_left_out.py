@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from tests.e2e import fake_provider
-from tests.e2e.repl_pty import Terminal
+from tests.e2e.repl_pty import IDE_VARIABLES, Terminal
 
 from hermes.plugins.scope import LEFT_OUT, LEFT_OUT_MEMORY
 
@@ -54,7 +54,7 @@ def test_a_profile_with_left_out_parts_opens_says_each_once_and_answers(tmp_path
         "plugins:\n  enabled: [weixin]\n" + ANSWERED)
     (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
     before = kept(home)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON", *IDE_VARIABLES))}
     env.update(HERMES_HOME=str(home), HOME=str(tmp_path), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                TZ="UTC", HERMES_NO_UPDATE_CHECK="1")
     try:

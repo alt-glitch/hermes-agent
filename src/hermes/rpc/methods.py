@@ -441,6 +441,19 @@ class ShellResult:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Battery:
+    """This machine's battery for the terminal's status line (`main`'s `system.battery`)."""
+
+    available: bool
+    """False: no battery, or it could not be read."""
+    percent: int | None = None
+    plugged: bool | None = None
+    """None when the platform cannot tell."""
+    category: Literal["good", "warn", "bad", "critical", "dim"] = "dim"
+    """The read-out's colour: a full or charging battery is good, 50% warn, 20% bad, 10% critical; dim unknown."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FindInSession:
     session: SessionId
     text: str
@@ -758,6 +771,8 @@ SKIN_GET = Method("skin.get", Empty, SkinLook,
                   " `config.changed`.")
 I18N_CATALOG = Method("i18n.catalog", ReadCatalog, Catalog,
                       "A client's words in the profile's language; read again on `config.changed`.")
+SYSTEM_BATTERY = Method("system.battery", Empty, Battery,
+                        "This machine's battery, for the terminal's status line (`display.battery`).")
 SHELL_EXEC = Method("shell.exec", ShellExec, ShellResult,
                     "The terminal's `!command`: run it in a shell on this machine, refused when it is dangerous.",
                     Lane.WRITE)
@@ -3095,7 +3110,8 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
-    VOICE_RECORD, VOICE_PLAY, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH,
+    VOICE_RECORD, VOICE_PLAY, SKIN_GET, I18N_CATALOG, SYSTEM_BATTERY, SHELL_EXEC,
+    SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH,
     SESSIONS_FIND,
     SESSIONS_GET,
     SESSIONS_MESSAGES,

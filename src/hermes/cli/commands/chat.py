@@ -1,5 +1,5 @@
-"""`hermes chat` and a bare `hermes`: talk to the agent, in the terminal UI, the classic prompt (`--cli`) or
-for one query."""
+"""`hermes chat` and a bare `hermes`: talk to the agent in the terminal UI (also `--cli`, `main`'s classic prompt:
+the one terminal UI replaces it), or answer one query."""
 
 import os
 import sys
@@ -51,7 +51,7 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         if ctx.environ.get("TERMINAL_CWD"):
             ctx = ctx._replace(environ={**ctx.environ, "TERMINAL_CWD": os.getcwd()})
     from hermes.cli.repl.conversation import Conversation
-    from hermes.cli.repl.launch import Mode, QueryError, parse
+    from hermes.cli.repl.launch import QueryError, parse
 
     try:
         launch = parse(ctx)
@@ -79,13 +79,6 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
                 stream.error = str(error)
             print(f"Failed to create the session worktree: {error}", file=sys.stderr)
             return 1
-    if launch.mode is Mode.REPL:
-        from hermes.cli.commands import hooks
-        from hermes.cli.repl import app
-
-        if not hooks.prompt(ctx):
-            return 1
-        return app.run(conversation, launch)
     from hermes.cli.repl import single
 
     return single.run(conversation, launch, stream)

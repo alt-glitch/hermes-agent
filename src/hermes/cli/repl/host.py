@@ -185,31 +185,11 @@ class Host:
         self.session.interrupt()
         return True
 
-    def busy_input(self, text: str, mode: BusyInput) -> Disposition:
-        """Text typed while a turn runs, as *mode* says. Interrupt mode redirects the running turn
-        as `main` does (the request in flight is cut and asked again with the correction, completed
-        work kept); only when the turn cannot take it is the turn stopped and the text sent next."""
-        if mode is BusyInput.STEER and self.session.steer(text):
-            return Disposition.STEERED
-        if mode is BusyInput.INTERRUPT and self.state is TurnState.RUNNING and self.session.redirect(text):
-            return Disposition.REDIRECTED
-        if mode is BusyInput.INTERRUPT and self.state in (TurnState.RUNNING, TurnState.ASKING):
-            if self.session.redirect(text):
-                return Disposition.REDIRECTED
-            self.pending.appendleft(text)
-            self.interrupt()
-            return Disposition.INTERRUPTED
-        self.pending.append(text)
-        return Disposition.QUEUED
-
     def wait(self, timeout: float | None = None) -> Event | None:
         try:
             return self.inbox.get(timeout=timeout)
         except queue.Empty:
             return None
-
-    def turn_elapsed(self) -> float:
-        return self._clock() - self._turn_started if self.busy else 0.0
 
     def stats(self) -> Stats:
         rows = self.session.transcript.messages

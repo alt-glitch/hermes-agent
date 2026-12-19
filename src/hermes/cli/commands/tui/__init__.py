@@ -6,7 +6,8 @@ It settles before the UI starts what only it can say (the flags the UI cannot ca
 and the environment the UI reads (`HERMES_HOME`, `HERMES_PYTHON`, `HERMES_CWD`, `HERMES_TUI_RESUME`,
 `HERMES_TUI_ACTIVE_SESSION_FILE`) plus the installed runtime's `PATH`, so the backend the UI starts
 finds the same python3/node/rg a REPL session does. After the UI exits (0 or 130) it prints the
-resume epilogue for the session the UI last showed. Every millisecond spent here before the spawn
+resume epilogue for the session the UI last showed; when it exits 42 (`/update`) it becomes `hermes update`.
+Every millisecond spent here before the spawn
 is added to the time to the UI's first frame, so the plain launch imports no session store, no
 config parser for an empty home and no subprocess machinery.
 """
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 
 BUNDLE = Path("dist") / "hermes-terminal.js"
 _TRUE = ("1", "true", "yes", "on")
+UPDATE = 42  # the UI's `/update`: it exits with this and the launcher becomes `hermes update` (main's code)
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
 _HANDOFFS = ("HERMES_TUI_PROVIDER", "HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME",
              "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY",
@@ -49,8 +51,6 @@ def interactive(ctx: Context) -> bool:
     args = ctx.args
     if getattr(args, "output_format", "text") == "stream-json":
         return False
-    if getattr(args, "cli", False) and _terminal():
-        return False  # the classic prompt, until its judges are ported and it is deleted (plans/terminal-v1.md)
     if not (getattr(args, "query", None) or getattr(args, "query_file", None)):
         return True
     return not (getattr(args, "quiet", False) or getattr(args, "oneshot_exit", False) or not _terminal())
@@ -112,7 +112,21 @@ def main(ctx: Context) -> int:
     consent.offer_before_chat(ctx.home, ctx.environ, query=seed.get("HERMES_TUI_QUERY"),
                               ignore_user_config=_bypass(ctx.environ, args))
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
-    return _launch(ctx, session, seed, dev=bool(getattr(args, "tui_dev", False)))
+    code = _launch(ctx, session, seed, dev=bool(getattr(args, "tui_dev", False)))
+    if code == UPDATE:
+        _update()
+    return code
+
+
+def _update() -> None:
+    """Become `hermes update` of this install, the chat's flags left behind (main's main_tui_launch: relaunch
+    `["update"]` with preserve_inherited=False). Returns only when no `hermes` could be started."""
+    print("\n☤ Launching update...\n", flush=True)
+    hermes = _hermes_bin()
+    try:
+        os.execvp(hermes, [hermes, "update"])
+    except OSError as error:
+        print(f"Could not start `{hermes} update`: {error}. Run `hermes update` yourself.", file=sys.stderr)
 
 
 def _seed(ctx: Context) -> dict[str, str]:

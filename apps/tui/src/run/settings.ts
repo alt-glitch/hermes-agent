@@ -47,6 +47,8 @@ export interface Settings {
   /** `display.status_bar.fields` (main's and the classic bar's key): which status-line segments show; null when
    * the profile lists none (every one shows). Unknown names are kept; only membership is asked. */
   readonly statusFields: ReadonlySet<string> | null
+  /** `display.battery` (main's `/statusbar battery`): this machine's battery first on the status line. */
+  readonly battery: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   focus: false,
   reports: null,
   statusFields: null,
+  battery: false,
 }
 
 const KEYS = [
@@ -91,11 +94,13 @@ const KEYS = [
   'display.bell_on_complete',
   'display.bell_on_prompt',
   'display.status_bar',
+  'display.battery',
 ]
 
-export async function readSettings(client: WireClient): Promise<Settings> {
+/** The profile's settings; null when config.yaml cannot be read (half written, or not YAML). */
+export async function readSettings(client: WireClient): Promise<Settings | null> {
   const read = await client.call('config.get', { keys: KEYS }).catch(() => null)
-  if (read === null) return DEFAULT_SETTINGS
+  if (read === null) return null
   const theme = read.values['display.tui_theme']
   return {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
@@ -126,6 +131,7 @@ export async function readSettings(client: WireClient): Promise<Settings> {
       bellOnPrompt: read.values['display.bell_on_prompt'] === true,
     },
     statusFields: statusFields(read.values['display.status_bar']),
+    battery: read.values['display.battery'] === true || read.values['display.battery'] === 'on',
   }
 }
 
@@ -168,18 +174,24 @@ function busyMode(raw: unknown): BusyMode {
 export async function readProfile(
   client: WireClient,
   background: 'light' | 'dark' | null,
-): Promise<{ strings: Strings | null; settings: Settings; theme: Theme }> {
+  shown: Theme,
+): Promise<{ strings: Strings | null; settings: Settings; theme: Theme } | null> {
   const [pack, settings, skin] = await Promise.all([
     client.call('i18n.catalog', { surface: 'tui' }).catch(() => null),
     readSettings(client),
     client.call('skin.get').catch(() => null),
   ])
+  // An unreadable config.yaml (a hand edit half saved, a YAML slip) changes nothing: what is on screen stays
+  // until the file reads again, rather than every setting and the skin falling back to the defaults. A skin that
+  // cannot be had keeps the look on screen (*shown*). (A user skin file that does not parse is the server's
+  // to answer: it serves the built-in skin of that name or the default, as main's skin engine does.)
+  if (settings === null) return null
   const light = settings.theme === 'light' || (settings.theme === 'auto' && background === 'light')
   const base = light ? DAY : NIGHT
   return {
     strings: pack === null ? null : new Strings(new Map(Object.entries(pack.messages))),
     settings,
-    theme: skin === null ? base : skinnedWith(base, skin.name, skin),
+    theme: skin === null ? shown : skinnedWith(base, skin.name, skin),
   }
 }
 
