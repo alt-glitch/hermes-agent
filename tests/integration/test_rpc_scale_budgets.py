@@ -44,6 +44,7 @@ class Calls:
     result: Any
     every_session: tuple[str, ...] = ()   # full scans of `sessions`
     rows: int = 0                    # rows the call's statements returned to the server
+    writes: int = 0                  # statements that write (or take the file's write lock)
 
 
 class Traced:
@@ -97,6 +98,11 @@ def _shape(sql: str) -> str:
     return re.sub(r"\(\s*\?(\s*,\s*\?)+\s*\)", "(?…)", " ".join(sql.split()))
 
 
+def _writes(sql: str) -> bool:
+    return sql.lstrip().upper().startswith(("BEGIN IMMEDIATE", "BEGIN EXCLUSIVE", "INSERT", "UPDATE", "DELETE",
+                                             "REPLACE", "CREATE", "DROP", "ALTER"))
+
+
 def _scans(db: Path, events: list[dict[str, Any]], table: str = MESSAGES) -> tuple[str, ...]:
     found = []
     with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
@@ -139,6 +145,18 @@ def calls(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[Calls]]:
             server.action("click a chat", lambda r=row: (server.call("sessions.get", {"session": r["id"]}),
                                                          server.call("sessions.messages", {"session": r["id"],
                                                                                            "limit": 50}))[1])
+        # Another process in the middle of a write (a turn storing its rows, an import): reads answer from the
+        # file as it was, never queue behind it (`main` 8bef4ccb93 moved its listing reads off the writer for this).
+        with closing(sqlite3.connect(home / "state.db", timeout=1, isolation_level=None)) as holder:
+            holder.execute("BEGIN IMMEDIATE")
+            holder.execute("UPDATE sessions SET title = title WHERE id = 's00001'")
+            try:
+                server.action("while another writes", lambda: (
+                    server.call("sessions.list", SIDEBAR), server.call("sessions.query", SEARCH),
+                    server.call("sessions.get", {"session": "long-c2"}),
+                    server.call("sessions.messages", {"session": "long-c2", "limit": 50}))[3])
+            finally:
+                holder.execute("ROLLBACK")
     finally:
         server.close()
     events = [json.loads(line) for f in trace.glob("*.jsonl") for line in f.read_text().splitlines() if line]
@@ -150,7 +168,8 @@ def calls(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[Calls]]:
         costs.setdefault(name, []).append(Calls(len(mine), max(shapes.values(), default=0),
                                                 _scans(home / "state.db", mine), result,
                                                 _scans(home / "state.db", mine, "sessions"),
-                                                sum(e["rows"] for e in mine)))
+                                                sum(e["rows"] for e in mine),
+                                                sum(1 for e in mine if _writes(e["sql"]))))
     return costs
 
 
@@ -211,3 +230,13 @@ def test_clicking_around_costs_each_chat_its_newest_page(calls: dict[str, list[C
         assert cost.scans == () and cost.every_session == (), cost
         assert cost.statements <= 20 and cost.repeated <= 4, cost   # this build 10, at most 3 of one shape
         assert cost.rows <= 250, cost                               # this build 18 (short chats)
+
+
+def test_reads_never_write_so_never_wait_for_a_writer(calls: dict[str, list[Calls]]) -> None:
+    """A sidebar page, a search, opening and paging a chat and clicking around take no write lock, and answer while
+    another process holds it (a reader that wrote would wait out the busy timeout, then fail)."""
+    for name, costs in calls.items():
+        for cost in costs:
+            assert cost.writes == 0, (name, cost)
+    [held] = calls["while another writes"]
+    assert held.result["messages"] and held.statements > 0, held
