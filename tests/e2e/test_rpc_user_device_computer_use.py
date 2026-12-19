@@ -9,6 +9,7 @@ driver there and brings the screenshot of the user's window back to the conversa
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -55,13 +56,13 @@ class Desktop(conversation.Peer):
         self._send(json.dumps({"jsonrpc": "2.0", "id": key, "result": result}))
 
 
-def _serving(pid: str, temp_dir: Path) -> bool:
-    """Whether process *pid* is a cua-driver daemon serving on a socket under *temp_dir*."""
+def _serving(pid: str, socket_path: str) -> bool:
+    """Whether process *pid* is a cua-driver daemon serving on *socket_path*."""
     try:
         argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
     except OSError:
         return False
-    return b"serve" in argv and any(a.startswith(str(temp_dir).encode() + b"/hcua-") for a in argv)
+    return b"serve" in argv and socket_path.encode() in argv
 
 
 @pytest.fixture
@@ -110,10 +111,14 @@ def test_a_capture_on_the_users_screen_asks_once_and_shows_the_model_that_screen
         assert methods[-1] == "device.release" and "device.exec" in methods
         authorize = desktop.asked[0][1]
         assert (authorize["tool"], authorize["summary"]) == ("computer_use", "Use your screen: capture")
-        # The driver runs where main's execute(cwd=temp_dir) puts it: the computer's temp dir, in its login shell.
-        daemons = [pid for pid in os.listdir("/proc") if pid.isdigit() and _serving(pid, temp_dir)]
-        assert daemons and all(os.readlink(f"/proc/{pid}/cwd") == str(temp_dir) for pid in daemons)
         execs = [args["command"] for method, args in desktop.asked if method == "device.exec"]
+        # The driver runs where main's execute(cwd=temp_dir) puts it: the computer's temp dir, in its login shell
+        # (its socket may sit in /tmp: a deep temp dir is past the socket-path cap).
+        sockets = {m.group(1) for c in execs if (m := re.search(r" serve .*?--socket (\S+)", c))}
+        assert len(sockets) == 1
+        served = sockets.pop()
+        daemons = [pid for pid in os.listdir("/proc") if pid.isdigit() and _serving(pid, served)]
+        assert daemons and all(os.readlink(f"/proc/{pid}/cwd") == str(temp_dir) for pid in daemons)
         assert any(" serve --no-permissions-gate --permission-mode standard " in c for c in execs)
         requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
         described = json.loads(next(m["content"] for m in requests[1]["messages"] if m["role"] == "tool"))
