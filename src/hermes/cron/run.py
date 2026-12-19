@@ -98,7 +98,7 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
             finally:
                 stored = session.end("cron_complete")
             ran = session.id if stored else None
-        if result.reason is EndReason.ANSWER:
+        if result.reason in (EndReason.ANSWER, EndReason.ERROR):   # `main` delivers its internal-error words
             text = result.text or ""
             if text.lstrip().startswith("[CRON_FAILURE]"):
                 said = text.lstrip()[len("[CRON_FAILURE]"):].strip() or "the run reported [CRON_FAILURE]"

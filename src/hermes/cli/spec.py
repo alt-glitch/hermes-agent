@@ -194,6 +194,10 @@ def handlers(module: LiteralString) -> Callable[[LiteralString], LiteralString]:
     return bind
 
 
+# A bare command group's help page (`group_help.main`, exit 0) or its usage error (`usage_error`, exit 2).
+group_help = handlers('hermes.cli.commands.group_help')
+
+
 def C(path: tuple[str, ...], *, arguments: tuple[Arg | Sub, ...] | type[Args] = (), groups: tuple[bool, ...] = (),
       defaults: Mapping[str, object] | None = None, aliases: tuple[str, ...] = (),
       help: str | Home | None = None, handler: str | None = None, flags: Mapping[str, str] | None = None,

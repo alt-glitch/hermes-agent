@@ -126,3 +126,9 @@ go.
   in-process stand-in now yields the SDK's memory streams). `test_tools_mcp_lifecycle` 2 passed. Running the
   integration judges next (`run2.log`).
 - 17:10 UTC (deps lead): the MCP row moved to the tools lead; this branch is theirs to take (note in `plans/tools.md`).
+
+## From panels (2026-12-19 10:30 UTC): Hub.live (rw/panels 52d7d0fad1, MP9)
+hermes/tools/mcp/hub.py gains one read-only accessor, `Hub.live(name) -> (ServerConfig, Discovered) | None` (the
+config a LIVE connection was opened with and what it discovered; None unless live). mcp.probe uses it as main's
+probe_or_live_mcp_server does: a test of a server an open conversation holds reads that connection's tools and opens
+no second one (#89576), unless `refresh: true`. Nothing else in the hub changed.

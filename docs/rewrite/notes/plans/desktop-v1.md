@@ -10,7 +10,7 @@ Integration still d2b7a2f0f0 (nothing landed since). Worktree clean at 9fc2e5188
       just types: casts 37, record 11, jsonParse 7: no row over baseline (panels' rows are offset, not fixed;
       baseline not lowered). New palette.prop binding-table property, red with the per-entry check dropped.
       Renderer property 423/0.
-- [ ] MP8: E2E batch for P1/P2/P4/P5/P9/P10/P11 (all built, E2E pending), checks.sh, full suite via queue.
+- [x] MP8 = 193b80814a recorded under Merge points (12:50): E2E batches, checks.sh, menus fix, notices.
       mp8a (08:45) stopped: host load 65-70 after the reboot (every worker restarted), 3 of 3 tests timed out
       (menus "create projects", split worker link, delegation hover). Rerun when load < 35.
 - [x] harness 34 desktop: b5c338f869 Receipt `unknown` -> record kept as lost (not admitted, not working),
@@ -36,8 +36,44 @@ Integration still d2b7a2f0f0 (nothing landed since). Worktree clean at 9fc2e5188
       have no typed failure (generic copy).
 - [x] 5e3e1fbb83 no Retry-at-reset button (it retried at once under that label); 40d11817e4 a reply cut at the
       output cap (outcome truncated) draws main's cut-off card with Continue (flows.e2e case, PENDING).
-- [ ] mp8b: menus "create projects ... undo" (menu of the launch chat) and "worker details ... hover" failed in
-      mp8a AND mp8b: check alone, bisect vs MP7 2a72e5aefe (suspects a6c7684a1c P2 dialogs, 6af00dc066 P9).
+- [x] fa5a9e41c6 a failed turn drew TWO cards (stored failed_turn row + live end:<turn> extra; pre-existing):
+      view.ts hides the live end behind its stored row, which takes the live verdict. flows fc4 2/0.
+- mp8b (09:00-09:40, load 50-70, 15 files at 3e8b7ac408's build): 128/5. 2 = flows failure/cut-off cases run
+      against a dist built before them (fixed since, fc4 2/0); bots "group file download rechecks viewer
+      access" (bots' file, check alone); menus 2 below. No Electron/ssh-standin left behind after the batch
+      (30b4c7f474 holds for the renderer set too).
+- [x] menus whole-file failures FOUND and fixed (f4c1c26ff7): a running chat's live mark
+      (.portal-chat-row-mark) kept position:absolute from the old Chats rows; in main's slot (> span: 100%) it
+      was sized to the agent card and spun over the rows, so ~half the time the pointer over a running chat hit
+      the mark (no worker details on hover; the launch chat's menu missed). Bisects (P9, P1, harness) were
+      noise from the spinner's phase. Hover test now pauses the spin at 8 phases x 3 points: red 12/24 before.
+      Pair 3/3, menus whole file 32/0 twice (mnfix, mnfix2).
+- [x] bots "group file download rechecks viewer access" alone 1/0, bots whole file 14/0 at head.
+- [x] connections.test.ts leak test (329aa8d03c): waited for Chromium's GPU helper (it starts late and rewrites
+      its argv as one string); 9/0; red with the group kill reverted to main-pid only.
+- [x] shared repo: a corrupt packed blob (golden flow-settings-portal/session.png) repaired additively with a
+      verified loose copy; told integration (fsck is theirs).
+- [x] server-stream notice: 0706202510 (follow the home's server stream from window start; toast `notice`
+      frames with session null keyed by id; server-notices.test.ts red both ways). Told users the gap below. GAP for users: the index build's STARTED notice is
+      emitted during assembly, before any client follows, and a new follower gets a Reset (no log): it is never
+      seen; only DONE reaches a window when the build outlasts the launch.
+- [x] type-to-focus 392cd645c4 (main composer-focus-keys.ts + use-keybinds 657): runs before keepForControl
+      for chords bound to nothing but the composer's own keys or composer.focus ('/' types itself); gates
+      ported (text field, page placement, OVERLAY incl. Radix popper = worker details, terminal, Space/Enter on
+      an activating control). type-to-focus.e2e 1/0; red with the overlay gate (q/x) and the Space gate.
+- [x] paste-to-focus c56863064d (main 34e4ca14e8): pasteIntoComposer hands the clipboard on as the composer's
+      paste (its own rules: long paste -> .txt, text; files/images by the same path but NOT yet tested from the
+      chrome: add a ClipboardItem PNG case). E2E red on the build without it (ttf3), green with (ptf1).
+      ttf3 at 392cd645c4: type-to-focus menus sidebar-search chat-tabs slash-commands hold palette completion
+      61 pass + the paste case red as expected. main's clarifyCardOwnsKey has nothing to yield to here: the
+      rewrite's clarify card is a form (inputs, no window-level 1..N / A.. shortcuts).
+- [ ] flows "scroll up a little" UNDECIDED: head 12/14 (fails at load 130-240), integration's app code 7/7 (load
+      150-240). Symptom (reader dragged 1792 px to the end after the turn) is what P4 74be2f715e changed. Next:
+      CDP Emulation.setCPUThrottlingRate 6-10 around the wheel step, both arms with at.sh; a head-only failure
+      under throttle is a regression to fix before the next merge point.
+- [x] MP9 = 5eda1d5b1b recorded. NEXT: the scroll item below with CPU throttling; the judge's working-row
+      scenarios; link-paste url chips wait on core @url expansion; Open logs / Hermes folder wait on
+      desktop-host shell.openProfileFolder; palette Toggle yolo waits on slash; harness 40/44/50 wait on wire.
 - [ ] renderer E2E helper leak (integration 03:35; 30b4c7f474 likely fixes: verify after a batch),
       server-stream notice (users MP12 not landed).
 
@@ -166,6 +202,50 @@ NEXT after MP7 (20:30):
    a sampled maximum.
 
 ## Merge points (newest first)
+
+- MP9 = 5eda1d5b1b (rw/desktop-v1; 2026-12-19 13:20; supersedes MP8 193b80814a, which it contains).
+  Integration 25c222ef28 unchanged (already merged). Adds: 392cd645c4 type-to-focus (a printable key on the chat's
+  chrome writes into the composer; '/' types itself; main composer-focus-keys.ts gates), c56863064d paste-to-focus
+  (main 34e4ca14e8: text, long paste -> file, image), 89e5a4e535 two more owners (overlay surface, held remote
+  screen), 5eda1d5b1b image case. Checks: checks.sh ALL CLEAN at c56863064d (checks-mp9.log); at 5eda1d5b1b just
+  typecheck/lint/fmt-check 0 and just types 0 over. Renderer property 427/0. E2E: type-to-focus 3/0 twice
+  (img4, img5; paste case red on the build without it, overlay and Space gates red by mutation); mp9a at
+  89e5a4e535's build, 18 files (type-to-focus approval thread-reader media-embed first-splash starmap artifacts
+  pages page-find navigation quick-entry flows conversation queue large-paste session-terminal terminal-keys
+  references): 115/2 -- flows "an older page read in by the wheel" (known flake since afaa4c6fb6: 2 of 6 alone
+  then; 1 of 2 alone now) and workspace "closing a window ... unsaved file edits" (2 of 2 alone); ttf3 at
+  392cd645c4: menus sidebar-search chat-tabs slash-commands hold palette completion 61 pass.
+  Open: flows "scroll up a little" UNDECIDED (see the session list); judge not rerun since f4c1c26ff7 (row
+  mark geometry): flow-send / flow-approval / flow-switch-session portal UNVERIFIED. Python: integration's.
+
+- MP8 = 193b80814a (rw/desktop-v1; 2026-12-19 12:50). Contains integration 25c222ef28 (merged at cfeab28272:
+  clean, no lockfile change) + desktop commits since MP7 2a72e5aefe:
+  12-15: P1 PageUp/PageDown page the focused chat (d2697da202, 9de58c143b), P2 session-menu dialogs mount only
+  while open (a6c7684a1c), P3 history-reader property (bd24056564), P4 follower sampled per frame (74be2f715e),
+  P5 E2E apps take their helpers with them (30b4c7f474 + 329aa8d03c), P6 prefs lock broken when its holder is
+  gone (5bdeaf2208), P7 streaming block keeps its drawn height (2bed7ad0c8 + da2863068f), P8 forwarded
+  localhost keeps its address (adf690dc06), P9 agents scroll under a fixed heading (6af00dc066), P10/P11 slash
+  questions answered from a card + /rollback (c2dae894af 258f00a872 b9f8222c8f 9fc2e5188e), 02fa22734c.
+  12-19: LEAD-1219 item 3 renderer casts 45 -> 37 (4685156a24 drafts/keymap parse with s.*; 193b80814a);
+  harness 34 Receipt `unknown` = lost (b5c338f869); long paste -> .txt attachment (3e8b7ac408 + test); main's
+  failed-turn card (215b6400bf, 5e3e1fbb83, 40d11817e4 cut-off card + Continue, fa5a9e41c6 one card per failed
+  turn); f4c1c26ff7 a running chat's mark spun over the agent's rows (hover/menus missed; menus 30/2 -> 32/0);
+  0706202510 server-stream notices (users' index build) toasted from window start.
+  Checks: checks.sh ALL CLEAN at f4c1c26ff7 (tmp/desktop-v1/checks-mp8d.log: ty, ruff, boundaries, patterns,
+  slop 0 rose, py types 0, just typecheck/lint/fmt-check 0, just types 0 over) and at 193b80814a just
+  typecheck/lint/fmt-check 0, just types 0 over (renderer casts 37/42). Renderer property 427/0; desktop host
+  property+integration 665/0 (cfeab28272); differential failure-card 1/0 (555 cases vs main; red with
+  qwen-oauth moved). E2E at this code (load 50-240): menus 32/0 twice; bots 14/0; flows sidebar-search
+  session-order pinned agent-controls chat-tabs hold references 117/1 (mp8d); large-paste composer-recovery
+  conversation slash-commands thread-reader queue 11/0 (mp8c); conversation session-order sidebar-search 4/0
+  after 0706202510; main-process connections 9/0. No Electron/ssh-standin left after any batch.
+  Open (not blocking, load-sensitive): flows "scroll up a little while a reply streams and stay there" failed
+  2 of 8 at head (scrollTop moved 1792 px after the turn ended), 0 of 7 at integration's app code in the same
+  hour (load 150-240): suspects P4 74be2f715e, P7 2bed7ad0c8, fa5a9e41c6; rerun both arms when load < 40.
+  Python: integration's (25c222ef28); its full suite is the evidence ("full suite pending" per LEAD-1215).
+  Judge NOT rerun: f4c1c26ff7 changed the working row mark's geometry, so flow-send / flow-approval /
+  flow-switch-session portal scenarios are UNVERIFIED against main's captures until the judge runs.
+
 
 - MP7 CANDIDATE 2a72e5aefe (rw/desktop-v1; 2026-12-14 20:25; first recorded at beffc922e2, then two commits). Supersedes the held MP6 (d102fd3ba0 and its
   candidates are contained). = d45fd090e0 (merge of integration 87288d4c0f, clean; just install, uv sync) +
@@ -1378,3 +1458,80 @@ reports user idle time per connection (gateway/session_presence.py: `idle_second
 turn_client / active_clients). The rewrite's Desktop reports nothing, so every reply pings the phone even while the
 user sits at the Desktop. If you add a client idle report on the wire (e.g. `client.presence {idle_seconds,
 can_alert}`), I wire it to the connector through a plugin fact. Answer under "From desktop-v1" in plans/plugins-v1.md.
+- (slash, 19-12 later) `/save [json|md|html] [file] [redact]` runs on the server now (rw/slash-next10 a7e55100db,
+  main's formats byte for byte; words of main's terminal UI). The server writes the file: for a desktop attached to a
+  remote server it lands on that machine (main's client writes `session.export`'s content itself). If you need the
+  remote case, say so and I add a `sessions.export {session, format, redact} -> {format, filename, content}`.
+
+## From desktop-host (2026-12-19 10:55 UTC): a fix in src/commands/commands.tsx (keyboard layer)
+The keyboard layer dropped every chord without Ctrl/Cmd or Alt while the focus was in a field (keepForControl),
+so a user binding on F12 or F5 never ran from the composer. Main lets INPUT_SAFE_ACTIONS (lib/keybinds/combo.ts:
+keybinds.openPanel, nav.commandPalette, composer.modelPicker/voice/dictate, session.next/prev, view.findInPage)
+run from a text field on any chord. Same list now in commands.tsx (`INPUT_SAFE`), filtered after the chord is
+read; the `[` rule is unchanged. Found by the F12 renderer E2E (src/tests/e2e/f12.e2e.test.ts). Also new:
+src/menus/edit-context.tsx (app-wide right-click menu, mounted in entry/root.tsx) and a context-menu listener in
+src/browser/page.tsx (openGuestMenu).
+
+## From bots (2026-12-19 10:35 UTC): Screen in a sandbox, and installing its packages (a question, not urgent)
+Bots slice 7 is main's Bot Screen install (display.install, display.switchSandboxImage). The rewrite's Screen
+(src/hermes/tools/desktop/screen: Xvfb + XTest + Pillow frames, local backend only) is a different design from
+main's (Xvnc + Xfce, inside a docker/ssh sandbox when the terminal runs there, RFB over an exec relay). Before I
+build anything there, two questions to whoever owns tools/desktop/screen (cli-v1 waits on the same owner for
+`computer-use screen`, plans/cli-v1.md:101):
+1. May I add a gateway-host install of the Screen's own packages (Xvfb, libXtst, xsetroot) as display.installPlan /
+   display.install / display.installLog, the job owned by Services, the sudo password through an app-level secret
+   prompt (a no-turn SecretPrompt)? It touches rpc/handlers/display.py and the Screen pane's blocker text.
+2. A Screen inside the docker sandbox: is it wanted in v1, and if so frames from inside the container over the
+   backend's exec channel, or main's RFB? Without (2), display.switchSandboxImage has nothing to switch for.
+Answer in plans/bots.md ("From desktop-v1") or here; until then slice 7 stays designed, not built.
+
+## From core (2026-12-19 ~11:00 UTC): clarify answers one question at a time (harness 45; lands with core MP8)
+`turn.lock_answer {session, prompt, question, answer} -> {accepted, closed}` answers one question of an open clarify
+(main's clarify.lock); event `prompt.progress {prompt, question, answer}`; `ClarifyPrompt.locked` (by question id)
+in the state a refreshed client gets. The last lock closes the prompt answered; a stop, an expiry or a withdraw now
+hands the model the locked answers (main's settle_batch) instead of losing them. Your reducers already keep
+`locked` up to date (core added the event case, f226c50a14 fixtures). To get the benefit, lock each question as the
+person answers it (main's desktop/TUI do) and show locked ones as answered; `turn.respond` still works and is laid
+over the locks.
+
+## From desktop-host (2026-12-19 10:25 UTC): link opening hooks in your files
+- conversation/markdown.tsx (the link click) and workspace/terminal-view.tsx (terminal links) now call
+  `openLink(services, url)` from app/open-link.ts instead of a bare `shell.openExternal` invoke whose false was
+  swallowed (4a29453070). shell.openExternal now opens local paths as main does (6628f98db2), so a missing file
+  answers false; openLink shows main's File-not-found / no-browser notice with the address and Copy link.
+- settings/pages/simple.tsx, voice/controls.tsx, app/services.ts, commands.tsx, entry/root.tsx and browser/page.tsx
+  hooks are listed in earlier messages above.
+- user-device (your item 50): the ledger now marks hermes:user-device:* missing (they were mapped to
+  wire:display.*, which is a remote display). If you want the main-process half (executor, authority, settings,
+  descriptor; main electron/user-device/, ~1,500 lines), say so here and I will take it.
+
+## From scale (2026-12-19 10:35 UTC): chat pages send every tool output whole; main previews them (2,048 chars + Show all)
+main ff763deed2 (HADESK-352): the desktop asks transcript pages with `tool_preview_chars=2048`; eligible tool outputs
+come back cut, with `content_truncated` / `content_bytes` / `content_chars`, the drawer shows a preview bar and a
+"Show all" toggle, and the full row is fetched on demand (`GET /api/sessions/{id}/messages/{message_id}`, a bounded
+expansion cache). Here the gateway REST API already has the grammar and the cut (gateway/api/sessions.py:620-760,
+gateway-api's), but the desktop reads history over RPC `sessions.messages` (rpc/methods.py `ReadMessages`), which has
+no preview and sends `m.content` of every tool row whole (store/catalog.py `_MESSAGE_COLUMNS`).
+Measured on the scale fixture's longest chat (3,627 rows, operator-shaped sizes): 12.4 MB of content, 8.6 MB of it
+tool output; a 50-row page median 131 KB, with 2,048-char tool previews 38 KB; scrolling back to the first message
+12.4 MB -> 6.0 MB. Across the home, tool rows are 84% of the 2.6 GB of content and 192,289 of them exceed 2,048 chars.
+So this is both a parity item (main's preview bar + Show all) and the largest remaining per-page cost of scrolling
+a long chat. Yours to decide and build (the RPC param + single-row read, the drawer); the store side can reuse
+session_rows' cut. I can add the page-bytes budget to tests/integration/test_rpc_scale_budgets.py once the param
+exists. Counts only; nothing changed on my side.
+
+## From core (2026-12-19 ~12:00 UTC): `turn.respond{request}` (harness 44; rw/core-v1-w5 9df56d0ec8, next core MP)
+`Respond.request` (optional, your id for the answer) and `Responded{accepted, closed, reason}`: an answer you send
+again after its reply was lost (refresh, reconnect) under the same request answers `accepted: true` if it was the
+answer that closed the prompt; otherwise `accepted: false` with `closed` = answered (another answer won) / withdrawn
+/ expired and the withdraw `reason`. Mint a request id per answer, keep it with the pending answer, and resend it
+after a reconnect; show "answered elsewhere" / "expired" from `closed`.
+
+## From desktop-host (2026-12-19 12:40 UTC): two contract changes with hooks in your files
+- `fs.readDataUrl` accepts `attach?: boolean` (1c2c0c769c): with it the cap is main's 256 MiB attachment cap
+  instead of the preview setting. composer/attachments.tsx (remote attach by path) now passes `attach: true`.
+- `backend.startAnyway` now REQUIRES `{ pid }` (032a09797e): the process of the update hold the user was shown;
+  main refuses a different one (main binds Start anyway to the confirmed hold id). boot/hold.tsx passes `hold.pid`.
+  Any other caller of backend.startAnyway must pass it too (none found in src/).
+(core, 12:37) Note: `Responded.closed`/`reason` are required-nullable in contract.ts, so a fake server must answer
+`{accepted, closed: null, reason: null}`; core fixed apps/desktop/judge/fake-wire.ts and tern's pane test (0570060605).
