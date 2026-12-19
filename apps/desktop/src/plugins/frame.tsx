@@ -5,7 +5,7 @@ import * as JSX from 'react/jsx-runtime'
 import { createRoot } from 'react-dom/client'
 import { parseJson } from '@hermes/wire'
 
-import { slotKey, type Instruction, type Load, type Notice, type Slot } from './messages'
+import { RPC_LIMIT, slotKey, type Instruction, type Load, type Notice, type Slot } from './messages'
 import * as sdk from './sdk'
 import { createLifetime } from './lifetime'
 import { bindHost } from './link'
@@ -95,6 +95,31 @@ async function load({ id, source, values }: Load, port: MessagePort) {
     }
   }
   const events = new Map<string, Set<(event: sdk.HostEvent) => void>>()
+  const calls = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
+  let nextCall = 0
+  const rpc = (method: string, params: unknown, timeoutMs = 30_000): Promise<unknown> => {
+    const text = JSON.stringify(params ?? {})
+    if (text.length > RPC_LIMIT)
+      return Promise.reject(new Error('The call is larger than this Desktop sends.'))
+    const call = nextCall++
+    return new Promise((resolve, reject) => {
+      const stop = context.setTimeout(() => {
+        calls.delete(call)
+        reject(new Error(method + ' did not answer in time.'))
+      }, timeoutMs)
+      calls.set(call, {
+        resolve: value => {
+          stop()
+          resolve(value)
+        },
+        reject: error => {
+          stop()
+          reject(error)
+        },
+      })
+      send({ kind: 'rpc', call, method: method.slice(0, 128), params: text })
+    })
+  }
   const directives = new Set<string>()
   const register = (item: sdk.Contribution) => {
     switch (item.area) {
@@ -137,6 +162,7 @@ async function load({ id, source, values }: Load, port: MessagePort) {
       context.onDispose(release)
       return release
     },
+    rpc: (method, params, options) => rpc(method, params, options?.timeoutMs),
     rest: path =>
       Promise.reject(
         new Error(
@@ -163,7 +189,16 @@ async function load({ id, source, values }: Load, port: MessagePort) {
   window.addEventListener('error', event => fail(event.message))
   window.addEventListener('unhandledrejection', event => fail(event.reason))
   port.addEventListener('message', ({ data }: MessageEvent<Instruction>) => {
+    if (data.kind === 'rpc') {
+      const waiting = calls.get(data.call)
+      calls.delete(data.call)
+      if (data.ok) waiting?.resolve(parseJson(data.result))
+      else waiting?.reject(new Error(data.error))
+      return
+    }
     if (data.kind === 'dispose') {
+      for (const waiting of calls.values()) waiting.reject(new Error('The plugin was unloaded.'))
+      calls.clear()
       context.onDispose(() => root.unmount())
       lifetime.dispose()
       port.postMessage('disposed')

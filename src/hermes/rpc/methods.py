@@ -2896,6 +2896,9 @@ PLUGINS_INSPECT = Method("plugins.inspect", pt.InspectPlugin, pt.PluginInfo, "Re
 PLUGINS_INSTALL = Method("plugins.install", pt.InstallPlugin, pt.PluginInfo, "Install exactly the reviewed plugin.",
                          Lane.PLUGIN, (ev.ConfigChanged,))
 
+PLUGINS_PAGE = Method("plugins.page", pt.PluginRef, pt.DesktopPage,
+                      "The source of an enabled plugin's desktop page, for the Desktop's plugin frame.", Lane.PLUGIN)
+
 PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
                      "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
@@ -3000,7 +3003,7 @@ METHODS: tuple[Method, ...] = (
     TERMINAL_BACKENDS, TERMINAL_BACKEND_SELECT,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
-    PLUGIN_CALL,
+    PLUGINS_PAGE, PLUGIN_CALL,
     LOCAL_MODELS_STATUS, LOCAL_MODELS_HARDWARE, LOCAL_MODELS_CATALOG, LOCAL_MODELS_JOBS, LOCAL_MODELS_JOB,
     LOCAL_MODELS_INSTALL_RUNTIME, LOCAL_MODELS_DOWNLOAD, LOCAL_MODELS_DOWNLOAD_BROWSED, LOCAL_MODELS_PAUSE,
     LOCAL_MODELS_RESUME, LOCAL_MODELS_DELETE, LOCAL_MODELS_QUICKSTART, LOCAL_MODELS_SERVER, LOCAL_MODELS_EJECT,

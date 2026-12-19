@@ -215,7 +215,9 @@ class ModelProvider:
     the key as for a built-in, a `hermes auth add` row or the first variable set, and hands it to the transport
     as `call.credential`, kind `api_key`); `check_key`: the setup's check of a key the person gives; a transport
     may declare the endpoint it reaches (`base_url`, with `base_url_env` the variable that moves it): keys stored
-    for it are bound to it and the transport gets it as `call.base_url`."""
+    for it are bound to it and the transport gets it as `call.base_url`; `account`: the credential field naming the
+    account it signed in to (a field of `Credential.extra`): a new sign-in to the same account replaces the
+    profile's own rows for it instead of adding one (main's google plugin replaced by `google_sub`)."""
 
     id: str
     label: str
@@ -238,11 +240,12 @@ class ModelProvider:
     keys: tuple[str, ...] = ()
     check_key: Ref | None = None
     base_url_env: str = ""
+    account: str = ""
 
     @property
     def uses_newer_keys(self) -> bool:
         """Whether it sets a key added in 1.6."""
-        return bool(self.names or self.keys or self.base_url_env) or any(
+        return bool(self.names or self.keys or self.base_url_env or self.account) or any(
             ref is not None for ref in (self.status, self.sign_out, self.check_key))
 
     @property
@@ -672,8 +675,8 @@ class _Reader:
         """What a manifest uses from a later API than it declares (1.6 on)."""
         for index, provider in enumerate(providers):
             if api < ApiVersion(1, 6) and provider.uses_newer_keys:
-                self.problem(f"provider[{index}]",
-                             'names, keys, base_url_env, status, sign_out and check_key require api = "1.6" or later')
+                self.problem(f"provider[{index}]", 'names, keys, base_url_env, account, status, sign_out and check_key '
+                                                   'require api = "1.6" or later')
         for index, platform in enumerate(platforms):
             if api < ApiVersion(1, 6) and platform.uses_newer_keys:
                 self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
@@ -869,7 +872,8 @@ class _Reader:
                              t.texts("keys", pattern=_ENV, rule="an UPPER_CASE variable name"),
                              t.ref("check_key"),
                              t.text("base_url_env", pattern=_ENV,
-                                    rule="an UPPER_CASE variable name")) if ident else None
+                                    rule="an UPPER_CASE variable name"),
+                             t.text("account", pattern=_IDENT, rule="a plain field name")) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         family = t.text("family", required=True)

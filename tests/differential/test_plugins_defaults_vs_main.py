@@ -15,9 +15,11 @@ from ruamel.yaml import YAML
 from tests.differential.main_tree import launcher, requires_main
 from tests.e2e.test_plugins_defaults import CONNECTOR, listed, start
 
+from hermes.plugins.installation.defaults import shipped_defaults
+
 pytestmark = requires_main
 
-MAINS_PLUGIN = Path("/home/dev/workspaces/_refs/repos/hermes-official-plugins") / CONNECTOR
+MAINS_PLUGINS = Path("/home/dev/workspaces/_refs/repos/hermes-official-plugins")
 
 # `main`'s own verdict on one home: what it recorded, and whether its default pass counts the connector as there.
 VERDICT = """
@@ -47,13 +49,19 @@ def test_main_still_installs_its_own_copy_on_a_home_this_build_gave_the_default(
 
 
 def test_a_home_main_gave_the_default_is_left_as_main_left_it(tmp_path: Path) -> None:
+    """main gave the home every default this build ships (its folder of each, enabled, recorded)."""
+    given = sorted(shipped_defaults())
+    assert CONNECTOR in given
     home = tmp_path / "home"
-    shutil.copytree(MAINS_PLUGIN, home / "plugins" / CONNECTOR, ignore=shutil.ignore_patterns("tests", "__pycache__"))
-    (home / "config.yaml").write_text(f"plugins:\n  enabled:\n  - {CONNECTOR}\n"
-                                      f"_default_plugins_installed:\n- {CONNECTOR}\n")
+    for name in given:
+        shutil.copytree(MAINS_PLUGINS / name, home / "plugins" / name,
+                        ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    listing = "".join(f"  - {name}\n" for name in given)
+    (home / "config.yaml").write_text(f"plugins:\n  enabled:\n{listing}_default_plugins_installed:\n"
+                                      + "".join(f"- {name}\n" for name in given))
     before = (home / "config.yaml").read_bytes()
     start(home, tmp_path)
     assert (home / "config.yaml").read_bytes() == before
-    assert listed(home)[CONNECTOR] == "enabled"   # main's folder, loaded through the port
+    assert all(listed(home)[name] == "enabled" for name in given)   # main's folders, loaded through the ports
     assert mains_verdict(home)["settled"] is True
-    assert YAML(typ="safe").load(before)["_default_plugins_installed"] == [CONNECTOR]
+    assert YAML(typ="safe").load(before)["_default_plugins_installed"] == given

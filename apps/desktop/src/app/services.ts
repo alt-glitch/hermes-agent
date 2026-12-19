@@ -473,7 +473,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     voice,
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     incomingInstall: createStore<IncomingInstall | null>(null),
-    desktopPlugins: createDesktopPlugins(window, backends.connected, toasts),
+    desktopPlugins: createDesktopPlugins(window, backends.connected, toasts, () => backends.client()),
     features: createFeatureSwitches(window.kv),
     markdown: createMarkdownKit(),
   }

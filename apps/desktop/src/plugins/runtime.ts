@@ -2,8 +2,19 @@
  * approval. Reload competes with neither an earlier scan nor a stale review. */
 import type { WindowBasics } from '../app/services'
 import { createStore, type ReadStore } from '../core/store'
-import { discover, readCandidate, reviewKey, storageKey, type Candidate } from './discovery'
-import { slotKey, type Notice, type Slot } from './messages'
+import {
+  discover,
+  discoverPages,
+  isAgentPage,
+  merged,
+  readCandidate,
+  readPage,
+  reviewKey,
+  storageKey,
+  type Candidate,
+} from './discovery'
+import { parseJson, type WireClient } from '@hermes/wire'
+import { RPC_LIMIT, slotKey, type Instruction, type Notice, type Slot } from './messages'
 import { launch, type Sandbox } from './sandbox'
 import { watchPlugins } from './watch'
 import type { Toasts } from '../notify/toasts'
@@ -45,12 +56,26 @@ interface Runtime extends Pick<WindowBasics, 'prefs' | 'writePrefs'> {
   notify?(level: 'error' | 'warning' | 'info' | 'success', message: string): void
   /** A plugin's `host.navigate`: only to one of its own pages or to Settings. */
   navigate?(id: string, path: string, slots: readonly Slot[]): void
+  /** A plugin's `ctx.rpc`: `plugin.call` on the connected Hermes, always for plugin *id* (its own `[[rpc]]`
+   * methods only: Hermes refuses another's); params and result are JSON text. */
+  call?(id: string, method: string, params: string): Promise<string>
+}
+
+/** The connected Hermes' desktop pages, or none while it is away (a disk plugin still loads). */
+const pagesOf = async (connected: ReadStore<boolean>, client: () => Promise<WireClient>) => {
+  if (!connected.get()) return []
+  try {
+    return await discoverPages(await client())
+  } catch {
+    return []
+  }
 }
 
 export const createDesktopPlugins = (
   { bridge, prefs, writePrefs, navigate }: Pick<WindowBasics, 'bridge' | 'prefs' | 'writePrefs' | 'navigate'>,
   connected: ReadStore<boolean>,
   toasts: Pick<Toasts, 'show'>,
+  client: () => Promise<WireClient>,
 ) =>
   createRuntime({
     prefs,
@@ -61,8 +86,19 @@ export const createDesktopPlugins = (
       const target = pluginTarget(id, path, slots)
       if (target) navigate(target)
     },
-    scan: () => discover(bridge),
-    read: ({ id, path }) => readCandidate(bridge, id, path),
+    call: async (id, method, params) => {
+      const parsed = parseJson(params)
+      if (parsed === undefined) throw new Error('The call was not JSON.')
+      const { result } = await (await client()).call('plugin.call', { plugin: id, method, params: parsed })
+      const text = JSON.stringify(result)
+      if (text.length > RPC_LIMIT) throw new Error('The answer is larger than a plugin frame takes.')
+      return text
+    },
+    scan: async () => merged(await discover(bridge), await pagesOf(connected, client)),
+    read: async candidate =>
+      isAgentPage(candidate)
+        ? readPage(await client(), candidate.id)
+        : readCandidate(bridge, candidate.id, candidate.path),
     bundle: async () => (await import('virtual:desktop-plugin-frame')).default,
     launch,
     observe: (inventory, refresh) => watchPlugins(bridge, inventory, refresh),
@@ -133,6 +169,26 @@ export const createRuntime = (io: Runtime) => {
           return
         case 'navigate':
           io.navigate?.(id, message.path, state.get().plugins.find(row => row.id === id)?.slots ?? [])
+          return
+        case 'rpc': {
+          const frame = live.get(id)
+          const answer = (reply: Instruction) => {
+            if (frame && live.get(id) === frame) frame.send(reply)
+          }
+          if (!io.call) {
+            answer({
+              kind: 'rpc',
+              call: message.call,
+              ok: false,
+              error: 'This Desktop has no Hermes connection.',
+            })
+            return
+          }
+          io.call(id, message.method, message.params).then(
+            result => answer({ kind: 'rpc', call: message.call, ok: true, result }),
+            (error: unknown) => answer({ kind: 'rpc', call: message.call, ok: false, error: explain(error) }),
+          )
+        }
       }
     }
   }
@@ -239,7 +295,11 @@ export const createRuntime = (io: Runtime) => {
     start() {
       const token = Symbol()
       owner = token
-      const unwatch = connected.subscribe(gateway)
+      // The connected Hermes' desktop pages come and go with it.
+      const unwatch = connected.subscribe(() => {
+        gateway()
+        void reconcile()
+      })
       const stopWatching = io.observe?.(state, () => void reconcile())
       const off = prefs.subscribe(() => {
         let changed = false
