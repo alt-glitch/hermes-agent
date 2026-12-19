@@ -4,7 +4,7 @@
  * registry decides what it means (`/q` is `/queue`, `/compact` is `/compress`, as on `main`).
  */
 
-import type { Command, Json, WireClient } from '@hermes/wire'
+import type { Command, CommandScope, Json, WireClient } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { Voice } from './voice'
@@ -439,11 +439,15 @@ export function clientCommand(host: ClientHost, line: string): (() => void | Pro
 
 /** The commands this terminal offers, as the server last listed them (`commands.list`, at start and after
  * `/reload skills`: main's client re-reads its catalog after a reload). */
+/** The commands offered for completion, listed for the conversation (its project's skills: `main` lists them
+ * for the session, `commands.catalog`), again after `/reload skills`. */
 export class Palette {
   commands: readonly Command[] = []
 
+  constructor(private readonly scope: () => CommandScope) {}
+
   async list(client: WireClient): Promise<void> {
-    const listed = await client.call('commands.list').catch(() => null)
+    const listed = await client.call('commands.list', this.scope()).catch(() => null)
     if (listed !== null) this.commands = palette(listed.commands)
   }
 }

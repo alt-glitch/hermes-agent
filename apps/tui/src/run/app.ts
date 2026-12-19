@@ -156,7 +156,7 @@ export class TerminalApp {
     note: (level, text) => this.note(level, text),
     render: () => this.render(),
   })
-  private readonly palette = new Palette()
+  private readonly palette = new Palette(() => ({ session: this.session.id, cwd: this.launch.cwd }))
   private connection: Connection = { s: 'starting' }
   /** Notices before this index were seen before the last send and are no longer shown. */
   private noticesFrom = 0
