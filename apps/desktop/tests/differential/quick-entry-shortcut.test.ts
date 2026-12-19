@@ -17,7 +17,7 @@ const MAIN = process.env['HERMES_MAIN']
 
 interface MainQuickEntry {
   parseQuickEntryShortcut: (raw: unknown) => unknown
-  sanitizeQuickEntrySettings: (raw: unknown) => unknown
+  sanitizeQuickEntrySettings: (raw: unknown) => { enabled: boolean; shortcut: string }
 }
 
 const token = fc.oneof(
