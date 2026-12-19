@@ -202,7 +202,7 @@ hermes:profile:default:get	kept	ipc:profile.readDefault	test:apps/desktop/tests/
 hermes:profile:default:set	kept	ipc:profile.changeDefault	test:apps/desktop/tests/e2e/app.test.ts	Same.
 hermes:profile:get	merged	ipc:profile.readDefault	read:main electron/main.ts:14721	The profile the desktop opens with.
 hermes:profile:remember	merged	ipc:profile.changeDefault	read:main electron/main.ts:14725	Recording the last used profile.
-hermes:profile:set	merged	ipc:profile.changeDefault;ipc:backend.connect	read:main electron/main.ts:14728	main refuses while a managed SSH update recovery is pending (assertCanMutateManagedPrimaryRouting, main.ts:8617); the rewrite has no durable SSH update recovery, so no such gate (connections/service.ts, desktop-v1's).
+hermes:profile:set	merged	ipc:profile.changeDefault;ipc:backend.connect	read:main electron/main.ts:14728	Read side by side (19-12, session 6): main wrote active-profile.json and restarted the primary backend under the new profile's home, then reloaded the main window; here profile.changeDefault records the default route (profile-choice.ts, active-profile.json kept in main's shape) and backend.connect dials that profile without a reload.
 hermes:quick-entry:ack	kept	ipc:quickEntry.ack	test:apps/desktop/tests/e2e/windows.test.ts	Same.
 hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	read:main electron/main.ts:16048	Same.
 hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	read:main electron/main.ts:15984	Same.
@@ -239,8 +239,8 @@ hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open;ipc:settings.set	re
 hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	test:apps/desktop/tests/e2e/app.test.ts	As defaultProjectDir:get.
 hermes:skin:local	missing		-	main reads the profile's display.skin and skins/<name>.yaml from HERMES_HOME before the first paint (local-skin.ts), so a window whose remote primary is offline still paints the user's skin; the rewrite takes the skin from the backend's config only.
 hermes:spellcheck:dictionary	merged	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:66	Add or remove one word in the caller's own session dictionary (learn/forget, same word pattern). main's plugin SDK door host.spellcheck has no counterpart in the rewrite's plugin SDK yet.
-hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	read:main electron/main.ts:13824	Same.
-hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	read:main electron/main.ts:13825	Same.
+hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	read:main electron/main.ts:13824	Read side by side (19-12, session 6): Host aliases from ~/.ssh/config and its Includes (depth 8, each file once), without patterns or negations, as main's collectSshConfigHosts; here Host=value and quoted names are read too (desktop-v1's connections/ssh-config.ts).
+hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	read:main electron/main.ts:13825	Read side by side (19-12, session 6): main ran `ssh -G <host>` and read HostName/User/Port/IdentityFile from OpenSSH; here the form's defaults (user, port, key) are read from the config file itself without running ssh -G (a Match exec line could run a command while the user only browses the form), and the alias stays in the form so OpenSSH applies HostName and ProxyJump when it connects (desktop-v1's design; a hand-written reader of the user's config).
 hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	read:main electron/startup-latency-ipc.ts:24	Same.
 hermes:stop-find-in-page	kept	ipc:window.stopFind	read:main electron/main.ts:16135	Read side by side (19-12, session 6): stopFindInPage('clearSelection') on the asking window, as main's stopFind default.
 hermes:stopPreviewFileWatch	merged	ipc:watch.stop	read:main electron/main.ts:15700	Read side by side (19-12, session 6): stops one watch; every watch of a window also stops when it closes, and all at quit (main closePreviewWatchers).
@@ -265,16 +265,16 @@ hermes:uninstall:summary	kept	ipc:uninstall.summary	test:apps/desktop/tests/inte
 hermes:update-hold:quit	merged	ipc:app.quit	read:main electron/update-hold-wiring.ts:196	Read side by side (19-12, session 6): quits from the blocked boot screen; main refused every window but the primary, here only the main window shows the screen.
 hermes:update-hold:recheck	merged	ipc:backend.status	read:main electron/update-hold-wiring.ts:183	Read side by side (19-12, session 6): main bumped a generation so its marker helper was asked again; here the gate re-reads the marker every second with no cached verdict, so Check again reads backend.status.
 hermes:update-hold:start-anyway	kept	ipc:backend.startAnyway	test:apps/desktop/tests/integration/update-hold.test.ts	main overrides only the confirmed hold (holdId) from the primary boot window (update-hold-wiring.ts:208); here backend.startAnyway {pid} overrides only the hold whose process the screen showed (a newer update is refused). main's primary-window check: the hold screen is the main window's boot screen.
-hermes:updates:apply	kept	ipc:updates.apply	read:main electron/main.ts:16331	Same.
+hermes:updates:apply	kept	ipc:updates.apply	read:main electron/main.ts:16331	Read side by side (19-12, session 6): applies the staged update (main applyUpdates, apply-failed on error); here refused while a window holds unsaved file edits (they are offered for review first).
 hermes:updates:channel:set	missing		-	main switches the update channel; not traced yet.
-hermes:updates:check	kept	ipc:updates.check	read:main electron/main.ts:16320	Same.
+hermes:updates:check	kept	ipc:updates.check	read:main electron/main.ts:16320	Read side by side (19-12, session 6): checks the update owner the install's stamp names, a forced check skipping the cache, a failure answered as check-failed with its message (main checkUpdates); shipping's main/updates.
 hermes:updates:metric:ack	missing		-	main's update-run metric (update-metrics.ts), telemetry as main (SPEC 6.2); not traced yet.
 hermes:updates:metric:pending	missing		-	As updates:metric:ack.
 hermes:updates:metric:take	missing		-	As updates:metric:ack.
-hermes:updates:prestage:get	merged	ipc:settings.get	read:main electron/updater/prestage-controller.ts:292	backgroundPrestage is a desktop setting.
+hermes:updates:prestage:get	merged	ipc:settings.get	read:main electron/updater/prestage-controller.ts:292	Read side by side (19-12, session 6): whether updates download in the background (updates.json backgroundPrestage, absent = on, the file's branch kept), as main's PrestageController preference; a settings key here.
 hermes:updates:prestage:set	merged	ipc:settings.set	read:main electron/updater/prestage-controller.ts:298	As updates:prestage:get.
-hermes:updates:progress	merged	ipc:updates.changed	read:main electron/main.ts:3353	Download progress is UpdateStatus downloading.percent.
-hermes:updates:status	kept	ipc:updates.changed	read:main electron/updater/prestage-controller.ts:280	Same.
+hermes:updates:progress	merged	ipc:updates.changed	read:main electron/main.ts:3353	Read side by side (19-12, session 6): the update's stage, message and percent pushed to every window (main emitUpdateProgress); here updates.changed.
+hermes:updates:status	kept	ipc:updates.changed	read:main electron/updater/prestage-controller.ts:280	Read side by side (19-12, session 6): the background pre-stage's status patches to every window (main PrestageController); here updates.changed.
 hermes:user-device:authorize	kept	ipc:userDevice.authorize	test:apps/desktop/tests/property/user-device-authority.test.ts	Off: denied {reason: off}; Always: a session grant; Ask: {ask: true} for the consent card; another device id 4404. Judged for the profile the backend named.
 hermes:user-device:cancel	kept	ipc:userDevice.cancel	test:apps/desktop/tests/property/user-device-authority.test.ts	Only the chat whose grant started the command may cancel it.
 hermes:user-device:changed	kept	ipc:userDevice.changed	test:apps/desktop/tests/e2e/rows/user-device.ts	Pushed to every window after a saved change, so each re-declares on its connections.
