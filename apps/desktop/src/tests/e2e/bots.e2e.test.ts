@@ -546,12 +546,20 @@ test('portal: group file download rechecks viewer access before committing a sav
     const db = new Database(join(w.home, 'state.db'))
     try {
       db.transaction(() => {
-        db.run(`CREATE TABLE IF NOT EXISTS hosted_room_attachment_blobs (blob_id,sha256,size)`)
-        db.run(`CREATE TABLE IF NOT EXISTS hosted_room_attachments
-          (attachment_id, room_id, event_id, name, kind, size, mime, blob_id, sha256, state, viewer_access)`)
-        db.run('INSERT INTO hosted_room_attachment_blobs VALUES (?,?,?)', [blob, digest, bytes.length])
+        // The gateway may have made main's tables already (its file sweep): write every column they require.
         db.run(
-          `INSERT INTO hosted_room_attachments SELECT ?,room_id,'notes',?,?,?,?,?,?,'committed',1 FROM hosted_rooms`,
+          `CREATE TABLE IF NOT EXISTS hosted_room_attachment_blobs (blob_id,sha256,size,ref_count,created_at)`,
+        )
+        db.run(`CREATE TABLE IF NOT EXISTS hosted_room_attachments (attachment_id, upload_id, room_id, event_id,
+          name, kind, size, mime, blob_id, sha256, state, viewer_access, created_at, updated_at)`)
+        db.run(
+          'INSERT INTO hosted_room_attachment_blobs (blob_id,sha256,size,ref_count,created_at) VALUES (?,?,?,1,1)',
+          [blob, digest, bytes.length],
+        )
+        db.run(
+          `INSERT INTO hosted_room_attachments (attachment_id, upload_id, room_id, event_id, name, kind, size, mime,
+            blob_id, sha256, state, viewer_access, created_at, updated_at)
+          SELECT ?,'old-upload',room_id,'notes',?,?,?,?,?,?,'committed',1,1,1 FROM hosted_rooms`,
           [entry.attachment_id, entry.name, entry.kind, entry.size, entry.mime, blob, digest],
         )
         db.run(
