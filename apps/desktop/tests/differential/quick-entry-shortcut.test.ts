@@ -16,7 +16,7 @@ import { decodeQuickEntry } from '../../main/windows/saved.ts'
 const MAIN = process.env['HERMES_MAIN']
 
 interface MainQuickEntry {
-  parseQuickEntryShortcut: (raw: unknown) => unknown
+  parseQuickEntryShortcut: (raw: unknown) => ReturnType<typeof parseAccelerator>
   sanitizeQuickEntrySettings: (raw: unknown) => { enabled: boolean; shortcut: string }
 }
 
