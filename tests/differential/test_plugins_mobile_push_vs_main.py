@@ -100,7 +100,10 @@ def opened(sent: tuple[str, dict[str, Any]]) -> dict[str, Any]:
     return {"bearer": bearer, "public": {**public, "hermes": hermes}, "private": private}
 
 
-def _main(tmp_path: Path, relay: Relay, session_id: str, platform: str, reply: str) -> list[dict[str, Any]]:
+def _main(tmp_path: Path, relay: Relay, session_id: str, platform: str, reply: str, *,
+          attended: bool = False) -> list[dict[str, Any]]:
+    """`main`'s connector told the turn ended; *attended*: as `main`'s gateway tells it of a turn a client
+    connection sent (this tree's test client, which names no kind `main` knows, its message the only input seen)."""
     home = tmp_path / f"main-{platform}"
     _paired(home, relay)
     prefix = os.environ["HERMES_BASELINE"].split()
@@ -108,8 +111,12 @@ def _main(tmp_path: Path, relay: Relay, session_id: str, platform: str, reply: s
     env.update(BENCH_HOME=str(home), HERMES_HOME=str(home), HERMES_RUNTIME_DIR=str(tmp_path / "rt"),
                HERMES_MOBILE_PUSH_RELAY_URL=relay.url, HERMES_MOBILE_PUSH_INSTALL_KEY=INSTALL_KEY)
     before = len(relay.received)
-    done = subprocess.run([*prefix, str(HERE / "main_mobile_push.py"), str(PLUGIN), session_id, platform, reply],
-                          env=env, capture_output=True, text=True, timeout=300, check=False)
+    client = {"name": "e2e"}
+    case = {"session_id": session_id, "platform": platform, "reply": reply, "turn_client": client,
+            "connections": [{"identity": client, "actions": [{"input": True}]}], "settings": {}}
+    driver = ([str(HERE / "main_mobile_presence.py"), str(PLUGIN), json.dumps(case)] if attended else
+              [str(HERE / "main_mobile_push.py"), str(PLUGIN), session_id, platform, reply])
+    done = subprocess.run([*prefix, *driver], env=env, capture_output=True, text=True, timeout=300, check=False)
     assert done.returncode == 0, done.stderr[-4000:]
     return [opened(sent) for sent in relay.received[before:]]
 
@@ -151,9 +158,10 @@ def _ours(tmp_path: Path, relay: Relay, session_id: str, source: str, reply: str
 
 
 def test_a_desktop_turns_reply_notifies_as_with_main(tmp_path: Path, relay: Relay) -> None:
-    theirs = _main(tmp_path, relay, "chat-1", "desktop", REPLY)
+    theirs = _main(tmp_path, relay, "chat-1", "desktop", REPLY, attended=True)
     ours = _ours(tmp_path, relay, "chat-1", "desktop", REPLY, expect=True)
     assert len(theirs) == 1 and ours == theirs
+    assert theirs[0]["public"]["hermes"]["desktop_active"] is False   # the test client is no computer
     assert theirs[0]["private"]["body"] == "Done. The disk is at 61% — see the report."
     assert theirs[0]["bearer"] == f"Bearer {INSTALL_KEY}"
     assert REPLY not in json.dumps(theirs[0]["public"])
