@@ -19,7 +19,7 @@ from tests.integration.relay_connector_standin import GATEWAY_ID, SECRET, Connec
 
 from capabilities.harness import Rig, Step, digest
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, ReplyTarget
-from hermes.gateway.platforms import relay
+from hermes.gateway.platforms import BY_NAME, relay
 from hermes.gateway.relay_links import RelayLinks
 from hermes.gateway.types import MediaKind, Outcome, OutFile, ids
 
@@ -40,6 +40,8 @@ CASES = {
     "delete:legacy": _op("delete", True, text="a preview to remove"),
     "typing": _op("typing"),
     "typing:legacy": _op("typing", True),
+    "reactions": _op("react"),
+    "reactions:legacy": _op("react", True),
     "outbound:image": _op("file", kind="image", name="photo.png"),
     "outbound:voice": _op("file", kind="voice", name="voice.ogg"),
     "outbound:video": _op("file", kind="video", name="clip.mp4"),
@@ -48,8 +50,10 @@ CASES = {
 
 MAIN = r'''
 import os
+from types import SimpleNamespace
 from urllib.parse import quote
 from gateway.config import PlatformConfig
+from gateway.platforms.base import ProcessingOutcome
 from gateway.relay.adapter import RelayAdapter
 from gateway.relay.descriptor import CONTRACT_VERSION, CapabilityDescriptor
 from gateway.relay.ws_transport import WebSocketRelayTransport
@@ -86,6 +90,11 @@ async def custom(adapter, case):
         return {"ok": sent.success and await adapter.delete_message(chat, sent.message_id)}
     if op == "relay_typing":
         await adapter.send_typing(chat)
+        return {"ok": True}
+    if op == "relay_react":   # the processing acks on the user's message (its platform picks the emoji)
+        event = SimpleNamespace(message_id="m-in", source=SimpleNamespace(chat_id=chat, platform="telegram"))
+        await adapter.on_processing_start(event)
+        await adapter.on_processing_complete(event, ProcessingOutcome.SUCCESS)
         return {"ok": True}
     if op == "relay_file":   # as the harness drives every platform's files (its MAIN_DRIVER "file")
         path, kind = os.path.join(case["files"], args["name"]), args["kind"]
@@ -156,6 +165,11 @@ async def step_ours(adapter: Any, connector: Connector, step: Step, files: Path)
                 result = {"ok": sent.outcome is Outcome.OK and await adapter.delete(CHAT, sent.message_id)}
             case "relay_typing":
                 await adapter.typing(CHAT)
+                result = {"ok": True}
+            case "relay_react":
+                working, done, _failed = BY_NAME[FRONTED].reactions or ("", "", "")
+                await adapter.react(CHAT, ids.platform_message_id("m-in"), working)
+                await adapter.react(CHAT, ids.platform_message_id("m-in"), done)
                 result = {"ok": True}
             case "relay_file":
                 file = OutFile(str(files / args["name"]), MediaKind(args["kind"]))

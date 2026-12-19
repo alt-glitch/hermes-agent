@@ -52,6 +52,7 @@ _LIMIT = 1024 * 1024
 LEGACY_OPS = frozenset({"send", "edit", "typing", "follow_up"})
 DEFAULT_LIMIT = 4096   # a descriptor's `max_message_length` of 0 or garbage (main's descriptor.from_json)
 MEDIA_LIMIT = 25 * 1024 * 1024   # the connector refuses a larger upload (contract: mediaStore MEDIA_MAX_BYTES)
+REACTED = 1024   # messages whose reaction is remembered (to remove it when it changes)
 FILES = frozenset({MediaKind.IMAGE, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.VIDEO, MediaKind.DOCUMENT})
 
 
@@ -145,6 +146,7 @@ class Relay:
         self._idle: asyncio.Event | None = None
         self._commands: frozenset[str] = frozenset()
         self._descriptors: dict[str, Frame] = {}
+        self._reacted: dict[tuple[str, str, str], str] = {}   # (platform, chat, message) -> the bot's emoji there
 
     def binding(self, platform: str) -> str:
         """A pending receipt must not follow a changed bot, host or connector after restart."""
@@ -220,6 +222,7 @@ class Relay:
                                 typing=True,
                                 edit=all(self._edits(n) for n in names),
                                 delete=all("delete" in self._ops(n) for n in names),
+                                reactions=all("react" in self._ops(n) for n in names),
                                 files=FILES if all("send_media" in self._ops(n) for n in names) else frozenset())
 
     async def listen(self, sink: Sink) -> None:
@@ -422,7 +425,23 @@ class Relay:
         await self._outbound(chat, {"op": "typing", "chat_id": chat.chat_id})
 
     async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
-        return None
+        """The bot's reaction on a message (None: none), where the connector lists `react`: a changed one is
+        removed, then the new one added (`main`'s processing acks); cosmetic, answers unread."""
+        if "react" not in self._ops(chat.platform):
+            return
+        key = (chat.platform, str(chat.chat_id), str(message_id))
+        before = self._reacted.pop(key, None)
+        if before == emoji and emoji is not None:
+            self._reacted[key] = emoji
+            return
+        frame: dict[str, object] = {"op": "react", "chat_id": chat.chat_id, "message_id": message_id}
+        if before is not None:
+            await self._outbound(chat, {**frame, "emoji": before, "remove": True})
+        if emoji is not None:
+            await self._outbound(chat, {**frame, "emoji": emoji, "remove": False})
+            self._reacted[key] = emoji
+            while len(self._reacted) > REACTED:
+                self._reacted.pop(next(iter(self._reacted)))
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
         raise LookupError("Team Gateway supports text messages.")
