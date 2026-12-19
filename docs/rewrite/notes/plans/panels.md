@@ -6,27 +6,69 @@ Gallery `/home/dev/workspaces/_refs/tmp/panels/gallery/` (each finished screen b
 Judge: `_refs/tmp/panels/bin/judge.sh NAME [scenario...]` (logs `_refs/tmp/panels/judge/NAME.log`).
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes from this file plus `git log rw/panels`.
 
-## Progress board (updated each slice; 2026-12-19 10:45 UTC)
-- Merge points     MP1-MP3 + MP6 landed. MP10 RECORDED at 547372c127 (supersedes MP9 e0d0afb803, MP8, MP7): land
-                   MP10 (+ 55ce299857, 51be3283b1 after it, for the next MP). Full suite pending: full8 re-queued
-                   10:37 at 547372c127 (bin/full8.sh -> tmp/panels/full8.out). Post-merge E2E pending
-                   (post-merge-e2e.out). Integration batch run is the evidence otherwise (LEAD-1215 1).
-- Routes fidelity  [#######---] connections, messaging equal; capabilities 0.18% px; Market shows left-out plugins'
-                               sentence (51be3283b1). Left: Skills tab on main's catalogue, desktop plugins as Market
-                               cards, design-system (a component gallery route; low value).
+## Progress board (updated each slice; 2026-12-19 14:00 UTC)
+- Merge points     MP1-MP3, MP6, MP7 landed; MP10 staged in batch 21. MP11 RECORDED at 4f86631e31 (supersedes MP10).
+                   No worker full suites (LEAD-1219 11): checks + area + E2E of my files are the evidence.
+- Routes fidelity  [########--] connections, messaging equal; capabilities 0.18% px; Market shows left-out plugins'
+                               sentence (51be3283b1); Skills tab on main's catalogue (9c33e81b53); desktop plugins
+                               as Market cards (4f86631e31). Left: design-system (gallery route; low value).
 - Onboarding       [######----] splash cover + newcomer landing done; onboarding run + setup guide SIZED (see task list).
 - MCP              [#########-] live-first test + refresh, OAuth-without-token, oauth relay backend (547372c127);
                                desktop relay half waits on desktop-host's receiver (asked desktop-host.md 10:55).
 - Vault            [#######---] 8/12; manager fill/unlock_prompt/code/save_login are tools'.
 - Billing          [##########] backend 11/11; desktop Plans view, bview=plans, Keep going, monthly cap row; keepGoing
-                               {enabled} fix. Left: the terminal UI's billing screens (not panels'); coverage+shuffle due.
-- Pets             [#########-] pets.thumb + gallery frames (queued 3 at a time); left: info revision (reproduce first).
+                               {enabled} fix; branch cov 92%, 3 shuffled runs green. Left: terminal UI's screens (not mine).
+- Pets             [#########-] pets.thumb + gallery frames (queued 3 at a time); branch cov 85%, 3 shuffled runs green.
+                               Left: info revision (reproduce first), 5 main pet fix replays.
 - Voice            [########--] audited: the 7/17 is a wire artefact; ElevenLabs account voices built (0ee1b59072).
                                Left: stt/tts warm-up leases (asked tools-speech.md 10:30).
 - Toolsets         [######----] terminal picker + Execution backend done; left: computer use, toolset config panel.
 - Memory settings  [##########] done (MP1).
 - SSH Update all   [#---------] sized (needs desktop-v1 main process + shipping's local apply + a remote update RPC).
 - Telemetry        owned by desktop-v1-telem; nothing left for panels beyond the ledger reader (8d362cd707).
+
+## Resume 2026-12-19 13:33 (session 7; LEAD-1219 item 11: NO full suites for workers, ever; E2E own files only)
+- MP10 547372c127 is staged in integration batch 21 (dfba5be848). full8 died with the last session (never ran): moot
+  now (item 11). Merged rewrite/first-principles 3f8e17d5ec -> 5b38e76d22 (contract regenerated, tern rebuilt,
+  --check 0). checks-s21 at 5b38e76d22: ALL CLEAN but renderer casts 45>42 (desktop-v1's).
+- pm1 (post-merge E2E at 51be3283b1) 30/2: capabilities "Skill Hub search" = fixture used resolved_github_id rows
+  that plugins-v1's 78bfd3d246 (main's HermesIndexSource) no longer reads -> network + timeout. Fixed 554d479bb3
+  (identifier rows, offline seeds, main's order: builtin optional first). plugins.e2e "official catalogue shelf":
+  backend answers directsdk on official (scratch RPC, 1.1 s): rerunning (c1.out: capabilities + plugins).
+- c1 (capabilities+plugins at 554d479bb3) 10/1: plugins "official catalogue shelf" = MY test bug from 51be3283b1
+  (claude-subscription-directsdk is a curated pick: it sits in the featured slider, never on the Official shelf).
+  Test now uses singularity. c2 at 9c33e81b53: plugins + deep-links green.
+- 9c33e81b53 Skills tab on main's catalogue: market/skills-market.tsx (CatalogToolbar + CatalogCard +
+  CatalogDiscovery, kind skills: curated featured slider, category shelves), entries.ts mergeSkillEntries (main
+  installedSkillCatalog rules) + featuredPicks(kind), tab row: Hub search (+), Update installed (refresh icon),
+  bulk menu (All switch, Disable unused; whole agent as main, essential excluded). SkillDialog: usage line +
+  "Changes apply to new sessions." skills.tsx deleted. prop skill-catalog 3 (installed-name rule mutation red).
+  NOT built (say when landing): main's public ~100k-skill docs snapshot feed; Hub reached via Hub search.
+  e883ba94aa E2E fixes (bulk menu by keyboard; search for the restored offer). c3 = capabilities rerun.
+- c3 capabilities 9/0 at e883ba94aa. 4f86631e31 desktop plugins as Market cards (entries.desktop, mergeEntries joins
+  a desktop half to the agent plugin of the same id, else row desktop:<id>; card state + problem; switch on = review
+  dialog; plugins/inventory.tsx = DesktopPluginDialog with review inside; options menu names the folder). prop
+  market-packages 1 (mutation: no join -> red). E2E desktop-plugins rewritten to cards: c4 running.
+- MP11 RECORDED 14:10 at 4f86631e31 (see Merge points; told integration.md). Judge s11 routes-portal = s10 (11/15;
+  capabilities differs only by Radio + catalog error text, messaging by api_server/relay + Available order).
+- 3be28202f5 messaging Available to install = main's available_catalog_platforms (catalogue title else name, first
+  sentence, sorted by title; an included port reads as the catalogue lists it). test_messaging_page_vs_main +1
+  (through the dispatcher vs main's recording; dropping the sort goes red). 8aa667ac5f judge backdrop
+  messaging.list re-recorded (connectors.list kept). Judge s12 running.
+- Not mine after reading: STT/TTS leases' desktop half is the composer's voice hooks (desktop-v1) and the backend
+  is tools-speech's (no answer since 10:30); toolset config panel needs main's TOOL_CATEGORIES provider matrix
+  (hermes_cli/tools_config.py, readiness/managed Nous rows) that the rewrite's services/setup/tool_providers.py does
+  not model: a services-setup slice first.
+- Judge s12 routes-portal 11/15: messaging now differs ONLY by main's API server and Relay rows (gateway-v1's).
+- Subsystem proofs (WORKER brief; tmp/panels/cov/run.sh RC TESTS = coverage incl. the stdio server subprocess via
+  cov/site/sitecustomize.py; cov/shuffle.sh SEED TESTS = one process, shuffled ids):
+  * Billing: branch coverage 92% (nous_portal.py 93%, rpc/handlers/billing.py 91%); 3 shuffled runs (11/22/33)
+    18/18 each, nothing left running (shuffle-billing.log); replays: plans view 5 main rules + keep-going bare bool.
+  * Pets: branch coverage 85% (pet_studio 91%, pets handler 84%, store/pets.py 80%, petdex 86%); 3 shuffled runs
+    13/13 each, nothing left running (shuffle-pets.log). Main fix replays for pets: NOT done yet (mutations only).
+  CAUTION: `pytest -q` with an empty id list runs the WHOLE suite; shuffle.sh now refuses an empty list.
+- E2E waiter is now bin/wait-e2e.sh NAME files...: waits for no xvfb-run / bun test runner (every Electron on the
+  host at 13:35 was a leaked ssh-standin window of w0 (12:2x) and desktop-host, reparented to systemd).
 
 ## Resume 2026-12-19 08:40 (session 6, after the weekly usage limit + reboot; LEAD-1219)
 - Worktree clean at 5f3b38239f; integration still d2b7a2f0f0 (already merged).
@@ -170,6 +212,22 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
   (two test-timing fixes fa176f92b8, c1cafbe361; app unchanged).
 
 ## Merge points (newest first)
+
+- MP11 RECORDED 2026-12-19 14:10 (no full suite: LEAD-1219 item 11), head 4f86631e31 = MP10 547372c127 + 55ce299857
+  (pets thumbs 3 at a time) + 51be3283b1 (Market: left-out plugin's sentence, no install) + 5b38e76d22 (merge of
+  rewrite/first-principles 3f8e17d5ec: only contract.ts/tern bundle conflicted, regenerated, --check 0) + 554d479bb3
+  (Skill Hub E2E on main's index rows, offline) + 9c33e81b53/e883ba94aa (Skills tab = main's catalogue) +
+  4f86631e31 (desktop plugins as Market cards). SUPERSEDES MP10 (batch 21 may take this instead, or MP10 then this).
+  Evidence at 4f86631e31: checks.sh s22 ALL CLEAN except `just types` renderer casts 45>42 (desktop-v1's);
+  just desktop test 686/0; renderer property 449/0 (incl. skill-catalog 3, market-packages 1; both mutations red);
+  E2E c3 capabilities 9/0 (e883ba94aa), c4 desktop-plugins + plugins 7/0, c5 capabilities + deep-links + settings
+  19/0 (4f86631e31); area py 80 passed 0 failed with main set (billing + differential, mcp x3, pets, plugins, vault
+  x2, voice, skill hub; py-s22.log). pm1's 2 reds after the 25c222ef28 merge are fixed (one was plugins-v1's
+  index-row change vs my fixture, one my own 51be3283b1 test using a featured plugin).
+  Say when landing: MP10's (1)-(13), plus (14) the Skills tab lists installed + official optional skills; main's
+  public ~100k-skill docs snapshot is not browsed (Hub search reaches the registries); (15) Skills bulk (All, Disable
+  unused) acts on the whole agent as main's, not the filtered view (the old rewrite page did the filtered view);
+  (16) the skill card no longer shows "used N x": the skill's detail does, as main's.
 
 - MP10 RECORDED 2026-12-19 10:37 (full suite pending), head 547372c127 = MP9 + 547372c127 MCP OAuth relay for remote
   backends (mcp.login client_redirect_uri + mcp.login.callback; one acceptance rule for the backend listener and

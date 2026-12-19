@@ -1,11 +1,14 @@
 """Petdex gallery client. Every download, including the next redirect, must use a gallery host."""
 
+import contextlib
+import io
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+from PIL import Image
 
 from hermes.core import tls
 from hermes.store.pets import MAX_BYTES, Pet, PetError, Pets, display_name, valid_name
@@ -65,3 +68,40 @@ def install(store: Pets, slug: str, environ: Mapping[str, str], *, force: bool =
     if not entry:
         raise PetError(f"pet '{slug}' is not in the petdex manifest")
     return store.install(slug, entry.name, _download(entry.url, environ), force=force)
+
+
+THUMB_FRAME = (192, 208)
+"""A petdex sheet's cell; the idle frame is the top-left one (main agent/pet/store.py _THUMB_FRAME_W/H)."""
+THUMB_WIDTH = 96
+"""Drawn at about 40 px; twice that keeps it crisp on HiDPI (main _THUMB_W)."""
+
+
+def thumbnail(store: Pets, slug: str, url: str, environ: Mapping[str, str]) -> bytes | None:
+    """The idle frame of `slug` as a small PNG for the picker (main store.thumbnail_png): from the installed sheet,
+    else from `url` when it is a gallery download; cached under pets/.thumbs where main keeps it. None when there is
+    no readable sheet."""
+    if not valid_name(slug):
+        return None
+    cache = store.root / ".thumbs" / f"{slug}.png"
+    with contextlib.suppress(OSError):
+        return cache.read_bytes()
+    pet = store.load(slug)
+    try:
+        sheet = pet.read_sheet() if pet else _download(url, environ) if url else None
+    except (OSError, PetError, httpx.HTTPError):
+        return None
+    if not sheet:
+        return None
+    try:
+        with Image.open(io.BytesIO(sheet)) as image:
+            frame = image.convert("RGBA").crop((0, 0, min(THUMB_FRAME[0], image.width),
+                                                min(THUMB_FRAME[1], image.height)))
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+    frame = frame.resize((THUMB_WIDTH, round(THUMB_WIDTH * THUMB_FRAME[1] / THUMB_FRAME[0])), Image.Resampling.NEAREST)
+    out = io.BytesIO()
+    frame.save(out, format="PNG")
+    with contextlib.suppress(OSError):
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(out.getvalue())
+    return out.getvalue()

@@ -6,6 +6,7 @@
  * The keyboard handler and this settings page read the same table.
  */
 
+import { s } from '@hermes/desktop-ipc'
 import type { Label } from './catalog'
 
 /** One chord: keys pressed together, in display order (`['Mod', 'Shift', 'M']`). */
@@ -222,19 +223,17 @@ export const actionsPressedBy = (chord: Chord, user: UserBindings): readonly str
     action => action.fixed !== true && chordsOf(action.id, user).some(bound => sameChord(bound, chord)),
   ).map(action => action.id)
 
-/** The user's bindings over the defaults. */
+const chords = s.array(s.array(s.string()))
+
+/** The user's bindings over the defaults; an action whose stored chords are malformed keeps its defaults. */
 export const bindingsFrom = (raw: string | undefined): Readonly<Record<string, readonly Chord[]>> => {
   if (raw === undefined) return {}
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const out: Record<string, readonly Chord[]> = {}
-    for (const [id, chords] of Object.entries(parsed as Record<string, unknown>)) {
-      if (Array.isArray(chords) && chords.every(c => Array.isArray(c) && c.every(k => typeof k === 'string')))
-        out[id] = chords as Chord[]
-    }
-    return out
-  } catch {
-    return {}
+  const parsed = s.parseJsonText(s.jsonObject, raw)
+  if (!parsed.ok) return {}
+  const out: Record<string, readonly Chord[]> = {}
+  for (const [id, stored] of Object.entries(parsed.value)) {
+    const bound = chords.parse(stored)
+    if (bound.ok) out[id] = bound.value
   }
+  return out
 }

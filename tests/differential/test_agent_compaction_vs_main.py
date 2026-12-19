@@ -25,6 +25,7 @@ must be equal. Archive naming alone uses the same fixed clock on both sides, so 
 suffixes, file contents and order can be compared exactly. A separate case advances that clock.
 """
 
+import difflib
 import hashlib
 import json
 import os
@@ -91,7 +92,11 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
                                           # run; one long `Session` would review after turn 10 on its own thread,
                                           # racing the next turn for the scripted provider
                                           + "auxiliary:\n  background_review:\n    enabled: false\n")
-        picture = root / "red.png"
+        # As long as the name `main` gives a kept picture (`upload_` + 8 random characters + `.png`), which the
+        # rewrite does not rename: the turn quoting its path then has the same length on both sides, and the
+        # summarizer's focus hint cuts it at 260 characters at the same place (with a 19-character temp dir the
+        # cut fell inside main's longer name and after ours).
+        picture = root / "upload_redpixel.png"
         if picture_at and not picture.exists():
             from PIL import Image
 
@@ -187,6 +192,12 @@ def comparable(bodies: list[dict]) -> list[dict]:
     return [{**b, "tools": None, "messages": b["messages"][1:]} if b.get("tools") else b for b in bodies]
 
 
+def _diff(ours: dict, theirs: dict) -> str:
+    """The lines that differ, ours against main's (a shuffled run once failed with only the first 200 characters)."""
+    lines = [json.dumps(side, indent=1, sort_keys=True, ensure_ascii=False).splitlines() for side in (ours, theirs)]
+    return "\n".join(difflib.unified_diff(lines[1], lines[0], "main", "ours", n=1, lineterm=""))[:20_000]
+
+
 @pytest.mark.parametrize(("turns", "summary", "summarizer_calls", "overflow_at", "shape"), [
     pytest.param(10, SUMMARY, 1, 0, {}, id="first-compaction"),
     pytest.param(15, SUMMARY, 2, 0, {}, id="second-compaction"),
@@ -202,7 +213,7 @@ def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: st
     assert sum(1 for b in theirs if "tools" not in b) == summarizer_calls
     assert len(ours) == len(theirs)
     for n, (mine, main) in enumerate(zip(ours, theirs, strict=True), start=1):
-        assert mine == as_intended(main), f"request {n} differs"
+        assert mine == as_intended(main), f"request {n} differs:\n{_diff(mine, as_intended(main))}"
     if shape.get("rounds"):  # the case is about the summarizer's input: it must have been sampled
         assert any("chars elided — recover via session_search" in str(b["messages"]) for b in theirs
                    if "tools" not in b)

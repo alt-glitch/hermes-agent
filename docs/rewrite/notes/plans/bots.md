@@ -64,6 +64,12 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
   issued_at under a WSL clock step; main's first read running ROOMS_STEP on the rewrite-created shared-state.db
   while our gateway holds it). Seed 33 also: main's pm worker from test_room_member_turns_vs_main left running at
   teardown under load. So the shuffled bar is NOT met: open item 0 below.
+  13:40 follow-up: the assertion now names the fence/reservation rows, clock and claims on failure (673488f80d).
+  The reproducing set (grants e2e + store_groups + the room differentials, -x) looped 3x at 18e3a7c715 (bots-mp)
+  and 3x at 673488f80d (worktree), side by side: all 6 green (tmp/bots/flake-old.out, flake-new.out). Not yet
+  shown to predate this slice; the next red run will say which case it is.
+  After the candidate: b97d5c6c35 (REASONS: main's Retry of a deferred peer turn replays the same generation;
+  ours closes and starts the next) and 673488f80d (diagnostic message only).
 
 - 2026-12-19 08:50 round 4 start (after the 15-12 usage stop + 19-12 reboot): worktree clean at 18e3a7c715,
   integration unmoved (d2b7a2f0f0, merged). MP 18e3a7c715 re-validated with the new checks.sh (just types added,
@@ -544,9 +550,13 @@ invite flow over connections.dial (mint on the member's connection, register on 
   group with peers allowed (main) but untested beyond the store rule; no differential with main as the HOME.
 
 ## Resume here (next steps, in order) -- rewritten 2026-12-19 11:40
-0. The shuffled-run flake above (test_main_verifies_the_grant_catalog_and_seat_this_gateway_minted under load):
+0. Integration moved to 3f8e17d5ec (13:12) after the candidate: merge it first, then checks.sh + area.
+   The shuffled-run flake above (test_main_verifies_the_grant_catalog_and_seat_this_gateway_minted under load):
    reproduce under load (run it beside the area suite), print issued_at / revoked_before / main's rows when it
    fails, then fix the cause; and stop() in test_gateway_api_sessions_vs_main must reap main's pm worker.
+   Then bring Retry of a held peer turn to main's design (hosted_room_driver._retry_deferred: keep the generation,
+   replay the admission under the same Idempotency-Key, watch that run; refuse while an indeterminate one is active)
+   instead of close-then-next-attempt. wt2/bots-mp is at 18e3a7c715 (flake comparison); move it before reuse.
 1. MP candidate 1cf1686bb9 (top of file). Its full suite waits in the host queue on wt2/bots-mp2 (waiter pid 2480305,
    tmp/bots/full-mp7; LEAD-1215 item 1: recorded as pending). If it reports failures, read
    tmp/bots/full-mp7 and fix in rw/desktop-v1-bots; never move bots-mp2 while it runs.

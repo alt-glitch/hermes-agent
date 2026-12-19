@@ -8,6 +8,7 @@ import { isId, type MessageId, type SessionId } from '@hermes/wire'
 import type { Route } from '../app/routes'
 import type { WindowBasics } from '../app/services'
 import { createBuffer, type ComposerBuffer } from '../composer/buffer'
+import type { PageRequest } from '../conversation/thread-paging'
 import { createDrafts } from '../composer/drafts'
 import { carryUnsent, type RestoredDraftNotice } from '../composer/gone'
 import { isEmptyDraft } from '../composer/draft'
@@ -32,6 +33,10 @@ export interface ChatTab {
   readonly buffer: ComposerBuffer
   /** A search selection for this visit only. Never replay it on restart. */
   readonly reveal: Store<MessageId | null>
+  /** The last PageUp/PageDown pressed for this tab's thread while it had the focus. */
+  readonly page: Store<PageRequest | null>
+  /** Its composer's model picker is open (a failed turn's "Choose a model" opens it). */
+  readonly models: Store<boolean>
   /** undefined follows the machine default, null means the user chose Home. */
   readonly folder: Store<string | null | undefined>
   /** A draft launched inside a named project, even when it has no primary folder. */
@@ -149,6 +154,8 @@ export const createChatTabs = (
       profile,
       buffer,
       reveal: createStore<MessageId | null>(null),
+      page: createStore<PageRequest | null>(null),
+      models: createStore(false),
       folder: createStore<string | null | undefined>(folder),
       project,
     }

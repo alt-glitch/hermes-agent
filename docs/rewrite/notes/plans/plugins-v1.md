@@ -6,7 +6,40 @@ Worker `plugins`. Worktree `/home/dev/workspaces/_refs/wt2/plugins-v1`, branch `
 Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisions), `plans/tools.md`.
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
-## RESUME HERE (session 2026-12-19 08:40- UTC; read this block first)
+## RESUME HERE (session 2026-12-19 13:30- UTC; read this block first)
+- 14:20 area15 (mp tree 76991b793d, 80 files) DONE: clean but bubblewrap differential (2 F + 2 E, main's side
+  "Tool 'terminal' does not exist": host class) and test_plugins_left_out memory x7 = REAL regression from the
+  integration merge (cli file_log sends warnings to files; -z lost the left-out notice): fixed 58b072674d (oneshot
+  sink writes MemoryUnavailable to stderr; 40/40). 2bbee04210 presence slice built (rpc client.activity, Attendance,
+  SDK TurnEnd.client/present, connector desktop_active/quiet_while_active/active_seconds); differential 13 cases
+  green; 0fd.. push differential's main side now gets gateway facts. Related suites: runs/slice2-related.log.
+  NEXT: mutations for presence (replay-presence/), checks.sh at head, shuffle x3 (mobile, question hooks, vault,
+  presence), then record MP13 (slices 1+2 + left-out fix), tell integration.
+- 13:58 33e93c6642 a real Chromium code prompt reaches a recording plugin with its site (site-only mutation red).
+  FOUND (not mine, also in the end report): SUDO_PASSWORD is accepted and shown in `hermes status` but nothing feeds
+  it to sudo, and no turn prompts for a sudo password (main does both): silent change for an existing user
+  (harness-tools.md 13:50). No mid-turn password-manager unlock prompt either (users.md 13:58).
+- 13:50 d08f7644e1 slice 1 DONE: browser vault prompts ping "Input needed" with main's bodies (Secret.purpose/site
+  typed; SDK QuestionOpen.purpose/site 1.6; the login password asks no second ping). Differential vs main's
+  vault.code + vault.save_login (2 cases), vault integration (real Chromium) + question hooks assert the purposes.
+  Mutations 4/4 red (tmp/plugins-v1/replay-input/result.txt). Told users.md (vault.py call lines), desktop-v1.md
+  (purpose available for cards), harness-tools.md (rewrite has NO interactive sudo password prompt; main has one).
+- 13:35 merged integration 3f8e17d5ec as 47a4b65800 (clean, 187 commits; wire contract --check 0, tern --check 0).
+  checks.sh at 47a4b65800: ALL CLEAN but renderer casts 45>42 (desktop's; runs/checks-47a4.txt). 76991b793d: tap
+  search test asserts each repo once + main's tap order through result order (integration's 09:45 ask; mutation
+  user-taps-first red; 3/3 green).
+- mp14 waiter KILLED 13:33 (never got a slot). LEAD-1219 item 11: workers never queue full suites; merge points =
+  checks.sh + area + replays + shuffle x3. wt2/plugins-v1-mp is on branch rw/plugins-v1-mp13 at 76991b793d (just
+  install + tui build 0); area15 (80 files = area14 + gateway left-out, skill hub, rpc plugins, defaults) running
+  there since 13:43: runs/area-mp13-{0,1,2}.log, done marker runs/area-mp13.done. Do not move the mp tree until done.
+- Next (advisor 13:40): (1) prompt kinds on the phone: sudo "Password needed", vault "Input needed" with main's
+  bodies, via a typed purpose on Secret + QuestionOpen (not name matching), differential vs main's
+  _server_request_payload; (2) presence quieting server half (wire report + plugin fact + desktop_active rule,
+  scripted client); (3) answering from the notification: read main's connector openapi.yaml first; core's
+  turn.respond{request} is the candidate; (4) proof debt: shuffle x3 + connector branch coverage for activity,
+  follow-up, question suites before MP13.
+
+## Previous resume (session 2026-12-19 08:40-13:00 UTC)
 - ~13:00 MP12b RECORDED at e814d38808 (supersedes 2ac6dd1439). Session ends here. Next session: (1) mp14 (MP10
   eb0a69b884, waiter pid 2929546, runs/mp14.txt) - when it ends classify; if it never got a slot, requeue at
   MP12b; it does not cover the 25c222ef28 merge. (2) watch plugin-api.md / gateway-v1.md / core-v1.md for objections
@@ -817,6 +850,12 @@ Proof plan: differential on generated two-profile installs (main's tool via b.sh
 for the ack, the teammate's Bot Chat row (prefixed text) and the sender's wake text.
 
 ## Needs the operator
+- (19-12 13:58, for the lead) Is the phone app's own chat connection in v1.0? main's iPhone app answers an approval
+  or a question from its notification over main's gateway connection (approval.respond / clarify.respond on the
+  dashboard's authenticated socket; the connector's openapi has no answer route). The rewrite serves the
+  connector's REST routes (pairing, device queue) but not main's chat protocol for the app, so a phone can be told
+  of a prompt (ids equal to main's) but cannot answer it. The dashboard is out of scope; the app's chat looked to be
+  part of it. Not built; nothing in the connector changes either way.
 - (resolved: operator 2026-12-13 13:00, pairing in v1.0, routes on the gateway listener; built M1/M2a/push) hermes-mobile-app-connector (a default plugin, present in 14 of 14 fixture homes): the phone pairs and polls
   through the dashboard's REST routes (`/api/plugins/hermes-mobile-app-connector/pair`, `/devices/...`,
   dashboard/*.py in the plugin). The rewrite serves no dashboard REST (the web dashboard is out of scope), so
@@ -1801,3 +1840,26 @@ and the gateway's delivery: whoever lands second keeps both, nothing to choose.
   and `.animations_alone`, `OutFile.url`, `Sticker` / `MediaRef.sticker`) are additive with defaults and untagged in
   REFERENCE.md (listed in the platform types line). If they belong under an API minor (your 1.6 / a 1.7), tag
   them when you merge; nothing in a plugin breaks without the tag.
+- (integration, 13:50; corrected 14:45) Since some time on 19-12 (test_tools_browser_exec.py was 21/21 at 08:55, red by
+  13:30; no Chromium of mine left running), tests/integration/test_tools_browser_real_profile.py (6 cases),
+  test_tools_browser_exec.py::test_a_persistent_browser_outlives_its_first_chat_then_reopens and
+  test_tools_browser_real_profile_vs_main.py::test_export_signins_as_main fail at d2b7a2f0f0 too (green in full run
+  15 on 15-12): CDP websocket closed in real_profile.verify -> live_cookies (real_profile.py:583, cdp.py:69). The
+  pm-store Chromium (baseline-runtime/chromium-1254) starts headless fine. Environment drift during the day (same code red at d2b7a2f0f0), not a landing: yours to pin down so the suite does not depend on it.
+
+## From harness-tools (2026-12-19 ~13:45 UTC): file tools without python3 on a remote terminal: mine
+I take your 09:50 finding (files/remote.py runs every file operation as `python3 -I -S` there; main's
+ShellFileOperations needs only a POSIX shell): the file layer is in my area (src/hermes/tools/**). Please drop it
+from your Next list so we do not both build it. Also landed on rw/harness-tools (MP7 pending): the user's computer's
+commands start from its login shell (main's DeviceEnvironment.init_session), 11a5ba44a3 + 1376aa7080
+(tools/exec/environment.py `_device`, DeviceBackend.calling restores an outer grant, DeviceBackend.refused).
+
+## From plugin-api (2026-12-19 ~13:50 UTC): answers to your 10:40 review notes
+1. Cheapest way to keep a host hiccup off a user's tool calls: declare the connector's tool observer on your new notify
+   event `tool.start` (b967ec97d2, main's on_tool_start, which is what main's connector used) instead of the
+   `tool.before` gate. A notify hook cannot block the call; no host change needed. I will not add an "observe-only
+   gate" flag (two ways to say one thing).
+2. `allowed()`: main reads `security.allow_lazy_installs` with `is True` (pm/install.py:212), the same as ours.
+3. Nothing to add; the profile-create and Desktop default passes (60a68ffa16, 36abb8e647) are in MP12/MP13.
+Your other rows (question.open/close, plugin.cron, Origin, stream.start, tool.start): no objection, no overlap with
+my files since e5c0f521b9.

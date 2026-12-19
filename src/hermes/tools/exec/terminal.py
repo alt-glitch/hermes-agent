@@ -9,6 +9,7 @@ Results keep `main`'s keys, order and wording."""
 
 import os
 import shlex
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -77,6 +78,11 @@ YIELDED_NOTE = ("The user sent a message while this command was running, so it w
                 "being killed and is still running. You will be notified when it exits (notify_on_complete). Read the "
                 "user's message and respond to it now; use process_manage(action='poll'|'wait'|'log', session_id=...) "
                 "to check on this command.")
+# Harness item 53 (opt-in, `terminal.background_on_timeout`; `main` always cuts the command at its timeout).
+TIMED_OUT_NOTE = ("This command was still running at its {timeout}s timeout, so it was moved to the background WITHOUT "
+                  "being killed (terminal.background_on_timeout) and is still running. You will be notified when it "
+                  "exits (notify_on_complete); use process_manage(action='poll'|'wait'|'log', session_id=...) to check "
+                  "on it, or process_manage(action='kill', ...) to stop it.")
 WATCH_CONFLICT = ("watch_patterns ignored because notify_on_complete=True; these two flags produce duplicate "
                   "notifications when combined")
 HEARTBEAT_IGNORED = "heartbeat needs notify=true delivery, which this session cannot receive"
@@ -254,11 +260,22 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
             return ctx.cancel.is_set
 
         asked = ctx.yield_asked if ctx.async_delivery else None
-        if asked is not None and isinstance(env.backend, Yielding):
-            ran = env.backend.run_or_yield(script, Path(cwd), units.seconds(timeout), stop=stop, hand_off=asked)
+        adopt = env.policy.background_on_timeout and ctx.async_delivery
+        if (asked is not None or adopt) and isinstance(env.backend, Yielding):
+            due = time.monotonic() + timeout
+            late: list[bool] = []
+
+            def hand_off() -> bool:
+                if adopt and time.monotonic() >= due:
+                    late.append(True)
+                    return True
+                return asked is not None and asked()
+            # Adopted at its timeout: the backend's own cut-off comes later, so the hand-off is what ends the wait.
+            ran = env.backend.run_or_yield(script, Path(cwd), units.seconds(timeout + 60 if adopt else timeout),
+                                           stop=stop, hand_off=hand_off)
             if isinstance(ran, Yielded):
                 launch = Launch(request.command, cwd, True, (), 0, False, False, turn=ctx.turn, call=ctx.call_id)
-                return _yielded(ctx, env, launch, fallback, ran, marker)
+                return _yielded(ctx, env, launch, fallback, ran, marker, timeout if late else None)
             done = ran
         else:
             done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=stop)
@@ -300,18 +317,19 @@ def _shown(ctx: ToolContext, raw: str, command: str, note: str) -> output.Shown:
 
 
 def _yielded(ctx: ToolContext, env: environment.Environment, launch: Launch, fallback: dict[str, str] | None,
-             ran: Yielded, marker: str) -> str:
+             ran: Yielded, marker: str, timed_out: float | None = None) -> str:
     """A person's message arrived while the command ran: it goes on running in the background, the model hears of
     its end (notify_on_complete), and the turn reads the message now. `main`'s keys in `main`'s order (terminal_tool
-    `yielded_to_background`)."""
+    `yielded_to_background`). *timed_out*: it was handed over at that timeout instead (`background_on_timeout`)."""
     procs = environment.processes(ctx, env.policy.daemon_term_grace_seconds)
     job = _Unmarked(ran.job, marker)
     printed = job.seed(ran.output)   # a command that ended just before the hand-off has printed the end line too
     proc = procs.hand(job, launch, printed, env.backend.name)
     seen = _shown(ctx, printed.decode("utf-8", errors="replace"), launch.command, "")
-    result: dict[str, object] = {"output": seen.text, "exit_code": None, "error": None,
-                                 "status": "yielded_to_background", "session_id": proc.id, "pid": proc.job.pid,
-                                 "notify_on_complete": True, "note": YIELDED_NOTE}
+    status, note = ("yielded_to_background", YIELDED_NOTE) if timed_out is None else \
+        ("backgrounded_on_timeout", TIMED_OUT_NOTE.format(timeout=f"{timed_out:g}"))
+    result: dict[str, object] = {"output": seen.text, "exit_code": None, "error": None, "status": status,
+                                 "session_id": proc.id, "pid": proc.job.pid, "notify_on_complete": True, "note": note}
     if fallback:
         result["cwd_fallback"] = _fallback_note(fallback)
     return dumps(result)
