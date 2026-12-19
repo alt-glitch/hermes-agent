@@ -196,7 +196,7 @@ def _chat_table() -> Table[FakeHost]:
                                 groups.CHAT_PAUSE,
                                 elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
                                            "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff",
-                                           "init", "busy", "steer", "btw", "refine"),
+                                           "init", "busy", "steer", "btw", "refine", "reload"),
                                 refused={"bg": NOT_BUILT})
 
 
