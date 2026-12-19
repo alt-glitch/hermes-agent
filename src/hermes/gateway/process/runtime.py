@@ -38,6 +38,7 @@ from hermes.gateway.inbound.chat_commands import Commands, is_command
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router, live_session
+from hermes.gateway.inbound.stickers import Describer
 from hermes.gateway.keys import address
 from hermes.gateway.process.supervisor import Link
 from hermes.gateway.relay_chat import RelayChat, Unserved
@@ -183,6 +184,7 @@ class Runtime:
     acked: dict[str, float] = field(default_factory=dict)
     order: dict[str, asyncio.Lock] = field(default_factory=dict)
     transcribe: Transcriber | None = None
+    describe: Describer | None = None   # the vision side model, for Telegram's stickers
     speaker: Callable[[], HomeSpeech] | None = None
     tree: Mapping[str, Any] = field(default_factory=dict)
     environ: Mapping[str, str] = field(default_factory=dict)   # the launch environment with the profile's .env
@@ -491,7 +493,7 @@ class Runtime:
         label = (media.sender_label(inbound.sender.name, inbound.sender.id)
                  if media.shared(inbound, policy.group_per_user, policy.thread_per_user) else None)
         prepared = await media.prepare(inbound, text, served.adapter, self.home.path, label=label,
-                                        transcribe=self.transcribe, stt=self.settings.stt)
+                                        transcribe=self.transcribe, stt=self.settings.stt, describe=self.describe)
         return prepared.text, tuple(await asyncio.to_thread(self._attach, prepared.images))
 
     def _attach(self, images: list[Any]) -> list[str]:

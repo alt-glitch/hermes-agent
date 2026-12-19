@@ -5,13 +5,13 @@ Each step wraps the result of the one before, so the reply pointer ends up outer
 
 1. the text as written (a merged burst: its parts joined by newlines);
 2. in a chat several people share one session in, the sender's name as `[name] `;
-3. files, fetched through the adapter (at most `LIMIT` bytes) into the profile's media cache
-   (`cache/images`, `cache/audio`, `cache/videos`, `cache/documents`, owner-only files named as
-   `main` names them): an image or sticker becomes an attachment of the turn (the model sees the
-   image itself); a voice note is handed to the transcriber and its words quoted, or the model is
-   told where the audio is; an audio file, a video and any other document get a note saying where
-   they are saved (a small text document's content is inlined where the adapter says its platform
-   does, `AdapterCaps.inline_text_files`);
+3. files, fetched through the adapter (at most `LIMIT` bytes) into the profile's media cache (`cache/images`,
+   `cache/audio`, `cache/videos`, `cache/documents`, owner-only files named as `main` names them): an image or
+   sticker becomes an attachment of the turn (the model sees the image itself), except a sticker the platform
+   describes (Telegram's), which is read as `main`'s line saying what it shows (`stickers`), in place of the
+   text; a voice note is handed to the transcriber and its words quoted, or the model is told where the audio
+   is; an audio file, a video and any other document get a note saying where they are saved (a small text
+   document's content is inlined where the adapter says its platform does, `AdapterCaps.inline_text_files`);
 4. `[Replying to: "..."]` when the message answers another one.
 
 A file the platform will not hand over is skipped with a warning; the turn still runs.
@@ -24,9 +24,11 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.gateway.inbound import stickers
 from hermes.gateway.types import Inbound, MediaKind, MediaRef
 
 if TYPE_CHECKING:
@@ -149,10 +151,15 @@ def cache(home: Path, ref: MediaRef, data: bytes) -> Path:
 
 
 async def prepare(inbound: Inbound, text: str, adapter: Adapter, home: Path, *, label: str | None,
-                  transcribe: Transcriber | None, stt: bool) -> Prepared:
+                  transcribe: Transcriber | None, stt: bool, describe: stickers.Describer | None = None) -> Prepared:
+    for ref in inbound.media:   # a sticker the platform describes is read as `main`'s line, in place of the text
+        if ref.kind is MediaKind.STICKER and ref.sticker is not None:
+            text = await stickers.text(home, ref.sticker, partial(_fetched, adapter, home, ref), describe)
     prepared = Prepared(f"[{label}] {text}" if label and text else text)
     notes: list[str] = []
     for ref in inbound.media:
+        if ref.kind is MediaKind.STICKER and ref.sticker is not None:
+            continue
         try:
             data = await adapter.fetch(ref, LIMIT)
             path = cache(home, ref, data)
@@ -174,6 +181,10 @@ async def prepare(inbound: Inbound, text: str, adapter: Adapter, home: Path, *, 
     if inbound.reply_text:
         prepared.text = f"{reply_pointer(inbound.reply_text, own=inbound.reply_own)}\n\n{prepared.text}"
     return prepared
+
+
+async def _fetched(adapter: Adapter, home: Path, ref: MediaRef) -> Path:
+    return cache(home, ref, await adapter.fetch(ref, LIMIT))
 
 
 async def _heard(transcribe: Transcriber | None, path: Path) -> Heard:

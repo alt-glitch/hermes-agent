@@ -108,10 +108,23 @@ class MediaKind(enum.StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Sticker:
+    """What a platform says of a sticker (Telegram): `unique_id` names the picture across every message that
+    sends it (the gateway describes it once per id), `emoji` and `pack` as the platform names them, and
+    `animated` for one that moves (it is not looked at: the model is told its emoji)."""
+
+    unique_id: str
+    emoji: str = ""
+    pack: str = ""
+    animated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class MediaRef:
     """A file attached to an inbound message, not yet downloaded. `ref` is whatever the adapter's
     `fetch` needs (a Telegram file id, a URL). `duration` in seconds, for voice, audio and video
-    when the platform says (the model is told it when speech-to-text is off)."""
+    when the platform says (the model is told it when speech-to-text is off). `sticker`: what the
+    platform says of a sticker (`MediaKind.STICKER`), where it says it."""
 
     kind: MediaKind
     ref: str
@@ -119,6 +132,7 @@ class MediaRef:
     name: str | None = None
     size: int | None = None
     duration: float | None = None
+    sticker: Sticker | None = None
 
 
 @dataclass(frozen=True, slots=True)

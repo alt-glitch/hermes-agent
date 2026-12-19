@@ -103,6 +103,7 @@ from hermes.gateway.types import (
     Wait,
     ids,
 )
+from hermes.gateway.types import Sticker as StickerInfo
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -696,7 +697,9 @@ def _media(message: Message) -> tuple[MediaRef, ...]:
                 case Document():
                     found.append(MediaRef(kind, item.file_id, item.mime_type, item.file_name, item.file_size))
                 case Sticker():
-                    found.append(MediaRef(kind, item.file_id, None, None, item.file_size))
+                    about = StickerInfo(item.file_unique_id, item.emoji or "", item.set_name or "",
+                                        item.is_animated or item.is_video)
+                    found.append(MediaRef(kind, item.file_id, None, None, item.file_size, sticker=about))
                 case _:
                     continue
     return tuple(found)

@@ -248,7 +248,7 @@ uncompressed transcript. An empty summary string is valid after a successful sav
 The gateway's adapter contract, shared by Hermes' own platforms: `Adapter` (protocol: `caps`, `connect() ->
 Identity`, `listen(sink)`, `render(text)`, `send(out) -> SendResult`, `draft`, `edit`, `delete`, `typing`,
 `react`, `fetch`, `resolve`, `register`, `close`), `Inbound`, `Outbound`, `ChatRef`, `ChatType`, `Sender`,
-`MediaRef`, `MediaKind`, `ReplyTarget`, `Button`, `OutFile`, `OutImage`, `OutPictures`, `OutApproval` (with `Choice`, `Decision`), `ImageLinks`, `SendResult`, `Outcome`, `Wait`, `AdapterCaps`,
+`MediaRef` (with `Sticker`), `MediaKind`, `ReplyTarget`, `Button`, `OutFile`, `OutImage`, `OutPictures`, `OutApproval` (with `Choice`, `Decision`), `ImageLinks`, `SendResult`, `Outcome`, `Wait`, `AdapterCaps`,
 `Length`, `Settle`, `Identity`, `Sink`, `Fatal`, `Command`, `PlatformSetup(name, plugin, token, api_key,
 home_channel, extra, secrets)` with `env(name)`. The rules an adapter keeps are in the module's docstring.
 

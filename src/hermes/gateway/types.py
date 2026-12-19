@@ -31,6 +31,7 @@ from hermes_plugin.platform import (
     Sender,
     SendResult,
     Settle,
+    Sticker,
     Wait,
 )
 
@@ -61,6 +62,7 @@ __all__ = [
     "SendResult",
     "Sender",
     "Settle",
+    "Sticker",
     "ThreadId",
     "UserId",
     "Wait",

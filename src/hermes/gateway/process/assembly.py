@@ -19,6 +19,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.images import NOT_ANALYZED, side_description
+from hermes.core.config.store import ConfigStore
 from hermes.core.home import account_home
 from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
@@ -42,6 +44,7 @@ from hermes.gateway.delivery import display
 from hermes.gateway.delivery.voice import ChatVoice, speech
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.hooks import Hooks
+from hermes.gateway.inbound import stickers
 from hermes.gateway.inbound.access import Access
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Heard
@@ -53,6 +56,7 @@ from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_m
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
 from hermes.gateway.relay_chat import RelayChat
 from hermes.gateway.types import ChatRef, Identity, Inbound
+from hermes.model import turn_request
 from hermes.store.routes import Routes
 
 if TYPE_CHECKING:
@@ -226,6 +230,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       labels=Strings.for_profile(home.path, tree, environ),
                       tree=tree, environ=environ, transcribe=_transcriber(home, environ),
+                      describe=_describer(home, environ),
                       speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path),
                       cwd=chat_cwd(tree, environ))
     forward.bind(runtime)
@@ -314,6 +319,21 @@ def _plugin_platforms(home: Home, environ: Mapping[str, str], runtime: Runtime) 
     for clash in clashes:
         log.warning("%s", clash)
     return specs
+
+
+def _describer(home: Home, environ: Mapping[str, str]) -> stickers.Describer:
+    """A picture described by the profile's vision side model, with its settings as they are when it arrives
+    (`main`'s stickers through `vision_analyze`); None when it cannot be."""
+
+    def look(path: Path, prompt: str) -> str | None:
+        config = ConfigStore(home.path).load(lookup=environ.get)
+        seen = side_description(config, environ, home, turn_request(config.data), path, prompt)
+        return None if seen == NOT_ANALYZED else seen
+
+    async def describe(path: Path, prompt: str) -> str | None:
+        return await asyncio.to_thread(look, path, prompt)
+
+    return describe
 
 
 def _transcriber(home: Home, environ: Mapping[str, str]) -> Transcriber:
