@@ -21,6 +21,12 @@ import type { Transcript } from '../transcript/types'
 
 export interface InterruptedSend {
   readonly refused?: boolean
+  /**
+   * A Retry the server answered `unknown`: the turn ran in a server that died before it ended, so
+   * what it did is unknown and it never runs again under its id (harness 34). Only a new request
+   * sends its words again; main's queue shows it as "Turn lost during restart" with Discard.
+   */
+  readonly lost?: boolean
   readonly draft?: Draft
   readonly input: Send
   readonly attachments: readonly Attachment[]
@@ -64,7 +70,14 @@ export function recoverSends(
         return null
       const draft = parseDraft(field(field(record, 'draft'), 'segments'))
       if (draft && outgoing(draft).text.trim() !== input.text) return null
-      return { input, attachments, at, ...(draft && { draft }), refused: field(record, 'refused') === true }
+      return {
+        input,
+        attachments,
+        at,
+        ...(draft && { draft }),
+        refused: field(record, 'refused') === true,
+        ...(field(record, 'lost') === true && { lost: true }),
+      }
     } catch {
       return null
     }
@@ -89,8 +102,10 @@ export function recoverSends(
     }
   }
   const reconcile = (returned: readonly string[] = []) => {
-    for (const { input } of pending.get()) {
-      if (confirmed(input.request) || returned.includes(input.request)) dismiss(input.request)
+    for (const { input, lost } of pending.get()) {
+      // A lost prompt's row is stored (the dead server stored it before it ran): that confirms
+      // nothing about its turn, so only Discard or a new send retires it.
+      if ((!lost && confirmed(input.request)) || returned.includes(input.request)) dismiss(input.request)
     }
   }
   const refresh = () => {
@@ -129,7 +144,7 @@ export function recoverSends(
     claim(request: RequestId) {
       if (active.has(request) || !pending.get().some(entry => entry.input.request === request)) return null
       const saved = read(key(request))
-      if (!saved || saved.refused || confirmed(request) || restored().includes(request)) {
+      if (!saved || saved.refused || saved.lost || confirmed(request) || restored().includes(request)) {
         refresh()
         return null
       }
@@ -139,10 +154,21 @@ export function recoverSends(
     },
     settle(
       request: RequestId,
-      outcome: 'admitted' | 'refused' | 'unknown',
+      outcome: 'admitted' | 'refused' | 'unknown' | 'lost',
       restore?: (scope: string, request: RequestId) => boolean | void,
     ) {
       if (!active.delete(request)) return
+      if (outcome === 'lost') {
+        const entry = read(key(request))
+        if (entry) {
+          try {
+            kv.set(key(request), JSON.stringify({ ...entry, scope, lost: true }))
+          } catch (error) {
+            report(error)
+          }
+        }
+        return refresh()
+      }
       if (outcome === 'admitted' || confirmed(request)) return dismiss(request)
       if (outcome === 'refused') {
         const entry = read(key(request))
@@ -159,6 +185,25 @@ export function recoverSends(
         }
       }
       refresh()
+    },
+    /**
+     * A lost prompt's words again under `fresh`, a new request (the session exists by now, so no
+     * creation data): journaled before the lost record goes, so a crash in between keeps one of them.
+     */
+    reissue(request: RequestId, fresh: RequestId): InterruptedSend | null {
+      const saved = active.has(request) ? null : read(key(request))
+      if (!saved?.lost) return null
+      const { create: _created, ...input } = saved.input
+      const entry: InterruptedSend = {
+        input: { ...input, request: fresh },
+        attachments: saved.attachments,
+        at: saved.at,
+        ...(saved.draft && { draft: saved.draft }),
+      }
+      kv.set(key(fresh), JSON.stringify({ ...entry, scope }))
+      active.add(fresh)
+      dismiss(request)
+      return entry
     },
     restore(request: RequestId, buffer: ComposerBuffer) {
       const entry = read(key(request))

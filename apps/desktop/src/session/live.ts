@@ -77,6 +77,8 @@ export interface LiveSession {
   readonly ready: Promise<void>
   readonly recovery: ReadStore<readonly InterruptedSend[]>
   retry(request: RequestId): Promise<void>
+  /** Send a lost prompt's words again as a new request (its own id never runs again). */
+  sendAgain(request: RequestId): Promise<void>
   dismiss(request: RequestId): void
   restore(request: RequestId, buffer: ComposerBuffer): boolean
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }>
@@ -359,6 +361,12 @@ export const openSession = (
       return { refused: message, ...(uncertain && { unconfirmed: true }) }
     }
     known = true
+    if (receipt.status === 'unknown') {
+      // Its turn was lost with a server that died while it ran; it never runs again: not working.
+      store.update(t => refuse(t, request))
+      recovery.settle(request, 'lost')
+      return receipt
+    }
     store.update(t => admit(t, request, receipt.status === 'started' ? receipt.turn : null))
     recovery.settle(request, 'admitted')
     return receipt
@@ -464,6 +472,11 @@ export const openSession = (
     retry: async request => {
       if (closed) return
       const entry = recovery.claim(request)
+      if (entry) await deliver(entry)
+    },
+    sendAgain: async request => {
+      if (closed) return
+      const entry = recovery.reissue(request, newRequestId())
       if (entry) await deliver(entry)
     },
     send,
