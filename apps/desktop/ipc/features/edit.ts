@@ -14,7 +14,7 @@ export interface Spelling {
 }
 
 // One word: letters, marks, digits; apostrophes and hyphens only inside.
-const word = s.string({
+export const spellWord = s.string({
   min: 1,
   max: 64,
   pattern: /^[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}'’-]*[\p{L}\p{M}\p{N}])?$/u,
@@ -37,6 +37,6 @@ export const editChannels = {
     }),
   ),
   /** Replace the misspelling with `word`, or add `word` to (or remove it from) the dictionary. */
-  'edit.spell': send(s.object({ action: s.literal('replace', 'learn', 'forget'), word })),
+  'edit.spell': send(s.object({ action: s.literal('replace', 'learn', 'forget'), word: spellWord })),
   'edit.spelling': push(out<Spelling>()),
 } as const

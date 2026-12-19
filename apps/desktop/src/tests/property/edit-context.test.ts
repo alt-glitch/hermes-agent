@@ -137,7 +137,7 @@ test('each row does what it says', () => {
   ])
 })
 
-test("a click in the in-app browser reads Chromium's verdicts; its dictionary is not offered yet", () => {
+test("a click in the in-app browser reads Chromium's verdicts", () => {
   const params: GuestParams = {
     x: 811,
     y: 246,
@@ -159,9 +159,10 @@ test("a click in the in-app browser reads Chromium's verdicts; its dictionary is
     imageUrl: '',
     selection: '',
   })
-  const entries = editEntries(at, { word: 'helo', suggestions: ['hello'] }, actions, key => t.t(key), false)
+  const entries = editEntries(at, { word: 'helo', suggestions: ['hello'] }, actions, key => t.t(key))
   expect(entries.map(entry => entry.key)).toEqual([
     'spell-hello',
+    'spell-add',
     'separator-1',
     'edit-cut',
     'edit-copy',

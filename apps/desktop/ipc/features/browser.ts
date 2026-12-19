@@ -20,7 +20,8 @@
  */
 
 import * as s from '../schema.ts'
-import { invoke, out, profileId, push } from '../define.ts'
+import { invoke, out, profileId, push, send } from '../define.ts'
+import { spellWord } from './edit.ts'
 import type { ProfileId } from '../types.ts'
 
 export type BrowserDirection = 'back' | 'forward' | 'reload' | 'close'
@@ -82,6 +83,21 @@ export const browserChannels = {
       rect: s.optional(s.object({ x: length, y: length, width: length, height: length })),
     }),
     out<string>(),
+  ),
+  /**
+   * The right-click menu's two verbs a page cannot run on its own guest (main's
+   * `context-menu:guest-add-word` and copy image): add `word` to the guest's own dictionary (its
+   * partition's), or copy the picture where its menu was opened. Refused for a guest of another window.
+   */
+  'browser.guestEdit': send(
+    s.union(
+      s.object({
+        guest: s.number({ int: true, min: 1, max: 2 ** 31 - 1 }),
+        action: s.literal('learn'),
+        word: spellWord,
+      }),
+      s.object({ guest: s.number({ int: true, min: 1, max: 2 ** 31 - 1 }), action: s.literal('copyImage') }),
+    ),
   ),
 } as const
 

@@ -54,7 +54,7 @@ hermes:connections:update-managed	kept	ipc:connections.updateManaged	guess	Same.
 hermes:context-menu-spellcheck	kept	ipc:edit.spelling	guess	Same: the misspelling under the pointer.
 hermes:context-menu:copy-image	merged	ipc:edit.run	guess	Copy image is an edit action.
 hermes:context-menu:edit	kept	ipc:edit.run	guess	Same.
-hermes:context-menu:guest-add-word	missing		-	main's preview pane draws a context menu for its webview guest (preview-pane.tsx:1260: edit verbs, inspect, spelling with add-to-dictionary in the guest's session); the rewrite's browser pane has no guest context menu at all (renderer first).
+hermes:context-menu:guest-add-word	kept	ipc:browser.guestEdit	read:main apps/desktop/src/app/chat/right-rail/preview-pane.tsx:1287	Add to dictionary from the in-app browser's menu adds the word in the guest's own partition (addressed by its webContents id, refused for another window's guest); the same channel copies the picture where the guest's menu opened.
 hermes:context-menu:spellcheck	kept	ipc:edit.spell	guess	Same.
 hermes:data-url-read-max:get	merged	ipc:settings.get	guess	dataUrlReadMaxMb is a desktop setting.
 hermes:data-url-read-max:set	merged	ipc:settings.set	guess	As data-url-read-max:get.

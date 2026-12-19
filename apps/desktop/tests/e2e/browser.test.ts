@@ -15,7 +15,9 @@ import { App, clickButton, Driver, Page, stopStandins, TMP, until } from './harn
 
 const GUEST_PAGE = `<!doctype html><title>guest</title>
 <a id="blank" target="_blank" href="/opened-by-click" style="display:block;width:200px;height:60px">open</a>
-<a id="scripted" target="_blank" href="/opened-by-script">scripted</a>`
+<a id="scripted" target="_blank" href="/opened-by-script">scripted</a>
+<img id="picture" width="40" height="30" style="display:block"
+  src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGP8z8DwnwEJMDKgCwAAWJgD/TjEVqMAAAAASUVORK5CYII=">`
 
 let app: App
 let main: Driver
@@ -224,6 +226,31 @@ describe('the in-app browser', () => {
     await Bun.sleep(500)
     expect(await second.eval('location.search')).toBe('?second')
     expect(await main.page.eval('[location.href, history.length]')).toEqual(before)
+  })
+
+  test("Copy image from a guest's right-click menu copies the picture under the pointer", async () => {
+    // A real right click on the guest's picture: main records where the guest's menu opened.
+    const point = await guest.eval<{ x: number; y: number }>(
+      `(() => { const r = document.getElementById('picture').getBoundingClientRect(); return { x: r.x + 10, y: r.y + 10 } })()`,
+    )
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+      await guest.call('Input.dispatchMouseEvent', {
+        type,
+        button: 'right',
+        buttons: type === 'mousePressed' ? 2 : 0,
+        clickCount: 1,
+        ...point,
+      })
+    await main.invoke('clipboard.writeText', { text: 'before' })
+    await main.send('browser.guestEdit', { guest: guestId, action: 'copyImage' })
+    const png = await until(
+      async () => (await main.invoke<Record<string, number> | null>('clipboard.readImage')) ?? null,
+      10_000,
+      'the picture on the clipboard',
+    )
+    expect(Object.keys(png).length).toBeGreaterThan(8)
+    // Another window's guest, or no guest at all, is refused.
+    await main.refusedSend('browser.guestEdit', { guest: 2 ** 31 - 1, action: 'copyImage' })
   })
 
   test('a guest captures to a PNG, whole or cut to a rect', async () => {

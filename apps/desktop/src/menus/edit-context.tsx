@@ -94,8 +94,6 @@ export const editEntries = (
   spelling: Spelling | null,
   actions: EditActions,
   t: (key: MessageKey) => string,
-  /** Add to dictionary is offered (the page's session holds the dictionary). */
-  learn = true,
 ): MenuEntry[] => {
   const sections: MenuEntry[][] = []
   if (target.link !== '') {
@@ -153,17 +151,13 @@ export const editEntries = (
           label: suggestion,
           onSelect: () => actions.spell('replace', suggestion),
         })),
-        ...(learn
-          ? [
-              {
-                kind: 'item' as const,
-                key: 'spell-add',
-                icon: 'book',
-                label: t('contextMenu.edit.addToDictionary'),
-                onSelect: () => actions.spell('learn', spelling.word),
-              },
-            ]
-          : []),
+        {
+          kind: 'item',
+          key: 'spell-add',
+          icon: 'book',
+          label: t('contextMenu.edit.addToDictionary'),
+          onSelect: () => actions.spell('learn', spelling.word),
+        },
       ])
     const selected = field.selected
     sections.push(
@@ -241,6 +235,8 @@ export interface GuestView {
   replaceMisspelling(word: string): void
   inspectElement(x: number, y: number): void
   getBoundingClientRect(): DOMRect
+  /** Its page's webContents id (main's guest verbs are addressed by it). */
+  getWebContentsId(): number
 }
 
 /** What the guest page reported for the click (the webview's `context-menu` params). */
@@ -362,27 +358,31 @@ export const EditContextMenu = () => {
           // The webview's own commands act on its focused page: focus it first, after the menu closed.
           edit: action =>
             afterClose(() => {
+              if (action === 'copyImage')
+                return bridge.send('browser.guestEdit', { guest: guest.view.getWebContentsId(), action })
               guest.view.focus()
-              // A guest's picture section is not drawn: copying its pixels waits for main to reach it.
-              if (action !== 'copyImage') guest.view[action]()
+              guest.view[action]()
             }),
           selectAll: () =>
             afterClose(() => {
               guest.view.focus()
               guest.view.selectAll()
             }),
+          // The guest's dictionary is its own partition's: main adds the word there.
           spell: (action, word) =>
-            afterClose(() => (action === 'replace' ? guest.view.replaceMisspelling(word) : undefined)),
+            afterClose(() =>
+              action === 'replace'
+                ? guest.view.replaceMisspelling(word)
+                : bridge.send('browser.guestEdit', { guest: guest.view.getWebContentsId(), action, word }),
+            ),
           copyText: text => bridge.send('clipboard.writeText', { text }),
           openExternal: url => openLink(services, url),
         }
   const entries = editEntries(
-    guest === null ? open.target : { ...open.target, onImage: false },
+    open.target,
     guest === null ? (field === null ? null : spelling) : open.spelling,
     actions,
     key => t.t(key),
-    // A guest's dictionary is its partition's: Add to dictionary waits for main to reach it.
-    guest === null,
   )
   if (guest !== null) {
     if (entries.length > 0) entries.push({ kind: 'separator', key: 'separator-inspect' })

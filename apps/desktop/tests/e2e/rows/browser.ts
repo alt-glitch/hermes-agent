@@ -13,6 +13,11 @@ export const browserRows = (d: () => Driver): Rows => ({
     expect(await d().invoke<string>('browser.reach', { url, profile: null })).toBe(url)
     expect(await d().refused('browser.reach', { url: '', profile: null })).toContain('url')
   },
+  'browser.guestEdit': async () => {
+    // Copying a guest's picture: browser.test.ts. A word that is no word, or another window's guest, is refused.
+    await d().refusedSend('browser.guestEdit', { guest: 2 ** 31 - 1, action: 'learn', word: 'hermes' })
+    await d().refusedSend('browser.guestEdit', { guest: 1, action: 'learn', word: 'two words' })
+  },
   'browser.capture': async () => {
     // Capturing a real guest: browser.test.ts. A page that is no guest of this window is refused.
     expect(await d().refused('browser.capture', { guest: 2 ** 31 - 1 })).toContain('not in this window')

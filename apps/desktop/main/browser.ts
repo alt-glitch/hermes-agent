@@ -103,6 +103,7 @@ function claimHistoryButtons(event: { preventDefault(): void }, mouse: MouseInpu
 export function browserFeatures(deps: BrowserDeps): BrowserFeature {
   const { windows, log } = deps
   const guests = new WeakSet<WebContents>()
+  const pointer = new WeakMap<WebContents, { readonly x: number; readonly y: number }>()
 
   /** The host may be only an app window showing our own page. */
   const mayHost = (contents: WebContents): boolean => {
@@ -116,6 +117,8 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
     if (media) guest.on('will-navigate', event => event.preventDefault())
     else guests.add(guest)
     guest.on('before-mouse-event', claimHistoryButtons)
+    // Where its right-click menu opened: Copy image copies the picture there.
+    guest.on('context-menu', (_event, params) => pointer.set(guest, { x: params.x, y: params.y }))
     // Deny with no side effect: opening the URL here is GHSA-9f4c-93c8-jc8g's forced-open path.
     guest.setWindowOpenHandler(() => ({ action: 'deny' }))
     guest.on('ipc-message', (_event, channel, url: unknown) => {
@@ -209,20 +212,28 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
     })
   })
 
+  /** One of the caller's own guests (a guest of another window is refused). */
+  const ownGuest = (id: number, windowId: number): WebContents => {
+    const guest = webContents.fromId(id)
+    const host = windows.window(windowId)?.webContents
+    if (guest === undefined || !guests.has(guest) || host === undefined || guest.hostWebContents !== host)
+      throw new Error('That page is not in this window.')
+    return guest
+  }
+
   return {
     handlers: {
       'browser.reach': ({ url, profile }) => deps.reach(profile ?? DEFAULT_PROFILE, url),
-      'browser.capture': async ({ guest: id, rect }, caller) => {
-        const guest = webContents.fromId(id)
-        const host = windows.window(caller.windowId)?.webContents
-        if (
-          guest === undefined ||
-          !guests.has(guest) ||
-          host === undefined ||
-          guest.hostWebContents !== host
-        ) {
-          throw new Error('That page is not in this window.')
+      'browser.guestEdit': (request, caller) => {
+        const guest = ownGuest(request.guest, caller.windowId)
+        if (request.action === 'learn') guest.session.addWordToSpellCheckerDictionary(request.word)
+        else {
+          const at = pointer.get(guest)
+          if (at !== undefined) guest.copyImageAt(at.x, at.y)
         }
+      },
+      'browser.capture': async ({ guest: id, rect }, caller) => {
+        const guest = ownGuest(id, caller.windowId)
         const image = await guest.capturePage()
         if (image.isEmpty()) throw new Error('The page showed nothing to capture.')
         if (rect === undefined) return image.toDataURL()
