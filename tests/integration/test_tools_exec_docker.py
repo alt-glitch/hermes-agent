@@ -89,6 +89,34 @@ def test_directory_and_exports_carry_inside_the_container(throwaway: ToolContext
     assert run(throwaway, command="echo next")["output"] == "next"
 
 
+def test_the_idle_reaper_keeps_the_conversations_files_in_docker_as_main_does(tmp_path: Path) -> None:
+    """main's reaper with docker (probed through b.sh): the container is left running and the next command finds
+    the directory the conversation was in, files and all, and a finished job's log. Here a persistent container is
+    reaped the same way (closed, kept running, found again: a fresh shell); a throwaway one, which `close` removes,
+    is not reaped at all, so its files stay too."""
+    from hermes.tools.exec import environment
+
+    profile = _profile("reap", tmp_path)
+    kept = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    throwaway = _context(tmp_path / "t", "  container_persistent: false\n  docker_network: false\n")
+    try:
+        for ctx, reaped in ((kept, True), (throwaway, False)):
+            made = run(ctx, command="mkdir -p /root/proj && cd /root/proj && export K=v && echo made")
+            assert made["cwd"] == "/root/proj"
+            sid = run(ctx, command="echo from-bg-job", background=True)["session_id"]
+            waited = json.loads(process_manage({"action": "wait", "session_id": sid, "timeout": 30}, ctx))
+            assert waited["status"] == "exited"
+            assert environment.reap(ctx.state, time.monotonic() + 301) is reaped
+            assert run(ctx, command='pwd; ls -d /root/proj 2>&1; echo "K=$K"') == {
+                "output": f"/root/proj\n/root/proj\nK={'' if reaped else 'v'}", "exit_code": 0, "error": None}
+            assert json.loads(process_manage({"action": "log", "session_id": sid}, ctx))["output"] == "from-bg-job"
+    finally:
+        kept.state.close()
+        throwaway.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
+
+
 def test_no_network_and_no_host_files(throwaway: ToolContext) -> None:
     links = run(throwaway, command="ls /sys/class/net")["output"].split()
     assert links == ["lo"]
