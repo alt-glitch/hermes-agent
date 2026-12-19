@@ -14,6 +14,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import pytest
 from tests.differential import oneshot
 
 from hermes.tools import Budget
+from hermes.tools.registry.spillover import Limit
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
@@ -28,6 +30,13 @@ MAIN_PYTHON = oneshot.MAIN_BIN.parent / "python"
 WINDOWS = [None, 0, 4_000, 8_192, 16_384, 32_768, 53_333, 65_536, 100_000, 128_000, 131_072, 166_666, 200_000,
            400_000, 1_000_000, 2_000_000]
 PERSISTED = "<persisted-output>"
+_TOO_LARGE = re.compile(r"^(This tool result was too large \([\d,]+ characters, [\d.]+ [KM]B\)\.)$", re.MULTILINE)
+
+
+def _naming(limit: Limit, result: str) -> str:
+    """`main`'s saved-result notice as this build words it (contracts/intended/REASONS.md, harness 6): the size line
+    also names the room it went over."""
+    return _TOO_LARGE.sub(lambda m: f"{m[1]} {limit.sentence()}", result, count=1)
 
 
 def test_budget_equals_mains_for_every_window(tmp_path: Path) -> None:
@@ -62,7 +71,9 @@ def test_a_parallel_batch_is_cut_to_mains_turn_budget(tmp_path: Path, config: st
     theirs = _results(tmp_path, "main", READS, config)
     ours = _results(tmp_path, "ours", READS, config)
     assert sum(r.startswith(PERSISTED) for r in theirs) == saved
-    assert ours == theirs
+    # read_file results have no cap of their own: each was saved for the batch's room.
+    room = Limit(Budget.for_window(128_000 if config else None).per_batch, batch=True)
+    assert ours == [_naming(room, r) for r in theirs]
 
 
 def test_a_sequential_batch_fits_the_same_room(tmp_path: Path) -> None:
@@ -88,4 +99,4 @@ def test_one_result_is_capped_to_a_share_of_a_small_window(tmp_path: Path) -> No
     theirs = _results(tmp_path, "main", steps, "  context_length: 100000\n")
     ours = _results(tmp_path, "ours", steps, "  context_length: 100000\n")
     assert [r.startswith(PERSISTED) for r in theirs] == [True]
-    assert ours == theirs
+    assert ours == [_naming(Limit(Budget.for_window(100_000).per_result), r) for r in theirs]

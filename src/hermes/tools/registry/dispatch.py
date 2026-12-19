@@ -518,15 +518,15 @@ def result_chars(outcome: ToolOutcome) -> int:
 
 def _spill(call: ToolCall, outcome: ToolOutcome, ctx: ToolContext) -> ToolOutcome:
     """*outcome* with its text (with parts: its largest text part) saved to a file, as `main`'s turn budget does."""
-    home = ctx.home.path
+    home, room = ctx.home.path, spillover.Limit(ctx.budget.per_batch, batch=True)
     if not outcome.parts:
-        content = spillover.cap(outcome.content, call.name, call.id, 0, home)
+        content = spillover.cap(outcome.content, call.name, call.id, 0, home, room)
         return replace(outcome, content=content)
     texts = [(i, p) for i, p in enumerate(outcome.parts) if isinstance(p, TextPart)]
     if not texts:
         return outcome
     index, part = max(texts, key=lambda item: len(item[1].text))
-    saved = spillover.cap(part.text, call.name, f"{call.id}_part{index}", 0, home)
+    saved = spillover.cap(part.text, call.name, f"{call.id}_part{index}", 0, home, room)
     if saved == part.text:
         return outcome
     parts = (*outcome.parts[:index], TextPart(saved), *outcome.parts[index + 1:])
