@@ -19,6 +19,7 @@ from hermes.slash import (
     insights,
     login,
     queue,
+    reload,
     reports,
     rollback,
     session,
@@ -110,6 +111,8 @@ APP_ASIDE = Group[session.Asides]({"btw": session.btw_app})
 CHAT_ASIDE = Group[session.Asides]({"btw": session.btw_chat})
 APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
 CHAT_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_chat})
+APP_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_app})
+CHAT_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_chat})
 REFINE = Group[session.Refines]({"refine": session.refine})
 CHAT_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_chat})
 APP_PERSONALITY = Group[settings.Personas]({"personality": settings.personality_app})

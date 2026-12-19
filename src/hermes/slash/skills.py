@@ -57,24 +57,40 @@ def collision_note(name: str) -> str | None:
     return f"slash command /{slug(name)} unavailable — name taken by built-in; use /skill {name}"
 
 
-def _settings(host: Host) -> SkillSettings:
+def _settings(host: Host, cwd: Path) -> SkillSettings:
     config = Config(host.config)
-    plugins = profile_skill_dirs(host.home, config, host.environ, host.cwd) if host.surface is Surface.CLI else ()
-    return SkillSettings.parse(host.home, config, host.environ, cwd=host.cwd, plugin_dirs=plugins)
+    plugins = profile_skill_dirs(host.home, config, host.environ, cwd) if host.surface is Surface.CLI else ()
+    return SkillSettings.parse(host.home, config, host.environ, cwd=cwd, plugin_dirs=plugins)
 
 
-def skill_commands(host: Host) -> dict[str, SkillCommand]:
-    """`/slug` -> the skill it loads: unique skills this host can offer and has not disabled, first
-    name wins, a slug a built-in command holds is skipped."""
-    settings = _settings(host)
+def skill_commands(host: Host, cwd: Path | None = None) -> dict[str, SkillCommand]:
+    """`/slug` -> the skill it loads: unique skills this host can offer in *cwd* (its own folder by default) and
+    has not disabled, first name wins, a slug a built-in command holds is skipped."""
+    settings = _settings(host, cwd or host.cwd)
     platform = (host.environ.get("HERMES_SESSION_PLATFORM", "gateway") if host.surface is Surface.GATEWAY else "cli")
     catalog = load_catalog(settings)
     commands = command_entries(settings, catalog, platform)
-    offered = {key: SkillCommand(entry.name, entry.record.description or entry.record.summary[:80]
-                                 or f"Invoke the {entry.name} skill") for key, entry in commands.items()}
+    offered = {key: SkillCommand(entry.name, _described(entry)) for key, entry in commands.items()}
     if selector := explicit_command(settings, catalog, platform):
         offered.setdefault("/skill", selector)
     return offered
+
+
+def offered_view(host: Host, cwd: Path) -> tuple[tuple[str, str], dict[str, str]]:
+    """(the key `Offered` keeps it under, {name: description} of the skill commands *host* offers in *cwd*)."""
+    platform = (host.environ.get("HERMES_SESSION_PLATFORM", "gateway") if host.surface is Surface.GATEWAY else "cli")
+    view = {key[1:]: command.description for key, command in skill_commands(host, cwd).items() if key != "/skill"}
+    return (platform, str(cwd)), view
+
+
+def described(commands: Mapping[str, SkillEntry]) -> dict[str, str]:
+    """{name: description} of *commands* (`command_entries`): what `/reload skills` compares (`main`'s
+    `command_snapshot`)."""
+    return {key[1:]: _described(entry) for key, entry in commands.items()}
+
+
+def _described(entry: SkillEntry) -> str:
+    return entry.record.description or entry.record.summary[:80] or f"Invoke the {entry.name} skill"
 
 
 def _available(entry: SkillEntry, settings: SkillSettings, disabled: frozenset[str]) -> bool:
@@ -125,7 +141,7 @@ class ChatSkill:
 
 def chat_command(host: Host, platform: str, key: str, args: str) -> ChatSkill | None:
     """Check the same selection the turn will load, without rendering or recording a use."""
-    settings = _settings(host)
+    settings = _settings(host, host.cwd)
     tokens = [key, *args.split(maxsplit=4)]
     try:
         selected = _resolve(settings, platform, tokens)
@@ -160,7 +176,7 @@ def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) ->
 
 def collision_notes(host: Host) -> list[str]:
     """The note for every skill a built-in command shadows."""
-    settings = _settings(host)
+    settings = _settings(host, host.cwd)
     names = sorted({entry.name for entry in load_catalog(settings).entries})
     return [note for name in names if (note := collision_note(name))]
 

@@ -922,3 +922,40 @@ def test_rollback_restore_answers_as_mains_server(sides: Any, tmp_path: Path) ->
     assert found[True] == ((True, True, "before write_file", "notes.txt", 0), ("first\n", "changed\n"),
                            (True, True, "before write_file", True), ("first\n", "keep\n"))
     assert found[False] == found[True]
+
+
+def _skill(home: Path, name: str, about: str) -> None:
+    folder = home / "skills" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {about}\n---\n\n# {name}\n\nDo the thing.\n")
+
+
+def _reloaded(side: Side) -> str:
+    """`/reload skills` as each terminal UI sends it (`main`'s client calls `skills.reload` itself)."""
+    if side.server.main:
+        return shown(True, side.server.call("skills.reload", {"session_id": side.session}))[0]
+    return shown(False, side.command("/reload skills"))[0]
+
+
+def test_reload_skills_answers_as_mains_terminal_ui(sides: Any) -> None:
+    """`/reload skills` compares a fresh scan with the skill commands the client was last offered (its command
+    list at start, then each reload): a skill installed since is added, a deleted one removed, with the count."""
+    found = {}
+    for main in (True, False):
+        side, home, _log = sides(main)
+        side.turn("hello")
+        side.settled()
+        if main:   # `main`'s `hermes` launcher installs the bundled skills before it starts this server
+            subprocess.run([str(launcher()), str(venv() / "bin" / "python"), "-c",
+                            "from tools.skills_sync import sync_skills; sync_skills(quiet=True)"],
+                           env=side.server.env, cwd=home, check=True, capture_output=True)
+        side.server.call(*(("commands.catalog", {"session_id": side.session}) if main
+                           else ("commands.list", {"session": side.session})))
+        _skill(home, "tea-brewer", "Brew green tea at the right heat.")
+        found[main] = [_reloaded(side), _reloaded(side)]
+        shutil.rmtree(home / "skills" / "tea-brewer")
+        found[main].append(_reloaded(side))
+    assert found[True] == ["Reloading skills...\nAdded skills:\n  - tea-brewer\n40 skill(s) available",
+                           "Reloading skills...\nNo new skills detected.\n40 skill(s) available",
+                           "Reloading skills...\nRemoved skills:\n  - tea-brewer\n39 skill(s) available"]
+    assert found[False] == found[True]

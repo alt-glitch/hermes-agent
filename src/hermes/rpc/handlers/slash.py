@@ -28,11 +28,13 @@ from hermes.agent import (
     SessionOptions,
 )
 from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
+from hermes.agent.notices import skills_reloaded
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.delegation import ChildRunning
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
+from hermes.core.offered import SkillsReloaded
 from hermes.core.units import epoch_seconds, seconds
 from hermes.model import ModelError, RouteError, context_window
 from hermes.model.credentials import AuthStore
@@ -52,6 +54,7 @@ from hermes.slash.queue import Waiting
 from hermes.slash.reply import Choice, SkillLine
 from hermes.slash.reports import Facts
 from hermes.slash.session import SideAnswer, Stopped
+from hermes.slash.skills import offered_view
 from hermes.store import lineage
 from hermes.store.sessions import SessionStore
 
@@ -330,6 +333,17 @@ class ServerHost:
         except SessionBusy:
             raise ValueError(self.strings("gateway.shared.agent_running_retry_later", command="refine")) from None
 
+    def reload_skills(self) -> SkillsReloaded:
+        """`/reload skills`: this surface's skill commands in the conversation's folder scanned again, against
+        what this server last offered for this surface and folder (`Services.skills_offered`)."""
+        key, view = offered_view(self, self.workdir())
+        return self._services.skills_offered.rescan(key, view)
+
+    def note_skills(self, reloaded: SkillsReloaded) -> None:
+        """`main`'s chat note: what changed rides on this conversation's next message, ahead of its words."""
+        if self._session is not None and (reloaded.added or reloaded.removed):
+            self._services.engine.note_next(self._session, skills_reloaded(reloaded.added, reloaded.removed))
+
     def workdir(self) -> Path:
         """The conversation's folder as stored (it is not opened to be read); this host's folder for one not
         stored yet or whose folder is gone."""
@@ -515,7 +529,7 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.AP
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.REFINE, groups.APP_PERSONALITY,
                              groups.TOOLS,
                              groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
-                             groups.CRON, groups.BACKUP,
+                             groups.CRON, groups.BACKUP, groups.APP_RELOAD,
                              elsewhere=CLIENT | OWN)
 
 

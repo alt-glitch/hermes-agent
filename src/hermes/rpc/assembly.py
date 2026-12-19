@@ -19,6 +19,7 @@ from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.core.estop import Estop, paused_reply
 from hermes.core.metrics import DISCARD, Recorder
+from hermes.core.offered import Offered
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.program import Program
 from hermes.rpc import events as ev
@@ -83,6 +84,8 @@ class Services:
     # Password managers unlocked in this process (handlers/vault.py); created on first use.
     vault_sessions: Sessions | None = None
     vault_sessions_lock: threading.Lock = field(default_factory=threading.Lock)
+    # The skill commands this server last offered, per surface and folder: what `/reload skills` compares with.
+    skills_offered: Offered = field(default_factory=Offered)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
