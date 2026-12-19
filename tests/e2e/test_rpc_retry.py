@@ -3,7 +3,6 @@ goes back to the model exactly as it was first sent (the reviewed skill text, it
 second time), and a skill changed since is refused before the exchange is taken back, as `main`'s classic
 REPL does (tests/e2e/test_cli_repl_prompts.py::test_retry_keeps_the_reviewed_skill_and_rejects_a_changed_one...)."""
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,7 @@ world, stdio = conversation.world, conversation.stdio  # the conversation tests'
 
 
 def _requests(log: Path) -> list[dict[str, Any]]:
-    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    return [row["body"] for row in conversation.fake_provider.requests(log) if row["body"].get("tools")]
 
 
 def _users(peer: Any, session: str) -> list[str]:

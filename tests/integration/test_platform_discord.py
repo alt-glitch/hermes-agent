@@ -227,7 +227,7 @@ PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
 def _model_calls(log: Path) -> list[dict[str, Any]]:
     if not log.exists():
         return []
-    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    return [row["body"] for row in fake_provider.requests(log) if row["body"].get("tools")]
 
 
 def test_a_picture_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model(world: World) -> None:

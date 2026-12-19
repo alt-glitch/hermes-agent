@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.e2e.test_gateway_api import Client, api, sse  # noqa: F401  (`api` is the gateway fixture)
+from tests.e2e.test_gateway_api import Client, api, fake_provider, sse  # noqa: F401  (`api` is the gateway fixture)
 
 pytestmark = pytest.mark.platforms("posix")
 Start = Callable[..., tuple[Client, Path]]
@@ -25,7 +25,7 @@ def _json(reply: tuple[int, dict[str, str], bytes]) -> Any:
 
 
 def _turns(log: Path) -> list[dict[str, Any]]:
-    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    return [row["body"] for row in fake_provider.requests(log) if row["body"].get("tools")]
 
 
 def test_a_reserved_session_runs_turns_and_keeps_its_history(api: Start) -> None:  # noqa: F811 (the imported fixture)

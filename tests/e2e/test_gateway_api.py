@@ -104,7 +104,7 @@ def _until(check: Callable[[], bool], proc: subprocess.Popen[bytes], what: str, 
 def model_calls(log: Path) -> list[dict[str, Any]]:
     if not log.exists():
         return []
-    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    return [row["body"] for row in fake_provider.requests(log) if row["body"].get("tools")]
 
 
 def sse(data: bytes) -> list[tuple[str | None, str]]:

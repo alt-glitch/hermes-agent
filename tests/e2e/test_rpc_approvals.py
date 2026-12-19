@@ -97,7 +97,7 @@ def test_denied_runs_nothing_and_the_model_hears_it(stdio: Any, tmp_path: Path) 
     assert ending["end"] == "refused" and ending["refused_by"] == "person" and ending["duration_s"] >= 0
     result = _tool_result(peer, "ap-deny")
     assert result["status"] == "blocked" and "denied" in result["error"].lower()
-    sent = [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    sent = [row["body"] for row in conversation.fake_provider.requests(log) if row["body"].get("tools")]
     assert sent[-1]["messages"][-1]["role"] == "tool"
 
 

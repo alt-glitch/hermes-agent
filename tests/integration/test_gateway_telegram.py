@@ -210,7 +210,7 @@ def _admitted(home: Path, text: str) -> bool:
 def _model_calls(log: Path) -> list[dict[str, Any]]:
     if not log.exists():
         return []
-    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    return [row["body"] for row in fake_provider.requests(log) if row["body"].get("tools")]
 
 
 def _calls_reach(log: Path, count: int, timeout: float = 20) -> None:

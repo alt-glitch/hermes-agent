@@ -3,7 +3,6 @@ server: `RunCommand.create` carries the draft's `NewSession`, so `/diff` reads t
 server's (the profile's), and a turn a command starts (`/init`, a skill) creates the conversation as the draft
 would have (its folder and source), as `main`'s terminal UI does from the folder it was launched in."""
 
-import json
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -24,7 +23,7 @@ def _row(home: Path, session: str) -> tuple[str, str]:
 
 
 def _requests(log: Path) -> list[dict[str, Any]]:
-    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    return [row["body"] for row in conversation.fake_provider.requests(log) if row["body"].get("tools")]
 
 
 def test_a_drafts_commands_read_and_create_in_the_drafts_folder(stdio: Any, tmp_path: Path) -> None:

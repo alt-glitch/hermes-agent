@@ -108,7 +108,7 @@ def environ(home: Path) -> dict[str, str]:
 def chat_requests(log: Path) -> int:
     if not log.exists():
         return 0
-    return sum(1 for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools"))
+    return sum(1 for row in fake_provider.requests(log) if row["body"].get("tools"))
 
 
 @pytest.fixture
@@ -307,7 +307,7 @@ CLARIFY_TURN = [{"tool_calls": [{"name": "clarify", "arguments": {"questions": [
 
 
 def _requests(log: Path) -> list[dict[str, Any]]:
-    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+    return [row["body"] for row in fake_provider.requests(log) if row["body"].get("tools")]
 
 
 def test_a_question_reaches_the_client_and_its_answer_reaches_the_model(stdio: Any) -> None:
