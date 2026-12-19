@@ -77,19 +77,19 @@ def check(path: Path) -> str | None:
     return None if rows == [("ok",)] else "; ".join(str(r[0]) for r in rows[:3])
 
 
-def restore_into(staged: Path, live: Path, *, busy_seconds: float = BUSY_SECONDS) -> None:
+def restore_into(staged: Path, live: Path) -> None:
     """Write the database *staged* into the existing database *live*, page by page.
 
     The live file keeps its inode, mode and owner, so a process that has it open reads the
     restored rows on its next transaction instead of a deleted file's. A live file another
-    process keeps locked past *busy_seconds* fails instead of hanging (Python's `backup`
+    process keeps locked past BUSY_SECONDS fails instead of hanging (Python's `backup`
     retries a busy step forever), with nothing written."""
     source = target = None
-    deadline = time.monotonic() + busy_seconds
+    deadline = time.monotonic() + BUSY_SECONDS
 
     def progress(status: int, _remaining: int, _total: int) -> None:
         if status & 0xFF in _BUSY and time.monotonic() > deadline:
-            raise CopyFailed(f"database remained locked for {busy_seconds:g} seconds")
+            raise CopyFailed(f"database remained locked for {BUSY_SECONDS:g} seconds")
 
     try:
         source = _readonly(staged)
