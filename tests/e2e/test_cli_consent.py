@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from tests.e2e import fake_provider
-from tests.e2e.repl_pty import Terminal
+from tests.e2e.repl_pty import IDE_VARIABLES, Terminal
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.text import strip_ansi
@@ -37,7 +37,7 @@ def launch(root: Path, telemetry: str | None, keys: tuple[str, ...],
         config.write_text(f"model:\n  provider: custom\n  default: fake-model\n  base_url: "
                           f"http://127.0.0.1:{server.server_address[1]}/v1\n{telemetry}")
     (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON", *IDE_VARIABLES))}
     env.update(HERMES_HOME=str(home), HOME=str(root), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                HERMES_NO_UPDATE_CHECK="1")
     try:

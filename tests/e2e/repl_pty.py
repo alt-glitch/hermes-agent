@@ -65,6 +65,9 @@ KEYS = {
     "pagedown": "\x1b[6~",
 }
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
+#: What an IDE's integrated terminal sets. The terminal UI reads them at start for main's `/terminal-setup` hint, so a
+#: test run from such a terminal would see a line its scenario does not have: a test's environment leaves them out.
+IDE_VARIABLES = ("TERM_PROGRAM", "VSCODE_", "CURSOR_TRACE_ID")
 BRACKETED_PASTE = 2004 << 5  # pyte stores private (DEC ?) modes shifted left by five
 
 # Makes the child a session leader that owns the pty as its controlling terminal, so ^C and ^Z

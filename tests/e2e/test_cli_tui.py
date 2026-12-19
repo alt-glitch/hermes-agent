@@ -25,7 +25,7 @@ PROMPT = "\u276f"  # the composer's glyph
 READY = "\u25cf "  # the status line's solid dot: the backend answered
 
 sys.path.insert(0, str(HERE))
-from repl_pty import Terminal  # noqa: E402
+from repl_pty import IDE_VARIABLES, Terminal  # noqa: E402
 
 needs_ui = pytest.mark.skipif(not BUNDLE.is_file() or shutil.which("node") is None,
                               reason="the TUI bundle is built by `just tui build` (apps/tui) and runs on node")
@@ -51,7 +51,7 @@ class World:
             # the metrics-sharing offer already answered, so the classic REPL starts at its prompt
             "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n")
         (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON", *IDE_VARIABLES))}
         # TMPDIR: the active-session file is made here, so the test can see it come and go.
         self.env.update(HERMES_HOME=str(self.home), TMPDIR=str(self.tmp), TERM="xterm-256color", TZ="UTC",
                         LANG="C.UTF-8", LC_ALL="C.UTF-8", HERMES_NO_UPDATE_CHECK="1")
