@@ -14,6 +14,16 @@ from typing import Final
 from hermes.core.home import Home
 
 PLUGIN: Final = "agent-importers"
+NOT_HERE: Final = ("Importing other agents is not available in this version of Hermes, so nothing was imported; "
+                   "the other agent's files are left as they are.")
+"""What `hermes migrate` and first-time setup say without the plugin: it is left out of this version (operator,
+2026-12-13; REASONS)."""
+
+
+def importer_installed(home: Path) -> bool:
+    """Whether the profile at *home* has an `agent-importers` plugin this Hermes can run (written for its plugin
+    API)."""
+    return (home / "plugins" / PLUGIN / "plugin.toml").is_file()
 
 
 @dataclass(frozen=True, slots=True)
