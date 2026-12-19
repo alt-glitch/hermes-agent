@@ -71,7 +71,7 @@ from hermes.model import (
 )
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.model.pictures import PictureLimit
-from hermes.model.think import Scrubber, inline_reasoning, reply_text
+from hermes.model.think import Scrubber, inline_reasoning, reply_text, visible
 from hermes.tools import (
     Answered,
     ImagePart,
@@ -673,8 +673,8 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
     taken = (str(call.get("id") or "") for row in turn.transcript.messages if row.get("role") == "assistant"
              for call in row.get("tool_calls") or ())
     calls = tuple(normalize(call, turn.surface) for call in call_ids.settle(reply.tool_calls, taken))
-    if not calls and not reply_text(text):
-        return _empty(turn, state, reply, text, uid)
+    if not calls and not reply_text(reply.text):   # this reply's own words, as `main` judges the final one
+        return _empty(turn, state, reply, reply.text, uid)
     state.empty_retries = 0
     if calls:   # a landed round re-arms the after-tools nudge and the reasoning reminders (`main`'s tool round)
         state.nudged_after_tools, state.reminders = False, 0
@@ -733,10 +733,11 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageU
     short ends the turn with what arrived. A dropped stream's nudge says the cut was the network's
     (naming a call it was writing); an output cap's says to finish directly."""
     state.continued += 1
-    if reply.text:
-        if reply_text(reply.text):   # a part that was all reasoning leaves no row (`main` appends a non-empty one)
-            turn.transcript.append_assistant(reply, uid=uid)
-        state.parts.append((reply.text, reply.partial))
+    # A part that was all reasoning leaves no row (`main` appends a non-empty one) and nothing to join: an unclosed
+    # block in it would hide the parts after it. The parts are joined from their visible words.
+    if (shown := visible(reply.text)).strip():
+        turn.transcript.append_assistant(reply, uid=uid)
+        state.parts.append((shown, reply.partial))
     if state.continued < CONTINUATIONS:
         if reply.partial and reply.truncated:
             names = (call.name or "?" for call in reply.truncated[:3])

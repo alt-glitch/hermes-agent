@@ -22,7 +22,6 @@ a fallback provider after the retries, and the smaller retry budget for a reques
 """
 
 import random
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -50,12 +49,13 @@ MACHINERY = frozenset({DisplayKind.INTERNAL, DisplayKind.PROCESS, DisplayKind.DE
 REMINDERS = 2
 RETRIES = 3
 
-# `main` routes a reply whose content holds these to the reasoning reminder rather than the after-tools one.
-_INLINE = re.compile(r"<think>|<thinking>|<reasoning>", re.IGNORECASE)
+# `main` routes a reply whose content holds these (any case) to the reasoning reminder rather than the after-tools one.
+_INLINE = ("<think>", "<thinking>", "<reasoning>")
 
 
 def inline_thinking(text: str) -> bool:
-    return bool(_INLINE.search(text))
+    lowered = text.lower()
+    return any(tag in lowered for tag in _INLINE)
 
 
 def housekeeping_line(previous: str | None, names: frozenset[str], visible: str) -> str | None:

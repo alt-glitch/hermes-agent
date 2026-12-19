@@ -32,9 +32,9 @@ boundary = "outside-text"
 why = "a provider's recall cleaned of its own fences and dedented bullets; a reply's or a side model's echoed recall; trivial greetings (main's rule); secrets a hand-off repeats. unfenced() is left only for compaction's as_written: own-text, to move with compaction"
 
 [module."src/hermes/agent/titles.py"]
-count = 7
+count = 6
 boundary = "model-output"
-why = "the title model's JSON, fences and think blocks; main's rules on the words a title is cut from"
+why = "the title model's JSON and fences; main's rules on the words a title is cut from (think blocks: hermes.model.think)"
 
 [module."src/hermes/agent/mutation_check.py"]
 count = 3
@@ -77,9 +77,9 @@ boundary = "outside-text"
 why = "dense-script characters (token estimate), main's stated-intent phrases in user words, a call id made safe"
 
 [module."src/hermes/agent/compaction/summary.py"]
-count = 13
+count = 12
 boundary = "model-output"
-why = "main's anchors (PRs, commits, paths, errors, URLs) taken from the conversation into a summary; the summarizer's think blocks"
+why = "main's anchors (PRs, commits, paths, errors, URLs) taken from the conversation into a summary (think blocks: hermes.model.think)"
 
 [module."src/hermes/agent/compaction/stubs.py"]
 count = 1
