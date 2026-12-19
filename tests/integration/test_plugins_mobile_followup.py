@@ -121,11 +121,11 @@ def test_a_follow_up_is_promised_only_where_one_can_come(tmp_path: Path, platfor
     secrets = secrets if relay else {}
     plugin = testing.FakePlugin(id="hermes-mobile-app-connector", root=PLUGIN, data_dir=tmp_path / "data",
                                 home=tmp_path, secrets=secrets, cron=testing.FakeCron(allowed=allowed))
-    plugin.state = followups = push.setup(plugin)
+    plugin.state = push.setup(plugin)
     bridge.open_store(tmp_path, "default").register("phone-1", "Ada's phone", ["location.read"], TOKEN,
                                                      {"calendar_ids": [], "health_metrics": []}, [])
     answer = LOADED.tool("mobile_location", {"wait_seconds": 0}, plugin, platform=platform, session_id="s-1")
-    followups.close()
+    plugin.close()
     assert ("followup" in answer) is promised
     store = bridge.open_store(tmp_path, "default")
     request_id = json.loads(answer)["id"]

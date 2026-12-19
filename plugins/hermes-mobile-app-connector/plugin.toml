@@ -5,8 +5,9 @@
 # access/`), the same mobile_device tools, the same push notifications for a finished turn's reply and an approval,
 # a question or secret prompt of the terminal's, terminal UI's or desktop's sessions, the follow-up reply a device
 # request answered late schedules (plugin.cron), and the send-only `push` platform (`deliver: push`: a cron job's
-# result reaches the phones). Not yet ported: the desktop-presence quieting (the desktop reports no idle time) and
-# Live Activity snapshots.
+# result reaches the phones), and the Live Activity reports (working agents, as opaque counts). Not yet ported: the
+# desktop-presence quieting (the desktop reports no idle time) and the Live Activity's "writing" status (no hook
+# when a reply starts streaming).
 
 [plugin]
 id = "hermes-mobile-app-connector"
@@ -39,6 +40,26 @@ handler = "push:approval_requested"
 [[hook]]
 event = "question.open"
 handler = "push:question_opened"
+
+[[hook]]
+event = "question.close"
+handler = "push:question_closed"
+
+[[hook]]
+event = "model.request"
+handler = "push:model_requested"
+
+[[hook]]
+event = "tool.before"
+handler = "push:tool_started"
+
+[[hook]]
+event = "tool.after"
+handler = "push:tool_finished"
+
+[[hook]]
+event = "session.end"
+handler = "push:session_ended"
 
 # --- The send-only `push` platform: on with the relay settings in the environment or a phone paired here.
 
