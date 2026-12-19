@@ -207,7 +207,7 @@ hermes:quick-entry:ack	kept	ipc:quickEntry.ack	test:apps/desktop/tests/e2e/windo
 hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	read:main electron/main.ts:16048	Same.
 hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	read:main electron/main.ts:15984	Same.
 hermes:quick-entry:settings:get	kept	ipc:quickEntry.settings	test:apps/desktop/tests/e2e/windows.test.ts	Same.
-hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	test:apps/desktop/tests/e2e/windows.test.ts	Same.
+hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	test:apps/desktop/tests/e2e/windows.test.ts	Same. Differential (19-12 18:50Z): the chord parse and quick-entry.json read equal main's parseQuickEntryShortcut/sanitizeQuickEntrySettings over generated chords (tests/differential/quick-entry-shortcut.test.ts).
 hermes:quick-entry:shown	kept	ipc:quickEntry.shown	test:apps/desktop/src/tests/property/quick-entry.prop.test.ts	Same: re-summoned by the chord, a fresh capture unless a submit is unresolved (main store/quick-entry.ts:281).
 hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	read:main electron/main.ts:12743	Main keeps the latest state and replays it.
 hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	test:apps/desktop/tests/e2e/windows.test.ts	Invoke from the quick-entry window, push to the main window.
