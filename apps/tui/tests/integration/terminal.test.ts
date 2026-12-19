@@ -384,13 +384,13 @@ describe('the new terminal UI against the real backend', () => {
     expect(shown).toMatch(/── Hotkeys ──\s*\n\s*Ctrl\+C +- clear draft/)
     // Asked-for text is printed in full (into the transcript), never folded behind `… N more lines`.
     expect(shown).not.toContain('more lines')
-    // A command is run, never sent to the model as a message (Enter on an open completion list once was): the one
-    // request the model sees is the message typed after it.
+    // A command is run, never sent to the model as a message (Enter on an open completion list once was): what the
+    // model sees starts with the message typed after it (a title request may follow), and /help is in none of it.
     await type(pty, 'hello\r')
     await waitFor(pty, 'the model answered')
     const sent = (await Bun.file(join(world.root, 'requests.jsonl')).text()).trim().split('\n')
-    expect(sent).toHaveLength(1)
-    expect(sent[0]).not.toContain('/help')
+    expect(sent[0]).toContain('hello')
+    for (const request of sent) expect(request).not.toContain('/help')
   }, 60_000)
 
   test('Ctrl+R finds an earlier prompt and Enter puts it in the composer', async () => {

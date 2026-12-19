@@ -5,6 +5,8 @@
 
 import { newRequestId, type CommandResult, type SessionId, type WireClient } from '@hermes/wire'
 import { errorMessage } from '../errors'
+import type { Strings } from '../strings'
+import { helpTail } from '../views/help'
 
 /** Command output longer than this many lines is printed into the transcript rather than as a notice. */
 const NOTICE_LINES = 12
@@ -25,8 +27,8 @@ export interface ServerCommandHost {
   /** The commands offered changed (`/reload skills`): list them again for completion. */
   relist(): void
   quit(): void
-  /** What a bare `/help` adds after the registry's answer: this terminal's own commands and keys. */
-  helpTail(): string
+  /** The words in the person's language (a bare `/help` adds this terminal's own commands and keys in them). */
+  strings(): Strings
   checkDisk(): void
   open(id: SessionId): Promise<void>
   /** A conversation the command is still creating (no row to read yet), followed as a new one. */
@@ -53,7 +55,7 @@ export async function serverCommand(host: ServerCommandHost, line: string): Prom
   // scrolls like any message; a short one is a notice above the composer (designer #30).
   const output =
     /^\/help\s*$/i.test(line) && result.output !== ''
-      ? result.output.trimEnd() + '\n' + host.helpTail()
+      ? result.output.trimEnd() + '\n' + helpTail(host.strings())
       : result.output
   if (output.split('\n').length > NOTICE_LINES) host.print(output)
   else if (output !== '') host.notice(output)
