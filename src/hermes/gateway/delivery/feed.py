@@ -144,9 +144,9 @@ class Later:
 
 @dataclass(frozen=True, slots=True)
 class Answered:
-    """A chat command's reply is in the queue ahead of this (`Later.replied`): the review lines the conversation
-    gave while the command was answered go now (`/refine` starts a review that may end before its reply is
-    said; `main` says the command's reply first)."""
+    """A chat command's reply is in the queue ahead of this (`Later.replied`): the review lines and ended background
+    processes the conversation reported while the command was answered go now (`/refine` starts a review that may
+    end before its reply is said; `/stop` ends processes before it says so; `main` says the command's reply first)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +235,8 @@ class Feed:
         self.started_at = 0.0                   # when this conversation's latest turn started (Unix seconds)
         self.held: list[str] = []               # review lines waiting for the running turn's answer
         self.answering = 0                      # chat commands being answered (`Later`), counted on the loop
-        self.after_reply: list[str] = []        # review lines waiting for those commands' replies
+        # review lines and ended background processes waiting for those commands' replies
+        self.after_reply: list[str | Process] = []
         self.pushed = 0                         # items ever pushed / handled: what `follow` waits on
         self.handled = 0
         self._stepped = asyncio.Event()
@@ -312,8 +313,8 @@ class Feed:
                 self.answering -= 1
                 if not self.answering:
                     waiting, self.after_reply = self.after_reply, []
-                    for line in waiting:
-                        await self._notice("info", line)
+                    for held in waiting:
+                        await (self._notice("info", held) if isinstance(held, str) else self._process(held))
             case ev.TurnStarted(turn=turn, request=request):
                 self._turn_started(turn, request)
             case ev.MessageStarted(turn=turn, message=message):
@@ -658,6 +659,9 @@ class Feed:
         about (`notify`) is reported by the model's own turn, so the chat gets no separate line."""
         served = self.last
         if served is None or not process.finished or process.notify or _to_bot(served):
+            return
+        if self.answering:   # after the command's reply (`/stop` ends the chat's processes, then says so)
+            self.after_reply.append(process)
             return
         text = render.process_finished(process, self.runtime.display(served.target.chat).processes)
         if text:

@@ -708,8 +708,6 @@ def test_agents_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -
     assert masked[False] == masked[True]
 
 
-@pytest.mark.xfail(strict=True, reason="WAITING (gateway): the chat's own /stop arm (inbound/chat_commands.py) does "
-                   "not stop the chat's background processes; ServerHost.stop_work does (asked in gateway-v1.md)")
 def test_stop_in_a_chat_ends_its_background_processes_as_main_does(chats: Callable[..., Chat]) -> None:
     """main's chat /stop between turns ends the background processes the chat started and says so."""
     shown = {}

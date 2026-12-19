@@ -429,23 +429,27 @@ class Commands:
             running = [process.id for process in services.engine.processes(key) if not process.finished]
             return services.live.interrupt(key, None, hold=True), running
 
-        stopped, running = await asyncio.to_thread(stop)
-        ended = [await asyncio.to_thread(services.engine.stop_process, key, process) for process in running]
-        killed = sum(1 for process in ended if process is not None and process.finished)
-        if stopped is None and not killed:
-            await rt.say(route.session, target, rt.labels("gateway.stop.no_active"))
-            return
-        if stopped is not None:
-            self.stopping[route.session] = stopped
-        said = rt.labels("gateway.stop.stopped")
-        if killed:
-            said += "\n" + rt.labels("gateway.stop.processes_stopped", count=killed)
-        held = sum(item.held for item in await asyncio.to_thread(services.live.queued, key))
-        if held:
-            prefix = served.adapter.caps.command_prefix
-            said += "\n" + rt.labels("gateway.stop.held_one" if held == 1 else "gateway.stop.held_other",
-                                     count=held, prefix=prefix)
-        await rt.say(route.session, target, said)
+        later = self._deliverer(route.session, target)   # what ends meanwhile is told after the reply (`main`)
+        try:
+            stopped, running = await asyncio.to_thread(stop)
+            ended = [await asyncio.to_thread(services.engine.stop_process, key, process) for process in running]
+            killed = sum(1 for process in ended if process is not None and process.finished)
+            if stopped is None and not killed:
+                await rt.say(route.session, target, rt.labels("gateway.stop.no_active"))
+                return
+            if stopped is not None:
+                self.stopping[route.session] = stopped
+            said = rt.labels("gateway.stop.stopped")
+            if killed:
+                said += "\n" + rt.labels("gateway.stop.processes_stopped", count=killed)
+            held = sum(item.held for item in await asyncio.to_thread(services.live.queued, key))
+            if held:
+                prefix = served.adapter.caps.command_prefix
+                said += "\n" + rt.labels("gateway.stop.held_one" if held == 1 else "gateway.stop.held_other",
+                                         count=held, prefix=prefix)
+            await rt.say(route.session, target, said)
+        finally:
+            later.replied()
 
     async def _queue(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:
