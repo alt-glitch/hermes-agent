@@ -13,10 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write, write_json
-from hermes.core.json import JsonValue
+from hermes.core.json import JsonObject, JsonValue
 from hermes.core.units import Seconds, seconds
 from hermes.tools.knowledge.skills import hub_registries, hub_search, hub_sources
 from hermes.tools.knowledge.skills.hub_sources import (
@@ -48,14 +47,15 @@ class Results:
     stale: bool = False
 
 
-def _rows(data: bytes) -> list[Any]:
+def _rows(data: bytes) -> list[JsonObject]:
+    """The skill rows of an index or a tap's listing; an entry that is not an object is no row (`main` skips it)."""
     value = json.loads(data)
-    if not isinstance(value, dict) or not isinstance(value.get("skills"), list):
+    if not isinstance(value, dict) or not isinstance(skills := value.get("skills"), list):
         raise ValueError("The Skills Hub index has no skill list.")
-    return value["skills"]
+    return [row for row in skills if isinstance(row, dict)]
 
 
-def _read(cache: Path, fetch: Callable[[], bytes]) -> tuple[list[Any], bool]:
+def _read(cache: Path, fetch: Callable[[], bytes]) -> tuple[list[JsonObject], bool]:
     cached = None
     with suppress(OSError, ValueError):
         cached = _rows(cache.read_bytes())
@@ -159,7 +159,7 @@ def _tap_index(archive: bytes, repo: str, prefix: str) -> bytes:
     return json.dumps({"skills": rows}).encode()
 
 
-def _read_tap(local: Path, tap: Mapping[str, str], repos: Repositories) -> tuple[list[Any], bool]:
+def _read_tap(local: Path, tap: Mapping[str, str], repos: Repositories) -> tuple[list[JsonObject], bool]:
     repo = tap["repo"]
     prefix = _tap(repo, tap.get("path", "skills/"))
     digest = hashlib.sha256(f"v2/{repo}/{prefix}".encode()).hexdigest()
@@ -174,7 +174,7 @@ def _tapped(local: Path, text: str, repos: Repositories, most: int) -> tuple[lis
     be read is passed over, as `main` does."""
     every = (*DEFAULT_TAPS, *taps(local))
 
-    def read(tap: Mapping[str, str]) -> tuple[list[Any], bool] | None:
+    def read(tap: Mapping[str, str]) -> tuple[list[JsonObject], bool] | None:
         try:
             return _read_tap(local, tap, repos)
         except ValueError:
@@ -190,13 +190,12 @@ def _tapped(local: Path, text: str, repos: Repositories, most: int) -> tuple[lis
         rows, old = answer
         stale |= old
         for row in rows:
-            if not isinstance(row, dict) or not isinstance(row.get("identifier"), str):
+            if not isinstance(identifier := row.get("identifier"), str):
                 continue
-            tags = tuple(map(str, row["tags"])) if isinstance(row.get("tags"), list) else ()
+            tags = tuple(map(str, listed)) if isinstance(listed := row.get("tags"), list) else ()
             name, description = str(row.get("name") or ""), str(row.get("description") or "")
             if not _matches(text, name, description, tags):
                 continue
-            identifier = row["identifier"]
             repo = "/".join(identifier.split("/")[:2])
             offer = Offer(identifier, name, description, "", repo, identifier[len(repo) + 1:], source="github",
                           tags=tags)
@@ -279,14 +278,14 @@ def _trust(row: Mapping[str, object], official: frozenset[str]) -> str:
     return "community"
 
 
-def _indexed(rows: Iterable[Any], text: str, official: frozenset[str], most: int = _EACH) -> list[Offer]:
+def _indexed(rows: Iterable[JsonObject], text: str, official: frozenset[str], most: int = _EACH) -> list[Offer]:
     """`main`'s HermesIndexSource.search: the rows naming *text* in their name, description, tags, identifier or
     provider, exact name first, then name prefix, provider, a whole word, a name substring, the rest (index order
     within each); under the identifier and source the index gives them (`hermes skills install` takes each)."""
     scored: list[tuple[int, int, Offer]] = []
-    for i, row in enumerate(r for r in rows if isinstance(r, dict) and r.get("identifier")):
+    for i, row in enumerate(r for r in rows if r.get("identifier")):
         name, provider = str(row.get("name", "")).lower(), _provider(row)
-        tags = tuple(map(str, row["tags"])) if isinstance(row.get("tags"), list) else ()
+        tags = tuple(map(str, listed)) if isinstance(listed := row.get("tags"), list) else ()
         if text and not _matches(text, name, str(row.get("description", "")).lower(), tags,
                                  str(row.get("identifier", "")).lower(), provider):
             continue
@@ -409,7 +408,7 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
     if source != "official":
         http = Http(environ, policy=policy or UrlPolicy())
         issues = []
-        index_rows: list[Any] = []
+        index_rows: list[JsonObject] = []
         indexed: list[Offer] = []
         # `main` asks the Skills index for every source id it stands for (all, hermes-index, a provider), never for
         # one registry named by --source.
@@ -541,17 +540,17 @@ class IndexEntry:
         return self.source in ("github", "skills.sh", "skills-sh")
 
 
-def _entry(rows: Iterable[Any], identifier: str) -> IndexEntry | None:
+def _entry(rows: Iterable[JsonObject], identifier: str) -> IndexEntry | None:
     """`main`'s HermesIndexSource._find_entry: the row with exactly this identifier, else the first whose identifier
     is the same once a source prefix is taken off both."""
-    listed = [r for r in rows if isinstance(r, dict) and isinstance(r.get("identifier"), str)]
-    row = (next((r for r in listed if r["identifier"] == identifier), None)
-           or next((r for r in listed if _bare(r["identifier"]) == _bare(identifier)), None))
+    listed = [(named, r) for r in rows if isinstance(named := r.get("identifier"), str)]
+    row = (next((r for named, r in listed if named == identifier), None)
+           or next((r for named, r in listed if _bare(named) == _bare(identifier)), None))
     if row is None:
         return None
     text = {key: value if isinstance(value := row.get(key), str) else "" for key in
-            ("source", "repo", "path", "resolved_github_id", "description")}
-    return IndexEntry(row["identifier"], text["source"] or "hermes-index", text["repo"], text["path"],
+            ("identifier", "source", "repo", "path", "resolved_github_id", "description")}
+    return IndexEntry(text["identifier"], text["source"] or "hermes-index", text["repo"], text["path"],
                       text["resolved_github_id"], text["description"])
 
 
