@@ -297,7 +297,7 @@ hermes:window-state-changed	kept	ipc:window.changed	read:main electron/main.ts:6
 hermes:window:openBrowser	kept	ipc:window.openBrowser	read:main electron/main.ts:13480	Same.
 hermes:window:openInTerminal	kept	ipc:window.openInTerminal	test:apps/desktop/tests/property/session-terminal.test.ts	Same.
 hermes:window:openInstance	kept	ipc:window.openInstance	read:main electron/main.ts:13474	Same.
-hermes:window:openSession	kept	ipc:window.openSession	read:main electron/main.ts:13461	Same.
+hermes:window:openSession	kept	ipc:window.openSession	read:main electron/main.ts:13461	One window per chat (re-open focuses it, main session-windows.ts openOrFocus), read side by side 16:35Z. main's watch option (a spectator window on a subagent's live chat, opened from status-stack and the delegate tool card, ?watch=1) has no counterpart: the rewrite's page opens no subagent window (desktop-v1's side; the host would carry the flag in the window role).
 hermes:window:readBelow	missing		-	main reads what is below a window (for the HUD); not traced yet.
 hermes:window:relay	kept	ipc:window.relay;ipc:window.relayed	read:main electron/main.ts:13496	Same.
 hermes:window:size	kept	ipc:window.size	test:apps/desktop/tests/property/window-size.test.ts	Same: onboarding's setup chat size, then normal puts back the bounds before onboarding; app-chosen bounds are not saved (main window-growth.ts).
