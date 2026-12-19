@@ -54,6 +54,7 @@ class Computer:
         self.authorize: Answer | None = None
         self.forget_next_exec = False
         self.refuse_next_exec = False
+        self.keeps: int | None = None   # the Desktop keeps only this much of an exec's output (its tail)
         self._lock = threading.Lock()
 
     def connected(self) -> bool:
@@ -94,7 +95,10 @@ class Computer:
         env = {"HOME": str(self.root), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"}
         done = subprocess.run(["bash", "-c", params["command"]], cwd=self.root, env=env, capture_output=True,
                               input=params.get("stdin", ""), text=True, timeout=params["timeout_s"])
-        return {"output": done.stdout + done.stderr, "exit_code": done.returncode}
+        output = done.stdout + done.stderr
+        if self.keeps is not None and len(output) > self.keeps:
+            return {"output": output[-self.keeps:], "exit_code": done.returncode, "truncated": True}
+        return {"output": output, "exit_code": done.returncode}
 
     def methods(self) -> list[str]:
         return [method for method, _ in self.sent]
@@ -198,6 +202,20 @@ def test_a_login_snapshot_the_app_refused_is_taken_again_under_the_same_grant(
     assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
     assert computer.methods().count("device.authorize") == 1
     assert computer.methods().count("device.exec") == 3   # the refused seed, the seed, the command
+    close(ctx.state)
+
+
+def test_a_broad_search_on_the_users_computer_fits_what_the_desktop_keeps(tmp_path: Path, computer: Computer) -> None:
+    """The Desktop keeps about the last 1 MiB of an exec's output (main's device.py fetches in 512 KiB chunks for it).
+    A search matching far more than that still answers its page, and says there is more."""
+    (computer.root / "big").mkdir()
+    for n in range(40):
+        (computer.root / "big" / f"f{n:02}.txt").write_text("".join(f"needle {i} {'x' * 60}\n" for i in range(800)))
+    computer.keeps = 1024 * 1024
+    ctx = _context(tmp_path, computer)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    found = call("search_files", pattern="needle", path="big", device="user")
+    assert found["matches_text"].count("needle") == 50 and found["truncated"] is True, str(found)[:300]
     close(ctx.state)
 
 

@@ -112,6 +112,7 @@ class PeerReply(TypedDict, total=False):
     items: list[str]
     lines: list[str]
     omitted: int
+    cut: bool                           # a search's output reached the bound: there may be more rows
 
 
 def expand(raw: str, home: Path) -> Path:
@@ -125,10 +126,11 @@ class Guard:
 
     def __init__(self, settings: GuardSettings, home: Path, homes: tuple[Path, ...], cwd: Path,
                  resolve: Callable[[Path], Path],
-                 judge: Callable[[Path, Path, tuple[Path, ...], tuple[str, ...]], Instruction | None]) -> None:
-        self.control, self.cwd, self.resolve, self.judge = settings, cwd, resolve, judge
+                 judge: Callable[[Path, Path, tuple[Path, ...], tuple[str, ...]], Instruction | None],
+                 expand: Callable[[str], Path]) -> None:
+        self.control, self.cwd, self.resolve, self.judge, self.expand = settings, cwd, resolve, judge, expand
         self.home, self.homes = home, homes
-        self.safe = tuple(resolve(expand(p, home)) for p in settings["roots"])
+        self.safe = tuple(resolve(expand(p)) for p in settings["roots"])
         self.blocked = {resolve(base / name) for base in homes for name in settings["files"]}
         self.blocked_dirs = {resolve(base / name) for base in homes for name in settings["dirs"]}
         self.protected = {resolve(home / name) for name in settings["user_files"]}
@@ -148,7 +150,7 @@ class Guard:
         for base in tuple(homes):
             if (base / "profiles").is_dir():
                 homes.update(p.resolve() for p in (base / "profiles").iterdir() if p.is_dir())
-        return cls(settings, home, tuple(homes), Path.cwd(), Path.resolve, judge)
+        return cls(settings, home, tuple(homes), Path.cwd(), Path.resolve, judge, lambda raw: Path(raw).expanduser())
 
     def check(self, path: Path, write: bool) -> None:
         if (path.name.casefold() in self.control["env"] or path in self.blocked
@@ -164,7 +166,7 @@ class Guard:
                 raise PermissionError(f"Write denied to protected file: {path}")
 
     def path(self, raw: str, *, write: bool, entry: bool = False) -> Path:
-        path = self.cwd / expand(raw, self.home)
+        path = self.cwd / self.expand(raw)
         named = self.resolve(path.parent) / path.name
         resolved = self.resolve(path)
         self.check(resolved, write)

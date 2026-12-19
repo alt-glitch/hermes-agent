@@ -279,6 +279,29 @@ def test_search_without_ripgrep_there_answers_with_find_and_grep_as_main_does(tm
     assert (shutil.which("rg", path=tools) is None) is shell
 
 
+def test_a_python3_older_than_3_9_is_passed_over_for_shell_commands(tmp_path: Path) -> None:
+    """A host whose `python3` is older than the peer needs (RHEL 8's 3.6) answers through shell commands, as a host
+    with no Python does, instead of failing every file call."""
+    ctx = _context(tmp_path)
+    tools = Path(_shell_only(tmp_path))
+    old = tools / "python3"   # the real interpreter, made to report 3.6 before it runs the launcher's code
+    old.write_text(f"#!/bin/sh\nexec {sys.executable} -I -S -c 'import sys; sys.version_info = (3, 6, 8); "
+                   "exec(compile(sys.argv[1], \"peer\", \"exec\"))' \"$4\" \"$5\"\n")
+    old.chmod(0o755)
+    _mount(ctx, tmp_path / "sandbox", path=str(tools))
+    (tmp_path / "sandbox" / "a.txt").write_bytes(b"alpha\n")
+    assert json.loads(read_file({"path": "a.txt"}, ctx))["content"] == "1|alpha"
+    assert ctx.state.extra["exec.environment"].python_peer is False
+
+
+def test_a_named_users_home_is_expanded_where_python_reads_the_files(tmp_path: Path) -> None:
+    """`~name/...` is that user's home there, as `Path.expanduser` reads it (the Python peer's expansion before the
+    guard was rebuilt from facts)."""
+    ctx = _context(tmp_path)
+    answer = json.loads(read_file({"path": "~root/hermes-no-such-file"}, ctx))
+    assert "/root/hermes-no-such-file" in json.dumps(answer) and "~root" not in json.dumps(answer), answer
+
+
 def test_remote_denials_and_validation_never_land_an_earlier_change(tmp_path: Path) -> None:
     ctx = _context(tmp_path)
     sandbox = tmp_path / "sandbox"

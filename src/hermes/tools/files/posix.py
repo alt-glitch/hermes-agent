@@ -23,7 +23,7 @@ from pathlib import Path, PurePosixPath
 from hermes.tools.files import page
 from hermes.tools.files.completion import completion_plan, pick
 from hermes.tools.files.instruction_match import instruction
-from hermes.tools.files.worker import Expected, Guard, PeerReply, PeerRequest
+from hermes.tools.files.worker import Expected, Guard, PeerReply, PeerRequest, expand
 
 # A script and its stdin, run there -> its stdout (raises ValueError when it could not run).
 type Run = Callable[[str, bytes | None], bytes]
@@ -149,7 +149,9 @@ def _guard(request: PeerRequest, run: Run) -> tuple[Guard, str, str]:
     found = pairs.decode("utf-8", "surrogateescape").split("\0")[:-1]
     resolve = _Resolved(dict(zip(found[::2], found[1::2], strict=True)))
     there = tuple(dict.fromkeys(Path(h) for h in homes.decode("utf-8", "surrogateescape").split("\0")[:-1]))
-    guard = Guard(settings, Path(home.decode("utf-8", "surrogateescape")), there, Path(cwd), resolve, instruction)
+    where = Path(home.decode("utf-8", "surrogateescape"))
+    # `~` and `~/...` as the first exchange read them there (`__hkey`); a `~name` stays a name, as the shell left it.
+    guard = Guard(settings, where, there, Path(cwd), resolve, instruction, lambda raw: expand(raw, where))
     return guard, kind.decode("ascii", "replace").strip(), profile.decode("utf-8", "surrogateescape")
 
 
@@ -404,8 +406,10 @@ def _complete(path: Path, request: PeerRequest, guard: Guard, profile: str, run:
     return {"items": list(pick(entries, shown, partial, request["kind"], request["limit"]))}
 
 
-# At most this much of a search's output comes back (the rows a page needs are far fewer; a row is a path and a line).
-_SEARCH_BYTES = 4 * 1024 * 1024
+# At most this much of a search's output comes back, so the whole answer (base64) fits in what the Desktop keeps of
+# an exec's output, about 1 MiB (`main`'s device.py moves files in 512 KiB chunks for it). The rows a page needs are
+# far fewer; a row cut at the bound is dropped and the answer says there is more.
+_SEARCH_BYTES = 512 * 1024
 
 
 def _search(path: Path, request: PeerRequest, guard: Guard, kind: str, run: Run) -> PeerReply:
@@ -442,7 +446,10 @@ def _search(path: Path, request: PeerRequest, guard: Guard, kind: str, run: Run)
         'rm -f -- "$__herr" "$__herr.out"',
     ]
     engine, out, err = _sections(_run(run, _script(*lines)), marker)
-    text, listing = out.decode("utf-8", "replace"), request["listing"]
+    listing, cut = request["listing"], len(out) >= _SEARCH_BYTES
+    if cut:   # the last row may be cut short
+        out = out[:out.rfind(b"\0" if listing and engine == b"rg" else b"\n") + 1]
+    text = out.decode("utf-8", "replace")
     rows: list[tuple[str, str]] = []   # (the file, the row as the caller reads it)
     if engine == b"rg":
         for row in (text.split("\0") if listing else text.split("\n")):
@@ -467,7 +474,7 @@ def _search(path: Path, request: PeerRequest, guard: Guard, kind: str, run: Run)
         found.append(row)
         if len(found) >= request["fetch"]:
             break
-    return {"lines": found, "omitted": omitted}
+    return {"lines": found, "omitted": omitted, "cut": cut}
 
 
 # A match row (`path:line:text`) or a context row (`path-line-text`) as rg and grep print them.

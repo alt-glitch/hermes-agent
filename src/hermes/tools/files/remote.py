@@ -34,6 +34,9 @@ from hermes.tools.registry.types import ToolContext
 # The peer's source comes first on stdin (one base64 line) and the request after it, so the command line stays short
 # (Windows caps one at 32,767 characters) and no shell or argument quoting touches the code.
 _LAUNCH = """__hermes_peer='import base64, sys
+if sys.version_info < (3, 9):
+    print("__HERMES_NO_PYTHON__")
+    sys.exit(127)
 exec(compile(base64.b64decode(sys.stdin.buffer.readline()), "peer", "exec"))'
 for __hermes_py in python3 python; do
   __hermes_at=$(command -v "$__hermes_py") || continue
@@ -196,7 +199,7 @@ class Peer:
                               query={"target": q.target, "pattern": q.pattern, "mode": q.mode, "context": q.context,
                                      "file_glob": q.glob, "glob": words[2] if q.target == "files" else None,
                                      "multiline": multiline})
-        rows = search._parsed(result["lines"], q, None, warning)
+        rows = search._parsed(result["lines"], q, "output_limit" if result.get("cut") else None, warning)
         if "matches" in rows:
             rows["matches"] = [(path, n, paths.redact_file_text(text, path, self.ctx))
                                for path, n, text in rows["matches"]]
