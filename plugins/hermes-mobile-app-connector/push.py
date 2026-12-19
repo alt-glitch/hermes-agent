@@ -23,7 +23,7 @@ from pathlib import Path
 from hermes_plugin import Plugin
 from hermes_plugin.hooks import ApprovalRequest, QuestionOpen, TurnEnd, TurnStart
 
-from . import bridge, pairing, privacy
+from . import bridge, continuation, pairing, privacy
 from .profile import Profile
 
 log = logging.getLogger(__name__)
@@ -165,30 +165,52 @@ def failure(status: int, response: str) -> str:
 DELIVERIES = Deliveries()
 
 
-def setup(plugin: Plugin) -> None:
+def setup(plugin: Plugin) -> continuation.Followups:
+    """The activation's follow-up replies (`plugin.state`); queued notifications get 5 s to go out at close."""
+    followups = continuation.Followups(plugin)
+    plugin.on_close(followups.close)
     plugin.on_close(lambda: DELIVERIES.flush(5.0))
+    return followups
+
+
+def followups(plugin: Plugin) -> continuation.Followups | None:
+    """What `setup` made in this process (None before it ran)."""
+    state = plugin.state
+    return state if isinstance(state, continuation.Followups) else None
+
+
+def can_deliver_followup(plugin: Plugin) -> bool:
+    """main's rule: a follow-up is promised only when a push could carry it (the relay settings resolve)."""
+    profile = Profile(plugin)
+    relay_url, install_key = pairing.relay_settings(profile, extra=pairing.configured_extra(profile))
+    return bool(relay_url and install_key)
 
 
 # --- what notifies -----------------------------------------------------------------------------------
 
 
 class Turns:
-    """The surface each running turn came from (turn.start), read back at its end."""
+    """The surface each running turn came from and what its person asked (turn.start), read back later in the
+    turn: the reply's notification, a device request's follow-up (main's `user_task`)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._platforms: dict[str, str] = {}
+        self._turns: dict[str, tuple[str, str]] = {}
 
-    def started(self, session_id: str, platform: str) -> None:
+    def started(self, session_id: str, platform: str, task: str) -> None:
         with self._lock:
-            self._platforms.pop(session_id, None)
-            self._platforms[session_id] = platform
-            while len(self._platforms) > 256:
-                self._platforms.pop(next(iter(self._platforms)))
+            self._turns.pop(session_id, None)
+            self._turns[session_id] = (platform, task)
+            while len(self._turns) > 256:
+                self._turns.pop(next(iter(self._turns)))
 
     def platform(self, session_id: str) -> str:
         with self._lock:
-            return self._platforms.get(session_id, "")
+            return self._turns.get(session_id, ("", ""))[0]
+
+    def task(self, session_id: str) -> str:
+        with self._lock:
+            return self._turns.get(session_id, ("", ""))[1]
 
 
 TURNS = Turns()
@@ -232,7 +254,7 @@ def origin(plugin: Plugin, session_id: str, source: str) -> dict:
 
 
 def turn_started(event: TurnStart, plugin: Plugin) -> None:
-    TURNS.started(event.session_id, (event.platform or "").strip().lower())
+    TURNS.started(event.session_id, (event.platform or "").strip().lower(), event.message)
 
 
 def turn_ended(event: TurnEnd, plugin: Plugin) -> None:

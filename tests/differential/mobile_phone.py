@@ -68,6 +68,11 @@ STEPS: list[dict[str, Any]] = [
     {"http": "GET", "path": "/sessions/silent"},
 ]
 
+TASK = "Ask the phone."  # the person's message of the turn whose tool calls the phone (main's `user_task`)
+# What a scheduled follow-up reply is, compared whole (main's cron.plugin_api.ensure_named_job record).
+JOB_FIELDS = ("name", "prompt", "schedule_display", "repeat", "deliver", "enabled_toolsets", "enabled", "state",
+              "skills", "script", "no_agent", "model", "provider")
+
 Http = Callable[[str, str, dict[str, str], bytes | None], tuple[int, Any]]
 Tool = Callable[[str, dict[str, Any]], Any]
 _HEX = re.compile(r"^[0-9a-f]{32}$")
@@ -75,9 +80,10 @@ _STABLE = ("install_key", "install_id", "preview_key", "lease")
 _TIMES = ("created_at", "expires_at", "last_seen", "issued_at", "seen")
 
 
-def play(steps: list[dict[str, Any]], http: Http, tool: Tool) -> list[dict[str, Any]]:
+def play(steps: list[dict[str, Any]], http: Http, tool: Tool, names: dict[str, str] | None = None
+         ) -> list[dict[str, Any]]:
     state: dict[str, str] = {}
-    names: dict[str, str] = {}
+    names = {} if names is None else names
     out = []
     for step in steps:
         step = json.loads(_fill(json.dumps(step), state))
@@ -94,6 +100,16 @@ def play(steps: list[dict[str, Any]], http: Http, tool: Tool) -> list[dict[str, 
         out.append({"step": f"{step['http']} {_stable(step['path'], names)}", "status": status,
                     "answer": _stable(answer, names)})
     return out
+
+
+def jobs(path: Any, names: dict[str, str]) -> list[dict[str, Any]]:
+    """The scheduled jobs in a profile's `cron/jobs.json` (*path*), as `play` names run-specific values."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            records = json.load(handle).get("jobs", [])
+    except FileNotFoundError:
+        records = []
+    return [_stable({key: record.get(key) for key in JOB_FIELDS}, names) for record in records]
 
 
 def _fill(text: str, state: dict[str, str]) -> str:
