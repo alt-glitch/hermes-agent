@@ -3,7 +3,7 @@
 Each event has one composition rule, so a hook author knows what an answer does without reading Hermes:
 
 - notify (session.start, session.end, turn.end, model.request, model.response, subagent.start,
-  subagent.end, approval.request, approval.response, curator.end): the answer is ignored; a hook that raises or
+  subagent.end, approval.request, approval.response, question.open, question.close, curator.end): the answer is ignored; a hook that raises or
   overruns its deadline is logged and the session goes on.
 - contribute (turn.start): returned text is added, in plugin order, as context to the model's copy of
   the user's message; a failing hook adds nothing.
@@ -171,6 +171,44 @@ class ApprovalResponse:
 
 
 @dataclass(frozen=True, slots=True)
+class Asked:
+    """One question of a clarify, as the person sees it: `choices` best first, empty for a free-text answer."""
+
+    id: str
+    question: str
+    choices: tuple[str, ...] = ()
+    multi_select: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class QuestionOpen:
+    """The conversation waits on a person (1.6): every question a turn puts to them, whichever surface shows it.
+    `kind`: `approval` (a command to allow; `approval.request` comes first with its rules), `clarify` (`questions`,
+    asked together), `secret` (a value for the variable `name`, never handed to a plugin). `prompt` is what the
+    person reads first: the command, the first question, the secret's description. `question_id` names it in
+    `question.close` (and is the `request_id` of an approval). Text is as the person sees it: a plugin that sends
+    it anywhere redacts it (`plugin.redact`)."""
+
+    session_id: str
+    question_id: str
+    kind: str
+    prompt: str
+    questions: tuple[Asked, ...] = ()
+    name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class QuestionClose:
+    """The wait is over (1.6): `outcome` `answered`, `cancelled` (the turn stopped or the host withdrew it),
+    `timed_out` or `undelivered` (no surface could show it). Never carries the answer."""
+
+    session_id: str
+    question_id: str
+    kind: str
+    outcome: str
+
+
+@dataclass(frozen=True, slots=True)
 class Block:
     """`tool.before` answer: do not run the call; the model is told *reason*."""
 
@@ -200,6 +238,8 @@ EVENTS: Mapping[str, tuple[type, str]] = {
     "subagent.end": (SubagentEnd, NOTIFY),
     "approval.request": (ApprovalRequest, NOTIFY),
     "approval.response": (ApprovalResponse, NOTIFY),
+    "question.open": (QuestionOpen, NOTIFY),
+    "question.close": (QuestionClose, NOTIFY),
 }
 """Event name -> (the class a hook is handed, its composition rule)."""
 

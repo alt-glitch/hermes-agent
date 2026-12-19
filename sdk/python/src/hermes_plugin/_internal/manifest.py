@@ -42,7 +42,8 @@ _PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?==[A-Za-z0-
 # check there), named here so reading a manifest does not build the event classes.
 HOOK_EVENTS = frozenset({
     "session.start", "session.end", "curator.end", "turn.start", "turn.end", "model.request", "model.response",
-    "tool.before", "tool.after", "subagent.start", "subagent.end", "approval.request", "approval.response"})
+    "tool.before", "tool.after", "subagent.start", "subagent.end", "approval.request", "approval.response",
+    "question.open", "question.close"})
 SettingType = Literal["string", "integer", "number", "boolean", "list", "secret"]
 SlotType = Literal["time", "enum", "weekdays", "text"]
 SETTING_TYPES = get_args(SettingType)
@@ -633,6 +634,10 @@ class _Reader:
             for index, hook in enumerate(fields["hooks"]):
                 if hook.event == "curator.end":
                     self.problem(f"hook[{index}].event", 'requires api = "1.3" or later')
+        if api is not None and api < ApiVersion(1, 6):
+            for index, hook in enumerate(fields["hooks"]):
+                if hook.event in ("question.open", "question.close"):
+                    self.problem(f"hook[{index}].event", 'requires api = "1.6" or later')
         if api is not None and api < ApiVersion(1, 5) and fields["http"]:
             self.problem("http", 'requires api = "1.5" or later')
         if api is not None:

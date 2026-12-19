@@ -242,6 +242,7 @@ uncompressed transcript. An empty summary string is valid after a successful sav
 | `tool.after` | `ToolAfter(session_id, call_id, name, args, result, status, duration_ms)` | transform: return a string |
 | `subagent.start` / `subagent.end` | `SubagentStart(session_id, child_id, goal)` / `SubagentEnd(session_id, child_id, outcome, summary)` | notify |
 | `approval.request` / `approval.response` | `ApprovalRequest(session_id, request_id, command, description, keys)` / `ApprovalResponse(session_id, request_id, choice, decided_by)` | notify |
+| `question.open` / `question.close` (1.6) | `QuestionOpen(session_id, question_id, kind, prompt, questions: tuple[Asked(id, question, choices, multi_select)], name)` / `QuestionClose(session_id, question_id, kind, outcome)`: every wait on a person, whichever surface shows it; `kind` `approval` (after `approval.request`; `question_id` is its `request_id`), `clarify`, `secret` (the variable `name`; the value never reaches a plugin); `outcome` `answered`, `cancelled`, `timed_out`, `undelivered` | notify |
 
 ## `hermes_plugin.platform`
 

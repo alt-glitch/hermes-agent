@@ -1,5 +1,5 @@
 """Push notifications to the paired phones, through the push relay, as main's plugin sent them: a finished turn's
-reply and an approval the agent waits on.
+reply, an approval the agent waits on, and a question or secret prompt of a desktop session.
 
 Every notification is POSTed to `<relay>/notify` with the install key as the bearer token, from one background
 thread (a slow relay never holds up a turn), its preview sealed with the profile's preview key (privacy.protect:
@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 from hermes_plugin import Plugin
-from hermes_plugin.hooks import ApprovalRequest, TurnEnd, TurnStart
+from hermes_plugin.hooks import ApprovalRequest, QuestionOpen, TurnEnd, TurnStart
 
 from . import bridge, pairing, privacy
 from .profile import Profile
@@ -277,3 +277,46 @@ def approval_requested(event: ApprovalRequest, plugin: Plugin) -> None:
     if event.session_id:
         payload["thread_id"] = event.session_id
     DELIVERIES.put(Profile(plugin), payload)
+
+
+# What a desktop session's prompt is called on the lock screen (main's _HUMAN_REQUESTS).
+QUESTION_TITLES = {"clarify": "Question", "secret": "Secret needed"}
+# main's "local" sessions: those the gateway serves to Hermes Agent and the desktop app. The terminal's are asked
+# where the person already is.
+ASKS_THE_PHONE = frozenset({"desktop"})
+
+
+def question_opened(event: QuestionOpen, plugin: Plugin) -> None:
+    """A desktop session waits on a question or a secret (main: `on_session_prompt` for a `local` session, sent as
+    `_server_request_payload`). An approval notifies from `approval.request`; other surfaces never notify here."""
+    title = QUESTION_TITLES.get(event.kind)
+    platform = TURNS.platform(event.session_id)
+    if title is None or platform not in ASKS_THE_PHONE:
+        return
+    answer: dict[str, str] = {}
+    if event.kind == "clarify":
+        body = _question_body(event, plugin)
+        if event.questions and event.questions[0].question.strip():
+            answer["answer_mode"] = "text"  # main: a card whose prompt id answers it takes a typed answer
+    else:
+        body = event.prompt.strip() or event.name.strip() or "Hermes needs a secret to continue."
+    payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": event.kind,
+               "hermes": {**origin(plugin, event.session_id, platform), "kind": event.kind, **answer,
+                          "request_id": event.question_id}}
+    if event.session_id:
+        payload["thread_id"] = event.session_id
+    DELIVERIES.put(Profile(plugin), payload)
+
+
+def _question_body(event: QuestionOpen, plugin: Plugin) -> str:
+    """The first question as main's card shows it (main asks a desktop one card at a time): its text, the options,
+    whether several may be chosen; redacted as main redacts a card."""
+    if not event.questions or not event.questions[0].question.strip():
+        return "Open Hermes Agent to review the question."
+    first = event.questions[0]
+    body = _excerpt(plugin.redact(first.question.strip()), 400)
+    if first.choices:
+        body += "\nOptions: " + _excerpt(", ".join(plugin.redact(c) for c in first.choices), 140)
+    if first.multi_select:
+        body += "\nYou can choose more than one."
+    return body

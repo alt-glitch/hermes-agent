@@ -1,6 +1,7 @@
 """The plugin hooks a conversation fires around its own work (`hermes_plugin.hooks`): `model.request` and
 `model.response` around each model call, `subagent.start` and `subagent.end` around each child,
-`approval.request` and `approval.response` around each command a person is asked to allow. Each is a
+`approval.request` and `approval.response` around each command a person is asked to allow, `question.open` and
+`question.close` around every wait on a person (an approval, a clarify, a secret). Each is a
 notify event: the plugin host delivers it off the turn's thread and its answer is ignored. Built only
 when an enabled plugin declares one of these events, so a profile without such hooks pays nothing."""
 
@@ -12,12 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.ids import SessionId
 from hermes.model import AssistantTurn, Caller, ChatRequest, ModelError
+from hermes.tools.questions.types import Approval, Clarify, Outcome, Question, Secret
 
 if TYPE_CHECKING:
     from hermes.plugins import Plugins
 
 _EVENTS = ("model.request", "model.response", "subagent.start", "subagent.end", "approval.request",
-           "approval.response")
+           "approval.response", "question.open", "question.close")
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +89,30 @@ class Fired:
             from hermes_plugin.hooks import ApprovalResponse
 
             self.fire("approval.response", ApprovalResponse(self.session_id, request_id, choice, "person"))
+
+
+    def question_opened(self, question_id: str, question: Question) -> None:
+        if "question.open" in self.wants:
+            from hermes_plugin.hooks import Asked, QuestionOpen
+
+            match question:
+                case Approval(title=title, detail=detail):
+                    opened = QuestionOpen(self.session_id, question_id, "approval", detail or title)
+                case Clarify(questions=questions):
+                    asked = tuple(Asked(q.id, q.question, q.choices, q.multi_select) for q in questions)
+                    opened = QuestionOpen(self.session_id, question_id, "clarify",
+                                          asked[0].question if asked else "", asked)
+                case Secret(name=name, description=description):
+                    opened = QuestionOpen(self.session_id, question_id, "secret", description, name=name)
+            self.fire("question.open", opened)
+
+    def question_closed(self, question_id: str, question: Question, outcome: Outcome) -> None:
+        if "question.close" in self.wants:
+            from hermes_plugin.hooks import QuestionClose
+
+            kind = "approval" if isinstance(question, Approval) else "clarify" if isinstance(question, Clarify) \
+                else "secret"
+            self.fire("question.close", QuestionClose(self.session_id, question_id, kind, outcome.value))
 
 
 def _usage(reply: AssistantTurn) -> Any:
