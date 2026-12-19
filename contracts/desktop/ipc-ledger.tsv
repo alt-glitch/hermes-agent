@@ -42,12 +42,12 @@ hermes:connection:applied	merged	ipc:connections.changed;ipc:backend.changed	rea
 hermes:connection:for	merged	ipc:backend.connect	read:main electron/main.ts:13321	As hermes:connection.
 hermes:connection:revalidate	missing		-	main revalidates cached remote descriptors after wake or an auth failure; not traced yet.
 hermes:connections:changed	kept	ipc:connections.changed	read:main electron/main.ts:9714	Same.
-hermes:connections:list	kept	ipc:connections.list	read:main electron/main.ts:13877	Same.
-hermes:connections:remove	kept	ipc:connections.remove	read:main electron/main.ts:13883	Same.
+hermes:connections:list	kept	ipc:connections.list	read:main electron/main.ts:13877	Read side by side (19-12, session 6): the saved list with secrets left out (main sanitizeConnectionsRegistry): connections.list is the view without tokens or header values.
+hermes:connections:remove	kept	ipc:connections.remove	read:main electron/main.ts:13883	Read side by side (19-12, session 6): the entry goes under the list's lock, its sign-ins' tokens go, its remembered profile is forgotten and every window hears connections.changed. Two gaps written to desktop-v1 (plans/desktop-v1.md 'two gaps in connections.remove'): main also clears the removed gateway's OAuth window jar (058c3a4dc1, #98242: ids are recycled, a re-add signed straight in as the previous account) and refuses a removal while a managed update of that host runs.
 hermes:connections:save	kept	ipc:connections.save	read:main electron/main.ts:13878	Same.
-hermes:connections:set-last-used	merged	ipc:connections.select	read:main electron/main.ts:13919	Choosing a connection records it as last used.
-hermes:connections:set-launch-mode	kept	ipc:connections.launchMode	read:main electron/main.ts:13912	Same.
-hermes:connections:set-primary	kept	ipc:connections.setPrimary	read:main electron/main.ts:13905	Same.
+hermes:connections:set-last-used	merged	ipc:connections.select	read:main electron/main.ts:13919	Read side by side (19-12, session 6): selecting a gateway records it as last used (connections.select), as main's setLastUsedConnection.
+hermes:connections:set-launch-mode	kept	ipc:connections.launchMode	read:main electron/main.ts:13912	Read side by side (19-12, session 6): the launch mode (primary, or the last used) saved in the list, as main's setConnectionLaunchMode.
+hermes:connections:set-primary	kept	ipc:connections.setPrimary	read:main electron/main.ts:13905	Read side by side (19-12, session 6): main refused while a managed primary update ran and wrote the primary; here setPrimary also makes it the last used and can switch the window to it unless now:false.
 hermes:connections:test	kept	ipc:connections.test	read:main electron/main.ts:13925	Same.
 hermes:connections:update-all	missing		-	main's Update all fan-out across managed hosts; desktop-v1 lists it as left (plans/desktop-v1.md SSH item).
 hermes:connections:update-managed	kept	ipc:connections.updateManaged	read:main electron/main.ts:14362	Same.
