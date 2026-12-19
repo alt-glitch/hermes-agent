@@ -7,11 +7,14 @@ never stored, until the ladder runs out.
 - Otherwise up to `RETRIES` paid retries after a doubling wait (5 s, capped at 60 s, plus up to half of it), cut short
   when two empties in a row look deterministic (same route and stop, the provider counting no output tokens, or no
   usage and nothing generated): retrying such a reply only bills the whole prompt again.
+- A turn a background notice started (a process or delegation that finished, a relayed note), with no tool run since:
+  an empty reply means "nothing to add". The turn ends at once, quietly, with `QUIET` stored as its reply (the marker
+  a deliberate no-reply leaves, so the next person's message is not merged into the notice).
 - Then the reply is the `SENTINEL` row (its reasoning kept beside it), so a later "continue" does not replay
   reasoning, and the turn says why (`failures.explained`, `empty_response_exhausted`).
 
 The reminders only decorate the outgoing request's last row: what is stored, and the cache prefix, stay as they were.
-Not built: `main`'s quiet end of a background-notice turn, the reuse of a housekeeping round's words, the switch to
+Not built: the reuse of a housekeeping round's words, the switch to
 a fallback provider after the retries, and the smaller retry budget for a request priced over $0.25.
 """
 
@@ -21,6 +24,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.agent.conversation import wire
+from hermes.agent.conversation.parts import UserMessage
+from hermes.agent.notices import DisplayKind
 from hermes.model import AssistantTurn, recovery
 
 AFTER_TOOLS = ("You just executed tool calls but returned an empty response. Please process the tool "
@@ -30,6 +36,10 @@ ONLY_REASONING = ("[System: Your previous response contained only internal reaso
                   "now (or make the tool call you were planning).]")
 SENTINEL = "(empty)"
 EXHAUSTED = "empty_response_exhausted"
+QUIET = "[SILENT]"
+NO_REPLY = "notification_no_reply"
+# `main`'s _MACHINERY_DISPLAY_KINDS: the user rows Hermes writes for itself.
+MACHINERY = frozenset({DisplayKind.INTERNAL, DisplayKind.PROCESS, DisplayKind.DELEGATION})
 REMINDERS = 2
 RETRIES = 3
 
@@ -39,6 +49,17 @@ _INLINE = re.compile(r"<think>|<thinking>|<reasoning>", re.IGNORECASE)
 
 def inline_thinking(text: str) -> bool:
     return bool(_INLINE.search(text))
+
+
+def machinery_turn(rows: Sequence[Mapping[str, Any]], typed: Sequence[object]) -> bool:
+    """The newest user row is one Hermes wrote for itself and no tool result came after it (`main`'s
+    `_notification_turn_without_tool_round`): a tool row first means the model is mid-task on the notice."""
+    for row, message in zip(reversed(rows), reversed(typed), strict=True):
+        if row.get("role") == "tool":
+            return False
+        if isinstance(message, UserMessage):
+            return wire.display_kind(message) in MACHINERY
+    return False
 
 
 @dataclass(frozen=True, slots=True)

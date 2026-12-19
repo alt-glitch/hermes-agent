@@ -5,17 +5,15 @@ with a line saying why. Before, the rewrite ended the turn on the first such rep
 think-only reply was an empty answer, and an empty reply after tool results ended the task."""
 
 import json
-import os
 import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.e2e import test_rpc_conversation as conversation
-from tests.e2e.fake_provider import serve
+from tests.integration.test_agent_session import provider
 
-from hermes.agent import Session, empty_reply
-from hermes.core.home import Home
+from hermes.agent import Kind, Notice, Session, empty_reply
 
 pytestmark = pytest.mark.platforms("linux")
 world, stdio = conversation.world, conversation.stdio  # the conversation tests' fixtures, shared
@@ -72,19 +70,22 @@ def test_a_streak_of_empties_the_provider_counted_as_nothing_ends_as_empty(stdio
 
 def test_the_turn_says_why_it_ended_empty(tmp_path: Path) -> None:
     """The CLI's and the gateway's reply is the turn's text: `main`'s explainer line in place of `(empty)`."""
-    home_dir = tmp_path / "home"
-    home_dir.mkdir()
-    server = serve([{"text": "", "output": 0}, {"text": "", "output": 0}], tmp_path / "requests.jsonl")
-    try:
-        (home_dir / "config.yaml").write_text(
-            "model:\n  provider: custom\n  default: fake-model\n"
-            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
-            "auxiliary:\n  background_review:\n    enabled: false\n")
-        environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir)}
-        with Session.open(Home.at(home_dir), environ=environ, cwd=tmp_path) as session:
-            result = session.run_turn("hello")
-    finally:
-        server.shutdown()
-        server.server_close()
+    with provider(tmp_path, [{"text": "", "output": 0}, {"text": "", "output": 0}]) as (home, environ, _log), \
+            Session.open(home, environ=environ, cwd=tmp_path) as session:
+        result = session.run_turn("hello")
     assert result.exit_reason == empty_reply.EXHAUSTED
     assert "didn't produce a reply this time, even after retries" in result.text and "(empty)" not in result.text
+
+
+def test_an_empty_reply_to_a_background_notice_ends_the_turn_quietly(tmp_path: Path) -> None:
+    """main's machinery-turn exit: nothing to add to a finished process is said by saying nothing, at once (no
+    reminder, no paid retry, no explainer), and the marker row keeps the next message the person's own."""
+    with provider(tmp_path, [{"text": ""}, {"text": "Hi."}]) as (home, environ, log), \
+            Session.open(home, environ=environ, cwd=tmp_path) as session:
+        result = session.deliver(Notice(Kind.PROCESS, "Background process proc_1 completed (exit 0)."))
+        assert result.text == "" and result.exit_reason == empty_reply.NO_REPLY
+        assert session.run_turn("hello").text == "Hi."
+    turns = _turns(str(log))
+    assert len(turns) == 2 and empty_reply.ONLY_REASONING not in json.dumps(turns)
+    assert [m["role"] for m in turns[1]] == ["user", "assistant", "user"]
+    assert turns[1][1]["content"] == empty_reply.QUIET and turns[1][2]["content"] == "hello"

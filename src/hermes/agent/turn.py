@@ -687,6 +687,10 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
 
 def _empty(turn: Turn, state: _State, reply: AssistantTurn, text: str, uid: ids.MessageUid) -> Outcome:
     """A reply with nothing visible and no call is asked again, never stored, in `main`'s order (`empty_reply`)."""
+    if reply.finish is not Finish.TOOL_CALLS \
+            and empty_reply.machinery_turn(turn.transcript.messages, turn.transcript.typed):
+        turn.transcript.append_assistant(replace(reply, text=empty_reply.QUIET, tool_calls=()), uid=uid)
+        return TurnResult(EndReason.ANSWER, text="", exit_reason=empty_reply.NO_REPLY)
     inline = empty_reply.inline_thinking(text)
     if not state.nudged_after_tools and not inline \
             and any(row.get("role") == "tool" for row in turn.transcript.messages[-5:]):
