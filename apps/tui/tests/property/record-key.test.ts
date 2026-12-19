@@ -6,12 +6,13 @@
 import { expect, test } from 'bun:test'
 import { DEFAULT_RECORD_KEY, pressed, recordKey } from '../../src/run/voice'
 
-const key = (name: string, mods: { ctrl?: boolean; alt?: boolean } = {}, text = '') => ({
+const key = (name: string, mods: { ctrl?: boolean; alt?: boolean; super?: boolean } = {}, text = '') => ({
   name,
   text,
   ctrl: mods.ctrl ?? false,
   alt: mods.alt ?? false,
   shift: false,
+  super: mods.super ?? false,
 })
 
 test('modifier and key aliases name the same shortcut', () => {
@@ -28,7 +29,7 @@ test('a value that cannot work is the default Ctrl+B, never no shortcut', () => 
     'ctrl+c',
     'ctrl+d',
     'ctrl+l',
-    'super+k',
+    'cmd+k', // main has no `cmd` alias: a Mac's Cmd is `super`
     'ctrl+alt+x',
     'b',
     'ctrl+spcae',
@@ -50,4 +51,36 @@ test('the shortcut fires on its own chord only', () => {
   expect(pressed(key('space', {}, ' '), space)).toBe(false)
   expect(pressed(key('b', { ctrl: true }), DEFAULT_RECORD_KEY)).toBe(true)
   expect(pressed(key('b', { alt: true }), DEFAULT_RECORD_KEY)).toBe(false)
+})
+
+test("a super key (main's super/win/windows) is Cmd on a Mac and Super elsewhere; the terminal's own chords stay its own", () => {
+  expect(recordKey('super+k', false)).toEqual({
+    ctrl: false,
+    alt: false,
+    super: true,
+    name: 'k',
+    label: 'Super+K',
+  })
+  expect(recordKey('win+space', true).label).toBe('Cmd+Space')
+  expect(recordKey('windows+r', false).label).toBe('Super+R')
+  for (const taken of ['super+c', 'super+z', 'super+enter', 'win+return']) {
+    expect(recordKey(taken, false)).toEqual(DEFAULT_RECORD_KEY)
+    expect(recordKey(taken, true)).toEqual(DEFAULT_RECORD_KEY)
+  }
+  for (const macOnly of ['super+d', 'super+l', 'super+v']) {
+    expect(recordKey(macOnly, true)).toEqual(DEFAULT_RECORD_KEY)
+    expect(recordKey(macOnly, false).super).toBe(true)
+  }
+  const superK = recordKey('super+k', false)
+  expect(pressed(key('k', { super: true }), superK, false)).toBe(true)
+  expect(pressed(key('k', { super: true, ctrl: true }), superK, false)).toBe(false)
+  expect(pressed(key('k', { ctrl: true }), superK, false)).toBe(false)
+  expect(pressed(key('k'), superK, false)).toBe(false)
+})
+
+test('the default Ctrl+B also answers Cmd+B on a Mac only, and never Ctrl+Cmd+B', () => {
+  expect(pressed(key('b', { super: true }), DEFAULT_RECORD_KEY, true)).toBe(true)
+  expect(pressed(key('b', { super: true }), DEFAULT_RECORD_KEY, false)).toBe(false)
+  expect(pressed(key('b', { super: true, ctrl: true }), DEFAULT_RECORD_KEY, true)).toBe(false)
+  expect(pressed(key('b', { super: true }), recordKey('ctrl+r', true), true)).toBe(false)
 })

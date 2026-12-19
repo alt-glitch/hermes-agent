@@ -475,11 +475,11 @@ export class TerminalApp {
     if (this.overlays.current !== null) return this.overlays.key(k)
     if ((k.ctrl || k.super) && k.name === 'c' && this.selecting.copy()) return // Ctrl+C or Cmd+C copies a selection
     this.selecting.clear()
-    if (k.super) return this.composer.chord(k) ? this.render() : undefined
     if (this.voice.on && pressed(k, this.settings.recordKey)) {
       this.voice.press()
       return this.render()
     }
+    if (k.super) return this.composer.chord(k) ? this.render() : undefined
     // A take that records or a reply read aloud stops first (the classic prompt's Ctrl+C), nothing else.
     if (((k.ctrl && k.name === 'c') || k.name === 'escape') && this.voice.interrupt()) return this.render()
     if (k.alt && k.name === 'g' && !k.ctrl) {
