@@ -150,22 +150,22 @@ hermes:notification-action	kept	ipc:notify.action	test:apps/desktop/tests/integr
 hermes:notification-activate	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	A body click (and a session-less button raises the window): notify.clicked / notify.action.
 hermes:notify	kept	ipc:notify.show	test:apps/desktop/tests/integration/notify.test.ts	Same buttons, kind/session dedupe across peer windows, source-window routing and retention (main notification-ipc.ts:73); not carried: the notification icon and a plugin's activate target (no caller here yet).
 hermes:notify:supported	kept	ipc:notify.supported	test:apps/desktop/tests/integration/notify-linux.test.ts	Same: on Linux whether a notification service owns or can start org.freedesktop.Notifications (main notification-ipc.ts:179).
-hermes:open-find-bar	merged	ipc:app.command	guess	The menu's Find is an app command.
-hermes:open-folder-requested	merged	ipc:app.command	guess	The menu's Open Folder is an app command.
-hermes:open-updates	merged	ipc:app.command	guess	The menu's Check for Updates is an app command.
+hermes:open-find-bar	merged	ipc:app.command	read:main electron/find-in-page.ts:221	The menu's Find is an app command.
+hermes:open-folder-requested	merged	ipc:app.command	read:main electron/main.ts:6041	The menu's Open Folder is an app command.
+hermes:open-updates	merged	ipc:app.command	read:main electron/main.ts:6146	The menu's Check for Updates is an app command.
 hermes:openExternal	kept	ipc:shell.openExternal	test:apps/desktop/tests/integration/external-open.test.ts	main's one external opener (external-open.ts, main.ts:16083): web and mail to the browser (inside WSL the Windows one through rundll32, #126939), //host as https, a bare local path opened unless launchable (then shown), a file: link shown in its folder, a missing file false.
 hermes:openPreviewInBrowser	merged	ipc:shell.openExternal	read:main electron/main.ts:2180	The preview's address through the same external opener (main 2180).
 hermes:pet-overlay:close	kept	ipc:pet.close	test:apps/desktop/tests/e2e/windows.test.ts	Same.
 hermes:pet-overlay:control	merged	ipc:pet.request;ipc:pet.requested	test:apps/desktop/tests/e2e/windows.test.ts	Overlay to main window requests.
 hermes:pet-overlay:ignore-mouse	merged	ipc:overlay.surface	read:main electron/pet-overlay-ipc.ts:115	Click-through is a surface state.
-hermes:pet-overlay:open	kept	ipc:pet.open	guess	Same.
-hermes:pet-overlay:set-bounds	merged	ipc:overlay.place	guess	As hud:set-bounds.
-hermes:pet-overlay:set-focusable	merged	ipc:overlay.surface	guess	Focusable is a surface state.
-hermes:pet-overlay:state	merged	ipc:window.publish;ipc:window.published	guess	Main keeps the latest state and replays it.
+hermes:pet-overlay:open	kept	ipc:pet.open	read:main electron/pet-overlay-ipc.ts:42	Same.
+hermes:pet-overlay:set-bounds	merged	ipc:overlay.place	read:main electron/pet-overlay-ipc.ts:84	As hud:set-bounds.
+hermes:pet-overlay:set-focusable	merged	ipc:overlay.surface	read:main electron/pet-overlay-ipc.ts:131	Focusable is a surface state.
+hermes:pet-overlay:state	merged	ipc:window.publish;ipc:window.published	read:main electron/pet-overlay-ipc.ts:145	Main keeps the latest state and replays it.
 hermes:plugin-profile-routes	missing		-	main resolves each profile's backend route for desktop plugins; not traced yet.
 hermes:plugin:installDesktop	missing		-	main installs a desktop plugin from a repo; not traced yet.
 hermes:plugin:probe	missing		-	main probes a plugin repo before install; not traced yet.
-hermes:plugin:removeDesktop	kept	ipc:desktopPlugins.remove	guess	Same.
+hermes:plugin:removeDesktop	kept	ipc:desktopPlugins.remove	read:main electron/fs-ipc.ts:213	Same.
 hermes:plugin:ws-url	missing		-	main mints a one-use local plugin socket URL; not traced yet.
 hermes:pluginFiles:changed	missing		-	main's plugin SDK folder-scoped file door (plugin-files-ipc.ts).
 hermes:pluginFiles:grants	missing		-	As pluginFiles:changed.
@@ -180,16 +180,16 @@ hermes:prepared-submissions:read	missing		-	As prepared-submissions:compare-and-
 hermes:prepared-submissions:update	missing		-	As prepared-submissions:compare-and-set.
 hermes:presence	merged	ipc:power.changed	read:main electron/presence.ts:156	Idle seconds and lock state are part of the power state.
 hermes:presence:get	merged	ipc:power.state	read:main electron/presence.ts:215	As presence.
-hermes:preview-file-changed	merged	ipc:watch.changed	guess	File watches are one channel.
+hermes:preview-file-changed	merged	ipc:watch.changed	read:main electron/preview-file-watch.ts:10	File watches are one channel.
 hermes:preview-guest-activity:begin	missing		-	main lets the agent drive the preview guest page (preview-guest-ipc.ts); not traced yet.
 hermes:preview-guest-activity:end	missing		-	As preview-guest-activity:begin.
 hermes:preview-guest-activity:script	missing		-	As preview-guest-activity:begin.
 hermes:preview-guest-hidden	missing		-	main pauses a hidden preview guest; not traced yet.
-hermes:preview-nav	kept	ipc:browser.navigate	guess	Same: main tells the pane to navigate.
+hermes:preview-nav	kept	ipc:browser.navigate	read:main electron/main.ts:5997	Same: main tells the pane to navigate.
 hermes:preview-signins:profile-deleted	missing		-	main signs the browser tab in with the real browser profile (preview-signins.ts); not traced yet.
 hermes:preview-signins:profile-renamed	missing		-	As preview-signins:profile-deleted.
 hermes:preview-signins:sync	missing		-	As preview-signins:profile-deleted.
-hermes:preview:reach	kept	ipc:browser.reach	guess	Same.
+hermes:preview:reach	kept	ipc:browser.reach	read:main electron/main.ts:16147	Same.
 hermes:previewShortcutActive	merged	ipc:app.command	read:main electron/main.ts:14741	main stores the flag but nothing reads it since the Cmd+W gate was removed (main.ts:6401: every closeable tab); the chord always reaches the page as app.command 'close-tab'.
 hermes:profile-backend:clear	missing		-	main routes a profile to a saved connection (profile-backend-ipc.ts); not traced yet.
 hermes:profile-backend:confirm-clear	missing		-	As profile-backend:clear.
@@ -202,14 +202,14 @@ hermes:profile:default:get	kept	ipc:profile.readDefault	test:apps/desktop/tests/
 hermes:profile:default:set	kept	ipc:profile.changeDefault	test:apps/desktop/tests/e2e/app.test.ts	Same.
 hermes:profile:get	merged	ipc:profile.readDefault	read:main electron/main.ts:14721	The profile the desktop opens with.
 hermes:profile:remember	merged	ipc:profile.changeDefault	read:main electron/main.ts:14725	Recording the last used profile.
-hermes:profile:set	merged	ipc:profile.changeDefault;ipc:backend.connect	guess	Switching profile is choosing it and connecting.
+hermes:profile:set	merged	ipc:profile.changeDefault;ipc:backend.connect	read:main electron/main.ts:14728	Switching profile is choosing it and connecting.
 hermes:quick-entry:ack	kept	ipc:quickEntry.ack	test:apps/desktop/tests/e2e/windows.test.ts	Same.
 hermes:quick-entry:dismiss	kept	ipc:quickEntry.dismiss	read:main electron/main.ts:16048	Same.
 hermes:quick-entry:late-result	kept	ipc:quickEntry.lateResult	read:main electron/main.ts:15984	Same.
 hermes:quick-entry:settings:get	kept	ipc:quickEntry.settings	test:apps/desktop/tests/e2e/windows.test.ts	Same.
 hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	test:apps/desktop/tests/e2e/windows.test.ts	Same.
 hermes:quick-entry:shown	kept	ipc:quickEntry.shown	test:apps/desktop/src/tests/property/quick-entry.prop.test.ts	Same: re-summoned by the chord, a fresh capture unless a submit is unresolved (main store/quick-entry.ts:281).
-hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	guess	Main keeps the latest state and replays it.
+hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	read:main electron/main.ts:12743	Main keeps the latest state and replays it.
 hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	test:apps/desktop/tests/e2e/windows.test.ts	Invoke from the quick-entry window, push to the main window.
 hermes:readClipboard	kept	ipc:clipboard.readText	read:main electron/clipboard-ipc.ts:20	Same.
 hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	read:main electron/main.ts:15474	Same.
@@ -219,7 +219,7 @@ hermes:readPluginSource	missing		-	main reads a plugin's source file for the plu
 hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	read:main electron/main.ts:14772	Same.
 hermes:resolveFavicon	missing		-	main resolves a site's favicon; not traced yet.
 hermes:saveClipboardImage	kept	ipc:clipboard.readImage	read:main electron/main.ts:15669	The clipboard's PNG (Windows' under WSL, da5484b61f); main wrote it to a temp file, here the composer uploads the bytes like any pasted file.
-hermes:saveGatewayFile	kept	ipc:file.save	guess	Same: save a file the gateway delivered.
+hermes:saveGatewayFile	kept	ipc:file.save	read:main electron/main.ts:15621	Same: save a file the gateway delivered.
 hermes:saveImageBuffer	merged	wire:attachments.put	read:main src/app/chat/hooks/use-composer-actions.ts:643	main wrote a pasted or dropped image's bytes to a temp file to attach its path; the composer uploads the bytes to the backend (attachments.put), local or remote.
 hermes:saveImageFromUrl	kept	ipc:image.save	read:main electron/main.ts:15623	Same.
 hermes:savePastedText	missing		-	main attaches a plain-text paste over 3,000 characters as pasted_content_<stamp>_<hex>.txt (large-paste.ts, composer-paste.ts); the composer inserts every paste inline. Asked of desktop-v1 (composer); the upload is wire:attachments.put.
@@ -242,38 +242,38 @@ hermes:spellcheck:dictionary	merged	ipc:edit.spell	read:main electron/spellcheck
 hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	guess	Same.
 hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	guess	Same.
 hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	read:main electron/startup-latency-ipc.ts:24	Same.
-hermes:stop-find-in-page	kept	ipc:window.stopFind	guess	Same.
-hermes:stopPreviewFileWatch	merged	ipc:watch.stop	guess	File watches are one channel.
+hermes:stop-find-in-page	kept	ipc:window.stopFind	read:main electron/main.ts:16135	Same.
+hermes:stopPreviewFileWatch	merged	ipc:watch.stop	read:main electron/main.ts:15700	File watches are one channel.
 hermes:stream-work-ready	missing		-	The wake's answer to the window (main stream-work-clock.ts); see stream-work-wake.
 hermes:stream-work-wake	missing		-	main (1c75623ca1, stream-work-clock.ts): a hidden chat window asks main for one bounded wake (<= 400 ms) so stream flushes and the in-flight journal run while Chromium throttles its timers, without painting. The rewrite's chat windows keep default throttling and have no wake; with stream-throttle.ts (visible chat windows unthrottled while a turn runs, fed by active-work) this is one slice.
-hermes:terminal:attach	kept	ipc:terminal.attach	guess	Same.
-hermes:terminal:cwd	kept	ipc:terminal.cwd	guess	Same.
-hermes:terminal:dispose	kept	ipc:terminal.dispose	guess	Same.
-hermes:terminal:resize	kept	ipc:terminal.resize	guess	Same.
-hermes:terminal:start	kept	ipc:terminal.start	guess	Same.
-hermes:terminal:write	kept	ipc:terminal.write	guess	Same.
-hermes:titlebar-theme	merged	ipc:window.setAppearance	guess	As native-theme.
-hermes:translucency	kept	ipc:appearance.translucency	guess	Same.
+hermes:terminal:attach	kept	ipc:terminal.attach	read:main electron/terminal-ipc.ts:444	Same.
+hermes:terminal:cwd	kept	ipc:terminal.cwd	read:main electron/terminal-ipc.ts:482	Same.
+hermes:terminal:dispose	kept	ipc:terminal.dispose	read:main electron/terminal-ipc.ts:492	Same.
+hermes:terminal:resize	kept	ipc:terminal.resize	read:main electron/terminal-ipc.ts:468	Same.
+hermes:terminal:start	kept	ipc:terminal.start	read:main electron/terminal-ipc.ts:369	Same.
+hermes:terminal:write	kept	ipc:terminal.write	read:main electron/terminal-ipc.ts:456	Same.
+hermes:titlebar-theme	merged	ipc:window.setAppearance	read:main electron/main.ts:15785	As native-theme.
+hermes:translucency	kept	ipc:appearance.translucency	read:main electron/main.ts:15871	Same.
 hermes:translucency:support	merged	boot:translucency	read:main electron/main.ts translucency:support	What the OS can back (translucency, glass) is a boot fact read before the first paint (ipc/boot.ts translucency).
-hermes:ui-preferences:changed	kept	ipc:prefs.changed	guess	Same.
-hermes:ui-preferences:read	kept	ipc:prefs.read	guess	Same.
+hermes:ui-preferences:changed	kept	ipc:prefs.changed	read:main electron/ui-preferences-ipc.ts:21	Same.
+hermes:ui-preferences:read	kept	ipc:prefs.read	read:main electron/ui-preferences.ts:373	Same.
 hermes:ui-preferences:snapshot	merged	ipc:prefs.read	read:main electron/ui-preferences.ts:370	main read the snapshot synchronously in preload so the first paint had it; the renderer awaits prefs.read in createWindow before its first paint (src/app/services.ts createWindow).
-hermes:ui-preferences:write	kept	ipc:prefs.write	guess	Same.
+hermes:ui-preferences:write	kept	ipc:prefs.write	read:main electron/ui-preferences.ts:374	Same.
 hermes:uninstall:openAppsSettings	kept	ipc:uninstall.openAppsSettings	test:apps/desktop/tests/integration/uninstall.test.ts	Windows Settings > Apps (fixed ms-settings URL), only for an install Windows owns (main 3d8ce003a4).
 hermes:uninstall:run	kept	ipc:uninstall.run	test:apps/desktop/tests/e2e/uninstall.test.ts	A detached cleanup waits for the app to exit, runs `hermes uninstall` (--gui / default / --full, --yes) and removes the packaged bundle; refused for an install another owner manages (main 32db27d63f) and while edits are unsaved.
 hermes:uninstall:summary	kept	ipc:uninstall.summary	test:apps/desktop/tests/integration/uninstall.test.ts	`hermes uninstall --gui-summary` (last line, 8 s, else the app's own summary) plus the running bundle and the stamp's removal policy; read the same as main's (tests/differential/uninstall-summary.test.ts).
-hermes:update-hold:quit	merged	ipc:app.quit	guess	Quit from the hold screen.
-hermes:update-hold:recheck	merged	ipc:backend.status	guess	The hold screen reads the status again.
-hermes:update-hold:start-anyway	kept	ipc:backend.startAnyway	guess	Same.
-hermes:updates:apply	kept	ipc:updates.apply	guess	Same.
+hermes:update-hold:quit	merged	ipc:app.quit	read:main electron/update-hold-wiring.ts:196	Quit from the hold screen.
+hermes:update-hold:recheck	merged	ipc:backend.status	read:main electron/update-hold-wiring.ts:183	The hold screen reads the status again.
+hermes:update-hold:start-anyway	kept	ipc:backend.startAnyway	read:main electron/update-hold-wiring.ts:208	Same.
+hermes:updates:apply	kept	ipc:updates.apply	read:main electron/main.ts:16331	Same.
 hermes:updates:channel:set	missing		-	main switches the update channel; not traced yet.
-hermes:updates:check	kept	ipc:updates.check	guess	Same.
+hermes:updates:check	kept	ipc:updates.check	read:main electron/main.ts:16320	Same.
 hermes:updates:metric:ack	missing		-	main's update-run metric (update-metrics.ts), telemetry as main (SPEC 6.2); not traced yet.
 hermes:updates:metric:pending	missing		-	As updates:metric:ack.
 hermes:updates:metric:take	missing		-	As updates:metric:ack.
 hermes:updates:prestage:get	merged	ipc:settings.get	guess	backgroundPrestage is a desktop setting.
 hermes:updates:prestage:set	merged	ipc:settings.set	guess	As updates:prestage:get.
-hermes:updates:progress	merged	ipc:updates.changed	guess	Download progress is UpdateStatus downloading.percent.
+hermes:updates:progress	merged	ipc:updates.changed	read:main electron/main.ts:3353	Download progress is UpdateStatus downloading.percent.
 hermes:updates:status	kept	ipc:updates.changed	guess	Same.
 hermes:user-device:authorize	merged	wire:display.lease.acquire	guess	Computer use moved to the backend's display.* verbs (audit: a different design).
 hermes:user-device:cancel	merged	wire:display.lease.release	guess	As user-device:authorize.
@@ -285,24 +285,24 @@ hermes:user-device:release	merged	wire:display.lease.release	guess	As user-devic
 hermes:user-device:set-mode	missing		-	main sets the device mode; not traced in display.* yet.
 hermes:user-device:state	merged	wire:display.status	guess	As user-device:authorize.
 hermes:version	merged	boot:version	read:main electron/main.ts hermes:version	The app version is a boot fact (ipc/boot.ts version).
-hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	guess	Same.
-hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	guess	Same.
+hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	read:main electron/main.ts:16759	Same.
+hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	read:main electron/main.ts:16764	Same.
 hermes:wake-indicator:get	merged	ipc:wake.state	read:main electron/main.ts:13566	A wake window that loads is sent the current state (main/windows/wake.ts did-finish-load), so it never asks.
-hermes:wake-indicator:set	kept	ipc:wake.set	guess	Same.
-hermes:wake-indicator:state	kept	ipc:wake.state	guess	Same.
-hermes:watchDirectory	merged	ipc:watch.start	guess	File watches are one channel.
-hermes:watchPreviewFile	merged	ipc:watch.start	guess	File watches are one channel.
-hermes:window-control	kept	ipc:window.control	guess	Same.
-hermes:window-state-changed	kept	ipc:window.changed	guess	Same.
-hermes:window:openBrowser	kept	ipc:window.openBrowser	guess	Same.
-hermes:window:openInTerminal	kept	ipc:window.openInTerminal	guess	Same.
-hermes:window:openInstance	kept	ipc:window.openInstance	guess	Same.
-hermes:window:openSession	kept	ipc:window.openSession	guess	Same.
+hermes:wake-indicator:set	kept	ipc:wake.set	read:main electron/main.ts:13567	Same.
+hermes:wake-indicator:state	kept	ipc:wake.state	read:main electron/wake-indicator-window.ts:61	Same.
+hermes:watchDirectory	merged	ipc:watch.start	read:main electron/main.ts:15698	File watches are one channel.
+hermes:watchPreviewFile	merged	ipc:watch.start	read:main electron/main.ts:15696	File watches are one channel.
+hermes:window-control	kept	ipc:window.control	read:main electron/window-controls.ts:78	Same.
+hermes:window-state-changed	kept	ipc:window.changed	read:main electron/main.ts:6180	Same.
+hermes:window:openBrowser	kept	ipc:window.openBrowser	read:main electron/main.ts:13480	Same.
+hermes:window:openInTerminal	kept	ipc:window.openInTerminal	read:main electron/main.ts:13514	Same.
+hermes:window:openInstance	kept	ipc:window.openInstance	read:main electron/main.ts:13474	Same.
+hermes:window:openSession	kept	ipc:window.openSession	read:main electron/main.ts:13461	Same.
 hermes:window:readBelow	missing		-	main reads what is below a window (for the HUD); not traced yet.
-hermes:window:relay	kept	ipc:window.relay;ipc:window.relayed	guess	Same.
+hermes:window:relay	kept	ipc:window.relay;ipc:window.relayed	read:main electron/main.ts:13496	Same.
 hermes:window:size	kept	ipc:window.size	test:apps/desktop/tests/property/window-size.test.ts	Same: onboarding's setup chat size, then normal puts back the bounds before onboarding; app-chosen bounds are not saved (main window-growth.ts).
 hermes:workspace:sanitize	missing		-	main sanitises a workspace cwd; not traced yet.
-hermes:writeClipboard	kept	ipc:clipboard.writeText	guess	Same.
-hermes:zoom:changed	merged	ipc:settings.changed	guess	zoomLevel is a desktop setting.
-hermes:zoom:get	merged	ipc:settings.get	guess	As zoom:changed.
-hermes:zoom:set-percent	merged	ipc:settings.set	guess	As zoom:changed.
+hermes:writeClipboard	kept	ipc:clipboard.writeText	read:main electron/clipboard-ipc.ts:10	Same.
+hermes:zoom:changed	merged	ipc:settings.changed	read:main electron/zoom.ts:46	zoomLevel is a desktop setting.
+hermes:zoom:get	merged	ipc:settings.get	read:main electron/main.ts:13576	As zoom:changed.
+hermes:zoom:set-percent	merged	ipc:settings.set	read:main electron/main.ts:13583	As zoom:changed.
