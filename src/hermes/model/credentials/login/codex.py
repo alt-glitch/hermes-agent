@@ -7,7 +7,10 @@ is taken it falls back to the device login. Either way Hermes holds its own sess
 Codex CLI's.
 """
 
+import base64
+import binascii
 import hmac
+import json
 import secrets
 from collections.abc import Mapping
 from typing import Any
@@ -60,6 +63,30 @@ def failed(message: str, code: str) -> LoginFailed:
 
 def base_url(environ: Mapping[str, str]) -> str:
     return (environ.get("HERMES_CODEX_BASE_URL") or "").strip().rstrip("/") or BASE_URL
+
+
+def account_headers(access_token: str) -> dict[str, str]:
+    """The workspace the Codex backend reads from a ChatGPT sign-in's token (`main`'s `codex_account_headers`):
+    `ChatGPT-Account-ID` from `chatgpt_account_id`, and `x-openai-internal-codex-residency` from
+    `chatgpt_data_residency` (else `chatgpt_compute_residency`), without which a residency-enforced workspace
+    answers 401. A token that does not decode gives none (the request then fails as the server decides)."""
+    parts = access_token.split(".") if isinstance(access_token, str) else []
+    if len(parts) < 2:
+        return {}
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (ValueError, binascii.Error):
+        return {}
+    claims = payload.get("https://api.openai.com/auth") if isinstance(payload, dict) else None
+    if not isinstance(claims, dict):
+        return {}
+    headers: dict[str, str] = {}
+    if isinstance(account := claims.get("chatgpt_account_id"), str) and account:
+        headers["ChatGPT-Account-ID"] = account
+    residency = claims.get("chatgpt_data_residency") or claims.get("chatgpt_compute_residency")
+    if isinstance(residency, str) and residency.strip():
+        headers["x-openai-internal-codex-residency"] = residency.strip()
+    return headers
 
 
 def _post(console: Console, post: Post, request: TokenRequest, what: str, code: str) -> TokenReply:

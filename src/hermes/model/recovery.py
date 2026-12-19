@@ -59,6 +59,7 @@ from hermes.model.credentials import (
     urllib_post,
 )
 from hermes.model.credentials.login import nous
+from hermes.model.credentials.oauth import POOL_REFRESH_FAILURE
 from hermes.model.errors import Classified, ModelError, Reason, spends_allowance
 from hermes.model.pictures import Fitter, PictureLimit
 from hermes.model.provider_table import Catalog
@@ -781,7 +782,7 @@ class Caller:
         attempt.refreshed.add(ref)
         try:
             renewed = refresh(self.store, ref, self.post, force=True, clock=self.wall,
-                              failed_access_token=self.route.api_key.reveal(), reason="credential_pool_refresh_failure")
+                              failed_access_token=self.route.api_key.reveal(), reason=POOL_REFRESH_FAILURE)
         except RefreshError:
             return False
         if ref.provider == "nous" and renewed.state(self.wall(), nous.SKEW) is not GrantState.LIVE:

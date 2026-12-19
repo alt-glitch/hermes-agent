@@ -15,7 +15,7 @@ from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
 from hermes.core import units
 from hermes.model.credentials.login import Cancelled, Console, LoginFailed, transport
-from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, refresh
+from hermes.model.credentials.oauth import POOL_REFRESH_FAILURE, GrantRef, Places, RefreshError, refresh
 from hermes.model.credentials.signin import SignInOptions, Tls, grant_expiring
 from hermes.model.credentials.specs import SPECS
 from hermes.model.credentials.store import PoolRow, RowStatus
@@ -236,7 +236,8 @@ def refresh_row(auth: pool.Auth, provider: str, row: PoolRow) -> PoolRow | None:
         return None
     ref = GrantRef(provider, None if row.source == spec.mirror else row.id)
     try:
-        refresh(auth.store, ref, transport(), force=True, places=places(auth))
+        # `main`'s `auth refresh` renews the row through its credential pool: a refusal is recorded as that path's.
+        refresh(auth.store, ref, transport(), force=True, places=places(auth), reason=POOL_REFRESH_FAILURE)
     except RefreshError:
         return None
 

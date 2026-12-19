@@ -498,7 +498,12 @@ def _sign_in_again(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, c
     if isinstance(pair, dict):
         for name in ("access_token", "refresh_token", *spec.spent):
             pair.pop(name, None)
-    spec.settle(home, environ)
+    if reason == POOL_REFRESH_FAILURE:
+        # `main`'s pool clears the dead login as it finds it and saves it as the active provider's
+        # (`_clear_terminal_nous_state` / `_clear_terminal_tokens_state` -> `_save_provider_state`).
+        document["active_provider"] = ref.provider
+    else:
+        spec.settle(home, environ)
     home[AUTH_ERROR] = {"provider": ref.provider, "code": code, "message": message,
                         "reason": reason, "relogin_required": True, "at": iso_now(now)}
     if rejected is not None:
@@ -575,6 +580,8 @@ def _lock_path(path: Path) -> Path:
 
 
 REFRESH_TIMEOUT = seconds(20.0)
+# `last_auth_error.reason` of a refusal met on the credential pool's path (a turn's recovery, `hermes auth refresh`).
+POOL_REFRESH_FAILURE = "credential_pool_refresh_failure"
 
 
 def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force: bool = False,
@@ -651,7 +658,7 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
                        epoch_seconds(now))
         return committed
     if outcome.terminal:
-        rejected = held if spec.tokens_key and reason == "credential_pool_refresh_failure" else None
+        rejected = held if spec.tokens_key and reason == POOL_REFRESH_FAILURE else None
         _declare(store, ref, spec, outcome.code, outcome.message, now, places=places, reason=reason, rejected=rejected)
     store.transact(lambda document: _home(document, ref).pop(INTENT, None), now=now)
     raise RefreshUnavailable(ref, outcome.code, outcome.message, outcome.retry_after)

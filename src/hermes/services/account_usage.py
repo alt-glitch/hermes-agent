@@ -4,10 +4,10 @@
 `fetch(provider, ...)` resolves the credential a session would use for *provider* (the route resolver: the
 profile's `.env`, the credential pool, `auth.json`) and asks the provider's account endpoint. None: no credential,
 or no usage endpoint for that provider (`has_usage` tells which). OpenRouter's credits and key quota are fetched;
-an Anthropic API key answers with `main`'s "only for OAuth-backed accounts" snapshot. Codex and Anthropic OAuth
-windows need the model layer's token refresh on a 401 (`main` refreshes exactly the pool row that issued the
-token) and the Codex workspace headers: not here yet, so a configured credential for them raises `NotReady`
-rather than show windows fetched without them.
+an Anthropic API key answers with `main`'s "only for OAuth-backed accounts" snapshot. A ChatGPT (Codex) sign-in's
+windows come from the Codex backend with the workspace its token names; a token due for renewal is renewed first
+and a 401 renews it once and asks again, as `main`'s fetch does. Anthropic OAuth windows are not fetched yet: a
+configured Claude sign-in raises `NotReady`.
 """
 
 import dataclasses
@@ -19,8 +19,11 @@ import httpx
 from hermes.core import tls, units
 from hermes.core.config.views import ModelSection
 from hermes.core.endpoint import Endpoint
-from hermes.model import AuthSnapshot, RouteError, RouteRequest, resolve
+from hermes.model import AuthSnapshot, AuthStore, RouteError, RouteRequest, resolve
 from hermes.model.client import proxy_for
+from hermes.model.credentials.login import codex
+from hermes.model.credentials.oauth import Places, RefreshError, refresh
+from hermes.model.credentials.query import credential_for
 
 # `main`'s built-in fetchers and its OpenCode Go provider plugin's usage hook.
 USAGE_PROVIDERS = frozenset({"openai-codex", "anthropic", "openrouter", "opencode-go"})
@@ -79,13 +82,14 @@ def _credential(provider: str, environ: Mapping[str, str], config: Mapping[str, 
     return route.api_key.reveal().strip(), route.endpoint.url.rstrip("/")
 
 
-def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object], auth: AuthSnapshot, *,
-          transport: httpx.BaseTransport | None = None) -> Snapshot | None:
+def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object], store: AuthStore,
+          places: Places, *, transport: httpx.BaseTransport | None = None) -> Snapshot | None:
     """The snapshot for *provider*, or None (no credential, or no endpoint). Network and HTTP errors raise.
+    *places*: where other programs' sign-ins live (a renewed Codex pair is written where it was read).
     *transport* replaces the network (a test's stand-in for the provider)."""
     if not has_usage(provider):
         return None
-    key, base_url = _credential(provider, environ, config, auth)
+    key, base_url = _credential(provider, environ, config, store.read())
     if not key and provider == "opencode-go":
         # main's provider hook asks its runtime resolver, which raises for a missing key: a failed fetch there.
         raise AuthError("no OpenCode Go API key is configured")
@@ -98,7 +102,99 @@ def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object
     if provider == "anthropic" and not _anthropic_oauth(key):
         return Snapshot("anthropic", "oauth_usage_api", _now(), unavailable_reason=(
             "Anthropic account limits are only available for OAuth-backed Claude accounts."))
+    if provider == "openai-codex":
+        return _codex(store, places, key, base_url, environ, transport)
     raise NotReady(provider)
+
+
+# The Codex backend's published windows by `limit_window_seconds` (5 h and 7 days); else by position.
+_CODEX_WINDOWS = {18000: "Session", 604800: "Weekly"}
+_CODEX_POSITIONS = (("primary_window", "Session"), ("secondary_window", "Weekly"))
+
+
+def codex_usage_url(base_url: str) -> str:
+    """`main`'s `_codex_backend_urls`: a `/backend-api` base uses ChatGPT's `/wham/` paths, any other `/api/codex/`."""
+    base = (base_url.strip().rstrip("/") or codex.BASE_URL).removesuffix("/codex")
+    return base + ("/wham" if "/backend-api" in base else "/api/codex") + "/usage"
+
+
+def _codex(store: AuthStore, places: Places, key: str, base_url: str, environ: Mapping[str, str],
+           transport: httpx.BaseTransport | None) -> Snapshot | None:
+    """The ChatGPT plan's windows, banked resets and credits (`main`'s `_fetch_codex_account_usage`): *key*, the
+    token a session would send to *base_url*, renewed first when its sign-in is due; a 401 renews it once and asks
+    again. A key no sign-in issued (a pasted token) is asked with as it is."""
+    endpoint = Endpoint.parse(base_url or codex.BASE_URL)
+    signed_in = credential_for(store, "openai-codex", Endpoint.parse(codex.BASE_URL), environ, places=places)
+    grant = signed_in.grant if signed_in is not None and signed_in.secret.reveal() == key else None
+    token = key
+    if grant is not None and signed_in is not None and signed_in.refresh_due:
+        token = refresh(store, grant, places=places).access_token
+    state = store.read().provider_state("openai-codex") or {}
+    tokens = state.get("tokens")
+    account = str(tokens.get("account_id") or "").strip() if isinstance(tokens, Mapping) else ""
+    url = codex_usage_url(endpoint.url)
+    proxy = proxy_for(Endpoint.parse(url), environ)
+    with httpx.Client(timeout=units.seconds(15), verify=tls.context(environ), trust_env=False, transport=transport,
+                      proxy=proxy.request_url if proxy and transport is None else None) as client:
+
+        def ask(bearer: str) -> httpx.Response:
+            headers = {"Authorization": f"Bearer {bearer}", "Accept": "application/json", "User-Agent": "codex-cli",
+                       **codex.account_headers(bearer), **({"ChatGPT-Account-ID": account} if account else {})}
+            return client.get(url, headers=headers)
+
+        response = ask(token)
+        if response.status_code == 401 and grant is not None:
+            try:
+                renewed = refresh(store, grant, force=True, failed_access_token=token, places=places)
+            except RefreshError:
+                response.raise_for_status()
+                raise
+            response = ask(renewed.access_token)
+        response.raise_for_status()
+        body = response.json() or {}
+    payload = body if isinstance(body, Mapping) else {}
+    rate = payload.get("rate_limit")
+    rate = rate if isinstance(rate, Mapping) else {}
+    windows = []
+    for key, label in _CODEX_POSITIONS:
+        window = rate.get(key)
+        window = window if isinstance(window, Mapping) else {}
+        span = _number(window.get("limit_window_seconds"))
+        used = _number(window.get("used_percent"))
+        if used is None:
+            continue
+        windows.append(Window(_CODEX_WINDOWS.get(int(span), label) if span is not None else label, used,
+                              _moment(window.get("reset_at"))))
+    details = []
+    banked = payload.get("rate_limit_reset_credits")
+    count = _number(banked.get("available_count")) if isinstance(banked, Mapping) else None
+    if count is not None and int(count) > 0:
+        details.append(f"You have {int(count)} reset{'s' if int(count) != 1 else ''} banked - use /usage reset to "
+                       "activate")
+    credits = payload.get("credits")
+    credits = credits if isinstance(credits, Mapping) else {}
+    balance = _number(credits.get("balance"))
+    if credits.get("has_credits") and balance is not None:
+        details.append(f"Credits balance: ${balance:.2f}")
+    elif credits.get("has_credits") and credits.get("unlimited"):
+        details.append("Credits balance: unlimited")
+    plan = str(payload.get("plan_type") or "").strip()
+    return Snapshot("openai-codex", "usage_api", _now(), plan=plan.replace("_", " ").replace("-", " ").title() or None,
+                    windows=tuple(windows), details=tuple(details))
+
+
+def _moment(value: object) -> datetime.datetime | None:
+    """`main`'s `_parse_dt`: epoch seconds, or ISO text (a trailing Z is UTC, a naive time is UTC)."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return datetime.datetime.fromtimestamp(float(value), tz=datetime.UTC)
+    text = value.strip() if isinstance(value, str) else ""
+    if not text:
+        return None
+    try:
+        moment = datetime.datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.UTC)
 
 
 def _anthropic_oauth(key: str) -> bool:
@@ -229,4 +325,5 @@ def describe(error: BaseException) -> str:
     return name
 
 
-__all__ = ["AuthError", "NotReady", "Snapshot", "Window", "describe", "document", "fetch", "has_usage", "lines"]
+__all__ = ["AuthError", "NotReady", "Snapshot", "Window", "codex_usage_url", "describe", "document", "fetch", "has_usage",
+           "lines"]
