@@ -99,7 +99,8 @@ class SendsAlone(Protocol):
 class ListsChannels(Protocol):
     """An adapter that can list the chats it may post to (`main`'s Discord server channels, Slack conversations,
     an adapter's `list_channels`): the channel directory lists them instead of only the chats seen. None: it
-    cannot now (the chats seen are listed)."""
+    cannot now (the chats seen are listed). Its own client's failures become None here; only OSError and
+    ValueError are caught for it, and anything else ends the directory's refresh until the gateway restarts."""
 
     async def list_channels(self) -> Sequence[Listed] | None: ...
 

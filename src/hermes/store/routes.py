@@ -134,7 +134,7 @@ class Routes:
                 "SELECT s.origin_json, s.chat_id, s.thread_id, s.display_name, s.chat_type FROM sessions s"
                 " WHERE s.session_key IS NOT NULL AND LOWER(s.source) = LOWER(?) AND s.started_at = ("
                 " SELECT MAX(s2.started_at) FROM sessions s2 WHERE s2.session_key = s.session_key)"
-                f" ORDER BY {lineage.freshest('s')} DESC", (platform,)).fetchall()
+                f" ORDER BY {lineage.freshest('s')} DESC, s.started_at DESC, s.id DESC", (platform,)).fetchall()
 
         found: list[tuple[dict[str, Any], str]] = []
         for origin_json, chat_id, thread_id, name, chat_type in self.sessions.read(query):

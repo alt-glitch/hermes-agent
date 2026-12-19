@@ -14,6 +14,7 @@ import functools
 import json
 import logging
 import secrets
+import sqlite3
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -494,12 +495,16 @@ async def _directory(runtime: Runtime, due: asyncio.Event) -> None:
             await asyncio.wait_for(due.wait(), directory.REFRESH_EVERY)
         due.clear()
         built: dict[str, list[directory.Listed]] = {}
-        for name, served in list(runtime.platforms.items()):
-            if served.identity is None or name in directory.NOT_TARGETS:
-                continue
-            listed = await _channels(name, served.adapter)
-            built[name] = (list(listed) if listed is not None
-                           else directory.from_chats(await asyncio.to_thread(runtime.router.routes.chats, name)))
+        try:
+            for name, served in list(runtime.platforms.items()):
+                if served.identity is None or name in directory.NOT_TARGETS:
+                    continue
+                listed = await _channels(name, served.adapter)
+                built[name] = (list(listed) if listed is not None
+                               else directory.from_chats(await asyncio.to_thread(runtime.router.routes.chats, name)))
+        except sqlite3.Error as error:   # a busy database: the next pass tries again (`main` warns and goes on)
+            log.warning("Channel directory: failed to read the sessions: %s", error)
+            continue
         await asyncio.to_thread(directory.write, runtime.home.path, built)
 
 
@@ -510,7 +515,7 @@ async def _channels(name: str, adapter: Adapter) -> Sequence[directory.Listed] |
         return None
     try:
         return await adapter.list_channels()
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:   # the contract: an adapter answers None when it cannot list
         log.warning("Channel directory: failed to build %s: %s", name, error)
         return None
 
