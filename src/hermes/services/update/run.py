@@ -1,8 +1,9 @@
 """`hermes update` on a git checkout: one run, from the lock to its receipt.
 
-    lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> (current: done) ->
-    park local edits -> move the checkout ->
-    the new tree's own `pm install` -> its launcher answers -> restore local edits -> every profile's state.db
+    lock -> resolve the target -> a parked branch decides (skip / switch / in place) -> a fork's `main` follows
+    upstream's (`fork`) -> (current: done) -> park local edits -> move the checkout ->
+    the new tree's own `pm install` -> its launcher answers -> a fork's origin catches up with upstream ->
+    restore local edits -> every profile's state.db
     checked (one damaged restored from this update's snapshot) -> the new tree migrates
     every profile's config -> the profiles' post-update maintenance (relay, then the safety nets) -> the new
     tree prepares enabled plugins' packages -> restart a running gateway -> receipt
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from hermes.core.fs import FileLock, LockTimeout, atomic_write, write_json
-from hermes.services.update import parked
+from hermes.services.update import fork, parked
 from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateways
 from hermes.services.update.parked import RESCUE_PREFIX, Plan, Policy, Refused, Return
 from hermes.services.update.target import RELEASES, Relation, SourceError, Target, place, resolve
@@ -75,6 +76,9 @@ class Run(NamedTuple):
     #: Once the new code answers, before its config pass: `main`'s state.db integrity guard (every profile's
     #: database checked, one this update damaged restored from this update's snapshot). Never fails the update.
     checks: Callable[[Say], None] | None = None
+    #: The person at the terminal, for `main`'s one question (add the official repository as a fork's
+    #: `upstream`). None under `--yes`, without a terminal and for a chat's `/update`: nothing is asked.
+    ask: fork.Ask | None = None
 
 
 class Receipt:
@@ -181,6 +185,10 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
             receipt.step(Phase.SWITCH, Outcome(True, f"{current or 'detached HEAD'} -> {run.branch}"))
             back, target = switched, place(tree, target)
             _prune_rescues(tree, run.branch)
+    synced = None
+    if not run.official and run.branch == "main" and run.channel not in RELEASES:  # `main`'s sync_upstream
+        synced = fork.sync(tree, target, run.home, run.ask, say)
+        target = synced.target
     if target.relation is Relation.CURRENT and back is None:
         installed = tree.install(run.python, run.environ, _quiet)  # repairs an environment that drifted
         receipt.step(Phase.INSTALL, installed)
@@ -188,13 +196,15 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
             say(f"✗ {installed.detail}")
             return receipt.finish("failure", 1)
         _complete(run, receipt, say)
-        what = "Already up to date." if run.official else "Up to date with your fork (official repo not checked)."
+        checked = run.official or (synced is not None and synced.checked)
+        what = "Already up to date." if checked else "Up to date with your fork (official repo not checked)."
         say(f"✓ {what} [{run.branch} @ {tree.short()}]")
         return receipt.finish("success", 0)
-    return _move(run, receipt, target, back, current, say)
+    return _move(run, receipt, target, back, current, synced, say)
 
 
-def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, current: str, say: Say) -> int:
+def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, current: str,
+          synced: fork.Synced | None, say: Say) -> int:
     """Move the checkout to the target and install it. `back` is set once the run has left the checkout's
     branch (a parked-branch switch, or a release checked out detached): the old code is then where it left,
     and every way out that fails returns there before parked edits are put back."""
@@ -239,6 +249,8 @@ def _move(run: Run, receipt: Receipt, target: Target, back: Return | None, curre
             say(f"  Repair with: cd {tree.root} && hermes pm install")
         return receipt.finish("failure", 1)
     say("✓ Code updated!")
+    if synced is not None:  # only a validated update reaches the fork (`main` cc1b5e2add)
+        fork.publish(tree, synced, say)
     settled = _unpark(tree, stashed, keep=run.keep_stash, say=say)
     _complete(run, receipt, say)
     prepared = receipt.step(Phase.PLUGINS, tree.prepare_plugins(run.home, run.environ, say))

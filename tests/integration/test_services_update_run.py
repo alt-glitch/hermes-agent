@@ -875,3 +875,85 @@ def test_a_checkout_git_rejects_gets_the_installer_repair(setup: tuple[Path, Pat
     assert code == 1, out
     assert f"✗ This Hermes checkout's git data is damaged (git no longer recognizes {tree.root / '.git'})" in out
     assert "  fatal: not a git repository" in out
+
+
+def _upstream(work: Path, tree: Tree) -> Path:
+    """A second bare repository standing for the official one, at origin's `main`, added to the user's checkout as
+    `upstream` (the remote `main`'s update offers a fork)."""
+    upstream = work.parent / "upstream.git"
+    _git(work.parent, "clone", "-q", "--bare", str(work.parent / "origin.git"), str(upstream))
+    _git(work, "remote", "add", "up", str(upstream))
+    _git(tree.root, "remote", "add", "upstream", str(upstream))
+    return upstream
+
+
+def _commit_upstream(work: Path, mode: str, note: str) -> str:
+    """A commit only the official repository has (the fork's origin trails it)."""
+    (work / "MODE").write_text(mode + "\n")
+    (work / "NOTES").write_text((work / "NOTES").read_text() + note + "\n")
+    _git(work, "commit", "-qam", note)
+    _git(work, "push", "-q", "up", "HEAD:main")
+    return _git(work, "rev-parse", "HEAD")
+
+
+def test_a_fork_trailing_upstream_is_an_update_with_its_install_and_restart(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` #73108: a fork whose origin matched the checkout but trailed upstream pulled upstream's commits,
+    said "Already up to date!" and restarted nothing (a gateway ran old modules beside new ones). Here upstream's
+    commit is the target: installed, verified, the gateway restarted on it, then the fork's origin pushed."""
+    work, home, tree = setup
+    _upstream(work, tree)
+    target = _commit_upstream(work, "ok", "only upstream")
+    gateway = subprocess.Popen(["sleep", "30"])
+    try:
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "running", "pid": {gateway.pid}}}')
+        code, out = _update(tree, home)
+    finally:
+        gateway.kill()
+        gateway.wait()
+    assert code == 0, out
+    assert tree.head() == target and "✓ Update complete!" in out and "up to date" not in out.lower(), out
+    assert "→ Fork is 1 commit(s) behind upstream" in out and "  ✓ Fork synced with upstream" in out, out
+    calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+    assert calls.count(f"{home} gateway restart --detach") == 1, calls
+    assert _git(work.parent / "origin.git", "rev-parse", "main") == target  # the fork caught up, after verify
+    again, out = _update(tree, home)
+    assert again == 0 and "✓ Already up to date." in out and "  ✓ Fork is up to date with upstream" in out, out
+
+
+def test_a_broken_upstream_commit_is_rolled_back_and_never_reaches_the_fork(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` cc1b5e2add / a0c51c6dc8: only a validated update is pushed to the fork; one whose new code does not
+    answer goes back to the old code and leaves the fork's origin where it was."""
+    work, home, tree = setup
+    before = tree.head()
+    _upstream(work, tree)
+    _commit_upstream(work, "fail-verify", "broken upstream")
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert tree.head() == before and "is back on" in out and "Syncing fork" not in out, out
+    assert _git(work.parent / "origin.git", "rev-parse", "main") == before
+
+
+def test_a_fork_with_nobody_to_ask_says_the_official_repo_was_not_checked(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` b33fa127d2 / be284cf5c0: no terminal (or `--yes`, or a chat) never asks, adds a remote or remembers a
+    decline, and an up-to-date fork says upstream was not consulted."""
+    _work, home, tree = setup
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert "  Skipping upstream setup (non-interactive run)." in out
+    assert "✓ Up to date with your fork (official repo not checked)." in out
+    assert tree.git("remote", "get-url", "upstream").returncode != 0 and not (home / ".skip_upstream_prompt").exists()
+
+
+def test_a_declined_upstream_is_not_offered_again(setup: tuple[Path, Path, Tree]) -> None:
+    _work, home, tree = setup
+    asked: list[str] = []
+
+    def no(question: str) -> str:
+        asked.append(question)
+        return "n"
+
+    for _ in range(2):
+        lines: list[str] = []
+        assert update(_run(tree, home)._replace(ask=no), lines.append) == 0
+    assert len(asked) == 1 and (home / ".skip_upstream_prompt").exists()
+    assert "✓ Up to date with your fork (official repo not checked)." in "\n".join(lines)

@@ -15,6 +15,7 @@
 - ``configs``: the new build's pass over every profile's config.yaml (`update --migrate-configs`).
 - ``state_guard``: `main`'s state.db integrity guard, after the snapshot and after the update.
 - ``restore``: `main`'s safety nets: what those snapshots prove the update window lost, put back.
+- ``fork``: a fork's checkout following the official repository (`upstream`), and its origin pushed after.
 
 Every module this package imports is standard library only (plus `pm` and `hermes.core.fs`, also standard
 library only): the bridge and the net run in a bare interpreter before this tree has an environment.
@@ -33,4 +34,4 @@ from hermes.services.update.update_check import check
 __all__ = ["EXIT_HELD", "Run", "SourceError", "Tree", "bridge_main", "check", "hand_off", "handover_main", "update"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backups", "chat", "checkout", "configs", "parked", "restore", "state_guard"]
+__all__ += ["backups", "chat", "checkout", "configs", "fork", "parked", "restore", "state_guard"]

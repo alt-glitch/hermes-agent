@@ -85,6 +85,7 @@ def main(ctx: Context) -> int:
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
         maintenance=lambda say: _maintenance(home, backup, say),
         checks=lambda say: _state_guard(home, backup, say),
+        ask=_ask if _interactive(args) else None,
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -97,6 +98,21 @@ def main(ctx: Context) -> int:
 
 def _say(line: str) -> None:
     print(line, flush=True)
+
+
+def _interactive(args: object) -> bool:
+    """A person can answer: a terminal on both ends, not `--yes`, not a chat's `/update` (`main` b33fa127d2)."""
+    if getattr(args, "yes", False) or getattr(args, "gateway", False):
+        return False
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _ask(question: str) -> str:
+    try:
+        return input(question)
+    except (EOFError, KeyboardInterrupt, UnicodeDecodeError):
+        print()
+        return "n"
 
 
 def _set_channel(facts: install.Install, home: Home, channel: str) -> int:
