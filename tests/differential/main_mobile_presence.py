@@ -4,10 +4,11 @@ environment (b.sh's python):
     python tests/differential/main_mobile_presence.py PLUGIN_DIR CASE_JSON
 
 CASE_JSON: `session_id`, `platform`, `reply`; `turn_client` (the identity the sending connection announced, or
-null); `turn_origin` (what Hermes started the turn for, or null); `connections`, each `{"identity": {...}, "actions": [...]}` where an action is `{"input": true}` (a request
-`main`'s gateway touches presence for: the person's own hand there), `{"report": {...}}` (a `client.activity`
-call's params) or `{"refused": {...}}` (params `main` refuses); `settings` (`platforms.push` extra the push adapter
-was configured with). Each connection's presence is built by `main`'s own gateway/session_presence.py (`report`, `ClientPresence.seen`) and read as
+null); `turn_origin` (what Hermes started the turn for, or null); `connections`, each `{"identity": {...},
+"actions": [...]}` where an action is `{"input": true}` (a request `main`'s gateway touches presence for: the
+person's own hand there), `{"report": {...}}` (a `client.activity` call's params) or `{"refused": {...}}` (params
+`main` refuses); `settings` (`platforms.push` extra the push adapter was configured with). Each connection's
+presence is built by `main`'s own gateway/session_presence.py (`report`, `ClientPresence.seen`) and read as
 `active_clients()` reads it (`_client_entry` of `read_client`), so the rules that turn reports into what the
 plugin sees are `main`'s too. The plugin's turn hooks are then called as `main`'s finalizer calls them, its
 accessors answering from those facts, and the delivery thread is drained before exiting.

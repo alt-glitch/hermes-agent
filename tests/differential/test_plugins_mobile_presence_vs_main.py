@@ -243,7 +243,7 @@ def _await(relay: Relay, done: Callable[[], bool], timeout: float = 60) -> None:
 @pytest.mark.parametrize("case", list(NOTICE_CASES))
 def test_a_reply_hermes_started_itself_reads_as_a_desktop_reply_while_someone_is_there_as_with_main(
         tmp_path: Path, relay: Relay, case: str) -> None:
-    client, _report, _settings, pushed = NOTICE_CASES[case]
+    pushed = NOTICE_CASES[case][3]
     theirs = _main(tmp_path, relay, case, origin="process_notification")
     ours = _ours_notice(tmp_path, relay, case)
     assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
