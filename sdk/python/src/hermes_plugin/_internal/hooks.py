@@ -3,8 +3,8 @@
 Each event has one composition rule, so a hook author knows what an answer does without reading Hermes:
 
 - notify (session.start, session.end, turn.end, model.request, model.response, subagent.start,
-  subagent.end, approval.request, approval.response, question.open, question.close, curator.end): the answer is ignored; a hook that raises or
-  overruns its deadline is logged and the session goes on.
+  subagent.end, approval.request, approval.response, question.open, question.close, curator.end): the
+  answer is ignored; a hook that raises or overruns its deadline is logged and the session goes on.
 - contribute (turn.start): returned text is added, in plugin order, as context to the model's copy of
   the user's message; a failing hook adds nothing.
 - gate (tool.before): `Block(reason)` stops the call (any one block wins over every rewrite);
