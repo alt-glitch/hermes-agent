@@ -133,3 +133,37 @@ def test_a_transports_own_account_of_a_failure_is_shown_as_written(tmp_path: Pat
         said[model] = next(line for line in done.stdout.splitlines() if line.startswith("Provider said: "))
     assert said["whole"] == f"Provider said: {words}"
     assert said["cut"] == f"Provider said: HTTP 418: {words[:300]}"
+
+
+AUTH_REFUSED = """\
+from hermes_plugin.provider import ProviderError
+
+
+def sign_in(ui):
+    raise ProviderError("not used here")
+
+
+def stream(call):
+    raise ProviderError("HTTP 401: token rejected", reason="auth_permanent", status=401, retryable=False)
+    yield {}
+"""
+
+
+def test_a_refused_sign_in_says_to_sign_in_again_and_a_refused_key_to_update_it(tmp_path: Path) -> None:
+    """main's two auth leads (agent/error_surface.py auth_kind): a provider a person signs in to (`sign_in`, main's
+    accounts-tab providers) is told to sign in again with the command that does; a keyed one to update its key."""
+    said = {}
+    for kind, extra in (("signed", 'sign_in = "prov:sign_in"\n'), ("keyed", "")):
+        home = keyed_home(tmp_path / kind, "FIRST_KEY=first-key-value\n")
+        manifest = home / "plugins" / "keyprov" / "plugin.toml"
+        manifest.write_text(manifest.read_text() + extra)
+        (home / "plugins" / "keyprov" / "prov.py").write_text(AUTH_REFUSED)
+        (home / "config.yaml").write_text("model:\n  provider: keyprov\n  default: any-model\nfallback_providers: []\n")
+        done = run(home, "-z", "Hi.", HERMES_DISABLE_LAZY_INSTALLS="1")
+        said[kind] = done.stdout.splitlines()[0] if done.stdout else done.stderr
+    assert said == {
+        "signed": "Key provider rejected your sign-in, so the model can't be reached. Sign in again: "
+                  "`hermes auth add keyprov --type oauth`.",
+        "keyed": "Key provider rejected your API key, so the model can't be reached. Update it in Settings → "
+                 "Providers, or run `hermes setup` in a terminal.",
+    }

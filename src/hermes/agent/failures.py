@@ -25,9 +25,11 @@ def _copy() -> Mapping[str, Mapping[str, str]]:
 
 
 def label(route: Route) -> str:
-    """The provider as `main` names it in chat copy: its label, else its id."""
+    """The provider as `main` names it in chat copy: its label, a plugin provider's own (`[[provider]] label`,
+    main's profile display_name), else its id."""
     provider = route.provider or "custom"
-    return _copy()["labels"].get(provider, provider)
+    named = route.quirks.display if route.quirks.transport is not None else ""
+    return _copy()["labels"].get(provider) or named or provider
 
 
 def model_error(classified: Classified, route: Route, *, attempts: int, partial: bool, home: str) -> str:
