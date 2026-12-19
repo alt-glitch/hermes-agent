@@ -25,18 +25,26 @@ test('the offer shows only while undecided: card with no mark, tray once put awa
   )
 })
 
-test("setting the offer's mark keeps every other guidance topic as it was", () => {
+/** main store/guidance-ledger.ts TOPIC_MARKS: what its sanitize keeps of each topic. */
+const TOPIC_MARKS: Readonly<Record<string, readonly string[]>> = {
+  renameSplash: ['not_applicable', 'seen'],
+  firstTimeSplash: ['not_applicable', 'seen'],
+  starterIdeas: ['hidden', 'wanted'],
+  checkIn: ['answered', 'dismissed'],
+  developerViewOffer: ['accepted', 'declined'],
+}
+
+test("setting the offer's mark keeps every other topic's mark; anything main's sanitize drops is dropped", () => {
+  const value = fc.oneof(fc.constantFrom(...Object.values(TOPIC_MARKS).flat()), fc.string())
   fc.assert(
     fc.property(
-      fc.dictionary(fc.constantFrom('checkIn', 'firstTimeSplash', 'renameSplash', 'other'), fc.string()),
+      fc.dictionary(fc.constantFrom(...Object.keys(TOPIC_MARKS), 'other'), value),
       fc.constantFrom('deferred' as const, 'cleared' as const),
       (ledger, next) => {
         const written = withMark(JSON.stringify(ledger), next)
         expect(offerMark({ [LEDGER_KEY]: written })).toBe(next)
-        expect({ ...JSON.parse(written), usageStatsOffer: undefined }).toEqual({
-          ...ledger,
-          usageStatsOffer: undefined,
-        })
+        const kept = Object.entries(ledger).filter(([topic, stored]) => TOPIC_MARKS[topic]?.includes(stored))
+        expect(JSON.parse(written)).toEqual({ ...Object.fromEntries(kept), usageStatsOffer: next })
       },
     ),
   )
