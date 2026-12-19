@@ -259,10 +259,11 @@ def test_a_refused_code_exchange_stores_nothing(tmp_path: Path, google: StandIn)
 def test_a_revoked_grant_drops_the_account_and_status_says_the_session_expired(tmp_path: Path,
                                                                               google: StandIn) -> None:
     """main: a refresh answered invalid_grant removes the account (a 7-day grant ended or was revoked); the next
-    status tells the person to sign in again instead of claiming a sign-in. The turn itself ends with main's sign-in
-    lead (google-ai-ultra is an accounts-tab provider there: auth_type oauth_external) and Google's own words (main stopped on an error of its own there: "Something
-    went wrong and I couldn't finish this reply", REASONS.md "Google AI Ultra sign-in revoked"); the refusal of the
-    refresh goes to the profile's log, not the terminal (as every log line of a command)."""
+    status tells the person to sign in again instead of claiming a sign-in. The turn itself ends with the sign-in
+    lead main gives an accounts-tab provider (google-ai-ultra is auth_type oauth_external there) and Google's own
+    words; main's turn on this home stopped on an error of its own ("Something went wrong and I couldn't finish this
+    reply", REASONS.md "Google AI Ultra sign-in revoked"). The refusal of the refresh goes to the profile's log, not
+    the terminal (as every log line of a command)."""
     google.expires_in = 30
     home = root_with_plugin(tmp_path)
     assert sign_in(home, google).returncode == 0
