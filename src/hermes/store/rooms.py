@@ -18,7 +18,7 @@ from hermes.core.units import epoch_seconds
 from hermes.store import room_files, room_links
 from hermes.store.room_files import GroupAttachment as GroupAttachment
 from hermes.store.room_files import PublishedFile, manifest, published
-from hermes.store.room_links import RemoteRun, RoomLinkRow
+from hermes.store.room_links import OwedRevoke, RemoteRun, RoomLinkRow
 
 if TYPE_CHECKING:
     from hermes.store.db import Database
@@ -617,10 +617,13 @@ def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEv
 
 class RoomBook:
     def __init__(self, db: Database, owner: str, authority: str,
-                 limits: DiscussionLimits = DiscussionLimits()) -> None:
+                 limits: DiscussionLimits = DiscussionLimits(),
+                 grant_expiry: Callable[[str], float] = lambda _grant: float("inf")) -> None:
         self.db = db
         self.owner = owner
         self.authority = authority
+        self.grant_expiry = grant_expiry
+        """When a member gateway's grant and all its renewals are dead (unknown: the longest an owed revoke lives)."""
         self.limits = limits
 
     def _read(self, conn: sqlite3.Connection, room: RoomId) -> sqlite3.Row:
@@ -644,8 +647,7 @@ class RoomBook:
             return group, member, row["disbanded_at"] is not None
         return self.db.read(read)
 
-    def link(self, room: RoomId, epoch: int, member_id: str, route: Callable[[str, str], RoomLinkRow],
-             expiry: Callable[[str], float]) -> bool:
+    def link(self, room: RoomId, epoch: int, member_id: str, route: Callable[[str, str], RoomLinkRow]) -> bool:
         """Store the route to a peer member, built from its route identity (kept from an earlier route), only while
         the group is live under the authority *epoch* it was checked against. False when it ended or moved."""
         def write(conn: sqlite3.Connection) -> bool:
@@ -656,7 +658,7 @@ class RoomBook:
             if group.epoch != epoch:
                 return False
             row = route(*room_links.route_identity(conn, home=self.authority, room_id=room, member_id=member_id))
-            room_links.save(conn, row, now=epoch_seconds(time.time()), expiry=expiry)
+            room_links.save(conn, row, now=epoch_seconds(time.time()), expiry=self.grant_expiry)
             return True
         return self.db.write(write)
 
@@ -679,10 +681,11 @@ class RoomBook:
         self.db.write(lambda conn: room_links.save_remote_run(conn, run, epoch_seconds(time.time())))
         return run
 
-    def owe_revoke(self, room: RoomId, member_id: str, target_url: str, grant: str, expires_at: float) -> None:
+    def owe_revoke(self, room: RoomId, member_id: str, target_url: str, grant: str) -> None:
         """Record that this home must give a grant back to the member's gateway (paid by the gateway's cycle)."""
         self.db.write(lambda conn: room_links.owe_revoke(conn, room_id=room, member_id=member_id,
-                                                         target_url=target_url, grant=grant, expires_at=expires_at,
+                                                         target_url=target_url, grant=grant,
+                                                         expires_at=self.grant_expiry(grant),
                                                          now=epoch_seconds(time.time())))
 
     def groups(self) -> tuple[Group, ...]:
@@ -802,7 +805,20 @@ class RoomBook:
             conn.execute("UPDATE hosted_rooms SET disbanded_at = ?, revision = revision + 1 WHERE room_id = ?",
                          (now, room))
             conn.execute("INSERT INTO hosted_room_retired_ids(room_id, retired_at) VALUES (?, ?)", (room, now))
+            try:
+                room_links.retire(conn, room, epoch_seconds(now), self.grant_expiry)
+            except room_links.LinksFull:
+                raise Refused("Too many grants wait to be given back to other computers. Try again later.") from None
         self.db.write(write)
+
+    def owed_revokes(self) -> tuple[OwedRevoke, ...]:
+        return self.db.write(lambda conn: room_links.due(conn, epoch_seconds(time.time())))
+
+    def revoke_settled(self, owed: OwedRevoke, *, paid: bool) -> None:
+        if paid:
+            self.db.write(lambda conn: room_links.paid(conn, owed))
+        else:
+            self.db.write(lambda conn: room_links.unpaid(conn, owed, epoch_seconds(time.time())))
 
     def history(self, room: RoomId, after: int, epoch: int) -> tuple[Group, tuple[GroupEvent, ...], tuple[str, ...]]:
         def read(conn: sqlite3.Connection) -> tuple[Group, tuple[GroupEvent, ...], tuple[str, ...]]:

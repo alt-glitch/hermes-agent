@@ -163,3 +163,48 @@ def set_status(conn: sqlite3.Connection, room_id: str, member_id: str, status: s
     """A route's state as the home last found it (main's statuses: ready, needs_reauthorization, unavailable)."""
     conn.execute("UPDATE hosted_room_links SET status=?, updated_at=? WHERE room_id=? AND member_id=?",
                  (status, now, room_id, member_id))
+
+
+def retire(conn: sqlite3.Connection, room_id: str, now: EpochSeconds, expiry: Callable[[str], float]) -> None:
+    """The group ended: every route's grant becomes a revoke this home owes, and the grants it held back for the
+    group's end come due (main `retire_room_link_records(owe_routes=True)`, 8eb5ea845a: Disband finishes while a
+    member's gateway is unreachable; the revokes are paid later). Raises `LinksFull` with no room to owe them."""
+    for target_url, member_id, grant in conn.execute(
+            "SELECT target_url, member_id, grant FROM hosted_room_links WHERE room_id=?", (room_id,)).fetchall():
+        owe_revoke(conn, room_id=room_id, member_id=member_id, target_url=target_url, grant=grant,
+                   expires_at=expiry(grant), now=now)
+    conn.execute("UPDATE hosted_room_owed_revokes SET held=0, next_attempt_at=? WHERE room_id=? AND held=1",
+                 (now, room_id))
+    conn.execute("DELETE FROM hosted_room_links WHERE room_id=?", (room_id,))
+
+
+@dataclass(frozen=True, slots=True)
+class OwedRevoke:
+    room_id: str
+    member_id: str
+    grant_digest: str
+    target_url: str
+    grant: str
+    attempts: int
+
+
+def due(conn: sqlite3.Connection, now: EpochSeconds, limit: int = 16) -> tuple[OwedRevoke, ...]:
+    """The revokes to try now, oldest first; one past its grant's life is given up (it passes nowhere)."""
+    conn.execute("DELETE FROM hosted_room_owed_revokes WHERE expires_at<=?", (now,))
+    rows = conn.execute("SELECT room_id, member_id, grant_digest, target_url, grant, attempts"
+                        " FROM hosted_room_owed_revokes WHERE held=0 AND next_attempt_at<=? AND expires_at>?"
+                        " ORDER BY next_attempt_at, created_at LIMIT ?", (now, now, limit)).fetchall()
+    return tuple(OwedRevoke(*row) for row in rows)
+
+
+def paid(conn: sqlite3.Connection, owed: OwedRevoke) -> None:
+    conn.execute("DELETE FROM hosted_room_owed_revokes WHERE room_id=? AND member_id=? AND grant_digest=?",
+                 (owed.room_id, owed.member_id, owed.grant_digest))
+
+
+def unpaid(conn: sqlite3.Connection, owed: OwedRevoke, now: EpochSeconds) -> None:
+    """Try again later: 30 s, doubling, at most an hour apart."""
+    delay = min(3600.0, 30.0 * 2 ** min(owed.attempts, 7))
+    conn.execute("UPDATE hosted_room_owed_revokes SET attempts=attempts+1, next_attempt_at=?"
+                 " WHERE room_id=? AND member_id=? AND grant_digest=?",
+                 (now + delay, owed.room_id, owed.member_id, owed.grant_digest))

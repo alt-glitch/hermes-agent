@@ -266,3 +266,19 @@ def close_attempt(book: RoomBook, turn: Discussion | Routing, member: GroupMembe
             log.info("Group turn %s stays held: its member's gateway did not close it (%s)", turn.request, error)
             return False
     return True
+
+
+def pay_revokes(book: RoomBook) -> None:
+    """Give back the grants this home owes member gateways (groups that ended, replaced grants at a group's end):
+    each due one is revoked at its gateway; one that gateway no longer accepts is already dead. A gateway that does
+    not answer is asked again later (main's owed-revoke cycle, 8eb5ea845a)."""
+    for owed in book.owed_revokes():
+        try:
+            with PeerClient(owed.target_url) as client:
+                client.revoke(owed.grant)
+            paid = True
+        except PeerError as error:
+            paid = error.code in ("invalid_room_grant", "room_reauthorization_required")
+        except GrantError:
+            paid = False
+        book.revoke_settled(owed, paid=paid)

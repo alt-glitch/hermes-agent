@@ -52,15 +52,20 @@ class Client:
 def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Client, Path]]]:
     procs: list[subprocess.Popen[bytes]] = []
 
-    def start(config: str, model: int = 9) -> tuple[Client, Path]:
-        home = tmp_path / f"home{len(procs)}"
-        home.mkdir()
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake\n"
-                                          f"  base_url: http://127.0.0.1:{model}/v1\n" + config.replace("{port}", str(port)))
-        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nAPI_SERVER_KEY={KEY}\nAPI_SERVER_PORT={port}\n")
+    def start(config: str, model: int = 9, *, again: tuple[Client, Path] | None = None) -> tuple[Client, Path]:
+        """A gateway on a fresh home, or *again* on that gateway's home and port after it stopped."""
+        if again is not None:
+            port, home = again[0].port, again[1]
+        else:
+            home = tmp_path / f"home{len(procs)}"
+            home.mkdir()
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake\n"
+                                              f"  base_url: http://127.0.0.1:{model}/v1\n"
+                                              + config.replace("{port}", str(port)))
+            (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nAPI_SERVER_KEY={KEY}\nAPI_SERVER_PORT={port}\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "API_SERVER"))}
         env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
@@ -403,3 +408,65 @@ def test_a_member_on_another_computer_is_not_sent_files(gateway, tmp_path) -> No
     finally:
         model.shutdown()
         model.server_close()
+
+
+def _owed(home: Path) -> list[tuple[Any, ...]]:
+    import sqlite3
+
+    with sqlite3.connect(home / "state.db") as db:
+        return db.execute("SELECT member_id, held FROM hosted_room_owed_revokes").fetchall()
+
+
+def test_a_turn_its_member_s_computer_lost_is_held_discarded_and_disband_gives_the_grant_back(gateway,
+                                                                                             tmp_path) -> None:
+    """main: a member gateway that restarted mid-turn no longer knows the run, so the home holds the turn; Discard
+    first makes sure the attempt never runs there (close or stop, adf8ecd5d4); Disband turns every route's grant into
+    a revoke the home owes and pays it at the member's gateway (8eb5ea845a)."""
+    from tests.e2e import fake_provider
+
+    model = fake_provider.serve([RM, {"text": "never published"}], tmp_path / "requests.jsonl")
+    try:
+        member_side = gateway(MEMBER, model.server_address[1])
+        member_client, member = member_side
+        _home_client, home = gateway("approvals:\n  mode: manual\n")
+        group, granted = _registered(home, member)
+        assert _register(home, granted)["result"]["registered"] is True
+        _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
+             request="ask-scout", text="@scout please tidy the temp folder")
+        _until(lambda: ((_log(home)["activity"] or {}).get("answering") or {}).get("approvals"))
+
+        assert member_client.proc is not None
+        member_client.proc.terminate()   # the member's computer restarts while its run waits on the approval
+        member_client.proc.wait(timeout=30)
+        gateway(MEMBER, again=member_side)
+        held = _until(lambda: (lambda a: a if a.get("held") else None)(_log(home)["activity"] or {}))
+        assert (held["member"], held["attempt"]) == ("scout", 1)
+        assert _rpc(home, "groups.discard", room_id="room-across", task=held["task"], attempt=1)["result"] == {
+            "ok": True}
+        log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
+        assert [(e["kind"], e["text"]) for e in log["events"]] == [
+            ("message.user", "@scout please tidy the temp folder"), ("turn.deferred", "Turn deferred"),
+            ("turn.cancelled", "Discarded")]
+
+        latest = _log(home)["group"]
+        version = {k: latest[k] for k in ("room_id", "epoch", "revision", "latest")}
+        assert _rpc(home, "groups.disband", **version)["result"] == {"ok": True}
+        assert _links(home) == []
+        _until(lambda: _owed(home) == [])   # paid at the member's gateway
+        assert member_client.call("GET", "/v1/room-members/capabilities", grant=granted["grant"]) == (403, RENEW)
+    finally:
+        model.shutdown()
+        model.server_close()
+
+
+def test_disband_finishes_while_the_member_s_computer_is_away_and_owes_its_grant(gateway) -> None:
+    member_client, member = gateway(MEMBER)
+    _home_client, home = gateway("approvals:\n  mode: manual\n")
+    group, granted = _registered(home, member)
+    assert _register(home, granted)["result"]["registered"] is True
+    assert member_client.proc is not None
+    member_client.proc.terminate()
+    member_client.proc.wait(timeout=30)
+    version = {k: group[k] for k in ("room_id", "epoch", "revision", "latest")}
+    assert _rpc(home, "groups.disband", **version)["result"] == {"ok": True}
+    assert _links(home) == [] and _owed(home) == [("scout", 0)]   # kept until its gateway answers

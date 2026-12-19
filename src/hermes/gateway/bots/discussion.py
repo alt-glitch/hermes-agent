@@ -219,6 +219,8 @@ async def drive(host: LocalGroups, cwd: str) -> None:
                 if not swept:   # once per gateway run: files a disbanded room or an abandoned upload left
                     await asyncio.to_thread(book.sweep)
                     swept = True
+                # Grants owed back to other computers' gateways: due ones each wake, so a Disband's are paid at once.
+                await asyncio.to_thread(peer_turns.pay_revokes, book)
                 for room in await asyncio.to_thread(book.active):
                     if room not in workers:
                         workers[room] = tasks.create_task(_guarded(host, book, room, cwd))

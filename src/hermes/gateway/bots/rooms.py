@@ -14,6 +14,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -24,7 +25,7 @@ from hermes.core.config import layers
 from hermes.core.config.views import HostedRoomsDiscussionSection, HostedRoomsSection
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.platform import system_tool
-from hermes.gateway.bots import peer_seats
+from hermes.gateway.bots import grants, peer_seats, peer_turns
 from hermes.gateway.bots.peer_client import PeerClient
 from hermes.gateway.bots.peer_turns import PeerRun
 from hermes.rpc.group_types import GroupDecision, MemberAnswering, RegisterRoomMember, RoomMemberRegistered
@@ -36,6 +37,7 @@ from hermes.store.rooms import (
     Refused,
     RoomBook,
     RoomId,
+    Routing,
     append,
     compact,
     run_request,
@@ -202,10 +204,20 @@ class LocalGroups:
                 return None
             authority = _authority(self.home.root)
         owner = f"uid:{os.getuid()}" if os.name != "nt" else _windows_owner()
-        return RoomBook(self.db, owner, authority, self.limits)
+        return RoomBook(self.db, owner, authority, self.limits,
+                        grant_expiry=lambda grant: grants.hard_expiry(grant, time.time()))
 
     def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered:
         return peer_seats.register(book, params, PeerClient)
+
+    def close_held(self, book: RoomBook, room: RoomId, task: str, attempt: int) -> bool:
+        """Before a held turn is discarded: a member on another computer must never start it there afterwards. False
+        when its gateway could not confirm that (the turn stays held)."""
+        turn = book.peek(room)
+        if turn is None or (turn.request, turn.attempt) != (task, attempt) or not turn.held:
+            return True   # the store refuses the discard itself
+        member = turn.lead if isinstance(turn, Routing) else turn.member
+        return member is None or member.peer is None or peer_turns.close_attempt(book, turn, member)
 
     def check_members(self, members: tuple[GroupMember, ...]) -> None:
         for member in members:

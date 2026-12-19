@@ -8,7 +8,6 @@ the same seat. A grant handed in for a group that ended is owed back to its gate
 
 import json
 import logging
-import time
 from collections.abc import Callable
 
 from hermes.gateway.bots import grants
@@ -33,8 +32,7 @@ def _catalog(raw: str) -> grants.Catalog:
 def _owe(book: RoomBook, params: RegisterRoomMember, url: str, connect: Connect) -> None:
     """Record the revoke this home owes for *params.grant*; with no room left to record it, pay it now."""
     try:
-        book.owe_revoke(params.room_id, params.member_id, url, params.grant,
-                        grants.hard_expiry(params.grant, time.time()))
+        book.owe_revoke(params.room_id, params.member_id, url, params.grant)
     except LinksFull:
         try:
             with connect(url) as client:
@@ -106,8 +104,7 @@ def register(book: RoomBook, params: RegisterRoomMember, connect: Connect) -> Ro
                            transport_security=security)
 
     try:
-        linked = book.link(params.room_id, group.epoch, params.member_id, route,
-                           lambda grant: grants.hard_expiry(grant, time.time()))
+        linked = book.link(params.room_id, group.epoch, params.member_id, route)
     except LinksFull as error:
         _owe(book, params, url, connect)
         raise PeerRefused("room_link_storage_full", str(error)) from error

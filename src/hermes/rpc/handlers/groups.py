@@ -45,6 +45,7 @@ class GroupHost(Protocol):
     def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
                 decision: GroupDecision) -> bool: ...
     def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered: ...
+    def close_held(self, book: RoomBook, room: RoomId, task: str, attempt: int) -> bool: ...
 
 
 class RoomLinkHost(Protocol):
@@ -121,8 +122,9 @@ def configure(call: Call[Services], params: m.EditGroupSettings) -> Group:
 
 
 def disband(call: Call[Services], params: GroupVersion) -> m.Ok:
-    with _access(call) as (_, book):
+    with _access(call) as (host, book):
         book.disband(params)
+        host.notify()   # the driver gives back the grants of members on other computers now
         return m.Ok()
 
 
@@ -194,6 +196,8 @@ def retry(call: Call[Services], params: GroupTurn) -> m.Ok:
 
 def discard(call: Call[Services], params: GroupTurn) -> m.Ok:
     with _access(call) as (host, book):
+        if not host.close_held(book, params.room_id, params.task, params.attempt):
+            raise Fail("conflict", "The agent's computer did not confirm the turn will not run. Try again.")
         if not book.discard(params.room_id, params.task, params.attempt):
             raise Fail("conflict", "This turn is no longer waiting. Refresh the group.")
         host.notify()
