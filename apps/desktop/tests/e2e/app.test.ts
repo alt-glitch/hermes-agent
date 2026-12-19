@@ -407,6 +407,18 @@ describe('the app', () => {
         zoomLevel: 0.5,
       })
       await invoke('settings.set', { zoomLevel: 0 })
+      // A project folder that is not there yet is made, as main does (main.ts:16167).
+      const project = join(app.dir, 'projects', 'new-one')
+      expect(
+        (await invoke<{ projectDir: string | null }>('settings.set', { projectDir: project })).projectDir,
+      ).toBe(project)
+      expect(existsSync(project)).toBe(true)
+      const blocked = join(app.dir, 'projects', 'a-file')
+      writeFileSync(blocked, '')
+      expect(await refused('settings.set', { projectDir: join(blocked, 'inside') })).toContain(
+        'Could not create directory',
+      )
+      await invoke('settings.set', { projectDir: null })
     },
     'settings.changed': async () => {
       expect((await pushes('settings.changed')).length).toBeGreaterThan(0)

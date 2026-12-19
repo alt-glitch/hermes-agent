@@ -260,6 +260,14 @@ function coreHandlers(
     },
     'settings.get': () => ctx.settings.get(),
     'settings.set': async change => {
+      // A chosen project folder is made if it is missing, as `main` (main.ts:16167): new sessions start there.
+      if (typeof change.projectDir === 'string') {
+        await mkdir(resolve(change.projectDir), { recursive: true }).catch((error: unknown) => {
+          throw new Error(
+            `Could not create directory: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        })
+      }
       const next = await ctx.settings.set(change)
       ctx.settingsChanged()
       return next
