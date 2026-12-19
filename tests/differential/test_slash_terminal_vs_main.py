@@ -420,6 +420,44 @@ def test_personality_answers_as_mains_terminal_ui(sides: Any) -> None:
         assert ours == theirs, line
 
 
+PIVOT = "[System: The user has changed the assistant's personality. "
+
+
+def test_a_personality_change_mid_conversation_tells_the_model_in_mains_words(sides: Any) -> None:
+    """main's terminal UI tells the model when the personality changes mid-conversation: a pivot marker in front of
+    the next message (tui_gateway/agent_callbacks.py `_apply_personality_to_session`, its own `role=user` row there,
+    on the next message's model copy here, as the /model note rides), besides the new persona in the prompt. Both
+    sides send the same words; a cleared personality has its own."""
+    told: dict[bool, list[str]] = {}
+    for main in (True, False):
+        side, _home, log = sides(main)
+        side.turn("hello")
+        side.settled()
+        assert shown(main, side.command("/personality pirate"))[0] == "personality: pirate"
+        side.turn("again")
+        side.settled()
+        assert shown(main, side.command("/personality none"))[0].startswith("personality: ")
+        side.turn("once more")
+        bodies = [b for b in (json.loads(line)["body"] for line in log.read_text().splitlines()) if b.get("tools")]
+        told[main] = [_said(b) for b in bodies]
+    main_told, ours = told[True], told[False]
+    assert len(main_told) == len(ours) == 3
+    assert PIVOT not in main_told[0] and PIVOT not in ours[0]
+    start = main_told[1].index(PIVOT)
+    marker = main_told[1][start:main_told[1].index("]", start) + 1]
+    assert "pirate" in marker.lower() and marker in ours[1]
+    cleared = "[System: The user has cleared the personality overlay. From this point forward, respond in your " \
+              "normal default style.]"
+    assert cleared in main_told[2] and cleared in ours[2]
+
+
+def _said(body: dict[str, Any]) -> str:
+    """Every user message the model was sent in this request, after the first one, joined: main sends the pivot as
+    its own row, here it rides on the next message."""
+    users = [m["content"] for m in body["messages"] if m["role"] == "user"]
+    return "\n".join(c if isinstance(c, str) else "".join(p.get("text", "") for p in c) for c in users[1:])
+
+
 # The network cut (a dead proxy, as tests/differential/test_cli_version_vs_main.py does), so the update status
 # that needs GitHub is unknown on both sides instead of racing it; the fake provider stays reachable.
 OFFLINE = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",

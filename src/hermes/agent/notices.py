@@ -54,6 +54,7 @@ class Kind(enum.StrEnum):
     MODEL_SWITCH = "model-switch"
     SKILLS_RELOAD = "skills-reload"
     MCP_RECONCILE = "mcp-reconcile"
+    PERSONALITY = "personality-switch"
     FIRST_CONTACT = "first-contact"
 
 
@@ -145,9 +146,10 @@ def _spec(kind: Kind) -> Spec:
             # such a note onto the model input and leaves the prompt alone, so the cached prefix survives
             # (`tui_gateway/session_notifications._prepend_note`, the CLI's voice prefix).
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
-        case Kind.MODEL_SWITCH | Kind.SKILLS_RELOAD | Kind.MCP_RECONCILE:
+        case Kind.MODEL_SWITCH | Kind.SKILLS_RELOAD | Kind.MCP_RECONCILE | Kind.PERSONALITY:
             # `/model` moved the conversation: the next message's model copy says so, as `main` prepends its note
-            # to the next user message only (cli_model_switch_mixin.py, gateway slash_commands_model.py).
+            # to the next user message only (cli_model_switch_mixin.py, gateway slash_commands_model.py). A
+            # personality change rides the same way; `main`'s terminal UI stores its pivot as a row of its own.
             return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
         case Kind.FIRST_CONTACT:
             # The install's very first message on a human surface: a one-shot note after the person's words, on the
@@ -321,6 +323,16 @@ def skills_reloaded(added: Sequence[tuple[str, str]], removed: Sequence[tuple[st
             sections += ["", header, *(f"    - {name}: {about}" if about else f"    - {name}" for name, about in items)]
     sections += ["", "Use skills_list to see the updated catalog.]"]
     return Notice(Kind.SKILLS_RELOAD, "\n".join(sections))
+
+
+def personality_switched(prompt: str) -> Notice:
+    """What the model is told on the first message after `/personality` in the terminal UI or the desktop, in `main`'s
+    words (tui_gateway/agent_callbacks.py `_apply_personality_to_session`'s pivot marker); *prompt* is the new
+    persona's text, empty when the personality was cleared."""
+    return Notice(Kind.PERSONALITY, "[System: The user has changed the assistant's personality. From this point "
+                                    f"forward, adopt the following persona and respond accordingly: {prompt}]"
+                  if prompt else "[System: The user has cleared the personality overlay. From this point forward, "
+                                 "respond in your normal default style.]")
 
 
 def mcp_reconciled(added: Sequence[str], restarted: Sequence[str], removed: Sequence[str], tools: int) -> Notice:

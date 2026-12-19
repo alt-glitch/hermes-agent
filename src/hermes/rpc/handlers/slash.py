@@ -28,6 +28,8 @@ from hermes.agent import (
 )
 from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
 from hermes.agent.compaction.partial import Preview, preview
+from hermes.agent.notices import personality_switched
+from hermes.agent.prompt import personality
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
 from hermes.core.delegation import ChildRunning
@@ -493,6 +495,14 @@ class RpcHost(ServerHost):
     def __init__(self, services: Services, session: SessionId | None, environ: Mapping[str, str],
                  config: JsonMapping, strings: Strings) -> None:
         super().__init__(services, session, environ, config, strings, Surface.CLI, Path.cwd())
+
+    def use_personality(self, name: str) -> None:
+        """`main`'s terminal UI and desktop also tell the model at the next message (its pivot marker); its chats and
+        its prompt change the persona alone."""
+        super().use_personality(name)
+        if self._session is not None:
+            _name, prompt = personality.resolve(name or "none", Config(dict(self.config)))
+            self._services.engine.note_next(self._session, personality_switched(prompt))
 
 
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.TERMINAL, groups.REVIEW,
