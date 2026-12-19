@@ -59,7 +59,7 @@ class GroupActivity:
     attempt: int
     discussion: str
     member: str | None
-    """The answering member's profile; None while the automatic router chooses who answers."""
+    """The answering member's id (a local member's profile); None while the automatic router chooses who answers."""
     round_index: int = 0
     held: bool = False
     """The gateway stopped during this turn and its outcome is unknown: Retry or Discard."""
@@ -67,15 +67,14 @@ class GroupActivity:
     """None until the member has begun."""
 
     @classmethod
-    def of(cls, turn: Discussion | Routing, live: LiveState | None = None) -> GroupActivity:
-        """*live*: the member conversation's state while this attempt runs in it."""
+    def of(cls, turn: Discussion | Routing, answering: MemberAnswering | None = None) -> GroupActivity:
+        """*answering*: what the member does in this attempt now, while it runs."""
         if isinstance(turn, Routing):
-            member, round_index = (turn.lead.profile if turn.lead else None), 0
+            member, round_index = (turn.lead.member_id if turn.lead else None), 0
         else:
-            member, round_index = turn.member.profile, turn.round_index
+            member, round_index = turn.member.member_id, turn.round_index
         return cls(task=turn.request, attempt=turn.attempt, discussion=turn.post.event_id, member=member,
-                   round_index=round_index, held=turn.held,
-                   answering=MemberAnswering.of(live, turn.run_request) if live is not None else None)
+                   round_index=round_index, held=turn.held, answering=answering)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -2777,6 +2777,10 @@ export interface Group {
   readonly revision: number;
   readonly epoch: number;
   readonly latest: number;
+  /**
+   * This gateway drives every seat (its own profiles, and members pinned to other computers' gateways); false for a
+   * group stored by a newer gateway with seats of another kind: it reads, but nothing runs or changes it here.
+   */
   readonly local: boolean;
   readonly settings: GroupSettings;
 }
@@ -2873,7 +2877,7 @@ export interface GroupActivity {
   readonly task: string;
   readonly attempt: number;
   readonly discussion: string;
-  /** The answering member's profile; null while the automatic router chooses who answers. */
+  /** The answering member's id (a local member's profile); null while the automatic router chooses who answers. */
   readonly member: string | null;
   readonly round_index: number;
   /** The gateway stopped during this turn and its outcome is unknown: Retry or Discard. */

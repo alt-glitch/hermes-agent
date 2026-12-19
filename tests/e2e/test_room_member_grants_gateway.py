@@ -49,17 +49,17 @@ class Client:
 
 
 @pytest.fixture
-def gateway(tmp_path: Path) -> Iterator[Callable[[str], tuple[Client, Path]]]:
+def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Client, Path]]]:
     procs: list[subprocess.Popen[bytes]] = []
 
-    def start(config: str) -> tuple[Client, Path]:
+    def start(config: str, model: int = 9) -> tuple[Client, Path]:
         home = tmp_path / f"home{len(procs)}"
         home.mkdir()
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake\n"
-                                          "  base_url: http://127.0.0.1:9/v1\n" + config.replace("{port}", str(port)))
+                                          f"  base_url: http://127.0.0.1:{model}/v1\n" + config.replace("{port}", str(port)))
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nAPI_SERVER_KEY={KEY}\nAPI_SERVER_PORT={port}\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "API_SERVER"))}
         env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
@@ -317,4 +317,89 @@ def test_a_member_gateway_that_does_not_answer_is_not_seated(gateway) -> None:
     member_client.proc.terminate()   # the member's computer went away after minting
     member_client.proc.wait(timeout=30)
     refused = _register(home, granted)["error"]
-    assert refused["data"]["reason"] == "peer_unreachable" and _links(home) == []
+    assert refused["data"].get("reason") == "peer_unreachable", refused
+    assert _links(home) == []
+
+
+MEMBER = "approvals:\n  mode: manual\n  timeout: 120\ngateway:\n  room_link_url: http://127.0.0.1:{port}\n"
+RM = {"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf /tmp/hermes-room-peer-nothing-here"}}]}
+
+
+def _until(check: Callable[[], Any], timeout: float = 60) -> Any:
+    deadline = time.monotonic() + timeout
+    while not (found := check()):
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.1)
+    return found
+
+
+def _log(home: Path) -> dict[str, Any]:
+    return _rpc(home, "groups.log", room_id="room-across")["result"]
+
+
+def test_a_member_on_another_computer_answers_in_the_group_and_asks_its_approval_there(gateway, tmp_path) -> None:
+    """main's peer transport (tui_gateway/hosted_room_peer_transport.py + hosted_room_peer_http.py): the home sends
+    the turn to the member's gateway under its grant, shows the member's approval in the group, answers it once, and
+    publishes the member's reply as the member's message."""
+    from tests.e2e import fake_provider
+
+    model = fake_provider.serve([RM, {"text": "Scout: nothing to remove, all clear."}], tmp_path / "requests.jsonl")
+    try:
+        _member_client, member = gateway(MEMBER, model.server_address[1])
+        _home_client, home = gateway("approvals:\n  mode: manual\n")
+        group, granted = _registered(home, member)
+        assert _register(home, granted)["result"]["registered"] is True
+        sent = _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
+                    request="ask-scout", text="@scout please tidy the temp folder")
+        assert sent["result"] == {"seq": 1, "duplicate": False}
+
+        def approval() -> dict[str, Any] | None:
+            activity = _log(home)["activity"] or {}
+            answering = activity.get("answering") or {}
+            return activity if answering.get("approvals") else None
+
+        activity = _until(approval)
+        assert activity["member"] == "scout"
+        (asked,) = activity["answering"]["approvals"]
+        assert "rm -rf /tmp/hermes-room-peer-nothing-here" in asked["detail"] and asked["choices"] == ["once", "deny"]
+        stale = _rpc(home, "groups.approve", room_id="room-across", task=activity["task"], attempt=1, prompt="other",
+                     decision="once")
+        assert stale["error"]["data"]["kind"] == "conflict"
+        assert _rpc(home, "groups.approve", room_id="room-across", task=activity["task"], attempt=1,
+                    prompt=asked["prompt"], decision="once")["result"] == {"ok": True}
+
+        log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
+        replies = [(e["kind"], e["author"], e["label"], e["text"]) for e in log["events"]]
+        assert replies == [("message.user", replies[0][1], "You", "@scout please tidy the temp folder"),
+                           ("message.member", "scout", "Scout", "Scout: nothing to remove, all clear."),
+                           ("turn.settled", replies[2][1], replies[2][2], "")]
+        # The turn ran on the member's computer, in its hidden room conversation, with the group's prompt.
+        asked_model = [r for r in fake_provider.requests(tmp_path / "requests.jsonl") if r["body"].get("tools")]
+        assert any("please tidy the temp folder" in json.dumps(r["body"]["messages"]) for r in asked_model)
+    finally:
+        model.shutdown()
+        model.server_close()
+
+
+def test_a_member_on_another_computer_is_not_sent_files(gateway, tmp_path) -> None:
+    """main: a route that cannot carry files fails that member's turn before anything is sent
+    (attachments_unsupported_on_route)."""
+    from tests.e2e import fake_provider
+
+    model = fake_provider.serve([{"text": "never asked"}], tmp_path / "requests.jsonl")
+    try:
+        _member_client, member = gateway(MEMBER, model.server_address[1])
+        _home_client, home = gateway("approvals:\n  mode: manual\n")
+        group, granted = _registered(home, member)
+        assert _register(home, granted)["result"]["registered"] is True
+        upload = _rpc(home, "groups.upload", room_id="room-across", upload_id="u1", name="notes.txt",
+                      mime="text/plain", data="aGVsbG8=")["result"]
+        _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
+             request="with-file", text="@scout read this", files=[upload["attachment_id"]])
+        log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
+        assert [(e["kind"], e["text"]) for e in log["events"]] == [
+            ("message.user", "@scout read this"), ("turn.failed", "Agent could not reply.")]
+        assert not (tmp_path / "requests.jsonl").exists() or not fake_provider.requests(tmp_path / "requests.jsonl")
+    finally:
+        model.shutdown()
+        model.server_close()

@@ -112,3 +112,54 @@ def link(conn: sqlite3.Connection, room_id: str, member_id: str) -> RoomLinkRow 
                        " cancellation_scope_id, trace_id, transport_security, status FROM hosted_room_links"
                        " WHERE room_id=? AND member_id=?", (room_id, member_id)).fetchone()
     return None if row is None else RoomLinkRow(**dict(zip((f.name for f in fields(RoomLinkRow)), row, strict=True)))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RemoteRun:
+    """The run a member's gateway admitted for one attempt (main's `hosted_room_remote_runs` receipt): written once the
+    admission answered, so a home that restarts finds the run instead of admitting the attempt again."""
+
+    room_id: str
+    home_install_id: str
+    authority_gateway_id: str
+    authority_epoch: int
+    member_id: str
+    target_install_id: str
+    target_profile: str
+    task_id: str
+    execution_generation: int
+    run_id: str = ""
+    session_id: str = ""
+
+
+_RUN_IDENTITY = ("room_id", "home_install_id", "authority_gateway_id", "authority_epoch", "member_id",
+                 "target_install_id", "target_profile", "task_id", "execution_generation")
+_RUN_WHERE = " AND ".join(f"{name}=?" for name in _RUN_IDENTITY)
+
+
+def remote_run(conn: sqlite3.Connection, attempt: RemoteRun) -> RemoteRun | None:
+    row = conn.execute(f"SELECT run_id, session_id FROM hosted_room_remote_runs WHERE {_RUN_WHERE}",
+                       tuple(getattr(attempt, name) for name in _RUN_IDENTITY)).fetchone()
+    return None if row is None else RemoteRun(**{name: getattr(attempt, name) for name in _RUN_IDENTITY},
+                                              run_id=str(row[0]), session_id=str(row[1]))
+
+
+def save_remote_run(conn: sqlite3.Connection, run: RemoteRun, now: EpochSeconds) -> None:
+    """Keep the receipt; one already kept for the attempt must name the same run (main refuses a conflict)."""
+    existing = remote_run(conn, run)
+    if existing is not None:
+        if (existing.run_id, existing.session_id) != (run.run_id, run.session_id):
+            raise ValueError("remote run receipt conflicts with its logical task")
+        conn.execute(f"UPDATE hosted_room_remote_runs SET updated_at=? WHERE {_RUN_WHERE}",
+                     (now, *(getattr(run, name) for name in _RUN_IDENTITY)))
+        return
+    conn.execute("INSERT INTO hosted_room_remote_runs(room_id, home_install_id, authority_gateway_id, authority_epoch,"
+                 " member_id, target_install_id, target_profile, task_id, execution_generation, run_id, session_id,"
+                 " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (*(getattr(run, name) for name in _RUN_IDENTITY), run.run_id, run.session_id, now, now))
+
+
+def set_status(conn: sqlite3.Connection, room_id: str, member_id: str, status: str, now: EpochSeconds) -> None:
+    """A route's state as the home last found it (main's statuses: ready, needs_reauthorization, unavailable)."""
+    conn.execute("UPDATE hosted_room_links SET status=?, updated_at=? WHERE room_id=? AND member_id=?",
+                 (status, now, room_id, member_id))

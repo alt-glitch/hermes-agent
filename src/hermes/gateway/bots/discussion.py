@@ -1,4 +1,5 @@
-"""Run a group's local seats through their own profile registries.
+"""Run a group's seats: local ones through their own profile registries, a member on another computer through its
+gateway (gateway/bots/peer_turns.py).
 
 A post and the queue entry that wakes the driver are one write. A member's stable
 request id joins the two databases. After a restart, consult that member's receipt
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import bind
 from hermes.core.units import seconds
+from hermes.gateway.bots import peer_turns
 from hermes.gateway.bots.rooms import MemberRun
 from hermes.model.auxiliary import ask
 from hermes.rpc.handlers.records import session_ref
@@ -138,6 +140,18 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
         member = turn.lead if isinstance(turn, Routing) else turn.member
         if member is None:
             raise Refused("This group has no responder.")
+        if member.peer is not None:
+            async def pending(post: str = turn.post.event_id) -> bool:
+                return post in await asyncio.to_thread(book.pending, room)
+
+            outcome = await peer_turns.answer(book, turn, member, _prompt(turn), host.runs, pending)
+            if isinstance(outcome, peer_turns.Stopped):
+                return
+            if outcome is None:
+                await asyncio.to_thread(book.defer, turn)
+                return
+            await asyncio.to_thread(book.finish, turn, text=outcome[0], error=outcome[1])
+            continue
         app = host.peers(member.profile)
         if app is None:
             # During startup the named profiles can join a little later than the host.

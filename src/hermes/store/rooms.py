@@ -18,7 +18,7 @@ from hermes.core.units import epoch_seconds
 from hermes.store import room_files, room_links
 from hermes.store.room_files import GroupAttachment as GroupAttachment
 from hermes.store.room_files import PublishedFile, manifest, published
-from hermes.store.room_links import RoomLinkRow
+from hermes.store.room_links import RemoteRun, RoomLinkRow
 
 if TYPE_CHECKING:
     from hermes.store.db import Database
@@ -148,6 +148,8 @@ class Group:
     epoch: int
     latest: int
     local: bool
+    """This gateway drives every seat (its own profiles, and members pinned to other computers' gateways); False for a
+    group stored by a newer gateway with seats of another kind: it reads, but nothing runs or changes it here."""
     settings: GroupSettings
 
     @property
@@ -242,10 +244,11 @@ def _member(seat: dict[str, Any]) -> GroupMember:
 def _group(row: sqlite3.Row) -> Group:
     seats = json.loads(row["members_json"])
     members = tuple(_member(seat) for seat in seats)
-    # A seat this gateway runs itself: its own profile, under that profile's id. Anything else waits for a gateway
-    # that can reach it.
-    local = all(seat["profile"] == seat.get("member_id") and (not seat.get("target") or seat["target"] == {
-        "kind": "local", "profile": seat["profile"]}) for seat in seats)
+    # Every seat is one this gateway drives: its own profile under that profile's id, or a member on another computer
+    # pinned to that computer's gateway. A seat of any other shape (a gateway newer than this one) waits for it.
+    local = all((seat["profile"] == seat.get("member_id") and (not seat.get("target") or seat["target"] == {
+        "kind": "local", "profile": seat["profile"]})) or member.peer is not None
+        for seat, member in zip(seats, members, strict=True))
     return Group(RoomId(row["room_id"]), row["name"], members, row["revision"], row["authority_epoch"],
                  row["next_seq"] - 1, local, _settings(row["settings"]))
 
@@ -473,10 +476,8 @@ def _require_idle(conn: sqlite3.Connection, group: Group, observed: GroupVersion
     room = group.room_id
     if group.version != observed:
         raise Refused("This group changed. Reopen it and try again.")
-    linked = conn.execute("SELECT 1 FROM hosted_room_links WHERE room_id = ? UNION ALL"
-                          " SELECT 1 FROM hosted_room_owed_revokes WHERE room_id = ?", (room, room)).fetchone()
-    if not group.local or linked:
-        raise Refused("This group needs a gateway with peer support.")
+    if not group.local:
+        raise Refused("This group needs a newer gateway.")
     if _pending(conn, room):
         raise Refused("Finish the current discussion before changing the group.")
 
@@ -659,6 +660,25 @@ class RoomBook:
             return True
         return self.db.write(write)
 
+    def peer_link(self, room: RoomId, member_id: str) -> RoomLinkRow | None:
+        return self.db.read(lambda conn: room_links.link(conn, room, member_id))
+
+    def renew_link(self, room: RoomId, member_id: str, previous: str, grant: str) -> None:
+        """Swap a route's grant for its renewal, only while the route still holds *previous*."""
+        self.db.write(lambda conn: conn.execute(
+            "UPDATE hosted_room_links SET grant=?, updated_at=? WHERE room_id=? AND member_id=? AND grant=?",
+            (grant, time.time(), room, member_id, previous)))
+
+    def route_status(self, room: RoomId, member_id: str, status: str) -> None:
+        self.db.write(lambda conn: room_links.set_status(conn, room, member_id, status, epoch_seconds(time.time())))
+
+    def remote_run(self, attempt: RemoteRun) -> RemoteRun | None:
+        return self.db.read(lambda conn: room_links.remote_run(conn, attempt))
+
+    def save_remote_run(self, run: RemoteRun) -> RemoteRun:
+        self.db.write(lambda conn: room_links.save_remote_run(conn, run, epoch_seconds(time.time())))
+        return run
+
     def owe_revoke(self, room: RoomId, member_id: str, target_url: str, grant: str, expires_at: float) -> None:
         """Record that this home must give a grant back to the member's gateway (paid by the gateway's cycle)."""
         self.db.write(lambda conn: room_links.owe_revoke(conn, room_id=room, member_id=member_id,
@@ -825,7 +845,7 @@ class RoomBook:
             if group.epoch != epoch or group.revision != revision:
                 raise Refused("Group details changed. Refresh before sending.")
             if not group.local:
-                raise Refused("This group needs a gateway with peer support.")
+                raise Refused("This group needs a newer gateway.")
             roster(group.members)
             now = time.time()
             try:
@@ -849,7 +869,7 @@ class RoomBook:
 
         def write(conn: sqlite3.Connection) -> GroupAttachment:
             if not _group(self._read(conn, room)).local:
-                raise Refused("This group needs a gateway with peer support.")
+                raise Refused("This group needs a newer gateway.")
             try:
                 return room_files.stage(conn, self.db.path.parent, room, upload, name, mime, data, time.time())
             except room_files.FileRefused as error:

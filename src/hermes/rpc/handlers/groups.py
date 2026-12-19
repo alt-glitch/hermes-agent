@@ -13,8 +13,10 @@ from hermes.rpc.artifacts import ArtifactChunk
 from hermes.rpc.group_types import (
     ApproveGroupTurn,
     GroupActivity,
+    GroupDecision,
     GroupTurn,
     InviteRoomMember,
+    MemberAnswering,
     NotThisSeat,
     PeerRefused,
     RegisterRoomMember,
@@ -27,7 +29,7 @@ from hermes.rpc.group_types import (
     UploadGroupFile,
 )
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.rpc.types import ApprovalDecision, LiveState, PromptId
+from hermes.rpc.types import PromptId
 from hermes.store.room_files import MAX_FILE
 from hermes.store.rooms import Group, GroupAttachment, GroupMember, GroupVersion, Refused, RoomBook, RoomId
 
@@ -39,9 +41,9 @@ class GroupHost(Protocol):
     def notify(self) -> None: ...
     def book(self, *, create: bool = False) -> RoomBook | None: ...
     def check_members(self, members: tuple[GroupMember, ...]) -> None: ...
-    def member_state(self, room: RoomId, task: str, attempt: int) -> LiveState | None: ...
+    def answering(self, room: RoomId, task: str, attempt: int) -> MemberAnswering | None: ...
     def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
-                decision: ApprovalDecision) -> bool: ...
+                decision: GroupDecision) -> bool: ...
     def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered: ...
 
 
@@ -135,7 +137,7 @@ def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
             turn = None   # the history still reads when the turn cannot be planned (a lead no longer seated)
         activity = None
         if turn is not None:
-            activity = GroupActivity.of(turn, host.member_state(params.room_id, turn.request, turn.attempt))
+            activity = GroupActivity.of(turn, host.answering(params.room_id, turn.request, turn.attempt))
         return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group),
                           activity=activity)
 

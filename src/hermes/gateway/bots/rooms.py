@@ -26,7 +26,8 @@ from hermes.core.fs import FileLock, atomic_write
 from hermes.core.platform import system_tool
 from hermes.gateway.bots import peer_seats
 from hermes.gateway.bots.peer_client import PeerClient
-from hermes.rpc.group_types import RegisterRoomMember, RoomMemberRegistered
+from hermes.gateway.bots.peer_turns import PeerRun
+from hermes.rpc.group_types import GroupDecision, MemberAnswering, RegisterRoomMember, RoomMemberRegistered
 from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt
 from hermes.store.rooms import (
     MAX_TEXT_BYTES,
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.bots.lanes import Peers
     from hermes.rpc.host import App
-    from hermes.rpc.types import ApprovalDecision, LiveState, PromptId, SessionId
+    from hermes.rpc.types import PromptId, SessionId
     from hermes.store.db import Database
 
 POST_PREFIX, NOTICE_PREFIX = "cron:", "cron-notice:"
@@ -160,22 +161,28 @@ class LocalGroups:
         self.peers = peers
         self.loop = asyncio.get_running_loop()
         self.wake = asyncio.Event()
-        self.runs: dict[RoomId, MemberRun] = {}
+        self.runs: dict[RoomId, MemberRun | PeerRun] = {}
         """Memory only: what a restart loses is a held turn, read from the room log."""
 
-    def _run(self, room: RoomId, task: str, attempt: int) -> MemberRun | None:
+    def _run(self, room: RoomId, task: str, attempt: int) -> MemberRun | PeerRun | None:
         run = self.runs.get(room)
         return run if run is not None and (run.task, run.attempt) == (task, attempt) else None
 
-    def member_state(self, room: RoomId, task: str, attempt: int) -> LiveState | None:
-        """The member conversation of this exact attempt, while the driver runs it."""
+    def answering(self, room: RoomId, task: str, attempt: int) -> MemberAnswering | None:
+        """What the member does now in this exact attempt, while the driver runs it (here or on its own gateway)."""
         run = self._run(room, task, attempt)
-        return run.app.services.live.streams.state(run.session) if run else None
+        if isinstance(run, PeerRun):
+            return run.answering()
+        if run is None:
+            return None
+        return MemberAnswering.of(run.app.services.live.streams.state(run.session), run_request(task, attempt))
 
     def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
-                decision: ApprovalDecision) -> bool:
+                decision: GroupDecision) -> bool:
         """Answer the member's own approval prompt: only one this attempt opened and still waits on."""
         run = self._run(room, task, attempt)
+        if isinstance(run, PeerRun):
+            return run.approve(prompt, decision)
         if run is None:
             return False
         live = run.app.services.live

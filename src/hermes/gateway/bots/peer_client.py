@@ -8,6 +8,7 @@ unknown: it may have been admitted, so it must never be sent as a new one), and 
 """
 
 import json
+from urllib.parse import quote
 
 import httpx
 
@@ -57,11 +58,12 @@ class PeerClient:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def call(self, method: str, path: str, grant: str, body: JsonObject | None = None) -> JsonObject:
+    def call(self, method: str, path: str, grant: str, body: JsonObject | None = None, *,
+             key: str | None = None) -> JsonObject:
         ambiguous = method == "POST"
+        headers = {"Authorization": f"HermesRoom {grant}"} | ({"Idempotency-Key": key} if key else {})
         try:
-            with self._http.stream(method, path, json=body,
-                                   headers={"Authorization": f"HermesRoom {grant}"}) as response:
+            with self._http.stream(method, path, json=body, headers=headers) as response:
                 limit = MAX_RESPONSE_BYTES if response.is_success else MAX_ERROR_BYTES
                 data = bytearray()
                 for chunk in response.iter_bytes():
@@ -99,3 +101,36 @@ class PeerClient:
     def revoke(self, grant: str) -> JsonObject:
         """Fence every grant of the seat this one names (`POST /v1/room-members/grants/revoke`)."""
         return self.call("POST", "/v1/room-members/grants/revoke", grant, {})
+
+    def refresh(self, grant: str) -> JsonObject:
+        """A fresh dispatch lifetime for the seat, inside its status horizon (`POST .../grants/refresh`)."""
+        return self.call("POST", "/v1/room-members/grants/refresh", grant, {})
+
+    def admit(self, grant: str, dispatch: JsonObject, prompt: str) -> JsonObject:
+        """Start one attempt of a member turn (`POST /v1/runs` under `room:<task>:<generation>`). An ambiguous answer is
+        replayed once under the same key, which can only find the first admission (main `_admit_dispatch`)."""
+        body: JsonObject = {"input": prompt, "hosted_room_dispatch": dispatch}
+        key = f"room:{dispatch['task_id']}:{dispatch['execution_generation']}"
+        try:
+            return self.call("POST", "/v1/runs", grant, body, key=key)
+        except PeerError as first:
+            if not first.ambiguous:
+                raise
+            try:
+                return self.call("POST", "/v1/runs", grant, body, key=key)
+            except PeerError as replay:
+                raise PeerError(str(replay), status=replay.status, code=replay.code,
+                                retryable=first.retryable or replay.retryable, ambiguous=True) from replay
+
+    def run(self, grant: str, run_id: str) -> JsonObject:
+        return self.call("GET", f"/v1/runs/{quote(run_id, safe='')}", grant)
+
+    def act(self, grant: str, run_id: str, action: str, body: JsonObject) -> JsonObject:
+        """`POST /v1/runs/<id>/<action>`: approval, stop or resolve-unknown."""
+        return self.call("POST", f"/v1/runs/{quote(run_id, safe='')}/{action}", grant, body)
+
+    def close_admission(self, grant: str, task_id: str, generation: int) -> JsonObject:
+        """Close an attempt's admission key: `{"closed": true}` when nothing runs under it and nothing ever will, else
+        the run it started (`POST /v1/room-members/runs/close`, main `close_admission`)."""
+        return self.call("POST", "/v1/room-members/runs/close", grant,
+                         {"task_id": task_id, "execution_generation": generation})
