@@ -93,7 +93,8 @@ def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path]]]:
 def _writes(standin: StandIn) -> list[tuple[str, dict[str, Any]]]:
     with standin.lock:
         return [(name, params) for name, params in standin.calls
-                if name in ("sendMessage", "editMessageText", "sendPhoto", "sendAnimation", "sendMessageDraft")]
+                if name in ("sendMessage", "editMessageText", "sendPhoto", "sendAnimation", "sendMessageDraft",
+                            "sendMediaGroup")]
 
 
 def test_linked_pictures_follow_the_text_as_a_photo_and_an_animation(gateway, pictures: str) -> None:
@@ -159,3 +160,28 @@ def test_a_photo_refused_by_url_and_as_a_photo_arrives_as_a_document_once(gatewa
     standin.wait(lambda: standin.sent("sendDocument"))
     assert len(standin.sent("sendPhoto")) == ATTEMPTS + 1 and len(standin.sent("sendDocument")) == 1
     assert [p["text"] for p in standin.sent()] == ["Look"]
+
+
+def test_a_replys_photos_arrive_as_one_album_after_its_gifs(gateway, pictures: str) -> None:
+    """`main`'s Telegram `send_multiple_images`: the GIFs one by one, then the photos as one album, each photo
+    with its own caption."""
+    reply = f"Three:\n![a cat]({pictures}/cat.png)\n![]({pictures}/dance.gif)\n![a cat again]({pictures}/cat.png?2)"
+    standin, _home = gateway([{"text": reply}], "security:\n  allow_private_urls: true\n")
+    standin.user_says("show me")
+    standin.wait(lambda: standin.sent("sendMediaGroup"))
+    writes = _writes(standin)
+    assert [name for name, _ in writes] == ["sendMessage", "sendAnimation", "sendMediaGroup"]
+    assert [(m["media"], m.get("caption")) for m in writes[2][1]["media"]] == [
+        (f"{pictures}/cat.png", "a cat"), (f"{pictures}/cat.png?2", "a cat again")]
+
+
+def test_an_album_telegram_refuses_goes_photo_by_photo(gateway, pictures: str) -> None:
+    standin, _home = gateway([{"text": f"Two:\n![a]({pictures}/cat.png)\n![b]({pictures}/cat.png?2)"}],
+                             "security:\n  allow_private_urls: true\n")
+    for _ in range(ATTEMPTS):   # each of the gateway's attempts at the album
+        standin.refuse("sendMediaGroup", 400, "Bad Request: wrong file identifier/HTTP URL specified")
+    standin.user_says("show me")
+    standin.wait(lambda: len(standin.sent("sendPhoto")) >= 2)
+    assert [(p["photo"], p["caption"]) for p in standin.sent("sendPhoto")] == [
+        (f"{pictures}/cat.png", "a"), (f"{pictures}/cat.png?2", "b")]
+    assert len(standin.sent("sendMediaGroup")) == ATTEMPTS and [p["text"] for p in standin.sent()] == ["Two:"]
