@@ -13,6 +13,7 @@ into.
 """
 
 import enum
+import logging
 import os
 import posixpath
 import re
@@ -100,6 +101,7 @@ def rewrite(command: str) -> tuple[str, int]:
 # Where a person is at the keyboard to type a password (`main` prompts only with a UI callback or
 # HERMES_INTERACTIVE, never in a delegated child (081cdd9911) or `chat -q`; a messaging platform never asks).
 _LOCAL = frozenset({"cli", "tui", "desktop"})
+logger = logging.getLogger(__name__)
 _CACHE = "exec.sudo"   # ConversationState.extra: the password typed in this conversation (`main` de03a332f7)
 _PROMPT = ("The command below runs sudo and needs your password. It is kept in memory for this conversation and "
            "passed to sudo on its input, never to the model (the command's output still goes to it). Leave it "
@@ -154,6 +156,16 @@ def piped(command: str, ctx: ToolContext, nopasswd: Callable[[], bool]) -> Piped
     if password is None:
         return None
     return Piped(rewritten, ((password + "\n") * count).encode("utf-8", "surrogateescape"), source)
+
+
+def note_sent(backend: str, ctx: ToolContext) -> None:
+    """`main`'s warning, once per backend in a conversation (sudo_password_note.py): programs there can read it."""
+    key = f"exec.sudo.noted:{backend}"
+    if not ctx.state.extra.get(key):
+        ctx.state.extra[key] = True
+        logger.warning("The sudo password is sent to the %s terminal backend, where programs running in it can read "
+                       "it. Use a password that is only valid there, or passwordless sudo in that environment's image, "
+                       "rather than the password of the machine running Hermes.", backend)
 
 
 def secrets(ctx: ToolContext) -> tuple[str, ...]:

@@ -255,8 +255,12 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
     timeout = request.timeout or env.policy.timeout
     marker = shell.new_marker()
     with env.lock:
-        piped = sudo.piped(request.command, ctx, partial(_nopasswd, env, cwd, ctx))
+        # The user's computer keeps its own sudo: this host's password and cache never go there (`main` device.py).
+        piped = None if env.backend.name == "device" else sudo.piped(request.command, ctx,
+                                                                      partial(_nopasswd, env, cwd, ctx))
         command, feed = (piped.command, piped.stdin) if piped else (request.command, None)
+        if piped is not None and env.backend.name != "local":
+            sudo.note_sent(env.backend.name, ctx)
         script = shell.foreground(command, cwd, marker, env.snapshot, save=env.policy.persists_env,
                                   transient=tuple(ctx.state.skill_env))
         def stop() -> bool:
@@ -306,10 +310,17 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                          recreated=done.recreated))
 
 
+# The backends `main` probes for passwordless sudo (`_passwordless_sudo_probe_supported`); elsewhere a person is asked.
+_PROBED = frozenset({"local", "docker", "ssh"})
+
+
 def _nopasswd(env: environment.Environment, cwd: str, ctx: ToolContext) -> bool:
-    """`sudo -n true` succeeds where the command runs (sudoers NOPASSWD, or a fresh timestamp): sudo asks nothing."""
+    """`sudo -n true` succeeds where the command runs (sudoers NOPASSWD, or a fresh timestamp): sudo asks nothing.
+    Fails closed, within `main`'s 3 s."""
+    if env.backend.name not in _PROBED:
+        return False
     try:
-        done = env.backend.run(shell.background("sudo -n true", cwd, env.snapshot), cwd=cwd, timeout=15,
+        done = env.backend.run(shell.background("sudo -n true", cwd, env.snapshot), cwd=cwd, timeout=3,
                                stop=lambda: ctx.cancel.is_set)
     except BackendError:
         return False

@@ -339,8 +339,9 @@ def test_host_secrets_never_ride_a_device_exec(tmp_path: Path, computer: Compute
     ctx = _context(tmp_path, computer, OPENAI_API_KEY="sk-host-secret-123", SUDO_PASSWORD="hunter2")
     call = _caller(ctx, _surface(ctx, computer.device))
     assert call("terminal", command="echo ${OPENAI_API_KEY:-unset}", device="user")["output"].strip() == "unset"
+    call("terminal", command="sudo -k; echo done", device="user")   # this host's SUDO_PASSWORD stays here (main)
     sent = json.dumps(computer.sent)
-    assert "sk-host-secret-123" not in sent and "hunter2" not in sent
+    assert "sk-host-secret-123" not in sent and "hunter2" not in sent and "-S -p" not in sent
     close(ctx.state)
 
 
