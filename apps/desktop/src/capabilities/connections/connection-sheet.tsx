@@ -79,14 +79,16 @@ export const ConnectionSheet = ({
   const [busy, setBusy] = useState(false)
   const [tools, reloadTools] = useState(0)
   // main's app-level disconnect: every account of the app, one after another; the first failure stops it.
+  const removeFrom = async (index: number): Promise<boolean> => {
+    const before = live[index]
+    if (!before) return true
+    if (!(await write(client => client.call('connectors.accounts.remove', { before })))) return false
+    return removeFrom(index + 1)
+  }
   const disconnect = async () => {
     setBusy(true)
     try {
-      for (const before of live) {
-        // oxlint-disable-next-line no-await-in-loop -- one account after another, as main's disconnectApp
-        if (!(await write(client => client.call('connectors.accounts.remove', { before })))) return
-      }
-      onClose()
+      if (await removeFrom(0)) onClose()
     } finally {
       setBusy(false)
       setDisconnecting(false)
