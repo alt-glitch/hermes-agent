@@ -28,6 +28,7 @@ from capabilities import (
     matrix,
     mattermost,
     photon,
+    relay,
     signal,
     simplex,
     slack,
@@ -41,7 +42,7 @@ from capabilities.harness import MAIN_DRIVER, Rig, run_ours, serving, write_file
 pytestmark = requires_baseline
 
 MODULES = (signal, bluebubbles, buzz, email, line, mattermost, photon, simplex, telegram, whatsapp, whatsapp_cloud,
-           slack, discord, matrix, google_chat, teams)
+           slack, discord, matrix, google_chat, teams, relay)
 RIGS: tuple[Rig, ...] = tuple(m.RIG for m in MODULES if m.RIG is not None)
 BY_PLATFORM = {rig.platform: rig for rig in RIGS}
 ROWS = [f"{rig.platform}:{capability}" for rig in RIGS for capability in rig.cases]

@@ -13,7 +13,9 @@ import contextlib
 import hashlib
 import hmac
 import json
+import tempfile
 import threading
+from pathlib import Path
 from typing import Any
 
 from websockets.asyncio.server import Server, ServerConnection, serve
@@ -38,6 +40,8 @@ class Connector:
         self.outbound: list[dict[str, Any]] = []
         self.refused = 0
         self.lock = threading.Condition()
+        self._scratch = tempfile.TemporaryDirectory(prefix="relay-gateway-")
+        self.home = Path(self._scratch.name)   # a gateway's profile home for the side dialing this connector
         self._loop = asyncio.new_event_loop()
         self._server: Server | None = None
         ready = threading.Event()
@@ -69,6 +73,7 @@ class Connector:
             asyncio.run_coroutine_threadsafe(stop(), self._loop).result(10)
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(10)
+        self._scratch.cleanup()
 
     # --- the connector ---------------------------------------------------------------------------
 
