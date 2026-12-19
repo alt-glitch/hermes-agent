@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ruamel.yaml import YAML
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -480,6 +481,25 @@ def test_tool_progress_lines_then_the_answer(gateway) -> None:
     assert progress[-1]["text"] == "💻 terminal\n```\necho hi\n```\n📖 Reading notes.txt"
     assert len({f["message_id"] for f in progress}) == 1
     assert chat.said()[-1] == "all done"
+
+
+def test_a_saved_display_change_applies_to_the_next_message(gateway, tmp_path: Path) -> None:
+    """`main` reads the display settings per message: what a chat's `/verbose` saves
+    (`display.platforms.<platform>.tool_progress`) shows on the next turn, no restart."""
+    call = {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
+    chat, _log = gateway([call, {"text": "first"}, call, {"text": "second"}], "display:\n  tool_progress: 'off'\n")
+    chat.send("one")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "first")
+    assert not [f for f in chat.frames if f["op"] in ("send", "edit") and f["text"].startswith("💻")]
+    config, yaml = tmp_path / "home" / "config.yaml", YAML()
+    tree = yaml.load(config.read_text())
+    tree["display"]["platforms"] = {"loopback": {"tool_progress": "all"}}
+    with config.open("w") as out:
+        yaml.dump(tree, out)
+    chat.send("two")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "second")
+    progress = [f for f in chat.frames if f["op"] in ("send", "edit") and f["text"].startswith("💻")]
+    assert progress and progress[0]["text"] == "💻 terminal\n```\necho hi\n```"
 
 
 def test_typing_indicator_off_sends_no_typing(gateway) -> None:

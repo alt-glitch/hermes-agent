@@ -106,6 +106,9 @@ class Platform:
     home_env: str | None = None
     label: str = ""
     display: Display = field(default_factory=Display)
+    # how this platform's display settings read a config tree (`display.resolve` with its own rows), so a saved
+    # change (chat `/verbose`) applies to the next message without a restart; None: `display` stays as built
+    display_of: Callable[[Mapping[str, Any]], Display] | None = None
     lock: str = "token"          # what names the bot for the one-holder lock (`PlatformSpec.lock`)
     lock_env: str | None = None
     reactions: tuple[str, str, str] | None = None   # (working, done, failed), when this platform shows them
@@ -215,6 +218,7 @@ class Runtime:
     # A restart found the gateway idle (`process.serve`): a message from now on stays in the ledger and
     # the next process sends it (`replay`), so no turn starts only to be stopped by the restart.
     closing: bool = False
+    _config: tuple[tuple[int, int] | None, Mapping[str, Any] | None] = (None, None)   # config.yaml's stamp, tree
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 
@@ -295,8 +299,33 @@ class Runtime:
         return served.lane if served is not None else None
 
     def display(self, chat: ChatRef) -> Display:
+        """The chat platform's display settings as config.yaml says them now: `main` reads them per message, so a
+        chat's `/verbose` (saved to `display.platforms.<platform>.tool_progress`) takes effect on the next one."""
         served = self.for_chat(chat)
-        return served.display if served is not None else Display()
+        if served is None:
+            return Display()
+        user = self._user_config()
+        return served.display_of(user) if served.display_of is not None and user is not None else served.display
+
+    def _user_config(self) -> Mapping[str, Any] | None:
+        """The profile's own config tree, read again only when config.yaml changed (its mtime and size); None
+        when it has never been read here and cannot be (the platforms keep the display they were built with)."""
+        path = self.home.path / "config.yaml"
+        try:
+            info = path.stat()
+            stamp: tuple[int, int] | None = (info.st_mtime_ns, info.st_size)
+        except OSError:
+            stamp = None
+        seen, user = self._config
+        if stamp == seen and (user is not None or stamp is None):
+            return user
+        try:
+            user = ConfigStore(self.home.path).load(lookup=self.environ.get).user
+        except (Unreadable, OSError) as error:
+            log.warning("%s: %s (display settings unchanged)", path, error)
+            return user
+        self._config = (stamp, user)
+        return user
 
     def typing_on(self, chat: ChatRef) -> bool:
         served = self.for_chat(chat)

@@ -10,6 +10,7 @@ kept every profile's routes in the launch home's `state.db`, scoped by the launc
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import secrets
@@ -354,7 +355,13 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, sett
                     label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
                     reactions=spec.reactions if _reactions_on(configured) else None,
                     thread_follows=spec.thread_follows,
-                    display=display.resolve(user, spec.name, spec.tier, spec.display, configured.secrets))
+                    display=display.resolve(user, spec.name, spec.tier, spec.display, configured.secrets),
+                    display_of=functools.partial(_display_of, spec.name, spec.tier, spec.display, configured.secrets))
+
+
+def _display_of(platform: str, tier: str, overrides: Mapping[str, Any], environ: Mapping[str, str],
+                user: Mapping[str, Any]) -> display.Display:
+    return display.resolve(user, platform, tier, overrides, environ)
 
 
 def _reactions_on(configured: Any) -> bool:
