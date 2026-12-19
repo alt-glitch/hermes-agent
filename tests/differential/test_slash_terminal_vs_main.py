@@ -1040,7 +1040,8 @@ def test_worktree_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> No
                                 "branches")
     # UNDECIDED (contracts/intended/REASONS.md, `/worktree`): the merged branch of a removed tree is deleted on
     # both sides; main deletes it silently with the tree, the rewrite reports it as its own action. And a
-    # conversation in a tree is told it is its active worktree (main's terminal UI worker never holds one).
+    # conversation launched in a tree is told it is its active worktree (main names only a tree its own process
+    # made with `hermes -w` or `/worktree new`).
     assert answers[True][-1] == answers[False][-1] == "  Nothing to reclaim — remaining trees/branches carry real work."
     assert status[True].startswith("  No active worktree for this session.\n")
     assert status[False].startswith("  Active worktree: $REPO/.worktrees/again\n  Branch: again\n")
