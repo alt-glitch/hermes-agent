@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.store import lineage
 from hermes.store.db import Database
 
 
@@ -123,6 +124,28 @@ class Routes:
             return data if isinstance(data, dict) else None
 
         return self.sessions.read(query)
+
+    def chats(self, platform: str) -> list[tuple[dict[str, Any], str]]:
+        """The chats *platform*'s conversations were with, most recently active first: (origin, chat type) of the
+        newest conversation under each session key (`main`'s `list_gateway_sessions(active_only=False)`, what its
+        channel directory is built from). A row without an origin document gives its peer columns."""
+        def query(conn: sqlite3.Connection) -> list[Any]:
+            return conn.execute(
+                "SELECT s.origin_json, s.chat_id, s.thread_id, s.display_name, s.chat_type FROM sessions s"
+                " WHERE s.session_key IS NOT NULL AND LOWER(s.source) = LOWER(?) AND s.started_at = ("
+                " SELECT MAX(s2.started_at) FROM sessions s2 WHERE s2.session_key = s.session_key)"
+                f" ORDER BY {lineage.freshest('s')} DESC", (platform,)).fetchall()
+
+        found: list[tuple[dict[str, Any], str]] = []
+        for origin_json, chat_id, thread_id, name, chat_type in self.sessions.read(query):
+            try:
+                origin = json.loads(origin_json) if origin_json else None
+            except ValueError:
+                origin = None
+            if not isinstance(origin, dict) or not origin:
+                origin = {"chat_id": chat_id, "thread_id": thread_id, "chat_name": name}
+            found.append((origin, chat_type or "dm"))
+        return found
 
     def stamp(self, session_id: str, peer: Peer) -> bool:
         def change(conn: sqlite3.Connection) -> bool:

@@ -25,7 +25,7 @@ from hermes.core.home import account_home
 from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
-from hermes.gateway import platforms
+from hermes.gateway import directory, platforms
 from hermes.gateway.adapter import Fatal, ObservesReactions
 from hermes.gateway.bots import GatewayDoor, LocalGroups, Waits, drive, lanes, watch
 from hermes.gateway.bots.chain import Chains, settings_of
@@ -164,6 +164,8 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     for name, why in down.items():   # configured, but its adapter could not be built
         report(name, PlatformState(LinkState.FATAL, why))
     labels = runtime.labels
+    directory_due = asyncio.Event()
+    running.start_task("directory", _directory(runtime, directory_due))
     for name, served in list(runtime.platforms.items()):
         why = skip(name, served.settings)
         if why is not None:
@@ -172,7 +174,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             log.error("%s", why)
             continue
         report(name, PlatformState(LinkState.CONNECTING))
-        running.start_task(name, _platform(runtime, name, served, environ, labels, report))
+        running.start_task(name, _platform(runtime, name, served, environ, labels, report, directory_due))
     messaging = runtime.app.services.messaging
     if isinstance(messaging, Messaging) and messaging.relay.identities:
         _team(running, messaging.relay, environ, labels, report, multiplex=multiplex)
@@ -458,9 +460,10 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
 
 
 async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],
-                    labels: Strings, report: Report) -> None:
+                    labels: Strings, report: Report, directory_due: asyncio.Event) -> None:
     def connected(identity: Any) -> None:
         served.identity = identity
+        directory_due.set()
 
     async def sink(inbound: Any) -> None:
         await runtime.receive(name, inbound)
@@ -479,6 +482,22 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
         log.error("%s is not connected: %s", name, failure)
         with contextlib.suppress(Exception):   # a bot refused after connecting (its identity is held) lets go
             await asyncio.wait_for(served.adapter.close(), 5)
+
+
+async def _directory(runtime: Runtime, due: asyncio.Event) -> None:
+    """`main`'s channel directory (`hermes.gateway.directory`): rebuilt when a platform connects and every five
+    minutes, from the chats each connected platform's conversations were with (`Routes.chats`), the person's
+    aliases laid over them. A platform that is not connected now is left out, so a retired one's chats are not
+    offered as targets (`build_channel_directory`)."""
+    while True:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(due.wait(), directory.REFRESH_EVERY)
+        due.clear()
+        connected = [name for name, served in runtime.platforms.items()
+                     if served.identity is not None and name not in directory.NOT_TARGETS]
+        built = {name: directory.from_chats(await asyncio.to_thread(runtime.router.routes.chats, name))
+                 for name in connected}
+        await asyncio.to_thread(directory.write, runtime.home.path, built)
 
 
 async def _rpc(runtime: Runtime, home: Home, port: int, peers: Peers | None) -> None:

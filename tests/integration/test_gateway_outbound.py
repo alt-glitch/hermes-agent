@@ -5,10 +5,15 @@ import asyncio
 import json
 from pathlib import Path
 
+from tests.integration.test_gateway_reactions import Agent
 from tests.integration.test_plugins_platform_enabled import ADAPTER, MANIFEST
+from tests.integration.waiting import until_async
 
 from hermes.core.home import Home
-from hermes.gateway import outbound
+from hermes.gateway import directory, outbound
+from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.assembly import start, stop
+from hermes.gateway.types import ChatRef, ChatType, Inbound, Sender
 
 
 def _plugin_home(tmp_path: Path) -> Home:
@@ -44,3 +49,43 @@ def test_a_left_out_platform_says_so_plainly(tmp_path: Path) -> None:
     assert isinstance(sent, outbound.Refused)
     assert sent.error.startswith("Feishu / Lark is not available in this version of Hermes")
     assert (root / "config.yaml").read_text() == "platforms:\n  feishu:\n    enabled: true\n"
+
+
+def test_the_gateway_lists_the_chats_it_has_talked_with(tmp_path: Path) -> None:
+    """`main`'s channel directory: when a platform connects, the chats its conversations were with are written to
+    `channel_directory.json` (a chat with a topic as `<chat>:<topic>`), with the
+    person's aliases over them; a one-off send then finds a chat by its name."""
+    root = tmp_path / "home"
+    root.mkdir()
+    (root / directory.ALIASES).write_text(json.dumps({"loopback": {"c2": "Team room"}}))
+    environ = {"LOOPBACK_ALLOW_ALL_USERS": "true", "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+
+    async def run(chats: list[tuple[ChatRef, str]]) -> None:
+        adapter = LoopbackAdapter(bot="bot")
+        engine = Agent(root)
+        running = await start(Home.at(root), environ, {"loopback": {"home_channel": "c0"}}, {"loopback": {}},
+                              engine=engine, adapters={"loopback": adapter})
+        try:
+            await until_async(lambda: running.runtime.platforms["loopback"].identity is not None)
+            for n, (chat, text) in enumerate(chats):
+                adapter.deliver(Inbound(chat=chat, sender=Sender(id="u", name="Alice"), message_id=f"m{n}", text=text,
+                                        at=0.0))
+                await until_async(lambda chat=chat: "ok" in adapter.chat.texts(chat.chat_id))
+            await until_async(lambda: (root / directory.DIRECTORY).exists())
+        finally:
+            await stop(running)
+            running.runtime.app.services.live.join(timeout=5)
+            engine.db.close()
+
+    asyncio.run(run([(ChatRef("loopback", "c1", ChatType.DM, name="Alice"), "hello"),
+                     (ChatRef("loopback", "c2", ChatType.GROUP, thread_id="t9", name="Team", topic="Deploys"),
+                      "hi all")]))
+    (root / directory.DIRECTORY).unlink()   # written at the first connect, before these chats
+    asyncio.run(run([]))                     # the next start lists them
+    written = json.loads((root / directory.DIRECTORY).read_text())
+    listed = [(e["id"], e["name"], e["type"], e["thread_id"]) for e in written["platforms"]["loopback"]]
+    assert sorted(listed[:2]) == [("c1", "Alice", "dm", None), ("c2:t9", "Team / Deploys", "group", "t9")]
+    assert listed[2] == ("c2", "Team room", "dm", None)   # an alias for a chat not listed comes last; "dm" unless a
+    #                                                       WhatsApp group (main's rule)
+    assert directory.resolve(root, "loopback", "alice") == "c1"
+    assert directory.resolve(root, "loopback", "team room (dm)") == "c2"

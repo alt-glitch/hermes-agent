@@ -7,12 +7,22 @@ turn a name (`discord:#ops`, `telegram:Alice`) into a chat id; `hermes send --li
 
 import dataclasses
 import json
-from collections.abc import Mapping
+import logging
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from typing import Any
+
+from hermes.core.fs import write_json
+
+log = logging.getLogger("hermes.gateway.directory")
 
 DIRECTORY = "channel_directory.json"
 ALIASES = "channel_aliases.json"
+REFRESH_EVERY = 300.0   # seconds between rebuilds while the gateway runs (`main`: every 5 minutes)
+# Platforms whose conversations are never send targets (`_SKIP_SESSION_DISCOVERY`).
+NOT_TARGETS = frozenset({"local", "api_server", "webhook"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,3 +158,35 @@ def listing(platforms: Mapping[str, list[Listed]]) -> str:
     lines.append('Use these as the "target" parameter when sending.')
     lines.append('Bare platform name (e.g. "telegram") sends to home channel.')
     return "\n".join(lines)
+
+
+def from_chats(chats: Iterable[tuple[Mapping[str, Any], str]]) -> list[Listed]:
+    """Targets from the chats a platform's conversations were with, deduplicated by chat (and topic), in the order
+    given (`_entries_from_origins`): a topic is `<chat>:<thread>` named `<chat name> / <topic name>`."""
+    listed: list[Listed] = []
+    seen: set[str] = set()
+    for origin, kind in chats:
+        chat = origin.get("chat_id")
+        if not chat:
+            continue
+        thread = origin.get("thread_id")
+        target = f"{chat}:{thread}" if thread else str(chat)
+        if target in seen:
+            continue
+        seen.add(target)
+        base = origin.get("chat_name") or origin.get("user_name") or str(chat)
+        name = f"{base} / {origin.get('chat_topic') or f'topic {thread}'}" if thread else str(base)
+        listed.append(Listed(target, name, kind, str(thread) if thread else None))
+    return listed
+
+
+def write(home: Path, platforms: Mapping[str, list[Listed]]) -> None:
+    """Save the directory (`main`'s file and fields; the aliases are applied on read, as there)."""
+    body = {"updated_at": datetime.now().isoformat(), "platforms": {
+        name: [{"id": entry.id, "name": entry.name, "type": entry.kind or None, "thread_id": entry.thread,
+                **({"guild": entry.guild} if entry.guild else {})} for entry in entries]
+        for name, entries in alias(home, platforms).items()}}
+    try:
+        write_json(home / DIRECTORY, body)
+    except OSError as error:
+        log.warning("Channel directory: failed to write: %s", error)
