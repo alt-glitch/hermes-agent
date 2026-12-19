@@ -181,3 +181,15 @@ def test_a_profile_description_on_gemini_sends_what_main_sends(tmp_path: Path, g
                                                       r["body"].get("model")) for r in google.requests[before:]])
     assert seen["ours"] == seen["main"]
     assert seen["main"][2] and seen["main"][2][0][2] == "gemini-3.8-flash"
+
+
+def test_doctor_checks_a_side_task_on_gemini_as_main_does(tmp_path: Path, google: StandIn) -> None:
+    """`hermes doctor`'s auxiliary routing row for `auxiliary.vision.provider: gemini` (served by the plugin)."""
+    rows = {}
+    for side in ("main", "ours"):
+        home = home_for(tmp_path / side, "gemini-3.8-flash", extra="auxiliary:\n  vision:\n    provider: gemini\n",
+                        env=f"GEMINI_API_KEY={GEMINI_KEY}\n")
+        done = run(side, home, google, "doctor")
+        rows[side] = [line.strip() for line in done.stdout.splitlines() if "auxiliary" in line]
+    assert rows["ours"] == rows["main"]
+    assert any("vision→gemini@generativelanguage.googleapis.com" in line for line in rows["main"]), rows["main"]

@@ -18,6 +18,7 @@ from typing import Any
 from hermes.cli.commands.config.read import install_root
 from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
+from hermes.cli.commands.status import provider_table
 from hermes.cli.context import NotBuilt
 from hermes.core.config import migrations, schema
 from hermes.core.config.store import ConfigStore, Unreadable
@@ -389,10 +390,11 @@ def _auxiliary_routes(r: Report, f: Facts) -> None:
         return
     main = RouteRequest.from_section(f.config.get("model"), dict(f.section("agent")), config=f.config)
     resolved: list[str] = []
+    table = provider_table(f.home, f.env)
     for task, block in routed:
         provider = str(block.get("provider") or "").strip()
         try:
-            route = resolve(auxiliary_request(f.config, task, main), f.env, auth=f.auth)
+            route = resolve(auxiliary_request(f.config, task, main, table=table), f.env, auth=f.auth, table=table)
         except (RouteError, ValueError) as error:
             reason = (str(error).splitlines() or [type(error).__name__])[0]
             r.fail(f"auxiliary.{task}.provider '{provider}' does not resolve", f"({reason})",

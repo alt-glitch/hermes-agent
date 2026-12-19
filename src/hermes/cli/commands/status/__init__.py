@@ -67,7 +67,7 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     section = dict(section) if isinstance(section, dict) else {"default": section}
     try:
         request = RouteRequest.from_section(section, dict(config.get("agent") or {}), config=config.data)
-        table = None if owner or ignore_user_config else _plugin_table(home, seen)
+        table = None if owner or ignore_user_config else provider_table(home, seen)
         route = resolve(request, seen, auth=AuthStore.at(home.path).read(), table=table)
         return TurnView(config, route, None, seen, owner)
     except RouteError as failure:
@@ -76,17 +76,16 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
         raise NotBuilt("hermes status (with a model section the resolver refuses)") from None
 
 
-def _plugin_table(home: Home, environ: Mapping[str, str]) -> Any:
-    """The provider table a session of *home* resolves against: the shipped one with the profile's plugin
-    providers (manifests only), as `hermes.agent.setup` builds it; None when the profile has no plugin."""
+def provider_table(home: Home, environ: Mapping[str, str]) -> Any:
+    """The provider table a session of *home* resolves against (`hermes.plugins.providers.for_home`), loaded only
+    when the profile has a plugin."""
     from hermes.plugins import has_any
 
     if not has_any(home):
         return None
-    from hermes.plugins import Plugins
-    from hermes.plugins.providers import catalog
+    from hermes.plugins.providers import for_home
 
-    return catalog(Plugins.open(home, environ))[0]
+    return for_home(home, environ)
 
 
 def model_line(view: TurnView) -> str:
