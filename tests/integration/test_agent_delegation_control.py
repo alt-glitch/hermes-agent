@@ -4,11 +4,15 @@ JSON and the error texts are `main`'s, a steer reaches the child after its tool 
 notice, and a continued child resumes its own conversation with the bare message."""
 
 import json
+import os
 import threading
 from contextlib import closing
 from pathlib import Path
 
+from tests.e2e.test_rpc_slow_close import _release
 from tests.integration.test_agent_delegation import delegate, provider, tool_results, wait_for
+from tests.integration.test_plugin_memory import CONFIG, install
+from tests.integration.waiting import until
 
 from hermes.agent import Session, render
 from hermes.store import open_state
@@ -94,3 +98,53 @@ def test_continue_resumes_the_childs_own_conversation(tmp_path: Path) -> None:
     assert "--- ✓ TASK 1/1: Now count the words too.  (status=completed, api_calls=1, " in frame
     assert "\nnotes.txt has 6 words.\n" in frame
 
+
+
+GATED = '''
+import os
+
+from hermes_plugin.memory import MemoryProvider
+
+
+def open_notes(plugin):
+    class Notes(MemoryProvider):
+        name = "notebook"
+
+        def on_delegation(self, task, result, *, child_session_id="", **kwargs):
+            data = plugin.data_dir
+            (data / "finishing").write_text(task)
+            with open(data / "gate") as gate:            # a FIFO: blocks until the test opens it to write
+                gate.read()
+
+    return Notes()
+'''
+
+
+def test_a_child_finishing_its_run_is_still_running_until_its_continuation_is_recorded(tmp_path: Path) -> None:
+    """A finished child's run ends by handing its result to the parent's memory and then recording what `continue`
+    rebuilds it from. A `continue` that arrives in between is told the child is still running (and may retry once
+    it is done), never that no such subagent exists: the old run never writes over a newer one (harness 35)."""
+    queues = {"": [delegate(tasks=[{"goal": "Count the lines of notes.txt", "context": "notes.txt is in the cwd"}]),
+                   {"text": "Dispatched one subagent."},
+                   delegate(action="continue", subagent_id="$SUBAGENT", message="Now count the words too."),
+                   {"text": "It is still finishing."}],
+              "Count the lines": [{"text": "notes.txt has 3 lines."}]}
+    with provider(tmp_path, queues, CONFIG.replace("plugins:\n", "plugins:\n  hook_callback_timeout: 600\n", 1)) \
+            as (home, environ, work, _log):
+        install(home.path, GATED)
+        data = home.path / "plugin-data/local-notes"
+        data.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(data / "gate")
+        done = threading.Event()
+        with Session.open(home, environ=environ, cwd=work) as session:
+            session.on_completion(lambda _event: done.set())
+            try:
+                session.run_turn("Please delegate.")
+                until(lambda: (data / "finishing").exists(), timeout=30, why="the child never finished its run")
+                session.run_turn("Continue that subagent: count the words.")
+                dispatched, refused = tool_results(session)
+            finally:
+                until(lambda: _release(data / "gate"), timeout=30, why="nobody reads the gate")
+            wait_for(done)
+    sid = dispatched["subagent_ids"][0]
+    assert refused == {"error": f"Subagent '{sid}' is still running: use action='steer' to send it this message."}

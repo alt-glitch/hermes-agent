@@ -283,14 +283,17 @@ class Delegations:
             for child in children:
                 child.stop(by, "Parent agent interrupted")
 
+        # A child stays live until its continuation is recorded (`_combine` -> `_remember`): a `continue` that
+        # arrives in between is told it is still running, so this run's record never lands over a newer run's.
         try:
             with cancel.on_cancel(stop_all):
                 results = self._collect(children, cancel, finished, unit.tree)
+            return self._combine(unit, results, started)
         finally:
             with self.lock:
                 for child in children:
-                    self.live.pop(child.subagent_id, None)
-        return self._combine(unit, results, started)
+                    if (found := self.live.get(child.subagent_id)) is not None and found[1] is child:
+                        del self.live[child.subagent_id]
 
     def _collect(self, children: list[Child], cancel: Cancel,
                  finished: Callable[[list[dict[str, Any]]], None] | None,
