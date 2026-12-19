@@ -457,8 +457,8 @@ def _owed(home: Path) -> list[tuple[Any, ...]]:
 
 def test_a_turn_its_member_s_computer_lost_ends_a_held_one_is_discarded_and_disband_gives_the_grant_back(
         gateway, tmp_path) -> None:
-    """main: a member gateway that restarted mid-turn lost the run (main's member reports it `unknown`; this one no
-    longer has it but still maps the attempt's key to it), so the turn ends as interrupted there. A turn held while
+    """main: a member gateway that restarted mid-turn reports the run its stop interrupted `cancelled`, so the turn
+    ends (Retry never loops on a run nothing will finish). A turn held while
     the member's computer was away is Discarded once it is back, which first closes the attempt's key there so it
     never starts (adf8ecd5d4). Disband turns every route's grant into a revoke the home owes and pays it at the
     member's gateway (8eb5ea845a)."""

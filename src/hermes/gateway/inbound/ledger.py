@@ -313,6 +313,16 @@ class Ledger:
             row = self._conn.execute("SELECT digest, result FROM api_requests WHERE key = ?", (key,)).fetchone()
         return None if row[0] == _CLOSED else row[1]
 
+    def admitted(self, prefix: str, results: tuple[str, ...]) -> tuple[str, str] | None:
+        """(key, stored result) of the admission under *prefix* that stored one of *results*, if any (a run an
+        earlier process of this gateway started under that key)."""
+        pattern = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        with self._lock:
+            row = self._conn.execute("SELECT key, result FROM api_requests WHERE key LIKE ? ESCAPE '\\'"
+                                     " AND result IN (SELECT value FROM json_each(?))",
+                                     (pattern, json.dumps(results))).fetchone()
+        return (row[0], row[1]) if row else None
+
     def settle_request(self, key: str, result: str) -> None:
         with self._lock:
             self._conn.execute("UPDATE api_requests SET result = ? WHERE key = ?", (result, key))

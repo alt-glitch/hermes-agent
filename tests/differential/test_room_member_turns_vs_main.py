@@ -193,3 +193,81 @@ def test_the_turn_ran_in_the_seat_s_hidden_room_conversation(sides: dict[str, di
         assert sides[side]["sessions"] == [("bot_room", "Group: room-7", 1)], side
     answer = sides["rewrite"]["seen"]["answer"]
     assert answer[0] == "ok" and answer[1][0]["content"] == "Scribe: the plan is sound."
+
+
+BEFORE_RESTART = HOME.split("accepted = home.dispatch(", 1)[0] + r"""
+accepted = home.dispatch(dispatch=dispatch(1), grant=grant)
+where = {"room_id": room["room_id"], "profile": profile, "session_id": accepted["session_id"], "grant": grant}
+deadline = time.monotonic() + 120
+while home.status(**where)["status"] != "waiting_for_approval":
+    assert time.monotonic() < deadline
+    time.sleep(0.05)
+print(json.dumps({"grant": grant, "run_id": accepted["run_id"], "dispatch": dispatch(1)}))
+"""
+
+AFTER_RESTART = r"""
+import json, sys, urllib.error, urllib.request
+from tui_gateway.hosted_room_peer_http import PeerRunsHTTPClient, PeerRunsHTTPError
+
+data = json.load(sys.stdin)
+url, grant, run = data["url"], data["grant"], data["run_id"]
+seen = []
+
+
+def raw(name, method, path, body=None):
+    request = urllib.request.Request(url + path, method=method,
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={"Authorization": f"HermesRoom {grant}",
+                                              "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            body = json.loads(answer.read())
+            seen.append([name, answer.status, body])
+            return body
+    except urllib.error.HTTPError as error:
+        seen.append([name, error.code, json.loads(error.read() or b"null")])
+        return {}
+
+
+raw("lost", "GET", f"/v1/runs/{run}")
+client = PeerRunsHTTPClient(base_url=url, api_key="", poll_min_seconds=0.05, poll_max_seconds=0.2)
+try:
+    seen.append(["replay", "ok", client.dispatch(dispatch=data["dispatch"], grant=grant)])
+except PeerRunsHTTPError as error:
+    seen.append(["replay", "refused", {"status": error.status_code, "code": error.error_code}])
+print(json.dumps(seen))
+"""
+
+
+def _restarted(side: str, root: Path) -> list[Any]:
+    """The run a member's gateway lost when it restarted mid-turn, as main's home reads and acknowledges it."""
+    root.mkdir(parents=True)
+    model = fake_provider.serve([dict(step) for step in SCRIPT], root / "requests.jsonl")
+    port = _free_port()
+    home = root / "home"
+    _seed(home, model.server_address[1], port)
+    with (home / "config.yaml").open("a") as config:
+        config.write("approvals:\n  mode: manual\n  timeout: 60\n")
+    url = f"http://127.0.0.1:{port}"
+    proc = start(side, home, root, port)
+    try:
+        before = run_baseline(BEFORE_RESTART, {"url": url, "key": KEY, "room": ROOM}, home=str(root / "room-home"),
+                              timeout=300)
+        stop(proc)
+        proc = start(side, home, root, port)
+        seen = run_baseline(AFTER_RESTART, {**before, "url": url}, home=str(root / "room-home"), timeout=300)
+    finally:
+        stop(proc)
+        model.shutdown()
+        model.server_close()
+    return seen
+
+
+def test_a_run_its_member_s_stop_interrupted_is_over_and_its_key_never_runs_again(tmp_path: Path) -> None:
+    """main's member keeps its runs across a restart (api_server_authority_runs.run_projection): one its stop
+    interrupted reads `cancelled`, so the room's home ends that turn; a replay of its key answers that run and never
+    starts it again. The member's own session and admission ids, and the usage main kept, are not compared."""
+    sides = {side: [[name, status, _norm({k: v for k, v in body.items()
+                                          if k not in ("session_id", "admission_id", "usage")})]
+                    for name, status, body in _restarted(side, tmp_path / side)] for side in ("main", "rewrite")}
+    assert sides["rewrite"] == sides["main"]

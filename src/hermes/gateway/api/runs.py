@@ -140,7 +140,7 @@ class Runs:
 
         run = Run(id="run_" + uuid.uuid4().hex, request="", created=time.time(), scope=turn.scope)
         admitted = self.api.runtime.ledger.admit_request(run_key(turn.scope, turn.key), turn.fingerprint,
-                                                         json.dumps({"run_id": run.id}))
+                                                         _admitted(run.id))
         if admitted is None:
             return _json(409, _error("Idempotency-Key was already used with a different request payload",
                                      "invalid_request_error", "idempotency_key_conflict"))
@@ -215,10 +215,24 @@ class Runs:
             run.emit("run.completed", output=run.output, usage=run.usage, runtime=runtime, completed=True,
                      partial=False, interrupted=False)
 
+    def _lost(self, run_id: str, scope: str | None) -> str | None:
+        """The idempotency key of a seat's run an earlier process of this gateway started (the key is in the ledger,
+        the run no longer in memory), else None."""
+        if scope is None:
+            return None
+        found = self.api.runtime.ledger.admitted(run_key(scope, ""), (_admitted(run_id),))
+        return None if found is None else found[0]
+
     def record(self, run_id: str, scope: str | None = None) -> Response:
         from hermes.gateway.api.openai import _json
 
         run = self.find(run_id, scope)
+        if run is None and (key := self._lost(run_id, scope)) is not None:
+            # main's member keeps its runs across a restart: one its stop interrupted reads `cancelled`, so the room
+            # ends that turn instead of waiting on a run nothing will finish.
+            return _json(200, {"object": "hermes.run", "pending_controls": [], "run_id": run_id,
+                               "status": "cancelled", "session_id": run_id, "admission_id": run_id,
+                               "execution_generation": _generation(key), "output": "", "usage": {}})
         if run is None:
             return _missing(run_id)
         head: dict[str, Any] = {"object": "hermes.run", "model": self.api.settings.model}
@@ -413,6 +427,17 @@ def _fail(status: int, message: str, code: str | None) -> Response:
 
 def _refused(run_id: str) -> Response:
     return _fail(409, f"Run is not currently accepting steer input: {run_id}", "run_not_accepting_steer")
+
+
+def _admitted(run_id: str) -> str:
+    """What `create_member` stores under an attempt's key: the run it started."""
+    return json.dumps({"run_id": run_id})
+
+
+def _generation(key: str) -> int:
+    """The attempt an idempotency key `...room:<task>:<generation>` names."""
+    tail = key.rpartition(":")[2]
+    return int(tail) if tail.isdigit() else 1
 
 
 def _missing(run_id: str) -> Response:
