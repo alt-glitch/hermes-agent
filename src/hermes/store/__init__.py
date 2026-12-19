@@ -83,6 +83,7 @@ __all__ += [
     "rooms",
     "routes",
     "session_dump",
+    "session_export",
     "session_rows",
     "sessions",
     "state_meta",
