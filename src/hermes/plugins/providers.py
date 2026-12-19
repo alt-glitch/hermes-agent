@@ -43,6 +43,9 @@ if TYPE_CHECKING:
 # A transport provider has no HTTP endpoint; its route carries a host under the reserved `.invalid` top-level
 # domain (RFC 2606), so no HTTP client can ever reach anything with it.
 INVALID_HOST = "plugin.invalid"
+# A transport provider a person signs in to (`[[provider]] sign_in`): `main`'s accounts-tab providers (auth_type
+# oauth_external), whose refusals say to sign in again rather than to update a key (`agent.failures`).
+SIGNED_IN = "oauth_plugin"
 _POLL = 0.2
 _DONE = object()
 
@@ -99,7 +102,7 @@ def _row(plugins: Plugins, entry: Entry, declared: ModelProvider) -> Provider:
     return Provider(id=declared.id, wire=ApiMode.CHAT, display=declared.label,
                     base_url=declared.base_url or f"https://{declared.id}.{INVALID_HOST}",
                     base_url_env=declared.base_url_env, keys=declared.key_variables,
-                    auth="plugin", aux_model=declared.aux_model,
+                    auth=SIGNED_IN if declared.sign_in is not None else "plugin", aux_model=declared.aux_model,
                     context_window=declared.context_window,
                     transport=PluginTransport(plugins, entry.id, declared))
 
