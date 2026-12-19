@@ -7161,7 +7161,7 @@ export const METHODS: { readonly [M in MethodName]: { readonly params: TypeName;
   "pets.thumb": {
     "params": "PetThumbRef",
     "result": "PetThumb",
-    "lane": "plugin",
+    "lane": "read",
     "emits": []
   },
   "pets.studio": {

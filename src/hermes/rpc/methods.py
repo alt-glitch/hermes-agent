@@ -1286,7 +1286,7 @@ PETS_LIST = Method("pets.list", PetQuery, PetGallery, "Installed pets and option
 PETS_SELECT = Method("pets.select", PetSelection, PetGallery, "Manage an installed pet.", Lane.WRITE,
                      (ev.ConfigChanged,))
 PETS_READ = Method("pets.read", PetAsset, PetFile, "Load an installed sprite sheet or its export archive.")
-PETS_THUMB = Method("pets.thumb", PetThumbRef, PetThumb, "A pet's idle frame for the picker.", Lane.PLUGIN)
+PETS_THUMB = Method("pets.thumb", PetThumbRef, PetThumb, "A pet's idle frame for the picker.")
 
 
 # Config and secrets.
