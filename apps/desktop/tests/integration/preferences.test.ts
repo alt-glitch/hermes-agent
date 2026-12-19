@@ -132,10 +132,11 @@ test('a held lock makes the writer wait; a stale one is broken', async () => {
   mkdirSync(lock)
   writeFileSync(join(lock, 'owner'), 'someone-else')
   const prefs = new Preferences(dir)
-  const started = Date.now()
+  // Elapsed time on the monotonic clock: the wall clock can step (WSL's time sync did, by -147 ms).
+  const started = performance.now()
   setTimeout(() => rmSync(lock, { recursive: true, force: true }), 300)
   await prefs.write([{ key: 'hermes-desktop-a', value: '1' }])
-  expect(Date.now() - started).toBeGreaterThanOrEqual(250)
+  expect(performance.now() - started).toBeGreaterThanOrEqual(250)
   mkdirSync(lock)
   const old = (Date.now() - 60_000) / 1000
   utimesSync(lock, old, old)
