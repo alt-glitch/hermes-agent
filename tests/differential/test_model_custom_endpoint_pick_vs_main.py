@@ -104,7 +104,7 @@ GAPS = {
 
 @requires_baseline
 @pytest.mark.xfail(strict=True, reason="custom endpoint names: two shapes main does not pick (plans/gateway-v1.md "
-                   "'From proofs' 17:0x)")
+                   "'From proofs' 16:58)")
 @pytest.mark.parametrize("gap", sorted(GAPS))
 def test_the_shapes_main_does_not_pick(gap: str) -> None:
     config, typed = GAPS[gap]
