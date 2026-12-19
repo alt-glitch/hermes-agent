@@ -1,9 +1,12 @@
 """`main`'s ladder for a reply with nothing visible in it and no call (agent/turn_empty_response.py): asked again,
 never stored, until the ladder runs out.
 
-- After tool results, once a turn: the request ends with a reminder to go on from them (`AFTER_TOOLS`).
-- A reply that only reasoned, twice a turn: the request ends with a reminder to answer (`ONLY_REASONING`); a bare
-  retry would send the same bytes (a thinking-only prefill is dropped before sending) and get the same reply.
+- After a round of housekeeping tools only (memory, todos, skills, session search, a setup card) whose reply also
+  said something: those words were the answer and the turn ends with them (`FALLBACK`).
+- After tool results, once per tool round: the request ends with a reminder to go on from them (`AFTER_TOOLS`).
+- A reply that only reasoned, twice until a tool round lands: the request ends with a reminder to answer
+  (`ONLY_REASONING`); a bare retry would send the same bytes (a thinking-only prefill is dropped before sending)
+  and get the same reply.
 - Otherwise up to `RETRIES` paid retries after a doubling wait (5 s, capped at 60 s, plus up to half of it), cut short
   when two empties in a row look deterministic (same route and stop, the provider counting no output tokens, or no
   usage and nothing generated): retrying such a reply only bills the whole prompt again.
@@ -14,7 +17,7 @@ never stored, until the ladder runs out.
   reasoning, and the turn says why (`failures.explained`, `empty_response_exhausted`).
 
 The reminders only decorate the outgoing request's last row: what is stored, and the cache prefix, stay as they were.
-Not built: the reuse of a housekeeping round's words, the switch to
+Not built: the switch to
 a fallback provider after the retries, and the smaller retry budget for a request priced over $0.25.
 """
 
@@ -37,6 +40,10 @@ ONLY_REASONING = ("[System: Your previous response contained only internal reaso
 SENTINEL = "(empty)"
 EXHAUSTED = "empty_response_exhausted"
 QUIET = "[SILENT]"
+FALLBACK = "fallback_prior_turn_content"
+# `main`'s _HOUSEKEEPING_TOOLS (a round of only these does not make its words narration) and _LINE_IS_REPLY_TOOLS.
+HOUSEKEEPING = frozenset({"memory", "todo_list", "skill_manage", "session_search"})
+LINE_IS_REPLY = HOUSEKEEPING | {"setup_beat"}
 NO_REPLY = "notification_no_reply"
 # `main`'s _MACHINERY_DISPLAY_KINDS: the user rows Hermes writes for itself.
 MACHINERY = frozenset({DisplayKind.INTERNAL, DisplayKind.PROCESS, DisplayKind.DELEGATION})
@@ -49,6 +56,16 @@ _INLINE = re.compile(r"<think>|<thinking>|<reasoning>", re.IGNORECASE)
 
 def inline_thinking(text: str) -> bool:
     return bool(_INLINE.search(text))
+
+
+def housekeeping_line(previous: str | None, names: frozenset[str], visible: str) -> str | None:
+    """The words a tool round's reply said that stand as the answer if the next reply is empty (`main`'s
+    `_last_content_with_tools` while `_last_content_tools_all_housekeeping`): a substantive call makes any earlier
+    line narration; words beside housekeeping calls only are the line."""
+    line = previous if names <= HOUSEKEEPING else None
+    if visible:
+        line = visible if names <= LINE_IS_REPLY else None
+    return line
 
 
 def machinery_turn(rows: Sequence[Mapping[str, Any]], typed: Sequence[object]) -> bool:
