@@ -1,11 +1,13 @@
 /**
  * A paste longer than 3,000 characters goes as a `.txt` file (main's large-paste.ts, 22e3888543):
  * the box keeps what the person types, the file's chip and the sent bubble read "Pasted content",
- * and the model reads the pasted words. A short paste stays in the box. The paste is the
+ * and the server holds the pasted words as the turn's file. A short paste stays in the box. The paste is the
  * editor's own: the system clipboard and Chromium's paste command, as Ctrl+V gives.
  */
 
 import { expect, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
 import { World, type AppWindow } from './world'
@@ -41,10 +43,16 @@ test('portal: a long paste goes as a Pasted content file; a short one stays in t
         `[...document.querySelectorAll('.prompt-attachment span')].map(e => e.innerText)`,
       )
       expect(sent).toEqual(['Pasted content'])
+      // The server holds the paste, byte for byte, as the turn's attachment. (Whether the model reads an
+      // attached text file is the server's: plans/core-v1.md "From desktop-v1", 2026-12-19.)
+      const staged = readdirSync(join(world.home, 'attachments'), {
+        recursive: true,
+        encoding: 'utf8',
+      }).filter(path => /pasted_content_[\w-]+\.txt$/.test(path))
+      expect(staged).toHaveLength(1)
+      expect(readFileSync(join(world.home, 'attachments', staged[0] ?? ''), 'utf8')).toBe(long)
       const request = world.requests().find(({ body }) => body['stream'] === true)
-      const messages = JSON.stringify(request?.body['messages'])
-      expect(messages).toContain('Summarize the paste')
-      expect(messages).toContain('Quarterly figures, line by line.')
+      expect(JSON.stringify(request?.body['messages']).includes('Summarize the paste')).toBe(true)
 
       // A paste of 3,000 characters or fewer is text in the box, as main keeps it.
       await paste(app, 'x'.repeat(3_000))
