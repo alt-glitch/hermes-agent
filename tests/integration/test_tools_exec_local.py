@@ -372,6 +372,51 @@ def test_a_skill_grant_keeps_a_typed_sudo_password_masked_in_background_output(t
         ctx.state.close()
 
 
+def test_an_environment_idle_past_terminal_lifetime_seconds_is_closed_by_its_own_timer(tmp_path: Path) -> None:
+    """The reaper runs by itself (main's cleanup thread): with `terminal.lifetime_seconds: 0` the conversation's
+    environment is closed a second after its last command, and the next command gets a new one."""
+    from hermes.tools.exec import environment
+
+    ctx = _context(tmp_path, config_yaml="terminal:\n  lifetime_seconds: 0\n")
+    try:
+        assert run(ctx, command="export X=1; echo one")["output"] == "one"
+        env = environment.active(ctx.state)
+        assert env is not None and env.idle is not None
+        env.idle.join(timeout=30)   # the timer's own thread: it has run the reaper once it ends
+        assert environment.active(ctx.state) is None
+        assert run(ctx, command="echo X=$X")["output"] == "X="
+    finally:
+        ctx.state.close()
+
+
+def test_the_idle_reaper_never_takes_an_environment_a_call_holds_or_a_running_job_needs(ctx: ToolContext) -> None:
+    """main's reaper skips a key with a call in flight (lifecycle `_call_in_flight`) and refreshes one whose
+    background processes still run (`has_running_in_env`); the idle time counts from the end of the last call."""
+    from hermes.tools.exec import environment
+    from hermes.tools.exec.policy import policy
+
+    gate = ctx.cwd / "gate"
+    os.mkfifo(gate)
+    try:
+        job = run(ctx, command=f"read -r _ < {gate}; echo released", background=True)["session_id"]
+        env = environment.active(ctx.state)
+        assert env is not None
+        assert not environment.reap(ctx.state, time.monotonic() + 301)   # its job still runs
+        assert environment.active(ctx.state) is env
+        with gate.open("w") as writer:
+            writer.write("go\n")
+        assert manage(ctx, action="wait", session_id=job, timeout=10)["status"] == "exited"
+        with environment.held(ctx, policy(ctx.config, ctx.environ)) as same:
+            assert same is env
+            assert not environment.reap(ctx.state, time.monotonic() + 10_000)   # a call holds it
+        assert not environment.reap(ctx.state, time.monotonic() + 299)   # idle < 300 s since that call ended
+        assert environment.reap(ctx.state, time.monotonic() + 301)
+        assert environment.active(ctx.state) is None
+        assert run(ctx, command="echo again")["output"] == "again"
+    finally:
+        ctx.state.close()
+
+
 @pytest.mark.parametrize(("fields", "tip"), [
     ({"oneshot": True}, "This session cannot prompt for a sudo password. Add SUDO_PASSWORD to"),
     ({"platform": "telegram"}, "To enable sudo over messaging, add SUDO_PASSWORD to"),

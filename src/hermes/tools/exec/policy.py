@@ -38,6 +38,7 @@ class TerminalPolicy:
     cwd: str = ""                                   # "" = the backend's default directory
     temp_dir: str = ""
     timeout: int = 180
+    lifetime_seconds: int = 300                     # an environment unused this long is closed (`main`'s reaper)
     max_foreground_timeout: int = 600
     background_on_timeout: bool = False             # a foreground command still running at its timeout goes on in
                                                     # the background instead of being cut (harness 53; not in main)

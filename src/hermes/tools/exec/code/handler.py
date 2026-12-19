@@ -271,8 +271,9 @@ def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings:
                 calls: _calls.Calls | ProgramRun, *, reset: bool, functions: str | None = None) -> str:
 
     started = time.monotonic()
+    env: environment.Environment | None = None   # held: not closed as idle while the cell runs
     try:
-        env = environment.environment(ctx, terminal)
+        env = environment.hold(ctx, terminal)
         if not remote.has_python(env.backend):
             return _failure(f"Python 3 is not available in the {terminal.backend} terminal environment. Install Python "
                             "to use execute_code with remote backends.")
@@ -296,6 +297,9 @@ def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings:
                          cwd=cwd, cancelled=lambda: ctx.cancel.is_set, functions=functions)
     except (BackendError, ImportError, OSError) as exc:
         return _failure(output.redactor(ctx)(str(exc)), made=calls.made, duration=round(time.monotonic() - started, 2))
+    finally:
+        if env is not None:
+            environment.release(ctx, env)
     status = {124: "timeout", 130: "interrupted"}.get(ran.exit_code, "success")
     text, meta = output.capped(output.redactor(ctx)(ran.output), Path(os.fspath(ctx.home)))
     result: JsonObject = {"status": status, "output": text, "exit_code": ran.exit_code,

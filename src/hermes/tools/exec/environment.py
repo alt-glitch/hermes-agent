@@ -11,7 +11,8 @@ import posixpath
 import re
 import shlex
 import threading
-from collections.abc import Callable, Iterable, Mapping, Set
+import time
+from collections.abc import Callable, Generator, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from hermes_plugin.terminal import BackendError, TerminalSetup
 
-from hermes.core import layout, platform
+from hermes.core import layout, platform, units
 from hermes.core.background import OutputChunk, Process
 from hermes.core.paths import user_home
 from hermes.core.redact import Redactor, RedactPolicy
@@ -83,6 +84,9 @@ class Environment:
         self.lock = threading.Lock()
         self.seeded = False   # the login shell snapshot was taken (`_from_login` ran there, whatever its exit)
         self.python_peer = True   # the file tools' peer finds a Python 3 there (False: shell commands answer)
+        # The idle reaper's view, under the conversation's lock: calls holding it, and when the last one ended.
+        self.calls, self.used = 0, time.monotonic()
+        self.idle: threading.Timer | None = None   # armed when the last call ends: `reap` at the lifetime
         self._clients = contextlib.ExitStack()
         # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
         self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \
@@ -93,6 +97,8 @@ class Environment:
         self._clients.callback(teardown)
 
     def close(self) -> None:
+        if self.idle is not None:
+            self.idle.cancel()
         try:
             self._clients.close()
             if isinstance(self.backend, FileJobs) and self.backend.staging is not None:
@@ -233,32 +239,111 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
     if ctx.device_call is not None:
         return _device(ctx, ctx.device_call, policy)
     with _lock(ctx.state):
-        env: Environment | None = ctx.state.extra.get(_ENV)
-        if env is not None and env.key == (policy.backend, policy.image):
-            return env
-        if env is not None:
-            ctx.state.workdir = None   # a directory in the old backend means nothing in the new one
-            env.close()
-        spec = BACKENDS.get(policy.backend)
-        plugin = ctx.terminals.get(policy.backend)
-        if spec is None and plugin is None:
-            raise BackendError(unknown_backend(policy.backend, ctx.terminals))
-        built = setup(ctx, policy)
-        backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
-                            else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
-        try:
-            staging.attach(backend, built.home, partial(staging.credentials, ctx), cap=policy.sync_back_max_bytes)
-        except BaseException:
-            backend.close()
-            raise
-        env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
-        if plugin is None:
-            here = policy.backend == "local"   # this computer: its init files and the PATH Hermes started with
-            _from_login(env, init_files(policy, built.environ) if here else (),
-                        built.environ.get("PATH", "") if here else "", transient=tuple(built.skill_env))
-        ctx.state.extra[_ENV] = env
-        _register_close(ctx.state)
+        return _conversations(ctx, policy)
+
+
+def hold(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
+    """`environment`, kept from the idle reaper until `release` (`main` lifecycle `_call_in_flight`: a command longer
+    than `terminal.lifetime_seconds` lost its sandbox under it). A device environment is never reaped."""
+    if ctx.device_call is not None:
+        return _device(ctx, ctx.device_call, policy)
+    with _lock(ctx.state):
+        env = _conversations(ctx, policy)
+        env.calls += 1
         return env
+
+
+def release(ctx: ToolContext, env: Environment) -> None:
+    """The call holding *env* ended: its idle time counts from now."""
+    if ctx.device_call is not None:
+        return
+    with _lock(ctx.state):
+        env.calls -= 1
+        env.used = time.monotonic()
+        if not env.calls:
+            _arm(env, ctx.state, units.seconds(env.policy.lifetime_seconds + 1))
+
+
+@contextlib.contextmanager
+def held(ctx: ToolContext, policy: TerminalPolicy) -> Generator[Environment]:
+    """`hold` for the length of a block."""
+    env = hold(ctx, policy)
+    try:
+        yield env
+    finally:
+        release(ctx, env)
+
+
+def _conversations(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
+    """Under the conversation's lock."""
+    env: Environment | None = ctx.state.extra.get(_ENV)
+    if env is not None and env.key == (policy.backend, policy.image):
+        env.used = time.monotonic()
+        return env
+    if env is not None:
+        ctx.state.workdir = None   # a directory in the old backend means nothing in the new one
+        env.close()
+    spec = BACKENDS.get(policy.backend)
+    plugin = ctx.terminals.get(policy.backend)
+    if spec is None and plugin is None:
+        raise BackendError(unknown_backend(policy.backend, ctx.terminals))
+    built = setup(ctx, policy)
+    backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
+                        else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
+    try:
+        staging.attach(backend, built.home, partial(staging.credentials, ctx), cap=policy.sync_back_max_bytes)
+    except BaseException:
+        backend.close()
+        raise
+    env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
+    if plugin is None:
+        here = policy.backend == "local"   # this computer: its init files and the PATH Hermes started with
+        _from_login(env, init_files(policy, built.environ) if here else (),
+                    built.environ.get("PATH", "") if here else "", transient=tuple(built.skill_env))
+    ctx.state.extra[_ENV] = env
+    _register_close(ctx.state)
+    _arm(env, ctx.state, units.seconds(policy.lifetime_seconds + 1))
+    return env
+
+
+# `main`'s idle reaper (terminal_backends/lifecycle.py `_cleanup_inactive_envs`, a pass every 60 s): a conversation's
+# environment unused for longer than `terminal.lifetime_seconds` is closed and made again on its next use. What
+# `main` shows then, probed through b.sh: the next command runs where the conversation was (the directory is the
+# conversation's, `ConversationState.workdir`), in a fresh shell (exports gone), with no note; finished jobs still
+# read. A persistent docker container stays running (its `close` keeps it, as `main`'s cleanup does); a
+# per-conversation one is removed. Never while a call holds it (`held`) or a job of its own still runs. Each
+# environment arms its own timer when its last call ends (as the browser's idle timer), not one sweep for all.
+
+# A conversation whose jobs still run is looked at again this often (`main`'s reaper pass).
+_RECHECK = units.seconds(60)
+
+
+def _arm(env: Environment, state: ConversationState, delay: units.Seconds) -> None:
+    """Under the conversation's lock: `reap` it after *delay*, in place of any earlier timer."""
+    if env.idle is not None:
+        env.idle.cancel()
+    env.idle = threading.Timer(min(delay, threading.TIMEOUT_MAX / 2), lambda: reap(state, time.monotonic()))
+    env.idle.daemon = True
+    env.idle.start()
+
+
+def reap(state: ConversationState, now: float) -> bool:
+    """Close the conversation's environment if it has been idle past its lifetime at monotonic time *now*."""
+    with _lock(state):
+        env: Environment | None = state.extra.get(_ENV)
+        if env is None or env.calls or now - env.used <= env.policy.lifetime_seconds:
+            return False
+        procs: Processes | None = state.extra.get(_PROCS)
+        if procs is not None and any(p.running and p.backend == env.backend.name for p in procs.all()):
+            env.used = now   # its jobs would die with it: `main` counts them as activity
+            _arm(env, state, _RECHECK)
+            return False
+        del state.extra[_ENV]
+    try:
+        env.close()
+    except (BackendError, OSError) as exc:
+        logger.warning("closing an idle %s terminal environment failed: %s", env.backend.name, exc)
+    return True
 
 
 _LOGIN_FILES = ("~/.profile", "~/.bash_profile", "~/.bashrc")

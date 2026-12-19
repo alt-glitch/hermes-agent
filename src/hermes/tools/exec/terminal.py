@@ -183,13 +183,22 @@ def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
             promoted = request.timeout
             request = Request(request.command, True, request.timeout, request.workdir, False, True, (), 0, False)
     try:
-        env = environment.environment(ctx, pol)
+        env = environment.hold(ctx, pol)
     except (ImportError, BackendMissing) as exc:
         return _error_json(f"Terminal tool disabled: environment creation failed ({exc})", status="disabled")
     except BackendDegraded as exc:
         return _degraded(exc, pol)
     except BackendError as exc:
         return _error_json(f"Failed to execute command: {exc}", status="error")
+    try:
+        return _in(ctx, env, pol, request, auto=auto, promoted=promoted)
+    finally:
+        environment.release(ctx, env)
+
+
+def _in(ctx: ToolContext, env: environment.Environment, pol: TerminalPolicy, request: Request, *, auto: bool,
+        promoted: int | None) -> str:
+    """The command run in *env*, which the call holds."""
     if refused := _workdir_refusal(request.workdir):
         return refused
     cwd, fallback = _start_dir(env, request.workdir, ctx)
