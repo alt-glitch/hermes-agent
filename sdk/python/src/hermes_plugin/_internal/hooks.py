@@ -219,8 +219,9 @@ class StreamStart:
 
 @dataclass(frozen=True, slots=True)
 class ToolStart:
-    """(1.6) A tool call starts, after every `tool.before` let it run (`main`'s observer `on_tool_start`). For a
-    plugin that only watches: unlike `tool.before`, nothing it does can stop or change the call."""
+    """(1.6) A tool call starts: every `tool.before`, hook script and approval let it run (`main`'s observer
+    `on_tool_start`). For a plugin that only watches: unlike `tool.before`, nothing it does can stop or change the
+    call."""
 
     session_id: str
     call_id: str

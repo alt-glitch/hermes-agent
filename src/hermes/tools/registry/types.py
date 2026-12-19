@@ -17,6 +17,7 @@ from hermes.tools.registry.spillover import Budget
 from pm import InstallError
 
 if TYPE_CHECKING:
+    from hermes_plugin.hooks import ToolStart
     from hermes_plugin.terminal import TerminalSetup
 
     from hermes.core.background import OutputChunk, Process
@@ -87,10 +88,14 @@ class NoProvisioner:
 
 
 class ToolHooks(Protocol):
-    """Code that runs around every tool call (plugin `tool.before` / `tool.after` hooks)."""
+    """Code that runs around every tool call (plugin `tool.before` / `tool.start` / `tool.after` hooks)."""
 
     def before(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any]) -> tuple[Any, str]:
         """(arguments to run with instead, or None; a reason to block the call, or "")."""
+        ...
+
+    def start(self, event: ToolStart) -> None:
+        """The call runs now: every hook, script and approval let it (`main`'s on_tool_start)."""
         ...
 
     def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,
