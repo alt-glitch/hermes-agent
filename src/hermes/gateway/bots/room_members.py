@@ -34,7 +34,7 @@ from hermes.gateway.inbound.ledger import ROOM_RUN_PREFIX
 from hermes.gateway.listener.server import Request, Response
 from hermes.rpc.group_types import InviteRoomMember, NotThisSeat, RoomLink, RoomLinkOff, RoomLinkOn, RoomMemberGrant
 from hermes.store.room_grants import Outranked, RoomGrants, Scope
-from hermes.store.room_sessions import remote_member_session
+from hermes.store.room_sessions import HostedSeat, remote_member_session
 from hermes.tools.toolsets import Facts, Table, platform_toolsets
 
 if TYPE_CHECKING:
@@ -206,9 +206,9 @@ class RoomMembers:
             key = f"room:{dispatch.task_id}:{dispatch.execution_generation}"
             if request.headers.get("idempotency-key", "").strip() != key:
                 raise ValueError("room dispatch idempotency key is invalid")
-            session = remote_member_session(self.runtime.app.services.catalog.db,
-                                            home_install_id=dispatch.home_install_id, room_id=dispatch.room_id,
-                                            member_id=dispatch.member_id, profile=local.profile)
+            session = remote_member_session(self.runtime.app.services.catalog.db, HostedSeat(
+                home_install_id=dispatch.home_install_id, room_id=dispatch.room_id, member_id=dispatch.member_id,
+                profile=local.profile))
         except _GRANT_FAILURES as error:  # main answers each with its own text, as a 403
             raise Refused(self._dispatch_refused(error)) from error
         fingerprint = hashlib.sha256(grants.canonical(

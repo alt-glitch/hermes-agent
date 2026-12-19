@@ -7,6 +7,7 @@ history. Keep the id and its receipts when adopting one of those sessions.
 
 import hashlib
 import sqlite3
+from dataclasses import dataclass
 
 from hermes.core.clock import Instant
 from hermes.core.ids import SessionId
@@ -60,13 +61,22 @@ def member_session(db: Database, group: Group, *, host: str, profile: str) -> Se
     return db.write(ensure)
 
 
-def remote_member_session(db: Database, *, home_install_id: str, room_id: str, member_id: str,
-                          profile: str) -> SessionId:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class HostedSeat:
+    """A seat this profile holds in a group another install hosts: that install, the room, the member it is there."""
+
+    home_install_id: str
+    room_id: str
+    member_id: str
+    profile: str
+
+
+def remote_member_session(db: Database, seat: HostedSeat) -> SessionId:
     """The hidden conversation a group hosted on another install runs this profile's turns in (main's hosted member
     session, `api_server_room_dispatch._ensure_hosted_member_session`): one per room seat, titled as the room's local
     sessions are. One the user deleted stays deleted: the seat's next turn opens the next generation."""
-    title = f"Group: {room_id}"
-    seed = f"{home_install_id}\0{room_id}\0{member_id}\0{profile}"
+    title = f"Group: {seat.room_id}"
+    seed = f"{seat.home_install_id}\0{seat.room_id}\0{seat.member_id}\0{seat.profile}"
 
     def ensure(conn: sqlite3.Connection) -> SessionId:
         generation = 1
