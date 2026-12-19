@@ -163,7 +163,7 @@ def run_due(home: Home, environ: Mapping[str, str], *, now: float | None = None,
                     retention.remove_transcripts(owner, SessionStore(db), set(result.deleted))
                     if settings.vacuum_after_prune:
                         try:
-                            if db.read(lambda c: _vacuum(c, target, settings, stamp)):
+                            if db.maintain(lambda c: _vacuum(c, target, settings, stamp)):
                                 return Sweep(result.deleted, result.closed, result.archived, True)
                         except (OSError, ValueError, sqlite3.Error):
                             log.warning("History was pruned but the database could not be compacted.")

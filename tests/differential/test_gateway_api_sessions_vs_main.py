@@ -63,6 +63,7 @@ class Step:
     body: Any = None                             # JSON value; bytes are sent as they are
     auth: bool = True
     headers: tuple[tuple[str, str], ...] = ()
+    settled: Callable[[Exchange], bool] | None = None   # asked again until this holds (30 s at most)
 
 
 def _first_message(seen: dict[str, Exchange], kind: str = "assistant") -> int:
@@ -122,7 +123,11 @@ SEQUENCE: tuple[Step, ...] = (
          {"message": "First words"}),
     Step("create_prompted", "POST", "/api/sessions", {"id": "s2", "system_prompt": "Be brief."}),
     Step("chat_prompted", "POST", "/api/sessions/s2/chat", {"message": "Bonjour", "instructions": "Answer in French."}),
-    Step("get_prompted", "GET", "/api/sessions/s2"),
+    # The model's title arrives after the answered turn, off its thread, on both sides (main: the upgrade
+    # agent/turn_context.py defers for a self-hosted route; ours: engine._title_later): read once it replaced the
+    # title derived from the first message.
+    Step("get_prompted", "GET", "/api/sessions/s2",
+         settled=lambda answer: answer.status != 200 or answer.body["session"]["title"] != "Bonjour"),
     Step("patch_more", "PATCH", "/api/sessions/s2", {"hidden": True, "unread": True, "end_reason": "user_closed",
                                                    "title": None}),
     Step("list_hidden", "GET", "/api/sessions?title=Renamed&include_hidden=true"),
@@ -255,7 +260,11 @@ def _run(side: str, root: Path) -> Run:
         run = Run()
         for step in SEQUENCE:
             path = step.path if isinstance(step.path, str) else step.path(run.exchanges)
-            run.exchanges[step.name] = _call(api_port, step, path)
+            run.exchanges[step.name] = answer = _call(api_port, step, path)
+            deadline = time.monotonic() + 30
+            while step.settled is not None and not step.settled(answer) and time.monotonic() < deadline:
+                time.sleep(0.2)
+                run.exchanges[step.name] = answer = _call(api_port, step, path)
         if log.exists():
             run.requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
         return run

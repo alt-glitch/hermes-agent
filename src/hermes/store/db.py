@@ -289,6 +289,10 @@ class Readers:
                 return
         self._retire(conn)
 
+    def discard(self, conn: sqlite3.Connection) -> None:
+        """*conn* closed instead of kept (a read that failed with it)."""
+        self._retire(conn)
+
     def _retire(self, conn: sqlite3.Connection | None) -> None:
         if conn is not None:
             conn.close()
@@ -406,6 +410,12 @@ class Database:
         """Whether a build that can give way holds this file now (`build_lock`)."""
         return self._identity is not None and probe_held(build_lock(self.path))
 
+    def maintain(self, run: Callable[[sqlite3.Connection], T]) -> T:
+        """*run* on the writer's connection under its lock and in no transaction: for statements that own theirs and
+        write (VACUUM, a full-text optimize, a checkpoint), which a reader (`query_only`) refuses."""
+        with self._lock:
+            return run(self._conn)
+
     def read(self, query: Callable[[sqlite3.Connection], T]) -> T:
         """*query* on a reader of its own where the file keeps them, else on the writer's connection."""
         readers = self._readers
@@ -414,9 +424,14 @@ class Database:
             with self._lock:
                 return query(self._conn)
         try:
-            return query(conn)
-        finally:
-            readers.give(conn)
+            answer = query(conn)
+        except BaseException:
+            # The traceback can keep one of its statements open, and an open statement keeps the connection reading
+            # the file as it was then: this reader is not reused.
+            readers.discard(conn)
+            raise
+        readers.give(conn)
+        return answer
 
     def close(self) -> None:
         if self._readers is not None:

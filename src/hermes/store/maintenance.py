@@ -67,7 +67,7 @@ class Optimized:
 
 
 def optimize(db: Database, target: StoreFile) -> Optimized:
-    """VACUUM owns its transaction. Keep the connection lock through the final checkpoint."""
+    """VACUUM owns its transaction. Keep the writer's lock through the final checkpoint (`Database.maintain`)."""
     def run(conn: sqlite3.Connection) -> Optimized:
         target.check(db.path)
         before = db.path.stat().st_size
@@ -91,7 +91,7 @@ def optimize(db: Database, target: StoreFile) -> Optimized:
         pages = conn.execute("PRAGMA page_count").fetchone()[0]
         return Optimized(len(indexes), before, pages * conn.execute("PRAGMA page_size").fetchone()[0])
 
-    return db.read(run)
+    return db.maintain(run)
 
 
 def stale_markers(conn: sqlite3.Connection) -> list[int]:
