@@ -138,9 +138,9 @@ hermes:logs:renderer-error	merged	ipc:log.write	read:main electron/main.ts:16224
 hermes:logs:renderer-line	kept	ipc:log.write	read:main electron/main.ts:16264	Same.
 hermes:logs:reveal	kept	ipc:log.reveal	read:main electron/main.ts:16201	Same.
 hermes:machine:profile	merged	wire:local_models.hardware	read:main electron/machine-profile.ts:16	The hardware probe runs in the backend.
-hermes:mcp-oauth:cancel	missing		-	main's loopback callback for MCP OAuth against a remote backend (mcp-oauth-callback-ipc.ts).
-hermes:mcp-oauth:listen	missing		-	As mcp-oauth:cancel.
-hermes:mcp-oauth:wait	missing		-	As mcp-oauth:cancel.
+hermes:mcp-oauth:cancel	kept	ipc:mcpOAuth.cancel	test:apps/desktop/tests/integration/mcp-oauth.test.ts	As mcp-oauth:listen.
+hermes:mcp-oauth:listen	kept	ipc:mcpOAuth.listen	test:apps/desktop/tests/integration/mcp-oauth.test.ts	main mcp-oauth-callback-ipc.ts: one-shot 127.0.0.1 listener, at most 8; also closed at quit (main/mcp-oauth.ts).
+hermes:mcp-oauth:wait	kept	ipc:mcpOAuth.wait	test:apps/desktop/tests/integration/mcp-oauth.test.ts	As mcp-oauth:listen: code/state/error/iss (iss: main 1a6503a520); wait held to 1 s..15 min.
 hermes:minimize-to-tray:changed	kept	ipc:tray.changed	read:main electron/minimize-to-tray.ts:36	Same.
 hermes:minimize-to-tray:get	kept	ipc:tray.status	read:main electron/minimize-to-tray.ts:337	Same.
 hermes:minimize-to-tray:set	kept	ipc:tray.set	read:main electron/minimize-to-tray.ts:338	Same.

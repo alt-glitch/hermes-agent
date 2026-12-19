@@ -71,6 +71,7 @@ import { SleepOffer } from './sleep-offer.ts'
 import { TrayMode } from './tray.ts'
 import { electronToast, notifyWindows } from './notify/electron.ts'
 import { Notifier } from './notify/notifier.ts'
+import { McpOAuthCallbacks } from './mcp-oauth.ts'
 import { AmbientClaims } from './notify/ambient.ts'
 import { linuxNotifier } from './notify/linux.ts'
 import { toggleDevTools, Windows } from './windows.ts'
@@ -237,6 +238,7 @@ export async function start(
           noActions: !startup.notifications.buttons,
         })
       : null
+  const mcpOAuth = new McpOAuthCallbacks()
   const notifier = new Notifier({
     windows: notifyWindows(windows, platform),
     create: linuxToasts === null ? electronToast : options => linuxToasts.create(options),
@@ -536,6 +538,7 @@ export async function start(
           ...gatewayService.handlers(),
           ...browser.handlers,
           ...notifier.handlers(),
+          ...mcpOAuth.handlers(),
           ...uninstaller({
             platform,
             stamp,
@@ -598,6 +601,7 @@ export async function start(
   lifecycle.onTeardown('shortcuts', () => features.chords.releaseAll())
   lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('notifications', () => linuxToasts?.dispose())
+  lifecycle.onTeardown('mcp-oauth', () => mcpOAuth.close())
   lifecycle.onTeardown('updates', () => updater.stop())
   lifecycle.onTeardown('log', () => log.flush())
 

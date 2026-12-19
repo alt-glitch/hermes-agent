@@ -9,6 +9,7 @@ import { appearanceRows } from './rows/appearance.ts'
 import { browserRows } from './rows/browser.ts'
 import { editRows } from './rows/edit.ts'
 import { gatewayRows } from './rows/gateway.ts'
+import { mcpOAuthRows } from './rows/mcp-oauth.ts'
 import { powerRows } from './rows/power.ts'
 import { preferencesRows } from './rows/preferences.ts'
 import { connectionsRows } from './rows/connections.ts'
@@ -37,5 +38,6 @@ export function featureRows(driver: () => Driver): Rows {
     ...trayRows(driver),
     ...telemetryRows(driver),
     ...uninstallRows(driver),
+    ...mcpOAuthRows(driver),
   }
 }
