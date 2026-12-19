@@ -534,8 +534,11 @@ class Runtime:
         settle = served.adapter.caps.settle
         running = self.app.services.live.running(route.live_session) is not None
         busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
-        # `main` never cuts into a turn that has just started for a Telegram follow-up sent within its grace window.
-        waits = running and self._in_grace(route.session, inbound)
+        # `main` never cuts into a turn that has just started for a Telegram follow-up sent within its grace window,
+        # nor for a picture: "photo bursts arrive near-simultaneously: never interrupt" (run_inbound.py
+        # `_hm_busy_slash_or_photo` merges it into the pending input whatever the busy mode).
+        waits = running and (self._in_grace(route.session, inbound)
+                             or any(ref.kind is MediaKind.IMAGE for ref in inbound.media))
         if settle is None and busy is None:
             await self.bursts.release(route.session)
             await self._send(route, inbound, target, [request], text, "queue" if waits else self.settings.busy_mode,

@@ -220,10 +220,11 @@ def _calls_reach(log: Path, count: int, timeout: float = 20) -> None:
         time.sleep(0.02)
 
 
-def test_a_photo_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model_as_a_picture(world) -> None:
-    """Interrupt mode with a photo (`main` redirects only plain text, `gateway/run_busy.py:871`): the
-    running turn stops, its cut answer is never sent, and the photo's turn asks the model with the
-    picture as an image part and the caption as text."""
+def test_a_photo_sent_while_a_turn_runs_waits_for_it_and_reaches_the_model_as_a_picture(world) -> None:
+    """A photo while a turn runs never interrupts it, whatever the busy mode (`main` run_inbound.py
+    `_hm_busy_slash_or_photo`: "photo bursts arrive near-simultaneously: never interrupt", merged into the pending
+    input; harness item 31): the running turn's answer is sent, then the photo's turn asks the model with the
+    picture as an image part and the caption as text, and answers the photo."""
     standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "a red dot"}],
                                config="agent:\n  image_input_mode: native\n")
     _connected(home)
@@ -231,10 +232,9 @@ def test_a_photo_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model_as_a
     _calls_reach(log, 1)
     photo = standin.user_says("what about this?", photo=PNG)
     standin.wait(lambda: any(m["text"] == "a red dot" for m in standin.sent()))
-    time.sleep(4.5)
-    sent = standin.sent()
-    assert "slow answer" not in [m["text"] for m in sent]
-    answer = next(m for m in sent if m["text"] == "a red dot")
+    texts = [m["text"] for m in standin.sent()]
+    assert texts.index("slow answer") < texts.index("a red dot"), texts
+    answer = next(m for m in standin.sent() if m["text"] == "a red dot")
     assert answer["reply_parameters"]["message_id"] == photo
     user = [m for m in _model_calls(log)[-1]["messages"] if m["role"] == "user"][-1]["content"]
     assert isinstance(user, list), user
