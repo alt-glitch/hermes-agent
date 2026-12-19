@@ -39,6 +39,9 @@ from urllib.parse import parse_qs
 
 # The headers that pin a conversation to one backend (Codex, xAI, a quirk's session header), logged per request.
 AFFINITY = ("session_id", "x-client-request-id", "x-grok-conv-id", "x-session-id")
+# The headers xAI's Grok Build proxy requires of its clients, logged per request.
+CLIENT = ("x-xai-token-auth", "x-authenticateresponse", "x-grok-client-mode", "x-grok-client-version",
+          "x-grok-client-identifier")
 
 CREDENTIAL_HEADERS = ("authorization", "x-api-key", "api-key")
 
@@ -124,6 +127,7 @@ class Handler(BaseHTTPRequestHandler):
                             "tail": (body.get("messages") or [None])[-2:],
                             "affinity": {name: self.headers.get(name) for name in AFFINITY if self.headers.get(name)}
                             | ({"prompt_cache_key": body["prompt_cache_key"]} if "prompt_cache_key" in body else {}),
+                            "client": {name: self.headers.get(name) for name in CLIENT if self.headers.get(name)},
                             "at": received})
         if "status" in step:
             raw = step.get("body", {"error": {"message": "error"}})

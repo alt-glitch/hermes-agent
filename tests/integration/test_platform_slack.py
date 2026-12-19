@@ -110,8 +110,8 @@ def _user_texts(log: Path) -> list[str]:
         body = json.loads(line)["body"]
         if body.get("tools"):
             content = [m for m in body["messages"] if m["role"] == "user"][-1]["content"]
-            out.append(content if isinstance(content, str) else
-                       " ".join(p.get("text", "") for p in content if p.get("type") == "text"))
+            out.append(fake_provider.words(content if isinstance(content, str) else
+                                           " ".join(p.get("text", "") for p in content if p.get("type") == "text")))
     return out
 
 
@@ -135,7 +135,10 @@ def test_a_dm_is_answered_once_in_its_thread_as_mrkdwn(world: World) -> None:
 
 
 def test_a_channel_answers_mentions_in_a_thread_and_follows_it(world: World) -> None:
-    standin, home, log = world([{"text": "it is noon"}, {"text": "you're welcome"}])
+    # The follow-up can arrive while the first turn still runs (its reply is visible before the turn ends): queued,
+    # it is answered after it; in the default interrupt mode it would redirect the turn (users' flake, 12-15).
+    standin, home, log = world([{"text": "it is noon"}, {"text": "you're welcome"}],
+                               extra="display:\n  busy_input_mode: queue\n")
     _connected(standin, home)
     standin.user_says("nobody asked the bot", channel="C1", channel_type="channel")
     asked = standin.user_says(f"<@{BOT_USER}> what time is it?", channel="C1", channel_type="channel")
@@ -145,7 +148,6 @@ def test_a_channel_answers_mentions_in_a_thread_and_follows_it(world: World) -> 
     assert (first["channel"], first["thread_ts"], first["text"]) == ("C1", asked, "it is noon")
     standin.user_says("thanks!", channel="C1", channel_type="channel", thread_ts=asked)
     standin.wait(lambda: len(standin.sent()) >= 2)
-    time.sleep(0.5)
     assert [(m["thread_ts"], m["text"]) for m in standin.sent()] == [(asked, "it is noon"), (asked, "you're welcome")]
     texts = _user_texts(log)
     assert len(texts) == 2 and texts[0].endswith("what time is it?") and "<@" not in texts[0]

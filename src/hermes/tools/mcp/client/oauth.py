@@ -33,6 +33,7 @@ from hermes.core.profiles.ownership import ProfileOwner
 logger = logging.getLogger(__name__)
 
 SKEW = 60.0
+CANCELLED = "OAuth cancelled by user"  # main's mcp_oauth_sessions.cancel_flow message
 _SAFE = re.compile(r"[^\w\-]")
 
 
@@ -265,11 +266,13 @@ def discover(server_url: str, owner: ProfileOwner) -> dict[str, Any] | None:
 
 @dataclass(frozen=True, slots=True)
 class Started:
-    """Open `url`; `done` means the token exchange finished or failed. `error` says why."""
+    """Open `url`; `done` means the token exchange finished or failed. `error` says why. `cancel` ends a sign-in
+    still waiting for the browser: the callback listener closes and `error` says it was cancelled."""
 
     url: str
     done: threading.Event
     error: list[str]
+    cancel: Callable[[], None]
 
 
 def _register(meta: dict[str, Any], redirect: str, options: Mapping[str, Any]) -> dict[str, Any]:
@@ -312,6 +315,7 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
     if not meta or not meta.get("authorization_endpoint"):
         raise ValueError(f"MCP server '{server}' publishes no OAuth authorization server metadata")
     arrived, done = threading.Event(), threading.Event()
+    taken = threading.Lock()  # the browser's answer and a cancel: whichever comes first is the outcome
     error: list[str] = []
     verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(16)
     host = str(options.get("redirect_host") or "127.0.0.1")
@@ -328,9 +332,10 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
             self.wfile.write(b"Signed in; you can close this tab." if ok else b"Sign-in failed.")
-            if not arrived.is_set() and query.get("state") == state and (ok or "error" in query):
-                got.update(query)
-                arrived.set()
+            with taken:
+                if not arrived.is_set() and query.get("state") == state and (ok or "error" in query):
+                    got.update(query)
+                    arrived.set()
 
     httpd = ThreadingHTTPServer((host, int(options.get("redirect_port") or 0)), Callback)
     redirect = str(options.get("redirect_uri") or f"http://{host}:{httpd.server_address[1]}/callback")
@@ -362,12 +367,19 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
         except Exception as exc:
             error.append(str(exc) or type(exc).__name__)
         finally:
-            done.set()
-            httpd.shutdown()
+            httpd.shutdown()  # closed before `done`: a caller that saw the outcome finds nobody listening
             httpd.server_close()
+            done.set()
+
+    def cancel() -> None:
+        with taken:
+            if arrived.is_set():
+                return
+            got["error_description"] = CANCELLED
+            arrived.set()
 
     threading.Thread(target=finish, daemon=True, name=f"mcp-oauth-{server}").start()
-    return Started(link, done, error)
+    return Started(link, done, error, cancel)
 
 
 def _seconds(value: object) -> float:

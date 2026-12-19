@@ -5,6 +5,8 @@ from typing import Annotated
 from hermes.cli.spec import A, Args, C, S, handlers
 
 _manage = handlers('hermes.cli.commands.profile.manage')
+_identity = handlers('hermes.cli.commands.profile.identity')
+_archive = handlers('hermes.cli.commands.profile.archive')
 _distribution = handlers('hermes.cli.commands.profile.distribution')
 
 
@@ -96,14 +98,14 @@ NODES = (
         A('new_name', help="New profile name (for 'default': a display name — the canonical id stays 'default')"),
     )),
     C(('profile', 'purge-identity'),
-      handler='hermes.cli.commands.profile.identity:purge_identity',
+      handler=_identity('purge_identity'),
       help="Retry a deleted profile's session/routing identity purge",
       description='Re-run the session/routing identity purge that `hermes profile delete` performs automatically. The profile directory is already gone when this is needed: state still keyed by the deleted profile name (routing keys, heartbeats, routing/delivery rows) is deleted. Run it after restarting the gateway (which reloads the routing index from the DB) or after stopping it. Idempotent.',
       arguments=(
         A('profile_name', help='Deleted profile name'),
     )),
     C(('profile', 'migrate-identity'),
-      handler='hermes.cli.commands.profile.identity:migrate_identity',
+      handler=_identity('migrate_identity'),
       help="Retry a renamed profile's session/routing identity migration",
       description='Re-run the session/routing identity migration that `hermes profile rename` performs automatically. The rename has already happened when this is needed, so pass the OLD and NEW names: state still keyed by the old profile name (session keys, profile_name, heartbeats, routing/delivery rows) is rekeyed to the new one. Run it after restarting the gateway (which reloads the routing index from the DB) or after stopping it. Idempotent.',
       arguments=(
@@ -111,14 +113,14 @@ NODES = (
         A('new_name', help='Profile name after the rename'),
     )),
     C(('profile', 'export'),
-      handler='hermes.cli.commands.profile.archive:export_profile',
+      handler=_archive('export_profile'),
       help='Export a profile to archive',
       arguments=(
         A('profile_name', help='Profile to export'),
         A('-o', '--output', help='Output file (default: a managed profile-exports/<name>-<timestamp>.tar.gz under the default Hermes home)'),
     )),
     C(('profile', 'import'),
-      handler='hermes.cli.commands.profile.archive:import_profile',
+      handler=_archive('import_profile'),
       help='Import a profile from archive',
       arguments=(
         A('archive', help='Path to .tar.gz archive'),

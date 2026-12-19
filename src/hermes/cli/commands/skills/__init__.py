@@ -159,6 +159,18 @@ def usage(ctx: Context[object]) -> int:
     return 0
 
 
+def snapshot_usage(ctx: Context[object]) -> int:
+    """Bare `hermes skills snapshot`: main's line, its `[export|import]` read as markup and dropped."""
+    _say(ctx, "Usage: hermes skills snapshot \n")
+    return 0
+
+
+def tap_usage(ctx: Context[object]) -> int:
+    """Bare `hermes skills tap`: main's line, its `[list|add|remove]` read as markup and dropped."""
+    _say(ctx, "Usage: hermes skills tap \n")
+    return 0
+
+
 def list_modified(ctx: Context[SkillsListModified]) -> int:
     from hermes.tools.knowledge.skills import bundled_skills_dir, modified_bundled
 
@@ -268,4 +280,5 @@ def _say(ctx: Context[object], text: str) -> None:
     for line in wrap(text, console_width(ctx.environ)):
         print(line)
 
-__all__ = ["RESERVED_COMMANDS", "check", "diff", "list_modified", "list_skills", "slash_slug", "tap_list", "usage"]
+__all__ = ["RESERVED_COMMANDS", "check", "diff", "list_modified", "list_skills", "slash_slug", "snapshot_usage", "tap_list",
+           "tap_usage", "usage"]

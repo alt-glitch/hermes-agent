@@ -7,6 +7,24 @@ Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisi
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
 ## RESUME HERE (session 2026-12-19 08:40- UTC; read this block first)
+- ~13:00 MP12b RECORDED at e814d38808 (supersedes 2ac6dd1439). Session ends here. Next session: (1) mp14 (MP10
+  eb0a69b884, waiter pid 2929546, runs/mp14.txt) - when it ends classify; if it never got a slot, requeue at
+  MP12b; it does not cover the 25c222ef28 merge. (2) watch plugin-api.md / gateway-v1.md / core-v1.md for objections
+  to Origin, tool.start, stream.start, ToolHooks.start. (3) connector gaps: presence (desktop-v1), cron
+  cron.delivery.notify (cron worker), vault "Input needed" (needs a core fact on question.open). (4) bubblewrap
+  differential: main's side times out on this host under load; consider raising nothing, ask harness-tools if the
+  hung `bwrap --unshare-user --ro-bind / / true` probes are host-wide.
+- ~11:40 MP12 RECORDED at 2ac6dd1439. Checked (advisor): a real cron run's ToolCall.platform is "cron"
+  (cron/run.py SessionOptions platform="cron"), so the follow-up guard holds; review forks and /btw do not fire
+  model.request (only Turn.call does), so no phantom agents; Session.id never changes (no mid-turn rename here).
+  Left: presence quieting (desktop-v1), cron.delivery.notify (cron has no setting; origin always notify=True),
+  vault prompts titled "Secret needed" vs main "Input needed", phone answering a prompt. mp14 (MP10) still queued.
+- 10:40 MP10 RECORDED at eb0a69b884 (Live Activity). MP8/MP9 recorded too. Done this session: question.open/close
+  + question pings, plugin.cron + follow-up reply, Live Activity, review of plugin-api's default pass (plugin-api.md),
+  python3-in-remote-terminal finding sent to harness-tools.md, presence ask sent to desktop-v1.md.
+  ~11:00 MP11 RECORDED at acee0bc69a (stream.start + "writing"). Left in the connector: presence quieting (waits on
+  desktop-v1), Outbound.origin for cron->push (plugin-api item 7; a follow-up/cron push files a separate
+  "Push delivery" conversation), phone answering a prompt from the notification (no app connection to a prompt API).
 - 09:50 MP8 RECORDED at d5c30230ce (question.open/close + desktop question pings). Next: connector follow-up reply
   (main device/continuation.py: a pending device request schedules a one-shot cron job `hermes-mobile-device-access-
   <request_id>` in 1m, deliver push, toolsets [mobile_device], via cron.plugin_api.ensure_named_job; the port has
@@ -17,8 +35,10 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 - MP7 area10 classified 08:50 (quiet host, load <1): every area10 failure passes alone at 5dd476f121
   (advanced_delegation show/presets, memory_config_writes, fallback chain, setup_secrets, memory_provider trivial);
   REPL [slash-confirm] failed once then passed alone (cli-v1's known flake, base on 70dbfef6fe). MP7 = LANDABLE.
-- mp13 full suite QUEUED 08:49 detached at 5dd476f121 (runs/mp13.txt, homes runs/mp13; two slots busy with users
-  and shipping). Do NOT move wt2/plugins-v1-mp until mp13 ends. Waiter pids 233117/233124 (full-suite.sh).
+- (10:40) mp13 (MP7) waiter stopped before it got a slot; wt2/plugins-v1-mp moved to branch rw/plugins-v1-mp10 at
+  eb0a69b884 (just install + tui build 0) and mp14 QUEUED there 10:40 (runs/mp14.txt, homes runs/mp14, waiter pid
+  2929546). MP10 contains MP7-MP9, so mp14 is the full-suite evidence for all four. Do NOT move wt2/plugins-v1-mp
+  until mp14 ends. When it ends: classify vs the bubblewrap/load classes in the MP7/MP9 entries.
 - checks.sh rerun at 5dd476f121 with `just types` (LEAD-1219 item 3): ALL CLEAN except integration's three renderer
   rows (casts 45>42, record 15>11, jsonParse 9>8 = panels/desktop, not mine) (runs/checks-5dd4-types.txt).
 - Next (advisor 08:55): connector seams plugin-api deferred, taken myself as additive events (told plugin-api.md):
@@ -358,6 +378,89 @@ profile, secrets, left-out tests)
   (tmp/plugins-v1/mp-freeze.txt) so its results compare with the integration's.
 
 ## Merge points (newest first)
+
+- **MP12b = rw/plugins-v1 e814d38808 (LANDABLE; recorded 19-12 ~12:10 UTC; contains MP11).** = MP12's
+  content (below) plus b08bff81eb and e814d38808, after an advisor review found three gaps in MP12:
+  (1) the "only device tools" claim was vacuous (tools deferred behind tool search): the follow-up run e2e now
+  searches 7 capability words and finds only mobile_*, and a tool_call of terminal is refused; mutation m7 (cron
+  run ignores job.toolsets) red (replay-followup/result.txt). (2) the no-origin delivery's comparison with main's
+  _standalone_send is back as its own case (o4 red, replay-origin). (3) tool.start fired before scripts/approval:
+  moved to main's on_tool_start place (ToolHooks.start(ToolStart), dispatcher, after the guard); m8 red.
+  Gateway cron tests assert no /activity post (a cron run is not on the Live Activity).
+  Checks: checks.sh at e814d38808 ALL CLEAN but integration's 3 renderer rows (runs/checks-e814.txt).
+  Area14: 77 files (every tests/*/test_plugins_*.py, agent session, rpc conversation, REPL prompts, approval gate,
+  code mode, cron integration + gateway cron e2e, cron deliver, gateway egress, relay), started 12:07 on the
+  clean tree, runs/area-e814-{0,1,2}.log; RESULT: 76 files clean; only test_plugins_bubblewrap_vs_main.py red
+  (10 F + 12 teardown E at load 150: main's side "Tool 'terminal' does not exist" / "bwrap probe timed out after 5
+  s", teardown = hung `bwrap ... true` probes). Alone at load 38 (area-e814-bwrap-rerun.log) 5 F + 4 E, same
+  class; a pair rerun at load 35: root-cwd passes, code+file tools fails on MAIN's side only ("remote sandbox setup
+  failed: Command timed out after 10s"; ours answers). Host class as at MP7/MP9; nothing here touches bubblewrap.
+  -> MP12b LANDABLE after MP11 (land e814d38808, not 2ac6dd1439).
+
+- **MP12 = rw/plugins-v1 2ac6dd1439: SUPERSEDED by MP12b below before it was checked (do not land 2ac6dd1439) (recorded 19-12 ~11:40 UTC; contains MP11; merged
+  integration 25c222ef28 at 45d1535c4b).** Adds: e62babaf8f the follow-up job really runs (e2e through `hermes gateway
+  run`: offered only device tools, reads the phone's answer, reaches the relay as "Device update"); b967ec97d2 API 1.6
+  `tool.start` (notify observer after tool.before let a call run; main's on_tool_start) and the connector uses it
+  instead of the tool.before gate (connector is default-on now); 3c0dc019a5 surface rule test (telegram/discord/""
+  never ping; cli/tui/desktop do; with real handlers + stand-in relay); adb8aa5a0b API 1.6 `Outbound.origin`
+  (Origin(job_id, session_id)) set by gateway cron Courier via Reply.origin; the push platform links the run's
+  conversation and files nothing (failure notice: filed as "cron" delivery, as main); 2ac6dd1439 docs.
+  Checks: checks.sh at 2ac6dd1439 ALL CLEAN but integration's 3 renderer rows (runs/checks-2ac6.txt). Area13 (72
+  files: every tests/*/test_plugins_*.py + agent session, rpc conversation, REPL prompts, approval gate, code mode,
+  cron integration; runs/area-3c0d-*.log, started at 3c0dc019a5): camofox server-down + push-platform failed in the
+  run (the latter: I edited/mutated the tree mid-run), both pass alone (area-3c0d-rerun.log); bubblewrap = known
+  host class (5 s bwrap probe at load 60). Gateway cron/egress/platform/relay suites pass after adb8aa5a0b.
+  Mutations red: replay-origin/result.txt 3/3 (Reply drops origin; failure names the run; copy filed anyway);
+  replay-activity m5 (no stream.start), m6 (tool.start before gate); replay-questions m2b (any surface pings).
+  Edits outside plugins (told owners): agent/turn.py (stream.start, core-v1.md), gateway/delivery/writes.py +
+  gateway/cron_host.py + gateway/types.py (origin, gateway-v1.md 11:10), SDK platform.py/hooks (plugin-api.md).
+  What a user can now do: a scheduled job's push opens the run itself in the app (no extra "Push delivery" chat); a
+  late phone answer comes back as a Device update that really runs; the Live Activity shows "writing".
+
+- **MP11 = rw/plugins-v1 acee0bc69a, LANDABLE after MP10 (recorded 19-12 ~11:00 UTC; contains MP10).** Adds:
+  plugin API 1.6 `stream.start` (StreamStart(session_id), main's on_stream_start: Turn.call fires it before a shown
+  model call; previous-API diagnosis maps on_stream_start), and the connector's Live Activity "writing" status from
+  it (the last Live Activity gap). Checks: checks.sh at acee0bc69a ALL CLEAN but integration's 3 renderer rows
+  (runs/checks-acee.txt). Tests: test_plugins_question_hooks (stream.start once per shown call, 4), agent session,
+  rpc conversation, delegation, REPL prompts, mobile activity + prompts differentials: all pass. Mutation: no
+  stream.start -> red (replay-activity/result.txt). Full suite: mp14 (queued at MP10 eb0a69b884) is the evidence
+  for everything but these two files (agent/turn.py 2 lines, agent/plugin_hooks.py).
+
+- **MP10 = rw/plugins-v1 eb0a69b884, LANDABLE after MP9 (recorded 19-12 10:40 UTC; contains MP9; integration still
+  d2b7a2f0f0).** Adds: 0ecfa1e84c the mobile connector's Live Activity (main push/activity.py): the reporter ported
+  (pacing, backoff/retry, compression/restart/drop rules, 32 agents, per-install snapshots; its thread owned by the
+  activation, stopped at close) and wired from API hooks (model.request begins a watched turn; tool.before/after,
+  question.open/close, turn.end/session.end); 79c1c48d3b a one-shot run is not on it (source read once stored; red
+  before); eb0a69b884 push differential's relay counts /notify only. Checks: checks.sh at 79c1c48d3b ALL CLEAN but
+  integration's 3 renderer rows (runs/checks-79c1.txt; eb0a69b884 is a test-only change). Tests:
+  test_plugins_mobile_activity_vs_main.py 10 (8 scenarios on main's reporter under b.sh = ours, post for post; a
+  real desktop RPC turn's essentials = main's reporter's for the same moments; a -z run reports nothing). Area12 (17
+  files: every mobile test, question hooks, cron seam, agent hooks, rpc conversation, REPL prompts, approval gate,
+  left-out, upgraded data; runs/area-79c1-{0,1}.log): only the push differential, fixed by eb0a69b884 (3/3 after).
+  Mutations 4/4 red (tmp/plugins-v1/replay-activity/result.txt). Full suite: pending.
+  What a user can now do: see the desktop's or terminal's running agent, and when it waits on them, on the iPhone's
+  Live Activity, as with main. Known difference: no "writing" status (no hook when a reply starts streaming).
+
+- **MP9 = rw/plugins-v1 68b1757d57, LANDABLE (recorded 19-12 10:20 UTC; contains MP8; integration still d2b7a2f0f0).** Adds: 6c4e6002d4 the mobile
+  connector's follow-up reply (main device/continuation.py): a device request still pending after the tool's wait is
+  noted, and once the phone answers/refuses/never does (claim + result routes, a deadline timer with backoff owned
+  by the activation's `Followups` = plugin.state, cancelled at close) it is handed to the scheduler as main's job
+  `hermes-mobile-device-access-<id>` (in 1m, once, deliver push, toolsets [mobile_device], main's prompt with the
+  turn's message as the original request); SDK 1.6 `plugin.cron.ensure(...)` / `scheduling_allowed()` (host:
+  hermes.plugins.runtime.cron.HostCron through the cronjob tool's create path; FakeCron/FakeJob; FakePlugin.state);
+  2d2a9450fe docs; 68b1757d57 guard test. Checks: checks.sh at 68b1757d57 ALL CLEAN but integration's 3 renderer
+  rows (runs/checks-68b1.txt). Tests: test_plugins_mobile_vs_main (now also the scheduled job vs main's, main's
+  harness registers its push platform as main's loader does), test_plugins_mobile_followup (8),
+  test_plugins_cron_seam (2). Mutations 6/6 red (tmp/plugins-v1/replay-followup/result.txt: no defer, no route
+  hand-over, no name lookup, no deadline timer, cron-run guard, no-push guard). Area11 (87 files: plugins, cron,
+  rpc conversation, hooks, import cost; 3 processes at load 60-85; runs/area-68b1-{0,1,2}.log): only
+  test_cron_gateway_bots desktop-note (passes alone) and bubblewrap differential (the 5 s bwrap probe timing out at
+  load 70, "bwrap probe timed out after 5 s", fails alone too at that load: host class, see MP7). Full suite: pending
+  (two slots busy; mp13 for MP7 still queued).
+  What a user can now do: ask "where am I?" while the phone sleeps and get the answer on the phone a minute after it
+  wakes, as with main.
+  Known difference: the follow-up's push files a separate "Push delivery" conversation (no Outbound.origin; same as
+  every `deliver: push` cron job here since MP4).
 
 - **MP8 = rw/plugins-v1 d6b4724c40 (moved 10:40 from d5c30230ce: + 959355b419 terminal/TUI sessions ping too with main's batch shape, d6b4724c40 lint), LANDABLE after MP7 (recorded 19-12 ~09:50; contains MP7 5dd476f121; integration
   still d2b7a2f0f0, nothing to merge).** Adds: c5cbf2d7b6 plugin API 1.6 `question.open` / `question.close` (every
@@ -1684,3 +1787,17 @@ want anything otherwise.
   (load ~60), passed on rerun: `calls[-1] == "/examples/notes/zip/HEAD"` asserts request order, but MP7 reads the taps
   at once (8 workers), so the user's tap is not always the last request. Please assert what MP7 guarantees (each repo
   once, the user's tap asked, result order) without loosening the rest.
+
+## From gateway-platforms (2026-12-19 ~13:30 UTC): rw/plugins-v1 vs my line, keep both sides
+rw/gateway-platforms (MP10 3868be4f3c, not yet in integration) and rw/plugins-v1 both add to the SDK `Outbound`
+and the gateway's delivery: whoever lands second keeps both, nothing to choose.
+- sdk platform.py `Outbound`: my `native: OutImage | OutPictures | OutApproval | None = None` + your
+  `origin: Origin | None = None`, both docstring sentences. Also my additive `Sticker` / `MediaRef.sticker`
+  (a Telegram sticker's id, emoji, pack, animated) - REFERENCE.md updated.
+- gateway/types.py: export both `OutApproval` (and `OutPictures`, `Sticker`) and `Origin`.
+- delivery/writes.py `Reply`: `native=self.approval if self.wanted == 1 else None` and `origin=self.origin`.
+- cron_host.py: my MEDIA: attachments after the text (main's cron) + your Origin on the Reply.
+- Versioning question (gateway-platforms, 16:40): my platform-type additions (`OutPictures`, `AdapterCaps.pictures`
+  and `.animations_alone`, `OutFile.url`, `Sticker` / `MediaRef.sticker`) are additive with defaults and untagged in
+  REFERENCE.md (listed in the platform types line). If they belong under an API minor (your 1.6 / a 1.7), tag
+  them when you merge; nothing in a plugin breaks without the tag.

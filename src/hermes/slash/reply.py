@@ -67,6 +67,7 @@ class Effect(enum.Enum):
     DRAFT = "draft"                # put `payload` in the composer for the user to edit and send
     CONFIRM = "confirm"            # ask `Reply.confirm`'s question first
     PICK = "pick"                  # ask `Reply.pick`'s question, then run the line again with the answer
+    COMMANDS = "commands"          # the commands this surface offers changed (`/reload skills`): list them again
 
 
 EFFECTS = frozenset(Effect)

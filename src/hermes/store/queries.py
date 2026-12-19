@@ -761,10 +761,14 @@ _MESSAGES: Final = {
     True: f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
           f" WHERE timestamp BETWEEN {lineage.WINDOW[0]!r} AND ? ORDER BY timestamp DESC"}
 # Sessions neither read places by their activity: a stamp outside the trusted window (or not a number), or no
-# stamp and a start outside it. Few; always candidates.
-_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE (last_activity_at IS NOT NULL"
-                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})) OR (last_activity_at IS NULL"
-                     f" AND (started_at IS NULL OR NOT (started_at {lineage.IN_WINDOW})))")
+# stamp and a start outside it. Few; always candidates. Asked of `main`'s activity index (the stamp, else the start:
+# `COALESCE(last_activity_at, started_at)`), each side of the window a range of it, so finding the few costs the
+# few, not a read of every session (text and blobs sort above every number: past the window's top, as before).
+_ACTIVITY: Final = "COALESCE(last_activity_at, started_at)"
+_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE {_ACTIVITY} IS NULL OR {_ACTIVITY} < {lineage.WINDOW[0]!r}"
+                     f" OR {_ACTIVITY} > {lineage.WINDOW[1]!r}")
+# Whether the file holds at least `TOP_FROM` sessions, without counting all of them.
+_LARGE: Final = "SELECT 1 FROM sessions LIMIT 1 OFFSET ?"
 
 
 def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool] | None:
@@ -779,7 +783,7 @@ def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hi
     the rows fresher than its last conversation, never the whole table. None when the file lacks the index or
     is small, or the filters admit too few of what is read (then the whole-table query is the cheaper one)."""
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (TIMESTAMP_INDEX,)).fetchone() \
-            is None or conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] < TOP_FROM:
+            is None or conn.execute(_LARGE, (TOP_FROM - 1,)).fetchone() is None:
         return None
     after = _decode(q.after, q) if q.after is not None else None
     seek = () if after is None else (after[0],)

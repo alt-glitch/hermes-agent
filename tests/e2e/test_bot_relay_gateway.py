@@ -84,6 +84,38 @@ def _rpc(root: Path, method: str, **params: object) -> dict[str, Any]:
                 return reply
 
 
+@contextmanager
+def _server_stream(root: Path) -> Generator[Any]:
+    """A desktop's socket following the server stream (`session.follow` with no session)."""
+    from websockets.sync.client import connect
+
+    address = json.loads(hermes(root, "gateway", "attach", "--json").stdout.strip().splitlines()[-1])
+    with connect(address["url"], subprotocols=address["protocols"], open_timeout=5) as websocket:
+        websocket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                                   "params": {"client": "desktop", "protocol": 1}}))
+        websocket.recv(timeout=5)
+        websocket.send(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session.follow",
+                                   "params": {"session": None, "epoch": None, "after": None}}))
+        while json.loads(websocket.recv(timeout=10)).get("id") != 2:
+            pass
+        yield websocket
+
+
+def _server_events(websocket: Any, kind: str, seconds: float) -> list[dict[str, Any]]:
+    """The server-stream events of *kind* seen within *seconds* (stops at the first)."""
+    found: list[dict[str, Any]] = []
+    deadline = time.monotonic() + seconds
+    while not found and time.monotonic() < deadline:
+        try:
+            frame = json.loads(websocket.recv(timeout=max(0.1, deadline - time.monotonic())))
+        except TimeoutError:
+            break
+        event = (frame.get("params") or {}).get("event") or {} if frame.get("method") == "event" else {}
+        if event.get("kind") == kind:
+            found.append(event)
+    return found
+
+
 def _call(root: Path, method: str, **params: object) -> Any:
     reply = _rpc(root, method, **params)
     assert "result" in reply, reply
@@ -114,7 +146,10 @@ def test_a_message_to_an_agent_on_another_connection_is_carried_once_and_its_ans
         "count": 1}
     assert _call(b, "bot_relay.roster.sync", agents=[CHIEF]) == {"count": 1}
     chat = _call(a, "bots.open")["session"]
-    _call(a, "turn.send", session=chat["id"], request="ask-1", text=ASK)
+    with _server_stream(a) as stream:
+        _call(a, "turn.send", session=chat["id"], request="ask-1", text=ASK)
+        # The desktop is told at once that A queued an envelope (main's push path, #93091), not at its next poll.
+        assert _server_events(stream, "bot_relay.outbox.pending", 60) == [{"kind": "bot_relay.outbox.pending"}]
 
     (envelope,) = _drained(a)
     assert {k: envelope[k] for k in ("from_profile", "from_handle", "target_connection", "target_profile",

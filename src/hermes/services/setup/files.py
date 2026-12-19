@@ -7,6 +7,7 @@ first write and, at the end of the run, the commented tail of `config_tail.txt` 
 """
 
 import functools
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from importlib import resources
 from pathlib import Path
@@ -17,6 +18,7 @@ from hermes.core.config.env import EnvFile
 from hermes.core.config.migrations import CONFIG_VERSION
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.yaml import Document
+from hermes.core.fs import write_secret
 from hermes.services.setup.changes import (
     Change,
     ClearEnv,
@@ -40,6 +42,21 @@ _ENDPOINT_FIELDS = ("api_key", "api", "key_env", "api_key_env")
 def config_comments() -> str:
     """Example sections appended to a newly saved config."""
     return resources.files("hermes.services.setup").joinpath("config_tail.txt").read_text(encoding="utf-8")
+
+
+def seed_config(path: Path, template: Path) -> bool:
+    """Create a missing config.yaml as the installers do (`main`'s `seed_config_file`, shared by `hermes config
+    edit` and `hermes doctor --fix`): a copy of *template* (`cli-config.yaml.example`, its display keys commented
+    out), else the version stamp and the commented tail; owner-only either way. Never the defaults written out:
+    the gateway merges no defaults, so every written display key would beat each platform's own (`main` #121230).
+    True when the template was copied."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if template.is_file():
+        shutil.copy2(template, path)
+        path.chmod(0o600)
+        return True
+    write_secret(path, f"_config_version: {CONFIG_VERSION}\n" + config_comments())
+    return False
 
 
 class Files:
