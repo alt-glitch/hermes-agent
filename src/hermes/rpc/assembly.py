@@ -354,9 +354,11 @@ def _hello(services: Services, connection: Connection, params: methods.HelloPara
 
 # The stamps a terminal leaving a conversation for good writes, by the row's source: `main`'s Ink UI (`tui`,
 # ui-tui useSessionLifecycle) and `main`'s chat at this terminal (`cli`, hermes_cli cli_session_mixin /new,
-# cli_commands_mixin /resume, cli_tui_runtime_mixin exit), which is how the terminal UI files its own.
-_LEAVING: dict[str, frozenset[str]] = {"tui": frozenset({"tui_close", "tui_shutdown"}),
-                                       "cli": frozenset({"new_session", "resumed_other", "cli_close"})}
+# cli_commands_mixin /resume, cli_tui_runtime_mixin exit), which is how the terminal UI files its own; a `chat -q`
+# conversation (`oneshot`) continued at the terminal is stamped as main's chat stamps whatever it was on.
+_CHAT_STAMPS = frozenset({"new_session", "resumed_other", "cli_close"})
+_LEAVING: dict[str, frozenset[str]] = {"tui": frozenset({"tui_close", "tui_shutdown"}), "cli": _CHAT_STAMPS,
+                                       "oneshot": _CHAT_STAMPS}
 
 
 def _connection_verbs(handlers: Handlers[Services]) -> None:

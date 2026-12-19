@@ -12,7 +12,6 @@ import os
 import subprocess
 from pathlib import Path
 
-import pytest
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal
 
@@ -28,15 +27,14 @@ def _env(home: Path, user: Path) -> dict[str, str]:
             "XDG_CONFIG_HOME": str(user / ".config"), "XDG_CACHE_HOME": str(user / ".cache")}
 
 
-@pytest.mark.parametrize("argv", [(), ("--cli",)], ids=["terminal-ui", "classic"])
-def test_first_hermes_to_first_reply(tmp_path: Path, argv: tuple[str, ...]) -> None:
+def test_first_hermes_to_first_reply(tmp_path: Path) -> None:
     home, user, log = tmp_path / "home", tmp_path / "user", tmp_path / "requests.jsonl"
     home.mkdir()
     user.mkdir()
     server = fake_provider.serve([{"text": "hello from the fake model"}], log)
     url = f"http://127.0.0.1:{server.server_address[1]}/v1"
     try:
-        with Terminal.spawn([str(HERMES), *argv], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
+        with Terminal.spawn([str(HERMES)], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
             term.wait_text("Run setup now? [Y/n]")
             term.press("enter")
             term.wait_text("How do you want to power Hermes?")

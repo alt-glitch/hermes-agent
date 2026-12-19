@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from main_tree import environment, hermes, launcher, requires_main
-from test_cli_repl_vs_main import stop_daemons
+from tests.differential.pty_pair import stop_daemons
 from tests.e2e import fake_provider
 
 pytestmark = [requires_main, pytest.mark.platforms("linux")]
