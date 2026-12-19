@@ -18,7 +18,7 @@ from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
 from hermes.core.platform import is_termux
-from hermes.gateway.service import systemd
+from hermes.gateway import commands as gateway
 from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
 from hermes.tools.exec import BACKENDS
 from pm import InstallError, Layout, ensure_tool, find_tool
@@ -125,9 +125,7 @@ def _wal_reset_vulnerable(info: tuple[int, ...]) -> bool:
 def gateway_service(r: Report, f: Facts) -> None:
     """`main`'s `_check_gateway_service_linger`: on Linux, with this profile's or the host gateway's systemd user
     unit installed, whether the account lingers (a user unit stops at logout without it)."""
-    units = _unit_dir(f)
-    own = units / f"{systemd.unit_name(f.home, f.environ)}.service"
-    if sys.platform != "linux" or not (own.exists() or (units / "hermes-gateway.service").exists()):
+    if sys.platform != "linux" or not gateway.unit_installed(f.home, f.environ):
         return
     r.section("Gateway Service")
     lingers, detail = _linger(f)

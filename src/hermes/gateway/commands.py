@@ -488,6 +488,14 @@ def migrate_legacy(ctx: Invocation) -> int:
     return 0
 
 
+def unit_installed(home: Home, environ: Mapping[str, str]) -> bool:
+    """This profile's systemd user unit, or the host gateway's `hermes-gateway.service`, is installed: what
+    `hermes doctor`'s linger row is about (`main`'s `_check_gateway_service_linger`: the host gateway runs under
+    the default profile's unit, so a served profile checks it too)."""
+    host = systemd.user_units(environ) / "hermes-gateway.service"
+    return systemd.unit_path(home, environ).exists() or host.exists()
+
+
 def service_status(ctx: Invocation) -> int:
     """`gateway service-status [--json]`: one JSON line on stdout, read-only; a probe that failed reports
     `reason: error` and exits 1 (the desktop then offers Retry instead of a false "off")."""
