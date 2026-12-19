@@ -9,11 +9,14 @@ place; a 429 is waited out and the message still arrives once; slash commands an
 file comes in and goes out; a rejected token or a refused intent keeps Discord down and says why.
 """
 
+import functools
+import http.server
 import importlib.util
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -199,6 +202,58 @@ def test_a_file_comes_in_and_a_file_goes_out(world: World, tmp_path: Path) -> No
     assert "Here it is:" in _texts(standin, DM)
     requests = [json.loads(line) for line in log.read_text().splitlines()]
     assert any("pineapple" in json.dumps(r["body"]) for r in requests)
+
+
+@pytest.fixture
+def served(tmp_path: Path) -> Iterator[str]:
+    """`cat.png` and `dog.jpg` over HTTP on this host."""
+    root = tmp_path / "served"
+    root.mkdir()
+    (root / "cat.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"c" * 64)
+    (root / "dog.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"d" * 64)
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def _pictures_reply(tmp_path: Path, served: str) -> str:
+    for name in ("one.png", "two.png"):
+        (tmp_path / name).write_bytes(b"\x89PNG\r\n\x1a\n" + name.encode() * 8)
+    return (f"Two linked, two made:\n![a cat]({served}/cat.png)\n![]({served}/dog.jpg)\n"
+            f"MEDIA:{tmp_path / 'one.png'}\nMEDIA:{tmp_path / 'two.png'}")
+
+
+def _attached(standin: StandIn) -> list[tuple[str | None, list[str]]]:
+    return [(m["content"] or None, [a["filename"] for a in m["attachments"]]) for m in standin.sent(DM)
+            if m["attachments"]]
+
+
+def test_a_replys_pictures_arrive_as_one_message_per_batch(world: World, tmp_path: Path, served: str) -> None:
+    """`main`'s final reply: its linked pictures as one message (downloaded, named by place, the first alt as
+    the text), then its image files as another (base `_deliver_attachments`)."""
+    standin, home, _log = world([{"text": _pictures_reply(tmp_path, served)}],
+                                block="security:\n  allow_private_urls: true\n")
+    _ready(standin, home)
+    standin.user_says("show me")
+    standin.wait(lambda: len(_attached(standin)) >= 2)
+    assert _texts(standin, DM)[0] == "Two linked, two made:"
+    assert _attached(standin) == [("a cat", ["image_0.png", "image_1.jpg"]), (None, ["one.png", "two.png"])]
+
+
+def test_a_streamed_replys_pictures_arrive_as_one_message(world: World, tmp_path: Path, served: str) -> None:
+    """`main` after a streamed reply: its files and linked pictures as one batch, the files first
+    (`run_notifications._deliver_media_from_response`)."""
+    standin, home, _log = world([{"text": _pictures_reply(tmp_path, served)}],
+                                block="security:\n  allow_private_urls: true\nstreaming:\n  enabled: true\n")
+    _ready(standin, home)
+    standin.user_says("show me")
+    standin.wait(lambda: _attached(standin))
+    assert _attached(standin) == [("a cat", ["one.png", "two.png", "image_2.png", "image_3.jpg"])]
 
 
 def test_a_rejected_token_keeps_discord_down(world: World) -> None:
