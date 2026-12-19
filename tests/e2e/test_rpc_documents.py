@@ -62,3 +62,20 @@ def test_attached_files_past_half_the_window_refuse_the_turn_in_mains_words(stdi
     refused = r"@ context injection refused: \d+ tokens exceeds the 50% hard limit \(2000\)\."
     assert re.search(refused, json.dumps(ended))
     assert not log.exists()                                        # the model was never asked
+
+
+def test_a_text_file_sent_with_a_steer_joins_the_running_turn_with_its_text(stdio: Any) -> None:
+    peer, log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 1; echo slept"}}]},
+                       {"text": "Using pnpm."}])
+    peer.call("session.follow", {"session": "s"})
+    peer.call("turn.send", {"session": "s", "request": "a", "text": "Install it.", "create": {}})
+    peer.until("tool.started")
+    notes = _put(peer, "notes.txt", "text/plain", b"Use pnpm, not npm.\n")
+    steered = peer.call("turn.send", {"session": "s", "request": "b", "text": "Read this first.", "mode": "steer",
+                                      "attachments": [notes]})
+    assert steered["status"] == "steered"
+    assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
+    sent = _sent(log)
+    assert "Read this first." in sent
+    assert "--- Attached Context ---\n\n📄 @file:" in sent and "notes.txt (5 tokens)\n```\nUse pnpm, not npm.\n" in sent
+    assert [e["event"]["request"] for e in peer.events if e["event"]["kind"] == "turn.started"] == ["a"]

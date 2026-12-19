@@ -753,17 +753,18 @@ class Session:
         return partial_preview(rows, tokens, keep)
 
     def steer(self, text: str, *, uid: str | None = None, uploads: Sequence[Upload] = (),
-              pictures: Sequence[Path] = ()) -> bool:
+              pictures: Sequence[Path] = (), context: str = "") -> bool:
         """Give the running turn *text* (from any thread): it reaches the model right after the next
         tool results, exactly once, or comes back in `TurnResult.unsent_steers`. Steers taken at
         the same point share one row, joined by newlines as `main` joins them; the row is stored
         under the first one's *uid*, and `SteersLanded` names every uid it carries. *uploads* are the
         files sent with it, kept on the row as an idle message keeps them; *pictures* the local files
-        among them that are pictures, sent as this session's route takes pictures when it lands. False
-        when no turn is running, or *text* is blank and nothing is attached (send it as a turn of its
-        own). A steer with files that comes back is the caller's to keep: `unsent_steers` holds words."""
+        among them that are pictures, sent as this session's route takes pictures when it lands;
+        *context* what the model's copy carries for the others (`with_context`). False when no turn
+        is running, or *text* is blank and nothing is attached (send it as a turn of its own). A
+        steer with files that comes back is the caller's to keep: `unsent_steers` holds words."""
         cleaned = text.strip()
-        steer = PendingSteer(cleaned, uid, tuple(uploads), tuple(pictures))
+        steer = PendingSteer(cleaned, uid, tuple(uploads), tuple(pictures), context)
         return (bool(cleaned) or steer.files) and self._inbox.put(steer)
 
     def redirect(self, text: str, *, uid: str | None = None) -> bool:

@@ -366,12 +366,20 @@ class AgentEngine:
         files = Attachments(self.home)
         return next((file for file in attachments if not files.available(file)), None)
 
-    def _steer_files(self, steer: SteerInput) -> tuple[tuple[Upload, ...], tuple[Path, ...]] | None:
-        """A steer's files as the agent takes them (kept on the row; the pictures among them); None when one
-        changed or is gone, so the steer runs as an input of its own and says so rather than joining bare."""
+    def _steer_files(self, steer: SteerInput, session: Session, cancel: Cancel) -> SteerFiles | None:
+        """A steer's files as the agent takes them (kept on the row; the pictures among them; the others' text for
+        the model); None when one changed or is gone, or they are too large to give the model, so the steer runs
+        as an input of its own and says so rather than joining bare."""
         if self._unavailable_file(steer.attachments) is not None:
             return None
-        return _uploads(steer.attachments), self._pictures(steer.attachments)
+        context = ""
+        if documents := self._documents(steer.attachments):
+            try:
+                context = prompt_context.attached(prompt_context.documents(session.skill_context(), documents),
+                                                  _window(session), cancel)
+            except prompt_context.TooLarge:
+                return None
+        return SteerFiles(_uploads(steer.attachments), self._pictures(steer.attachments), context)
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         opened = self._opened(key)
@@ -758,8 +766,7 @@ class _Relay:
     """
 
     def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool,
-                 stop: Callable[[], None],
-                 files: Callable[[SteerInput], tuple[tuple[Upload, ...], tuple[Path, ...]] | None]) -> None:
+                 stop: Callable[[], None], files: Callable[[SteerInput, Session, Cancel], SteerFiles | None]) -> None:
         self.catalog, self.job, self.host, self.session, self.created = catalog, job, host, session, created
         self.stop, self.files = stop, files
         self.began = False
@@ -865,9 +872,9 @@ class _Relay:
         """Every steer at the inbox head joins the turn, in order: they land together at its next boundary, in one
         row (harness 32; `main` joins its buffered steers). One the turn cannot take goes back and ends the run."""
         while (taken := self.host.take_steer()) is not None:
-            files = self.files(taken)
-            if files is None or not self.session.steer(taken.text, uid=taken.request, uploads=files[0],
-                                                       pictures=files[1]):
+            files = self.files(taken, self.session, self.job.cancel)
+            if files is None or not self.session.steer(taken.text, uid=taken.request, uploads=files.uploads,
+                                                       pictures=files.pictures, context=files.context):
                 self.host.steers_returned([taken])
                 return
             self.pushed.append(taken)
@@ -952,6 +959,16 @@ def _unanswered(why: Unanswered) -> NoReply:
 def _ask(_question: OpenQuestion) -> None:
     """The session's host callable: the `QuestionOpened` event already put the question to the
     clients, and `turn.respond` answers the handle later."""
+
+
+@dataclass(frozen=True, slots=True)
+class SteerFiles:
+    """What a steer's files give the running turn: kept on the row, the pictures among them, and the model's copy
+    of the others (`prompt_context.attached`, "" when there are none)."""
+
+    uploads: tuple[Upload, ...]
+    pictures: tuple[Path, ...]
+    context: str
 
 
 def _window(session: Session) -> int:

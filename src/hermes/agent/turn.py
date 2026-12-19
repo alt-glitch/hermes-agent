@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Protocol
 
 from hermes.agent import call_ids, failures, loop_guard
-from hermes.agent.conversation.parts import Bare, Typed, Upload, UserMessage
+from hermes.agent.conversation.parts import Bare, PluginContext, Typed, Upload, UserMessage
 from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
     EndReason,
@@ -188,13 +188,15 @@ class Pictures(Protocol):
 @dataclass(frozen=True, slots=True)
 class PendingSteer:
     """A steer waiting for the running turn's next tool boundary: the person's words, the files they sent with it
-    (kept on the row, as an idle message keeps them) and which of those are pictures (local files, sent as the
-    route takes pictures when the steer lands)."""
+    (kept on the row, as an idle message keeps them), which of those are pictures (local files, sent as the
+    route takes pictures when the steer lands) and what the model's copy carries for the others (their text, or
+    where they are)."""
 
     words: str
     uid: str | None = None
     uploads: tuple[Upload, ...] = ()
     pictures: tuple[Path, ...] = ()
+    context: str = ""
 
     @property
     def files(self) -> bool:
@@ -537,6 +539,7 @@ def _steer_with_files(turn: Turn, taken: Sequence[PendingSteer]) -> UserMessage:
     pictures = tuple(p for steer in taken for p in steer.pictures)
     if pictures and turn.pictures is not None:
         message = turn.pictures.message(message, pictures, turn.emit, turn.cancel)
+    message = message.plus(*(PluginContext(steer.context) for steer in taken if steer.context))
     if LEGACY_STEER_OPEN in turn.transcript.system:
         return UserMessage((Bare(Kind.STEER, LEGACY_STEER_OPEN), *message.parts, Bare(Kind.STEER, LEGACY_STEER_CLOSE)))
     return UserMessage((Note(Kind.STEER, STEER_LEAD), *message.parts))
