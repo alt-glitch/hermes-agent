@@ -14,6 +14,7 @@ gateway is asked (`on_idle`): unless the chat's spoken replies are off already (
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,7 +44,7 @@ type Notify = Callable[[str, str], Awaitable[None]]
 class _Bound:
     client: discord.VoiceClient
     chat: ChatRef
-    idle: asyncio.Task[None] | None = None
+    due: float | None = None   # when it is left for nothing played (monotonic); None while a clip plays
 
 
 class Voice:
@@ -62,6 +63,7 @@ class Voice:
         self._bound: dict[int, _Bound] = {}
         self._locks: dict[int, asyncio.Lock] = {}
         self._idle: VoiceIdle | None = None
+        self._changed = asyncio.Event()
 
     def on_idle(self, listener: VoiceIdle) -> None:
         self._idle = listener
@@ -118,8 +120,6 @@ class Voice:
             bound = self._bound.pop(guild_id, None)
             if bound is None:
                 return None
-            if bound.idle is not None and bound.idle is not asyncio.current_task():
-                bound.idle.cancel()
             if bound.client.is_connected():
                 if bound.client.is_playing():
                     bound.client.stop()
@@ -149,9 +149,7 @@ class Voice:
         if found is None or ffmpeg is None:
             return False
         guild_id, bound = found
-        if bound.idle is not None:
-            bound.idle.cancel()
-            bound.idle = None
+        bound.due = None   # playing is activity (`main` held its timer while a clip played)
         length = await asyncio.to_thread(audio_length.seconds, path)
         limit = max(self.playback_floor, (length or 0.0) + PLAYBACK_PADDING)
         done = asyncio.Event()
@@ -186,13 +184,27 @@ class Voice:
                 self._arm(guild_id, bound)
 
     def _arm(self, guild_id: int, bound: _Bound) -> None:
-        if bound.idle is not None:
-            bound.idle.cancel()
-        bound.idle = asyncio.create_task(self._expire(guild_id), name=f"discord-voice-idle-{guild_id}") \
-            if self.idle > 0 else None
+        bound.due = time.monotonic() + self.idle if self.idle > 0 else None
+        self._changed.set()
+
+    async def watch(self) -> None:
+        """Leave each voice channel nothing has played in for `idle` seconds; runs while the adapter listens
+        (a deadline that passed while it did not is acted on when it listens again)."""
+        while True:
+            dues = [b.due for b in self._bound.values() if b.due is not None]
+            self._changed.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._changed.wait(), max(0.0, min(dues) - time.monotonic()) if dues else None)
+            now = time.monotonic()
+            for guild_id, bound in list(self._bound.items()):
+                if bound.due is not None and bound.due <= now:
+                    bound.due = None
+                    try:
+                        await self._expire(guild_id)
+                    except (discord.DiscordException, OSError) as error:   # the next connection is unaffected
+                        log.warning("discord: leaving the idle voice channel failed: %s", error)
 
     async def _expire(self, guild_id: int) -> None:
-        await asyncio.sleep(self.idle)
         bound = self._bound.get(guild_id)
         if bound is None or (self._idle is not None and not await self._idle(bound.chat)):
             return   # spoken replies are off: `main` stayed in the channel (and its timer stopped)

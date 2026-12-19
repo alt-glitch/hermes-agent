@@ -138,6 +138,17 @@ class DiscordAdapter:
         return self.me
 
     async def listen(self, sink: Sink) -> None:
+        try:
+            async with asyncio.TaskGroup() as group:   # the voice channels' idle timers run while it listens
+                watching = group.create_task(self.voice.watch(), name="discord-voice-idle")
+                try:
+                    await self._read(sink)
+                finally:
+                    watching.cancel()
+        except BaseExceptionGroup as grouped:   # only reading raises (the watcher keeps its own errors)
+            raise grouped.exceptions[0] from None
+
+    async def _read(self, sink: Sink) -> None:
         async for kind, data in self.socket.events():
             if kind == "MESSAGE_CREATE":
                 inbound = await self._quietly(self._message(data))
