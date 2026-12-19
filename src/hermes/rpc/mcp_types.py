@@ -30,6 +30,14 @@ class McpRef:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProbeMcp(McpRef):
+    refresh: bool = False
+    """Connect even when an open conversation already holds the server live (main's `refresh`): by default its
+    tools are read from that connection, so a test never opens a second one (single-session servers evict the
+    first, main #89576)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AddMcp(McpRef):
     url: str = ""
     command: str = ""

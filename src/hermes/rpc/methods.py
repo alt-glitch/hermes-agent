@@ -2912,7 +2912,9 @@ MCP_ADD = Method("mcp.add", mt.AddMcp, Ok, "Add a new MCP server.", Lane.WRITE, 
 MCP_ENABLE = Method("mcp.enable", mt.EnableMcp, Ok, "Enable or disable an MCP server.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_FILTER = Method("mcp.filter", mt.FilterMcp, Ok, "Choose an MCP server's tools.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_REMOVE = Method("mcp.remove", mt.McpRef, Ok, "Remove an MCP server and tokens.", Lane.WRITE, (ev.ConfigChanged,))
-MCP_PROBE = Method("mcp.probe", mt.McpRef, mt.McpProbe, "Connect once and list an MCP server's tools.", Lane.PLUGIN)
+MCP_PROBE = Method("mcp.probe", mt.ProbeMcp, mt.McpProbe,
+                   "List an MCP server's tools: from an open conversation's live connection, else connect once.",
+                   Lane.PLUGIN)
 MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
 MCP_LOGIN_POLL = Method("mcp.login.poll", mt.McpSignInRef, mt.McpSignIn, "Whether a started MCP sign-in came back.")
 MCP_LOGIN_CANCEL = Method("mcp.login.cancel", mt.McpSignInRef, mt.McpSignIn,

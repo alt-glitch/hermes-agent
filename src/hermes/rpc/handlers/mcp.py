@@ -199,13 +199,36 @@ def _connection(home: Home, params: mt.McpRef, env: Mapping[str, str]) -> Server
     return server
 
 
-def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
+_NO_TOKEN = "OAuth authentication required — no token found."
 
+
+def _live(call: Call[Services], cfg: ServerConfig) -> commands.Probe | None:
+    """The tools an open conversation's live connection found, when it was opened with this same server (main's
+    probe_or_live_mcp_server); most recently used conversation first."""
+    for hub in call.services.engine.mcp_hubs():
+        held = hub.live(cfg.name)
+        if held is None:
+            continue
+        opened, found = held
+        if (opened.url, opened.command, opened.args) != (cfg.url, cfg.command, cfg.args):
+            continue  # edited since that conversation connected: its tools may be another server's
+        listed = tuple((str(t.get("name")), str(t.get("description") or "")) for t in found.tools)
+        return commands.Probe(True, 0, listed, resources="resources" in found.capabilities,
+                              prompts="prompts" in found.capabilities)
+    return None
+
+
+def probe(call: Call[Services], params: mt.ProbeMcp) -> mt.McpProbe:
     home = call.services.home
     _local(call.services.home)
     env = config_files.environ(home)
     cfg = _connection(home, params, env)
-    checked = commands.probe(home, cfg, env, os.getcwd())
+    checked = (None if params.refresh else _live(call, cfg)) or commands.probe(home, cfg, env, os.getcwd())
+    if checked.ok and cfg.oauth and not commands.signed_in(home, cfg.name):
+        # A server that lists tools without a token is not signed in (main #34807: anonymous answers passed as
+        # authenticated, then every tool call hung).
+        return mt.McpProbe(ok=False, seconds=checked.seconds, tools=(), error=_NO_TOKEN,
+                           next_step=f"Sign in: hermes mcp login {cfg.name}", resources=False, prompts=False)
     tools = tuple(mt.McpTool(name=k, description=v, enabled=cfg.tools.allows(k)) for k, v in checked.tools)
     # Exceptions passed up from a transport can contain its expanded URI or headers.
     error = ""
