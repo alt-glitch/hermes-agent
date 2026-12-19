@@ -348,7 +348,8 @@ def title(setup: Setup, text: str, session_id: SessionId | None = None) -> tuple
     if not parse_bool(section.get("enabled"), True) or not parse_bool(section.get("model_upgrade_enabled"), True):
         return None
     main = _route_request(setup.config, setup.options)
-    aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
+    aux = replace(auxiliary_request(setup.config.data, "title_generation", main, table=setup.providers),
+                  reasoning=parse_reasoning("none"))
     route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
     language = str(section.get("language") or "").strip()
     timeout = units.seconds(parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0))
@@ -371,7 +372,7 @@ def side_text(setup: Setup, task: str, system: str, user: str, *, max_tokens: in
     configured = section.get("max_tokens")
     if isinstance(configured, int) and not isinstance(configured, bool) and configured > 0:
         max_tokens = configured
-    aux = auxiliary_request(setup.config.data, task, _route_request(setup.config, setup.options))
+    aux = auxiliary_request(setup.config.data, task, _route_request(setup.config, setup.options), table=setup.providers)
     extra = section.get("extra_body")
     if section.get("reasoning_effort") in (None, "") and not (isinstance(extra, Mapping) and "reasoning" in extra):
         aux = replace(aux, reasoning=parse_reasoning("none"))
@@ -390,7 +391,8 @@ def guardian(setup: Setup) -> Guardian:
 
     def review(system: str, user: str) -> str:
         section = config_section(setup.config, "auxiliary", "approval")
-        aux = auxiliary_request(setup.config.data, "approval", _route_request(setup.config, setup.options))
+        aux = auxiliary_request(setup.config.data, "approval", _route_request(setup.config, setup.options),
+                                table=setup.providers)
         extra = section.get("extra_body")
         if section.get("reasoning_effort") in (None, "") and not (isinstance(extra, Mapping) and "reasoning" in extra):
             aux = replace(aux, reasoning=parse_reasoning("none"))
@@ -414,7 +416,8 @@ def sampler(setup: Setup) -> Sampler:
 
     def sample(system: str, messages: list[tuple[str, str]], max_tokens: int, model: str | None) -> tuple[str, str]:
         section = config_section(setup.config, "auxiliary", "mcp")
-        aux = auxiliary_request(setup.config.data, "mcp", _route_request(setup.config, setup.options))
+        aux = auxiliary_request(setup.config.data, "mcp", _route_request(setup.config, setup.options),
+                                table=setup.providers)
         route = resolve(replace(aux, model=model) if model else aux, setup.environ,
                         auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
         rows = ([{"role": "system", "content": strip_unicode_tags(system)}] if system else []) + \
@@ -629,6 +632,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                        surface=options.child.surface_platform if options.child else options.platform,
                        plugin_skills=skill_dirs(setup.plugins), terminals=_terminals(setup),
                        pages=plugin_pages(setup.plugins, session_id),
+                       providers=setup.providers,
                        delegated_for=options.child.surface_platform if options.child else None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        shell_hooks=None if options.curator else shell_hooks.activate(

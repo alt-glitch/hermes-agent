@@ -13,7 +13,7 @@ from typing import Any
 
 from hermes.core.endpoint import ProviderId
 from hermes.core.scalars import parse_bool
-from hermes.model.provider_table import catalog
+from hermes.model.provider_table import Catalog, catalog
 from hermes.model.reasoning import parse_reasoning
 from hermes.model.routing import RouteRequest
 from hermes.model.types import Purpose
@@ -123,22 +123,24 @@ def scoped_chain(inherited: tuple[RouteRequest, ...], declared: Any, *, pinned: 
     return own or default
 
 
-def auxiliary_request(config: Mapping[str, object], task: str, main: RouteRequest) -> RouteRequest:
+def auxiliary_request(config: Mapping[str, object], task: str, main: RouteRequest, *,
+                      table: Catalog | None = None) -> RouteRequest:
     """The route of side task *task*, as `main` picks it (`agent/auxiliary_client.py`): `auxiliary.<task>`
     names a provider (its model, else that provider's side-task model, else the conversation's), or
     follows the conversation ("auto", "main" or nothing) with the conversation's own model. Only titles
     may opt into the provider's side-task model (`prefer_fast_model`; `main` asks the provider's live
-    catalog first, this build takes the table's model)."""
+    catalog first, this build takes the table's model). *table* is the provider table the route resolves
+    against (the profile's plugin providers included); the shipped one when None."""
     section = _mapping(_mapping(config.get("auxiliary")).get(task))
     provider = str(section.get("provider") or "").strip().lower()
     reasoning = parse_reasoning(section.get("reasoning_effort"))
     model = str(section.get("model") or "").strip()
     if provider and provider not in ("auto", "main"):
         own = RouteRequest.from_section(section, None, purpose=Purpose.AUXILIARY, task=task, config=config)
-        return dataclasses.replace(own, reasoning=reasoning, model=model or _aux_model(provider) or main.model)
+        return dataclasses.replace(own, reasoning=reasoning, model=model or _aux_model(provider, table) or main.model)
     if not model and task in _FAST_MODEL_TASKS and parse_bool(section.get("prefer_fast_model")) \
             and main.provider.strip().lower() not in ("", "auto"):
-        model = _aux_model(main.provider)
+        model = _aux_model(main.provider, table)
     return dataclasses.replace(main, model=model or main.model, reasoning=reasoning, purpose=Purpose.AUXILIARY,
                                task=task, config=config, base_url=str(section.get("base_url") or main.base_url).strip())
 
@@ -146,6 +148,9 @@ def auxiliary_request(config: Mapping[str, object], task: str, main: RouteReques
 _FAST_MODEL_TASKS = frozenset({"title_generation"})
 
 
-def _aux_model(provider: str) -> str:
-    row = catalog().providers.get(str(ProviderId.parse(provider))) if provider.strip() else None
+def _aux_model(provider: str, table: Catalog | None) -> str:
+    if not provider.strip():
+        return ""
+    table = table or catalog()
+    row = table.providers.get(table.canonical(str(ProviderId.parse(provider))))
     return row.aux_model if row else ""

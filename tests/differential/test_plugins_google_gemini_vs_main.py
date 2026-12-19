@@ -103,3 +103,65 @@ def test_a_tool_call_round_trip_sends_what_main_sends(tmp_path: Path, google: St
         seen[side] = {k: v for k, v in body.items() if k in ("input", "contents", "previous_interaction_id")}
     assert seen["ours"] == seen["main"]
     assert "sig-key-call" in json.dumps(seen["main"])
+
+
+def test_a_side_task_on_gemini_sends_what_main_sends(tmp_path: Path, google: StandIn) -> None:
+    """`auxiliary.vision.provider: gemini` with no model of its own describes an image attached to a text-only main
+    model: the same request to Google as main's (main's plugin's default_aux_model, gemini-3.6-flash)."""
+    from PIL import Image
+    from tests.e2e import fake_provider
+
+    google.api_keys = {GEMINI_KEY}
+    red = tmp_path / "red.png"
+    Image.new("RGB", (3, 2), (200, 0, 0)).save(red, format="PNG")
+    seen = {}
+    for side in ("main", "ours"):
+        served = fake_provider.serve([{"text": "Seen."}], tmp_path / f"{side}.jsonl")
+        try:
+            home = home_for(tmp_path / side, "m", env=f"GEMINI_API_KEY={GEMINI_KEY}\nOPENAI_API_KEY=sk-x\n")
+            (home / "config.yaml").write_text(
+                "plugins:\n  enabled: [google]\n"
+                f"model:\n  provider: custom\n  default: m\n  base_url: http://127.0.0.1:{served.server_address[1]}/v1\n"
+                "auxiliary:\n  vision:\n    provider: gemini\n")
+            before = len(google.requests)
+            done = run(side, home, google, "chat", "-q", "and this?", "--image", str(red))
+        finally:
+            served.shutdown()
+            served.server_close()
+        assert done.returncode == 0, (side, done.stdout + done.stderr)
+        seen[side] = [(r["path"].split("?")[0], r["headers"].get("x-goog-api-key"), r["body"].get("model"))
+                      for r in google.requests[before:]]
+    assert seen["ours"] == seen["main"]
+    assert seen["main"] == [("/v1beta/interactions", GEMINI_KEY, "gemini-3.6-flash")]
+
+
+def test_vision_analyze_on_gemini_sends_what_main_sends(tmp_path: Path, google: StandIn) -> None:
+    """The vision_analyze tool with `auxiliary.vision.provider: gemini`: the tool's side model reaches Google
+    through the plugin with the same request as main's."""
+    from PIL import Image
+    from tests.e2e import fake_provider
+
+    google.api_keys = {GEMINI_KEY}
+    red = tmp_path / "red.png"
+    Image.new("RGB", (3, 2), (200, 0, 0)).save(red, format="PNG")
+    seen = {}
+    for side in ("main", "ours"):
+        served = fake_provider.serve([
+            {"tool_calls": [{"name": "vision_analyze", "arguments": {"image_url": str(red), "question": "Colour?"}}]},
+            {"text": "Done."}], tmp_path / f"{side}.jsonl")
+        try:
+            home = home_for(tmp_path / side, "m", env=f"GEMINI_API_KEY={GEMINI_KEY}\nOPENAI_API_KEY=sk-x\n")
+            (home / "config.yaml").write_text(
+                "plugins:\n  enabled: [google]\n"
+                f"model:\n  provider: custom\n  default: m\n  base_url: http://127.0.0.1:{served.server_address[1]}/v1\n"
+                "auxiliary:\n  vision:\n    provider: gemini\n")
+            before = len(google.requests)
+            done = run(side, home, google, "-z", "Look at the picture.", "--yolo")
+        finally:
+            served.shutdown()
+            served.server_close()
+        assert done.returncode == 0, (side, done.stdout + done.stderr)
+        seen[side] = [(r["path"].split("?")[0], r["headers"].get("x-goog-api-key"), r["body"].get("model"))
+                      for r in google.requests[before:]]
+    assert seen["ours"] == seen["main"]
+    assert seen["main"] == [("/v1beta/interactions", GEMINI_KEY, "gemini-3.6-flash")]

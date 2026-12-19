@@ -67,7 +67,7 @@ def side_model(ctx: ToolContext, pick: Callable[[ToolContext], str | None] = _au
     config = ctx.config.data if isinstance(ctx.config.data, Mapping) else {}
     agent = config.get("agent") if isinstance(config.get("agent"), Mapping) else None
     main = RouteRequest.from_section(config.get("model"), agent, config=config)
-    request = auxiliary_request(config, "vision", main)
+    request = auxiliary_request(config, "vision", main, table=ctx.providers)
     if (model := pick(ctx)) is not None:
         request = dataclasses.replace(request, model=model)
     aux = availability.section(ctx, "auxiliary").get("vision")
@@ -76,7 +76,7 @@ def side_model(ctx: ToolContext, pick: Callable[[ToolContext], str | None] = _au
     temperature = parse_float(aux.get("temperature"), 0.1)
 
     def ask(messages: list[dict[str, Any]]) -> str:
-        route = resolve(request, ctx.environ, auth=AuthStore.at(ctx.home.path).read())
+        route = resolve(request, ctx.environ, auth=AuthStore.at(ctx.home.path).read(), table=ctx.providers)
         turn = complete(route, ChatRequest(tuple(messages), (), temperature=temperature, timeout=timeout),
                         ctx.environ, cancel=ctx.cancel)
         return (turn.text or "").strip() or (turn.reasoning or "").strip()

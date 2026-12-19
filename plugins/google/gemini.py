@@ -8,7 +8,7 @@ refusal). Here each is one function of `hermes_plugin.provider`'s protocol, and 
 - `stream(call)`: one model request with the key Hermes picked (`[[provider]] keys`: GOOGLE_API_KEY before
   GEMINI_API_KEY, or a `hermes auth add gemini` row). On AI Studio's host, Gemini 3+ and the `-latest` aliases go
   to the Interactions API and the rest to `generateContent` (`providers.gemini.gemini_api` decides, as in main); a
-  Vertex express base stays on `generateContent`; side tasks always do (main's `auxiliary_chain`). An
+  Vertex express base stays on `generateContent`; side tasks choose as the conversation does. An
   OpenAI-compatible GEMINI_BASE_URL (`.../openai`, a proxy), which main handed to its OpenAI client, is refused
   with a plain message naming the custom endpoint that serves it (PORTING.md).
 - `check_key(key, plugin)`: main's tier probe; a free-tier key is refused with main's words.
@@ -30,7 +30,7 @@ from .gemini_family import (
     is_native_gemini_base_url,
 )
 from .long_decode import long_decode_max_output_tokens
-from .native_adapter import GeminiAPIError, GeminiNativeClient, probe_gemini_tier
+from .native_adapter import GeminiAPIError, probe_gemini_tier
 from .provider import _chunk, _failure, _with_signatures
 
 PROVIDER = "gemini"
@@ -84,11 +84,11 @@ def stream(call: ProviderCall) -> Iterator[dict[str, Any]]:
     if not is_native_gemini_base_url(base_url):
         raise ProviderError(OPENAI_COMPATIBLE.format(url=base_url), reason="format_error", retryable=False)
     with httpx.Client(timeout=timeout, follow_redirects=False) as http:
-        # main sent side tasks (`auxiliary_chain`) to generateContent, the conversation per model (`GeminiClient`).
-        client = (GeminiNativeClient(api_key=call.credential.secret, base_url=base_url, http_client=http)
-                  if call.purpose == "auxiliary" else
-                  GeminiClient(api_key=call.credential.secret, base_url=base_url, http_client=http,
-                               provider=_settings(call.plugin)))
+        # Side tasks too: main's auxiliary client asked the profile's `create_client` without `auxiliary_chain` for a
+        # named provider or the conversation's own (only its provider-walking auto chain, which this build does not
+        # have, forced generateContent).
+        client = GeminiClient(api_key=call.credential.secret, base_url=base_url, http_client=http,
+                              provider=_settings(call.plugin))
         try:
             for chunk in client.chat.completions.create(
                     model=model, messages=_with_signatures(call.messages), tools=list(call.tools) or None,

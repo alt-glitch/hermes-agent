@@ -362,7 +362,8 @@ class Images:
                               (), temperature=_number(section.get("temperature"), 0.1),
                               timeout=units.seconds(_number(section.get("timeout"), 120.0)))
         try:
-            route = resolve(auxiliary_request(self._setup.config.data, "vision", self._main_request()),
+            route = resolve(auxiliary_request(self._setup.config.data, "vision", self._main_request(),
+                                              table=self._setup.providers),
                             self._setup.environ, auth=AuthStore.at(self._setup.home.path).read(),
                             table=self._setup.providers)
             for _attempt in range(2):

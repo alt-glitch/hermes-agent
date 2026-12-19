@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.profiles.ownership import ProfileOwner
     from hermes.core.program import Program
+    from hermes.model import Catalog
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.device.route import DeviceCall, DeviceRoute
     from hermes.tools.exec.backends import Backend
@@ -524,6 +525,8 @@ class ToolContext:
     budget: Budget = field(default_factory=Budget)  # room for results: per call, per batch (window-scaled)
     terminals: PluginTerminals = PluginTerminals()   # enabled plugins' terminal backends (`terminal.backend`)
     pages: PluginPages = PluginPages()   # enabled plugins' page-holding browsers (browser_vault fills there)
+    providers: Catalog | None = None   # the provider table side tasks resolve against (the plugins' providers
+                                       # included); None: the shipped one
     yield_asked: Callable[[], bool] | None = None
     """True once (it is taken) when a person's message arrived while this round's tools ran: a foreground command
     still running is handed to the background so the message is not held behind it (`main` 463292351f). None:
