@@ -1,13 +1,14 @@
 """A question or a secret prompt the agent puts to a person reaches the paired phones as `main`'s connector sends it.
 
-`main` serves the desktop's and the app's sessions from its gateway (platform `local`) and its connector notifies each
-prompt opened there (`on_session_prompt`: a clarify card, the masked secret prompt), addressed with the turn's
-origin; a terminal session's question is asked where the person already is and notifies nothing
-(`on_human_input_request` passes only approvals and `local` waits). This tree runs a real desktop turn (and a
-terminal one) through its RPC server with a scripted model whose tool asks; `main`'s plugin is handed the prompt as
-its gateway hands it (main_mobile_prompt.py, under b.sh). A stand-in relay records each `/notify`; the opened
-notification must be equal: title, subtitle, body (the first question with its options, or the secret's prompt),
-kind, thread and the id that names the prompt.
+`main`'s gateway serves the classic CLI's, the terminal UI's and the desktop's sessions (platform `local`); each asks
+the clarify tool's whole batch as one `clarify` request (session_clarify_batch.py) and a skill's key as the masked
+`secret` request (session_secret_prompt.py), and its connector notifies each from `on_session_prompt`, addressed
+with the turn's origin. A messaging platform's question is asked where the person already is and notifies nothing
+(`on_human_input_request` passes only approvals and `local` waits). This tree runs a real turn through its RPC server
+with a scripted model whose tool asks; `main`'s plugin is handed the prompt as its gateway hands it
+(main_mobile_prompt.py, under b.sh). A stand-in relay records each `/notify`; the opened notification must be equal:
+title, subtitle, body (the first question with its options, or the secret's prompt), kind, thread, the id that
+names the prompt and the question the app may answer by typing.
 """
 
 import base64
@@ -162,42 +163,43 @@ def _prompt_id(notifications: list[dict[str, Any]]) -> str:
     return notifications[0]["private"]["hermes"]["request_id"]
 
 
-def _origin(session_id: str) -> dict[str, str]:
-    return {"profile": "default", "source": "desktop", "session_id": session_id}
+def _origin(session_id: str, source: str) -> dict[str, str]:
+    return {"profile": "default", "source": source, "session_id": session_id}
 
 
-def test_a_desktop_question_notifies_as_with_main(tmp_path: Path, relay: Relay) -> None:
-    prompt, ours = _ours(tmp_path, relay, "chat-q", "desktop", [CLARIFY],
+@pytest.mark.parametrize("source", ["desktop", "tui"])
+def test_a_question_in_hermes_own_session_notifies_as_with_main(tmp_path: Path, relay: Relay, source: str) -> None:
+    prompt, ours = _ours(tmp_path, relay, "chat-q", source, [CLARIFY],
                          {"kind": "clarify", "answers": {"q0": ["red (Recommended)"], "q1": None}}, expect=True)
-    first, prompt_id = prompt["questions"][0], _prompt_id(ours)
-    params = {"kind": "clarify", "prompt_id": prompt_id, "question": first["question"],
-              "choices": first["choices"], "multi_select": first["multi_select"]}
-    theirs = _main(tmp_path, relay, "session_prompt",
-                   {"kind": "clarify", "prompt_id": prompt_id, "params": params, "origin": _origin("chat-q")})
+    wire = [{"qid": q["id"], "question": q["question"], "choices": q["choices"], "multi_select": q["multi_select"]}
+            for q in prompt["questions"]]
+    theirs = _main(tmp_path, relay, "session_prompt", {"kind": "clarify", "prompt_id": _prompt_id(ours),
+                                                       "params": {"questions": wire}, "origin": _origin("chat-q", source)})
     assert len(theirs) == 1
     assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
-    body = theirs[0]["private"]["body"]
-    assert body.startswith("Which colour should the banner be?") and "abcdefghijklmnopqrstuv1234" not in body
-    assert body.endswith("\nOptions: red (Recommended), blue\nYou can choose more than one.")
+    private = theirs[0]["private"]
+    assert private["title"] == "Question" and private["hermes"]["question_id"] == "q0"
+    assert private["body"].startswith("Which colour should the banner be?")
+    assert private["body"].endswith("\nOptions: red (Recommended), blue\nYou can choose more than one.")
+    assert "abcdefghijklmnopqrstuv1234" not in private["body"]
     assert "Which colour" not in json.dumps(theirs[0]["public"])
 
 
-def test_a_desktop_secret_prompt_notifies_as_with_main(tmp_path: Path, relay: Relay) -> None:
+def test_a_secret_prompt_notifies_as_with_main(tmp_path: Path, relay: Relay) -> None:
     prompt, ours = _ours(tmp_path, relay, "chat-s", "desktop", [VIEW], {"kind": "secret", "value": None},
                          expect=True)
     assert prompt["kind"] == "secret" and prompt["name"] == "DEMO_API_KEY"
     params = {"env_var": prompt["name"], "prompt": prompt["description"]}
-    theirs = _main(tmp_path, relay, "session_prompt",
-                   {"kind": "secret", "prompt_id": _prompt_id(ours), "params": params, "origin": _origin("chat-s")})
+    theirs = _main(tmp_path, relay, "session_prompt", {"kind": "secret", "prompt_id": _prompt_id(ours),
+                                                       "params": params, "origin": _origin("chat-s", "desktop")})
     assert len(theirs) == 1
     assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
     assert theirs[0]["private"]["title"] == "Secret needed"
     assert theirs[0]["private"]["body"] == "Enter demo key\nDemo account settings"
 
 
-def test_a_terminal_question_notifies_nothing_as_with_main(tmp_path: Path, relay: Relay) -> None:
-    fields = {"kind": "clarify", "platform": "tui", "session_id": "chat-t", "prompt": "Which colour?"}
+def test_mains_rule_for_a_messaging_platforms_question(tmp_path: Path, relay: Relay) -> None:
+    """`main` passes a messaging platform's clarify nowhere: it is asked in the chat. (Not run on this tree: the
+    only chat platform a test can script, loopback, runs its turns as the CLI's.)"""
+    fields = {"kind": "clarify", "platform": "telegram", "session_id": "chat-t", "prompt": "Which colour?"}
     assert _main(tmp_path, relay, "human_input", fields) == []
-    _, ours = _ours(tmp_path, relay, "chat-t", "tui", [CLARIFY],
-                    {"kind": "clarify", "answers": {"q0": None, "q1": None}}, expect=False)
-    assert ours == []

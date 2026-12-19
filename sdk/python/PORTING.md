@@ -93,7 +93,8 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `post_tool_call`, `transform_tool_result` | `tool.after`: return a string to replace the result |
 | `subagent_start`, `subagent_stop` | `subagent.start`, `subagent.end` |
 | `pre_approval_request`, `post_approval_response` | `approval.request`, `approval.response` |
-| the other 30 (`on_stream_*`, `pre_gateway_dispatch`, `transform_llm_output`, kanban, ...) | not in API 1 |
+| `on_human_input_request`, `on_session_prompt` / `on_human_input_resolved`, `on_session_prompt_settled` | (1.6) `question.open` / `question.close`: every wait on a person (approval, clarify, secret) on any surface |
+| the other 28 (`on_stream_*`, `pre_gateway_dispatch`, `transform_llm_output`, kanban, ...) | not in API 1 |
 
 ## Imports of Hermes internals
 

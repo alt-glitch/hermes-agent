@@ -279,27 +279,26 @@ def approval_requested(event: ApprovalRequest, plugin: Plugin) -> None:
     DELIVERIES.put(Profile(plugin), payload)
 
 
-# What a desktop session's prompt is called on the lock screen (main's _HUMAN_REQUESTS).
+# What a prompt is called on the lock screen (main's _HUMAN_REQUESTS).
 QUESTION_TITLES = {"clarify": "Question", "secret": "Secret needed"}
-# main's "local" sessions: those the gateway serves to Hermes Agent and the desktop app. The terminal's are asked
-# where the person already is.
-ASKS_THE_PHONE = frozenset({"desktop"})
+# main's "local" sessions: the terminal's, the terminal UI's and the desktop's, which its gateway serves and whose
+# prompts it reports (`on_session_prompt`). A messaging platform's question is asked where the person already is.
+ASKS_THE_PHONE = frozenset({"cli", "tui", "desktop"})
 
 
 def question_opened(event: QuestionOpen, plugin: Plugin) -> None:
-    """A desktop session waits on a question or a secret (main: `on_session_prompt` for a `local` session, sent as
-    `_server_request_payload`). An approval notifies from `approval.request`; other surfaces never notify here."""
+    """A question or a secret prompt in one of Hermes' own sessions (main: `on_session_prompt` for a `local` session,
+    sent as `_server_request_payload`). An approval notifies from `approval.request`. Text is redacted as main's
+    gateway redacts a prompt's params."""
     title = QUESTION_TITLES.get(event.kind)
     platform = TURNS.platform(event.session_id)
     if title is None or platform not in ASKS_THE_PHONE:
         return
     answer: dict[str, str] = {}
     if event.kind == "clarify":
-        body = _question_body(event, plugin)
-        if event.questions and event.questions[0].question.strip():
-            answer["answer_mode"] = "text"  # main: a card whose prompt id answers it takes a typed answer
+        body, answer = _question_body(event, plugin)
     else:
-        body = event.prompt.strip() or event.name.strip() or "Hermes needs a secret to continue."
+        body = plugin.redact(event.prompt.strip()) or event.name.strip() or "Hermes needs a secret to continue."
     payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": event.kind,
                "hermes": {**origin(plugin, event.session_id, platform), "kind": event.kind, **answer,
                           "request_id": event.question_id}}
@@ -308,15 +307,20 @@ def question_opened(event: QuestionOpen, plugin: Plugin) -> None:
     DELIVERIES.put(Profile(plugin), payload)
 
 
-def _question_body(event: QuestionOpen, plugin: Plugin) -> str:
-    """The first question as main's card shows it (main asks a desktop one card at a time): its text, the options,
-    whether several may be chosen; redacted as main redacts a card."""
-    if not event.questions or not event.questions[0].question.strip():
-        return "Open Hermes Agent to review the question."
+def _question_body(event: QuestionOpen, plugin: Plugin) -> tuple[str, dict[str, str]]:
+    """main's `_question_preview` of a clarify batch: the first question with its options and whether several may be
+    chosen, and the metadata that lets the app answer that question by typing."""
+    if not event.questions:
+        return "Open Hermes Agent to review the question.", {}
     first = event.questions[0]
-    body = _excerpt(plugin.redact(first.question.strip()), 400)
+    if not first.id.strip():
+        return "Open Hermes Agent to review these questions.", {}
+    text = plugin.redact(first.question.strip())
+    if not text:
+        return "Open Hermes Agent to review the question.", {}
+    body = _excerpt(text, 400)
     if first.choices:
         body += "\nOptions: " + _excerpt(", ".join(plugin.redact(c) for c in first.choices), 140)
     if first.multi_select:
         body += "\nYou can choose more than one."
-    return body
+    return body, {"question_id": first.id, "answer_mode": "text"}
