@@ -6,16 +6,17 @@ the focus, the token line, the note, then why a summary failed).
 
 The arguments are parsed as every surface of `main` parses them (`hermes_cli/partial_compress.py`):
 `--preview`/`--dry-run` and `--aggressive` anywhere, then `here [N]` / `up to here [N]` /
-`--keep N` for the boundary-aware form, else a focus topic. `--aggressive` is refused as `main`
-refuses it; the preview and the boundary-aware form are not in this build yet (the agent's
-compaction summarizes the whole conversation).
+`--keep N` for the boundary-aware form (the last N exchanges stay verbatim, 2 by default, at most
+100), else a focus topic. `--aggressive` is refused as `main` refuses it. `--preview` says what would
+be compressed and changes nothing: the terminal UI and desktop with the whole request's size, a chat
+(`🗜️` on each line) counting only what the person and the model said, as `main`'s gateway does.
 """
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from hermes.agent.compaction.partial import DEFAULT_KEEP, MAX_KEEP, Preview
 from hermes.core.redact import Mode, Redactor
-from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Host, Reply, Tone
 from hermes.slash.session import app_busy
 
@@ -31,9 +32,13 @@ _MIN_MESSAGES = 4
 
 
 class Compacts(Host, Protocol):
-    def compress(self, focus: str | None) -> CompactionReport:
-        """Compact the conversation now. Raises ValueError with the words to show (a turn is running,
-        the run is read-only, a memory checkpoint is required...)."""
+    def compress(self, focus: str | None, keep: int | None = None) -> CompactionReport:
+        """Compact the conversation now; *keep*: the last N exchanges stay verbatim. Raises ValueError with the
+        words to show (a turn is running, the run is read-only, a memory checkpoint is required...)."""
+        ...
+
+    def compress_preview(self, keep: int | None, *, spoken: bool) -> Preview:
+        """What `compress(keep=)` would take now; *spoken*: count only what the person and the model said."""
         ...
 
 
@@ -41,8 +46,12 @@ class Compacts(Host, Protocol):
 class Request:
     preview: bool
     aggressive: bool
-    partial: bool
+    keep: int | None                   # `here [N]` / `--keep N`: the exchanges kept verbatim
     focus: str | None
+
+    @property
+    def partial(self) -> bool:
+        return self.keep is not None
 
 
 def parse(raw: str) -> Request:
@@ -60,10 +69,24 @@ def parse(raw: str) -> Request:
     lowered = text.lower()
     if lowered.startswith("up to here"):
         lowered = lowered[len("up to "):]
-    head = lowered.split()[0] if lowered.split() else ""
     tokens = lowered.split()
-    partial = head == "here" or (head in ("--keep", "-k") and len(tokens) >= 2) or head.startswith("--keep=")
-    return Request(preview, aggressive, partial, None if partial or not text else text)
+    head = tokens[0] if tokens else ""
+    keep: int | None = None
+    if head == "here":
+        keep = _count(tokens[1]) if len(tokens) >= 2 else DEFAULT_KEEP
+    elif head in ("--keep", "-k") and len(tokens) >= 2:
+        keep = _count(tokens[1])
+    elif head.startswith("--keep="):
+        keep = _count(head.split("=", 1)[1])
+    return Request(preview, aggressive, keep, None if keep is not None or not text else text)
+
+
+def _count(token: str) -> int:
+    """`main`'s `_coerce_keep`: a number clamped to 1..100, anything else the default."""
+    try:
+        return max(1, min(int(token), MAX_KEEP))
+    except ValueError:
+        return DEFAULT_KEEP
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,27 +136,19 @@ def _redacted(text: str) -> str:
     return str(Redactor().redact(text, Mode(force=True)))
 
 
-def _refused(call: Call[Compacts], request: Request, aggressive: str) -> Reply | None:
-    if request.aggressive and not request.preview:
-        return Reply.say(aggressive)
-    if request.preview:
-        return not_built("compress --preview")
-    if request.partial:
-        return not_built("compress here")
-    return None
-
-
 def compress_app(call: Call[Compacts]) -> Reply:
-    """In the terminal UI and the desktop: `main`'s terminal UI lines for the compaction it ran."""
+    """In the terminal UI and the desktop: `main`'s terminal UI lines for the compaction it ran (or would run)."""
     request = parse(call.args)
-    if (refused := _refused(call, request, AGGRESSIVE_UNSUPPORTED)) is not None:
-        return refused
+    if request.aggressive:   # `main`'s terminal UI refuses it with or without --preview
+        return Reply.say(AGGRESSIVE_UNSUPPORTED)
     if call.host.session_id is None:
         return Reply.say("no active session for /compress", tone=Tone.ERROR)
+    if request.preview:      # nothing changes, so a running turn does not stop it
+        return Reply.say(*call.host.compress_preview(request.keep, spoken=False).lines(request.focus))
     if call.host.busy:
         return Reply.say(app_busy("compress"), tone=Tone.ERROR)
     try:
-        found = summary(call.host.compress(request.focus))
+        found = summary(call.host.compress(request.focus, request.keep))
     except ValueError as error:
         return Reply.say(str(error), tone=Tone.ERROR)
     lines = [("" if found.noop else "✓ ") + found.headline, f"  {found.token_line}"]
@@ -145,10 +160,14 @@ def compress_chat(call: Call[Compacts]) -> Reply:
     t, request = call.host.strings, parse(call.args)
     if len([row for row in call.host.messages() if row.get("role") != "system"]) < _MIN_MESSAGES:
         return Reply.say(t("gateway.compress.not_enough"))
-    if (refused := _refused(call, request, t("gateway.compress.aggressive_unsupported"))) is not None:
-        return refused
+    refusal = t("gateway.compress.aggressive_unsupported") if request.aggressive else ""
+    if request.aggressive and not request.preview:
+        return Reply.say(refusal)
+    if request.preview:
+        lines = call.host.compress_preview(request.keep, spoken=True).lines(request.focus)
+        return Reply.say(*(f"🗜️ {line}" for line in lines), *((refusal,) if refusal else ()))
     try:
-        report = call.host.compress(request.focus)
+        report = call.host.compress(request.focus, request.keep)
     except ValueError as error:
         return Reply.say(t("gateway.compress.failed", error=error))
     found = summary(report)

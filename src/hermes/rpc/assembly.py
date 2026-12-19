@@ -36,6 +36,7 @@ from hermes.store.state_indexes import IndexBuild, IndexProgress, Phase
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
     from hermes.agent import Session as Conversation
+    from hermes.agent.compaction.partial import Preview
     from hermes.agent.notices import Notice
     from hermes.core.home import Home
     from hermes.model import Cancel
@@ -292,8 +293,12 @@ class _Engine:
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
 
-    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
-        return self._loaded().compact(key, cancel, focus)
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None,
+                keep: int | None = None) -> CompactionReport:
+        return self._loaded().compact(key, cancel, focus, keep)
+
+    def compaction_preview(self, key: SessionId, keep: int | None, *, spoken: bool) -> Preview:
+        return self._loaded().compaction_preview(key, keep, spoken=spoken)
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
