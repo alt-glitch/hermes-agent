@@ -30,7 +30,7 @@ from typing import Any
 
 from tests.integration.matrix_standin import BOT, TOKEN, StandIn
 
-from capabilities.harness import EDIT, FILES, TYPING, Rig, Step, approval, file, inbound, linked
+from capabilities.harness import EDIT, FILES, TYPING, Rig, Step, approval, file, inbound, linked, pictures
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms import BY_NAME
@@ -45,6 +45,7 @@ COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
 CASES = {
     "outbound:image": file("image", "photo.png"),
     "linked:image": linked("photo.png", "a photo"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

@@ -20,7 +20,8 @@ the text the model reads and the file's bytes (`main`'s cached file, the rewrite
 `edit` is the final edit of a streamed reply (`main`'s `edit_message(finalize=True)`): `main` skips an
 interim edit while the chat's send budget is busy (#116312) and the rewrite's gateway paces its previews
 before they reach the adapter, so the edit that always lands is the one compared. An album of one photo
-(`main` sends every picture through `sendMediaGroup`) is compared as the `sendPhoto` it shows as.
+(`main` sends every picture through `sendMediaGroup`) is compared as the `sendPhoto` it shows as; an album of
+several as its photos in order (`pictures`).
 
 Kept out (`PENDING`, compared and different): the sticker; and
 asserted different: the photo's and the audio file's mime (see `MAIN_LABEL`).
@@ -41,7 +42,7 @@ from typing import Any
 from telegram_parse import describe, render
 from tests.integration.telegram_standin import StandIn
 
-from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, approval, file, linked
+from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, approval, file, linked, pictures
 from hermes.core.secret import Secret
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.telegram import TelegramAdapter, create
@@ -63,6 +64,8 @@ CASES = {
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
     "outbound:animation": linked("dance.gif", "a dance"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
+    "outbound:pictures:twelve": pictures(*[("photo.png", f"chart {n}") for n in range(12)]),
     "edit": Step("final_edit", {"text": "Working on it", "edit": "Done: **all** good"}),
     "delete": DELETE,
     "typing": TYPING,
@@ -222,9 +225,14 @@ def _album(params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 def received(standin: StandIn, step: Step) -> list[dict[str, Any]]:
     with standin.lock:
         calls = list(standin.calls)
-    unfolded = [one for method, params in calls
-                for one in (_album(params) if method == "sendMediaGroup" else [(method, params)])]
-    return [_call(method, params) for method, params in unfolded if method in CAPABILITY_METHODS]
+    seen: list[dict[str, Any]] = []
+    for method, params in calls:
+        items = _album(params) if method == "sendMediaGroup" else [(method, params)]
+        if len(items) > 1:   # an album: its photos, in order
+            seen.append({"method": method, "items": [_call(m, p) for m, p in items]})
+        else:
+            seen += [_call(m, p) for m, p in items if m in CAPABILITY_METHODS]
+    return seen
 
 
 def prepare(standin: StandIn, step: Step, files: Path) -> None:

@@ -395,7 +395,8 @@ class AdapterCaps:
     (`main`'s Telegram did; elsewhere the model is told where the file is). `image_links`: how
     pictures the reply links are sent here (`ImageLinks`; `main`'s base adapter posted the URL as text).
     `pictures`: how many pictures one message can carry (`OutPictures`); a reply's pictures go in groups
-    of that many (1: one message each, `main`'s base adapter).
+    of that many (1: one message each, `main`'s base adapter). `animations_alone`: a linked GIF cannot join
+    a group (Telegram's albums take photos only); such GIFs go one by one ahead of the groups.
     """
 
     max_len: int
@@ -416,6 +417,7 @@ class AdapterCaps:
     inline_text_files: bool = False
     image_links: ImageLinks = ImageLinks.TEXT
     pictures: int = 1
+    animations_alone: bool = False
 
     def __post_init__(self) -> None:
         if self.max_len < 16:

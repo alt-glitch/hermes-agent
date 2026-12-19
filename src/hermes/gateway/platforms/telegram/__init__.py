@@ -53,6 +53,7 @@ from telegram import (
     Document,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InputMediaPhoto,
     Message,
     ReactionTypeEmoji,
     ReplyParameters,
@@ -93,6 +94,7 @@ from hermes.gateway.types import (
     OutApproval,
     Outbound,
     OutImage,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -113,6 +115,7 @@ ALBUM_PACE: Final = 0.25   # how often to ask Telegram for more while an album i
 GENERAL_TOPIC: Final = "1"
 _ENGLISH: Final = Strings()   # the card's button labels (`main` worded them in the display language)
 CAPTION_CHARS: Final = 1024
+ALBUM_LIMIT: Final = 10   # photos one `sendMediaGroup` takes
 PHOTO_BURST: Final = 0.8   # `main`'s photo-burst window (HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS)
 _CHAT_TYPES: Final = {Chat.PRIVATE: ChatType.DM, Chat.GROUP: ChatType.GROUP, Chat.SUPERGROUP: ChatType.GROUP,
                       Chat.CHANNEL: ChatType.CHANNEL}
@@ -122,7 +125,8 @@ _GONE: Final = ("bot was blocked", "chat not found", "bot was kicked", "user is 
 _NOT_SENT: Final = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 CAPS: Final = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=True, typing=True, typing_every=4.0,
                           reactions=True, threads=True, buttons=True, max_parts=8, settle=Settle(), drafts=True,
-                          inline_text_files=True, image_links=ImageLinks.NATIVE,
+                          inline_text_files=True, image_links=ImageLinks.NATIVE, pictures=ALBUM_LIMIT,
+                          animations_alone=True,
                           files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
                                            MediaKind.VIDEO}))
 
@@ -391,6 +395,8 @@ class TelegramAdapter:
             return await self._send_file(out)
         if isinstance(out.native, OutImage):
             return await self._send_linked(out, out.native)
+        if isinstance(out.native, OutPictures):
+            return await self._send_album(out, out.native)
         chat, thread = _where(out.target.chat)
         card = approval_html(out.native) if isinstance(out.native, OutApproval) else None
         if card is not None and Length.UTF16.measure(card) > CAPS.max_len:
@@ -445,6 +451,29 @@ class TelegramAdapter:
         return await self._one(lambda: self.bot.send_photo(
             chat, image.url, caption=caption, disable_notification=out.silent, message_thread_id=thread,
             reply_parameters=reply))
+
+    async def _send_album(self, out: Outbound, pictures: OutPictures) -> SendResult:
+        """Several pictures as one album (`sendMediaGroup`): a linked one by its URL, a file by its bytes, each
+        with its caption plain and cut to 1024 characters, as `main`'s `telegram_album.send_photo_album`."""
+        media: list[InputMediaPhoto] = []
+        for item in pictures.items:
+            if isinstance(item, OutImage):
+                media.append(InputMediaPhoto(item.url, caption=item.alt[:CAPTION_CHARS] or None))
+                continue
+            path = Path(item.path)
+            try:
+                data = await asyncio.to_thread(path.read_bytes)
+            except OSError as error:
+                return SendResult.refused(f"cannot read {path}: {error}")
+            media.append(InputMediaPhoto(data, caption=(item.caption or "")[:CAPTION_CHARS] or None,
+                                         filename=path.name))
+        chat, thread = _where(out.target.chat)
+        try:
+            sent = await self.bot.send_media_group(chat, media, disable_notification=out.silent,
+                                                   message_thread_id=thread, reply_parameters=_reply_to(out.target))
+        except TelegramError as error:
+            return _failed(error)
+        return SendResult.ok(str(sent[0].message_id) if sent else None)
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         """`sendMessageDraft` (Bot API 9.5): private chats only, as `main` streams DMs."""

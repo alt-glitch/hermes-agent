@@ -58,6 +58,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     OutImage,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -71,8 +72,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hermes.gateway.platforms.email")
 
+PICTURES = 100   # `main` sent a reply's whole batch in one mail
 CAPS = AdapterCaps(max_len=50_000, files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT}),
-                   image_links=ImageLinks.NATIVE)
+                   image_links=ImageLinks.NATIVE, pictures=PICTURES)
 _ENGLISH = Strings()
 # Only these headers are needed to turn a sender away; one byte past the cap is asked for, so a
 # truncated answer is refused instead of trusted.
@@ -239,20 +241,33 @@ class EmailAdapter:
 
     async def send(self, out: Outbound) -> SendResult:
         recipient = out.target.chat.chat_id
-        if isinstance(out.native, OutImage):   # linked in the body, never downloaded (`main`'s `send_multiple_images`)
-            line = _ENGLISH("platform.email.image_line", url=out.native.url)
-            body, attachment = "\n\n".join([out.native.alt, line] if out.native.alt else [line]), None
+        attachments: list[Path] = []
+        if isinstance(out.native, OutImage | OutPictures):   # one mail (`main`'s `send_multiple_images`)
+            items = out.native.items if isinstance(out.native, OutPictures) else (out.native,)
+            parts: list[str] = []
+            for item in items:   # a linked picture in the body, never downloaded; a file attached
+                caption = item.alt if isinstance(item, OutImage) else item.caption
+                parts += [caption] if caption else []
+                if isinstance(item, OutImage):
+                    parts.append(_ENGLISH("platform.email.image_line", url=item.url))
+                elif Path(item.path).exists():
+                    attachments.append(Path(item.path))
+                else:
+                    log.warning("email: skipping a picture that is gone: %s", item.path)
+            body = "\n\n".join(parts)
+            if not body and not attachments:
+                return SendResult.refused("none of the pictures is left to send")
         elif out.file is None:
-            body, attachment = out.text, None
+            body = out.text
         else:
-            body, attachment = out.file.caption or out.text, Path(out.file.path)
+            body, attachments = out.file.caption or out.text, [Path(out.file.path)]
         try:
-            message = self._compose(recipient, body, out.target.reply_to, attachment)
+            message = self._compose(recipient, body, out.target.reply_to, attachments)
         except OSError as error:
-            return SendResult.refused(f"cannot attach {attachment}: {error}")
+            return SendResult.refused(f"cannot attach: {error}")
         return await asyncio.to_thread(self._deliver, message)
 
-    def _compose(self, recipient: str, body: str, reply_to: str | None, attachment: Path | None) -> MIMEMultipart:
+    def _compose(self, recipient: str, body: str, reply_to: str | None, attachments: list[Path]) -> MIMEMultipart:
         message = MIMEMultipart()
         subject, last = self.threads.get(recipient, ("Hermes Agent", ""))
         # A mail without a Message-ID has an id of ours (`imap-<uid>`), which must not become a header.
@@ -266,9 +281,9 @@ class EmailAdapter:
             message["References"] = original
         message["Date"] = email.utils.formatdate(localtime=True)
         message["Message-ID"] = f"<hermes-{uuid.uuid4().hex[:12]}@{domain or 'localhost'}>"
-        if body or attachment is None:
+        if body or not attachments:
             message.attach(MIMEText(body, "plain", "utf-8"))
-        if attachment is not None:
+        for attachment in attachments:
             part = MIMEBase("application", "octet-stream")
             part.set_payload(attachment.read_bytes())
             encoders.encode_base64(part)

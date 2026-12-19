@@ -19,8 +19,9 @@ A platform whose message carries several pictures (`AdapterCaps.pictures` above 
 `send_multiple_images` overrides) gets them in groups of that many (`send_all`), each group one
 `OutPictures` write: linked pictures are downloaded (or kept as URLs where the platform takes them) a
 group at a time, and one that cannot be fetched goes as its link before the group, as `main`'s Slack and
-Mattermost sent it. `main`'s Telegram sent a reply's linked GIFs one by one ahead of its albums (an
-animation cannot join one); so does this. A group the platform plainly refuses is sent one by one.
+Mattermost sent it. Where a group cannot hold an animation (`AdapterCaps.animations_alone`: Telegram's
+albums), a reply's linked GIFs go one by one ahead of the groups, as `main`'s Telegram sent them; elsewhere
+every picture keeps its place. A group the platform plainly refuses is sent one by one.
 
 Only a plain refusal falls back (no wait asked, the chat not gone): a write whose fate is unknown may have
 landed, and sending the picture again, then its link, would show it twice (`main` stopped on an unconfirmed
@@ -258,7 +259,7 @@ async def send_all(pictures: Sequence[Picture], target: ReplyTarget, caps: Adapt
     each, in the same order."""
     fates: dict[int, Sent] = {}
     order = list(enumerate(pictures))
-    if caps.image_links is ImageLinks.NATIVE:   # GIFs first, one by one (`main`'s Telegram)
+    if caps.image_links is ImageLinks.NATIVE and caps.animations_alone:   # GIFs first (`main`'s Telegram)
         for at, picture in order:
             if isinstance(picture, Linked) and picture.animated:
                 fates[at] = await send(picture, target, caps, write, fetcher)
