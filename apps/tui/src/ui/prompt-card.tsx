@@ -1,17 +1,18 @@
 /**
  * The open prompt's card, directly above the composer (designer SPEC §8): an approval says what will
- * run, lists each choice on its own row with what it means, marks the selected one and names its keys;
- * a deadline counts down in the top border. A clarify asks one question at a time; a secret is typed
+ * run (every line, a page at a time: `views/card.ts`), lists each choice on its own row with what it means,
+ * marks the selected one and names its keys; a deadline counts down in the top border. A clarify with several
+ * questions lists them, the shown one with its choices, each answered one with its answer; a secret is typed
  * masked in the composer.
  */
 
-import type { ApprovalPrompt, Prompt } from '@hermes/wire'
+import type { ApprovalPrompt, ClarifyPrompt, Prompt } from '@hermes/wire'
 import { For, Show, useContext } from 'solid-js'
-import { APPROVAL_WORDS, type Asked } from '../run/asking'
+import { APPROVAL_WORDS } from '../run/asking'
 import { sanitize } from '../text/sanitize'
 import { padEnd, truncate } from '../text/width'
 import type { Theme } from '../view/theme'
-import { detailRows } from '../views/screen'
+import { answerText, approvalRows, type Asked, cardInner, commandPage } from '../views/card'
 import { duration } from '../views/process'
 import { LineView, Plain } from './line'
 import { PLAIN_FG } from './surface'
@@ -24,14 +25,6 @@ export interface CardFrame {
   readonly width: number
   /** The screen's height: a short screen keeps the detail to 3 rows. */
   readonly rows: number
-}
-
-/** Invisible characters spelled out, so what will run is what the card shows (`\t`, a zero-width space). */
-function visible(text: string): string {
-  return sanitize(text.replace(/\t/g, '→   ')).replace(
-    /[​-‏⁠﻿]/g,
-    c => `<U+${c.codePointAt(0)?.toString(16).toUpperCase()}>`,
-  )
 }
 
 function Choices(props: {
@@ -78,21 +71,16 @@ function ApprovalBody(props: {
   readonly width: number
 }) {
   const t = () => props.frame.theme
-  const lines = () => props.prompt.detail.split('\n')
-  const max = () => detailRows(props.frame.rows)
+  const page = () => commandPage(props.prompt, props.frame.asked.page, props.frame.rows, props.width)
   return (
     <>
-      <For each={lines().slice(0, max())}>
-        {l => <LineView line={[{ text: truncate(visible(l), props.width), style: { fg: t().text } }]} />}
-      </For>
-      <Show when={lines().length > max()}>
-        <LineView
-          line={[{ text: `… ${lines().length - max()} more lines`, style: { fg: t().muted, italic: true } }]}
-        />
+      <For each={page().lines}>{l => <LineView line={[{ text: l, style: { fg: t().text } }]} />}</For>
+      <Show when={page().pager}>
+        {pager => <LineView line={[{ text: truncate(pager(), props.width), style: { fg: t().warn } }]} />}
       </Show>
       <LineView line={[]} />
       <Choices
-        choices={props.prompt.choices}
+        choices={approvalRows(props.prompt)}
         words={c => APPROVAL_WORDS[c] ?? ''}
         selected={props.frame.asked.selected}
         ticked={null}
@@ -100,6 +88,80 @@ function ApprovalBody(props: {
         width={props.width}
       />
     </>
+  )
+}
+
+/** A clarify's questions: one alone as its question and choices; several as main Ink's list (✓ answered, ▸ shown). */
+function ClarifyBody(props: {
+  readonly prompt: ClarifyPrompt
+  readonly frame: CardFrame
+  readonly width: number
+}) {
+  const t = () => props.frame.theme
+  const asked = () => props.frame.asked
+  const shown = () => props.prompt.questions[asked().question]
+  const choices = () => (
+    <Choices
+      choices={shown()?.choices ?? []}
+      words={() => ''}
+      selected={asked().selected}
+      ticked={shown()?.multi_select === true ? asked().checked : null}
+      theme={t()}
+      width={props.width}
+    />
+  )
+  return (
+    <Show
+      when={props.prompt.questions.length > 1}
+      fallback={
+        <>
+          <LineView
+            line={[
+              {
+                text: truncate(sanitize(shown()?.question ?? ''), props.width),
+                style: { fg: t().label, bold: true },
+              },
+            ]}
+          />
+          {choices()}
+        </>
+      }
+    >
+      <For each={props.prompt.questions}>
+        {(q, i) => {
+          const answer = () => asked().answers[q.id]
+          const on = () => i() === asked().question
+          const mark = () => (answer() !== undefined ? '✓ ' : on() ? '▸ ' : '· ')
+          return (
+            <>
+              <LineView
+                line={[
+                  { text: mark(), style: { fg: answer() !== undefined ? t().ok : t().accent, bold: true } },
+                  {
+                    text: truncate(sanitize(q.question), props.width - 2),
+                    style: on() ? { fg: t().label, bold: true } : { fg: t().muted },
+                  },
+                ]}
+              />
+              <Show when={answer() !== undefined}>
+                <LineView
+                  line={[
+                    {
+                      text: truncate(
+                        `  ${sanitize(answerText(answer() ?? '', q.multi_select))}`,
+                        props.width,
+                      ),
+                      style: answer() === '' ? { fg: t().muted, italic: true } : { fg: t().ok },
+                    },
+                  ]}
+                />
+              </Show>
+              <Show when={on()}>{choices()}</Show>
+            </>
+          )
+        }}
+      </For>
+    </Show>
   )
 }
 
@@ -136,42 +198,29 @@ export function PromptCard(props: { readonly frame: CardFrame }) {
   }
   const keys = () => {
     const pr = p()
-    if (pr.kind === 'approval') return ` ↑↓ choose · enter confirm · 1-${pr.choices.length} · esc deny `
-    if (pr.kind === 'clarify')
-      return pr.questions[f().asked.question]?.multi_select === true
-        ? ' ↑↓ choose · space ticks · enter sends the ticked · or type one more · esc skip '
-        : ' ↑↓ choose · enter pick · or type an answer · esc skip '
+    if (pr.kind === 'approval')
+      return f().asked.telling
+        ? ' type what Hermes should do instead · enter denies and sends it · esc back '
+        : ` ↑↓ choose · enter confirm · 1-${approvalRows(pr).length} · esc deny `
+    if (pr.kind === 'clarify') {
+      const q = pr.questions[f().asked.question]
+      const tab = pr.questions.length > 1 ? ' · tab next question' : ''
+      if (q !== undefined && q.choices.length === 0)
+        return ` type an answer · enter on empty skips${tab} · esc cancel `
+      return q?.multi_select === true
+        ? ` ↑↓ choose · space ticks · enter sends the ticked · or type one more${tab} · esc skip `
+        : ` ↑↓ choose · enter pick · or type an answer${tab} · esc skip `
+    }
     return ' type it below · enter sends · esc declines '
   }
-  const inner = () => Math.max(10, f().width - 4)
+  const inner = () => cardInner(f().width)
   const body = () => {
     const pr = p()
     switch (pr.kind) {
       case 'approval':
         return <ApprovalBody prompt={pr} frame={f()} width={inner()} />
-      case 'clarify': {
-        const q = pr.questions[f().asked.question]
-        return (
-          <>
-            <LineView
-              line={[
-                {
-                  text: truncate(sanitize(q?.question ?? ''), inner()),
-                  style: { fg: t().label, bold: true },
-                },
-              ]}
-            />
-            <Choices
-              choices={q?.choices ?? []}
-              words={() => ''}
-              selected={f().asked.selected}
-              ticked={q?.multi_select === true ? f().asked.checked : null}
-              theme={t()}
-              width={inner()}
-            />
-          </>
-        )
-      }
+      case 'clarify':
+        return <ClarifyBody prompt={pr} frame={f()} width={inner()} />
       case 'secret':
         return (
           <LineView

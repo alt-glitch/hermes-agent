@@ -153,6 +153,25 @@ def test_a_destructive_command_asks_first(tmp_path: Path) -> None:
         term.wait_text("new session started", timeout=30, screen_only=True)
 
 
+def test_no_and_tell_hermes_denies_the_command_and_steers_the_turn(tmp_path: Path) -> None:
+    """main Ink's fifth approval row (#25693): the command is not run, and what the person typed instead reaches
+    the model in the same turn."""
+    (tmp_path / "work" / "scratch-dir").mkdir(parents=True)
+    script = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf scratch-dir"}}]},
+              {"text": "Moved it to the trash."}]
+    for session in chat(tmp_path, script):
+        term = session.term
+        session.send("clean up")
+        term.wait_text("waiting for your answer", timeout=60, screen_only=True)
+        term.type("5")
+        term.wait_text("type what Hermes should do instead", timeout=30, screen_only=True)
+        session.send("move it to the trash instead")
+        term.wait_text("Moved it to the trash.", timeout=60, screen_only=True)
+        assert (tmp_path / "work" / "scratch-dir").is_dir()  # denied: never ran
+        assert len(session.requests()) == 2  # the same turn: the steer joined it, no second turn was started
+        assert "move it to the trash instead" in json.dumps(session.requests()[-1]["messages"])
+
+
 def test_slash_skills_stack_once_in_a_real_turn_without_echoing_their_contents(tmp_path: Path) -> None:
     for active in chat(tmp_path, [{"text": "Travel saved."}]):
         for name, note in (("trip-log", "Record each halt."), ("night-map", "File the map.")):

@@ -29,7 +29,7 @@ import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../vi
 import { nextDetails, type LayoutOptions } from '../transcript/layout'
 import type { Key } from './key'
 import type { Over } from '../ui/root'
-import { Asking } from './asking'
+import { Asking, type Told } from './asking'
 import { epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
 import { Menu } from './menu'
 import { clientCommand, palette, type ClientHost } from './commands'
@@ -287,8 +287,7 @@ export class TerminalApp {
       if (this.voice.watching) void this.voice.peek().then(() => this.render())
       if (this.connection.s === 'ready') void this.wake.tick()
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
-      // Background work alone moves at the clock's pace (1 Hz), not the spinner's: a long-running server
-      // started an hour ago must not redraw the screen four times a second while you read (SPEC §0.4).
+      // Background work alone moves at 1 Hz, not the spinner's pace: no redraw 4x a second while you read (SPEC §0.4).
       const second = Math.floor(Date.now() / 1000)
       const live = this.session.live() // its clock and spinner keep moving while you read
       if (second !== this.lastTick && (live.agents || live.processes)) {
@@ -356,9 +355,8 @@ export class TerminalApp {
     this.settings = profile.settings
     this.reports.config = profile.settings.reports
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
-    // The launch's profile turns mouse tracking off (`/mouse off` kept it); it never turns on what the launch
-    // turned off. Later reads leave it to `/mouse`: a read its own save started could land after the next
-    // `/mouse` and undo it.
+    // The launch's profile turns mouse tracking off (`/mouse off` kept it), never on. Later reads leave it to
+    // `/mouse`: a read its own save started could land after the next `/mouse` and undo it.
     if (!this.profileRead && !profile.settings.mouse) this.chrome.mouse?.(false)
     if (!this.profileRead && profile.settings.wake) this.wake.want() // main's wake.start at start-up
     this.profileRead = true
@@ -402,8 +400,7 @@ export class TerminalApp {
   /** The draft holds a queued message taken back with Up: Ctrl+X deletes it instead of opening the switcher. */
   private editingQueued = false
 
-  /** An event on the conversation's stream, after the conversation applied it: the profile, a secret's focus,
-   * the window title and a desktop notification. */
+  /** A stream event once the conversation applied it: the profile, a secret's focus, the title, a notification. */
   private onEvent(e: Event): void {
     if (e.kind === 'config.changed') void this.readProfile()
     this.secret.focus(this.session.prompts[0])
@@ -571,11 +568,15 @@ export class TerminalApp {
     return true
   }
 
-  private async respond(prompt: string, answer: Answer): Promise<void> {
+  /** Answer a prompt. "No, and tell Hermes…" steers the running turn with what was typed, then denies (main Ink). */
+  private async respond(prompt: string, answer: Answer | Told): Promise<void> {
     const id = parseId('PromptId', prompt)
     if (id === null) return
+    if (answer.kind === 'tell')
+      await this.inputs.send(this.create(), false, answer.text, undefined, undefined, 'steer')
+    const sent: Answer = answer.kind === 'tell' ? { kind: 'approval', decision: 'deny' } : answer
     await this.backend.client
-      .call('turn.respond', { session: this.session.id, prompt: id, answer })
+      .call('turn.respond', { session: this.session.id, prompt: id, answer: sent })
       .catch(() => null)
   }
 
@@ -653,12 +654,12 @@ export class TerminalApp {
       this.draft.clear()
       return runShell(this.session, this.backend.client, this.launch.cwd, shell, this.shown)
     }
-    const clarify = this.session.prompts.find(p => p.kind === 'clarify')
-    const typed = clarify === undefined ? null : this.asking.typed(clarify, text)
-    if (clarify !== undefined && typed !== null) {
+    const open = this.session.prompts[0]
+    const typed = open === undefined ? null : this.asking.typed(open, text)
+    if (open !== undefined && typed !== null) {
       this.draft.clear()
       if (typed === 'moved') return this.render()
-      return this.respond(clarify.id, typed)
+      return this.respond(open.id, typed)
     }
     const [session, running] = [this.session, prepare(text, this.backend.client, this.launch.cwd)]
     const prepared = running === undefined ? undefined : await running.catch(asError)
@@ -687,10 +688,9 @@ export class TerminalApp {
   private readonly forwarded: ServerCommandHost = {
     run: line =>
       this.backend.client
-        // A conversation not stored yet is unknown to the server: without a session the server starts one for a
-        // command that sends a turn (a skill) and names it in `session`, which is then opened. It starts it
-        // bare, so a draft carrying launch options (an endpoint, a key, a picked model) keeps its own id: those
-        // are never dropped (`commands.run` has no `create` yet: plans/slash.md).
+        // A conversation not stored yet is unknown to the server: without a session the server starts one (bare)
+        // for a command that sends a turn (a skill) and names it in `session`, which is then opened; a draft
+        // carrying launch options (an endpoint, a key, a picked model) keeps its own id, so none is dropped.
         .call('commands.run', {
           request: newRequestId(),
           line,
@@ -733,6 +733,7 @@ export class TerminalApp {
       now: Date.now() / 1000,
       look: this.look,
       session: this.session,
+      asked: p => this.asking.state(p),
       viewport: this.viewport,
       expanded: this.expanded,
       draft: this.secret.active

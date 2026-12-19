@@ -16,6 +16,7 @@ import { wrapLines } from '../text/wrap'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
 import { litText } from './switcher'
+import { type Asked, cardHeight, UNASKED } from './card'
 import { compact } from './turn'
 
 export type StatusStyle = 'line' | 'header'
@@ -58,6 +59,8 @@ export interface ScreenInput {
   readonly now: number
   readonly look: Look
   readonly session: SessionState
+  /** How far the open prompt's card has been answered (its page, the question shown): its height follows. */
+  readonly asked?: (prompt: Prompt) => Asked
   readonly viewport: Viewport
   readonly expanded: ReadonlySet<string>
   readonly draft: { readonly units: readonly Unit[]; readonly cursor: number }
@@ -146,32 +149,6 @@ export function activity(input: ScreenInput): Line | null {
     sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
     sp('  ctrl+c to interrupt', { fg: t.muted }),
   ]
-}
-
-/** Detail rows an approval card shows before `… N more lines` (3 on a short screen, so the choices stay). */
-export function detailRows(rows: number): number {
-  return rows <= 30 ? 3 : 6
-}
-
-/** Rows the prompt card takes above the composer (drawn by `ui/prompt-card.tsx`); borders included. */
-export function cardHeight(p: Prompt, rows: number): number {
-  switch (p.kind) {
-    case 'approval': {
-      const lines = p.detail.split('\n').length
-      const shown = Math.min(lines, detailRows(rows)) + (lines > detailRows(rows) ? 1 : 0)
-      return 2 + shown + 1 + p.choices.length
-    }
-    case 'clarify': {
-      const most = Math.max(0, ...p.questions.map(q => q.choices.length))
-      return 2 + 1 + most
-    }
-    case 'secret':
-      return 3
-    default: {
-      const _exhaustive: never = p
-      return _exhaustive
-    }
-  }
 }
 
 /** `48k/200k 24%` (main's `10/256k`): amber from 80%, red from 95% with the action that frees room. */
@@ -382,7 +359,12 @@ export function screen(input: ScreenInput): Screen {
   const width = input.cols - 1
   const prompt = input.session.prompts[0]
   const card: Line[] =
-    prompt === undefined ? [] : Array.from({ length: cardHeight(prompt, input.rows) }, (): Line => [])
+    prompt === undefined
+      ? []
+      : Array.from(
+          { length: cardHeight(prompt, input.asked?.(prompt) ?? UNASKED, input.rows, Math.max(20, width)) },
+          (): Line => [],
+        )
   // After a person's Stop the queue waits for them (harness 33): it says so, and how to run it.
   const held = input.session.held && input.session.queue.length > 0
   const queue: Line[] = [

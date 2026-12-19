@@ -222,7 +222,8 @@ export class ChatInputs {
   /**
    * Send the draft (or, with `literal`, that text: the launcher's `-q`, never parsed as a command, the
    * draft left as typed) with the attached files. `retry` resends the input the last attempt kept. `prepared`
-   * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both.
+   * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both. `mode` overrides
+   * `display.busy_input_mode` (the approval card's "tell" always steers).
    */
   async send(
     create: NewSession,
@@ -230,6 +231,7 @@ export class ChatInputs {
     literal?: string,
     prepared?: string,
     guidance?: string,
+    mode?: BusyMode,
   ): Promise<void> {
     if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
@@ -259,7 +261,7 @@ export class ChatInputs {
             session: this.session,
             request: item.request,
             text: item.prepared ?? item.text,
-            mode: this.busyMode(),
+            mode: mode ?? this.busyMode(),
             create,
             ...(item.attachments ? { attachments: item.attachments } : {}),
             ...(item.guidance ? { guidance: item.guidance } : {}),
