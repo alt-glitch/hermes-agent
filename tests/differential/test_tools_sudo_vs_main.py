@@ -67,6 +67,21 @@ def test_sudo_reads_the_configured_password_from_stdin_as_in_main(tmp_path: Path
     assert PASSWORD not in json.dumps(ours[2])
 
 
+@pytest.mark.platforms("linux")
+@pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
+def test_without_a_password_sudo_fails_with_mains_tip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`hermes -z` cannot ask for a password: sudo fails as written and the result names SUDO_PASSWORD
+    (`main` `_handle_sudo_failure`, a single-query run)."""
+    monkeypatch.setenv("HOME", str(_home(tmp_path)))
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sudo echo x"}}]}, {"text": "done"}]
+    main = oneshot.invoke("main", tmp_path, "go", steps, "approvals:\n  mode: off\n")
+    ours = oneshot.invoke("ours", tmp_path, "go", steps, "approvals:\n  mode: off\n")
+    theirs, mine = _results(main[2]), _results(ours[2])
+    assert "Add SUDO_PASSWORD to" in theirs[0], theirs
+    assert [re.sub(r"to \S+/\.env", "to HOME/.env", t) for t in mine] == [
+        re.sub(r"to \S+/\.env", "to HOME/.env", t) for t in theirs]
+
+
 CORPUS = ["sudo apt update", "sudo apt update && sudo -u bob ls", "FOO=1 sudo x", "echo $(sudo y)", "env A=1 sudo z",
           "env -u X sudo z", "env -i PATH=/bin sudo z", "bash -c 'sudo q'", "/usr/bin/sudo k | sudo tee f", "(sudo a)",
           "echo sudo", "time sudo t", '"sudo" x', "sudo", "ls; sudo rm -rf /tmp/x\nsudo id", "x=1; sudo -E make",

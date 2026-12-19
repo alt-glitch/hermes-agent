@@ -5,6 +5,7 @@ import json
 import os
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -266,5 +267,81 @@ def test_sudo_gets_the_configured_password_on_stdin_and_it_never_shows(tmp_path:
         assert run(ctx, command="sudo echo one && sudo echo two; cat; echo end")["output"] == "one\ntwo\nend"
         shown = run(ctx, command="printf '%s\\n' s3cret-pass")["output"]
         assert "s3cret-pass" not in shown
+    finally:
+        ctx.state.close()
+
+
+_ASKING_SUDO = """#!/bin/sh
+here=$(dirname "$0")
+if [ "$1" = -n ]; then [ -e "$here/nopasswd" ] && exit 0; echo "sudo: a password is required" >&2; exit 1; fi
+if [ "$1" != -S ]; then
+  [ -e "$here/nopasswd" ] && exec "$@"
+  echo "sudo: a terminal is required to read the password" >&2; exit 1
+fi
+shift 3; IFS= read -r pw; echo "$pw" >> "$here/auth.log"
+[ "$pw" = right ] || { printf 'Sorry, try again.\\nsudo: 1 incorrect password attempt\\n' >&2; exit 1; }
+exec "$@"
+"""
+
+
+def test_sudo_asks_the_person_once_per_conversation_and_forgets_a_rejected_password(tmp_path: Path) -> None:
+    """main's interactive sudo (terminal_backends/sudo.py): with no SUDO_PASSWORD, a person at the keyboard is asked
+    once (not when sudo needs no password there, ab6c629ccc), the answer is kept for the conversation (de03a332f7)
+    and used once per command (5801b270e2); a password sudo rejects is forgotten and asked again next time."""
+    from hermes.tools.questions.types import Secret, SecretReply
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sudo").write_text(_ASKING_SUDO)
+    (bin_dir / "sudo").chmod(0o755)
+    asked: list[Secret] = []
+    answers = iter(["right", "typo", "right"])
+
+    def ask(question: object) -> SecretReply:
+        assert isinstance(question, Secret)
+        asked.append(question)
+        return SecretReply(next(answers))
+
+    ctx = _context(tmp_path, extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}"}, ask=ask)
+    try:
+        assert run(ctx, command="sudo echo one")["output"] == "one"
+        assert run(ctx, command="sudo echo two")["output"] == "two"
+        assert len(asked) == 1 and "sudo echo one" in asked[0].description
+        ctx.state.extra.pop("exec.sudo")                # a new conversation: asked again, and the typo is caught
+        rejected = run(ctx, command="sudo echo three")
+        assert rejected["exit_code"] == 1 and "cached password cleared" in rejected["output"], rejected
+        assert "typo" not in json.dumps(rejected)
+        assert run(ctx, command="sudo echo four")["output"] == "four" and len(asked) == 3
+        assert (bin_dir / "auth.log").read_text().split() == ["right", "right", "typo", "right"]
+        (bin_dir / "nopasswd").touch()
+        ctx.state.extra.pop("exec.sudo")
+        assert run(ctx, command="sudo echo five")["output"] == "five" and len(asked) == 3
+    finally:
+        ctx.state.close()
+
+
+@pytest.mark.parametrize(("fields", "tip"), [
+    ({"oneshot": True}, "This session cannot prompt for a sudo password. Add SUDO_PASSWORD to"),
+    ({"platform": "telegram"}, "To enable sudo over messaging, add SUDO_PASSWORD to"),
+    ({"delegated_for": "cli"}, "This session cannot prompt for a sudo password."),
+])
+def test_where_nobody_can_type_a_password_sudo_is_never_asked_and_the_tip_names_sudo_password(
+        tmp_path: Path, fields: dict[str, object], tip: str) -> None:
+    """main never prompts in `chat -q`, a delegated child (081cdd9911) or a messaging chat: sudo fails plainly and
+    the result names SUDO_PASSWORD (`_handle_sudo_failure`)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sudo").write_text(_ASKING_SUDO)
+    (bin_dir / "sudo").chmod(0o755)
+
+    def ask(question: object) -> object:
+        raise AssertionError(f"asked {question!r}")
+
+    platform = str(fields.pop("platform", "cli"))
+    ctx = replace(_context(tmp_path, extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}"}, ask=ask, **fields),
+                  platform=platform)
+    try:
+        failed = run(ctx, command="sudo echo x")
+        assert failed["exit_code"] == 1 and tip in failed["output"], failed
     finally:
         ctx.state.close()

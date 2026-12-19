@@ -12,6 +12,7 @@ import shlex
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -253,9 +254,9 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                 fallback: dict[str, str] | None) -> str:
     timeout = request.timeout or env.policy.timeout
     marker = shell.new_marker()
-    piped = sudo.piped(request.command, ctx.environ)
-    command, feed = (piped.command, piped.stdin) if piped else (request.command, None)
     with env.lock:
+        piped = sudo.piped(request.command, ctx, partial(_nopasswd, env, cwd, ctx))
+        command, feed = (piped.command, piped.stdin) if piped else (request.command, None)
         script = shell.foreground(command, cwd, marker, env.snapshot, save=env.policy.persists_env,
                                   transient=tuple(ctx.state.skill_env))
         def stop() -> bool:
@@ -297,12 +298,22 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
             environment.moved(env, ctx.state, ended)
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
-    seen = _shown(ctx, raw, request.command, note, sudo.secrets(ctx.environ))
+    seen = _shown(ctx, sudo.annotated(raw, request.command, piped, ctx), request.command, note, sudo.secrets(ctx))
     approval = ctx.approval_note
     if approval and done.interrupted:
         approval = approval.rstrip(".") + ", then interrupted."
     return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval,
                          recreated=done.recreated))
+
+
+def _nopasswd(env: environment.Environment, cwd: str, ctx: ToolContext) -> bool:
+    """`sudo -n true` succeeds where the command runs (sudoers NOPASSWD, or a fresh timestamp): sudo asks nothing."""
+    try:
+        done = env.backend.run(shell.background("sudo -n true", cwd, env.snapshot), cwd=cwd, timeout=15,
+                               stop=lambda: ctx.cancel.is_set)
+    except BackendError:
+        return False
+    return done.returncode == 0
 
 
 def _gone(env: environment.Environment, directory: PurePosixPath, ctx: ToolContext) -> bool:
