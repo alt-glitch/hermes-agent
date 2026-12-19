@@ -16,10 +16,13 @@ from tests.e2e import fake_provider
 from tests.e2e.test_plugins_requirements import HERMES, run
 
 from hermes.core.config.migrations import CONFIG_VERSION
+from hermes.plugins.installation.defaults import shipped_defaults
 
 CONNECTOR = "hermes-mobile-app-connector"
 NO_INDEX = "http://127.0.0.1:9/simple"
 LEFT_OUT = ("qqbot", "weixin")
+# The defaults this build ships (the mobile connector; google where its port ships), in the order they are recorded.
+SHIPPED = sorted(shipped_defaults())
 
 
 def config(home: Path) -> str:
@@ -74,7 +77,7 @@ def test_a_new_home_gets_the_default_at_its_first_start_and_keeps_it(tmp_path: P
         assert word not in config(home) and word not in first.stdout + first.stderr
     assert listed(home)[CONNECTOR] == "enabled"
     assert not (home / "plugins" / CONNECTOR).exists()   # loaded from this build: nothing copied into the profile
-    assert data(home)["_default_plugins_enabled"] == [CONNECTOR]
+    assert data(home)["_default_plugins_enabled"] == SHIPPED
     assert data(home)["_config_version"] == CONFIG_VERSION   # a file Hermes creates is stamped (main's dae7cd5afd)
     assert "_default_plugins_installed" not in data(home)   # main's own record: main installs its copy itself
 
@@ -131,7 +134,7 @@ def test_a_new_profile_gets_the_default_when_it_is_created(tmp_path: Path) -> No
     made = run(home, NO_INDEX, "profile", "create", "work")
     assert made.returncode == 0, made.stdout + made.stderr
     work = home / "profiles" / "work"
-    assert CONNECTOR in enabled(work) and data(work)["_default_plugins_enabled"] == [CONNECTOR]
+    assert CONNECTOR in enabled(work) and data(work)["_default_plugins_enabled"] == SHIPPED
 
 
 def test_the_updates_step_gives_every_profile_the_default(tmp_path: Path) -> None:

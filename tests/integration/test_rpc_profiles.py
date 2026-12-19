@@ -357,6 +357,7 @@ def test_a_fresh_agent_from_the_desktop_gets_the_default_plugins(root: Path) -> 
     """As `hermes profile create`: main's desktop provisioned a fresh profile with the catalog's default plugins
     (profile_provision `ensure_defaults`); a clone keeps what its source has."""
     from hermes.core.config.store import ConfigStore
+    from hermes.plugins.installation.defaults import shipped_defaults
 
     (root / "config.yaml").write_text("plugins:\n  disabled: [hermes-mobile-app-connector]\n")
     c = Client(root)
@@ -367,6 +368,6 @@ def test_a_fresh_agent_from_the_desktop_gets_the_default_plugins(root: Path) -> 
         c.close()
     fresh = ConfigStore(root / "profiles" / "fresh").user()
     assert "hermes-mobile-app-connector" in fresh["plugins"]["enabled"]
-    assert fresh["_default_plugins_enabled"] == ["hermes-mobile-app-connector"]
+    assert fresh["_default_plugins_enabled"] == sorted(shipped_defaults())
     copy = ConfigStore(root / "profiles" / "copy").user()
     assert "hermes-mobile-app-connector" not in (copy.get("plugins") or {}).get("enabled", [])
