@@ -22,6 +22,7 @@ from hermes.rpc.types import (
     TextPart,
     ToolCallId,
     ToolCallPart,
+    ToolCut,
     ToolEnd,
     ToolEnding,
     ToolResultPart,
@@ -149,8 +150,11 @@ def parts_of(row: StoredMessage) -> tuple[Part, ...]:
         ending = None if ended is None else ToolEnding(end=tool_end(ended.status, stopped=ended.stopped),
                                                        duration_s=ended.took,
                                                        refused_by=refused_by(ended.status, ended.denied_by))
-        result = ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
-                                is_error=failed, edits=changes, ending=ending)
+        # Everything above reads the whole output; a page that asked for previews sends the cut one.
+        shown, cut = (content, None) if row.preview is None else (
+            row.preview.text, ToolCut(chars=row.preview.cut.chars, bytes=row.preview.cut.bytes))
+        result = ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=shown, end=end,
+                                is_error=failed, edits=changes, ending=ending, cut=cut)
         program = _program(codec.program_of(name, content, row.display_metadata), row)
         return (result,) if program is None else (result, ProgramPart(program=program))
     parts: list[Part] = []

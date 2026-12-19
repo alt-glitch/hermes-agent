@@ -16,8 +16,8 @@ from typing import Final
 
 from hermes.core.ids import MessageId, SessionId
 from hermes.core.json import as_int, as_object, as_str
-from hermes.core.units import ByteCount, EpochSeconds
-from hermes.store import lineage
+from hermes.core.units import EpochSeconds
+from hermes.store import lineage, tool_preview
 from hermes.store.catalog import CONTENT_JSON_PREFIX, SessionExists, TitleTaken, decode_content
 from hermes.store.db import Database
 from hermes.store.queries import Archived, Delegated, Filter, Hidden, Pinned, SessionQuery, Sources, Title, select
@@ -26,19 +26,6 @@ from hermes.store.sessions import RETIRED_PREFIX, clean_title
 LIST_PREVIEW: Final = 60
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 
-# `main`'s tool preview table (persistence/conversation/messages.py): cards stay whole; these envelopes keep
-# their status fields while their bodies are cut.
-WHOLE_CARD_TOOLS: Final = frozenset({
-    "edit_file", "patch", "write_file", "clarify", "todo", "todo_list", "image_generate", "delegate_task",
-    "manage_connections", "setup_mcp", "manage_catalog", "set_theme", "setup_beat", "tool_call", "message_agent",
-    "text_to_speech", "browser_take_screenshot", "vision_analyze", "web_search"})
-ENVELOPES: Final = (
-    (("terminal", "execute_code"), ("output", "stdout", "stderr"),
-     ("exit_code", "success", "ok", "status", "duration_s", "duration_seconds")),
-    (("read_file",), ("content",), ("total_lines", "file_size", "path", "truncated", "next_offset", "is_binary")),
-    (("search_files", "browser_snapshot"), ("matches_text", "snapshot"), ("total_count", "count", "truncated", "url",
-                                                                          "title")),
-)
 
 
 class SessionRetired(SessionExists):
@@ -112,14 +99,6 @@ class Reservation:
 
 
 @dataclass(frozen=True, slots=True)
-class Cut:
-    """A preview cut the content: the stored content's length."""
-
-    chars: int
-    bytes: ByteCount
-
-
-@dataclass(frozen=True, slots=True)
 class MessageColumns:
     """One `messages` row as `main`'s API shows it; every optional field is null in `main`'s JSON too."""
 
@@ -137,7 +116,7 @@ class MessageColumns:
     reasoning_content: str | None
     display_kind: str | None
     summary: bool                      # a compaction summary: the model's view, never shown as text
-    cut: Cut | None = None
+    cut: tool_preview.Cut | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,15 +219,15 @@ def _columns(row: Sequence[object]) -> SessionColumns:
         preview[:LIST_PREVIEW] + "..." if len(preview) > LIST_PREVIEW else preview)
 
 
-def _content(raw: str | None) -> tuple[Json, bool]:
+def _content(raw: str | None) -> Json:
     """Stored content as a client reads it: text, or the parts list a structured message was stored as."""
     if raw is None or not raw.startswith(CONTENT_JSON_PREFIX):
-        return raw, False
+        return raw
     try:
         value: Json = json.loads(raw[len(CONTENT_JSON_PREFIX):])
     except ValueError:
-        return raw, False
-    return value, True
+        return raw
+    return value
 
 
 def read_session(db: Database, session_id: SessionId) -> SessionColumns | None:
@@ -434,7 +413,7 @@ def read_messages(db: Database, session_id: SessionId, query: MessageQuery) -> M
             more, found = len(found) > query.limit, list(reversed(found[:query.limit]))
         else:
             found, more = rows[query.offset:query.offset + query.limit], False
-        return MessagePage(tuple(_message(row, query.preview_chars) for row in found), more, members[-1])
+        return MessagePage(tuple(_message(conn, row, query.preview_chars) for row in found), more, members[-1])
 
     return db.read(read)
 
@@ -446,26 +425,26 @@ def read_message(db: Database, session_id: SessionId,
         members, tip = _lineage(conn, session_id)
         row = conn.execute(f"{_MESSAGE} WHERE m.id = ? AND (m.active = 1 OR m.compacted = 1)"
                            f" AND m.session_id IN ({_MEMBERS})", (message_id, members)).fetchone()
-        return (tip, _message(row, None)) if row is not None else None
+        return (tip, _message(conn, row, None)) if row is not None else None
 
     return db.read(read)
 
 
-def _message(row: Sequence[object], preview: int | None) -> MessageColumns:
+def _message(conn: sqlite3.Connection, row: Sequence[object], limit: int | None) -> MessageColumns:
     (ident, session_id, role, cell, call_id, calls, tool_name, timestamp, tokens, finish, reasoning,
      reasoning_content, kind, summary) = row
     raw = as_str(cell)
-    content, structured = _content(raw)
+    content = _content(raw)
     tool = _text(tool_name)
     message = MessageColumns(MessageId(_count(ident)), SessionId(str(session_id)), str(role), content,
                              _text(call_id), _calls(calls), tool, _when(timestamp) or EpochSeconds(0.0),
                              as_int(tokens), _text(finish), _text(reasoning), _text(reasoning_content), _text(kind),
                              bool(summary))
-    if preview is None or structured or role != "tool" or raw is None or len(raw) <= preview:
+    if limit is None or role != "tool":
         return message
-    if not tool or tool in WHOLE_CARD_TOOLS or "MEDIA:" in raw:
-        return message
-    return replace(message, content=_cut(raw, tool, preview), cut=Cut(len(raw), ByteCount(len(raw.encode()))))
+    cut = tool_preview.preview(conn, tool_preview.ToolRow(_count(ident), str(session_id), tool, _text(call_id), raw),
+                               limit)
+    return message if cut is None else replace(message, content=cut.text, cut=cut.cut)
 
 
 def _calls(raw: object) -> Json:
@@ -474,35 +453,6 @@ def _calls(raw: object) -> Json:
     except ValueError:
         return None
     return value if isinstance(value, list) else None
-
-
-def _cut(raw: str, tool_name: str, limit: int) -> str:
-    """A long tool output cut to *limit*: a known JSON envelope keeps its status fields and cuts its bodies."""
-    family = next((family for family in ENVELOPES if tool_name in family[0]), None)
-    if family is None or not raw.lstrip().startswith("{"):
-        return raw[:limit]
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        return raw[:limit]
-    _names, bodies, scalars = family
-    if not isinstance(value, dict) or not any(isinstance(value.get(key), str) for key in bodies):
-        return raw[:limit]
-    texts = [key for key in bodies if isinstance(value.get(key), str)]
-    out: dict[str, Json] = {}
-    for key in bodies:
-        if isinstance(body := value.get(key), str):
-            share = max(limit // 2, 1) if key in ("stdout", "stderr") and set(texts) >= {"stdout", "stderr"} else limit
-            out[key] = body[:share]
-    for key, cap in (("error", limit), *((name, 256) for name in scalars)):
-        match value.get(key):
-            case str() as text:
-                out[key] = text[:cap]
-            case bool() | int() | float() as scalar:
-                out[key] = scalar
-            case _:
-                pass
-    return json.dumps(out, separators=(",", ":"), ensure_ascii=False)
 
 
 def decode_cursor(text: str) -> tuple[bool, MessageId]:

@@ -179,6 +179,15 @@ class ToolResultPart:
     ending: ToolEnding | None = None
     """How the call ended as its row recorded it: `end` again, why a refused call did not run and how long it ran,
     as `tool.finished` said them live (None for older rows)."""
+    cut: ToolCut | None = None
+    """`content` is a preview (a page read with `tool_preview_chars`): how long the output is whole. Read the
+    message with `sessions.message` for all of it. None: `content` is whole."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolCut:
+    chars: int
+    bytes: int
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -556,7 +556,7 @@ class FollowProcess:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ReadMessages:
+class TranscriptPage:
     session: SessionId
     before: MessageId | None = None
     """Messages strictly older than this one; None reads the newest page."""
@@ -564,7 +564,21 @@ class ReadMessages:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ReadArtifacts(ReadMessages):
+class ReadMessages(TranscriptPage):
+    tool_preview_chars: int | None = None
+    """Send a long generic tool output cut to this many characters (1 to 65536; its `ToolResultPart.cut` says how
+    long it is whole; `sessions.message` reads it whole). Results a card reads stay whole. None sends every output
+    whole."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadMessage:
+    session: SessionId
+    message: MessageId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadArtifacts(TranscriptPage):
     profile: str | None = None
     """Read a peer's stored deliveries without opening another gateway."""
 
@@ -762,6 +776,9 @@ FOREIGN_PREVIEW = Method("sessions.foreign.preview", ForeignRef, ForeignPreview,
 FOREIGN_IMPORT = Method("sessions.foreign.import", ForeignRef, ForeignImport, "Open or create a local snapshot.",
                         Lane.WRITE, (ev.SessionsChanged,))
 SESSIONS_MESSAGES = Method("sessions.messages", ReadMessages, MessagePage, "A page of a session's stored transcript.")
+SESSIONS_MESSAGE = Method("sessions.message", ReadMessage, Message,
+                          "One message of a session's stored transcript, whole (a page's tool output preview, read in"
+                          " full).")
 SESSIONS_UPDATE = Method("sessions.update", UpdateSession, Session,
                          "Rename, pin, archive, or switch a session's folder or model. Fields left null are kept.",
                          Lane.WRITE, (ev.SessionUpdated, ev.SessionsChanged))
@@ -3071,7 +3088,7 @@ METHODS: tuple[Method, ...] = (
     VOICE_RECORD, VOICE_PLAY, SKIN_GET, I18N_CATALOG, SHELL_EXEC, SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH,
     SESSIONS_FIND,
     SESSIONS_GET,
-    SESSIONS_MESSAGES,
+    SESSIONS_MESSAGES, SESSIONS_MESSAGE,
     SESSIONS_UPDATE,
     SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, PROCESSES_FOLLOW,

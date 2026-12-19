@@ -199,6 +199,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
               is_error: c.error,
               end: c.error ? 'failed' : 'succeeded',
               ending: null,
+              cut: null,
             },
           ],
           created_at: 0,
