@@ -27,7 +27,9 @@ from typing import Any
 
 import pytest
 from main_tree import CHECKOUT, launcher, requires_main, venv
+from hermes.core.i18n import Strings
 from hermes.services import diagnostics
+from hermes.slash import info
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -578,7 +580,13 @@ def test_the_shared_commands_answer_as_mains_terminal_ui(sides: Any) -> None:
     # `/busy status` once queue is set.
     (_, theirs_bare, ours_bare), (_, theirs_status, _) = found[1], found[3]
     assert "interrupt" in theirs_bare[0] and ours_bare == theirs_status
-    found = [found[0], *found[2:]]
+    # main's terminal UI draws /help itself (Ink `core.ts`), so the classic prompt's four key hints its server
+    # prints after the list never reach a terminal UI user; the rewrite's server leaves them out for `tui`.
+    (_, theirs_help, ours_help) = found[-1]
+    english = Strings.for_profile(Path("/nonexistent"), {}, {})
+    hints, theirs_list = _unwrapped(" ".join(english(key) for key in info.HINTS)), _unwrapped(theirs_help[0])
+    assert theirs_list.endswith(hints) and _unwrapped(ours_help[0]) == theirs_list.removesuffix(hints).rstrip()
+    found = [found[0], *found[2:-1]]
     differ = [(line, theirs, ours) for line, theirs, ours in found
               if _unwrapped(_disk_masked(ours[0])) != _unwrapped(_disk_masked(theirs[0])) or ours[1:] != theirs[1:]]
     assert not differ, "\n\n".join(f"{line}\n--- main\n{theirs[0]}\n--- new\n{ours[0]}"

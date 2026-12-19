@@ -25,6 +25,7 @@ _SESSION_SUBGROUPS = {
 _SECTION_KEYS = {"Session": "session", "Configuration": "configuration", "Tools & Skills": "tools_skills",
                  "Info": "info", "Exit": "exit", "Context": "context",
                  "Background & Automation": "background_automation"}
+HINTS = ("cli.help.tip_line", "cli.help.multiline_hint", "cli.help.draft_editor_hint", "cli.help.paste_image_hint")
 # Rows /help leaves out while their feature cannot run here: /fast needs a model with a fast tier.
 _UNAVAILABLE = frozenset({"/fast"})
 
@@ -66,8 +67,10 @@ def help_(call: Call[Host]) -> Reply:
                        Span("/help skills", Tone.DIM), Span(f" {t('cli.help.to_list_them')}"))]
     lines += _bundle_rows(call)
     lines += _quick_rows(call.host.config, t)
-    hints = ("cli.help.tip_line", "cli.help.multiline_hint", "cli.help.draft_editor_hint", "cli.help.paste_image_hint")
-    lines += [(), *(indent(t(key), Tone.DIM) for key in hints), ()]
+    if call.host.setting("platform") != "tui":
+        # The classic prompt's keys, which `main`'s server printed for its desktop too. `main`'s terminal UI drew its
+        # own /help with its own keys and never showed these: its Ctrl+P expands a paste, it has no Alt+V or \+Enter.
+        lines += [(), *(indent(t(key), Tone.DIM) for key in HINTS), ()]
     return Reply(tuple(lines), word_wrap=True)
 
 
