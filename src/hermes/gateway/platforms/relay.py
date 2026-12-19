@@ -28,6 +28,7 @@ from hermes.gateway.types import (
     Length,
     MediaRef,
     Outbound,
+    Outcome,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -41,6 +42,9 @@ if TYPE_CHECKING:
 
 type Frame = Mapping[str, object]
 _LIMIT = 1024 * 1024
+# A connector whose descriptor has no `supported_ops` predates it and takes these (main's relay contract §2);
+# any other op is used only where a descriptor advertises it.
+LEGACY_OPS = frozenset({"send", "edit", "typing", "follow_up"})
 
 
 class _Upgrade(connect):
@@ -132,6 +136,7 @@ class Relay:
         self._pending: dict[str, asyncio.Future[SendResult]] = {}
         self._idle: asyncio.Event | None = None
         self._commands: frozenset[str] = frozenset()
+        self._descriptors: dict[str, Frame] = {}
 
     def binding(self, platform: str) -> str:
         """A pending receipt must not follow a changed bot, host or connector after restart."""
@@ -196,8 +201,13 @@ class Relay:
                 raise Fatal("Team Gateway did not advertise a valid message limit.")
             waiting.remove(name)
             limits.append(length)
-        # Text shared by several platforms must fit whichever one owns the reply.
-        self.caps = AdapterCaps(max_len=min(limits), length=Length.UTF16, threads=True)
+            self._descriptors[name] = descriptor
+        # One lane serves every fronted platform: text must fit whichever owns the reply, and a preview is
+        # edited (or a message deleted) only where every connector sender can.
+        names = list(self._descriptors)
+        self.caps = AdapterCaps(max_len=min(limits), length=Length.UTF16, threads=True, typing=True,
+                                edit=all(self._edits(n) for n in names),
+                                delete=all("delete" in self._ops(n) for n in names))
 
     async def listen(self, sink: Sink) -> None:
         socket, reader = self._socket, self._reader
@@ -259,14 +269,31 @@ class Relay:
             if buffer := _text(frame.get("bufferId")):
                 await _send(socket, {"type": "inbound_ack", "bufferId": buffer})
 
+    def _ops(self, platform: str) -> frozenset[str]:
+        """The outbound ops the connector's sender for *platform* takes (`supported_ops`, else the legacy set)."""
+        listed = self._descriptors.get(platform, {}).get("supported_ops")
+        if isinstance(listed, list) and listed:
+            return frozenset(str(op) for op in listed)
+        return LEGACY_OPS
+
+    def _edits(self, platform: str) -> bool:
+        return self._descriptors.get(platform, {}).get("supports_edit") is True and "edit" in self._ops(platform)
+
     async def send(self, out: Outbound) -> SendResult:
-        socket, chat = self._socket, out.target.chat
-        bot = self.links.identities.get(chat.platform)
-        if not socket or not bot or out.file is not None:
+        if out.file is not None:
             return SendResult.refused("Team Gateway cannot send this message.")
-        action: dict[str, object] = {"op": "send", "chat_id": chat.chat_id, "content": out.text}
+        action: dict[str, object] = {"op": "send", "chat_id": out.target.chat.chat_id, "content": out.text}
         if out.target.reply_to:
             action["reply_to"] = out.target.reply_to
+        return await self._outbound(out.target.chat, action)
+
+    async def _outbound(self, chat: ChatRef, action: dict[str, object]) -> SendResult:
+        """One `outbound` frame for *chat*'s platform and bot, its `metadata` stamped with the chat's thread and,
+        for a chat the connector delivered, its tenant discriminators; the connector's `outbound_result`."""
+        socket = self._socket
+        bot = self.links.identities.get(chat.platform)
+        if not socket or not bot:
+            return SendResult.refused("Team Gateway cannot send this message.")
         metadata = {"thread_id": str(chat.thread_id)} if chat.thread_id else {}
         if isinstance(chat, RelayChat):
             if not self.owns(chat):
@@ -326,16 +353,26 @@ class Relay:
         return text
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
-        return SendResult.refused("Team Gateway only sends completed text messages.")
+        chat = out.target.chat
+        if not self._edits(chat.platform):
+            return SendResult.refused("Team Gateway cannot edit messages on this platform.")
+        result = await self._outbound(chat, {"op": "edit", "chat_id": chat.chat_id, "message_id": message_id,
+                                             "content": out.text})
+        return SendResult.ok(message_id) if result.outcome is Outcome.OK else result
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Team Gateway does not stream drafts.")
 
     async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
-        return False
+        """Only where the connector advertises `delete` (else the preview stays, as `main`)."""
+        if "delete" not in self._ops(chat.platform):
+            return False
+        result = await self._outbound(chat, {"op": "delete", "chat_id": chat.chat_id, "message_id": message_id})
+        return result.outcome is Outcome.OK
 
     async def typing(self, chat: ChatRef) -> None:
-        return None
+        """One `typing` frame (no `content`: an empty one is Slack's clear); cosmetic, its answer unread."""
+        await self._outbound(chat, {"op": "typing", "chat_id": chat.chat_id})
 
     async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None

@@ -35,6 +35,7 @@ from hermes.core.units import seconds
 from hermes.gateway.adapter import Adapter
 from hermes.gateway.process.supervisor import Link
 from hermes.gateway.types import (
+    AdapterCaps,
     Buttons,
     ChatRef,
     MediaKind,
@@ -63,12 +64,16 @@ class Lane:
     def __init__(self, adapter: Adapter, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                  clock: Callable[[], float] = time.monotonic, link: Link | None = None) -> None:
         self.adapter = adapter
-        self.caps = adapter.caps
         self.link = link if link is not None else Link(up=True)
         self._sleep = sleep
         self._clock = clock
         self._dead: dict[tuple[str, str], float] = {}
         self._turns: dict[tuple[str, str | None], _Turn] = {}
+
+    @property
+    def caps(self) -> AdapterCaps:
+        """The adapter's caps as they are now (a relay's are negotiated when it connects, after the lane exists)."""
+        return self.adapter.caps
 
     def measure(self, text: str) -> int:
         """The length the platform counts for *text* once the adapter has rendered it."""
