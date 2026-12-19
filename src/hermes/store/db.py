@@ -244,7 +244,9 @@ class Readers:
         self._changed = threading.Condition()
 
     def take(self) -> sqlite3.Connection | None:
-        """A reader, or None when none frees within `READER_WAIT` (or none can be opened): read on the writer's."""
+        """A reader, or None (read on the writer's) when this file's readers stay busy for `READER_WAIT`, when every
+        permit is held by other files (their readers are kept for their stores' lives, so waiting would only cost every
+        read of this file the whole wait), or when none can be opened."""
         deadline = time.monotonic() + READER_WAIT
         with self._changed:
             while True:
@@ -255,6 +257,8 @@ class Readers:
                 if self._alive < self._most and _reader_permits.acquire(blocking=False):
                     self._alive += 1
                     break
+                if not self._alive:
+                    return None
                 left = deadline - time.monotonic()
                 if left <= 0:
                     return None
@@ -312,16 +316,17 @@ class Readers:
 
 
 class Database:
-    def __init__(self, path: Path, conn: sqlite3.Connection, upgraded: UpgradeReport | None = None, *,
-                 readers: Readers | None = None) -> None:
+    def __init__(self, path: Path, conn: sqlite3.Connection, upgraded: UpgradeReport | None = None) -> None:
         self.path = path
         self._conn = conn
         self._lock = threading.Lock()
         self.upgraded = upgraded  # what opening changed in an existing file (None: nothing)
         self._identity = _identity(path) if str(path) != ":memory:" else None
+        self._readers: Readers | None = None
+
+    def _keep_readers(self, readers: Readers) -> None:
         self._readers = readers
-        if readers is not None:  # a store dropped without `close` (a command's) gives its permits back too
-            weakref.finalize(self, readers.close)
+        weakref.finalize(self, readers.close)  # a store dropped without `close` (a command's) gives its permits back
 
     def replaced(self) -> bool:
         """Whether the file at `path` is no longer the one this connection writes: a backup restored, an import
@@ -348,8 +353,7 @@ class Database:
         try:
             conn.execute(f"PRAGMA busy_timeout={busy_ms}")
             conn.execute("PRAGMA foreign_keys=ON")
-            database = cls(path, conn, readers=Readers(path, busy_ms, readers)
-                           if readers and str(path) != ":memory:" else None)
+            database = cls(path, conn)
             if not database._has_schema():
                 conn.execute("PRAGMA journal_mode=wal")
                 database.write(lambda c: database._create(c, schema, init))
@@ -358,6 +362,11 @@ class Database:
             found = plan.version(conn)
             if found != current:
                 raise SchemaMismatch(f"{path} has schema {found}, this store writes {current}")
+            # Only a WAL file reads beside its writer: in a rollback-journal file (one `main` keeps on
+            # `database.journal_mode: delete`) a reader's lock holds off every commit, so reads stay on the writer's
+            # connection (main's _holder.py confirms WAL on disk before its pool does).
+            if readers and str(path) != ":memory:" and conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+                database._keep_readers(Readers(path, busy_ms, readers))
         except BaseException:
             conn.close()
             raise

@@ -188,3 +188,20 @@ def test_a_read_with_no_descriptor_left_for_a_reader_answers_on_the_writer(tmp_p
         assert _opened(db.path) == writer + 1, "with descriptors free again the file gets a reader"
     finally:
         db.close()
+
+
+def test_a_rollback_journal_file_keeps_its_reads_on_the_writer(tmp_path: Path) -> None:
+    """A state.db kept out of WAL (`main`'s `database.journal_mode: delete`, for file systems where WAL is unsafe):
+    there a reader's lock would hold off every commit for the length of a long read, so no reader is opened."""
+    db = open_state(tmp_path)
+    db.close()
+    with contextlib.closing(sqlite3.connect(tmp_path / "state.db", isolation_level=None)) as conn:
+        assert conn.execute("PRAGMA journal_mode=delete").fetchone()[0] == "delete"
+    db = open_state(tmp_path)
+    try:
+        writer = _opened(db.path)
+        _add(db, "first")
+        assert _sessions(db) == 1
+        assert _opened(db.path) == writer
+    finally:
+        db.close()
