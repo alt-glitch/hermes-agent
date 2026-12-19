@@ -235,7 +235,7 @@ _GROUPS = """SELECT r.*, (
 def _member(seat: dict[str, Any]) -> GroupMember:
     target = seat.get("target") or {}
     peer = None
-    if target.get("kind") == "peer":
+    if target.get("kind") == "peer" and target.get("installation_id") and target.get("capability_digest"):
         peer = PeerSeat(member_id=seat["member_id"], installation_id=target.get("installation_id", ""),
                         capability_digest=target.get("capability_digest", ""))
     return GroupMember(seat["profile"], seat["handle"], seat.get("display_name", ""), peer)
@@ -477,7 +477,7 @@ def _require_idle(conn: sqlite3.Connection, group: Group, observed: GroupVersion
     if group.version != observed:
         raise Refused("This group changed. Reopen it and try again.")
     if not group.local:
-        raise Refused("This group needs a newer gateway.")
+        raise Refused("This group has a member this gateway cannot reach.")
     if _pending(conn, room):
         raise Refused("Finish the current discussion before changing the group.")
 
@@ -861,7 +861,7 @@ class RoomBook:
             if group.epoch != epoch or group.revision != revision:
                 raise Refused("Group details changed. Refresh before sending.")
             if not group.local:
-                raise Refused("This group needs a newer gateway.")
+                raise Refused("This group has a member this gateway cannot reach.")
             roster(group.members)
             now = time.time()
             try:
@@ -885,7 +885,7 @@ class RoomBook:
 
         def write(conn: sqlite3.Connection) -> GroupAttachment:
             if not _group(self._read(conn, room)).local:
-                raise Refused("This group needs a newer gateway.")
+                raise Refused("This group has a member this gateway cannot reach.")
             try:
                 return room_files.stage(conn, self.db.path.parent, room, upload, name, mime, data, time.time())
             except room_files.FileRefused as error:

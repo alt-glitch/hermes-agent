@@ -272,7 +272,8 @@ def _links(home: Path) -> list[tuple[Any, ...]]:
 
     with sqlite3.connect(home / "state.db") as db:
         return db.execute("SELECT room_id, member_id, target_url, target_profile, grant, catalog_json,"
-                          " cancellation_scope_id, trace_id, transport_security, status FROM hosted_room_links").fetchall()
+                          " cancellation_scope_id, trace_id, transport_security, status"
+                          " FROM hosted_room_links").fetchall()
 
 
 def test_a_group_seats_its_member_on_another_computer_after_that_gateway_answers_for_the_grant(gateway) -> None:
@@ -282,7 +283,8 @@ def test_a_group_seats_its_member_on_another_computer_after_that_gateway_answers
     _member_client, member = gateway("approvals:\n  mode: manual\ngateway:\n  room_link_url: http://127.0.0.1:{port}\n")
     _home_client, home = gateway("approvals:\n  mode: manual\n")
     group, granted = _registered(home, member)
-    assert group["local"] is False and group["members"][1]["peer"]["member_id"] == "scout"
+    # Every seat is one the home drives: its own agent, and the member pinned to the other computer's gateway.
+    assert group["local"] is True and group["members"][1]["peer"]["member_id"] == "scout"
 
     # Another member, another profile, another endpoint or a catalog the gateway did not seal: refused unprobed.
     assert _register(home, granted, member_id="hermes")["error"]["data"]["reason"] == "peer_target_mismatch"
@@ -307,7 +309,8 @@ def test_a_group_seats_its_member_on_another_computer_after_that_gateway_answers
                  authority_gateway_id=authority, authority_epoch=group["epoch"], member_id="scout",
                  ttl_seconds=900)["result"]
     assert _register(home, again)["result"]["registered"] is True
-    assert [row[4] for row in _links(home)] == [again["grant"]] and _links(home)[0][6:8] == ("cancel-room-across", trace)
+    (link,) = _links(home)
+    assert link[4] == again["grant"] and link[6:8] == ("cancel-room-across", trace)
 
     # The member's gateway takes the seat back: the home learns it at the next registration.
     assert _rpc(member, "groups.peer.revoke", grant=again["grant"])["result"] == {"ok": True}

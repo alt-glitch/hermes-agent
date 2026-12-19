@@ -309,7 +309,7 @@ def test_a_member_approval_is_answered_once_from_the_group(tmp_path: Path) -> No
                 turn = book.peek(ROOM)
                 if turn is None:
                     return None
-                activity = GroupActivity.of(turn, groups.member_state(ROOM, turn.request, turn.attempt))
+                activity = GroupActivity.of(turn, groups.answering(ROOM, turn.request, turn.attempt))
                 return activity if activity.answering and activity.answering.approvals else None
             try:
                 await _until(lambda: asked() is not None)
@@ -327,7 +327,7 @@ def test_a_member_approval_is_answered_once_from_the_group(tmp_path: Path) -> No
                 await asyncio.to_thread(app.services.live.join, 5)
             assert [a.decision for a in engine.answers] == ["once"]
             assert ("message.member", "default", "decided:once") in _log(book)
-            assert groups.member_state(ROOM, activity.task, activity.attempt) is None
+            assert groups.answering(ROOM, activity.task, activity.attempt) is None
     asyncio.run(scenario())
 
 

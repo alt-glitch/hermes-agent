@@ -326,7 +326,8 @@ def test_disband_fences_the_owner_and_keeps_a_retired_identifier(tmp_path: Path)
             ("room.disbanded",)]
 
 
-def test_a_lead_cannot_be_removed_and_a_peer_room_cannot_be_changed(tmp_path: Path) -> None:
+def test_a_lead_cannot_be_removed_and_a_room_with_a_seat_this_gateway_cannot_reach_cannot_be_changed(
+        tmp_path: Path) -> None:
     with closing(open_state(tmp_path)) as db:
         book = RoomBook(db, "uid:8", AUTHORITY)
         book.create(ROOM, "Design", TEAM)
@@ -335,11 +336,12 @@ def test_a_lead_cannot_be_removed_and_a_peer_room_cannot_be_changed(tmp_path: Pa
         version = book.groups()[0].version
         with pytest.raises(Refused, match="lead"):
             book.replace_members(version, "edit", (TEAM[0], GroupMember("new", "noon", "Noon")))
+        # A peer seat with no gateway pinned (not a shape main writes): nothing changes the room here.
         db.write(lambda c: c.execute("UPDATE hosted_rooms SET members_json ="
                                      " json_set(members_json, '$[1].target.kind', 'peer')"))
-        with pytest.raises(Refused, match="peer"):
+        with pytest.raises(Refused, match="cannot reach"):
             book.disband(version)
-        with pytest.raises(Refused, match="peer"):
+        with pytest.raises(Refused, match="cannot reach"):
             book.replace_members(version, "edit", TEAM)
 
 

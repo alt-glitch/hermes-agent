@@ -72,7 +72,7 @@ def test_main_reads_the_peer_pin_this_tree_wrote(tmp_path: Path) -> None:
     home = _home(tmp_path)
     with closing(open_state(home)) as db:
         group = RoomBook(db, OWNER, AUTHORITY).create(ROOM, "Across computers", TEAM)
-    assert not group.local and [m.member_id for m in group.members] == ["default", "work", "scout"]
+    assert group.local and [m.member_id for m in group.members] == ["default", "work", "scout"]
     room = run_baseline(READ, {"room": ROOM}, home=str(home))
     assert room["authority"] == AUTHORITY
     assert room["members"] == [
@@ -100,7 +100,7 @@ def test_this_tree_reads_the_peer_pin_main_wrote(tmp_path: Path) -> None:
         db.write(lambda conn: conn.execute("INSERT INTO state_meta (key, value) VALUES (?, ?)",
                                            ("gateway.hosted.owner.v1:" + ROOM, OWNER)))
         (group,) = RoomBook(db, OWNER, AUTHORITY).groups()
-    assert not group.local
+    assert group.local   # every seat is driven here: its own agent and the pinned peer
     assert group.members == (
         GroupMember("default", "hermes", ""),
         GroupMember("research", "scout-laptop", "Scout", PeerSeat(
