@@ -10,7 +10,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,14 +20,14 @@ from hermes.gateway.keys import single_principal
 from hermes.gateway.process.updates import marker
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
-from hermes.slash import Surface, bind, groups
+from hermes.slash import Effect, Surface, bind, dispatch, groups, plugin_command, split
 from hermes.slash.table import NOT_BUILT
 
 if TYPE_CHECKING:
     from hermes.gateway.delivery.feed import Later
     from hermes.gateway.process.runtime import Runtime
     from hermes.gateway.types import Inbound
-    from hermes.slash.reply import Confirm
+    from hermes.slash.reply import Confirm, Pick, Reply
     from hermes.slash.skills import ChatSkill
 
 _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
@@ -169,14 +169,34 @@ def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, 
     return chat_command(host, platform, "/" + name, args)
 
 
-def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
-        *, running: bool, admin: bool = False,
-        deliver: Later | None = None) -> tuple[str, str | None, Confirm | None]:
-    """The reply to the command, a message to send as the chat's next turn (`/retry`, a setup
-    question), and the question to ask before a destructive command runs. *deliver* sends the chat what the command
-    finishes after its reply."""
-    from hermes.slash import Effect, dispatch
+type Ran = tuple[str, str | None, Confirm | None, Pick | None]
 
+
+def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
+        *, running: bool, admin: bool = False, deliver: Later | None = None,
+        picked: Sequence[str] | None = None) -> Ran:
+    """The reply to the command, a message to send as the chat's next turn (`/retry`, a setup
+    question), the question to ask before a destructive command runs, and the choice it needs before it can answer.
+    *deliver* sends the chat what the command finishes after its reply. *picked*: the chat asks a command's
+    choices (`slash.Pick`) and these are the answers so far; None: a command that would ask answers as if
+    cancelled."""
+    host = _host(runtime, inbound, session, running=running, admin=admin, deliver=deliver)
+    return _ran(dispatch(text, host, TABLE, picked=picked), inbound.chat.platform)
+
+
+def run_plugin(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
+               *, running: bool, admin: bool = False, deliver: Later | None = None,
+               picked: Sequence[str] | None = None) -> Ran | None:
+    """`run` for an enabled plugin's `/command` (`main` dispatches a plugin's registered commands in chats); None
+    when no plugin owns the word."""
+    host = _host(runtime, inbound, session, running=running, admin=admin, deliver=deliver)
+    word, args = split(text)
+    reply = plugin_command(word, args, host, picked)
+    return None if reply is None else _ran(reply, inbound.chat.platform)
+
+
+def _host(runtime: Runtime, inbound: Inbound, session: SessionId, *, running: bool, admin: bool,
+          deliver: Later | None) -> GatewayHost:
     runtime.app.services.engine.modules.load()
     chat = inbound.chat
     host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin, inbound=inbound)
@@ -189,9 +209,13 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
         "HERMES_SESSION_USER_ID": (inbound.sender.id if inbound.sender else None) or "",
         "HERMES_SESSION_SCOPE_ID": chat.scope_id or "",
     }
-    reply = dispatch(text, host, TABLE)
+    return host
+
+
+def _ran(reply: Reply, platform: str) -> Ran:
     seed = reply.payload if reply.effect is Effect.SUBMIT else None
-    return mentions(reply.plain().strip("\n"), chat.platform), seed, reply.confirm
+    pick = reply.pick if reply.effect is Effect.PICK else None
+    return mentions(reply.plain().strip("\n"), platform), seed, reply.confirm, pick
 
 
 def mentions(text: str, platform: str) -> str:

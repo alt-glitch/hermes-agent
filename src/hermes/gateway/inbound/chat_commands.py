@@ -23,14 +23,17 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.background import ProcId
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.ids import SessionId
+from hermes.gateway import texts
 from hermes.gateway.config import HomeChannel
 from hermes.gateway.delivery.feed import Later
-from hermes.gateway.inbound import slash_host
+from hermes.gateway.inbound import answers, slash_host
+from hermes.gateway.inbound.answers import Answered
+from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
-from hermes.rpc.types import TurnId
-from hermes.slash import Busy, registry
-from hermes.slash.reply import SkillLine
+from hermes.rpc.types import ClarifyQuestion, TurnId
+from hermes.slash import Busy, registry, split
+from hermes.slash.reply import Choice, Pick, SkillLine
 from hermes.tools.exec.egress import report
 
 if TYPE_CHECKING:
@@ -54,6 +57,26 @@ class Confirm:
     then: str = ""   # the slash line to run once approved (`/undo now 2`); empty: `/new` with `title`
 
 
+@dataclass(frozen=True, slots=True)
+class Asking:
+    """A command waiting for its user's pick (`slash.Pick`, e.g. a plugin's `ask_choice`): asked as `main` asks
+    it in a chat, as a clarify question (gateway/plugin_command_choice.py), and run again with the answer."""
+
+    line: str
+    pick: Pick
+    requester: Sender
+    chat: ChatRef
+
+    def question(self) -> ClarifyQuestion:
+        """The pick as the clarify question a typed reply is read against (`inbound.answers`)."""
+        return ClarifyQuestion(id="pick", question=self.pick.title, choices=tuple(_shown(c) for c in self.pick.choices))
+
+
+def _shown(choice: Choice) -> str:
+    """`main`'s shown label: the description rides after the label (`plugin_choices._options`)."""
+    return f"{choice.label} — {choice.detail}" if choice.detail else choice.label
+
+
 def confirm_buttons(confirm_id: str, labels: Strings) -> tuple[tuple[Button, ...], ...]:
     return ((Button(labels("platform.telegram.slash_confirm.approve_once"), f"sc:once:{confirm_id}"),
              Button(labels("platform.telegram.slash_confirm.always_approve"), f"sc:always:{confirm_id}")),
@@ -64,6 +87,7 @@ class Commands:
     def __init__(self, runtime: Runtime) -> None:
         self.runtime = runtime
         self.confirms: dict[str, Confirm] = {}
+        self.asking: dict[SessionId, Asking] = {}   # a command's pick waiting for its user, per conversation
         # The turn `/stop` asked to stop, per session: it unwinds for a moment after "Stopped" is said, and
         # `main` treats the session as idle from that answer on (`_interrupt_and_clear_session`).
         self.stopping: dict[str, TurnId] = {}
@@ -155,6 +179,16 @@ class Commands:
             case "restart":
                 await rt.say(session, target, rt.labels("gateway.restart.restarting"))
                 rt.request_restart(inbound.chat)
+            case _ if command is None and registry().replacement(typed) is None and (plugin := await asyncio.to_thread(
+                    slash_host.run_plugin, rt, inbound, session, f"/{typed} {rest}".rstrip(), running=running,
+                    admin=self._admin(served, inbound), deliver=self._deliverer(session, target), picked=())):
+                answer, _seed, _asked, pick = plugin   # an enabled plugin's command (main runs them in chats)
+                self.asking.pop(session, None)
+                if pick is not None:
+                    await self._offer(session, target, Asking(f"/{typed} {rest}".rstrip(), pick, inbound.sender,
+                                                              inbound.chat))
+                elif answer:
+                    await rt.say(session, target, answer)
             case _ if command is None and registry().replacement(typed) is None:
                 skill = await asyncio.to_thread(slash_host.skill_check, rt, inbound.chat.platform, session, typed, rest)
                 if skill is None:
@@ -167,10 +201,14 @@ class Commands:
             case _ if running and command is not None and command.busy is Busy.REJECT:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:
-                answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
-                                                             f"/{typed} {rest}".rstrip(), running=running,
-                                                             admin=self._admin(served, inbound),
-                                                             deliver=self._deliverer(session, target))
+                line = f"/{typed} {rest}".rstrip()
+                self.asking.pop(session, None)   # a new command: an earlier one's pick is not answered any more
+                answer, seed, asked, pick = await asyncio.to_thread(
+                    slash_host.run, rt, inbound, session, line, running=running, admin=self._admin(served, inbound),
+                    deliver=self._deliverer(session, target), picked=())
+                if pick is not None:
+                    await self._offer(session, target, Asking(line, pick, inbound.sender, inbound.chat))
+                    return
                 if asked is not None:
                     await self._ask(served, inbound, target, route, Confirm(
                         secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
@@ -285,9 +323,47 @@ class Commands:
             await self._reset(inbound, target, route, confirm.title, suffix=suffix)
             return
         running = rt.app.services.live.running(route.live_session) is not None
-        answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
-                                                        running=running, deliver=self._deliverer(route.session, target))
+        answer, _seed, _asked, _pick = await asyncio.to_thread(
+            slash_host.run, rt, inbound, route.session, confirm.then, running=running,
+            deliver=self._deliverer(route.session, target))
         await rt.say(route.session, target, answer + suffix)
+
+    async def _offer(self, session: SessionId, target: ReplyTarget, asking: Asking) -> None:
+        self.asking[session] = asking
+        question = asking.question()
+        await self.runtime.say(session, target, texts.clarify_card(question.question, question.choices))
+
+    async def answer_pick(self, served: Platform, inbound: Inbound, target: ReplyTarget, session: SessionId,
+                          text: str) -> Answered:
+        """A chat message while a command waits for its user's pick, read as `main` reads a typed clarify reply: a
+        choice (its number or words) runs the command again with it, and its answer (or its next question) is
+        said; "skip" cancels it (the command's own cancel words); a selection that picks nothing waits for
+        another try; prose is no answer: the pick is dropped (cancelled) and the message goes on as the chat's
+        next message. Someone else's message is no answer at all."""
+        asking = self.asking.get(session)
+        rt = self.runtime
+        if (asking is None or inbound.sender.id != asking.requester.id
+                or not rt.same_chat(served, asking.chat, inbound)):
+            return Answered.NO
+        read = answers.read(asking.question(), text)
+        if isinstance(read, answers.Retry):
+            return Answered.YES
+        del self.asking[session]
+        keys = {_shown(choice): choice.key for choice in asking.pick.choices}
+        key = keys.get(read.value, "") if isinstance(read, answers.Picked) and isinstance(read.value, str) else ""
+        running = rt.app.services.live.running(live_session(session)) is not None
+        ran = slash_host.run_plugin if registry().resolve(split(asking.line)[0]) is None else slash_host.run
+        again = await asyncio.to_thread(ran, rt, inbound, session, asking.line, running=running,
+                                        admin=self._admin(served, inbound), deliver=self._deliverer(session, target),
+                                        picked=(*asking.pick.picked, key))
+        if again is None:   # its plugin is gone meanwhile
+            return Answered.MOVED_ON if isinstance(read, answers.Prose) else Answered.YES
+        answer, _seed, _asked, pick = again
+        if pick is not None:
+            await self._offer(session, target, replace(asking, pick=pick))
+        elif answer:
+            await rt.say(session, target, answer)
+        return Answered.MOVED_ON if isinstance(read, answers.Prose) else Answered.YES
 
     def _deliverer(self, session: SessionId, target: ReplyTarget) -> Later:
         """What the command sends the chat that sent it, later and from any thread (`feed.Later`)."""

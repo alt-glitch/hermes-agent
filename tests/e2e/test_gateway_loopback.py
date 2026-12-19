@@ -106,7 +106,7 @@ def gateway(tmp_path: Path) -> Iterator[Gateway]:
     def start(steps: list[dict[str, Any]], config: str, environ: dict[str, str]) -> tuple[Chat, Path]:
         extra.update(environ)
         home, log = tmp_path / "home", tmp_path / "requests.jsonl"
-        home.mkdir()
+        home.mkdir(exist_ok=True)   # a test may lay files in it first (a plugin `main` installed)
         server = fake_provider.serve(steps, log)
         servers.append(server)
         (home / "config.yaml").write_text(
@@ -500,6 +500,61 @@ def test_a_saved_display_change_applies_to_the_next_message(gateway, tmp_path: P
     chat.until(lambda f: f["op"] == "send" and f["text"] == "second")
     progress = [f for f in chat.frames if f["op"] in ("send", "edit") and f["text"].startswith("💻")]
     assert progress and progress[0]["text"] == "💻 terminal\n```\necho hi\n```"
+
+
+DELEGATION = """\
+plugins:
+  enabled: [advanced-delegation]
+delegation:
+  model: helper-model
+  backends:
+    model_map:
+      options:
+        - {name: fast, description: Cheap and quick., provider: openrouter, model: google/gemini-3-flash-preview}
+      default: fast
+"""
+
+
+def _delegation(gateway: Gateway, tmp_path: Path) -> Chat:
+    """A chat on a home with the shipped advanced-delegation port, whose `/delegation` asks (`ask_choice`)."""
+    previous = tmp_path / "home" / "plugins" / "advanced-delegation"   # what `main` installed
+    previous.mkdir(parents=True)
+    (previous / "plugin.yaml").write_text("name: advanced-delegation\nversion: 1.2.1\nkind: standalone\n")
+    chat, _log = gateway([], DELEGATION)
+    return chat
+
+
+def _said_next(chat: Chat, text: str) -> str:
+    seen = len(chat.said())
+    chat.send(text)
+    chat.until(lambda _f: len(chat.said()) > seen)
+    return chat.said()[seen]
+
+
+def test_a_command_that_asks_is_asked_in_the_chat_and_runs_with_the_answers(gateway, tmp_path: Path) -> None:
+    """`main` asks a plugin command's choice in a chat as a clarify question (gateway/plugin_command_choice.py:
+    the numbered list answered by a typed reply) and the command goes on with the answer; one question at a time."""
+    chat = _delegation(gateway, tmp_path)
+    first = _said_next(chat, "/delegation")
+    assert first.startswith("❓ Delegation mode: Default. Switch to:\n  1. Default (current)")
+    assert "\n  2. Model routes" in first
+    assert "Reply with the number, the option text, or your own answer." in first
+    seen = len(chat.said())
+    chat.send("7")   # an out-of-range number: no answer, the question waits for another try (nothing said)
+    chat.send("2")
+    chat.until(lambda _f: len(chat.said()) > seen)
+    assert chat.said()[seen].startswith("❓ Use Model routes from:\n  1. ")
+    done = _said_next(chat, "1")
+    assert done.startswith("Delegation mode: Model routes, saved. It takes effect from the next session")
+    saved = YAML(typ="safe").load((tmp_path / "home" / "config.yaml").read_text())
+    assert saved["delegation"]["backend"] == "model_map"
+
+
+def test_skip_cancels_a_commands_question_with_its_own_words(gateway, tmp_path: Path) -> None:
+    chat = _delegation(gateway, tmp_path)
+    assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
+    assert _said_next(chat, "skip").startswith("Delegation mode: Default\n  1. Default")   # its typed listing
+    assert "backend" not in YAML(typ="safe").load((tmp_path / "home" / "config.yaml").read_text())["delegation"]
 
 
 def test_typing_indicator_off_sends_no_typing(gateway) -> None:

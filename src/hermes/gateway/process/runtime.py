@@ -476,7 +476,9 @@ class Runtime:
             return
         answered = Answered.NO
         if not events and not self.bursts.holding(route.session):
-            answered = await self._answer_prompt(route.session, served, inbound, target, text)
+            answered = await self.commands.answer_pick(served, inbound, target, route.session, text)
+            if answered is Answered.NO:
+                answered = await self._answer_prompt(route.session, served, inbound, target, text)
         if answered is Answered.YES:
             self.ledger.bind([request], route.session, None)
             return
