@@ -258,7 +258,7 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
         # The user's computer keeps its own sudo: this host's password and cache never go there (`main` device.py).
         piped = None if env.backend.name == "device" else sudo.piped(request.command, ctx,
                                                                       partial(_nopasswd, env, cwd, ctx))
-        command, feed = ((sudo_askpass.with_timeout(piped.command, timeout), piped.stdin) if piped
+        command, feed = ((sudo_askpass.with_timeout(piped.command, units.seconds(timeout)), piped.stdin) if piped
                          else (request.command, None))
         if piped is not None and env.backend.name != "local":
             sudo.note_sent(env.backend.name, ctx)

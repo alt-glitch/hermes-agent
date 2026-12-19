@@ -11,6 +11,8 @@ aa3155aa0a, 06bd103ae1, 994ef1a2c4, c2c1d734ff, 2a316bd54d, f851d7857f, 4d9411ec
 6905478e5d, d41dbd0535, 0c78a86b39, 2d88ddcbf2.
 """
 
+from hermes.core.units import Seconds
+
 # Placeholder for the watchdog's ``read -t`` seconds, filled with the command's timeout (`with_timeout`).
 TIMEOUT_TOKEN = "__HERMES_SUDO_ASKPASS_T__"
 
@@ -132,7 +134,7 @@ def prologue(count: int, background: bool, sudo_words: tuple[str, ...]) -> str:
             .replace("@TIMEOUT@", TIMEOUT_TOKEN).replace("@BG@", "1" if background else "0"))
 
 
-def with_timeout(command: str, seconds: float) -> str:
+def with_timeout(command: str, seconds: Seconds) -> str:
     """*command*'s prologue told how long a backgrounded sudo is served after the shell exits: its timeout + 30 s
     (`fill_timeout_token`). Any other command is returned as given."""
     if not command.startswith(_PROLOGUE_HEAD):
