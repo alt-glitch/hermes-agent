@@ -477,4 +477,4 @@ def test_doctor_in_a_container_matches_main(name: str, tmp_path: Path) -> None:
     rows = [[re.sub(r"^  \d+\. ", "  N. ", line) for line in out.replace(str(root), "<ROOT>").splitlines()
              if any(word in line for word in ("container", "Docker", "Podman", "SSH"))]
             for out, root in ((new[0], ours), (old[0], theirs))]
-    assert rows[0] == rows[1], "\n".join(new[0].split("─" * 60)[-1:] + ["----- main:"] + old[0].split("─" * 60)[-1:])
+    assert rows[0] == rows[1], "\n".join((new[0].split("─" * 60)[-1], "----- main:", old[0].split("─" * 60)[-1]))
