@@ -231,6 +231,33 @@ def test_new_asks_with_buttons_and_a_press_resets(world: World) -> None:
     assert standin.sent()[-1]["text"].startswith("✨")
 
 
+def test_a_pressed_approval_card_shows_who_answered_and_loses_its_buttons(world: World, tmp_path: Path) -> None:
+    """`main`'s Slack after a press (`_handle_approval_action`, `_finalize_interactive_message`): the command runs
+    and the card is updated: its section without the deadline line, a context line "✅ Approved once by Alice"
+    (the clicker's name), no buttons; the update's text is that line."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin, home, _log = world([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+                                 {"text": "Removed."}])
+    _connected(standin, home)
+    standin.user_says("delete it")
+    standin.wait(lambda: any(m.get("blocks") for m in standin.sent()), timeout=60)
+    card = dict(next(m for m in standin.messages.values() if m.get("blocks")))
+    section = card["blocks"][0]["text"]["text"]
+    deadline = "\n\nIf you don't answer within 5 minutes it will NOT run."
+    assert section.endswith(deadline)
+    once = next(e["value"] for block in card["blocks"] if block["type"] == "actions" for e in block["elements"]
+                if e["value"].startswith("ea:once:"))
+    standin.press(card, once)
+    standin.wait(lambda: any(m["text"] == "Removed." for m in standin.sent()), timeout=60)
+    standin.wait(lambda: standin.sent("chat.update"), timeout=30)
+    [update] = standin.sent("chat.update")
+    assert update["ts"] == card["ts"] and update["text"] == "✅ Approved once by Alice"
+    assert update["blocks"] == [{"type": "section", "text": {"type": "mrkdwn", "text": section.removesuffix(deadline)}},
+                                {"type": "context", "elements": [{"type": "mrkdwn", "text": "✅ Approved once by Alice"}]}]
+    assert not target.exists()
+
+
 def test_files_in_and_out(world: World, tmp_path: Path) -> None:
     report = tmp_path / "report.txt"
     report.write_text("the numbers\n")

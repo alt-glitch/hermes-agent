@@ -22,17 +22,18 @@ import logging
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core import units
 from hermes.core.background import Process, Signalled
 from hermes.core.ids import SessionId
+from hermes.core.media_delivery import Checked
 from hermes.core.paths import user_home
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
-from hermes.gateway.delivery import files, render
+from hermes.gateway.delivery import files, images, render
 from hermes.gateway.delivery import footer as footers
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.voice import TurnSpeech
@@ -41,13 +42,18 @@ from hermes.gateway.hooks import SessionHooks
 from hermes.gateway.inbound import media
 from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.types import (
-    Button,
     Buttons,
     MediaKind,
+    OutApproval,
+    Outbound,
     Outcome,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
+    SendResult,
 )
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart, Usage
@@ -62,6 +68,7 @@ PROGRESS_EVERY = 1.5   # the progress message is edited at most this often (`mai
 # The background review's line (`hermes.agent.review`), told apart by its text as `main`'s own Discord
 # adapter tells it apart (`plugins/platforms/discord/adapter.py:227`).
 REVIEW = re.compile(r"^\s*💾\s*Self-improvement review:")
+CARDS = 64   # approval cards kept to redraw once pressed (a press after the question closed still finds its card)
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +153,15 @@ class Answered:
 
 
 @dataclass(frozen=True, slots=True)
+class Resolved:
+    """A press settled the approval card of *prompt* (or found it no longer waiting): the card shows the outcome."""
+
+    prompt: str
+    target: ReplyTarget
+    resolution: Resolution
+
+
+@dataclass(frozen=True, slots=True)
 class Retarget:
     """The running turn took a later message into itself (redirect): its writes answer that one."""
 
@@ -198,7 +214,8 @@ class Served:
     reactions: Reactions | None = None
     started: float = field(default_factory=time.monotonic)
     held: tuple[Reply, str] | None = None   # the final reply, held until the turn ends to carry the footer
-    held_files: list[media.Directive] = field(default_factory=list)   # the final reply's files, sent after it
+    # the final reply's files and linked pictures, and whether it had no words: sent after it at the turn's end
+    held_files: tuple[list[media.Directive], list[images.Linked], bool] | None = None
 
 
 def _to_bot(served: Served) -> bool:
@@ -210,7 +227,7 @@ def text_of(message: Message) -> str:
     return "".join(part.text for part in message.parts if isinstance(part, TextPart))
 
 
-type Item = ev.Event | Say | Result | File | Answered | Retarget
+type Item = ev.Event | Say | Result | File | Answered | Retarget | Resolved
 
 
 class Feed:
@@ -223,6 +240,7 @@ class Feed:
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
         self.prompts: dict[str, tuple[Prompt, ReplyTarget, Sender | None]] = {}
+        self.cards: dict[str, Reply] = {}   # approval cards with buttons, by prompt, newest last (`CARDS`)
         # a clarify's answers so far, by prompt: its questions are put one at a time, as `main` does in chats
         self.clarified: dict[str, dict[str, str | tuple[str, ...] | None]] = {}
         self.listeners: list[Callable[[ev.Event], None]] = []
@@ -289,6 +307,9 @@ class Feed:
             served = self.turns.get(item.turn)
             if served is not None:
                 served.target = item.target
+            return
+        if isinstance(item, Resolved):
+            await self._resolved(item)
             return
         if not isinstance(item, Say | Result | File | Answered):
             for listener in list(self.listeners):
@@ -420,6 +441,7 @@ class Feed:
         if "MEDIA:" in text or "[[" in text:
             files, text = await asyncio.to_thread(media.directives, text, home=self.runtime.home,
                                                   policy=self.runtime.settings.media)
+        linked, text = images.extract(text)
         caps = served.lane.caps
         if text and len(served.lane.pieces(text)) > caps.max_parts and MediaKind.DOCUMENT in caps.files:
             path = await asyncio.to_thread(media.long_reply, self.runtime.home.path, text)
@@ -427,24 +449,24 @@ class Feed:
             text = ""
             served.shown = True
         final = not has_calls and message.display_kind not in ("failed_turn", "hidden")
-        if final and files and self.runtime.footer(served.target.chat).enabled:
+        footed = final and self.runtime.footer(served.target.chat).enabled
+        if footed and (files or linked):
             # `main` sends a final reply's pictures after its words, the footer under the words when they had not
             # gone out yet, else on the last picture's caption (#74547): both wait for the turn's end
             await self._release(served, "")
-            served.held_files = files
+            served.held_files = (files, linked, not text)
             for directive in files:
                 served.speech.sent.add(directive.path)
-            files = []
+            files, linked = [], []
             if not text:
                 return
         if text:
             reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
-            if (final and not reply.parts and not self.streaming.enabled
-                    and self.runtime.footer(served.target.chat).enabled):
+            if footed and not reply.parts and not self.streaming.enabled:
                 # `main` appends the footer to the final reply it sends: hold it for the turn's end (an earlier
                 # reply held so goes out as it was). Streamed, the reply has gone out by then and the footer
                 # follows it on its own (`send_trailing_footer`), even where a draft previewed it.
-                if not served.held_files:
+                if served.held_files is None:
                     await self._release(served, "")
                 served.held, served.shown, served.speech.reply = (reply, text), True, text
                 return
@@ -456,9 +478,58 @@ class Feed:
                 await self._say(served, texts.DELIVERY_FAILED)
         for directive in files:
             served.speech.sent.add(directive.path)
-            caption = media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
-            if await self._send_file(served, directive, caption):
+        await self._media(served, files, linked, alone=not text)
+
+    async def _media(self, served: Served, files: list[media.Directive], linked: list[images.Linked], *,
+                     alone: bool, footer: str = "") -> bool:
+        """A reply's files and the pictures it links, as `main` sends them after its words: a long reply's
+        document first, then the pictures (grouped as the platform's messages carry them), then the other files.
+        *alone*: there were no words (a long reply's document then carries its caption). *footer*: put on the
+        last picture's caption where the platform's caption holds it; True when it was."""
+        caps = served.lane.caps
+        long_reply = files[0] if files and files[0].path.name.startswith("reply-") and alone else None
+        if long_reply is not None and await self._send_file(served, files.pop(0), media.LONG_REPLY_CAPTION):
+            served.shown = True
+        pictures = [d for d in files if d.kind is MediaKind.IMAGE] if MediaKind.IMAGE in caps.files else []
+        limit = self.runtime.caption_chars(served.target.chat.platform)
+        captioned = pictures[-1] if footer and pictures and limit is not None and len(footer) <= limit else None
+        local = [OutFile(str(d.path), MediaKind.IMAGE, footer if d is captioned else None) for d in pictures]
+        # `main` sent a streamed reply's pictures as one batch, its files first (run_notifications
+        # _deliver_media_from_response); otherwise the linked ones, then the files (base _deliver_attachments).
+        batches = [[*local, *linked]] if self.streaming.enabled else [list(linked), local]
+        carried = False
+        checked = {str(d.path): d.checked for d in pictures if d.checked is not None}
+        for batch in batches:
+            fates = await images.send_all(batch, served.target, caps, self._writer(served, checked), self._fetcher())
+            served.shown = served.shown or any(fate is not images.Sent.NOTHING for fate in fates)
+            for picture, fate in zip(batch, fates, strict=True):
+                if isinstance(picture, OutFile) and fate is images.Sent.NOTHING:
+                    await self._say(served, texts.MEDIA_FAILED.format(kind=MediaKind.IMAGE.value))
+                elif isinstance(picture, OutFile) and picture.caption is not None:
+                    carried = True
+        for directive in files:
+            if directive not in pictures and await self._send_file(served, directive, None):
                 served.shown = True
+        return carried
+
+    @staticmethod
+    def _writer(served: Served, checked: Mapping[str, Checked] | None = None) -> images.Write:
+        """Each write of pictures; a file among them that was checked is sent only as it was then (harness 65)."""
+        async def send(out: Outbound) -> SendResult:
+            items = out.native.items if isinstance(out.native, OutPictures) else (out.native,)
+            for item in items:
+                found = checked.get(item.path) if checked and isinstance(item, OutFile) else None
+                if found is not None and not await asyncio.to_thread(found.unchanged):
+                    return SendResult.refused("the file changed after it was checked")
+            return await served.lane.adapter.send(out)
+
+        async def write(out: Outbound) -> SendResult:
+            return await served.lane.write(lambda: send(out), served.target.chat)
+        return write
+
+    def _fetcher(self) -> images.Fetcher:
+        runtime = self.runtime
+        return images.Fetcher.of(runtime.home.path, runtime.tree, runtime.environ)
 
     async def _send_file(self, served: Served, directive: media.Directive, caption: str | None) -> bool:
         return await self._attach(served.lane, served.target, directive, caption)
@@ -490,15 +561,18 @@ class Feed:
         self.prompts[prompt.id] = (prompt, served.target, requester)
         match prompt:
             case ApprovalPrompt() if served.lane.caps.buttons:
-                labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
-                row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
+                choices = texts.approval_choices(prompt.id, prompt.choices, self.runtime.labels)
                 # worded from approvals.timeout as `main` words it, not from the time left (a late card)
                 section = self.runtime.tree.get("approvals")
                 limit = timeout_of(section if isinstance(section, Mapping) else {})
                 window = (texts.approval_window(limit, self.runtime.labels)
                           if prompt.expires_at is not None else None)
-                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
-                                buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
+                self.cards[prompt.id] = await self._say(
+                    served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
+                    buttons=texts.approval_rows(choices),
+                    approval=texts.approval_parts(prompt.detail, prompt.title, window, choices))
+                while len(self.cards) > CARDS:
+                    self.cards.pop(next(iter(self.cards)))
             case ApprovalPrompt():
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
                 await self._say(served, card)
@@ -543,22 +617,17 @@ class Feed:
         """Show the reply held for the footer, with *footer* under it when there is one, then the files held with
         it; a footer the words did not carry rides the last picture's caption where the platform's caption holds
         it (`main`'s `footer_onto_photo_caption`). True when *footer* went out with them."""
-        held, files, served.held, served.held_files = served.held, served.held_files, None, []
+        held, media_held, served.held, served.held_files = served.held, served.held_files, None, None
         carried = False
         if held is not None:
             reply, text = held
             carried = bool(footer)
             if not await reply.show(f"{text}\n\n{footer}" if footer else text, final=True) and reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
-        limit = self.runtime.caption_chars(served.target.chat.platform)
-        pictures = [n for n, directive in enumerate(files) if directive.kind is MediaKind.IMAGE]
-        captioned = (pictures[-1] if footer and not carried and pictures and limit is not None
-                     and len(footer) <= limit else None)
-        for n, directive in enumerate(files):
-            caption = footer if n == captioned else None
-            if await self._send_file(served, directive, caption):
-                served.shown = True
-                carried = carried or caption is not None
+        if media_held is not None:
+            files, linked, alone = media_held
+            carried = await self._media(served, files, linked, alone=alone, footer="" if carried else footer) \
+                or carried
         return carried
 
     async def _footer(self, served: Served, usage: Usage) -> str:
@@ -593,7 +662,7 @@ class Feed:
         await self._show_progress(served)
         footer, carried = "", False
         try:
-            shown = served.shown or bool(served.held_files)
+            shown = served.shown or served.held_files is not None
             footer = await self._footer(served, usage) if outcome == "answered" and shown else ""
         finally:   # the footer never costs the reply it goes under
             carried = await self._release(served, footer)
@@ -672,11 +741,34 @@ class Feed:
         await Reply(served.lane, ReplyTarget(served.target.chat), key=f"notice:{time.monotonic_ns()}").show(
             text, final=True)
 
-    async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
+    async def _say(self, served: Served, text: str, *, buttons: Buttons = (),
+                   approval: OutApproval | None = None) -> Reply:
+        reply = Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons,
+                      approval=approval)
         if _to_bot(served):   # a known bot gets the model's reply and nothing else (`main` bot_peer_notices)
+            return reply
+        await reply.show(text, final=True)
+        return reply
+
+    async def _resolved(self, item: Resolved) -> None:
+        """The pressed card redrawn with what the press came to and no buttons (`main` edited it in place):
+        edited where the platform edits, else the outcome sent after it. A card no longer held (pressed before,
+        or before a restart) that was no longer waiting gets the gateway's "expired" line instead."""
+        reply = self.cards.pop(item.prompt, None)
+        card = reply.approval if reply is not None else None
+        if reply is None or card is None or not reply.parts:
+            lane = self.runtime.lane(item.target.chat)
+            if item.resolution.decision is None and lane is not None:
+                await Reply(lane, item.target, key=f"say:{time.monotonic_ns()}").show(texts.APPROVAL_EXPIRED,
+                                                                                       final=True)
             return
-        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,
-                                                                                                        final=True)
+        drawn = replace(card, resolved=item.resolution)
+        if reply.lane.caps.edit:
+            reply.buttons, reply.approval = (), drawn
+            await reply.show(texts.resolved_card(card, item.resolution, self.runtime.labels), final=True)
+            return
+        await Reply(reply.lane, item.target, key=f"say:{time.monotonic_ns()}", approval=drawn).show(
+            texts.resolution_line(item.resolution, self.runtime.labels), final=True)
 
     def _next_flush(self) -> float | None:
         dues = [s.progress.updated + PROGRESS_EVERY for s in self.turns.values() if s.progress.due]
@@ -696,7 +788,10 @@ class Feed:
             if not served.buffers or now - served.flushed_at < self.streaming.edit_interval:
                 continue
             served.flushed_at = now
-            for message, text in list(served.buffers.items()):
+            for message, raw in list(served.buffers.items()):
+                text = images.hide(raw)
+                if images.pending(text):
+                    continue
                 if len(text.strip()) < self.streaming.buffer_threshold and message not in served.replies:
                     continue
                 if await self._draft(served, message, text):

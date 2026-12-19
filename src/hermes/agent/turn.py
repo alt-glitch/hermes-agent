@@ -827,8 +827,11 @@ def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall], limit: u
                 runs.append(Ran(ToolOutcome(text, Status.TIMED_OUT, deferred_tool=name if name != call.name else None),
                                 0, False, limit))
     jobs.close(units.seconds(0) if any(end is None for end in ended) else None)
-    for end in ended:
+    for cancel, end in zip(own, ended, strict=True):
         if isinstance(end, Raised):
+            if isinstance(end.error, Cancelled) and cancel.stop is not None:
+                # stopped from inside the call (its profile moved): the turn stops for the same reason
+                turn.cancel.set(cancel.stop)
             raise end.error
     return runs
 

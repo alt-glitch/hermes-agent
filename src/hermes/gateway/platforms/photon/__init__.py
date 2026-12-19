@@ -40,6 +40,7 @@ from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
     Identity,
+    ImageLinks,
     MediaKind,
     MediaRef,
     Outbound,
@@ -78,7 +79,7 @@ class PhotonAdapter:
         self.gate = gate
         self.markdown = markdown
         self.caps = AdapterCaps(max_len=MAX_LEN, typing=True, typing_every=5.0, reactions=reactions,
-                                files=frozenset(MediaKind) - {MediaKind.STICKER})
+                                files=frozenset(MediaKind) - {MediaKind.STICKER}, image_links=ImageLinks.FILE)
         self.memory = Memory()
         self._blobs: OrderedDict[str, bytes] = OrderedDict()
         self._reacted: OrderedDict[tuple[str, str], None] = OrderedDict()

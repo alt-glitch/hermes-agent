@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.integration.signal_standin import StandIn
 
-from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound
+from capabilities.harness import FILES, REACT, TYPING, Rig, Step, downloaded, file, inbound, linked, pictures
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.signal import SignalAdapter, create
 from hermes.gateway.platforms.signal.inbound import translate
@@ -23,6 +23,8 @@ ALICE_UUID = "8f7e6d5c-0000-4000-8000-000000000001"
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
@@ -90,9 +92,22 @@ def prepare(standin: StandIn, step: Step, files: Path) -> None:
 def received(standin: StandIn, step: Step) -> list[dict[str, Any]] | dict[str, Any]:
     calls = [{"method": c["method"], "params": c["params"]} for c in list(standin.calls)
              if c["method"] != "listAccounts"]
+    if step.op in ("linked", "pictures"):
+        calls = [_alt_kept(c, step) for c in downloaded(calls, step)]
     if step.op != "react":
         return calls
     return {"shown": reactions_shown(calls), "other": [c for c in calls if c["method"] != "sendReaction"]}
+
+
+def _alt_kept(call: dict[str, Any], step: Step) -> dict[str, Any]:
+    """`main` sends a reply's pictures as one batch with one empty body, so the alt texts are dropped; the
+    rewrite sends the batch with its alt texts as the message, one per line (REASONS row "a picture a reply
+    links"). Asserted: `main`'s empty body on the attachment send reads as the alt texts."""
+    params = call["params"]
+    alts = [step.args["alt"]] if step.op == "linked" else [i["alt"] for i in step.args["items"] if i["alt"]]
+    if call["method"] == "send" and params.get("attachments") and params.get("message") == "":
+        return {**call, "params": {**params, "message": "\n".join(alts)}}
+    return call
 
 
 def reactions_shown(calls: list[dict[str, Any]]) -> list[tuple[str, int, str]]:

@@ -34,6 +34,28 @@ const chooseAgent = async (app: AppWindow, name: string) => {
 /** The search in the Market's tools row (the bar's second row). */
 const SEARCH = '[data-catalog-toolbar] input'
 
+/** A skill's card (main's catalogue card: an installed skill is `installed:<name>`, an offer its identifier). */
+const skillCard = (name: string) => `[data-entry-id="installed:${name}"]`
+const openCard = (selector: string) => `${selector} button[aria-haspopup=dialog]`
+
+/** The Skills tab as main's Installed quick filter shows it: every installed skill as a plain grid
+ *  (the discovery page features and shelves only some of them). */
+const installedSkills = async (app: AppWindow) => {
+  const item = `[...document.querySelectorAll('[data-catalog-toolbar] [data-slot="segmented-control"] button')].find(b=>b.innerText.trim().startsWith('Installed'))`
+  await app.waitFor(`!!(${item})`, 'Installed filter')
+  await app.eval(`(${item}).getAttribute('aria-pressed')==='true' || (${item}).click()`)
+  await app.waitFor(`(${item}).getAttribute('aria-pressed')==='true'`, 'Installed filter on')
+}
+
+/** An item of the Skills tab's bulk menu (main ListStripMenu: All, Disable unused). */
+const bulk = async (app: AppWindow, label: string) => {
+  await app.eval(`document.querySelector('[data-skills-bulk-menu]').focus()`)
+  await app.press('Enter')
+  const item = `[...document.querySelectorAll('[role=menuitem]')].find(i=>i.innerText.trim()===${JSON.stringify(label)})`
+  await app.waitFor(`!!(${item}) && (${item}).getAttribute('aria-disabled')!=='true'`, label)
+  await app.eval(`(${item}).click()`)
+}
+
 const switchState = async (app: AppWindow, name: string, enabled: boolean) => {
   const selector = `[role="switch"][aria-label="${name}"]`
   await app.waitFor(`!!document.querySelector('${selector}[aria-checked="${enabled}"]:enabled')`, selector)
@@ -54,9 +76,11 @@ test(`portal: capabilities launch a skill in the selected agent and persist tool
   let route = ''
   await guard(w, app, 'capabilities-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=skills"')
+    await installedSkills(app)
     await switchState(app, 'trip-log', true)
     await chooseAgent(app, 'scout')
     await app.waitFor("location.hash.includes('agentProfile=scout')", 'agent switch')
+    await installedSkills(app)
     await app.click(await switchState(app, 'trip-log', true))
     await switchState(app, 'trip-log', false)
     expect(readFileSync(join(other, 'config.yaml'), 'utf8')).toContain('trip-log')
@@ -65,11 +89,12 @@ test(`portal: capabilities launch a skill in the selected agent and persist tool
     await app.click(await switchState(app, 'terminal', true))
     await switchState(app, 'terminal', false)
     await app.click('[role="tab"][data-tab-id="skills"]')
+    await installedSkills(app)
     await app.click(await switchState(app, 'trip-log', false))
     await switchState(app, 'trip-log', true)
     await app.eval(`document.querySelector('${SEARCH}').focus()`)
     await app.type('travel log')
-    await app.click('[data-skill="trip-log"] .cap-open')
+    await app.click(openCard(skillCard('trip-log')))
     await app.waitFor(
       `document.querySelector('.cap-doc')?.innerText.includes('Scout skill instructions')`,
       'scoped preview',
@@ -108,7 +133,7 @@ test(`portal: capabilities launch a skill in the selected agent and persist tool
     await switchState(next, 'terminal', true)
     await next.eval('location.hash="#/capabilities?tab=skills&agentProfile=missing"')
     await next.waitFor(
-      "!!document.querySelector('.market-page [role=alert]') && !document.querySelector('.cap-grid')",
+      "!!document.querySelector('.market-page [role=alert]') && !document.querySelector('[data-entry-id^=\"installed:\"]')",
       'removed owner refused',
     )
   })
@@ -142,8 +167,9 @@ test(`portal: capabilities lock a skill, save a user edit and recover from a con
   }
   await guard(w, app, 'skill-edit-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=skills"')
+    await installedSkills(app)
     await switchState(app, 'trip-log', true)
-    await app.click('[data-skill="trip-log"] .cap-open')
+    await app.click(openCard(skillCard('trip-log')))
     await dialogButton(app, 'Lock')
     await app.waitFor("!!document.querySelector('[role=dialog] [aria-pressed=true]')", 'lock')
     await append('User edit.')
@@ -182,9 +208,12 @@ test(`portal: optional skill preview covers scripts, rejects changes and survive
   appendFileSync(join(w.home, '.env'), `HERMES_OPTIONAL_SKILLS=${optional}\n`)
   const installed = join(w.home, 'skills', 'writing', 'river-walk', 'scripts', 'notes.py')
   const app = await w.launch()
-  const offer = '[data-offer="official/writing/river-walk"] .cap-open'
+  const offer = openCard('[data-entry-id="official/writing/river-walk"]')
   await guard(w, app, 'skill-hub-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=hub"')
+    await app.waitFor(`!!document.querySelector('${SEARCH}')`, 'catalogue search')
+    await app.eval(`document.querySelector('${SEARCH}').focus()`)
+    await app.type('river')
     await app.waitFor(`!!document.querySelector('${offer}')`, 'available skill')
     await app.click(offer)
     await app.waitFor(
@@ -209,12 +238,20 @@ test(`portal: optional skill preview covers scripts, rejects changes and survive
   const next = await w.launch()
   await guard(w, next, 'skill-hub-reopen-portal', async () => {
     await next.eval('location.hash="#/capabilities?tab=skills"')
+    await installedSkills(next)
     await switchState(next, 'river-walk', true)
-    await next.click('[data-skill="river-walk"] .cap-open')
+    await next.click(openCard(skillCard('river-walk')))
     await dialogButton(next, 'Uninstall')
     await dialogButton(next, 'Confirm')
+    // The offer comes back in the full catalogue, not in the Installed view.
+    await next.waitFor(`!document.querySelector('${skillCard('river-walk')}')`, 'skill removed')
+    await next.eval(
+      `[...document.querySelectorAll('[data-catalog-toolbar] [data-slot="segmented-control"] button')].find(b=>b.innerText.trim()==='All').click()`,
+    )
+    await next.eval(`document.querySelector('${SEARCH}').focus()`)
+    await next.type('river')
     await next.waitFor(
-      `!!document.querySelector('${offer}') && !document.querySelector('[data-skill="river-walk"]')`,
+      `!!document.querySelector('${offer}') && !document.querySelector('${skillCard('river-walk')}')`,
       'offer restored',
     )
     expect(readFileSync(join(w.home, 'skills', '.hub', 'lock.json'), 'utf8')).not.toContain('river-walk')
@@ -234,20 +271,24 @@ test(`portal: skill bulk changes exclude used and essential skills and persist p
   const app = await w.launch()
   await guard(w, app, 'skill-bulk-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=skills"')
+    await installedSkills(app)
     await switchState(app, 'trip-log', true)
+    // main shows the use count in the skill's detail.
+    await app.click(openCard(skillCard('trip-log')))
     await app.waitFor(
-      `document.querySelector('[data-skill="trip-log"]')?.innerText.includes('used 3×')`,
+      `document.querySelector('[role=dialog] [data-skill-usage]')?.innerText.includes('used 3×')`,
       'usage count',
     )
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('[role=dialog]')", 'detail closed')
     await app.eval(`document.querySelector('${SEARCH}').focus()`)
     await app.type('travel')
     await app.waitFor(
-      `!!document.querySelector('[data-skill="hermes-agent"] [role=switch][aria-checked=true]:disabled')`,
+      `!!document.querySelector('${skillCard('hermes-agent')} [role=switch][aria-checked=true]:disabled')`,
       'protected manual',
     )
-    await app.eval(
-      `[...document.querySelectorAll('.cap-filters button')].find(b=>b.innerText.trim()==='Disable unused').click()`,
-    )
+    // Bulk means the whole agent (main skills-tab.tsx), never just the search result.
+    await bulk(app, 'Disable unused')
     await switchState(app, 'unused-notes', false)
     await switchState(app, 'trip-log', true)
     expect(readFileSync(join(w.home, 'config.yaml'), 'utf8')).not.toContain('hermes-agent')
@@ -255,11 +296,10 @@ test(`portal: skill bulk changes exclude used and essential skills and persist p
   const next = await w.launch()
   await guard(w, next, 'skill-bulk-reopen-portal', async () => {
     await next.eval('location.hash="#/capabilities?tab=skills"')
+    await installedSkills(next)
     await switchState(next, 'unused-notes', false)
     await switchState(next, 'trip-log', true)
-    await next.eval(
-      `[...document.querySelectorAll('.cap-filters button')].find(b=>b.innerText.trim()==='Enable all').click()`,
-    )
+    await bulk(next, 'All')
     await switchState(next, 'unused-notes', true)
     await next.eval('location.hash="#/capabilities?tab=toolsets"')
     await switchState(next, 'terminal', true)
@@ -282,24 +322,30 @@ test(`portal: Skill Hub search ranks the profile index, pages and previews offic
   appendFileSync(join(w.home, '.env'), `HERMES_OPTIONAL_SKILLS=${optional}\n`)
   const cache = join(w.home, 'skills', '.hub', 'index-cache')
   mkdirSync(cache, { recursive: true })
+  // main's index rows carry their identifier and source (build_skills_index.py); the live official folders and
+  // browse.sh's catalogue are fresh and empty, so the search never leaves the machine.
   const skills = Array.from({ length: 12 }, (_, i) => ({
     source: 'github',
     name: i === 11 ? 'notes' : `notes-${i}`,
-    resolved_github_id: `example/repo/writing/notes-${i}`,
+    identifier: `example/repo/writing/notes-${i}`,
   }))
   writeFileSync(join(cache, 'hermes-index.json'), JSON.stringify({ skills }))
+  writeFileSync(join(cache, 'browse_sh_catalog.json'), '{"skills":[]}')
+  writeFileSync(join(cache, 'official_optional_dirs.json'), '{"zz-none/unrelated": true}')
   const app = await w.launch()
   await guard(w, app, 'skill-search-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=skills"')
-    await app.waitFor("!!document.querySelector('[data-offer]')", 'catalog')
-    await app.click('.cap-filters button:has(.codicon-add)')
+    const hub = 'button[aria-label="Search the skill hub"]'
+    await app.waitFor(`!!document.querySelector('${hub}:enabled')`, 'catalog')
+    await app.click(hub)
     await app.waitFor("!!document.querySelector('[name=skill-query]')", 'Hub search')
     await app.eval("document.querySelector('[name=skill-query]').focus()")
     await app.type('notes')
     await dialogButton(app, 'Search')
+    // main's unified search: the builtin optional skill first, then the index's exact name before its prefixes.
     await app.waitFor(
-      "document.querySelector('[data-hub-result]')?.dataset.hubResult==='github/example/repo/writing/notes-11'",
-      'exact match first',
+      "[...document.querySelectorAll('[data-hub-result]')].slice(0,2).map(e=>e.dataset.hubResult).join()==='official/writing/notes-walk,example/repo/writing/notes-11'",
+      'optional skill, then exact match',
     )
     expect(await app.eval("document.querySelectorAll('[data-hub-result]').length")).toBe(10)
     await dialogButton(app, 'Next')
@@ -358,8 +404,9 @@ test(`portal: Hub updates protect local edits, reject changed proposals and pres
   const box = '[data-hub-update=stream] input'
   await guard(w, app, 'skill-updates-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=skills"')
+    await installedSkills(app)
     await switchState(app, 'stream', true)
-    await app.click('.cap-filters button:has(.codicon-cloud-download)')
+    await app.click('button[aria-label="Update installed"]')
     await app.waitFor(`!!document.querySelector('${box}')`, 'local edit warning')
     await dialogButton(app, 'Update installed (1)')
     await app.waitFor("!!document.querySelector('[data-hub-update=brook] [role=status]')", 'bulk update')

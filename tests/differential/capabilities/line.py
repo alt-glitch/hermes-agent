@@ -181,7 +181,7 @@ def _get(url: str) -> list[str]:
 async def served(adapter: Any, standin: StandIn, step: Step, files: Path) -> dict[str, Any]:
     assert step.op == "served_file"
     out = OutFile(str(files / step.args["name"]), MediaKind(step.args["kind"]))
-    sent = await adapter.send(Outbound(ReplyTarget(RIG_CHAT), file=out))
+    sent = await adapter.send(Outbound(ReplyTarget(RIG_CHAT), native=out))
     local = f"http://127.0.0.1:{adapter.port}"
     fetched = [await asyncio.to_thread(_get, url.replace(PUBLIC, local)) for url in _urls(standin)]
     return {"ok": sent.outcome is Outcome.OK, "served": sorted(fetched)}

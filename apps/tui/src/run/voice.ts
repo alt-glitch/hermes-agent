@@ -16,38 +16,100 @@ import type { Key } from './key'
 export interface RecordKey {
   readonly ctrl: boolean
   readonly alt: boolean
+  /** Cmd on a Mac, the Super (Windows) key elsewhere: seen over the kitty keyboard protocol only. */
+  readonly super: boolean
   readonly name: string
   /** As the status says it: `Ctrl+B`. */
   readonly label: string
 }
 
-export const DEFAULT_RECORD_KEY: RecordKey = { ctrl: true, alt: false, name: 'b', label: 'Ctrl+B' }
+export const DEFAULT_RECORD_KEY: RecordKey = {
+  ctrl: true,
+  alt: false,
+  super: false,
+  name: 'b',
+  label: 'Ctrl+B',
+}
+
+/** Named keys a record key may use, with the aliases main accepts (`ret` is Enter, `spc` Space). */
+const NAMED: Record<string, { readonly name: string; readonly label: string }> = {
+  backspace: { name: 'backspace', label: 'Backspace' },
+  bs: { name: 'backspace', label: 'Backspace' },
+  del: { name: 'delete', label: 'Delete' },
+  delete: { name: 'delete', label: 'Delete' },
+  enter: { name: 'enter', label: 'Enter' },
+  ret: { name: 'enter', label: 'Enter' },
+  return: { name: 'enter', label: 'Enter' },
+  esc: { name: 'escape', label: 'Esc' },
+  escape: { name: 'escape', label: 'Esc' },
+  space: { name: 'space', label: 'Space' },
+  spc: { name: 'space', label: 'Space' },
+  tab: { name: 'tab', label: 'Tab' },
+}
+
+type Modifier = 'ctrl' | 'alt' | 'super'
+
+/** main's _MOD_ALIASES: `cmd` is not one (a Mac's Cmd is `super`). */
+const MODIFIERS: Readonly<Record<string, Modifier>> = {
+  ctrl: 'ctrl',
+  control: 'ctrl',
+  alt: 'alt',
+  opt: 'alt',
+  option: 'alt',
+  super: 'super',
+  win: 'super',
+  windows: 'super',
+}
+
+/** Chords the terminal takes before the record key is looked at: main's Ctrl+C, Ctrl+D, Ctrl+L, and on a Mac its
+ * Cmd+C, Cmd+D, Cmd+L, Cmd+V; and this terminal's own Cmd chords everywhere (copy, undo, a new line). */
+function takenChords(modifier: Modifier, mac: boolean): readonly string[] {
+  if (modifier === 'ctrl') return ['c', 'd', 'l']
+  if (modifier === 'super') return ['c', 'z', 'enter', ...(mac ? ['d', 'l', 'v'] : [])]
+  return []
+}
 
 /**
- * `voice.record_key` as main reads it (`ui-tui/src/lib/platform.ts` parseVoiceRecordKey, the REPL's `binding`):
- * one modifier (ctrl/control or alt/opt/option) and one letter or `space`; anything else, a chord the terminal
- * already owns (Ctrl+C, Ctrl+D, Ctrl+L) included, is the default Ctrl+B.
+ * `voice.record_key` as main reads it (`ui-tui/src/lib/platform.ts` parseVoiceRecordKey): exactly one modifier
+ * (ctrl/control, alt/opt/option, or super/win/windows) and one key, a single character or a named one
+ * (`space`/`spc`, `enter`/`return`/`ret`, `tab`, `escape`/`esc`, `backspace`/`bs`, `delete`/`del`); anything else
+ * (no modifier, two, an unknown one such as `meta`, a typo, or a chord the terminal already takes) is the default
+ * Ctrl+B, so a typo never disables the shortcut. A super key says `Cmd` on a Mac and `Super` elsewhere, as main's.
  */
-export function recordKey(raw: unknown): RecordKey {
+export function recordKey(raw: unknown, mac = process.platform === 'darwin'): RecordKey {
   if (typeof raw !== 'string') return DEFAULT_RECORD_KEY
   const parts = raw
     .trim()
     .toLowerCase()
     .split('+')
     .map(p => p.trim())
+    .filter(Boolean)
   if (parts.length !== 2) return DEFAULT_RECORD_KEY
-  const [modifier = '', key = ''] = parts
-  const alt = ['alt', 'opt', 'option'].includes(modifier)
-  if (!alt && !['ctrl', 'control'].includes(modifier)) return DEFAULT_RECORD_KEY
-  if (key !== 'space' && !/^[a-z]$/.test(key)) return DEFAULT_RECORD_KEY
-  if (!alt && ['c', 'd', 'l'].includes(key)) return DEFAULT_RECORD_KEY
-  const shown = key === 'space' ? 'Space' : key.toUpperCase()
-  return { ctrl: !alt, alt, name: key, label: `${alt ? 'Alt' : 'Ctrl'}+${shown}` }
+  const [word = '', key = ''] = parts
+  const modifier = MODIFIERS[word]
+  if (modifier === undefined) return DEFAULT_RECORD_KEY
+  const named = NAMED[key]
+  if (named === undefined && [...key].length !== 1) return DEFAULT_RECORD_KEY
+  const name = named?.name ?? key
+  if (takenChords(modifier, mac).includes(name)) return DEFAULT_RECORD_KEY
+  const said = modifier === 'super' ? (mac ? 'Cmd' : 'Super') : modifier === 'alt' ? 'Alt' : 'Ctrl'
+  return {
+    ctrl: modifier === 'ctrl',
+    alt: modifier === 'alt',
+    super: modifier === 'super',
+    name,
+    label: `${said}+${named?.label ?? key.toUpperCase()}`,
+  }
 }
 
-export function pressed(k: Key, key: RecordKey): boolean {
-  const name = key.name === 'space' ? ' ' : key.name
-  return k.ctrl === key.ctrl && k.alt === key.alt && (k.name === key.name || k.text === name)
+/** The record key was pressed: its modifier alone, and its key. The default Ctrl+B also answers Cmd+B on a Mac
+ * (main's muscle-memory fallback; the super bit only, never Alt). */
+export function pressed(k: Key, key: RecordKey, mac = process.platform === 'darwin'): boolean {
+  const cmd = k.super === true
+  const asDefault = mac && cmd && !k.ctrl && !k.alt && key.ctrl && !key.alt && !key.super && key.name === 'b'
+  if (!asDefault && (k.ctrl !== key.ctrl || k.alt !== key.alt || cmd !== key.super)) return false
+  if (key.name === 'enter') return k.name === 'enter' || k.name === 'return'
+  return k.name === key.name || k.text === (key.name === 'space' ? ' ' : key.name)
 }
 
 /** The `voice` settings a take and a reply follow (`config.get`). */

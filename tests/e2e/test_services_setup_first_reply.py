@@ -12,9 +12,8 @@ import os
 import subprocess
 from pathlib import Path
 
-import pytest
 from tests.e2e import fake_provider
-from tests.e2e.repl_pty import Terminal
+from tests.e2e.repl_pty import IDE_VARIABLES, Terminal
 
 REPO = Path(__file__).resolve().parents[2]
 HERMES = REPO / ".venv" / "bin" / "hermes"
@@ -28,15 +27,14 @@ def _env(home: Path, user: Path) -> dict[str, str]:
             "XDG_CONFIG_HOME": str(user / ".config"), "XDG_CACHE_HOME": str(user / ".cache")}
 
 
-@pytest.mark.parametrize("argv", [(), ("--cli",)], ids=["terminal-ui", "classic"])
-def test_first_hermes_to_first_reply(tmp_path: Path, argv: tuple[str, ...]) -> None:
+def test_first_hermes_to_first_reply(tmp_path: Path) -> None:
     home, user, log = tmp_path / "home", tmp_path / "user", tmp_path / "requests.jsonl"
     home.mkdir()
     user.mkdir()
     server = fake_provider.serve([{"text": "hello from the fake model"}], log)
     url = f"http://127.0.0.1:{server.server_address[1]}/v1"
     try:
-        with Terminal.spawn([str(HERMES), *argv], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
+        with Terminal.spawn([str(HERMES)], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
             term.wait_text("Run setup now? [Y/n]")
             term.press("enter")
             term.wait_text("How do you want to power Hermes?")
@@ -59,7 +57,7 @@ def test_first_hermes_to_first_reply(tmp_path: Path, argv: tuple[str, ...]) -> N
             shown = term.transcript()
         assert KEY not in shown  # typed without echo
         assert "Shared metrics off." in shown
-        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", *IDE_VARIABLES))}
         env.update(HERMES_HOME=str(home), HOME=str(user), TZ="UTC", NO_COLOR="1")
         proc = subprocess.run([str(HERMES), "-z", "Hi"], cwd=user, env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=120, check=False)
@@ -98,7 +96,7 @@ def test_a_custom_endpoint_to_first_reply(tmp_path: Path) -> None:
             term.press("enter")
             assert term.wait_exit(30) == 0
             assert b"sk-local-e2e-0123" not in term.raw
-        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", *IDE_VARIABLES))}
         env.update(HERMES_HOME=str(home), HOME=str(user), TZ="UTC", NO_COLOR="1")
         proc = subprocess.run([str(HERMES), "-z", "Hi"], cwd=user, env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=120, check=False)

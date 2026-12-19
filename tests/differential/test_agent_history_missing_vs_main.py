@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from main_tree import hermes as main_hermes
 from main_tree import launcher, requires_main, venv
-from test_cli_repl_vs_main import stop_daemons
+from pty_pair import stop_daemons
 from tests.e2e import fake_provider
 from tests.e2e.test_rpc_conversation import Peer
 from tests.integration.test_rpc_settings import Client

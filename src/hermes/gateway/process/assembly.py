@@ -21,13 +21,15 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.images import NOT_ANALYZED, side_description
 from hermes.core.config import session_reset
+from hermes.core.config.store import ConfigStore
 from hermes.core.home import account_home
 from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway import directory, platforms
-from hermes.gateway.adapter import Fatal, ListsChannels, ObservesReactions
+from hermes.gateway.adapter import Fatal, ListsChannels, ObservesReactions, VoiceChannels
 from hermes.gateway.bots import GatewayDoor, LocalGroups, Waits, drive, lanes, watch
 from hermes.gateway.bots.chain import Chains, settings_of
 from hermes.gateway.bots.rooms import discussion_limits
@@ -45,7 +47,7 @@ from hermes.gateway.delivery import display
 from hermes.gateway.delivery.voice import ChatVoice, speech
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.hooks import Hooks
-from hermes.gateway.inbound import slash_host
+from hermes.gateway.inbound import slash_host, stickers
 from hermes.gateway.inbound.access import Access
 from hermes.gateway.inbound.first_contact import FirstContacts
 from hermes.gateway.inbound.ledger import Ledger
@@ -58,7 +60,8 @@ from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_m
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
 from hermes.gateway.process.updates import Updates
 from hermes.gateway.relay_chat import RelayChat
-from hermes.gateway.types import Identity, Inbound
+from hermes.gateway.types import ChatRef, Identity, Inbound
+from hermes.model import turn_request
 from hermes.store.routes import Routes
 
 if TYPE_CHECKING:
@@ -243,6 +246,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       labels=Strings.for_profile(home.path, tree, environ),
                       tree=tree, environ=environ, transcribe=_transcriber(home, environ),
+                      describe=_describer(home, environ),
                       speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path),
                       cwd=chat_cwd(tree, environ), first_contacts=first_contacts)
     forward.bind(runtime)
@@ -274,6 +278,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                 down[spec.name] = served
         else:
             served.voice = voice
+            if isinstance(served.adapter, VoiceChannels):
+                served.adapter.on_idle(partial(_voice_idle, voice))
             if isinstance(served.adapter, ObservesReactions):
                 served.adapter.observe_reactions(partial(_reacted, runtime.hooks))
             runtime.platforms[spec.name] = served
@@ -285,6 +291,16 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
             if down is not None:
                 down[slot.name] = slot.notice()
     return runtime
+
+
+async def _voice_idle(voice: ChatVoice, chat: ChatRef) -> bool:
+    """Nothing has played in the voice channel bound to *chat* for a while (`main`'s `_voice_timeout_handler`):
+    with its spoken replies off the bot stays; otherwise they go off and the bot leaves
+    (`_handle_voice_timeout_cleanup`)."""
+    if await asyncio.to_thread(voice.mode, chat, explicit=True) == "off":
+        return False
+    await asyncio.to_thread(voice.set, chat, "off")
+    return True
 
 
 async def _reacted(hooks: Hooks, context: dict[str, Any]) -> None:
@@ -319,6 +335,21 @@ def _plugin_platforms(home: Home, environ: Mapping[str, str], runtime: Runtime) 
     for clash in clashes:
         log.warning("%s", clash)
     return specs
+
+
+def _describer(home: Home, environ: Mapping[str, str]) -> stickers.Describer:
+    """A picture described by the profile's vision side model, with its settings as they are when it arrives
+    (`main`'s stickers through `vision_analyze`); None when it cannot be."""
+
+    def look(path: Path, prompt: str) -> str | None:
+        config = ConfigStore(home.path).load(lookup=environ.get)
+        seen = side_description(config, environ, home, turn_request(config.data), path, prompt)
+        return None if seen == NOT_ANALYZED else seen
+
+    async def describe(path: Path, prompt: str) -> str | None:
+        return await asyncio.to_thread(look, path, prompt)
+
+    return describe
 
 
 def _transcriber(home: Home, environ: Mapping[str, str]) -> Transcriber:
@@ -437,7 +468,8 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
         access = dataclasses.replace(access, gateway_allow_all=not access.any_list)
         runtime.platforms[name] = Platform(
             settings, relay, Lane(relay, link=link), access, stranger="ignore", label=spec.label, link=link,
-            owns_relay_chat=relay.owns, display=display.resolve(runtime.tree, name, spec.tier, spec.display))
+            owns_relay_chat=relay.owns, display=display.resolve(runtime.tree, name, spec.tier, spec.display),
+            reactions=spec.reactions)   # main's relay acks wherever the connector lists `react` (caps.reactions)
         report(name, PlatformState(LinkState.CONNECTING))
 
     def connected(_identity: Identity) -> None:

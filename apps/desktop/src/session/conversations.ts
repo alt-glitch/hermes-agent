@@ -15,7 +15,7 @@ import { owner as sessionOwner } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
-import { openSession, type LiveSession } from './live'
+import { openSession, type LiveSession, type Observed } from './live'
 import { createStatuses, liveState, type Statuses } from './statuses'
 
 export interface Conversations {
@@ -48,6 +48,8 @@ export const createConversations = (
     readonly clock: () => number
     /** A followed turn ended answered (main's "a task finished"), in chat `session`. */
     readonly answered: (turn: string, session: SessionId) => void
+    /** A tool call ended or a plugin event arrived in an open chat (the desktop plugins' `ctx.onEvent`). */
+    readonly observed?: (session: SessionId, observed: Observed) => void
     readonly listChanged: (profile: string) => void
     /** A notice on `profile`'s server stream (no chat of its own). */
     readonly notice: (profile: string, notice: Notice) => void
@@ -118,6 +120,7 @@ export const createConversations = (
       cwd,
       project,
       answered: turn => deps.answered(turn, session),
+      observe: observed => deps.observed?.(session, observed),
     })
     open.set(key, live)
     openings.get(key)?.push(session, live)

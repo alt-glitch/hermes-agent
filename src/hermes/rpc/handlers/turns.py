@@ -12,6 +12,7 @@ from hermes.rpc import methods as m
 from hermes.rpc.handlers import effort
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.live.sessions import Busy, BusyElsewhere, DecisionNotOffered, OnHold
+from hermes.rpc.presence import kind_of
 from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.types import SessionId, SessionInfo
 from hermes.store import inbox
@@ -102,7 +103,9 @@ def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skil
         # A person's prompt waits while `hermes pause` holds new work, as `main` holds every interactive
         # turn (GW-1, #134889); a completion notice is not new work.
         return services.live.send(params, lambda session: services.catalog.get(session) is not None,
-                                  desktop=call.connection.desktop, skill_revision=skill_revision,
+                                  desktop=call.connection.desktop,
+                                  client="" if params.notice else kind_of(call.connection.client),
+                                  skill_revision=skill_revision,
                                   skill_replay=skill_replay, resolve_skill=resolve_skill,
                                   pausable=not params.notice)
     except OnHold as held:

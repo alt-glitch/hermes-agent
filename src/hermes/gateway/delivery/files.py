@@ -37,7 +37,7 @@ async def attach(lane: Lane, target: ReplyTarget, directive: media.Directive, ca
     except OSError as error:
         log.warning("%s: reading %s to send it failed: %s", target.chat.platform, directive.path, error)
         return await failed(f"{directive.path} could not be read: {error}")
-    out = Outbound(target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption),
+    out = Outbound(target, key=f"file:{directive.path}", native=OutFile(str(directive.path), kind, caption),
                    silent=silent)
 
     async def send() -> SendResult:

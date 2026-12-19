@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from hermes.core.home import Home
 from hermes.gateway.api.openai import Api, ApiSettings
 from hermes.gateway.listener.server import Request, Stream
 from hermes.rpc.live.sessions import Ended, Host, Job, Live
@@ -52,8 +51,11 @@ def test_disconnect_before_reading_events_cancels_only_the_owned_request(tmp_pat
         subscriptions.add(callback)
         return lambda: subscriptions.remove(callback)
 
-    api = Api(SimpleNamespace(app=SimpleNamespace(services=services), listen=listen, cwd=None, home=Home.at(tmp_path)),
-              ApiSettings("test"))
+    # the stand-in runtime has what Api reads: its app's services, listen, cwd, and the home root (the room-member
+    # routes' grant store, bots' batch-20 seat routes)
+    runtime = SimpleNamespace(app=SimpleNamespace(services=services), listen=listen, cwd=None,
+                              home=SimpleNamespace(root=tmp_path))
+    api = Api(runtime, ApiSettings("test"))
 
     async def start(text: str) -> Stream:
         headers = {"authorization": "Bearer test", "x-hermes-session-id": "shared"}

@@ -22,8 +22,8 @@ from typing import Any
 
 import pytest
 from main_tree import requires_main
-from test_cli_repl_vs_main import stop_daemons
 from tests.differential import oneshot
+from tests.differential.pty_pair import stop_daemons
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions, local_chat

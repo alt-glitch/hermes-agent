@@ -8,13 +8,13 @@ schedule parsed in the profile's time zone, the delivery checked, the run's tool
 import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
-from typing import Any
 
 from hermes_plugin import PluginError
 
 from hermes.core.config.store import Config
 from hermes.core.config.views import CronSection
 from hermes.core.home import Home
+from hermes.core.json import JsonObject
 from hermes.tools.registry.types import ConversationState, ToolContext
 from hermes.tools.scheduling.jobs import Store, StoreError
 from hermes.tools.scheduling.tool.manage import cronjob_manage
@@ -38,8 +38,8 @@ class HostCron:
                               "created")
         if named:
             return str(named[0]["id"])
-        args: dict[str, Any] = {"action": "create", "name": name, "prompt": prompt, "schedule": schedule,
-                                "repeat": repeat, "deliver": deliver, "enabled_toolsets": list(toolsets) or None}
+        args: JsonObject = {"action": "create", "name": name, "prompt": prompt, "schedule": schedule,
+                            "repeat": repeat, "deliver": deliver, "enabled_toolsets": [*toolsets] or None}
         # Created as `hermes cron add` creates one: by the profile's owner, outside any conversation.
         context = ToolContext(home=self._home, config=self._config(), environ=self._environ,
                               cwd=self._home.path, session_id="", platform="cli", state=ConversationState(),

@@ -85,12 +85,13 @@ def _ready(standin: StandIn, home: Path) -> None:
 
 
 def test_a_dm_is_answered_once_and_a_channel_needs_a_mention(world: World) -> None:
-    standin, home, _log = world([{"text": "see ![chart](https://example.com/c.png)"}, {"text": "in the channel"}])
+    # an image tag whose URL names no picture stays in the text, shown as its URL (`main`'s `format_message`)
+    standin, home, _log = world([{"text": "see ![chart](https://example.com/c)"}, {"text": "in the channel"}])
     _ready(standin, home)
     asked = standin.user_posts("hello")
     standin.wait(lambda: standin.sent())
     reply = standin.sent()[0]
-    assert reply["channel_id"] == DM and reply["message"] == "see https://example.com/c.png"
+    assert reply["channel_id"] == DM and reply["message"] == "see https://example.com/c"
     assert reply["props"] == {"disable_mentions": True} and "root_id" not in reply
     assert standin.called("POST", r"/users/\w+/typing")
     standin.broadcast({"event": "posted", "data": {"channel_type": "D", "sender_name": "@alice",
@@ -99,7 +100,7 @@ def test_a_dm_is_answered_once_and_a_channel_needs_a_mention(world: World) -> No
     standin.user_posts("@hermes what now?", channel=TOWN, user=BOB_ID)
     standin.wait(lambda: len(standin.sent()) >= 2)
     time.sleep(1.0)
-    assert [p["message"] for p in standin.sent()] == ["see https://example.com/c.png", "in the channel"]
+    assert [p["message"] for p in standin.sent()] == ["see https://example.com/c", "in the channel"]
     requests = [json.loads(line) for line in _log.read_text().splitlines()]
     assert any("what now?" in json.dumps(r["body"]) and "@hermes" not in json.dumps(r["body"]) for r in requests)
 

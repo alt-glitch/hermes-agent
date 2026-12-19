@@ -4,10 +4,13 @@
  * the pinned conversations first, then the rest by activity, paged in as the cursor nears the end.
  * Typing filters the loaded rows at once and asks the server for every message's text shortly after the
  * last key, keeping what is shown until the answer arrives. Ctrl+D asks, a second Ctrl+D deletes. The
- * frame opens at once; rows arrive into it. Drawn by `ui/switcher.tsx`.
+ * frame opens at once with the rows last listed (`Listed`: kept between openings and listed again while the UI
+ * idles after a turn), and the list asked for at the opening replaces them only if it differs. Drawn by
+ * `ui/switcher.tsx`.
  */
 
 import type { ConversationHit, ConversationPage, Cursor, Filter, SessionId, WireClient } from '@hermes/wire'
+import { errorMessage } from '../errors'
 import type { Key } from './key'
 
 type Preview = readonly (readonly ['user' | 'assistant', string])[]
@@ -44,6 +47,57 @@ interface Page {
   next: Cursor | null
   loading: boolean
 }
+
+/** The browse list's first pages, as the server last gave them. */
+export interface Listing {
+  readonly pinned: { readonly rows: readonly ConversationHit[]; readonly next: Cursor | null }
+  readonly recent: { readonly rows: readonly ConversationHit[]; readonly next: Cursor | null }
+}
+
+type Query = (filters: readonly Filter[], after: Cursor | null) => Promise<ConversationPage>
+
+const firstPage = (r: PromiseSettledResult<ConversationPage>): Listing['recent'] =>
+  r.status === 'fulfilled' ? { rows: r.value.rows, next: r.value.next } : { rows: [], next: null }
+
+/** Both first pages; the pinned ones may fail alone (none shown), the rest failing is the error. */
+async function browse(query: Query): Promise<{ readonly listing: Listing; readonly error: unknown }> {
+  const [pinned, recent] = await Promise.allSettled([
+    query([...LISTED, { kind: 'pinned', value: true }], null),
+    query([...LISTED, { kind: 'pinned', value: false }], null),
+  ])
+  return {
+    listing: { pinned: firstPage(pinned), recent: firstPage(recent) },
+    error: recent.status === 'rejected' ? recent.reason : null,
+  }
+}
+
+/**
+ * The switcher's first pages between openings, so its first frame has rows (a store's list takes tens of ms):
+ * listed again only once the open conversation changed (another one, a turn ended, a new title) and the UI idles.
+ */
+export class Listed {
+  last: Listing | null = null
+  private listedFor: string | null = null
+  private pending = false
+
+  /** List again if *state* (what the conversation on screen last did) is not what the last listing saw. */
+  async refresh(client: WireClient, state: string): Promise<void> {
+    if (this.pending || state === this.listedFor) return
+    this.pending = true
+    const query: Query = (filters, after) =>
+      client.call('sessions.query', { sort: 'activity', filters, limit: BROWSE_PAGE, after })
+    try {
+      const { listing, error } = await browse(query)
+      if (error !== null) return
+      this.last = listing
+      this.listedFor = state
+    } finally {
+      this.pending = false
+    }
+  }
+}
+
+const sameListing = (a: Listing, b: Listing): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 interface Search extends Page {
   readonly text: string
@@ -84,11 +138,22 @@ export class Switcher {
   private closed = false
   private readonly previews = new Map<string, Preview | null>()
 
-  private constructor(private readonly host: SwitcherHost) {}
+  private constructor(
+    private readonly host: SwitcherHost,
+    private readonly listed: Listed,
+  ) {
+    const last = (this.seeded = listed.last)
+    if (last === null) return
+    this.pinned = { rows: [...last.pinned.rows], next: last.pinned.next, loading: false }
+    this.recent = { rows: [...last.recent.rows], next: last.recent.next, loading: false }
+  }
 
-  /** Opens at once; the first pages arrive into the open frame. */
-  static open(host: SwitcherHost): Switcher {
-    const s = new Switcher(host)
+  /** The listing the frame opened on (`Listed`), if any. */
+  private readonly seeded: Listing | null
+
+  /** Opens at once on the rows last listed, if any; the first pages asked for now replace them if they differ. */
+  static open(host: SwitcherHost, listed: Listed): Switcher {
+    const s = new Switcher(host, listed)
     void s.loadBrowse()
     return s
   }
@@ -106,20 +171,22 @@ export class Switcher {
   }
 
   private async loadBrowse(): Promise<void> {
-    const [pinned, recent] = await Promise.allSettled([
-      this.query('', [...LISTED, { kind: 'pinned', value: true }], BROWSE_PAGE, null),
-      this.query('', [...LISTED, { kind: 'pinned', value: false }], BROWSE_PAGE, null),
-    ])
+    const { listing, error } = await browse((filters, after) => this.query('', filters, BROWSE_PAGE, after))
+    if (error === null) this.listed.last = listing
     if (this.closed) return
-    if (pinned.status === 'fulfilled')
-      this.pinned = { rows: [...pinned.value.rows], next: pinned.value.next, loading: false }
-    else this.pinned = { rows: [], next: null, loading: false }
-    if (recent.status === 'fulfilled')
-      this.recent = { rows: [...recent.value.rows], next: recent.value.next, loading: false }
-    else {
-      this.recent = { rows: [], next: null, loading: false }
-      this.error = `Could not list conversations: ${String(recent.reason)}`
+    if (error !== null) {
+      this.pinned.loading = false
+      this.recent.loading = false
+      this.error = `Could not list conversations: ${errorMessage(error)}`
+      return this.host.render()
     }
+    if (this.seeded !== null && sameListing(this.seeded, listing)) return // the frame already shows it: nothing to draw again
+    const selected = this.filter.trim() === '' ? this.shown()[this.index]?.session.id : undefined
+    this.pinned = { rows: [...listing.pinned.rows], next: listing.pinned.next, loading: false }
+    this.recent = { rows: [...listing.recent.rows], next: listing.recent.next, loading: false }
+    // A row picked on the earlier list stays picked where it is now.
+    const at = selected === undefined ? -1 : this.shown().findIndex(r => r.session.id === selected)
+    if (at >= 0) this.index = at
     this.arrived(null)
   }
 
