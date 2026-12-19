@@ -356,7 +356,7 @@ export class TerminalApp {
   private async readProfile(): Promise<void> {
     // Only the newest read applies, and none begun before a save (which reads again once it lands): no undoing it.
     const [read, mark] = [++this.profileReads, this.config.mark()]
-    const profile = await readProfile(this.backend.client, this.launch.theme)
+    const profile = await readProfile(this.backend.client, this.launch.theme, this.look.theme)
     if (!profile || this.stopped || read !== this.profileReads || !this.config.still(mark)) return
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings

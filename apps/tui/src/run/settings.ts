@@ -174,6 +174,7 @@ function busyMode(raw: unknown): BusyMode {
 export async function readProfile(
   client: WireClient,
   background: 'light' | 'dark' | null,
+  shown: Theme,
 ): Promise<{ strings: Strings | null; settings: Settings; theme: Theme } | null> {
   const [pack, settings, skin] = await Promise.all([
     client.call('i18n.catalog', { surface: 'tui' }).catch(() => null),
@@ -181,14 +182,16 @@ export async function readProfile(
     client.call('skin.get').catch(() => null),
   ])
   // An unreadable config.yaml (a hand edit half saved, a YAML slip) changes nothing: what is on screen stays
-  // until the file reads again, rather than every setting and the skin falling back to the defaults.
-  if (settings === null || skin === null) return null
+  // until the file reads again, rather than every setting and the skin falling back to the defaults. A skin that
+  // cannot be had keeps the look on screen (*shown*). (A user skin file that does not parse is the server's
+  // to answer: it serves the built-in skin of that name or the default, as main's skin engine does.)
+  if (settings === null) return null
   const light = settings.theme === 'light' || (settings.theme === 'auto' && background === 'light')
   const base = light ? DAY : NIGHT
   return {
     strings: pack === null ? null : new Strings(new Map(Object.entries(pack.messages))),
     settings,
-    theme: skinnedWith(base, skin.name, skin),
+    theme: skin === null ? shown : skinnedWith(base, skin.name, skin),
   }
 }
 
