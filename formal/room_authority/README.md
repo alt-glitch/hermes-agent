@@ -16,6 +16,13 @@ confirmed takeover at a time), `DemotedHostsDoNotCommit`.
 | `RoomAuthority.cfg` | `main` and the rewrite: an older-epoch page is refused, a late page keeps the stored snapshot | pass |
 | `RoomAuthorityOld_EpochRegression.cfg` | ingest without the epoch-regression refusal: a stale host's late page re-points a replica that saw the takeover | fail |
 | `RoomAuthorityOld_RewoundSnapshot.cfg` | `main` before 5802a9b454: a retried page rewinds the replica's roster snapshot | fail |
+| `RoomAuthorityGap_TwoPromoters.cfg` | `main` and the rewrite when the user confirms a takeover on two replicas of the same lineage | fail |
+
+`NoTwoHostsAtOneEpoch` is not a property of the protocol: epoch fencing alone cannot stop two replicas of one
+lineage from each claiming epoch + 1 (the Gap config's trace). `main` and the rewrite rely on the user, whose
+`groups.promote` needs `confirm` and names the host they know is gone; the pass holds only for one promoter.
+A returning host is then demoted by either claimant, and the two claimants see each other's equal epoch as
+`replica_epoch_regression`, never as a silent merge (the differential's `already_authority`/`room_conflict` rows).
 
 The same rules on the real code: `tests/differential/test_room_replicas_vs_main.py` (seeded page sequences with
 late, retried, gapped and older-epoch pages, promotions and demotions: the rewrite's answers and rows equal `main`'s),

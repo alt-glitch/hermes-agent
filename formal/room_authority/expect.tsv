@@ -1,3 +1,4 @@
 RoomAuthority.tla RoomAuthority.cfg pass
 RoomAuthority.tla RoomAuthorityOld_EpochRegression.cfg fail:EpochMonotone
 RoomAuthority.tla RoomAuthorityOld_RewoundSnapshot.cfg fail:SnapshotNeverRewinds
+RoomAuthority.tla RoomAuthorityGap_TwoPromoters.cfg fail:NoTwoHostsAtOneEpoch
