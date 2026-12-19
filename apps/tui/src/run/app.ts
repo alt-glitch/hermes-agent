@@ -157,6 +157,7 @@ export class TerminalApp {
   })
 
   private profileRead = false
+  private profileReads = 0
   private readonly history: History
   private readonly overlays = new Overlays({
     session: () => this.session,
@@ -353,8 +354,10 @@ export class TerminalApp {
   /** The profile's language (`main`'s TUI pack; English carries none), display settings and skin, read at start
    * and again when the config changes. */
   private async readProfile(): Promise<void> {
+    // Only the newest read applies, and none begun before a save (which reads again once it lands): no undoing it.
+    const [read, mark] = [++this.profileReads, this.config.mark()]
     const profile = await readProfile(this.backend.client, this.launch.theme)
-    if (this.stopped) return
+    if (this.stopped || read !== this.profileReads || mark === null || mark !== this.config.mark()) return
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
     void this.battery.enable(profile.settings.battery)
