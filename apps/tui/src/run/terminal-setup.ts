@@ -10,6 +10,7 @@
 
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
+import { isJsonArray, readJson } from '@hermes/wire'
 import type { StringKey, Strings } from '../strings'
 
 export type Ide = 'cursor' | 'vscode' | 'windsurf'
@@ -169,13 +170,9 @@ async function readBindings(file: string): Promise<unknown[] | null | { readonly
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
     return { error: String(error) }
   }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(stripJsonComments(content))
-  } catch (error) {
-    return { error: String(error) }
-  }
-  return Array.isArray(parsed) ? parsed : { error: null } // JSON, but not a list
+  const read = readJson(stripJsonComments(content))
+  if ('error' in read) return { error: read.error }
+  return isJsonArray(read.json) ? [...read.json] : { error: null } // JSON, but not a list
 }
 
 /** Write *ide*'s bindings for this terminal; what happened, in main's words. */

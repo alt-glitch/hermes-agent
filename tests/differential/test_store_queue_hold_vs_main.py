@@ -17,7 +17,7 @@ from pathlib import Path
 
 from main_tree import hermes as main_hermes
 from main_tree import launcher, requires_main
-from test_cli_repl_vs_main import stop_daemons
+from pty_pair import stop_daemons
 
 from hermes.store.admissions import HOLD_PREFIX, Admissions, Intent
 from hermes.store.records import MessageRecord, SessionRecord
