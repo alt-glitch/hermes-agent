@@ -325,3 +325,21 @@ def test_caches_over_the_sync_back_cap_stay_behind_and_skills_still_come_back(se
         ctx.state.close()
     assert (skill / "SKILL.md").read_text() == "---\nname: demo\n---\nfirst\nedited\n"
     assert not (documents / "big.bin").exists()
+
+
+def test_the_remote_login_profile_reaches_the_commands(server: tuple[Path, int], tmp_path: Path) -> None:
+    """`main`'s ssh environment seeds its snapshot from a `bash -l` on the remote host (`init_session`): what the
+    remote user's ~/.profile exports (a PATH entry, a variable) is there in every command."""
+    remote_home = server[0] / "remote-home"
+    (remote_home / "rbin").mkdir(parents=True, exist_ok=True)
+    (remote_home / "rbin" / "remote-hello").write_text("#!/bin/sh\necho remote-bin\n")
+    (remote_home / "rbin" / "remote-hello").chmod(0o755)
+    profile = remote_home / ".profile"
+    profile.write_text('export REMOTE_MARK=from-remote-profile\nexport PATH="$HOME/rbin:$PATH"\n')
+    ctx = _context(tmp_path, *server)
+    try:
+        assert run(ctx, command='echo "$REMOTE_MARK"; remote-hello')["output"] == "from-remote-profile\nremote-bin"
+        assert run(ctx, command='cd /tmp && echo "$REMOTE_MARK"')["output"] == "from-remote-profile"
+    finally:
+        ctx.state.close()
+        profile.unlink()

@@ -247,7 +247,7 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
             backend.close()
             raise
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
-        if policy.backend == "local" and plugin is None:
+        if plugin is None:
             _from_login(env, built, policy)
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)
@@ -271,11 +271,13 @@ def init_files(policy: TerminalPolicy, environ: Mapping[str, str]) -> tuple[str,
 
 
 def _from_login(env: Environment, built: Setup, policy: TerminalPolicy) -> None:
-    """Seed the snapshot from the user's login shell, once per environment (`main` `init_session`), so what their
-    profile sets (PATH, variables, functions, aliases) is there when Hermes was not started from that shell. A
-    failure is logged and commands run without it."""
-    script = shell.login(env.snapshot, init_files(policy, built.environ), built.environ.get("PATH", ""),
-                         transient=tuple(built.skill_env))
+    """Seed the snapshot from the login shell where commands run, once per environment (`main` `init_session`, every
+    backend), so what the profile there sets (PATH, variables, functions, aliases) is there when Hermes was not
+    started from that shell. On this computer the init files are sourced too and the PATH a resetting profile
+    dropped is put back (`main` local.py). A failure is logged and commands run without it."""
+    here = policy.backend == "local"
+    script = shell.login(env.snapshot, init_files(policy, built.environ) if here else (),
+                         built.environ.get("PATH", "") if here else "", transient=tuple(built.skill_env))
     try:
         done = env.backend.run(f'exec "$BASH" -l -c {shlex.quote(script)}', cwd=env.default_cwd, timeout=30,
                                stop=lambda: False)
