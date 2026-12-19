@@ -3,8 +3,8 @@
  * pressed on the chat's chrome (the transcript, a row, the empty window), goes to the chat's
  * composer as its first character and the composer keeps the keyboard; `/` does the same and
  * types itself, Enter only focuses. Anything that owns its keys keeps them: a text field, an open
- * dialog, menu, list or popover, a terminal, a page shown in place of the chats, and Space or
- * Enter on a control they activate.
+ * dialog, menu, list, popover or overlay page, a terminal or a held remote screen, a page shown in
+ * place of the chats, and Space or Enter on a control they activate.
  */
 
 import { placementOf, type Route } from '../app/routes'
@@ -16,6 +16,7 @@ const OVERLAY = [
   '[role="menu"]',
   '[role="listbox"]',
   '[data-radix-popper-content-wrapper]',
+  '[data-overlay-surface]:not([data-in-tile])',
 ].join(',')
 
 // main's ENTER_ACTIVATES: controls Space or Enter press.
@@ -63,7 +64,9 @@ const ownsInput = (target: EventTarget | null, route: Route): boolean =>
   editable(target) ||
   (route.kind === 'page' && placementOf(route.page) !== 'chat') ||
   document.querySelector(OVERLAY) !== null ||
-  (target instanceof Element && target.closest('.workspace-xterm, .workspace-terminal') !== null)
+  // A terminal, and a held remote screen (screen-panel.tsx sends it the keys and the paste).
+  (target instanceof Element &&
+    target.closest('.workspace-xterm, .workspace-terminal, .screen-stage') !== null)
 
 /** Whether the press may go to the composer instead of where it landed. */
 export const composerTakesKey = (event: KeyboardEvent, route: Route): boolean => {
