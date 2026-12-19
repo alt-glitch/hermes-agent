@@ -12,12 +12,11 @@
  */
 
 import type { MetricsConsent } from '@hermes/wire'
-import { isJsonObject, parseJson } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { LEDGER_KEY } from '../onboarding/guidance'
+import { LEDGER_KEY, ledgerText, readLedger, withGuidanceMark } from '../onboarding/guidance'
 
 export const DOCS_URL = 'https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics'
 export { LEDGER_KEY }
@@ -33,17 +32,12 @@ export type OfferMark = 'deferred' | 'cleared'
 export type OfferPlace = 'card' | 'tray' | null
 
 /** The offer's mark in the guidance ledger (other topics' marks are kept as they are). */
-export const offerMark = (prefs: Readonly<Record<string, string>>): OfferMark | null => {
-  const ledger = parseJson(prefs[LEDGER_KEY] ?? '')
-  const mark = isJsonObject(ledger) ? ledger['usageStatsOffer'] : undefined
-  return mark === 'deferred' || mark === 'cleared' ? mark : null
-}
+export const offerMark = (prefs: Readonly<Record<string, string>>): OfferMark | null =>
+  readLedger(prefs[LEDGER_KEY]).usageStatsOffer
 
-/** The ledger with the offer's mark set, every other topic untouched. */
-export const withMark = (raw: string | undefined, mark: OfferMark): string => {
-  const ledger = parseJson(raw ?? '')
-  return JSON.stringify({ ...(isJsonObject(ledger) ? ledger : {}), usageStatsOffer: mark })
-}
+/** The ledger with the offer's mark set, every other topic's mark untouched. */
+export const withMark = (raw: string | undefined, mark: OfferMark): string =>
+  ledgerText(withGuidanceMark(readLedger(raw), 'usageStatsOffer', mark))
 
 /** Where an unanswered offer shows; null when there is nothing to ask (or the backend could not say). */
 export const offerPlace = (consent: MetricsConsent | null, mark: OfferMark | null): OfferPlace => {

@@ -483,6 +483,8 @@ gateway:
   discard:
     nothing: "Nothing to discard: this chat has no turn lost in a restart."
     done: "🗑️ Discarded {count} lost turn(s); they were not re-run. Your saved messages will be answered now."
+  lost:
+    interrupted: "⚠️ Your message “{quote}” was interrupted when Hermes stopped. Reply {prefix}retry to run it again."
   stop:
     stopped_pending: "⚡ Stopped. The agent hadn't started yet — you can continue this session."
     stopped: "⚡ Stopped. You can continue this session."

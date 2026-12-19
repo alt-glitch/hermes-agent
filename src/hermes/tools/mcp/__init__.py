@@ -15,6 +15,7 @@ when `tools[]` is built).
 - `client.oauth`: the token files of `auth: oauth` servers, refresh and authorization.
 - `screening`, `client.environment`: the security screen of an entry (`screen`), the stdio child's environment.
 - `manage`: the MCP actions of `manage_connections`. `commands`: what `hermes mcp ...` does.
+- `signins`: browser sign-ins in progress, polled and cancelled by id (the desktop's).
 """
 
 from hermes.tools.mcp.config import ServerConfig, Settings
@@ -24,4 +25,4 @@ from hermes.tools.mcp.screening import problems as screen
 __all__ = ["Hub", "Offer", "ServerConfig", "Settings", "screen"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["commands", "config", "hub", "manage"]
+__all__ += ["commands", "config", "hub", "manage", "signins"]

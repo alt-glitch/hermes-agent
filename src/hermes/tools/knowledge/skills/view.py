@@ -16,6 +16,7 @@ from hermes.core.paths import is_within
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.exec.environment import grant
 from hermes.tools.exec.grants import permitted
+from hermes.tools.exec.staging import register
 from hermes.tools.knowledge.skills import hub
 from hermes.tools.knowledge.skills.hub_sources import relative_path
 from hermes.tools.knowledge.skills.settings import SkillSettings
@@ -183,17 +184,6 @@ def _env_present(name: str, dotenv: EnvFile | None, environ: Mapping[str, str]) 
     return bool(value) if value is not None else bool(environ.get(name))
 
 
-def _missing_credential_files(raw: Any, home: Path) -> list[str]:
-    """Credential files a skill names relative to the home: those not present (or outside it)."""
-    missing = []
-    for entry in raw if isinstance(raw, list) else []:
-        entry = (entry.get("path") or entry.get("name") or "") if isinstance(entry, dict) else entry
-        rel = entry.strip() if isinstance(entry, str) else ""
-        if rel and (Path(rel).is_absolute() or not is_within(home / rel, home) or not (home / rel).is_file()):
-            missing.append(rel)
-    return missing
-
-
 def _read_env(store: ConfigStore) -> EnvFile | None:
     try:
         return store.env()
@@ -260,7 +250,8 @@ def readiness(frontmatter: Mapping[str, Any], settings: SkillSettings, ctx: Tool
         _capture(ctx, store, needed)
         dotenv = _read_env(store)
     remaining = [e["name"] for e in needed if not _env_present(e["name"], dotenv, settings.environ)]
-    missing_files = _missing_credential_files(frontmatter.get("required_credential_files", []), settings.home)
+    # the ones that can go into a sandbox are taken for the conversation's (`staging`); the rest are missing
+    missing_files = register(ctx, frontmatter.get("required_credential_files", []))
     setup_needed = bool(remaining) or bool(missing_files)
     fields = {
         "required_environment_variables": required, "required_commands": [],

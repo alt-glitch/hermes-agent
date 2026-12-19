@@ -9,16 +9,17 @@ spelled as Telegram can send it back (`/foo-bar` -> `/foo_bar`).
 import json
 import os
 import re
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.views import KanbanSection
 from hermes.gateway.inbound.routing import live_session
+from hermes.gateway.process.updates import marker
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
 from hermes.slash import Surface, bind, groups
-from hermes.slash.table import NOT_BUILT
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -47,10 +48,12 @@ class GatewayHost(ServerHost):
                          Strings.for_profile(runtime.home.path, runtime.tree, environ), Surface.GATEWAY,
                          Path(runtime.cwd) if runtime.cwd else runtime.home.path)   # where its turns run (engine rule)
         self._running = running
+        self._runtime = runtime
         self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
         self.inbound = inbound
         # a line for the chat that sent the command, later and from any thread (`chat_commands._deliverer`)
         self.deliver: Callable[[str], None] | None = None
+        self.side_source = platform
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
@@ -58,12 +61,42 @@ class GatewayHost(ServerHost):
     def busy(self) -> bool:
         return self._running
 
+    def later(self, text: str) -> None:
+        """A line for the chat that sent the command, as its own message (`deliver`); a host with no chat to send to
+        (a skill check) shows it on the conversation's stream."""
+        if self.deliver is not None:
+            self.deliver(text)
+        else:
+            super().later(text)
+
     def direct_message(self) -> bool:
         """`main`'s paired-DM rule for /login: a private chat with an id, not on ntfy, raft or a2a."""
         if self.inbound is None:
             return False
         chat = self.inbound.chat
         return chat.chat_type.value == "dm" and bool(chat.chat_id) and chat.platform not in LOGIN_BLOCKED
+
+    def update_in_flight(self) -> bool:
+        """An earlier chat `/update` of this profile has not finished (`main`'s `already_running` check)."""
+        updates = self._runtime.updates
+        return updates is not None and updates.in_flight()
+
+    @property
+    def home_path(self) -> Path:
+        """The profile home a chat `/update` writes its output and exit status into (`start_update`)."""
+        return self._runtime.home.path
+
+    def start_update(self, launch: Callable[[], subprocess.Popen[bytes]]) -> None:
+        """Record this chat as the one an update answers, *launch* it (`hermes.services.update.chat.start` for
+        `home_path`) and follow it in this chat: its output, how it ended, the summary after the restart it causes
+        (`process.updates`). An OSError when it cannot start (`gateway.update.start_failed`); nothing is left
+        behind then."""
+        updates, inbound = self._runtime.updates, self.inbound
+        if updates is None or inbound is None:
+            raise OSError("this gateway cannot follow an update")
+        key = self._runtime.router.resolve(inbound.chat, inbound.sender)
+        updates.start(launch, marker(inbound.chat, inbound.sender.id, key, inbound.message_id,
+                                     self._runtime.home.profile.name))
 
     def subscribe(self, task: str, board: str | None) -> bool:
         """`main`'s gateway `_kanban_auto_subscribe`: this chat follows a card created from it (notify and wake),
@@ -98,10 +131,8 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
-                                elsewhere=CHAT,
-                                # A background run's answer needs the gateway to deliver turns it did not
-                                # start (asked in plans/gateway-v1.md); built for the terminal UI.
-                                refused={"bg": NOT_BUILT})
+                                groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
+                                elsewhere=CHAT)
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:

@@ -247,7 +247,8 @@ def compaction_class(event: CompactionEnded) -> tuple[Literal["failed", "skipped
 
 
 _COMPACTION_TRIGGERS: Final[Mapping[str, Literal["auto", "manual", "overflow"]]] = {
-    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "overflow": "overflow", "manual": "manual"}
+    "preflight": "auto", "post_tool": "auto", "pre_api": "auto", "hygiene": "auto", "overflow": "overflow",
+    "manual": "manual"}
 
 
 def reply_issue(reply: AssistantTurn) -> m.ReplyIssue:
@@ -643,7 +644,7 @@ def _terminal(result: TurnResult) -> tuple[m.TaskOutcome, m.EndReason, m.Termina
             return "cancelled", "user_cancelled", "user_cancelled"
         case EndReason.BUDGET:
             return "failed", "iteration_limit", "system_aborted"
-        case EndReason.ANSWER:
+        case EndReason.ANSWER | EndReason.ERROR:   # `main`: local_processing_error is not a failed turn
             return "success", "completed", "none"
         case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             return "failed", "failed", "none"

@@ -41,6 +41,30 @@ DEVICE_URL = f"{ISSUER}/oauth2/device/code"
 CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
 SCOPE = "openid profile email offline_access grok-cli:access api:access"
 BASE_URL = "https://cli-chat-proxy.grok.com/v1"
+# xAI's Grok Build proxy (`BASE_URL`'s host) answers 426 without these (`main` de18c4b415). They go only to
+# that exact https origin; a configured `x-grok-client-version` (model.default_headers) replaces the default.
+GROK_BUILD_HEADERS: Mapping[str, str] = {
+    "X-XAI-Token-Auth": "xai-grok-cli",
+    "x-authenticateresponse": "authenticate-response",
+    "x-grok-client-mode": "headless",
+    "x-grok-client-version": "1.0.67",
+    "x-grok-client-identifier": "grok-shell",
+}
+
+
+def grok_build_headers(base_url: str, version: str = "") -> dict[str, str]:
+    """The headers a request to *base_url* needs when it is the Grok Build proxy, else none."""
+    parsed = urlparse((base_url or "").strip())
+    try:
+        port = parsed.port
+    except ValueError:
+        return {}
+    if (parsed.scheme != "https" or (parsed.hostname or "").lower() != urlparse(BASE_URL).hostname
+            or parsed.username or parsed.password or "\\" in base_url or port not in (None, 443)):
+        return {}
+    return {**GROK_BUILD_HEADERS, **({"x-grok-client-version": version} if version else {})}
+
+
 TIER_DENIED = (
     " This OAuth account is not authorized for xAI API access — xAI may be restricting API/OAuth use to "
     "specific SuperGrok tiers despite the in-app subscription being active. Re-logging in won't change "

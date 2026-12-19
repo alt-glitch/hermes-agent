@@ -177,17 +177,20 @@ class Commands:
             case _ if running and command is not None and command.busy is Busy.REJECT:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:
-                answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
-                                                             f"/{typed} {rest}".rstrip(), running=running,
-                                                             admin=self._admin(served, inbound),
-                                                             deliver=self._deliverer(session, target))
-                if asked is not None:
-                    await self._ask(served, inbound, target, route, Confirm(
-                        secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
-                        asked.detail)
-                    return
-                if answer:
-                    await rt.say(session, target, answer)
+                deliver, replied = self._deliverer(session, target)
+                try:
+                    answer, seed, asked = await asyncio.to_thread(slash_host.run, rt, inbound, session,
+                                                                 f"/{typed} {rest}".rstrip(), running=running,
+                                                                 admin=self._admin(served, inbound), deliver=deliver)
+                    if asked is not None:
+                        await self._ask(served, inbound, target, route, Confirm(
+                            secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
+                            asked.detail)
+                        return
+                    if answer:
+                        await rt.say(session, target, answer)
+                finally:
+                    replied()
                 # `main`'s gate passed the command; `/retry` was held above, before it rewound
                 if isinstance(seed, SkillLine):   # a retried skill turn: as first sent, its skill unchanged
                     await rt._send(route, inbound, target, [request], str(seed), "queue", skill=True,
@@ -295,19 +298,38 @@ class Commands:
             await self._reset(inbound, target, route, confirm.title, suffix=suffix)
             return
         running = rt.app.services.live.running(route.live_session) is not None
-        answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
-                                                        running=running, deliver=self._deliverer(route.session, target))
-        await rt.say(route.session, target, answer + suffix)
+        deliver, replied = self._deliverer(route.session, target)
+        try:
+            answer, _seed, _asked = await asyncio.to_thread(slash_host.run, rt, inbound, route.session, confirm.then,
+                                                            running=running, deliver=deliver)
+            await rt.say(route.session, target, answer + suffix)
+        finally:
+            replied()
 
-    def _deliverer(self, session: SessionId, target: ReplyTarget) -> Callable[[str], None]:
+    def _deliverer(self, session: SessionId, target: ReplyTarget) -> tuple[Callable[[str], None], Callable[[], None]]:
         """A line for the chat that sent a command, sent later from any thread (a `/btw` answer, a `/background`
-        result): it goes through the conversation's feed, in its order, to that chat, whatever turn runs then."""
+        result): it goes through the conversation's feed, in its order, to that chat, whatever turn runs then. A line
+        given before the command's own reply is out waits for it (`main` answers the command first and sends the
+        result as a later message): call the second function once the reply is said."""
         loop, feed = asyncio.get_running_loop(), self.runtime.feed(session)
+        held: list[str] | None = []   # touched on the loop only
+
+        def push(text: str) -> None:
+            if held is None:
+                feed.push(Say(target, text))
+            else:
+                held.append(text)
+
+        def replied() -> None:
+            nonlocal held
+            waiting, held = held or [], None
+            for text in waiting:
+                feed.push(Say(target, text))
 
         def deliver(text: str) -> None:
-            loop.call_soon_threadsafe(feed.push, Say(target, text))
+            loop.call_soon_threadsafe(push, text)
 
-        return deliver
+        return deliver, replied
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
                      suffix: str = "") -> None:

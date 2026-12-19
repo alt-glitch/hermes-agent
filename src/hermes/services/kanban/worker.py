@@ -117,7 +117,7 @@ def _turns(session: Session, store: KanbanStore, claim: Claim, task: Task, cance
                 claim.task, "rate_limited", "provider rate limit", _now(), run=claim.run
             )
             return
-        if result.reason != EndReason.ANSWER:
+        if result.reason not in (EndReason.ANSWER, EndReason.ERROR):   # `main`: an internal error strikes no breaker
             raise RuntimeError(result.error or result.notice or str(result.reason))
         if not task.goal_mode:
             raise RuntimeError("worker finished without a handoff")

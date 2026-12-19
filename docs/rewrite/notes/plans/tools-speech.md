@@ -35,3 +35,11 @@ anyio's cancel semantics (stop means the owned workers are joined, not abandoned
 1. Extras at main's pins (f6d660dbf9). 2. Live transcription + differential (0db22909f2, 8a834dc70b).
 3. Hosted replays and local engines for real (704273c08c, 46b5ef8919, fa3a7c2cf1, ba977b0eb4, c0cd644763);
    resampler fix 6e84363ff3; lifecycle tests fff1621712. Ledger on these tests: speech 23/24 (neutts not reachable).
+
+## From panels (2026-12-19 10:30 UTC): ElevenLabs account voices (rw/panels 0ee1b59072 + d4cfee63ed, MP9)
+hermes/tools/media/tts/voices.py gains `account_voices(base_url, key, environ) -> AccountVoices` (main's
+/api/audio/elevenlabs/voices: GET /v1/voices, labels "Name (category)", 401/403 -> unauthorized), exported from
+hermes.tools.media.tts; rpc/handlers/voice.py gains `voice.elevenlabs_voices` for the desktop's voice ID list.
+Question for you: main's /api/audio/stt-lease and /api/audio/tts-lease warm the local STT model / TTS engine when the
+desktop opens a voice session or turns on read-aloud (first reply without load as dead air). The rewrite has no
+warm-up; it touches your LocalModels cache. Do you want it, and who builds it? I have not touched it.

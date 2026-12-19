@@ -15,6 +15,7 @@ import {
   ReadAloudRow,
   VoiceShortcutHint,
 } from './config-custom'
+import { TerminalBackendRow } from './terminal-backend-row'
 import { VoiceId, VoiceProvider, LiveKeyHint } from './voice-provider'
 
 const sw = (key: string): FieldDef => ({ kind: 'switch', key })
@@ -142,7 +143,8 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
     ],
     tools: [pick('agent.tool_use_enforcement', ['auto', 'always', 'never'])],
     terminal: [
-      pick('terminal.backend', ['local', 'docker', 'ssh', 'singularity', 'modal', 'daytona']),
+      // main's host-gated field: the toolset picker's probes dim a backend this machine cannot run.
+      { kind: 'custom', render: () => <TerminalBackendRow /> },
       num('terminal.timeout'),
       text('terminal.docker_image'),
       text('terminal.singularity_image'),

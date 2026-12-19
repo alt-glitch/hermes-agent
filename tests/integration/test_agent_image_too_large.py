@@ -12,13 +12,15 @@ refusal is paid once per route, not once per request as in `main`.
 import base64
 import io
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 from tests.integration.test_agent_session import bodies, provider
 
-from hermes.agent import Session, SessionOptions
+from hermes.agent import Session, SessionOptions, Upload
+from hermes.agent.events import RowStored
 
 VISION = "  supports_vision: true\n"
 LIMIT = 4 * 1024 * 1024   # main's _IMAGE_SHRINK_TARGET_BYTES, as the length of the data URL
@@ -68,4 +70,37 @@ def test_a_picture_over_the_named_side_limit_is_shrunk_to_it(tmp_path: Path) -> 
     assert len(sent) == 3
     [refused], [retried], [later] = (pictures(body) for body in sent)
     assert side(refused) == 3000 and side(retried) <= 2000
+    assert later == retried
+
+
+def test_a_steered_picture_the_provider_refuses_as_too_large_is_shrunk_like_an_idle_one(tmp_path: Path) -> None:
+    """Harness invariants 31 and 16 together: a picture sent as a steer joins the running turn as the route takes
+    pictures, so a refusal of its size is answered as an idle picture's is (shrunk once, the turn goes on), and the
+    conversation is not dead for the next message."""
+    big = noise(tmp_path / "in" / "big.png", (1400, 1400))
+    asked = threading.Event()
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hi"}}], "until": asked},
+             {"status": 400, "error": "image exceeds 5 MB maximum: 6123456 bytes > 5242880 bytes"},
+             {"text": "Seen."}, {"text": "Hi."}]
+    with provider(tmp_path, steps, VISION) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", options=SessionOptions()) as session:
+            outcome: list[Any] = []
+            running = threading.Event()
+            # the person's row stored: the turn is running and takes steers (its reply is held until `asked`)
+            turn = threading.Thread(target=lambda: outcome.append(session.run_turn(
+                "run the command", lambda event: running.set() if isinstance(event, RowStored) else None)))
+            turn.start()
+            try:
+                assert running.wait(30), "the turn never started"
+                assert session.steer("and look at this", uploads=(Upload("u1", big.name, "image/png"),),
+                                     pictures=(big,))
+            finally:
+                asked.set()
+                turn.join(60)
+            second = session.run_turn("never mind, say hi")
+        assert ([r.text for r in outcome], second.text) == (["Seen."], "Hi.")
+        sent = [body for body in bodies(log) if body.get("tools")]
+    assert len(sent) == 4                     # the command, the refused steer, its retry, the next turn
+    [], [refused], [retried], [later] = (pictures(body) for body in sent)
+    assert len(refused) > LIMIT and len(retried) <= LIMIT
     assert later == retried

@@ -12,6 +12,7 @@ reads nothing ambient (GD-16).
 import asyncio
 import contextlib
 import logging
+import os
 import sqlite3
 import time
 from collections.abc import Callable, Coroutine, Mapping
@@ -28,19 +29,21 @@ from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.delivery.display import Display
 from hermes.gateway.delivery.feed import Feed, Retarget, Say
 from hermes.gateway.delivery.voice import ChatVoice
-from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.hooks import Hooks
 from hermes.gateway.inbound import answers
 from hermes.gateway.inbound.access import Access, Verdict
 from hermes.gateway.inbound.answers import Answered
 from hermes.gateway.inbound.burst import Burst, Bursts
 from hermes.gateway.inbound.chat_commands import Commands, is_command
+from hermes.gateway.inbound.first_contact import FirstContacts
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router, live_session
 from hermes.gateway.inbound.stickers import Describer
 from hermes.gateway.keys import address
-from hermes.gateway.process.supervisor import Link
+from hermes.gateway.process.supervisor import Link, LinkState
+from hermes.gateway.process.updates import Updates
 from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.slash_access import identities, policy
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, MediaKind, PlatformMessageId, ReplyTarget, Sender
@@ -60,6 +63,7 @@ from hermes.rpc.types import (
 )
 from hermes.slash import registry
 from hermes.store.db import StoreError
+from hermes.store.delegations import DelegationLedger
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -167,6 +171,15 @@ class Forward:
         runtime.feed(key).push(Say(target, notice))
 
 
+QUOTE_CHARS = 60
+
+
+def _quote(words: str | None) -> str:
+    """A message's words as a short quote: one line, cut at `QUOTE_CHARS`."""
+    line = " ".join((words or "").split())
+    return line if len(line) <= QUOTE_CHARS else line[:QUOTE_CHARS - 1].rstrip() + "…"
+
+
 @dataclass(slots=True)
 class Runtime:
     home: Home
@@ -193,6 +206,8 @@ class Runtime:
     plugins: Plugins | None = None     # the profile's plugins, when it has any; closed with the runtime
     cwd: str | None = None             # where a new conversation runs (`config.chat_cwd`; None: the engine's)
     hooks: Hooks = field(default_factory=Hooks)   # the profile's `<home>/hooks` (`gateway.hooks`)
+    first_contacts: FirstContacts | None = None   # who gets `main`'s first-contact note (the server asks it)
+    updates: Updates | None = None     # the chat `/update` this profile runs and follows (`process.updates`)
     # `gateway.profile_routes` (set by `process.host`): which served runtime runs a message this one's bot got
     # (None: refused, dropped), and the bot another profile lends this one where it has none of its own.
     dispatch: Callable[[str, Inbound], Runtime | None] | None = None
@@ -391,6 +406,11 @@ class Runtime:
         units = [f"turn(session={key})" for key in self.app.services.live.working()]
         if self.chains or self.bursts.held:
             units.append(f"inbound(chats={len(self.chains)})")
+        # A background delegation this process runs: a restart would cut its child off mid-run (`main`'s
+        # `delegation_units`, proofs' formal/gateway_restart). Its result then wakes the parent as a turn of its own.
+        pid = os.getpid()
+        units += [f"delegation(id={row.delegation_id}, session={row.origin_session})"
+                  for row in DelegationLedger(self.app.services.state).running() if row.owner_pid == pid]
         return units
 
     async def drain(self, timeout: float) -> None:
@@ -518,6 +538,28 @@ class Runtime:
         finally:
             await asyncio.to_thread(self.app.services.live.recover)
             self.recovered.set()
+        await self._tell_lost()
+
+    async def _tell_lost(self) -> None:
+        """Each chat whose turn the last process lost (it died mid-turn) is told once, now: its message by its
+        words, that `/retry` runs it again, and what it queued behind it, which waits, held, for `/queue` (harness
+        34; `main` pauses the chat's queue behind a lost turn and says so, gateway/session_ingress.py
+        `pause_notice`). Nothing runs it again by itself: what the lost turn did is unknown."""
+        live, catalog = self.app.services.live, self.app.services.catalog
+        for session, request in (await asyncio.to_thread(live.lost)).items():
+            target = await asyncio.to_thread(self.ledger.target, request)
+            served = self.for_chat(target.chat) if target is not None else None
+            if target is None or served is None:
+                continue   # not a chat's turn (another client of this server), or its platform is gone
+            stored = await asyncio.to_thread(catalog.visible_message, session, request)
+            prefix = served.adapter.caps.command_prefix
+            text = self.labels("gateway.lost.interrupted", quote=_quote(stored.content if stored else None),
+                               prefix=prefix)
+            held = sum(item.held for item in await asyncio.to_thread(live.queued, session))
+            if held:
+                text += "\n" + self.labels("gateway.stop.held_one" if held == 1 else "gateway.stop.held_other",
+                                           count=held, prefix=prefix)
+            await self.say(session, target, text)
 
     async def replay(self) -> None:
         """Send again what an earlier process admitted whose turn never began (held in a burst, or
@@ -537,6 +579,7 @@ class Runtime:
             route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
             if session != route.session:
                 continue   # its conversation was replaced (`/new`) since
+            self._first_contact(route, inbound)   # its turn never began: the conversation may have no message yet
             revision = self.ledger.skill_revision(request) if skill else ""
             if skill and not revision:
                 # Older inbound rows can predate the durable session queue. Consume only this
@@ -587,8 +630,10 @@ class Runtime:
                              skill_revision=skill_revision, skill_replay=skill_replay)
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
+                self._first_contact(route, inbound)
                 served = self.for_chat(inbound.chat)
-                if served is not None and served.settings.home_channel is None:
+                if served is not None and served.settings.home_channel is None and self._may_sethome(
+                        served, inbound):
                     prefix = served.adapter.caps.command_prefix
                     await self.say(route.session, target, texts.NO_HOME.format(
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
@@ -596,7 +641,9 @@ class Runtime:
                 return None
             self.feed(route.session)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
-                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd), skill=skill,
+                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd,
+                                          project_files=not self._skips_context_files(inbound.chat.platform)),
+                        skill=skill,
                         attachments=tuple(AttachmentId(a) for a in attachments), hold=hold)
             live, catalog = app.services.live, app.services.catalog
             try:
@@ -624,6 +671,26 @@ class Runtime:
             self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
         return receipt
+
+    def _skips_context_files(self, platform: str) -> bool:
+        """`gateway.platforms.<platform>.skip_context_files`: this platform's conversations read no project
+        context files (`main` 003b4c8893, to cut agent build latency). `hermes gateway setup` writes
+        `gateway.platforms` as a list of names: any shape but a mapping sets nothing (`main` likewise)."""
+        platforms = layers.get(self.tree, "gateway", "platforms")
+        block = platforms.get(platform) if isinstance(platforms, Mapping) else None
+        return isinstance(block, Mapping) and bool(block.get("skip_context_files"))
+
+    def _first_contact(self, route: Route, inbound: Inbound) -> None:
+        if self.first_contacts is not None and inbound.chat.is_dm:
+            self.first_contacts.dm(route.live_session, inbound.chat.platform)
+
+    @staticmethod
+    def _may_sethome(served: Platform, inbound: Inbound) -> bool:
+        """The no-home-channel nudge goes only to a sender who may run `/sethome` (`main` 192a857931: on a bot
+        gated by `allow_admin_from` it would only show a customer the operator's setup)."""
+        rule = policy(served.settings.extra, inbound.chat.chat_type)
+        sender = inbound.sender
+        return rule.can_run(sender.id, "sethome") or bool(sender.id_alt and rule.can_run(sender.id_alt, "sethome"))
 
     async def _ack(self, session: SessionId, target: ReplyTarget, status: str, mode: BusyMode) -> None:
         if not self.settings.busy_ack:
@@ -654,13 +721,21 @@ class Runtime:
             store.set(("onboarding", "seen", "busy_input_prompt"), True)
         return True
 
+    async def shown(self, target: ReplyTarget, text: str) -> bool:
+        """Write *text* to *target*'s chat outside any conversation; False (nothing written) while its platform
+        is not served or not connected, so a caller can wait for it (an update notice after a restart)."""
+        from hermes.gateway.delivery.writes import Reply
+
+        served = self.for_chat(target.chat)
+        if served is None or served.link.state is not LinkState.CONNECTED:
+            return False
+        return await Reply(served.lane, target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
+
     async def say(self, session: SessionId | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
         """Write *text* to the chat; in the session's order when there is one."""
         if session is None:
             served = self.for_chat(target.chat)
             if served is not None:
-                from hermes.gateway.delivery.writes import Reply
-
                 await Reply(served.lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(
                     text, final=True)
             return

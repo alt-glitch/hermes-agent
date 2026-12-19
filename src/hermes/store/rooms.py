@@ -21,6 +21,10 @@ if TYPE_CHECKING:
     from hermes.store.db import Database
 
 RoomId = NewType("RoomId", str)
+InstallId = NewType("InstallId", str)
+"""An install's id as a group's seats name it (`home_install_id`: the install that hosts the group)."""
+MemberId = NewType("MemberId", str)
+"""A group member's id (a seat in the room)."""
 QUEUE_PREFIX = "hermes.group.pending.v1:"
 ATTEMPT_PREFIX = "hermes.group.attempt.v1:"
 """state_meta key of a room's retried turns: {task request: attempt}. Pruned when the room's queue empties."""
