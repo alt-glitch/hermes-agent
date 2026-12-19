@@ -31,7 +31,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -49,6 +49,9 @@ from hermes.rpc.types import (
     ApprovalPrompt,
     Attachment,
     BusyMode,
+    ClarifyAnswer,
+    ClarifyPrompt,
+    ClarifyValue,
     Message,
     MessageId,
     NoticeId,
@@ -238,7 +241,18 @@ class Claim:
 
 
 type Unanswered = Literal["withdrawn", "expired", "undelivered"]
-Settle = Callable[[Answer | Unanswered], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class Unfinished:
+    """A clarify prompt that closed (*why*) before every question was answered: the answers the person locked one
+    at a time stand (`main`'s settle_batch)."""
+
+    answers: Mapping[str, ClarifyValue]
+    why: Unanswered
+
+
+Settle = Callable[[Answer | Unanswered | Unfinished], bool]
 """Hands the user's answer (or why there is none) to whoever asked; True when it was the one that
 settled the question."""
 
@@ -250,11 +264,17 @@ class Pending:
     settle: Settle
     timer: threading.Timer | None = None
     contributors: tuple[RequestId, ...] = ()
+    locked: dict[str, ClarifyValue] = field(default_factory=dict)   # a clarify's answers given one at a time
 
     def close(self, answer: Answer | Unanswered) -> bool:
-        """Settle it (the caller removed it from the open set under the session lock)."""
+        """Settle it (the caller removed it from the open set under the session lock). A clarify's locked answers
+        stand: a whole answer is laid over them, and a close without one hands them on."""
         if self.timer is not None:
             self.timer.cancel()
+        if isinstance(answer, ClarifyAnswer):
+            return self.settle(ClarifyAnswer(answers={**self.locked, **answer.answers}))
+        if isinstance(answer, str) and self.locked:
+            return self.settle(Unfinished(dict(self.locked), answer))
         return self.settle(answer)
 
 
@@ -709,6 +729,30 @@ class Live:
             self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn",
                                                    reason=None if accepted else "late"))
             return accepted
+
+    def lock_answer(self, key: SessionId, prompt: PromptId, question: str, answer: ClarifyValue) -> tuple[bool, bool]:
+        """One question of a clarify prompt answered on its own (`main`'s clarify.lock): it stands however the
+        prompt closes, and the last one closes it answered. (accepted, closed); not accepted when the prompt had
+        closed. Raises ValueError for a prompt that is no clarify or a question it does not ask."""
+        live = self.session(key)
+        with live.lock:
+            pending = live.prompts.get(prompt)
+            if pending is None:
+                return False, False
+            if not isinstance(pending.prompt, ClarifyPrompt):
+                raise ValueError(f"a {pending.prompt.kind} prompt is answered whole (turn.respond)")
+            asked = [q.id for q in pending.prompt.questions]
+            if question not in asked:
+                raise ValueError(f"the prompt asks no question {question!r}")
+            pending.locked[question] = answer
+            self.streams.emit(key, ev.PromptProgress(prompt=prompt, question=question, answer=answer))
+            if any(q not in pending.locked for q in asked):
+                return True, False
+            del live.prompts[prompt]
+            accepted = pending.close(ClarifyAnswer(answers={}))
+            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn",
+                                                   reason=None if accepted else "late"))
+            return True, True
 
     def withdraw(self, key: SessionId, prompt: PromptId, *, undelivered: bool = False) -> bool:
         """The person moved on without answering (a chat's message that is no answer): the question closes

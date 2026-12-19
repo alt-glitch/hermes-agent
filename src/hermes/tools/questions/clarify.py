@@ -39,7 +39,7 @@ def clarify(args: Mapping[str, Any], ctx: ToolContext) -> str:
     responses = [_response(q, text, choices, answers)
                  for q, (text, _), choices in zip(question.questions, parsed, offered, strict=True)]
     result: dict[str, object] = {"responses": responses, "outcome": _outcome(reply)}
-    if isinstance(reply, NoReply) and reply.notice and reply.outcome is not Outcome.CANCELLED:
+    if isinstance(reply, NoReply | ClarifyReply) and reply.notice and reply.outcome is not Outcome.CANCELLED:
         # A surface's own reason (an undelivered question) is relayed; a stopped turn's is not: main answers a
         # cancelled clarify with no notice (gateway/session_clarify_batch.py), and its model sees only the outcome.
         result["notice"] = reply.notice
@@ -144,7 +144,8 @@ def _clean(raw: str | tuple[str, ...] | None, multi: bool) -> str | list[str]:
 
 
 def _outcome(reply: object) -> str:
-    if isinstance(reply, NoReply) and reply.outcome is not Outcome.ANSWERED:
+    """`main`'s settle_batch outcome: submitted, or how the wait ended (the answers locked by then stand)."""
+    if isinstance(reply, NoReply | ClarifyReply) and reply.outcome is not Outcome.ANSWERED:
         return reply.outcome.value
     return "submitted"
 

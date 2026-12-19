@@ -30,6 +30,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.TURN_UNQUEUE)(unqueue)
     handlers.add(m.TURN_RESUME)(resume)
     handlers.add(m.TURN_RESPOND)(respond)
+    handlers.add(m.TURN_LOCK_ANSWER)(lock_answer)
 
 
 def send(call: Call[Services], params: m.Send, *, skill_revision: str = "", skill_replay: str | None = None
@@ -154,6 +155,15 @@ def respond(call: Call[Services], params: m.Respond) -> m.Responded:
     except ValueError as error:
         raise Fail("invalid_params", str(error), path="$.answer.kind") from None
     return m.Responded(accepted=accepted)
+
+
+def lock_answer(call: Call[Services], params: m.LockAnswer) -> m.Locked:
+    try:
+        accepted, closed = call.services.live.lock_answer(_conversation(call, params.session), params.prompt,
+                                                          params.question, params.answer)
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.question") from None
+    return m.Locked(accepted=accepted, closed=closed)
 
 
 def _conversation(call: Call[Services], session: SessionId) -> SessionId:

@@ -267,9 +267,14 @@ class ClarifyQuestion:
     """The user may pick several choices."""
 
 
+type ClarifyValue = str | tuple[str, ...] | None
+"""One question's answer: a choice or free text (several for a multi-select question); null skips it."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ClarifyPrompt:
-    """One to five questions asked together; answered together with a `ClarifyAnswer`."""
+    """One to five questions asked together: answered together with a `ClarifyAnswer`, or one at a time with
+    `turn.lock_answer` (`main`'s clarify.lock), the last lock closing it."""
 
     kind: Literal["clarify"] = "clarify"
     id: PromptId
@@ -278,6 +283,9 @@ class ClarifyPrompt:
     questions: tuple[ClarifyQuestion, ...]
     expires_at: float | None = None
     """When nobody has answered by then (`agent.clarify_timeout`), it expires and the model reads `timed_out`."""
+    locked: Mapping[str, ClarifyValue] = field(default_factory=dict)
+    """The answers given one at a time so far, by question id (`prompt.progress` adds each). They stand however the
+    prompt closes: a stop or an expiry tells the model these and `cancelled` or `timed_out` for the rest."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -309,9 +317,9 @@ class ApprovalAnswer:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ClarifyAnswer:
     kind: Literal["clarify"] = "clarify"
-    answers: Mapping[str, str | tuple[str, ...] | None]
+    answers: Mapping[str, ClarifyValue]
     """By question id: a choice or free text (several for a multi-select question); null skips
-    the question; a missing id leaves it unanswered."""
+    the question; a missing id leaves it unanswered. Laid over the answers locked one at a time."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

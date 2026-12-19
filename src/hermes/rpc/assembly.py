@@ -93,7 +93,8 @@ LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessi
                    "bots.get", "bots.open", "bots.deliveries",
                    "bots.activity", "display.status", "display.start", "display.stop", "display.frame",
                    "display.detach", "display.input", "display.paste", "display.lease.acquire", "display.lease.release",
-                   "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
+                   "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond",
+                   "turn.lock_answer"})
 
 
 class Modules:

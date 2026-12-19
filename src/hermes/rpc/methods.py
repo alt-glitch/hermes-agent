@@ -45,6 +45,7 @@ from hermes.rpc.types import (
     Attachment,
     AttachmentId,
     BusyMode,
+    ClarifyValue,
     Command,
     ConfigField,
     ConversationHit,
@@ -998,6 +999,23 @@ class Responded:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LockAnswer:
+    session: SessionId
+    prompt: PromptId
+    question: str
+    """The clarify question's id (`q0`, ...)."""
+    answer: ClarifyValue
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Locked:
+    accepted: bool
+    """False when the prompt was already answered or withdrawn."""
+    closed: bool
+    """It was the last question without an answer: the prompt closed answered with every lock."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class InfoParams:
     session: SessionId
     create: NewSession | None = None
@@ -1026,6 +1044,9 @@ TURN_RESUME = Method("turn.resume", Resume, Resumed, "Run the queue a person's S
                      Lane.CONTROL, (ev.QueueChanged, ev.TurnStarted))
 TURN_RESPOND = Method("turn.respond", Respond, Responded, "Answer an approval, clarify or secret prompt.",
                       Lane.CONTROL, (ev.PromptClosed,))
+TURN_LOCK_ANSWER = Method("turn.lock_answer", LockAnswer, Locked,
+                          "Answer one question of a clarify prompt; the answer stands however the prompt closes.",
+                          Lane.CONTROL, (ev.PromptProgress, ev.PromptClosed))
 
 
 # Models.
@@ -2953,7 +2974,7 @@ METHODS: tuple[Method, ...] = (
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
     SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_PRUNE, SESSION_FOLLOW, SESSION_UNFOLLOW,
-    TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESUME, TURN_RESPOND,
+    TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESUME, TURN_RESPOND, TURN_LOCK_ANSWER,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_PLAN, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

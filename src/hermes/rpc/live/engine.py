@@ -88,7 +88,7 @@ from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.attachments import Attachments
 from hermes.rpc.handlers.records import refused_by, tool_end, transcript_message
-from hermes.rpc.live.sessions import Ended, Host, Job, SteerInput, Unanswered
+from hermes.rpc.live.sessions import Ended, Host, Job, SteerInput, Unanswered, Unfinished
 from hermes.rpc.methods import NewSession
 from hermes.rpc.types import (
     Answer,
@@ -853,7 +853,7 @@ class _Relay:
         call = ToolCallId(question.call.id) if question.call is not None else None
         turn = self.job.turn
 
-        def settle(answer: Answer | Unanswered) -> bool:
+        def settle(answer: Answer | Unanswered | Unfinished) -> bool:
             return question.answer(_reply(answer))
 
         prompt = self.host.open_prompt(lambda pid: _prompt(pid, turn, call, question), settle)
@@ -901,7 +901,7 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
             return SecretPrompt(id=prompt, turn=turn, call=call, name=name, description=description)
 
 
-def _reply(answer: Answer | Unanswered) -> Reply:
+def _reply(answer: Answer | Unanswered | Unfinished) -> Reply:
     match answer:
         case ApprovalAnswer(decision=decision, reason=reason):
             return ApprovalReply(decision, reason)
@@ -909,6 +909,15 @@ def _reply(answer: Answer | Unanswered) -> Reply:
             return ClarifyReply(dict(answers))
         case SecretAnswer(value=value):
             return SecretReply(value)
+        case Unfinished(answers=answers, why=why):
+            none = _unanswered(why)
+            return ClarifyReply(dict(answers), none.outcome, none.notice)
+        case _:
+            return _unanswered(answer)
+
+
+def _unanswered(why: Unanswered) -> NoReply:
+    match why:
         case "expired":
             return NoReply(Outcome.TIMED_OUT, "nobody answered in time")
         case "withdrawn":

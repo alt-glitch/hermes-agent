@@ -65,9 +65,13 @@ class ApprovalReply:
 
 @dataclass(frozen=True, slots=True)
 class ClarifyReply:
-    """Answers by question id: a missing id is unanswered, an id mapped to None was skipped."""
+    """Answers by question id: a missing id is unanswered, an id mapped to None was skipped. *outcome* is how the
+    question closed: answered, or (`main`'s settle_batch) timed out, cancelled or undelivered with the answers the
+    person had already given one question at a time standing; *notice* says why, as `NoReply.notice`."""
 
     answers: Mapping[str, str | tuple[str, ...] | None] = field(default_factory=dict)
+    outcome: Outcome = Outcome.ANSWERED
+    notice: str = ""
 
 
 @dataclass(frozen=True, slots=True)

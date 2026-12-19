@@ -24,6 +24,7 @@ from hermes.core.program import Program
 from hermes.model.errors import Reason
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
+    ClarifyValue,
     Epoch,
     LiveState,
     Message,
@@ -163,6 +164,17 @@ class TurnStopping:
 class PromptOpened:
     kind: Literal["prompt.opened"] = "prompt.opened"
     prompt: Prompt
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PromptProgress:
+    """One question of an open clarify prompt was answered on its own (`turn.lock_answer`): the answer stands
+    however the prompt closes. Every client shows it answered (`ClarifyPrompt.locked`)."""
+
+    kind: Literal["prompt.progress"] = "prompt.progress"
+    prompt: PromptId
+    question: str
+    answer: ClarifyValue
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -355,14 +367,14 @@ class PluginEvent:
 
 type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
-    | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
-    | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged | PluginEvent
-    | ProcessChanged | ProcessOutput | DelegationChanged | ProgramChanged
+    | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptProgress | PromptClosed
+    | TurnFinished | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged
+    | PluginEvent | ProcessChanged | ProcessOutput | DelegationChanged | ProgramChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,
-               MessageCommitted, TurnPhaseChanged, TurnStopping, PromptOpened, PromptClosed, TurnFinished, QueueChanged,
-               SessionUpdated, Notice)
+               MessageCommitted, TurnPhaseChanged, TurnStopping, PromptOpened, PromptProgress, PromptClosed,
+               TurnFinished, QueueChanged, SessionUpdated, Notice)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

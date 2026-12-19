@@ -24,6 +24,7 @@ from typing import Protocol
 from hermes.rpc import events as ev
 from hermes.rpc.transport.codec import encode
 from hermes.rpc.types import (
+    ClarifyPrompt,
     Epoch,
     LiveMessage,
     LiveState,
@@ -196,6 +197,10 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
             return replace(state, turn=kept, last_message=event.message.id)
         case ev.PromptOpened():
             return replace(state, prompts=(*state.prompts, event.prompt))
+        case ev.PromptProgress():
+            return replace(state, prompts=tuple(
+                replace(p, locked={**p.locked, event.question: event.answer})
+                if isinstance(p, ClarifyPrompt) and p.id == event.prompt else p for p in state.prompts))
         case ev.PromptClosed():
             return replace(state, prompts=tuple(p for p in state.prompts if p.id != event.prompt))
         case ev.QueueChanged():
