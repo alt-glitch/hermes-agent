@@ -63,15 +63,19 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
     current = _mapping(plans.get("current"))
     options = plans.get("tiers")
     tiers = []
+    current_id = _text(current.get("tierId"))
     for choice in options if isinstance(options, list) else ():
         choice = _mapping(choice)
         name = _text(choice.get("name"))
-        if name and choice.get("isEnabled") is not False:
+        tier_id = _text(choice.get("tierId")) or _text(choice.get("id")) or ""
+        # main's findCurrentTier: flagged current, or the id the subscription names.
+        is_current = choice.get("isCurrent") is True or bool(tier_id and tier_id == current_id)
+        # A retired tier stays listed while it is the current one (a grandfathered plan; main's plans grid).
+        if name and (choice.get("isEnabled") is not False or is_current):
             order = choice.get("tierOrder")
             tiers.append(m.BillingTier(name=name, price_usd=_money(choice.get("dollarsPerMonthDisplay")),
                                        monthly_credits=_money(choice.get("monthlyCredits")),
-                                       current=choice.get("isCurrent") is True,
-                                       tier_id=_text(choice.get("tierId")) or _text(choice.get("id")) or "",
+                                       current=is_current, tier_id=tier_id,
                                        tier_order=order if isinstance(order, int) and not isinstance(order, bool)
                                        else 0))
     return m.BillingState(
@@ -79,7 +83,7 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
         balance_usd=_money(billing.get("balanceUsd")),
         monthly_cap_usd=_money(_mapping(billing.get("monthlyCap")).get("limitUsd")),
         auto_refill=_boolean(refill.get("enabled")), refill_threshold_usd=_money(refill.get("thresholdUsd")),
-        refill_to_usd=_money(refill.get("reloadToUsd")), keep_going=_boolean(billing.get("keepGoingOnCredits")),
+        refill_to_usd=_money(refill.get("reloadToUsd")), keep_going=_boolean(_mapping(billing.get("keepGoingOnCredits")).get("enabled")),
         plan=_text(current.get("tierName")) or _text(current.get("name")),
         subscribed=bool(current) if "current" in plans else None, monthly_credits=_money(current.get("monthlyCredits")),
         credits_remaining=_money(current.get("creditsRemaining")), cycle_ends_at=_text(current.get("cycleEndsAt")),
@@ -87,7 +91,8 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
         can_change_plan=_can_change_plan(billing, plans, org), team=plans.get("context") == "team",
         pending_tier_name=_text(current.get("pendingDowngradeTierName")) or "",
         pending_at=_text(current.get("pendingDowngradeAt")) or "",
-        cancellation_effective_at=_text(current.get("cancellationEffectiveAt")) or "")
+        cancellation_effective_at=_text(current.get("cancellationEffectiveAt")) or "",
+        org_id=_text(_mapping(plans.get("org")).get("id")) or _text(org.get("id")) or "")
 
 
 def _can_change_plan(billing: JsonObject, plans: JsonObject, org: JsonObject) -> bool:

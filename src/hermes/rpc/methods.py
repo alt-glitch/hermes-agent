@@ -2199,6 +2199,8 @@ class BillingState:
     """A scheduled downgrade's tier ("" when none); `subscription.resume` clears it, or a cancellation."""
     pending_at: str = ""
     cancellation_effective_at: str = ""
+    org_id: str = ""
+    """The account's organisation id: the Portal's manage-subscription page takes it (main's org_id), "" when unknown."""
 
 
 BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",
