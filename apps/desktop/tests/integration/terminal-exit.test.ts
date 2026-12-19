@@ -40,14 +40,15 @@ const ptyMasters = (pid: number): number =>
     }
   }).length
 
-test('five shells that exit by themselves leave the terminal host holding no pseudo-terminal', async () => {
+const scenario = async (attachTab: boolean): Promise<void> => {
   const children = new ChildRegistry(nodeSpawner, { graceMs: 500 })
   let exits = 0
   const terminals = new Terminals({
     children,
     launch: nodeHost(),
     home: dir,
-    shell: () => ({ file: '/bin/sh', args: ['-c', 'exit 3'], name: 'sh' }),
+    // Each shell waits for one line, then exits by itself.
+    shell: () => ({ file: '/bin/sh', args: ['-c', 'read line; exit 3'], name: 'sh' }),
     env: () => ({ PATH: process.env['PATH'] ?? '' }),
     output: () => undefined,
     exited: () => {
@@ -59,16 +60,28 @@ test('five shells that exit by themselves leave the terminal host holding no pse
     const started = await Promise.all(
       Array.from({ length: 5 }, () => terminals.start(1, { cols: 80, rows: 24 })),
     )
-    expect(started.map(result => result.ok)).toEqual([true, true, true, true, true])
-    // A tab that shows the terminal (its exit is held until one does).
-    for (const result of started) if (result.ok) terminals.attach(1, result.id)
-    expect(await eventually(() => exits === 5, 5000)).toBe(true)
+    const ids = started.flatMap(result => (result.ok ? [result.id] : []))
+    expect(ids.length).toBe(5)
     const host = hostPid()
     expect(host).not.toBeNull()
-    await eventually(() => ptyMasters(host ?? -1) === 0, 2000)
+    // While the shells live the host holds one master each: the count reads real descriptors.
+    expect(await eventually(() => ptyMasters(host ?? -1) === 5, 5000)).toBe(true)
+    if (attachTab) for (const id of ids) terminals.attach(1, id)
+    for (const id of ids) terminals.write(1, id, 'done\n')
+    if (attachTab) expect(await eventually(() => exits === 5, 5000)).toBe(true)
+    // main #128942: a shell exiting with no tab attached is the case that leaked.
+    await eventually(() => ptyMasters(host ?? -1) === 0, 3000)
     expect(ptyMasters(host ?? -1)).toBe(0)
   } finally {
     await terminals.close()
     await children.drain()
   }
-})
+}
+
+test(
+  'five shells that exit by themselves, no tab attached, leave the terminal host no pseudo-terminal',
+  () => scenario(false),
+  20_000,
+)
+
+test('the same with their tabs attached', () => scenario(true), 20_000)
