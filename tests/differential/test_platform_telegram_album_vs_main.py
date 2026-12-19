@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from main_tree import requires_main
 from test_slash_gateway_vs_main import USER, Chat, started
+from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
@@ -27,7 +28,8 @@ pytestmark = [requires_main, pytest.mark.platforms("posix")]
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x02\x08\x02\x00\x00\x00\xfd\xd4\x9as"
        b"\x00\x00\x00\x16IDATx\x9cc<!'\xc7\xc0\xc0\xc0\xc4\xc0\xc0\xc0\xc0\xc0\x00\x00\r\x04\x01\x08}q\xcaf"
        b"\x00\x00\x00\x00IEND\xaeB`\x82")   # decodable: the vision step describes it on both sides
-# main's first-contact note (not built yet: plans/gateway-v1.md), cut from main's side.
+# The first-contact note after a profile's very first DM, cut from both sides: main's bracketed one here, the
+# rewrite's envelope by `fake_provider.words` (the note itself is compared in test_gateway_first_contact_vs_main.py).
 FIRST_CONTACT = "\n\n[System note: This is the user's very first message ever."
 _CACHED = re.compile(r"image_url: \S+/img_[0-9a-f]+\.\w+ ~\]")
 SCRIPT = [{"text": "Nice pictures."}, {"text": "Second answer."}, {"text": "Third answer."}]
@@ -50,7 +52,7 @@ def _turns(chat: Chat) -> list[Turn]:
         content = next(m["content"] for m in reversed(body["messages"]) if m["role"] == "user")
         parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
         text = "\n".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
-        text = _CACHED.sub("image_url: <cache>/img ~]", text.split(FIRST_CONTACT)[0])
+        text = _CACHED.sub("image_url: <cache>/img ~]", fake_provider.words(text.split(FIRST_CONTACT)[0]))
         pictures = sum(1 for p in parts if p.get("type") in ("image_url", "input_image", "image"))
         out.append((text, pictures))
     return out
