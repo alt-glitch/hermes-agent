@@ -2,7 +2,8 @@
 Documents) connected with one account and five tools (two read, two write, one destructive), the member policy
 kept in memory with a revision that moves on every write, and an account that can be removed. Signs the home given
 as the first argument in to it (a managed-tools login) and points the home's CONNECTOR_GATEWAY_URL at it, prints
-{"portal": url}, and stops when stdin closes. GET /__seen lists the writes that reached it."""
+{"portal": url}, and stops when stdin closes. GET /__seen lists the writes that reached it. A second argument
+`no-accounts` makes the Portal's account list fail (503) while the gateway still reports the app connected."""
 
 import base64
 import json
@@ -30,8 +31,9 @@ def _token() -> str:
 
 
 class World:
-    def __init__(self) -> None:
+    def __init__(self, *, accounts: bool = True) -> None:
         self.lock = threading.Lock()
+        self.accounts_answer = accounts
         self.revision = 1
         self.member: dict[str, Any] = {"mode": "unrestricted"}
         self.accounts = [{"connectionId": "doc-1", "connector": "docs", "label": "Work", "alias": "project",
@@ -77,7 +79,7 @@ class World:
                 return 200, {"connectors": [{"slug": "docs", "name": "Documents", "category": "Office",
                                              "description": "Read and edit documents"}]}
             case "GET", "/api/v1/connectors/accounts":
-                return 200, {"accounts": live}
+                return (200, {"accounts": live}) if self.accounts_answer else (503, {"error": "unavailable"})
             case "DELETE", "/api/v1/connectors/accounts/doc-1":
                 self.accounts[0] = {**self.accounts[0], "status": "removed", "active": False}
                 return 200, self.accounts[0]
@@ -105,7 +107,7 @@ class World:
 
 def main() -> None:
     home = Path(sys.argv[1])
-    world = World()
+    world = World(accounts=sys.argv[2:3] != ["no-accounts"])
     try:
         (home / "auth.json").write_text(json.dumps({"version": 1, "active_provider": "nous", "providers": {"nous": {
             "access_token": _token(), "token_type": "Bearer", "expires_at": "2099-01-01T00:00:00+00:00",

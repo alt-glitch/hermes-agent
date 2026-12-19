@@ -72,6 +72,9 @@ export const ConnectionSheet = ({
     })
   const accounts = snapshot.accounts.filter(item => item.connector === app.slug)
   const live = accounts.filter(item => !item.retired)
+  // A connected app whose account list could not be read is still connected: its card says Accounts, and the
+  // directory's notice says why the rows are missing (main never offers a first sign-in to a connected app).
+  const signedIn = app.connected || live.length > 0
   const [disconnecting, setDisconnecting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [tools, reloadTools] = useState(0)
@@ -169,9 +172,17 @@ export const ConnectionSheet = ({
               {directory.error}
             </p>
           )}
+          {snapshot.notice && (
+            <p
+              className="mb-3 text-[length:var(--portal-type-ui-size)] text-(--portal-text-tertiary)"
+              role="status"
+            >
+              {snapshot.notice}
+            </p>
+          )}
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-            <section className={cn(CARD, live.length ? 'conn-card-accounts' : 'conn-card-signin grid gap-3')}>
-              {live.length ? (
+            <section className={cn(CARD, signedIn ? 'conn-card-accounts' : 'conn-card-signin grid gap-3')}>
+              {signedIn ? (
                 <h3 className={CARD_TITLE}>
                   {t.t(
                     live.length === 1

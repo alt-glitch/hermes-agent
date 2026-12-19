@@ -28,8 +28,8 @@ afterEach(async () => {
 const python = join(dirname(HERMES), 'python')
 
 /** The connector stand-in, signed in on `home`; its URL once it listens. */
-const startWorld = async (home: string): Promise<string> => {
-  const child = spawn(python, [join(import.meta.dir, 'fixture', 'connectors_world.py'), home], {
+const startWorld = async (home: string, ...args: string[]): Promise<string> => {
+  const child = spawn(python, [join(import.meta.dir, 'fixture', 'connectors_world.py'), home, ...args], {
     stdio: ['pipe', 'pipe', 'inherit'],
   })
   standIn = child
@@ -119,5 +119,25 @@ test(`portal: a connected app's drawer switches a facet, turns the app off and d
     expect((await seen()).some(row => row.method === 'DELETE' && row.path.endsWith('/accounts/doc-1'))).toBe(
       true,
     )
+  })
+}, 120_000)
+
+test(`portal: a connected app whose accounts cannot be read stays connected in its drawer and says why`, async () => {
+  const w = await World.create([])
+  world = w
+  const portal = await startWorld(w.home, 'no-accounts')
+  const app = await w.launch({ env: { HERMES_PORTAL_BASE_URL: portal } })
+  await guard(w, app, 'connection-sheet-accounts-portal', async () => {
+    await app.eval(`location.hash='#/connections'`)
+    await app.waitFor(`!!document.querySelector('[data-app="docs"] .conn-app-trigger')`, 'connected app card')
+    await app.click('[data-app="docs"] .conn-app-trigger')
+    await app.waitFor(`!!document.querySelector('${SHEET}')`, 'drawer')
+    await app.waitFor(
+      `document.querySelector('${SHEET}').innerText.includes('Account details are unavailable')`,
+      'why',
+    )
+    const text = await app.text(SHEET)
+    expect(text).toContain('CONNECTED')
+    expect(text).not.toContain('Sign in with')
   })
 }, 120_000)
