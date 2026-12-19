@@ -100,7 +100,8 @@ def test_an_interpreter_named_python_serves_where_there_is_no_python3(tmp_path: 
 
 
 # What main's shell file operations use there (tools/file_operations.py), and nothing else: no Python, no ripgrep.
-_SHELL_TOOLS = ("base64", "cat", "cut", "head", "od", "readlink", "sed", "sha256sum", "stat", "tail", "tr", "wc")
+_SHELL_TOOLS = ("base64", "cat", "chmod", "cut", "head", "ln", "mkdir", "mv", "od", "readlink", "rm", "sed",
+                "sha256sum", "stat", "tail", "tr", "wc")
 
 
 def _shell_only(tmp_path: Path) -> str:
@@ -151,6 +152,89 @@ def test_reads_where_there_is_no_python_answer_as_the_python_peer_does(tmp_path:
     theirs, ours = reads(None), reads(_shell_only(tmp_path))
     assert [answer.get("error", "") for answer in ours][:2] == ["", ""]
     assert ours == theirs
+
+
+def test_writes_where_there_is_no_python_answer_and_land_as_the_python_peers_do(tmp_path: Path) -> None:
+    """write_file, patch and V4A batches (new, overwritten, moved, deleted, refused) with a PATH of main's shell tools
+    only: the same answers and the same files as through the Python peer."""
+    sandbox = tmp_path / "sandbox"
+    surface = build_surface(SurfaceContext("cli", "gpt-5", "openai", False, Config({}), {},
+                                           enabled_toolsets=("file",), assume_available=True))
+
+    def seed() -> None:
+        if sandbox.exists():
+            shutil.rmtree(sandbox)
+        sandbox.mkdir()
+        (sandbox / "a.txt").write_bytes(b"alpha\nbeta\n")
+        (sandbox / "crlf.txt").write_bytes(b"one\r\ntwo\r\n")
+        (sandbox / "run.sh").write_bytes(b"echo hi\n")
+        (sandbox / "run.sh").chmod(0o755)
+        (sandbox / "gone.txt").write_bytes(b"bye\n")
+        (sandbox / "blob.dat").write_bytes(b"\x00\x01binary")
+        (sandbox / "link.txt").symlink_to(sandbox / "a.txt")
+        (sandbox / ".hermes").mkdir()
+        (sandbox / ".hermes" / ".env").write_text("KEY=1\n")
+
+    steps: list[tuple[str, dict[str, object]]] = [
+        ("write_file", {"path": "new/dir/fresh.txt", "content": "fresh\n"}),
+        ("write_file", {"path": "a.txt", "content": "stale"}),
+        ("read_file", {"path": "a.txt"}),
+        ("write_file", {"path": "a.txt", "content": "alpha\nbeta\ngamma\n"}),
+        ("patch", {"path": "a.txt", "old_string": "gamma", "new_string": "delta"}),
+        ("patch", {"path": "crlf.txt", "old_string": "two", "new_string": "three"}),
+        ("patch", {"path": "run.sh", "old_string": "hi", "new_string": "there"}),
+        ("patch", {"path": "a.txt", "old_string": "missing", "new_string": "x"}),
+        ("patch", {"path": "blob.dat", "old_string": "binary", "new_string": "x"}),
+        ("patch", {"path": "link.txt", "old_string": "alpha", "new_string": "ALPHA"}),
+        ("patch", {"patch": "*** Begin Patch\n*** Move File: a.txt -> moved/b.txt\n*** Update File: moved/b.txt\n"
+                            "-beta\n+BETA\n*** Delete File: gone.txt\n*** Add File: added.txt\n+added\n"
+                            "*** End Patch"}),
+        ("write_file", {"path": "quote'$(false).txt", "content": "'$(false)'"}),
+        ("write_file", {"path": "~/.hermes/.env", "content": "KEY=2\n"}),
+        ("write_file", {"path": "/etc/hermes-shell-peer-test", "content": "no"}),
+    ]
+
+    def run(path: str | None) -> tuple[list[dict], dict[str, bytes], dict[str, int]]:
+        seed()
+        (root := tmp_path / f"ctx-{path is None}").mkdir()
+        ctx = _context(root)
+        _mount(ctx, sandbox, path=path)
+        answers = [json.loads(dispatch.run(ToolCall("1", tool, json.dumps(args)), surface, ctx).outcome.content)
+                   for tool, args in steps]
+        files = {str(p.relative_to(sandbox)): p.read_bytes() for p in sorted(sandbox.rglob("*"))
+                 if p.is_file() and not p.is_symlink()}
+        modes = {name: (sandbox / name).stat().st_mode & 0o777 for name in files}
+        return answers, files, modes
+
+    theirs, ours = run(None), run(_shell_only(tmp_path))
+    assert ours[0][0].get("verified") and "error" not in ours[0][3]
+    assert ours == theirs
+
+
+@pytest.mark.parametrize("python", [True, False])
+def test_an_entry_changed_since_it_was_read_is_never_overwritten(tmp_path: Path, python: bool) -> None:
+    """Both peers publish only over what the caller saw: a file changed, made or replaced by a link since the
+    snapshot keeps what it has, and the caller is told to read again."""
+    from hermes.tools.files import remote
+
+    ctx = _context(tmp_path)
+    sandbox = tmp_path / "sandbox"
+    _mount(ctx, sandbox, path=None if python else _shell_only(tmp_path))
+    peer = remote.Peer(ctx.state.extra["exec.environment"], ctx)
+    (sandbox / "doc").write_bytes(b"seen")
+    seen = {"sha": hashlib.sha256(b"seen").hexdigest()}
+    cases = [("doc", b"changed", seen), ("made", b"someone's", {"absent": True}), ("doc", None, seen)]
+    for name, now, expected in cases:
+        if now is None:
+            (sandbox / "doc").unlink()
+            (sandbox / "doc").symlink_to(sandbox / "made")
+        else:
+            (sandbox / name).write_bytes(now)
+        with pytest.raises(ValueError, match=r"changed since patch validation|changed while writing"):
+            peer.request("apply", name, entry=False, resolved=str(sandbox / name), expected=expected,
+                         data=base64.b64encode(b"mine").decode(), approved=[])
+    assert (sandbox / "made").read_bytes() == b"someone's" and (sandbox / "doc").is_symlink()
+    assert ctx.state.extra["exec.environment"].python_peer is python
 
 
 def test_remote_denials_and_validation_never_land_an_earlier_change(tmp_path: Path) -> None:
@@ -249,6 +333,7 @@ def test_reference_picker_uses_only_the_connected_terminals_filesystem(tmp_path:
 def test_worker_rejects_a_replaced_folder_or_staging_entry(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap: str, existing: bool) -> None:
     from hermes.tools.files import remote, worker
+    from hermes.tools.files.instruction_match import instruction
 
     ctx = _context(tmp_path)
     guest = tmp_path / "sandbox"
@@ -261,7 +346,7 @@ def test_worker_rejects_a_replaced_folder_or_staging_entry(
     expected = {"sha": hashlib.sha256(b"old").hexdigest()} if existing else {"absent": True}
     request = {"resolved": str(target), "expected": expected, "data": base64.b64encode(b"mine").decode()}
     peer = remote.Peer(ctx.state.extra["exec.environment"], ctx)
-    guard = worker.Guard.here(peer._guard(), guest / ".hermes")
+    guard = worker.Guard.here(peer._guard(), guest / ".hermes", instruction)
     sync = os.fsync
     swapped: list[Path] = []
 

@@ -12,6 +12,7 @@ Every answer travels as base64 (`LC_ALL=C`, binary-safe through a merged stdout 
 """
 
 import base64
+import hashlib
 import posixpath
 import shlex
 import uuid
@@ -20,9 +21,11 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from hermes.tools.files import page
+from hermes.tools.files.instruction_match import instruction
 from hermes.tools.files.worker import Guard
 
-type Run = Callable[[str], bytes]   # a script run there -> its stdout (raises ValueError when it could not run)
+# A script and its stdin, run there -> its stdout (raises ValueError when it could not run).
+type Run = Callable[[str, bytes | None], bytes]
 
 # Shell helpers every script starts with. `__hr` resolves an absolute path as pathlib's `resolve()` does (the part
 # that exists, links followed, the rest appended); `__hv` is `lstat`'s identity (device, inode, size, mtime, ctime:
@@ -57,6 +60,10 @@ __hl() { for __e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
            if [ -d "$__e" ]; then printf 'd%s\0' "${__e##*/}"; else printf 'f%s\0' "${__e##*/}"; fi
          done; }
 """
+
+
+def _run(run: Run, script: str, stdin: bytes | None = None) -> bytes:
+    return run(script, stdin)
 
 
 def _script(*lines: str) -> str:
@@ -137,18 +144,18 @@ def _guard(request: Mapping[str, Any], run: Run) -> tuple[Guard, str]:
         *_emit(marker, 'printf %s "$HOME"', "__hhomes", "__hpairs",
                f'__hk "$(__hr "$(__hkey {shlex.quote(raw)})")"'),
     ]
-    home, homes, pairs, kind = _sections(run(_script(*lines)), marker)
+    home, homes, pairs, kind = _sections(_run(run, _script(*lines)), marker)
     found = pairs.decode("utf-8", "surrogateescape").split("\0")[:-1]
     resolve = _Resolved(dict(zip(found[::2], found[1::2], strict=True)))
     there = tuple(dict.fromkeys(Path(h) for h in homes.decode("utf-8", "surrogateescape").split("\0")[:-1]))
-    guard = Guard(settings, Path(home.decode("utf-8", "surrogateescape")), there, Path(cwd), resolve)
+    guard = Guard(settings, Path(home.decode("utf-8", "surrogateescape")), there, Path(cwd), resolve, instruction)
     return guard, kind.decode("ascii", "replace").strip()
 
 
 def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[str, Any]:
     marker, q = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
     if kind == "d":
-        names = _sections(run(_script(*_emit(marker, f"__hl {q}"))), marker)[0].decode("utf-8", "surrogateescape")
+        names = _sections(_run(run, _script(*_emit(marker, f"__hl {q}"))), marker)[0].decode("utf-8", "surrogateescape")
         entries = sorted(((row[0] == "d", row[1:]) for row in names.split("\0")[:-1]),
                          key=lambda entry: (not entry[0], entry[1]))
         rows = [f"{path}: {len(entries)} entries"]
@@ -158,7 +165,7 @@ def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[s
     if kind in ("m", "l"):
         if kind == "l":
             return {"page": page.not_regular(str(path))}
-        names = _sections(run(_script(*_emit(marker, f"__hl {shlex.quote(str(path.parent))}"))), marker)[0]
+        names = _sections(_run(run, _script(*_emit(marker, f"__hl {shlex.quote(str(path.parent))}"))), marker)[0]
         listing = sorted(row[1:] for row in names.decode("utf-8", "surrogateescape").split("\0")[:-1]
                          if not row[1:].startswith("."))
         return {"page": page.missing(str(path), listing)}
@@ -181,7 +188,7 @@ def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[s
                f"sed -n \"${{__off}},${{__end}}p\" -- \"$__f\" | cut -b 1-{clamp}", "echo $__nl",
                'tail -c 1 -- "$__f"', '__hs "$__f"', '__hv "$__f"'),
     ]
-    before, start, sample, body, newlines, last, digest, after = _sections(run(_script(*lines)), marker)
+    before, start, sample, body, newlines, last, digest, after = _sections(_run(run, _script(*lines)), marker)
     version = _version(before)
     if page.looks_binary(sample):
         return {"page": page.binary(sample, version[2])}
@@ -201,11 +208,132 @@ def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[s
     return {"page": found, "offset": start_line, "version": version, "sha": sha}
 
 
+def _snapshot(path: Path, limit: int, run: Run) -> dict[str, Any]:
+    """`worker._snapshot`: a link's target, absent, the identity of a file over *limit*, else its bytes."""
+    marker, q = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
+    lines = [
+        f"__f={q}",
+        'if [ -L "$__f" ]; then __k=L; elif [ ! -e "$__f" ]; then __k=A',
+        'elif [ -f "$__f" ]; then __k=F; else __k=O; fi',
+        'set -- $(__hv "$__f"); __size=${3:-0}',
+        f'[ "$__k" = F ] && [ "$__size" -gt {limit} ] && __k=S',
+        *_emit(marker, 'printf %s "$__k"', 'readlink -- "$__f"', '__hv "$__f"',
+               f'[ "$__k" = F ] && head -c {limit + 1} -- "$__f"', '__hv "$__f"'),
+    ]
+    kind, link, before, data, after = _sections(_run(run, _script(*lines)), marker)
+    match kind:
+        case b"L":
+            return {"link": link.decode("utf-8", "surrogateescape").removesuffix("\n")}
+        case b"A":
+            return {"absent": True}
+        case b"S":
+            return {"oversized": _version(before)[:4]}
+        case b"F":
+            pass
+        case _:
+            raise ValueError(f"Expected a regular file: {path}")
+    if len(data) > limit or _version(after) != _version(before):
+        raise ValueError("File changed during read. Read it again.")
+    if b"\x00" in data[:8192]:
+        raise ValueError(f"Cannot patch binary file: {path}")
+    return {"data": base64.b64encode(data).decode("ascii")}
+
+
+# `worker._matches` in the shell: whether the entry at "$1" is still what the caller saw ("$2": absent, link, size,
+# sha; "$3": the link's target, the identity "dev ino size mtime", or the digest).
+_MATCHES = r"""__hm() {
+  case $2 in
+    absent) [ ! -e "$1" ] && [ ! -L "$1" ] ;;
+    link) [ -L "$1" ] && [ "$(readlink -- "$1")" = "$3" ] ;;
+    size) [ -f "$1" ] && [ ! -L "$1" ] && set -- "$1" "$2" "$3" $(__hv "$1") && [ "$4 $5 $6 $7" = "$3" ] ;;
+    sha) [ -f "$1" ] && [ ! -L "$1" ] && [ "$(__hs "$1")" = "$3" ] ;;
+    *) false ;;
+  esac
+}
+__hmode() { stat -c %a -- "$1" 2>/dev/null || stat -f %Lp -- "$1" 2>/dev/null; }
+__hfail() { echo "$__M"; printf 'E%s' "$1" | base64; echo "$__M"; echo "$__M"; exit 0; }
+"""
+
+
+def _expectation(expected: Mapping[str, Any]) -> tuple[str, str]:
+    if expected.get("absent"):
+        return "absent", ""
+    if "link" in expected:
+        return "link", str(expected["link"])
+    if "oversized" in expected:
+        dev, ino, size, mtime = expected["oversized"]
+        return "size", f"{dev} {ino} {size} {mtime // 1_000_000_000}"
+    return "sha", str(expected["sha"])
+
+
+def _apply(path: Path, request: Mapping[str, Any], guard: Guard, run: Run) -> dict[str, Any]:
+    """`worker._apply`: publish new bytes (a staging file in the same folder, then a link for a new file or a rename
+    over the old one, so a reader never sees half a file and a file made meanwhile is never overwritten), move, or
+    delete, each only while the entry is still what the caller saw."""
+    marker, q = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
+    expected = request["expected"]
+    kind, value = _expectation(expected)
+    if str(path) != request["resolved"]:
+        raise ValueError("File changed since patch validation.")
+    lines = [f"__M={marker}", f"__f={q}", f"__hm \"$__f\" {kind} {shlex.quote(value)} || "
+             "__hfail 'File changed since patch validation.'"]
+    stdin = None
+    destination = None
+    if "data" in request:
+        data = base64.b64decode(request["data"], validate=True)
+        stdin = request["data"].encode("ascii")
+        staging = shlex.quote(str(path.parent / f".hermes-{uuid.uuid4().hex}.tmp"))
+        lines += [
+            f"__d={shlex.quote(str(path.parent))}",
+            '[ "$(__hr "$__d")" = "$__d" ] || __hfail "Folder changed since patch validation."',
+            'mkdir -p -- "$__d" || __hfail "Could not create the folder."',
+            "if printf eA== | base64 -d >/dev/null 2>&1; then __b=-d; else __b=-D; fi",
+            f"__t={staging}",
+            '(umask 077; set -C; base64 "$__b" > "$__t") || { rm -f -- "$__t"; __hfail "Could not stage the write."; }',
+            '[ -f "$__f" ] && __m=$(__hmode "$__f") && chmod "$__m" "$__t"',
+            f"__hm \"$__f\" {kind} {shlex.quote(value)} || "
+            "{ rm -f -- \"$__t\"; __hfail 'File changed while writing. Read it again.'; }",
+            ('ln -- "$__t" "$__f" ' if kind == "absent" else 'mv -f -- "$__t" "$__f" ') +
+            '|| { rm -f -- "$__t"; __hfail "File changed while writing. Read it again."; }',
+            'rm -f -- "$__t"',
+            f'[ "$(__hs "$__f")" = {hashlib.sha256(data).hexdigest()} ] || '
+            '__hfail "Post-write verification failed. Read the file again."',
+            *_emit(marker, "printf O", '__hv "$__f"'),
+        ]
+    elif "destination" in request:
+        destination = guard.path(request["destination"], write=True, entry=True)
+        if str(destination) != request["resolved_destination"]:
+            raise ValueError("Move destination changed since patch validation.")
+        dest = shlex.quote(str(destination))
+        lines += [
+            f"__g={dest}",
+            'mkdir -p -- "${__g%/*}" || __hfail "Could not create the folder."',
+            '{ ln -P -- "$__f" "$__g" 2>/dev/null || ln -- "$__f" "$__g"; } || __hfail "The destination exists."',
+            'rm -f -- "$__f" || { rm -f -- "$__g"; __hfail "Could not remove the moved file."; }',
+            *_emit(marker, "printf O", '__hv "$__g"'),
+        ]
+    else:
+        lines += ['rm -f -- "$__f" || __hfail "Could not delete the file."', *_emit(marker, "printf O", ":")]
+    status, version = _sections(_run(run, _script(_MATCHES, *lines), stdin), marker)
+    if status != b"O":
+        raise ValueError(status[1:].decode("utf-8", "replace"))
+    return {"success": True, "version": _version(version) if "data" in request or destination else None}
+
+
 def respond(request: Mapping[str, Any], run: Run) -> dict[str, Any]:
     """`worker.respond` for *request*, through shell commands *run* there."""
     action = request["action"]
-    if action != "read":
+    if action not in ("read", "snapshot", "apply"):
         raise ValueError("This file operation needs Python 3.9 or newer inside the terminal environment.")
-    guard, kind = _guard(request, run)
-    path = guard.path(request["path"], write=False)
-    return {"path": str(path), **_read(path, request, kind, run)}
+    settings = request["guard"]
+    if action == "apply":
+        settings = {**settings, "approved": request.get("approved") or []}
+    guard, kind = _guard({**request, "guard": settings}, run)
+    path = guard.path(request["path"], write=action != "read", entry=request.get("entry", False))
+    if action == "read":
+        result = _read(path, request, kind, run)
+    elif action == "snapshot":
+        result = {**_snapshot(path, request["limit"], run), "review": guard.review}
+    else:
+        result = _apply(path, request, guard, run)
+    return {"path": str(path), **result}

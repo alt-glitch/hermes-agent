@@ -149,9 +149,9 @@ class Peer:
             raise ValueError("The terminal backend returned an invalid file response.")
         return result
 
-    def _shell(self, timeout: int, script: str) -> bytes:
+    def _shell(self, timeout: int, script: str, stdin: bytes | None) -> bytes:
         """Run one of `posix`'s scripts there; its stdout."""
-        done = self._run(script, timeout, None)
+        done = self._run(script, timeout, stdin)
         if done.returncode:
             raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}.")
         return done.output
