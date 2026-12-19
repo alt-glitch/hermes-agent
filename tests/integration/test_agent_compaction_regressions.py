@@ -15,6 +15,7 @@ written under a real home) or through a real `Session` against the scripted prov
 
 import json
 import os
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -158,3 +159,41 @@ def test_the_summarizer_reads_the_original_tool_results(tmp_path: Path) -> None:
     result = compacted(tmp_path, read(rows), sent)
     assert result.outcome is Outcome.COMPACTED and len(sent) == 1
     assert "CANARY-7Q3" in json.dumps(sent), "the summarizer read the stub, not the result"
+
+
+def test_a_compacted_conversation_counts_the_messages_it_now_holds(tmp_path: Path) -> None:
+    """main sets a session's counters to its active history after a rewrite (_SET_COUNTERS_SQL: `kept + inserted`
+    rows and their calls): a session list shows what the conversation now holds. slash's /save comparison found
+    main's 10 against the rewrite's 22 (every row ever written)."""
+    work = tmp_path / "work"
+    work.mkdir()
+    for n in range(4):
+        (work / f"f{n}.txt").write_text(f"line {n} of the file\n" * 800)
+    steps = [step for n in range(4) for step in (
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat f{n}.txt"}}]}, {"text": f"reply {n}"})]
+    home_dir, log = tmp_path / "home", tmp_path / "requests.jsonl"
+    home_dir.mkdir()
+    server = serve(steps, log, measured=True, prefix_tokens=2_000)
+    try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            "auxiliary:\n  background_review:\n    enabled: false\n")
+        environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir),
+                   "TZ": "UTC"}
+        with Session.open(Home.at(home_dir), environ=environ, cwd=work) as session:
+            for n in range(4):
+                session.run_turn(f"read f{n}.txt")
+            assert session.compact().outcome == "compacted"
+            session_id = session.id
+    finally:
+        server.shutdown()
+        server.server_close()
+    with sqlite3.connect(home_dir / "state.db") as db:
+        counted = db.execute("SELECT message_count, tool_call_count FROM sessions WHERE id = ?",
+                             (session_id,)).fetchone()
+        active = db.execute("SELECT COUNT(*), COALESCE(SUM(CASE WHEN json_valid(tool_calls) THEN"
+                            " json_array_length(tool_calls) ELSE 0 END), 0) FROM messages"
+                            " WHERE session_id = ? AND active = 1", (session_id,)).fetchone()
+        written = db.execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)).fetchone()[0]
+    assert counted == active and written > active[0]

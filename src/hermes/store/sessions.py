@@ -272,6 +272,10 @@ class SessionStore:
                              " AND compacted = 1", carried)
             for row in rows:
                 insert_message(conn, session_id, row, None)
+            # The counters are the active history's, as `main` sets them after a rewrite (_SET_COUNTERS_SQL): a session
+            # list shows the messages the conversation now holds, not every row ever written.
+            conn.execute("UPDATE sessions SET message_count = ?, tool_call_count = ? WHERE id = ?",
+                         (len(rows), sum(len(row.tool_calls) for row in rows), session_id))
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                              [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
             conn.execute("UPDATE sessions SET system_prompt_hash = ?, tool_names = ?,"
