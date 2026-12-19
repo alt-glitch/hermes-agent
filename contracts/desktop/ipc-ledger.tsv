@@ -15,7 +15,7 @@ hermes:bootstrap:get	kept	ipc:runtime.status	guess	Same: the installer's state a
 hermes:bootstrap:repair	kept	ipc:runtime.repair	guess	Same: repair the install.
 hermes:bootstrap:reset	merged	ipc:backend.retry	read:main electron/main.ts:13631	Reload and retry: main tore down the primary backend, cleared the latched failures and started again; backend.retry retries the primary backend (main/handlers.ts backend.retry).
 hermes:browser-popout:closed	kept	ipc:window.browserClosed	guess	Same: a browser pop-out closed, the tab docks again.
-hermes:capturePreview	kept	ipc:browser.capture	guess	Same: capture the preview page.
+hermes:capturePreview	kept	ipc:browser.capture	test:apps/desktop/tests/e2e/browser.test.ts	A guest of the caller's window to PNG, whole or a rect (main 15653 capturePreviewContents); another window's guest refused.
 hermes:close-preview-requested	missing		-	main asks the renderer to close the preview (a shortcut caught in main); not traced yet.
 hermes:cloud-signin:done	merged	ipc:cloud.signIn	guess	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
 hermes:cloud-signin:request	merged	ipc:cloud.signIn	guess	As cloud-signin:done.
@@ -51,11 +51,11 @@ hermes:connections:set-primary	kept	ipc:connections.setPrimary	guess	Same.
 hermes:connections:test	kept	ipc:connections.test	guess	Same.
 hermes:connections:update-all	missing		-	main's Update all fan-out across managed hosts; desktop-v1 lists it as left (plans/desktop-v1.md SSH item).
 hermes:connections:update-managed	kept	ipc:connections.updateManaged	guess	Same.
-hermes:context-menu-spellcheck	kept	ipc:edit.spelling	guess	Same: the misspelling under the pointer.
-hermes:context-menu:copy-image	merged	ipc:edit.run	guess	Copy image is an edit action.
-hermes:context-menu:edit	kept	ipc:edit.run	guess	Same.
+hermes:context-menu-spellcheck	kept	ipc:edit.spelling	read:main electron/main.ts:6586	The misspelled word and suggestions under the pointer, pushed after the page's context-menu event (main 6580-6590); the right-click menu (src/menus/edit-context.tsx) lists them.
+hermes:context-menu:copy-image	merged	ipc:edit.run	read:main electron/main.ts:15643	Copy the image at the sender's last context-menu point (main records it; Editing does the same).
+hermes:context-menu:edit	kept	ipc:edit.run	test:apps/desktop/src/tests/e2e/edit-context.e2e.test.ts	Cut, copy, paste on the sender's focused element (main 15627); the menu refocuses the field first and Select all runs in the page (main's fix).
 hermes:context-menu:guest-add-word	kept	ipc:browser.guestEdit	read:main apps/desktop/src/app/chat/right-rail/preview-pane.tsx:1287	Add to dictionary from the in-app browser's menu adds the word in the guest's own partition (addressed by its webContents id, refused for another window's guest); the same channel copies the picture where the guest's menu opened.
-hermes:context-menu:spellcheck	kept	ipc:edit.spell	guess	Same.
+hermes:context-menu:spellcheck	kept	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:38	Replace the misspelling or add the word to the dictionary, word-validated (main's WORD_RE; here spellWord).
 hermes:data-url-read-max:get	merged	ipc:settings.get	guess	dataUrlReadMaxMb is a desktop setting.
 hermes:data-url-read-max:set	merged	ipc:settings.set	guess	As data-url-read-max:get.
 hermes:deep-link	kept	ipc:app.deepLink	guess	Same.
