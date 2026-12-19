@@ -25,6 +25,7 @@
 import json
 import os
 import re
+import signal
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -227,25 +228,37 @@ class _Git:
         return self.run_program("git", *args, timeout=timeout)
 
     def run_program(self, *argv: str, timeout: float) -> tuple[int, str]:
+        """*argv* in a process group of its own; at the deadline the whole group ends. `git ls-remote` forks
+        `git remote-http(s)`, which a timeout that killed only `git` left running (`main` 605037755a)."""
         import subprocess
 
         try:
-            done = subprocess.run(
+            child = subprocess.Popen(
                 argv,
                 cwd=self.cwd,
                 env=self.env,
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=timeout,
-                check=False,
+                start_new_session=True,
             )
-        except OSError, subprocess.SubprocessError:
+        except OSError:
             self.lost = True
             return -1, ""
-        return done.returncode, (done.stdout or "").strip()
+        try:
+            out, _ = child.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                child.kill()
+            else:
+                os.killpg(child.pid, signal.SIGKILL)  # its own group (start_new_session), never ours
+            child.communicate()
+            self.lost = True
+            return -1, ""
+        return child.returncode, (out or "").strip()
 
     def __call__(self, *args: str) -> str | None:
         code, out = self.run(*args)
