@@ -960,3 +960,20 @@ def test_reload_skills_answers_as_mains_terminal_ui(sides: Any) -> None:
                            "Reloading skills...\nNo new skills detected.\n40 skill(s) available",
                            "Reloading skills...\nRemoved skills:\n  - tea-brewer\n39 skill(s) available"]
     assert found[False] == found[True]
+
+
+def test_plugin_commands_are_listed_as_in_mains_terminal_ui(sides: Any) -> None:
+    """An enabled plugin's slash commands are in the command list the terminal UI and the desktop complete from,
+    under main's "Plugin commands" heading (main's `commands.catalog`; the rewrite's `commands.list`)."""
+    listed = {}
+    for main in (True, False):
+        side, _home, _log = sides(main, config="plugins:\n  enabled: [disk-cleanup]\n")
+        if main:
+            catalog = side.server.call("commands.catalog", {"session_id": side.session})["result"]
+            listed[main] = [tuple(pair) for category in catalog["categories"] if category["name"] == "Plugin commands"
+                            for pair in category["pairs"]]
+        else:
+            commands = side.server.call("commands.list", {"session": side.session})["result"]["commands"]
+            listed[main] = [(f"/{c['name']}", c["description"]) for c in commands if c["category"] == "Plugin commands"]
+    assert listed[True] == [("/disk-cleanup", "Track and clean up ephemeral Hermes session files.")]
+    assert listed[False] == listed[True]
