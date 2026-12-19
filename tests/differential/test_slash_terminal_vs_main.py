@@ -978,3 +978,47 @@ def test_plugin_commands_are_listed_as_in_mains_terminal_ui(sides: Any) -> None:
     assert listed[True] == [("/disk-cleanup", "Track and clean up ephemeral Hermes session files.")]
     assert listed[False] == listed[True]
 
+
+
+def _merged_tree(repo: Path) -> None:
+    """A clean `.worktrees/feature` tree whose branch is merged into main: what a prune reclaims."""
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "stash", "-q", "--include-untracked"], cwd=repo, check=True)
+    subprocess.run([*git, "worktree", "add", "-q", "-b", "feature", str(repo / ".worktrees" / "feature")], cwd=repo,
+                   check=True)
+
+
+WORKTREE_LINES = ("/worktree", "/worktree list", "/worktree bogus", "/worktree prune --dry-run", "/worktree prune",
+                  "/worktree list")
+
+
+def test_worktree_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> None:
+    """`/worktree` status, list and prune in the conversation's repository, and outside one: main's terminal UI
+    prints its slash worker's CLI text (`_handle_worktree_command`) for the folder it was launched in; the rewrite
+    reads the conversation's folder. A clean merged tree is reclaimed; `/worktree new` is not built."""
+    answers: dict[bool, list[str]] = {}
+    for main in (True, False):
+        repo = _repository(tmp_path / ("main" if main else "new"))
+        _merged_tree(repo)
+        side, home, _log = sides(main, extra={"BENCH_CWD": str(repo)} if main else None)
+        if main:
+            side.turn("hello")
+        else:
+            side.count += 1
+            side.server.send("turn.send", {"session": side.session, "request": "t1", "text": "hello",
+                                           "create": {"cwd": str(repo)}})
+            side.server.wait("turn.finished")
+        answers[main] = [re.sub(r"\b[0-9a-f]{7,40}\b", "$SHA", normalized(
+            shown(main, side.command(line))[0], home, side.session).replace(str(repo), "$REPO"))
+            for line in WORKTREE_LINES]   # each side's repository has its own commit ids
+        outside, ohome, _ = sides(main)
+        outside.turn("hello")
+        answers[main] += [normalized(shown(main, outside.command(line))[0], ohome, outside.session)
+                          for line in ("/worktree", "/worktree list", "/worktree new")]
+    assert answers[True][0] == ("  No active worktree for this session.\n  /worktree new [name] — create one and move "
+                                "this session into it\n  /worktree prune      — reclaim stale trees and merged branches")
+    # INTENDED (contracts/intended/REASONS.md, `/worktree prune`): the merged branch of a removed tree is deleted on
+    # both sides; main deletes it silently with the tree, the rewrite reports it as its own action.
+    assert answers[True][4] == "  removed feature\n  1 action(s) done."
+    assert answers[False][4] == "  removed feature\n  deleted branch feature\n  2 action(s) done."
+    assert answers[False][:4] + answers[False][5:] == answers[True][:4] + answers[True][5:]
