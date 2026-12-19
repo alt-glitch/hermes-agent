@@ -16,37 +16,35 @@ from hermes.tools.knowledge import profiles
 HERMES = Path(sys.executable).with_name("hermes")
 
 
-def test_handwritten_legacy_descriptions_do_not_need_an_auto_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_handwritten_legacy_descriptions_do_not_need_an_auto_flag(tmp_path: Path) -> None:
     home = Home.at(tmp_path)
     path = tmp_path / "profile.yaml"
     before = "description: My own words\n"
     path.write_text(before)
-    monkeypatch.setattr(profiles, "ask", lambda *_args, **_kwargs: '{"description":"Generated"}')
+
+    def model(*_args: object, **_kwargs: object) -> str:   # the side model's answer
+        return '{"description":"Generated"}'
+
     assert profiles.missing(home) == []
     with pytest.raises(ValueError, match="user-authored"):
-        profiles.describe(home, home, {}, overwrite=False)
+        profiles.describe(home, home, {}, overwrite=False, ask=model)
     assert path.read_text() == before
-    assert profiles.describe(home, home, {}, overwrite=True) == "Generated"
+    assert profiles.describe(home, home, {}, overwrite=True, ask=model) == "Generated"
     assert profiles.missing(home) == [home]
 
 
 @pytest.mark.parametrize("reply", ['{"description":"trunca', '```JSON\n{"descr', '{"missing":"value"}'])
-def test_truncated_or_unusable_json_leaves_profile_untouched(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: str,
-) -> None:
+def test_truncated_or_unusable_json_leaves_profile_untouched(tmp_path: Path, reply: str) -> None:
     home = Home.at(tmp_path)
     path = tmp_path / "profile.yaml"
     before = "# Operator profile\ndescription: First draft\ndescription_auto: true\n"
     path.write_text(before)
-    monkeypatch.setattr(profiles, "ask", lambda *_args, **_kwargs: reply)
     with pytest.raises(ValueError, match="LLM"):
-        profiles.describe(home, home, {}, overwrite=True)
+        profiles.describe(home, home, {}, overwrite=True, ask=lambda *_args, **_kwargs: reply)
     assert path.read_text() == before
 
 
-def test_concurrent_manual_change_wins_over_model_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_concurrent_manual_change_wins_over_model_result(tmp_path: Path) -> None:
     home = Home.at(tmp_path)
     path = tmp_path / "profile.yaml"
 
@@ -54,9 +52,8 @@ def test_concurrent_manual_change_wins_over_model_result(tmp_path: Path, monkeyp
         path.write_text("description: Written during inference\n")
         return "Generated prose"
 
-    monkeypatch.setattr(profiles, "ask", generate)
     with pytest.raises(ValueError, match="profile changed"):
-        profiles.describe(home, home, {}, overwrite=True)
+        profiles.describe(home, home, {}, overwrite=True, ask=generate)
     assert path.read_text() == "description: Written during inference\n"
 
 
