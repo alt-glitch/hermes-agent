@@ -168,10 +168,10 @@ def test_the_sidebars_first_page_reads_the_freshest_not_every_conversation(home:
     cost, (rows, after) = measure(home, lambda: home.read(lambda conn: pinned_first(conn, SIDEBAR)))
     assert len(rows) == 50 and after is not None
     assert cost.scans == ()
-    # One read of every session left: the pinned lookup (`pinned = 1` has no index; one comes with the store's
-    # index builder). Finding the sessions with an untrusted stamp reads `main`'s activity index (was a full read
-    # of `sessions` a page: 3-15 ms warm, 12,011 sessions).
-    assert len(cost.every_session) <= 1, cost
+    # No read of every session: the pinned lookup reads `state_indexes.PINNED_INDEX` (without it, all 12,011 rows of
+    # the scale fixture: 529 ms cold). Finding the sessions with an untrusted stamp reads `main`'s activity index
+    # (was a full read of `sessions` a page: 3-15 ms warm, 12,011 sessions).
+    assert cost.every_session == (), cost
     assert cost.steps <= 4_000, cost        # this build ~1,800; every conversation's activity: ~9,800
     assert cost.repeated <= 30, cost
 
@@ -286,4 +286,4 @@ def test_the_fixture_is_what_the_budgets_assume(home: Database) -> None:
     assert messages == SESSIONS * 4 + 3 * LONG + 9 * COMPRESSED  # 2 + i % 5 rows each: 4 on average
     assert json.dumps(home.read(lambda conn: [r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE name LIKE 'hermes_%' ORDER BY 1")])) == \
-        '["hermes_messages_session_uid", "hermes_messages_timestamp"]'
+        '["hermes_messages_session_uid", "hermes_messages_timestamp", "hermes_sessions_pinned"]'

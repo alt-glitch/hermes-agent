@@ -1,10 +1,10 @@
-"""This build's two `state.db` indexes on a file `main` (or an earlier build) wrote: opening the file never builds
+"""This build's own `state.db` indexes on a file `main` (or an earlier build) wrote: opening the file never builds
 them (on the scale fixture the build took 82 s, and the gateway gave no endpoint for 60 s while it ran), readers
 answer without them, and the server that owns the build adds them beside its work, gives way to its own writers
 and turns, stops when it stops, and says what it is doing.
 
-The home is written through the store's own write path; a file `main` wrote is this file without the two indexes
-(`main`'s schema has neither: `hermes.store.state_indexes`)."""
+The home is written through the store's own write path; a file `main` wrote is this file without those indexes
+(`main`'s schema has none of them: `hermes.store.state_indexes`)."""
 
 import os
 import sqlite3
@@ -54,7 +54,7 @@ def _write(conn: sqlite3.Connection) -> None:
 
 @pytest.fixture(scope="module")
 def written(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A home whose state.db holds 60,000 messages and lacks both indexes, as one `main` wrote."""
+    """A home whose state.db holds 60,000 messages and lacks this build's indexes, as one `main` wrote."""
     home = tmp_path_factory.mktemp("main-home")
     db = open_state(home)
     db.write(_write)
@@ -119,7 +119,7 @@ def test_a_writer_keeps_writing_after_another_connection_changes_the_schema(home
     db.close()
 
 
-def test_a_build_beside_an_idle_server_adds_both_and_reads_answer_the_same(home: Path) -> None:
+def test_a_build_beside_an_idle_server_adds_them_all_and_reads_answer_the_same(home: Path) -> None:
     db = open_state(home)
     before = _reads(db)
     said: list[IndexProgress] = []
@@ -133,7 +133,7 @@ def test_a_build_beside_an_idle_server_adds_both_and_reads_answer_the_same(home:
     assert _reads(db) == before
     db.close()
     assert said[0].phase is Phase.STARTED and said[-1].phase is Phase.DONE
-    assert (said[-1].step, said[-1].steps) == (2, 2)
+    assert (said[-1].step, said[-1].steps) == (len(ALL), len(ALL))
     with closing(sqlite3.connect(home / "state.db")) as conn:
         assert conn.execute("SELECT 1 FROM state_meta WHERE key = 'hermes.upgrade.hermes.indexes'").fetchone()
     again = IndexBuild(home / "state.db", busy=lambda: False, report=said.append, settle=NOW)

@@ -21,7 +21,7 @@ import pytest
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.store.sessions import open_state
-from hermes.store.state_indexes import TIMESTAMP_INDEX, UID_INDEX
+from hermes.store.state_indexes import INDEXES
 
 ADDITIONS = {
     "nothing": None,
@@ -70,7 +70,7 @@ def test_main_opens_reads_and_writes_a_file_with_an_allowed_addition(tmp_path: P
     assert seen["new"] == ["hello from main", "a reply from main"]
     assert seen["list"] == ["m-new", "ours"] and seen["search"] == ["m-new"]
     assert (seen["integrity"], seen["version"]) == ("ok", 35)
-    expected = sorted({TIMESTAMP_INDEX, UID_INDEX, *{"table": ["hermes_extra"]}.get(kind, [])})
+    expected = sorted({*(name for name, _statement in INDEXES), *{"table": ["hermes_extra"]}.get(kind, [])})
     assert seen["ours_objects"] == expected
     assert seen["columns"] == (["hermes_parts"] if kind == "column" else [])
     open_state(tmp_path).close()  # and this build opens what main left

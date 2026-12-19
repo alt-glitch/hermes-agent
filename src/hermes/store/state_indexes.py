@@ -1,6 +1,6 @@
-"""This build's two indexes on `state.db`, built beside a running server instead of while the file opens.
+"""This build's own indexes on `state.db`, built beside a running server instead of while the file opens.
 
-Both are additions to `main`'s schema on `main`'s own columns (`notes/plans/core.md` "R4 item 4"): `main` ignores
+All are additions to `main`'s schema on `main`'s own columns (`notes/plans/core.md` "R4 item 4"): `main` ignores
 them and keeps them through its writes. A file this build creates has them from the start (`add`). A file `main` or an
 earlier build wrote gets them from `IndexBuild`, owned by one long-lived server (`hermes.rpc.assembly`), because
 building them reads every message: 82 s on a 5.4 GB home under load (the scale fixture), and SQLite builds an index
@@ -52,10 +52,15 @@ first row) and whether any of its rows is shown, asked of each row of a page ins
 conversation (`hermes.store.catalog._SHOWN_ROW`). Keyed by session first, a page's lookups stay inside its own
 conversation's part of the index, and the shown test reads no table row: scrolling the scale fixture's 3,597-row
 chat back cold took 0.4-0.6 s with it, 1.0-1.3 s keyed by `message_uid` alone (random pages of a 975k-row index)."""
+PINNED_INDEX = "hermes_sessions_pinned"
+"""`sessions(id) WHERE pinned = 1`: the sidebar's first page finds the pinned conversations by their flag
+(`hermes.store.queries._pinned`), which without it reads every session (12,011 on the scale fixture: 529 ms cold).
+Partial, so it holds as many entries as there are pins, and building it reads `sessions` once, not `messages`."""
 INDEXES: tuple[tuple[str, str], ...] = (
     (TIMESTAMP_INDEX, f"CREATE INDEX IF NOT EXISTS {TIMESTAMP_INDEX} ON messages(timestamp, session_id)"),
     (UID_INDEX, f"CREATE INDEX IF NOT EXISTS {UID_INDEX}"
                 " ON messages(session_id, message_uid, active, compacted, _compressed_summary)"),
+    (PINNED_INDEX, f"CREATE INDEX IF NOT EXISTS {PINNED_INDEX} ON sessions(id) WHERE pinned = 1"),
 )
 LEDGER_STEP = "hermes.indexes"   # the ledger row an index build writes (as the upgrade step that built them did)
 
@@ -70,16 +75,18 @@ log = logging.getLogger("hermes.store")
 
 
 def add(conn: sqlite3.Connection) -> None:
-    """Both indexes on a file being created (no rows yet: instant)."""
+    """Every index on a file being created (no rows yet: instant)."""
     for _name, statement in INDEXES:
         conn.execute(statement)
 
 
 def missing(conn: sqlite3.Connection) -> tuple[str, ...]:
     """The indexes the file lacks, in build order."""
-    found = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (?, ?)",
-                                            (TIMESTAMP_INDEX, UID_INDEX))}
-    return tuple(name for name, _statement in INDEXES if name not in found)
+    names = tuple(name for name, _statement in INDEXES)
+    marks = ", ".join("?" * len(names))
+    sql = f"SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ({marks})"
+    found = {row[0] for row in conn.execute(sql, names)}
+    return tuple(name for name in names if name not in found)
 
 
 class Phase(enum.Enum):
@@ -124,7 +131,7 @@ class IndexBuild:
 
     def start(self) -> bool:
         """Begin building, once the server has served for *settle*, when the file lacks an index; False (nothing
-        started) when it has both, is not a file, or is not in WAL mode. Another process already building it is
+        started) when it has them all, is not a file, or is not in WAL mode. Another process already building it is
         found once the build begins (it is left to that process)."""
         pending = self._pending()
         if not pending:
