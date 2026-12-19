@@ -7,6 +7,7 @@ is Linux-only; the in-flight reads are threads waiting on an event, never a slee
 
 import contextlib
 import os
+import resource
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -134,5 +135,56 @@ def test_closed_and_dropped_stores_give_their_readers_back(tmp_path: Path) -> No
         before = _opened(db.path)
         assert _sessions(db) == 0
         assert _opened(db.path) == before + 1
+    finally:
+        db.close()
+
+
+def test_a_read_that_left_its_transaction_open_leaves_no_reader_on_an_old_view(tmp_path: Path) -> None:
+    """A read that began a transaction (a consistent view across several statements) and returned without ending it
+    does not keep its reader on that view: the next read there sees what was written since."""
+    db = open_state(tmp_path)
+    try:
+        _add(db, "first")
+
+        def snapshot(conn: sqlite3.Connection) -> int:
+            conn.execute("BEGIN")
+            return conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+
+        assert db.read(snapshot) == 1
+        _add(db, "second")
+        assert _sessions(db) == 2
+    finally:
+        db.close()
+
+
+def test_a_store_closed_during_a_read_closes_that_reader_when_the_read_ends(tmp_path: Path, held: _Held) -> None:
+    """A server stopping while a long read runs: once the read ends, nothing of the store holds the file open."""
+    db = open_state(tmp_path)
+    path = db.path
+    held.hold(db, 1)
+    db.close()
+    assert _opened(path) >= 1, "the reading connection stays until its read ends"
+    held.release()
+    assert _opened(path) == 0
+
+
+def test_a_read_with_no_descriptor_left_for_a_reader_answers_on_the_writer(tmp_path: Path) -> None:
+    """At the process's descriptor limit a reader cannot be opened; the read answers on the writer's connection
+    instead of failing (main's #98573 surfaced as EMFILE in whatever opened a file next)."""
+    db = open_state(tmp_path)
+    writer = _opened(db.path)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    try:
+        probe = os.open(os.devnull, os.O_RDONLY)   # an open takes the lowest free descriptor number
+        os.close(probe)
+        # The limit bounds descriptor numbers: with it at the lowest free one, nothing more can open.
+        resource.setrlimit(resource.RLIMIT_NOFILE, (probe, hard))
+        try:
+            assert _sessions(db) == 0
+        finally:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        assert _opened(db.path) == writer
+        assert _sessions(db) == 0
+        assert _opened(db.path) == writer + 1, "with descriptors free again the file gets a reader"
     finally:
         db.close()
