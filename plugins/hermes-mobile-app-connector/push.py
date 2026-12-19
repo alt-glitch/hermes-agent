@@ -441,7 +441,8 @@ def approval_requested(event: ApprovalRequest, plugin: Plugin) -> None:
 # question's kind, and a secret's by what it asks for. A browser login's password is asked right after its sign-in
 # name, where main's one save-login card asked both: the person was pinged for the name, so not again.
 QUESTION_TITLES = {"clarify": ("clarify", "Question"), "credential": ("secret", "Secret needed"),
-                   "one_time_code": ("input", "Input needed"), "save_login": ("input", "Input needed")}
+                   "sudo": ("sudo", "Password needed"), "one_time_code": ("input", "Input needed"),
+                   "save_login": ("input", "Input needed")}
 # main's "local" sessions: the terminal's, the terminal UI's and the desktop's, which its gateway serves and whose
 # prompts it reports (`on_session_prompt`). A messaging platform's question is asked where the person already is.
 ASKS_THE_PHONE = frozenset({"cli", "tui", "desktop"})
@@ -467,6 +468,10 @@ def question_opened(event: QuestionOpen, plugin: Plugin) -> None:
             body = f"Hermes needs a one-time code for {site}." if site else "Hermes needs a one-time code."
         case _, "save_login":
             body = f"Save a login for {site}?" if site else "Save a login?"
+        case _, "sudo":
+            body = "Hermes needs your administrator password to continue."
+            if command := event.command.strip():
+                body += "\nCommand: " + _excerpt(plugin.redact(command), 400)
         case _:
             body = plugin.redact(event.prompt.strip()) or event.name.strip() or "Hermes needs a secret to continue."
     payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": kind,

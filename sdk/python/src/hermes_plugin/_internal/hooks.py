@@ -213,8 +213,9 @@ class QuestionOpen:
     `question.close` (and is the `request_id` of an approval). Text is as the person sees it: a plugin that sends
     it anywhere redacts it (`plugin.redact`). A `secret`'s `purpose` says what it asks for: `credential` (a
     variable a tool or skill needs), `one_time_code` (a site's verification code), `save_login` (the sign-in name
-    of a login the browser saves) or `save_login_password` (that login's password, asked right after); `site` is the
-    host a browser prompt is for. Both are "" for the other kinds."""
+    of a login the browser saves), `save_login_password` (that login's password, asked right after) or `sudo` (the
+    administrator password a command needs); `site` is the host a browser prompt is for, `command` the command a
+    sudo password is for. All three are "" for the other kinds."""
 
     session_id: str
     question_id: str
@@ -224,6 +225,7 @@ class QuestionOpen:
     name: str = ""
     purpose: str = ""
     site: str = ""
+    command: str = ""
 
 
 @dataclass(frozen=True, slots=True)

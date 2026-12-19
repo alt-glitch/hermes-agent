@@ -53,6 +53,7 @@ class SecretPurpose(enum.StrEnum):
     ONE_TIME_CODE = "one_time_code"              # a site's verification code (`main`'s `vault.code`)
     SAVE_LOGIN = "save_login"                    # the sign-in name of a login to save (`main`'s `vault.save_login`)
     SAVE_LOGIN_PASSWORD = "save_login_password"  # that login's password, asked right after its sign-in name
+    SUDO = "sudo"                                # the administrator password a command's sudo needs (`main`'s sudo)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,7 @@ class Secret:
     description: str
     purpose: SecretPurpose = SecretPurpose.CREDENTIAL
     site: str = ""                     # the host a vault prompt is for ("" for a credential)
+    command: str = ""                  # the command a sudo password is for ("" otherwise)
 
 
 Question = Approval | Clarify | Secret

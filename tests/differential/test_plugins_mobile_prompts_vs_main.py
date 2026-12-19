@@ -31,6 +31,8 @@ from tests.differential.test_plugins_mobile_push_vs_main import INSTALL_KEY, PLU
 from tests.e2e import fake_provider
 from tests.e2e.test_rpc_conversation import Peer
 
+from hermes.core.redact import Mode, Redactor
+
 HERE = Path(__file__).resolve().parent
 pytestmark = [pytest.mark.platforms("posix"),
               pytest.mark.skipif(not os.environ.get("HERMES_BASELINE"), reason="HERMES_BASELINE is not set"),
@@ -214,15 +216,22 @@ LOADED = testing.load(PORT)
 push: Any = importlib.import_module(f"{LOADED.package}.push")
 
 
+class _Redacting(testing.FakePlugin):
+    """The stand-in host, masking credentials as Hermes' own plugin handle does (`plugin.redact`: the redactor,
+    forced on, as `main` masks a prompt's command before the lock screen)."""
+
+    def redact(self, text: str) -> str:
+        return str(Redactor().redact(text, Mode(force=True))) if text else text
+
+
 def _connector(tmp_path: Path, relay: Relay, events: list[QuestionOpen]) -> list[dict[str, Any]]:
     """This tree's connector, its real handlers under the SDK's stand-in host paired to *relay*, told a desktop turn
     started and then each of *events*: what reached the relay's `/notify`."""
     home = tmp_path / "ours-vault"
     _paired(home, relay)
     shutil.rmtree(home / "plugins")   # the stand-in host loads the port itself
-    plugin = testing.FakePlugin(id="hermes-mobile-app-connector", root=PORT, data_dir=tmp_path / "data", home=home,
-                                secrets={"HERMES_MOBILE_PUSH_RELAY_URL": relay.url,
-                                         "HERMES_MOBILE_PUSH_INSTALL_KEY": INSTALL_KEY})
+    plugin = _Redacting(id="hermes-mobile-app-connector", root=PORT, data_dir=tmp_path / "data", home=home,
+                        secrets={"HERMES_MOBILE_PUSH_RELAY_URL": relay.url, "HERMES_MOBILE_PUSH_INSTALL_KEY": INSTALL_KEY})
     before = len(relay.received)
     push.turn_started(TurnStart(events[0].session_id, 1, "Sign me in.", "desktop"), plugin)
     for event in events:
@@ -258,3 +267,30 @@ def test_a_browser_login_prompt_notifies_as_mains_vault_requests(tmp_path: Path,
     assert [n["private"]["body"] for n in theirs] == (
         [f"Hermes needs a one-time code for {site}.", f"Save a login for {site}?"] if site
         else ["Hermes needs a one-time code.", "Save a login?"])
+
+
+@pytest.mark.parametrize("command", ["sudo apt-get install -y ripgrep", ""])
+def test_a_sudo_password_prompt_notifies_as_mains_sudo_request(tmp_path: Path, relay: Relay, command: str) -> None:
+    """`main` asks a command's sudo password as its own `sudo` request and pings "Password needed" naming the command
+    (credentials masked). Here the terminal asks it as a secret whose purpose is `sudo`, with the command."""
+    ours = _connector(tmp_path, relay, [
+        QuestionOpen("chat-v", "q-sudo", "secret", "Enter your password for sudo.", name="sudo password",
+                     purpose="sudo", command=command)])
+    theirs = _main(tmp_path / "sudo", relay, "session_prompt", {
+        "kind": "sudo", "prompt_id": "q-sudo", "params": {"command": command} if command else {},
+        "origin": _origin("chat-v", "desktop")})
+    assert len(theirs) == 1
+    assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
+    private = theirs[0]["private"]
+    assert private["title"] == "Password needed" and theirs[0]["public"]["kind"] == "sudo"
+    assert private["body"].startswith("Hermes needs your administrator password to continue.")
+
+
+def test_a_sudo_prompts_command_reaches_the_lock_screen_masked(tmp_path: Path, relay: Relay) -> None:
+    """The command is masked as Hermes masks credentials before a lock screen. (`main` writes `--token ***`; this
+    build's redactor keeps the token's ends, `sk-pro...1234`: a redactor difference core owns, not the connector's.)"""
+    command = "sudo apt-get install -y ripgrep --token sk-proj-abcdefghijklmnopqrstuv1234"
+    (ours,) = _connector(tmp_path, relay, [QuestionOpen("chat-v", "q-sudo", "secret", "Enter your password for sudo.",
+                                                        name="sudo password", purpose="sudo", command=command)])
+    assert ours["private"]["body"].startswith("Hermes needs your administrator password to continue.\nCommand: sudo")
+    assert "abcdefghijklmnopqrstuv1234" not in json.dumps(ours)
