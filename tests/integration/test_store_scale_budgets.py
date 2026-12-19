@@ -43,6 +43,7 @@ class Cost:
     steps: int                       # SQLite VM instructions, in units of STEP
     repeated: int                    # the most any one statement shape ran (an N+1 shows here)
     scans: tuple[str, ...]           # full scans of messages or a full-text table
+    every_session: tuple[str, ...] = ()   # full scans of `sessions` (a sidebar page reads its own rows, not these)
 
 
 def _record(ident: str, at: float, parent: str | None = None) -> SessionRecord:
@@ -120,21 +121,24 @@ def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
         conn.set_trace_callback(None)
         conn.set_progress_handler(None, 0)
 
-    def plans(conn: sqlite3.Connection) -> tuple[str, ...]:
-        scans = []
+    def plans(conn: sqlite3.Connection) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        scans, every_session = [], []
         for sql in statements:
             if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
                 continue
             for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}"):
                 if re.match(r"SCAN (messages|messages_fts\w*)\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
                     scans.append(f"{row[3]}: {sql[:120]}")
-        return tuple(scans)
+                if re.match(r"SCAN sessions\b(?! USING)", row[3]):
+                    every_session.append(f"{row[3]}: {sql[:120]}")
+        return tuple(scans), tuple(every_session)
 
     # SQLite reports the full-text engine's own reads of its segment table as `-- ` lines: one per index segment,
     # not a statement the store runs.
     statements = [sql for sql in statements if not sql.startswith("-- ")]
     shapes = Counter(_shape(sql) for sql in statements)
-    return Cost(len(statements), steps[0], max(shapes.values(), default=0), db.read(plans)), result
+    scans, every_session = db.read(plans)
+    return Cost(len(statements), steps[0], max(shapes.values(), default=0), scans, every_session), result
 
 
 SIDEBAR = SessionQuery(filters=(Archived(False),), limit=50)
@@ -144,6 +148,10 @@ def test_the_sidebars_first_page_reads_the_freshest_not_every_conversation(home:
     cost, (rows, after) = measure(home, lambda: home.read(lambda conn: pinned_first(conn, SIDEBAR)))
     assert len(rows) == 50 and after is not None
     assert cost.scans == ()
+    # One read of every session left: the pinned lookup (`pinned = 1` has no index; one comes with the store's
+    # index builder). Finding the sessions with an untrusted stamp reads `main`'s activity index (was a full read
+    # of `sessions` a page: 3-15 ms warm, 12,011 sessions).
+    assert len(cost.every_session) <= 1, cost
     assert cost.steps <= 4_000, cost        # this build ~1,800; every conversation's activity: ~9,800
     assert cost.repeated <= 30, cost
 
@@ -176,6 +184,7 @@ def test_a_deep_sidebar_page_costs_its_own_rows(home: Database) -> None:
         lambda conn: pinned_first(conn, replace(SIDEBAR, after=after))))
     assert len(page) == 50
     assert cost.scans == ()
+    assert cost.every_session == (), cost
     assert cost.steps <= 4_000, cost        # this build ~1,600; the whole-table query: ~12,400 a page
     assert cost.repeated <= 30, cost
 
