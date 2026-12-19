@@ -285,7 +285,7 @@ export class TerminalApp {
   start(): void {
     this.timer = setInterval(() => {
       if (this.voice.watching) void this.voice.peek().then(() => this.render())
-      if (this.connection.s === 'ready') void this.wake.tick()
+      if (this.connection.s === 'ready') void Promise.all([this.wake.tick(), this.battery.tick()])
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
       // Background work alone moves at 1 Hz, not the spinner's pace: no redraw 4x a second while you read (SPEC §0.4).
       const second = Math.floor(Date.now() / 1000)
@@ -353,7 +353,7 @@ export class TerminalApp {
     if (this.stopped) return
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
-    this.battery.enable(profile.settings.battery)
+    void this.battery.enable(profile.settings.battery)
     this.reports.config = profile.settings.reports
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
     // The launch's profile turns mouse tracking off, never on; later reads leave it to `/mouse` (a race with its save).
@@ -464,8 +464,9 @@ export class TerminalApp {
       return this.render()
     }
     if (this.overlays.current !== null) return this.overlays.key(k)
-    if (k.ctrl && k.name === 'c' && this.selecting.copy()) return // Ctrl+C with a selection copies it
+    if ((k.ctrl || k.super) && k.name === 'c' && this.selecting.copy()) return // Ctrl+C or Cmd+C copies a selection
     this.selecting.clear()
+    if (k.super) return this.composer.chord(k) ? this.render() : undefined
     if (this.voice.on && pressed(k, this.settings.recordKey)) {
       this.voice.press()
       return this.render()
@@ -686,9 +687,8 @@ export class TerminalApp {
   private readonly forwarded: ServerCommandHost = {
     run: line =>
       this.backend.client
-        // A conversation not stored yet is unknown to the server: without a session the server starts one (bare)
-        // for a command that sends a turn (a skill) and names it in `session`, which is then opened; a draft
-        // carrying launch options (an endpoint, a key, a picked model) keeps its own id, so none is dropped.
+        // A conversation not stored yet is unknown to the server: it starts one (bare) for a command that sends a
+        // turn (a skill), named in `session` and opened; a draft with launch options keeps its id, so none is lost.
         .call('commands.run', {
           request: newRequestId(),
           line,

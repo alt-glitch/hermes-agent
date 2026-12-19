@@ -118,7 +118,25 @@ function density(host: ClientHost, word: string): void {
   void host.save('display.tui_compact', now) // main's `/density` keeps it (config.set density)
 }
 
-/** `/battery [on|off|toggle|status]` (main's `/statusbar battery`): the read-out first on the status line. */
+/** `/statusbar indicator [kaomoji|emoji|unicode|ascii]`: the busy indicator, said or saved. */
+async function indicator(host: ClientHost, word: string): Promise<void> {
+  const s = host.strings()
+  const style = word.toLowerCase()
+  if (style === '') {
+    const current = await host.setting('display.tui_status_indicator')
+    return host.note(
+      'info',
+      s.t('slashCmd.session.indicator.current', typeof current === 'string' ? current : 'kaomoji'),
+    )
+  }
+  if (!INDICATOR_STYLES.some(known => known === style))
+    return host.note('info', s.t('slashCmd.session.indicator.usage', INDICATOR_STYLES.join('|')))
+  if (await host.save('display.tui_status_indicator', style))
+    host.note('info', s.t('slashCmd.session.indicator.switched', style))
+}
+
+/** `/statusbar battery [on|off|toggle|status]` (main's display.ts batteryCommand): the read-out first on the
+ * status line. (`/battery` and `/indicator` are main's retired names: the registry answers them.) */
 async function battery(host: ClientHost, word: string): Promise<void> {
   const s = host.strings()
   const mode = word.toLowerCase()
@@ -253,40 +271,17 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       ),
     )
   }),
-  battery: command(
-    'toggle a color-coded battery indicator in the status bar [on|off|status]',
-    (host, word) => battery(host, word),
-    '[on|off|status]',
-  ),
   statusbar: command(
-    'the status line: battery [on|off|status], indicator [kaomoji|emoji|unicode|ascii]',
+    'Toggle the context/model status bar; battery [on|off|status], indicator [kaomoji|emoji|unicode|ascii]',
     (host, args) => {
       const [word = '', ...rest] = args.split(/\s+/)
       const sub = word.toLowerCase()
-      if (sub === 'battery' || sub === 'indicator') return CLIENT[sub]?.run(host, rest.join(' '))
+      if (sub === 'battery') return battery(host, rest.join(' '))
+      if (sub === 'indicator') return indicator(host, rest.join(' '))
       return host.forward(`/statusbar ${args}`.trimEnd())
     },
     '[battery [on|off|status] | indicator [kaomoji|emoji|unicode|ascii]]',
     ['sb'],
-  ),
-  indicator: command(
-    'pick the busy indicator: kaomoji (default), emoji, unicode (braille), or ascii',
-    async (host, word) => {
-      const s = host.strings()
-      const style = word.toLowerCase()
-      if (style === '') {
-        const current = await host.setting('display.tui_status_indicator')
-        return host.note(
-          'info',
-          s.t('slashCmd.session.indicator.current', typeof current === 'string' ? current : 'kaomoji'),
-        )
-      }
-      if (!INDICATOR_STYLES.some(known => known === style))
-        return host.note('info', s.t('slashCmd.session.indicator.usage', INDICATOR_STYLES.join('|')))
-      if (await host.save('display.tui_status_indicator', style))
-        host.note('info', s.t('slashCmd.session.indicator.switched', style))
-    },
-    '[kaomoji|emoji|unicode|ascii]',
   ),
   mouse: command(
     'set mouse tracking preset [on|off|toggle|wheel|buttons|all]',

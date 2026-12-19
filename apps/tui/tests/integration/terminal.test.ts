@@ -303,6 +303,40 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'Deployed after all.', 30_000)
   }, 60_000)
 
+  // What `/terminal-setup`'s VS Code bindings send (main lib/terminalSetup.ts), as raw bytes: Ctrl+Enter and Cmd+Enter
+  // a new line, Cmd+Z undo, Shift+Cmd+Z redo, Cmd+C with nothing selected nothing at all (never Ctrl+C's quit).
+  test("the IDE bindings' keys edit the draft as main's terminal UI does, and the message sent is what shows", async () => {
+    const { world, pty } = await start('ide-keys', [{ text: 'got the lines' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'one')
+    pty.write('\x1b[13;5u') // Ctrl+Enter
+    await type(pty, 'two')
+    pty.write('\x1b[13;9u') // Cmd+Enter
+    await type(pty, 'three')
+    pty.write('\x1b[13;2u') // Shift+Enter
+    await type(pty, 'four')
+    await waitFor(pty, /four/)
+    pty.write('\x1b[122;9u') // Cmd+Z: the last word typed goes
+    await waitFor(pty, screen => !screen.includes('four') && screen.includes('three'))
+    pty.write('\x1b[122;10u') // Shift+Cmd+Z: it comes back
+    await waitFor(pty, /four/)
+    pty.write('\x1b[99;13u') // Cmd+C, nothing selected
+    await type(pty, '!')
+    await waitFor(pty, /four!/)
+    pty.write('\r')
+    await waitFor(pty, 'got the lines')
+    const users = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .filter(line => line.includes('chat/completions'))
+      .flatMap(
+        line =>
+          (JSON.parse(line) as { body: { messages: { role: string; content: unknown }[] } }).body.messages,
+      )
+      .filter(m => m.role === 'user')
+      .map(m => String(m.content))
+    expect(users.at(-1)).toBe('one\ntwo\nthree\nfour!')
+  }, 60_000)
+
   // The old bundle's own input parser proved these with its unit tests; the terminal UI reads keys with OpenTUI's,
   // so they are proved here, through a real terminal, on what the user types reaching the model.
   test('a paste whose end marker arrives in two reads, and a character split across reads, arrive whole', async () => {
@@ -955,22 +989,28 @@ test("main's retired names point at /verbose; /verbose density switches compact 
   await waitFor(pty, 'details: tool results in full')
 }, 60_000)
 
-test('/battery says what this machine reads and keeps the read-out on for the next launch; /statusbar battery too', async () => {
+test('/statusbar battery says what this machine reads and keeps the read-out on; /battery is a retired name', async () => {
   const { pty, world } = await start('battery', [])
   await waitFor(pty, '● ')
-  // this host has no battery: main's words for that (the backend reads it through psutil, as main does)
-  await type(pty, '/battery status\r')
-  await waitFor(pty, 'battery indicator off — no battery detected on this machine')
-  await type(pty, '/statusbar battery on\r')
+  // what this host reads (a laptop: its battery; a server: none), in main's words either way
+  await type(pty, '/statusbar battery status\r')
+  const said = await waitFor(
+    pty,
+    /battery indicator off — (currently (⚡|🔋) \d+%|no battery detected on this machine)/u,
+  )
+  expect(said).toMatch(/battery indicator off — /)
+  await type(pty, '/sb battery on\r')
   await waitFor(pty, 'battery indicator on')
   const config = join(world.home, 'config.yaml')
   for (const deadline = Date.now() + 10_000; !/battery: true/.test(readFileSync(config, 'utf8'));) {
     if (Date.now() > deadline) throw new Error(readFileSync(config, 'utf8'))
     await Bun.sleep(50)
   }
-  await type(pty, '/battery sideways\r')
+  await type(pty, '/statusbar battery sideways\r')
   await waitFor(pty, 'usage: /statusbar battery [on|off|status]')
   await type(pty, '/battery\r')
+  await waitFor(pty, '`/battery` is now `/statusbar battery`.')
+  await type(pty, '/statusbar battery\r')
   await waitFor(pty, 'battery indicator off')
 }, 60_000)
 
@@ -1047,10 +1087,10 @@ test('/mouse off is kept for the next launch (main saves display.mouse_tracking)
   }
 }, 60_000)
 
-test("/indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
+test("/statusbar indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
   const { pty, world } = await start('indicator', [{ text: 'slow answer '.repeat(60), chunk_delay: 0.05 }])
   await waitFor(pty, '● ')
-  await type(pty, '/indicator\r')
+  await type(pty, '/statusbar indicator\r')
   await waitFor(pty, 'indicator: kaomoji')
   await type(pty, 'go\r')
   const busy =
@@ -1070,9 +1110,11 @@ test("/indicator says and saves the busy indicator; a running turn shows main's 
   ]
   const more = ['ヽ(>∀<☆)☆', '٩(๑❛ᴗ❛๑)۶', '(⊙_⊙)', '(¬_¬)', '( ͡° ͜ʖ ͡°)', 'ಠ_ಠ']
   expect([...kaomoji, ...more].some(face => busy.trimStart().startsWith(face))).toBe(true)
-  await type(pty, '/indicator sparkles\r')
+  await type(pty, '/statusbar indicator sparkles\r')
   await waitFor(pty, 'usage: /statusbar indicator [ascii|emoji|kaomoji|unicode]')
-  await type(pty, '/indicator ascii\r')
+  await type(pty, '/indicator ascii\r') // main's retired name: the registry says what replaced it, nothing runs
+  await waitFor(pty, '`/indicator` is now `/statusbar indicator`.')
+  await type(pty, '/statusbar indicator ascii\r')
   await waitFor(pty, 'indicator → ascii')
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_status_indicator: ascii/)
 }, 60_000)
