@@ -27,6 +27,7 @@ from hermes.rpc.types import (
     ClarifyValue,
     Epoch,
     LiveState,
+    LostInput,
     Message,
     MessageId,
     NoticeId,
@@ -267,6 +268,8 @@ class QueueChanged:
     queue: tuple[QueuedInput, ...]
     held: bool = False
     """Some queued inputs are held by a person's Stop (each says so: `QueuedInput.held`)."""
+    lost: tuple[LostInput, ...] = ()
+    """Inputs whose turn a dead process lost, not yet acknowledged (`LiveState.lost`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

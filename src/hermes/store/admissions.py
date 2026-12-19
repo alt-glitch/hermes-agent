@@ -232,6 +232,14 @@ class Admissions:
             "status = 'unknown' ORDER BY seq", (PRINCIPAL, session)).fetchall())
         return [_admission(row) for row in rows]
 
+    def lost(self) -> list[Admission]:
+        """Every input whose outcome is unknown (its process died mid-turn) and nobody has acknowledged, across
+        sessions, oldest first."""
+        rows = self.db.read(lambda conn: conn.execute(
+            f"SELECT {_COLUMNS} FROM session_admissions WHERE principal_id = ? AND status = 'unknown' ORDER BY seq",
+            (PRINCIPAL,)).fetchall())
+        return [_admission(row) for row in rows]
+
     def hold(self, session: str, requests: Collection[str]) -> None:
         """Record *requests* as the session's held inputs (none: the row is removed)."""
         key = HOLD_PREFIX + session

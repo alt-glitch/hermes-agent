@@ -1032,7 +1032,7 @@ class Unqueue:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Unqueued:
     removed: bool
-    """False when the input had already started or was never queued."""
+    """False when the input had already started or was never queued (nor lost)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1097,8 +1097,9 @@ TURN_SEND = Method(
     "or interrupt it and run next).", Lane.WRITE, ev.TURN_EVENTS)
 TURN_INTERRUPT = Method("turn.interrupt", Interrupt, Interrupted, "Stop the running turn; queued inputs stay queued.",
                         Lane.CONTROL, (ev.TurnStopping, ev.TurnFinished, ev.PromptClosed))
-TURN_UNQUEUE = Method("turn.unqueue", Unqueue, Unqueued, "Take a queued input back before it runs.", Lane.CONTROL,
-                      (ev.QueueChanged,))
+TURN_UNQUEUE = Method("turn.unqueue", Unqueue, Unqueued,
+                      "Take a queued input back before it runs, or let go of one whose turn a dead process lost "
+                      "(`LiveState.lost`: it ends interrupted and never runs).", Lane.CONTROL, (ev.QueueChanged,))
 TURN_RESUME = Method("turn.resume", Resume, Resumed, "Run the queue a person's Stop held, oldest first.",
                      Lane.CONTROL, (ev.QueueChanged, ev.TurnStarted))
 TURN_RESPOND = Method("turn.respond", Respond, Responded, "Answer an approval, clarify or secret prompt.",

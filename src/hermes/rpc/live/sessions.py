@@ -53,6 +53,7 @@ from hermes.rpc.types import (
     ClarifyAnswer,
     ClarifyPrompt,
     ClarifyValue,
+    LostInput,
     Message,
     MessageId,
     NoticeId,
@@ -141,6 +142,7 @@ class Job:
     queued_revision: str | None = None
     unattended: bool = False
     completion: bool = False   # run the conversation's oldest waiting notification, not an input (`Live.completion`)
+    after_lost: bool = False   # the first turn since a dead process lost one here: close that one first (`close_lost`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,6 +404,9 @@ class Live:
         # ledger): its resend waits, held, as it did there. Gone once resent, or once the person releases the queue.
         self._unsent_holds: dict[str, set[str]] = {}
         self._lost: dict[SessionId, RequestId] = {}   # a person's turn a dead process lost, per session (`lost`)
+        # Every person's input a dead process lost and nobody acknowledged yet (`lost_inputs`), with its admission.
+        self._lost_inputs: dict[SessionId, list[tuple[AdmissionId, LostInput]]] = {}
+        self._lost_open: set[SessionId] = set()   # sessions whose next turn closes the lost one first (`Job.after_lost`)
         self.closed = False
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
         # when the turn started (the standing goal's judge, `goal_loop`).
@@ -718,6 +723,9 @@ class Live:
             return self._unqueue_locked(key, live, request)
 
     def _unqueue_locked(self, key: SessionId, live: SessionLive, request: RequestId) -> bool:
+        if self._acknowledge_lost(key, request):
+            self._queue_changed_locked(key, live)
+            return True
         for entry in live.inbox:
             if entry.request == request and entry.note is None:
                 live.inbox.remove(entry)
@@ -882,11 +890,53 @@ class Live:
             if behind - holds.get(key, frozenset()):
                 holds[key] = frozenset(holds.get(key, frozenset()) | behind)
                 self.ledger.hold(key, holds[key])
+        unacknowledged: dict[SessionId, list[tuple[AdmissionId, LostInput]]] = {}
+        for admission in self.ledger.lost():
+            if admission.payload.get("completion") is not True and admission.payload.get("note") is not True:
+                unacknowledged.setdefault(stored_session_id(admission.session), []).append(
+                    (admission.id, self._lost_input(admission)))
         with self._lock:
             self._orphans, self._holds = found, holds
             self._unsent_holds = {key: set(held) - {request for session, request in found if session == key}
                                   for key, held in holds.items()}
             self._lost = {stored_session_id(a.session): RequestId(a.request) for a in people}
+            self._lost_inputs = unacknowledged
+            self._lost_open = set(unacknowledged)
+
+    def _lost_input(self, admission: Admission) -> LostInput:
+        """A lost admission as the wire shows it: its words, and the files it named that are still here."""
+        text = admission.payload.get("text")
+        try:
+            attachments = self.resolve_attachments(tuple(admission.payload.get("attachments", ())))
+        except (Fail, OSError, TypeError, ValueError, OverflowError):
+            attachments = ()
+        return LostInput(request=RequestId(admission.request), text=text if isinstance(text, str) else "",
+                         attachments=attachments)
+
+    def _first_since_lost(self, key: SessionId) -> bool:
+        """Whether the turn starting in *key* is its first since a dead process lost one there (asked once)."""
+        with self._lock:
+            first = key in self._lost_open
+            self._lost_open.discard(key)
+            return first
+
+    def lost_inputs(self, key: SessionId) -> tuple[LostInput, ...]:
+        """The session's inputs whose turn a dead process lost, oldest first, until each is acknowledged (harness
+        34: a client reopening the conversation shows them; `unqueue` acknowledges one)."""
+        with self._lock:
+            return tuple(lost for _admission, lost in self._lost_inputs.get(key, ()))
+
+    def _acknowledge_lost(self, key: SessionId, request: RequestId) -> bool:
+        """Settle a lost input the person let go (`main`'s `prompt.resolve_unknown`: the row ends interrupted and
+        is never run again). False when *request* is not one."""
+        with self._lock:
+            kept = self._lost_inputs.get(key, [])
+            found = next((admission for admission, lost in kept if lost.request == request), None)
+            if found is None:
+                return False
+            self._lost_inputs[key] = [(a, lost) for a, lost in kept if a != found]
+        self.ledger.finish(found, "interrupted")
+        return True
 
     def lost(self) -> dict[SessionId, RequestId]:
         """Each session whose person's turn the dead process lost (found at start, `orphans`), and that turn's
@@ -1049,7 +1099,7 @@ class Live:
                   desktop=entry.desktop,
                   skill_revision=entry.skill_revision, skill_replay=entry.skill_replay,
                   queued_revision=entry.queued_revision, context_paths=entry.context_paths,
-                  unattended=entry.unattended, completion=entry.completion)
+                  unattended=entry.unattended, completion=entry.completion, after_lost=self._first_since_lost(key))
         claim = Claim(turn=turn, job=job, generation=live.generation)
         def claimed() -> None:
             live.claim = claim
@@ -1168,7 +1218,7 @@ class Live:
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         """The inputs waiting, in the order they will run: what no Stop holds, then what is held (in arrival order
         each)."""
-        self.streams.emit(key, ev.QueueChanged(queue=_waiting(live), held=live.held))
+        self.streams.emit(key, ev.QueueChanged(queue=_waiting(live), held=live.held, lost=self.lost_inputs(key)))
 
     def _resent_held(self, key: SessionId, request: RequestId) -> bool:
         """Whether *request* is a resend of an input a dead process's Stop held that only its host kept (a steer sent

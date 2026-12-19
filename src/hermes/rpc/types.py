@@ -402,6 +402,17 @@ class QueuedInput:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LostInput:
+    """A person's input whose turn a dead process lost mid-way (harness 34): what it did is unknown (its row may be
+    stored, a reply may have been cut), and it never runs again by itself. `turn.unqueue` acknowledges it; sending
+    its words again as a new request runs them (`main`'s `unknown` admission, `prompt.resolve_unknown`)."""
+
+    request: RequestId
+    text: str
+    attachments: tuple[Attachment, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class LiveState:
     """Everything about a session that is not in its stored transcript."""
 
@@ -412,6 +423,8 @@ class LiveState:
     """Inputs waiting for the next turn, in the order they will run."""
     held: bool = False
     """Some queued inputs are held by a person's Stop (each says so: `QueuedInput.held`)."""
+    lost: tuple[LostInput, ...] = ()
+    """Inputs whose turn a dead process lost, oldest first, until each is acknowledged (`turn.unqueue`)."""
     prompts: tuple[Prompt, ...] = ()
     """Questions waiting for an answer."""
     last_message: MessageId | None = None

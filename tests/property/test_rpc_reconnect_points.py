@@ -33,7 +33,7 @@ from hermes.rpc.handlers import sessions as session_handlers
 from hermes.rpc.live.sessions import Ended, Host, Job, Live
 from hermes.rpc.live.streams import Streams
 from hermes.rpc.server import Call, Connection
-from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart, ToolCallId
+from hermes.rpc.types import Epoch, LiveState, Message, MessageId, RequestId, SessionId, TextPart, ToolCallId
 from hermes.store.admissions import Admissions
 from hermes.store.catalog import Catalog
 from hermes.store.records import MessageRecord, SessionRecord
@@ -109,7 +109,8 @@ class ReconnectPoints(RuleBasedStateMachine):
     def _boot(self) -> None:
         self.generation += 1
         self.agent = SteppedAgent(self.db)
-        self.streams = Streams(Epoch(f"e{self.generation}"), seed=lambda key: newest_message(self.catalog, key))
+        self.streams = Streams(Epoch(f"e{self.generation}"), seed=lambda key: LiveState(
+            session=key, turn=None, last_message=newest_message(self.catalog, key)))
         self.live = Live(self.streams, Admissions(self.db), self.agent, epoch=self.generation)
 
     def _running(self) -> bool:

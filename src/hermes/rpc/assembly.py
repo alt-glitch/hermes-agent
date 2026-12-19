@@ -31,7 +31,7 @@ from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_of, session_ref
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
+from hermes.rpc.types import Epoch, LiveState, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
 from hermes.store.kanban import Reconciled
 from hermes.store.state_indexes import SETTLE, IndexBuild, IndexProgress, Phase
 
@@ -206,7 +206,9 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     profile_owner = ProfileOwner.bind(home.path)
     profile_moves.recover(home, state, partial(checkpoints.move_profile, environ=config_files.environ()))
     catalog, modules = Catalog(state), Modules(home)
-    streams = Streams(epoch, observer=observer, seed=lambda key: newest_message(catalog, key))
+    # `live` is bound below, before any stream is made (the first `session.follow` or `turn.send`).
+    streams = Streams(epoch, observer=observer, seed=lambda key: LiveState(
+        session=key, turn=None, last_message=newest_message(catalog, key), lost=live.lost_inputs(key)))
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 

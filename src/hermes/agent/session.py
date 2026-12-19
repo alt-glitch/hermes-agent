@@ -701,6 +701,16 @@ class Session:
         notice = failures.closed("", acted)
         self.transcript.close_failed(notice)
 
+    def close_lost(self) -> bool:
+        """A turn a dead process lost (harness 34) left the person's words, or its tool results, last: close it with
+        `main`'s hedged failed-turn boundary (`close_discarded_turn`: what it did is unknown), so the next message is
+        not joined to it and resent as context. False when the tail is already closed."""
+        rows = self.transcript.messages
+        if not rows or rows[-1].get("role") not in ("user", "tool"):
+            return False
+        self.transcript.close_failed(failures.closed("", partial=True))
+        return True
+
     def _hook_turn(self, text: str, result: TurnResult) -> None:
         """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications."""
         plugins = self._setup.plugins

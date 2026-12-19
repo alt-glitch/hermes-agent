@@ -52,8 +52,9 @@ class Stream:
     state: LiveState | None = None
 
 
-type Seed = Callable[[SessionId], MessageId | None]
-"""The newest stored message of a session, read when its stream is first made."""
+type Seed = Callable[[SessionId], LiveState]
+"""A session's live state as the store and the server's memory hold it, read when its stream is first made: its
+newest stored message and the inputs a dead process lost (`Live.lost_inputs`)."""
 
 type Observer = Callable[[SessionId | None, int, ev.Event], None]
 """Told every event of every stream, typed, in each stream's seq order, under its lock (so it must
@@ -62,7 +63,7 @@ not block): how a host in the same process (the messaging gateway) follows sessi
 
 class Streams:
     def __init__(self, epoch: Epoch, capacity: int = LOG_CAPACITY, observer: Observer | None = None,
-                 seed: Seed = lambda key: None) -> None:
+                 seed: Seed = lambda key: LiveState(session=key, turn=None)) -> None:
         self.epoch = epoch
         self.capacity = capacity
         self.observer = observer
@@ -75,7 +76,7 @@ class Streams:
             stream = self._streams.get(key)
         if stream is not None:
             return stream
-        state = None if key is None else LiveState(session=key, turn=None, last_message=self.seed(key))
+        state = None if key is None else self.seed(key)
         with self._lock:  # the store is read outside the lock; the first one made wins
             return self._streams.setdefault(key, Stream(key, state=state))
 
@@ -204,7 +205,7 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
         case ev.PromptClosed():
             return replace(state, prompts=tuple(p for p in state.prompts if p.id != event.prompt))
         case ev.QueueChanged():
-            return replace(state, queue=event.queue, held=event.held)
+            return replace(state, queue=event.queue, held=event.held, lost=event.lost)
         case ev.HistoryRewound():
             return replace(state, last_message=event.last_message)
         case _:
