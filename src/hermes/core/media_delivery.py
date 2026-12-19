@@ -4,6 +4,7 @@ Keep the operator's policy on the profile, without retaining its environment. Re
 at delivery, including any links and profiles created since the gateway started.
 """
 
+import hashlib
 import os
 import stat
 import time
@@ -136,3 +137,35 @@ class Policy:
             if root != user and path.is_relative_to(root):
                 return False
         return not self.strict or (self.recent_seconds > 0 and time.time() - modified <= self.recent_seconds)
+
+
+
+@dataclass(frozen=True, slots=True)
+class Checked:
+    """A file's size and sha256 when it was checked for sending (harness item 65). Adapters send by path and some
+    read it after their send returns (LINE serves it by URL, SimpleX uploads it later), so the bytes are not copied:
+    each attempt re-reads the file and goes ahead only while it is still what was checked."""
+
+    path: Path
+    size: int
+    sha256: str
+
+    @classmethod
+    def of(cls, path: Path) -> Checked:
+        """Raises OSError when it cannot be read."""
+        return cls(path, *_digest(path))
+
+    def unchanged(self) -> bool:
+        try:
+            return _digest(self.path) == (self.size, self.sha256)
+        except OSError:
+            return False
+
+
+def _digest(path: Path) -> tuple[int, str]:
+    digest, size = hashlib.sha256(), 0
+    with path.open("rb") as reader:
+        while chunk := reader.read(1 << 20):
+            digest.update(chunk)
+            size += len(chunk)
+    return size, digest.hexdigest()

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.background import Process
 from hermes.core.ids import SessionId
+from hermes.core.media_delivery import Checked
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
 from hermes.gateway.delivery import render
@@ -47,6 +48,7 @@ from hermes.gateway.types import (
     PlatformMessageId,
     ReplyTarget,
     Sender,
+    SendResult,
 )
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
@@ -395,15 +397,29 @@ class Feed:
         return await self._attach(served.lane, served.target, directive, caption)
 
     async def _attach(self, lane: Lane, target: ReplyTarget, directive: media.Directive, caption: str | None) -> bool:
-        """One file as the platform sends that kind (a document where it has no such kind)."""
+        """One file as the platform sends that kind (a document where it has no such kind), and only as it was when it
+        was checked: a retry after a refusal re-checks it, and a file rewritten meanwhile is not sent (harness item 65;
+        `main` reopens the path on each attempt and sends whatever is there)."""
         caps = lane.caps
         kind = directive.kind if directive.kind in caps.files else MediaKind.DOCUMENT
         failed = Reply(lane, target, key=f"say:{time.monotonic_ns()}")
         if kind not in caps.files:
             await failed.show(texts.MEDIA_FAILED.format(kind=directive.kind.value), final=True)
             return False
+        try:
+            checked = await asyncio.to_thread(Checked.of, directive.path)
+        except OSError as error:
+            log.warning("%s: reading %s to send it failed: %s", target.chat.platform, directive.path, error)
+            await failed.show(texts.MEDIA_FAILED.format(kind=kind.value), final=True)
+            return False
         out = Outbound(target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
-        result = await lane.write(lambda: lane.adapter.send(out), target.chat)
+
+        async def send() -> SendResult:
+            if not await asyncio.to_thread(checked.unchanged):
+                return SendResult.refused("the file changed after it was checked")
+            return await lane.adapter.send(out)
+
+        result = await lane.write(send, target.chat)
         if result.outcome is not Outcome.OK:
             log.warning("%s: sending %s failed: %s", target.chat.platform, directive.path, result.error)
             await failed.show(texts.MEDIA_FAILED.format(kind=kind.value), final=True)
