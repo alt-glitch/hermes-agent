@@ -114,3 +114,28 @@ def test_without_the_plugin_gemini_says_it_left_core(tmp_path: Path, google: Sta
     said = done.stdout + done.stderr
     assert "Google (Gemini & Google AI Ultra) moved out of core into the 'google' plugin" in said
     assert google.requests == []
+
+
+@pytest.mark.parametrize("spelling", ["gemini", "google"])
+def test_gemini_serves_a_fallback(tmp_path: Path, google: StandIn, spelling: str) -> None:
+    """`fallback_providers: [gemini]` (or main's alias `google`) resolves through the plugin as it did through
+    main's: the fallback gets the turn when the main provider fails."""
+    from tests.e2e import fake_provider
+
+    google.api_keys = {GEMINI_KEY}
+    broken = fake_provider.serve([{"status": 500, "body": {"error": "down"}}] * 6, tmp_path / "broken.jsonl")
+    try:
+        home = tmp_path / "home"
+        home.mkdir()
+        (home / "config.yaml").write_text(
+            "plugins:\n  enabled: [google]\n"
+            f"model:\n  provider: custom\n  default: m\n  base_url: http://127.0.0.1:{broken.server_address[1]}/v1\n"
+            f"fallback_providers:\n- provider: {spelling}\n  model: gemini-3.8-flash\n")
+        (home / ".env").write_text(f"GEMINI_API_KEY={GEMINI_KEY}\nOPENAI_API_KEY=sk-x\n")
+        done = run(home, google, "-z", "Hello")
+    finally:
+        broken.shutdown()
+        broken.server_close()
+    assert "Hello from Gemini." in done.stdout, done.stdout + done.stderr
+    paths = [r["path"].split("?")[0] for r in google.requests]
+    assert "/v1beta/interactions" in paths

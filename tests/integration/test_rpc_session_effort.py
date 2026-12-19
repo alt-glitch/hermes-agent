@@ -150,7 +150,7 @@ def test_effort_checked_against_the_same_route_that_is_written(tmp_path: Path) -
 
 
 def test_picker_vocabulary_matches_wire_constraints() -> None:
-    from hermes.model import supported_efforts
+    from hermes.model import catalog, supported_efforts
 
     assert supported_efforts("openai-codex", "gpt-5.2") == ("none", "low", "medium", "high", "xhigh")
     assert "max" in supported_efforts("openai-codex", "gpt-5.6")
@@ -159,5 +159,7 @@ def test_picker_vocabulary_matches_wire_constraints() -> None:
     assert "xhigh" not in supported_efforts("anthropic", "claude-sonnet-4-6")
     assert "high" in supported_efforts("deepseek", "deepseek-v4")
     assert not supported_efforts("deepseek", "deepseek-v3")
-    assert "none" not in supported_efforts("gemini", "gemini-4-neon")
-    assert "xhigh" in supported_efforts("gemini", "gemini-4-neon")
+    # gemini left core with main's google plugin (no per-model levels declared for the API key provider, so main's
+    # `hermes model` offered its whole ladder): core's table does not know it; the port maps the level as main's did.
+    assert "gemini" not in catalog().providers
+    assert supported_efforts("gemini", "gemini-4-neon") == supported_efforts("not-a-provider", "m")

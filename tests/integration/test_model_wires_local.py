@@ -350,48 +350,6 @@ def test_a_bedrock_exception_frame_is_a_classified_error() -> None:
     assert raised.value.classified.reason.value == "rate_limit"
 
 
-def test_gemini_native_round_trip_and_signature_replay() -> None:
-    """streamGenerateContent over SSE; the call's thought signature comes back on the next request."""
-    from hermes.model import build_request
-
-    events = [
-        {"candidates": [{"content": {"role": "model", "parts": [{"text": "weigh é", "thought": True}]}}]},
-        {"candidates": [{"content": {"role": "model", "parts": [{"text": "Looking"}]}}]},
-        {"candidates": [{"content": {"role": "model", "parts": [
-            {"functionCall": {"id": "fc1", "name": "terminal", "args": {"command": "ls"}},
-             "thoughtSignature": "c2ln"}]},
-            "finishReason": "STOP"}],
-         "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "thoughtsTokenCount": 3,
-                           "totalTokenCount": 16, "cachedContentTokenCount": 2}},
-    ]
-    payload = "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events).encode()
-    with RawStandIn(payload, "text/event-stream") as server:
-        route = resolve(RouteRequest(provider="gemini", model="gemini-3-pro", api_key="AIza-test",
-                                     base_url="http://generativelanguage.googleapis.com/v1beta",
-                                     reasoning=Reasoning(True, "high")), {})
-        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {"http_proxy": server.url})
-    sent = server.requests[0]
-    assert sent["path"] == "http://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:streamGenerateContent?alt=sse"
-    assert sent["headers"]["x-goog-api-key"] == "AIza-test" and sent["headers"]["Accept"] == "text/event-stream"
-    assert sent["body"]["systemInstruction"] == {"role": "system", "parts": [{"text": "You are a test agent."}]}
-    assert sent["body"]["generationConfig"] == {"maxOutputTokens": 65535, "thinkingConfig": {
-        "includeThoughts": True, "thinkingLevel": "high"}}
-    assert "parametersJsonSchema" in sent["body"]["tools"][0]["functionDeclarations"][0]
-    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "weigh é"
-    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("fc1", "terminal", '{"command":"ls"}')]
-    assert turn.usage is not None and turn.usage.completion_tokens == 7 and turn.usage.cache_read_tokens == 2
-    call = turn.tool_calls[0]
-    history = (*MESSAGES, {"role": "assistant", "content": turn.text, "reasoning_details": list(turn.reasoning_details),
-                           "tool_calls": [{"id": call.id, "type": "function",
-                                           "function": {"name": call.name, "arguments": call.arguments}}]},
-               {"role": "tool", "tool_call_id": call.id, "content": "a.txt"})
-    replay = build_request(route, ChatRequest(history, TOOLS)).body["contents"]
-    assert replay[1] == {"role": "model", "parts": [{"text": "Looking"}, {
-        "functionCall": {"name": "terminal", "args": {"command": "ls"}, "id": "fc1"}, "thoughtSignature": "c2ln"}]}
-    assert replay[2]["parts"][0]["functionResponse"] == {"name": "terminal", "response": {"output": "a.txt"},
-                                                         "id": "fc1"}
-
-
 def test_a_cancel_cuts_a_stream_the_server_will_close() -> None:
     """Ctrl+C mid-stream: an HTTP/1.0 server (the response closes the connection, so http.client lets go
     of `connection.sock` while the body is read) keeps streaming; the cancel still cuts the read at once."""

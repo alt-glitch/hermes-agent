@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from tests.differential.test_plugins_google_ai_ultra_vs_main import google as google  # noqa: F401 (fixture)
 from tests.differential.test_plugins_google_ai_ultra_vs_main import mains_home, run
-from tests.integration.google_standin import StandIn
+from tests.integration.google_standin import StandIn, call_reply, content_call_reply
 
 GOOGLE_KEY = "AIzaSyGOOGLEgoogleGOOGLEgoogleGOOGLE5678"
 GEMINI_KEY = "AIzaSyGEMINIgeminiGEMINIgeminiGEMINI1234"
@@ -85,3 +85,21 @@ def test_auth_add_gemini_stores_mains_row_and_each_build_uses_the_others(tmp_pat
         done = run(side, home, google, "-z", "Hello")
         assert done.returncode == 0 and done.stdout.strip() == "Hello from Gemini.", (side, done.stdout + done.stderr)
         assert google.requests[-1]["headers"]["x-goog-api-key"] == GOOGLE_KEY
+
+
+@pytest.mark.parametrize("model, reply", [("gemini-3.8-flash", call_reply), ("gemini-2.5-flash", content_call_reply)])
+def test_a_tool_call_round_trip_sends_what_main_sends(tmp_path: Path, google: StandIn, model: str,
+                                                       reply: Any) -> None:
+    """The model's signed call goes back on the next request as main's plugin sent it (Interactions for Gemini 3+,
+    generateContent for 2.x): the thought signature on the call, the call's id and the tool's answer to it."""
+    google.api_keys = {GEMINI_KEY}
+    seen = {}
+    for side in ("main", "ours"):
+        home = home_for(tmp_path / side, model, env=f"GEMINI_API_KEY={GEMINI_KEY}\n")
+        google.replies = [reply("terminal", {"command": "echo hi"}, signature="sig-key-call")]
+        done = run(side, home, google, "-z", "Hello", "--yolo")
+        assert done.returncode == 0, (side, done.stdout + done.stderr)
+        body = google.requests[-1]["body"]
+        seen[side] = {k: v for k, v in body.items() if k in ("input", "contents", "previous_interaction_id")}
+    assert seen["ours"] == seen["main"]
+    assert "sig-key-call" in json.dumps(seen["main"])

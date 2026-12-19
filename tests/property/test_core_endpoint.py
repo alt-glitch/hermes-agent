@@ -9,6 +9,7 @@ from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.endpoint import ALIASES, Endpoint, ProviderId
+from hermes.model import Catalog
 
 DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 schemes = st.sampled_from(sorted(DEFAULT_PORTS))
@@ -254,14 +255,28 @@ DECIDED = {"qwen": "qwen-oauth", "google": "gemini", "opencode": "opencode-zen",
            "open-router": "openrouter", "openai": "openai"}
 
 
+@pytest.fixture(scope="module")
+def with_google(tmp_path_factory: pytest.TempPathFactory) -> Catalog:
+    """The provider table of a profile with the google port enabled: `gemini` and its spellings left core with
+    main's google plugin (main's _PROVIDER_ALIASES still keyed `google` as `gemini`), so the port names them."""
+    from hermes.core.home import Home
+    from hermes.plugins import Plugins
+    from hermes.plugins.providers import catalog
+
+    root = tmp_path_factory.mktemp("home")
+    (root / "config.yaml").write_text("plugins:\n  enabled: [google]\n")
+    return catalog(Plugins.open(Home.at(root), {}))[0]
+
+
 @given(st.sampled_from(sorted(DECIDED)), case_flips, paddings)
 @example("qwen", [False], "")  # models, providers, fallback: 'alibaba', another credential
 @example("google", [False], "")
 @example("opencode", [False], "")
 @example("kimi", [False], "")
 @example("claude", [True], "")
-def test_disputed_spellings_follow_the_credential_path(name: str, flips: list[bool], pad: str) -> None:
-    assert ProviderId.parse(spelled(name, flips, pad)).name == DECIDED[name]
+def test_disputed_spellings_follow_the_credential_path(with_google: Catalog, name: str, flips: list[bool],
+                                                       pad: str) -> None:
+    assert with_google.canonical(ProviderId.parse(spelled(name, flips, pad)).name) == DECIDED[name]
 
 
 @settings(max_examples=500)

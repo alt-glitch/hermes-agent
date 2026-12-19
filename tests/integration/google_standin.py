@@ -113,6 +113,20 @@ def call_reply(name: str, arguments: dict[str, Any], *, call_id: str = "fc-1",
     ]
 
 
+def content_call_reply(name: str, arguments: dict[str, Any], *, call_id: str = "fc-1",
+                       signature: str = "sig-call") -> list[dict[str, Any]]:
+    """generateContent's streamed answer with a thought, some text and one signed function call."""
+    return [
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "weigh \u00e9", "thought": True}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "Looking"}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [
+            {"functionCall": {"id": call_id, "name": name, "args": arguments}, "thoughtSignature": signature}]},
+            "finishReason": "STOP"}],
+         "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "thoughtsTokenCount": 3,
+                           "totalTokenCount": 16, "cachedContentTokenCount": 2}},
+    ]
+
+
 def content_reply(text: str, *, stream: bool = True) -> Any:
     """generateContent's answer: one SSE event per part when streamed, else the whole response."""
     event = {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP"}],
