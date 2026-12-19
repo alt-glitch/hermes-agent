@@ -30,6 +30,7 @@ from typing import Any
 import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main
 from tests.e2e import fake_provider
+from tests.integration.waiting import until
 
 pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
@@ -63,7 +64,7 @@ class Step:
     body: Any = None                             # JSON value; bytes are sent as they are
     auth: bool = True
     headers: tuple[tuple[str, str], ...] = ()
-    settled: Callable[[Exchange], bool] | None = None   # asked again until this holds (30 s at most)
+    settled: Callable[[Exchange], bool] | None = None   # asked again until this holds (`until`'s 30 s at most)
 
 
 def _first_message(seen: dict[str, Exchange], kind: str = "assistant") -> int:
@@ -248,6 +249,19 @@ def stop(proc: subprocess.Popen[bytes]) -> None:
         proc.wait(10)
 
 
+def _settled(api_port: int, step: Step, path: str, side: str) -> Exchange:
+    """*step*'s answer, asked again until `step.settled` holds of it."""
+    settled = step.settled
+    if settled is None:
+        return _call(api_port, step, path)
+
+    def answer() -> Exchange | None:
+        exchange = _call(api_port, step, path)
+        return exchange if settled(exchange) else None
+
+    return until(answer, interval=0.2, why=f"{side}: {step.name} never settled")
+
+
 def _run(side: str, root: Path) -> Run:
     root.mkdir(parents=True, exist_ok=True)
     log = root / "requests.jsonl"
@@ -260,11 +274,7 @@ def _run(side: str, root: Path) -> Run:
         run = Run()
         for step in SEQUENCE:
             path = step.path if isinstance(step.path, str) else step.path(run.exchanges)
-            run.exchanges[step.name] = answer = _call(api_port, step, path)
-            deadline = time.monotonic() + 30
-            while step.settled is not None and not step.settled(answer) and time.monotonic() < deadline:
-                time.sleep(0.2)
-                run.exchanges[step.name] = answer = _call(api_port, step, path)
+            run.exchanges[step.name] = _settled(api_port, step, path, side)
         if log.exists():
             run.requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
         return run
