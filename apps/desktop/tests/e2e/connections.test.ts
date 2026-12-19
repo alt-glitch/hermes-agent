@@ -219,9 +219,18 @@ describe('connections', () => {
     const result = await d.invoke<Connect>('backend.connect', {})
     if (!result.ok) throw new Error(result.failure.message)
     // Not a backend that detached itself on purpose (it leads its own session, as the real gateway does).
-    const started = app.descendants().filter(pid => !leadsSession(pid))
+    const own = () => app.descendants().filter(pid => !leadsSession(pid))
+    // Chromium starts its GPU helper a moment after the window (and may write its arguments back as
+    // one string): wait for it, so the kill below has it to reap.
+    const started = await until(
+      () => {
+        const pids = own()
+        return pids.some(pid => commandLine(pid).join(' ').includes('--type=gpu-process')) ? pids : null
+      },
+      10_000,
+      "Chromium's GPU helper",
+    )
     expect(started.some(pid => commandLine(pid).some(a => a.endsWith('ssh-standin.ts')))).toBe(true)
-    expect(started.some(pid => commandLine(pid).some(a => a.startsWith('--type=gpu-process')))).toBe(true)
     await app.kill()
     await until(
       () => (started.some(alive) ? null : true),
