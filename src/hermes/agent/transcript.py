@@ -31,6 +31,7 @@ from hermes.agent.redirect import PLACEHOLDER
 from hermes.core.ids import MessageUid
 from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
+from hermes.model.think import inline_reasoning, reply_text
 from hermes.tools import Status, ToolOutcome
 
 FAILED_TURN = "failed_turn"            # `messages.display_kind` of a failed turn's boundary row
@@ -269,6 +270,10 @@ class Transcript:
             raise IllegalAppend("an assistant message cannot follow unanswered tool calls")
         if len({call.id for call in turn.tool_calls}) != len(turn.tool_calls):
             raise IllegalAppend("tool call ids must be unique within a reply")
+        # As `main` stores a reply: its inline reasoning blocks out of the text (kept as the reasoning when the reply
+        # has no reasoning field), surrounding whitespace dropped (`_assistant_content_for_storage`).
+        if (text := reply_text(turn.text)) != turn.text:
+            turn = replace(turn, text=text, reasoning=turn.reasoning or inline_reasoning(turn.text))
         message: dict[str, Any] = {"role": "assistant", "content": turn.text}
         # As `main` stores a reply: the reasoning text (also as `reasoning_content`, which thinking
         # endpoints refuse a replay without) and the opaque reasoning the provider wants back.

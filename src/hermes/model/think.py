@@ -46,6 +46,14 @@ def visible(text: str) -> str:
     return text
 
 
+def reply_text(text: str) -> str:
+    """A finished reply's text as it is stored and shown (`main`'s `_assistant_content_for_storage`): without its
+    reasoning blocks and tool-call XML, and without surrounding whitespace. A reply that is only reasoning keeps its
+    text (`main` asks again for such a reply, d2b08406a4; not built: shown as it came rather than as nothing)."""
+    shown = visible(text).strip()
+    return shown if shown or not text.strip() else text
+
+
 def inline_reasoning(text: str) -> str | None:
     """The reasoning a reply wrote inline, each block once, in order (`main`'s `extract_reasoning` when the reply
     carries no reasoning field); None when there is none."""

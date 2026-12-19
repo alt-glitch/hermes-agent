@@ -61,6 +61,7 @@ from hermes.model import (
     ModelError,
     Notice,
     Reason,
+    ReasoningDelta,
     Reshaped,
     TextDelta,
     ToolCall,
@@ -70,6 +71,7 @@ from hermes.model import (
 )
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.model.pictures import PictureLimit
+from hermes.model.think import Scrubber, reply_text
 from hermes.tools import (
     Answered,
     ImagePart,
@@ -268,18 +270,36 @@ class Turn:
     def call(self, request: ChatRequest, cancel: Cancel | None = None) -> AssistantTurn:
         """One model call; the model layer waits, refreshes, rotates and falls back as needed."""
         live = self.live
+        # Reasoning the model writes inline is held back from the stream (`main`'s StreamingThinkScrubber) and, while
+        # the reply streams no reasoning of its own, shown as its reasoning instead (#89647).
+        scrubber, native = Scrubber(), False
+
+        def shown(text: str) -> None:
+            if live is not None:
+                live.streamed(text)
+            self.emit(TextDelta(text))
 
         def delta(piece: Delta) -> None:
-            if live is not None and isinstance(piece, TextDelta):
-                live.streamed(piece.text)
+            nonlocal native
+            if isinstance(piece, TextDelta):
+                if text := scrubber.feed(piece.text):
+                    shown(text)
+                if scrubber.hidden and not native:
+                    self.emit(ReasoningDelta(scrubber.hidden))
+                return
+            native = native or isinstance(piece, ReasoningDelta)
             self.emit(piece)
 
         def call() -> AssistantTurn:
             self.tools.check_profile()
             if self.displayed and self.hooks is not None:
                 self.hooks.stream_started()   # main's on_stream_start: the shown reply's call begins
-            return self.caller.complete(request, on_delta=delta if self.displayed else None, on_notice=self.notice,
-                                        cancel=cancel or self.cancel)
+            try:
+                return self.caller.complete(request, on_delta=delta if self.displayed else None,
+                                            on_notice=self.notice, cancel=cancel or self.cancel)
+            finally:
+                if tail := scrubber.flush():   # what was held back as a possible tag and was not one
+                    shown(tail)
 
         return self.hooks.model_call(self.caller, request, "main", call) if self.hooks is not None else call()
 
@@ -648,7 +668,8 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
     state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls), uid=uid)
     if state.calls:
         return Continue(Phase.TOOLS)
-    return TurnResult(EndReason.ANSWER, text=text, exit_reason=f"text_response(finish_reason={reply.finish})")
+    return TurnResult(EndReason.ANSWER, text=reply_text(text),
+                      exit_reason=f"text_response(finish_reason={reply.finish})")
 
 
 def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid) -> Outcome:
@@ -668,7 +689,7 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageU
             nudge = CONTINUED_AFTER_DROP if reply.partial else CONTINUED_AFTER_CAP
         turn.transcript.append_user(UserMessage.notice(Note(Kind.CONTINUATION, nudge)))
         return Continue(Phase.REQUEST)
-    text = joined(state.parts) or CONTINUATION_NO_TEXT
+    text = reply_text(joined(state.parts)) or CONTINUATION_NO_TEXT
     if turn.transcript.messages[-1].get("role") == "user":
         # A nudge is never left unanswered (`main`, #119001: it made every later turn re-truncate).
         turn.transcript.append_assistant(AssistantTurn(text, (), Finish.LENGTH, reply.usage), uid=uid)
