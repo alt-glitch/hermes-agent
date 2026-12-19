@@ -22,7 +22,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const args = process.argv.slice(2)
@@ -71,7 +71,10 @@ if (args[0] === 'serve') {
       },
     },
   })
-  writeFileSync(stateFile, JSON.stringify({ port: server.port, token, pid: process.pid }))
+  // Written whole, then renamed into place: the ensure that started this polls the file and must
+  // never read it half written (a torn read crashed it: 'start-failed: Bun v1.4.5').
+  writeFileSync(`${stateFile}.${process.pid}`, JSON.stringify({ port: server.port, token, pid: process.pid }))
+  renameSync(`${stateFile}.${process.pid}`, stateFile)
   setInterval(() => {
     if (open === 0 && Date.now() - last > 60_000) process.exit(0)
   }, 5_000)
