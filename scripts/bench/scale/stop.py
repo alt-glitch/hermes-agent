@@ -14,10 +14,12 @@ from evict import evict_home
 
 def stop(home: Path) -> int:
     wanted = str(home.resolve())
+    me = psutil.Process()
+    spared = {me.pid, *(parent.pid for parent in me.parents())}  # a bench started with HERMES_HOME=<home> itself
     mine = []
     for process in psutil.process_iter():
         try:
-            if process.environ().get("HERMES_HOME") == wanted and process.pid != psutil.Process().pid:
+            if process.environ().get("HERMES_HOME") == wanted and process.pid not in spared:
                 process.send_signal(signal.SIGTERM)
                 mine.append(process)
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):

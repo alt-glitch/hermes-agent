@@ -5,6 +5,7 @@
  */
 
 import type { Prompt } from '@hermes/wire'
+import type { Connection } from '../wire/backend'
 import type { SessionState } from '../state/session'
 import type { Over } from '../ui/root'
 import type { Strings } from '../strings'
@@ -113,4 +114,26 @@ export function backendLost(code: number | null, turnLost: boolean): string[] {
       ? ['■ the running turn was lost with the backend · ↑ then enter sends your message again']
       : []),
   ]
+}
+
+/** What the notices say as the backend's connection moves: back, lost (and a turn lost with it), or given up. */
+export function connectionNotes(
+  c: Connection,
+  everReady: boolean,
+  turnLost: () => boolean,
+): readonly (readonly ['info' | 'warning' | 'error', string])[] {
+  switch (c.s) {
+    case 'ready':
+      return everReady ? [['info', 'Hermes is back']] : []
+    case 'lost':
+      return backendLost(c.code, turnLost()).map(text => ['warning', text] as const)
+    case 'failed':
+      return [['error', `${c.reason}. /logs shows what it said; restart hermes to try again`]]
+    case 'starting':
+      return []
+    default: {
+      const _exhaustive: never = c
+      return _exhaustive
+    }
+  }
 }

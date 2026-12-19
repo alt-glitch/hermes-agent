@@ -8,9 +8,9 @@
 - `audio`: validation, encodes, `.silk`/`.caf`, the cloud silence trim, upload limits and splitting.
 """
 
-from hermes.tools.media.stt.audio import hallucination, is_reply_echo
+from hermes.tools.media.stt.audio import hallucination, is_reply_echo, stop_phrase
 from hermes.tools.media.stt.settings import HomeSpeech, Settings, Speech, Transcript, model_choices, provider
 from hermes.tools.media.stt.transcription import transcribe, transcribe_local
 
 __all__ = ["HomeSpeech", "Settings", "Speech", "Transcript", "cache", "hallucination", "is_reply_echo",
-           "model_choices", "provider", "streaming", "transcribe", "transcribe_local"]
+           "model_choices", "provider", "stop_phrase", "streaming", "transcribe", "transcribe_local"]

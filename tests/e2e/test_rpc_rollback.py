@@ -48,6 +48,11 @@ def test_one_file_comes_back_during_a_turn_and_the_whole_folder_waits(world: Any
         assert (work / "notes.txt").read_text() == "first\n"
         assert (work / "plan.txt").read_text() == "changed\n"
         assert not any(e["event"]["kind"] == "history.rewound" for e in peer.events)
+        (tmp_path / "outside.txt").write_text("mine\n")
+        for escape in ("../outside.txt", str(tmp_path / "outside.txt")):   # a client's path never leaves the folder
+            refused = peer.call("rollback.restore", {"session": "r", "hash": target, "file_path": escape})
+            assert refused["success"] is False and refused["error"], escape
+        assert (tmp_path / "outside.txt").read_text() == "mine\n"
         held.set()
         assert peer.until("turn.finished")["event"]["outcome"] == "answered"
         mark = len(peer.events)

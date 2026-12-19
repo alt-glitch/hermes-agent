@@ -157,8 +157,7 @@ def _directory(ctx: ToolContext, mode: str) -> tuple[str, str]:
     follows the terminal's `cd`, then the conversation's directory; strict mode its own directory."""
     if mode != "project":
         return "", ""
-    env = ctx.state.extra.get("exec.environment")
-    wanted = [str(p) for p in (getattr(env, "cwd", None), str(ctx.cwd)) if p]
+    wanted = list(dict.fromkeys((str(ctx.workdir), str(ctx.cwd))))
     for directory in wanted:
         if os.path.isdir(directory):
             return directory, "" if directory == wanted[0] else wanted[0]
@@ -283,7 +282,7 @@ def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings:
                 session = remote_kernel.Session(env.backend, Owner(ctx.home.key, ctx.delegated))
                 ctx.state.extra["code.remote"] = session
                 env.on_close(session.close)
-            cwd = env.cwd or env.default_cwd
+            cwd = environment.where(env, ctx.state)
         spec = remote_kernel.Spec(cwd, calls.tools, settings.limits.idle, functions)
         cell = session.execute(spec, code, timeout=settings.timeout, reset=reset, limits=settings.limits,
                                cancelled=lambda: ctx.cancel.is_set, dispatch=calls)
