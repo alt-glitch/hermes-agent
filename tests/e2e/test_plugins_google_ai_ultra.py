@@ -334,3 +334,16 @@ def test_a_burst_limit_and_an_overloaded_reply_are_retried_by_the_plugin(tmp_pat
     assert turn.returncode == 0, turn.stderr
     assert turn.stdout.strip() == "Third time."
     assert len(google.requests) == 3 and google.requests[0]["body"] == google.requests[2]["body"]
+
+
+def test_signing_in_again_to_the_same_account_replaces_its_row(tmp_path: Path, google: StandIn) -> None:
+    """main replaced the profile's pool row with the same google_sub on a new sign-in; another account adds one."""
+    home = root_with_plugin(tmp_path)
+    for sub in (google.sub, google.sub, "2200334455"):
+        google.sub = sub
+        done = sign_in(home, google)
+        assert done.returncode == 0, done.stdout + done.stderr
+    rows = json.loads((home / "auth.json").read_text())["credential_pool"]["google-ai-ultra"]
+    assert sorted(row["google_sub"] for row in rows) == ["1100223344", "2200334455"]
+    mine = next(row for row in rows if row["google_sub"] == "1100223344")
+    assert mine["access_token"] == "ya29.stand-in-2"

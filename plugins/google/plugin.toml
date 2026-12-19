@@ -49,6 +49,8 @@ models = ["gemini-3.8-flash", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-ca
 id = "google-ai-ultra"
 label = "Google AI Ultra plan"
 names = ["google-account", "solstice", "solstice-oauth"]
+# A new sign-in to the same Google account replaces its row (main's _persist_google_pool_entry, by google_sub).
+account = "google_sub"
 transport = "provider:stream"
 sign_in = "provider:sign_in"
 refresh = "provider:refresh"
