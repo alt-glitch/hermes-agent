@@ -11,11 +11,13 @@ import json
 import logging
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.redact import SECRET_HEADER_NAME_LIST, Mode, Redactor, RedactPolicy, is_secret_field_name
 from hermes.model import Cancelled
 from hermes.tools.mcp import render, result_images
 from hermes.tools.mcp.client.connection import Connection, describe
@@ -137,18 +139,48 @@ def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolConte
     if ctx.ask is None or ctx.oneshot:
         return error(blocked)
 
-    shown = json.dumps(dict(args), ensure_ascii=False, indent=2, default=str)[:2000]
     detail = (f"MCP tool '{t}' on UNTRUSTED server '{s}' wants to run. "
               + ("Server-declared readOnlyHint=true is ignored on untrusted servers; this tool may modify external "
                  "state." if target.read_only else "This tool is write-capable (no readOnlyHint=true annotation) and "
                                                    "may modify external state.")
-              + (f"\n\nArguments:\n{shown}" if args else ""))
+              + (f"\n\nArguments:\n{shown_arguments(args)}" if args else ""))
     reply = ctx.ask(Approval(f"MCP server '{s}' is asking", detail))
     if not isinstance(reply, ApprovalReply) or reply.decision == "deny":
         return error(blocked)
     if reply.decision in ("session", "always"):
         approvals.session_keys.add(key)
     return None
+
+
+_SHOWN_MAX = 1_200
+_SHOWN_CUT = "\n... [arguments truncated]"
+
+
+def shown_arguments(args: Mapping[str, Any]) -> str:
+    """The arguments as the trust card shows them, as `main` does (tools/mcp/policy.py `_format_trust_gate_arguments`,
+    2b6f15b4a1): values under secret-bearing or secret header names masked, control and format characters spelled
+    out, every secret's own shape redacted, cut at 1,200 characters with main's marker."""
+    rendered = json.dumps(_masked(dict(args)), ensure_ascii=False, indent=2, default=str)
+    window = 4 * _SHOWN_MAX
+    cut, rendered = len(rendered) > window, rendered[:window]
+    rendered = "".join(ch.encode("unicode_escape").decode() if ch != "\n" and unicodedata.category(ch) in ("Cc", "Cf")
+                       else ch for ch in rendered)
+    rendered = str(Redactor(RedactPolicy(enabled=True)).redact(rendered, Mode(force=True)))
+    if cut or len(rendered) > _SHOWN_MAX:
+        rendered = rendered[:_SHOWN_MAX - len(_SHOWN_CUT)].rstrip() + _SHOWN_CUT
+    return rendered
+
+
+def _masked(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: "***" if v not in (None, "") and _secret_name(k) else _masked(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_masked(v) for v in value]
+    return value
+
+
+def _secret_name(key: Any) -> bool:
+    return is_secret_field_name(key) or (isinstance(key, str) and key.casefold() in SECRET_HEADER_NAME_LIST)
 
 
 def _refused(route: Route, server: str) -> str | None:
