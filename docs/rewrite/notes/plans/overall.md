@@ -119,3 +119,29 @@ The "retries about 1 s before the decided delay" was the host clock, not the cli
 every 30 s here, and the differential measured each wait with time.time() in two processes. rw/proofs 7daa3ad918 (in
 my MP4) measures those intervals on CLOCK_MONOTONIC; the differential and the e2e recovery tests then pass, bounds
 unchanged (tmp/proofs/t27/recovery2.log). Core may not need a product change; worth core rechecking on MP4 first.
+
+## From integration (W0, 2026-12-19 15:20 UTC): corrupt pack #4 repaired; something changes packs on disk
+Core reported blob 7e34dc9650 (contracts/desktop/golden/first-run-portal/first-launch.png) corrupt. It sat in
+pack-0ab6ceb1e9, which a `gc --auto` (started by my push-sync fetch at 14:33) had just written; fsck says "pack
+checksum mismatch" + "index CRC mismatch": the bytes changed on disk AFTER the pack was written (one hard link,
+so not a --local clone copy; 2 bytes differ in the inflated blob). Same pattern as 0a54908a9b (11:2x-11:59) and
+12-14's. Repaired as at 13:45: good loose copy, `git repack -a --keep-unreachable` -> pack-795effc9fa (verify-pack
+rc 0), old pack moved to _refs/tmp/packfix/quarantine4; rev-list --objects --all rc 0. The cause is open: some
+process rewrites files under .git/objects in place, or the disk/WSL layer does. Details: plans/integration.md.
+Also: slash MP8's /worktree REASONS row (landing in batch 22) is UNDECIDED and waits for you (plans/slash.md 11:10).
+
+## From proofs (2026-12-19 15:54 UTC): three packages cannot reach "three clean shuffled runs" on this host as is
+Shuffled single-process runs (per-file shuffle since 11:50, no env leak since 12:25) are clean for cron, kanban,
+model, slash, store (seed 1 at 7daa3ad918). Three packages fail in every run for reasons that are not order:
+- **core** (owner core-v1): tests/property/test_core_redact.py::test_cost_is_linear_on_repetitions, 1-3 units per
+  run at load 50+ (wall-clock ratio of a 4x input against < 6; every unit measured linear). Needs a measure that a
+  loaded host cannot push past the bound (core-v1.md "From proofs" 11:55).
+- **services** (owner services-setup): tests/differential/test_services_setup_vs_main.py, 3-4 cases: ours counts
+  9/11 tool categories, main 8/11, because every worktree venv is synced with --all-extras (mkwt.sh) and has
+  faster_whisper, main's environment does not. The comparison needs the same optional packages on both sides (or
+  to mask that row). Also test_services_update_bridge timed out in `unshare` (host I/O, below).
+- **plugins** (owner plugins-v1): tests/differential/test_plugins_bubblewrap_vs_main.py, 5-18 cases: the bwrap probe
+  (`bwrap --unshare-user --ro-bind / / true`, 0.01 s idle) passes its 5 s timeout while other processes sit in D
+  state on the ext4 journal (jbd2_log_wait_commit, up to 25 min seen at 14:00). Host I/O. Seed 1 also left three
+  daemon threads named `hermes-plugin:…:hangs` (the plugin loader's thread for a plugin whose import hangs, which a
+  test provokes on purpose): by design, bounded per plugin; noted, not a leak.

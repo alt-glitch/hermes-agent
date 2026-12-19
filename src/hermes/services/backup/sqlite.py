@@ -83,10 +83,10 @@ def restore_into(staged: Path, live: Path) -> None:
     """Write the database *staged* into the existing database *live*, page by page.
 
     The live file keeps its inode, mode and owner, so a process that has it open reads the
-    restored rows on its next transaction instead of a deleted file's. A history-index build on
-    the live file gives way meanwhile (`hermes.store.db.giving_way`). A live file another
+    restored rows on its next transaction instead of a deleted file's. A live file another
     process keeps locked past BUSY_SECONDS fails instead of hanging (Python's `backup`
-    retries a busy step forever), with nothing written."""
+    retries a busy step forever), with nothing written. A history-index build on the live
+    file gives way meanwhile (`hermes.store.db.giving_way`)."""
     source = target = None
     deadline = time.monotonic() + BUSY_SECONDS
 

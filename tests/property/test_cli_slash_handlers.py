@@ -18,7 +18,6 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.cli.slash import OWN
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
 from hermes.slash import Confirm, Group, Refused, Table, bind, groups, skills
@@ -91,14 +90,15 @@ class FakeHost:
         return {}
 
 
-# The REPL's table with this host: every shared group, the terminal's own commands, and the speech
-# commands refused (they need the REPL's microphone).
+# Every shared group a terminal's table binds, over this host; the speech commands refused (they need a microphone)
+# and /skin left to the terminal UI, which draws the skins.
 SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
     Surface.CLI, groups.BASE, groups.STOP, groups.STEER, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
     groups.REPORTS, groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
-    OWN, refused={"voice": SPEECH, "wake": SPEECH,
-                  **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine", "reload"), NOT_BUILT)})
+    refused={"voice": SPEECH, "wake": SPEECH,
+             **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine", "reload"), NOT_BUILT)},
+    elsewhere=("skin",))  # the terminal UI's own (the skins are drawn there)
 
 
 def dispatch(line: str, host: FakeHost) -> Reply:
@@ -181,12 +181,11 @@ def test_a_table_answers_every_command_its_surface_offers() -> None:
 
 
 def test_each_surface_table_answers_every_offered_command() -> None:
-    from hermes.cli.slash import TABLE as REPL
     from hermes.gateway.inbound.slash_host import TABLE as CHAT
     from hermes.rpc.handlers.slash import TABLE as RPC
     from hermes.slash.table import offered
 
-    for table in (REPL, RPC, CHAT):
+    for table in (RPC, CHAT):
         assert all(table.answers(command.name) for command in offered(table.surface)), table.surface
 
 

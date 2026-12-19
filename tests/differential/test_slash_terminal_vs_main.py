@@ -977,3 +977,171 @@ def test_plugin_commands_are_listed_as_in_mains_terminal_ui(sides: Any) -> None:
     assert listed[True] == [("/disk-cleanup", "Track and clean up ephemeral Hermes session files.")]
     assert listed[False] == listed[True]
 
+
+
+def _merged_tree_again(repo: Path) -> None:
+    """A second clean merged tree, `.worktrees/again`, for a conversation to work in."""
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "again", str(repo / ".worktrees" / "again")], cwd=repo,
+                   check=True)
+
+
+def _merged_tree(repo: Path) -> None:
+    """A clean `.worktrees/feature` tree whose branch is merged into main: what a prune reclaims."""
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "stash", "-q", "--include-untracked"], cwd=repo, check=True)
+    subprocess.run([*git, "worktree", "add", "-q", "-b", "feature", str(repo / ".worktrees" / "feature")], cwd=repo,
+                   check=True)
+
+
+WORKTREE_LINES = ("/worktree", "/worktree list", "/worktree bogus", "/worktree prune --dry-run", "/worktree prune",
+                  "/worktree list")
+
+
+def test_worktree_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> None:
+    """`/worktree` status, list and prune in the conversation's repository, and outside one: main's terminal UI
+    prints its slash worker's CLI text (`_handle_worktree_command`) for the folder it was launched in; the rewrite
+    reads the conversation's folder. A clean merged tree is reclaimed; `/worktree new` is not built."""
+    answers: dict[bool, list[str]] = {}
+    status: dict[bool, str] = {}
+    for main in (True, False):
+        repo = _repository(tmp_path / ("main" if main else "new"))
+        _merged_tree(repo)
+        side, home, _log = sides(main, extra={"BENCH_CWD": str(repo)} if main else None)
+        if main:
+            side.turn("hello")
+        else:
+            side.count += 1
+            side.server.send("turn.send", {"session": side.session, "request": "t1", "text": "hello",
+                                           "create": {"cwd": str(repo)}})
+            side.server.wait("turn.finished")
+        answers[main] = [re.sub(r"\b[0-9a-f]{7,40}\b", "$SHA", normalized(
+            shown(main, side.command(line))[0], home, side.session).replace(str(repo), "$REPO"))
+            for line in WORKTREE_LINES]   # each side's repository has its own commit ids
+        outside, ohome, _ = sides(main)
+        outside.turn("hello")
+        answers[main] += [normalized(shown(main, outside.command(line))[0], ohome, outside.session)
+                          for line in ("/worktree", "/worktree list", "/worktree new")]
+        # a conversation working inside a tree: a prune leaves that tree (main: in use by its worker's folder)
+        _merged_tree_again(repo)
+        inside, _ihome, _ = sides(main, extra={"BENCH_CWD": str(repo / ".worktrees" / "again")} if main else None)
+        if main:
+            inside.turn("hello")
+        else:
+            inside.count += 1
+            inside.server.send("turn.send", {"session": inside.session, "request": "t1", "text": "hello",
+                                             "create": {"cwd": str(repo / ".worktrees" / "again")}})
+            inside.server.wait("turn.finished")
+        status[main] = shown(main, inside.command("/worktree"))[0].replace(str(repo), "$REPO")
+        answers[main].append(shown(main, inside.command("/worktree prune"))[0])
+        assert (repo / ".worktrees" / "again").is_dir()
+    assert answers[True][0] == ("  No active worktree for this session.\n  /worktree new [name] — create one and "
+                                "move this session into it\n  /worktree prune      — reclaim stale trees and merged "
+                                "branches")
+    # UNDECIDED (contracts/intended/REASONS.md, `/worktree`): the merged branch of a removed tree is deleted on
+    # both sides; main deletes it silently with the tree, the rewrite reports it as its own action. And a
+    # conversation launched in a tree is told it is its active worktree (main names only a tree its own process
+    # made with `hermes -w` or `/worktree new`).
+    assert answers[True][-1] == answers[False][-1] == "  Nothing to reclaim — remaining trees/branches carry real work."
+    assert status[True].startswith("  No active worktree for this session.\n")
+    assert status[False].startswith("  Active worktree: $REPO/.worktrees/again\n  Branch: again\n")
+    assert answers[True][4] == "  removed feature\n  1 action(s) done."
+    assert answers[False][4] == "  removed feature\n  deleted branch feature\n  2 action(s) done."
+    assert answers[False][:4] + answers[False][5:] == answers[True][:4] + answers[True][5:]
+
+
+def test_save_writes_the_stored_record_mains_terminal_ui_writes(sides: Any) -> None:
+    """`/save` after a turn taken back with `/undo`: the file holds the stored conversation as main's terminal UI
+    server saves it (`session.save`: load_save_snapshot, json): the same fields, the same messages (the undone
+    turn left out) with their active/compacted marks, and timings over the same rows. Row values that differ by
+    run (ids, times, ports, prompt hashes) are not compared."""
+    saved: dict[bool, dict[str, Any]] = {}
+    for main in (True, False):
+        side, _home, _log = sides(main, [*SCRIPT, {"text": "Fourth answer."}])
+        side.turn("hello")
+        side.turn("and again")
+        side.settled()
+        side.command("/undo")
+        side.turn("third one")
+        side.settled()
+        if main:
+            path = Path(side.server.call("session.save", {"session_id": side.session})["result"]["file"])
+        else:
+            text = shown(main, side.command("/save"))[0]
+            assert text.startswith("conversation saved to: "), text
+            path = Path(text.removeprefix("conversation saved to: "))
+        saved[main] = json.loads(path.read_text())
+    theirs, ours = saved[True], saved[False]
+    assert sorted(ours) == sorted(theirs)
+
+    def rows(record: dict[str, Any]) -> list[tuple[Any, ...]]:
+        return [(m["role"], m["content"], m["active"], m["compacted"], sorted(m)) for m in record["messages"]]
+
+    assert rows(ours) == rows(theirs)
+    assert [m["content"] for m in ours["messages"]] == ["hello", "Hello there, friend.", "third one", "Third answer."]
+    assert ours["message_count"] == theirs["message_count"] == 4
+    counted = ("source", "available", "complete", "message_timestamps", "role_counts", "tool_result_count",
+               "tool_calls_emitted")
+    assert {k: ours["timings"][k] for k in counted} == {k: theirs["timings"][k] for k in counted}
+    assert sorted(ours["timings"]) == sorted(theirs["timings"])
+
+    def steps(record: dict[str, Any]) -> list[tuple[Any, ...]]:
+        """Each interval by the saved messages it joins (row ids are each store's own numbering; the gaps are
+        this run's clock)."""
+        place = {m["id"]: n for n, m in enumerate(record["messages"])}
+        return [(place[i["from_message_id"]], place[i["to_message_id"]], i["from_role"], i["to_role"], sorted(i))
+                for i in record["timings"]["intervals"]]
+
+    assert steps(ours) == steps(theirs)
+    assert [step[:2] for step in steps(ours)] == [(0, 1), (1, 2), (2, 3)]   # the undone turn's rows are skipped
+
+
+@pytest.fixture(scope="module")
+def compressed_saves(sides: Any) -> dict[bool, dict[str, Any]]:
+    """Six long turns, `/compress`, then each side's saved record (main: its terminal UI server's `session.save`)."""
+    turns = tuple(f"turn {n} of a talk to compress: {LONG}" for n in range(6))
+    script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(8)]
+    saved: dict[bool, dict[str, Any]] = {}
+    for main in (True, False):
+        side, _home, _log = sides(main, script)
+        for text in turns:
+            side.turn(text)
+        side.settled()
+        assert shown(main, side.command("/compress"))[0].startswith("✓ Compressed: 12 → 10 messages\n")
+        side.settled()
+        if main:
+            path = Path(side.server.call("session.save", {"session_id": side.session})["result"]["file"])
+        else:
+            path = Path(shown(main, side.command("/save"))[0].removeprefix("conversation saved to: "))
+        saved[main] = json.loads(path.read_text())
+    return saved
+
+
+def _seen(record: dict[str, Any], *, strip: bool = False) -> list[tuple[Any, ...]]:
+    """The rows a person sees after the compaction (the summary by its place: its wrapper is INTENDED, see
+    tests/differential/intended.py); *strip*: a reply's trailing spaces left out."""
+    return [(m["role"], "SUMMARY" if n == 3 else m["content"].rstrip() if strip else m["content"], m["compacted"])
+            for n, m in enumerate(m for m in record["messages"] if m["active"])]
+
+
+def test_save_after_compress_keeps_the_conversation_as_main_does(compressed_saves: Any) -> None:
+    """After `/compress`, the saved file holds the conversation the person sees in main's rows and order (protected
+    head, summary, kept tail) and keeps the archived rows marked `compacted`, as main's snapshot does."""
+    theirs, ours = compressed_saves[True], compressed_saves[False]
+    assert _seen(ours, strip=True) == _seen(theirs, strip=True)   # exact text: the WAITING test below
+    assert len(_seen(ours)) == 10
+    assert all(m["compacted"] == 1 and not m["active"] for m in ours["messages"] if not m["active"])
+    assert any(m["compacted"] for m in ours["messages"])
+
+
+@pytest.mark.xfail(strict=True, reason="WAITING core: main stores a reply without its trailing spaces; after a "
+                   "compaction it archives the protected head too (its re-inserted copies stay active) and stamps "
+                   "message_count with the active rows (10); the rewrite keeps the spaces, archives only the folded "
+                   "middle and counts every row written (22). plans/core-v1.md 'From slash' 19-12.")
+def test_save_after_compress_archives_and_counts_as_main_does(compressed_saves: Any) -> None:
+    theirs, ours = compressed_saves[True], compressed_saves[False]
+
+    def archived(record: dict[str, Any]) -> list[tuple[Any, ...]]:
+        return [(m["role"], m["content"]) for m in record["messages"] if m["compacted"]]
+
+    assert _seen(ours) == _seen(theirs)
+    assert (archived(ours), ours["message_count"]) == (archived(theirs), theirs["message_count"])

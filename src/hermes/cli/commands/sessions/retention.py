@@ -7,14 +7,13 @@ from typing import TYPE_CHECKING
 from hermes.cli.commands.sessions import (
     _confirm,
     _dim,
-    _plugin_hooks,
     _with_store,
     filters,
     with_reader,
 )
-from hermes.cli.context import NotBuilt
 from hermes.core import liveness
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.plugins import notify_session_end
 from hermes.rpc import maintenance
 from hermes.store import holders, retention
 from hermes.store.session_dump import SessionMatch
@@ -144,8 +143,6 @@ def _commit(ctx: Context[SessionsArchive] | Context[SessionsPrune], criteria: Se
         print(problem)
         return 1
     action = "archive" if isinstance(policy, retention.Archive) else "prune"
-    if blocker := _plugin_hooks(ctx):
-        raise NotBuilt(f"hermes sessions {action} of {blocker}")
 
     def report(deleted: int, routes: int, skipped: int) -> int:
         if isinstance(policy, retention.Archive):
@@ -186,6 +183,11 @@ def _commit(ctx: Context[SessionsArchive] | Context[SessionsPrune], criteria: Se
         removed = store.db.write(apply)
         if removed.ids:
             retention.remove_transcripts(profile, store, set(removed.ids))
+        if not isinstance(policy, retention.Archive):
+            # main fires `on_session_delete` once the prune commits; an archive hides rows and ends nothing here
+            # (the SDK's `session.end` has no archive reason, and an archived session ended before).
+            for ident in removed.ids:
+                notify_session_end(ctx.home, ctx.environ, ident, "deleted")
         return report(len(removed.ids), removed.routes, removed.skipped)
 
     return _with_store(ctx, action, commit)

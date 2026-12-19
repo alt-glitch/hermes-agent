@@ -3,11 +3,13 @@
  * conversation (`◎ 63%`, from 96 columns), the model's average seconds per call (`◷ 1.2s`, from 104) and output
  * tokens per second (`↑ 42 t/s`, from 110) over its last 10 calls, each shown whole or not at all; and it honours
  * `display.status_bar.fields` (main's and the classic bar's key): a profile that lists fields sees only those.
+ * With `display.battery` on, this machine's battery is the line's first element (`🔋 82%`, `⚡` while charging),
+ * coloured as main colours it: good, warn and bad, critical, unknown muted.
  */
 
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { parseId, type Session, type SessionId, type Usage } from '@hermes/wire'
+import { parseId, type Battery, type Session, type SessionId, type Usage } from '@hermes/wire'
 import { Draft } from '../../src/model/composer'
 import { SessionState } from '../../src/state/session'
 import { textWidth } from '../../src/text/width'
@@ -82,7 +84,12 @@ function state(total: Usage, turns: readonly Usage[]): SessionState {
   return s
 }
 
-function statusRow(s: SessionState, cols: number, fields: ReadonlySet<string> | null = null): string {
+function statusSpans(
+  s: SessionState,
+  cols: number,
+  fields: ReadonlySet<string> | null = null,
+  battery: Battery | null = null,
+) {
   const draft = new Draft()
   const shown = screen({
     cols,
@@ -106,8 +113,20 @@ function statusRow(s: SessionState, cols: number, fields: ReadonlySet<string> | 
     cwd: '~/work',
     placeholder: '',
     statusFields: fields,
+    battery,
   })
-  return (shown.rows.at(-1) ?? []).map(span => span.text).join('')
+  return shown.rows.at(-1) ?? []
+}
+
+function statusRow(
+  s: SessionState,
+  cols: number,
+  fields: ReadonlySet<string> | null = null,
+  battery: Battery | null = null,
+): string {
+  return statusSpans(s, cols, fields, battery)
+    .map(span => span.text)
+    .join('')
 }
 
 const busy = state(usage({ input_tokens: 1000, cache_read_tokens: 630 }), [
@@ -142,6 +161,40 @@ test('no conversation data, no data segments; a segment is never cut, and the li
       expect(textWidth(row)).toBeLessThanOrEqual(cols)
       for (const whole of ['◎ 63%', '◷ 1.2s', '↑ 42 t/s'])
         if (row.includes(whole.slice(0, 1))) expect(row).toContain(whole)
+    }),
+    { numRuns: 200 },
+  )
+})
+
+const reading = (b: Partial<Battery>): Battery => ({
+  available: true,
+  percent: 82,
+  plugged: false,
+  category: 'good',
+  ...b,
+})
+
+test('the battery read-out is the first element, coloured by its level, and gone when the fields leave it out', () => {
+  const first = statusSpans(busy, 120, null, reading({}))[0]
+  expect(first?.text).toBe('🔋 82% ')
+  expect(first?.style.fg).toBe(NIGHT.ok)
+  expect(statusRow(busy, 120, null, reading({ plugged: true }))).toStartWith('⚡ 82% │ ● fake-model')
+  for (const [category, color] of [
+    ['warn', NIGHT.warn],
+    ['bad', NIGHT.warn],
+    ['critical', NIGHT.error],
+    ['dim', NIGHT.muted],
+  ] as const)
+    expect(statusSpans(busy, 120, null, reading({ percent: 9, category }))[0]?.style.fg).toBe(color)
+  expect(statusRow(busy, 120, new Set(['tps']), reading({}))).not.toContain('82%')
+  expect(statusRow(busy, 120, new Set(['battery']), reading({}))).toStartWith('🔋 82%')
+  expect(statusRow(busy, 120)).not.toContain('🔋')
+})
+
+test('with the battery on, the line still never runs past the edge', () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 40, max: 200 }), fc.integer({ min: 0, max: 100 }), (cols, percent) => {
+      expect(textWidth(statusRow(busy, cols, null, reading({ percent })))).toBeLessThanOrEqual(cols)
     }),
     { numRuns: 200 },
   )

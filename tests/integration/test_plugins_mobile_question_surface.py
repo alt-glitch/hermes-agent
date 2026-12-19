@@ -45,6 +45,6 @@ def test_a_question_pings_the_phone_from_hermes_own_surfaces_only(tmp_path: Path
     push.turn_started(TurnStart(session, 1, "Plan my week.", surface), plugin)
     push.question_opened(QuestionOpen(session, "q-1", "clarify", "Which days?",
                                       (Asked("days", "Which days?", ("Mon", "Tue")),)), plugin)
-    push.DELIVERIES.flush(5.0)
+    push.DELIVERIES.close(5.0)   # sent, and its worker stopped
     sent = [opened(note) for note in relay.received]
     assert [note["private"]["title"] for note in sent] == (["Question"] if pings else [])

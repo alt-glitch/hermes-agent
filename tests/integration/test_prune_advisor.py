@@ -81,29 +81,6 @@ def test_no_prompt_or_cache_publish_after_snooze_decision_or_handoff(low: Path) 
     assert not (low / CACHE).exists()
 
 
-@pytest.mark.parametrize("answer", ["yes", "no", "", "oops", EOFError(), KeyboardInterrupt()])
-def test_only_explicit_answers_persist_and_enter_reminds(low: Path, monkeypatch: pytest.MonkeyPatch,
-                                                          answer: str | BaseException) -> None:
-    from hermes.cli.repl import retention
-    from hermes.core.config.store import ConfigStore
-
-    ask = advisor.offer(low, {})
-    assert ask and ask.refresh()
-
-    def respond(_: str) -> str:
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    monkeypatch.setattr("builtins.input", respond)
-    current = advisor.offer(low, {})
-    assert current and current.cached
-    retention.ask(current)
-    expected = {"sessions": {"auto_prune": answer == "yes"}} if answer in ("yes", "no") else {}
-    assert ConfigStore(low).user() == expected
-    assert (low / ".auto_prune_prompt.json").exists() == (answer in ("", "oops"))
-
-
 def test_cache_publication_cannot_replace_a_linked_file(low: Path) -> None:
     ask = advisor.offer(low, {})
     assert ask

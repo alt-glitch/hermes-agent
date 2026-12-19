@@ -16,7 +16,16 @@ from tests.integration.test_tools_browser_exec import CHROME, _ctx
 
 from hermes.tools.browser import browser_exec, browser_vault
 from hermes.tools.browser.vault.store import Identifier, VaultStore, totp
-from hermes.tools.questions.types import ApprovalReply, NoReply, Outcome, Question, Reply, Secret, SecretReply
+from hermes.tools.questions.types import (
+    ApprovalReply,
+    NoReply,
+    Outcome,
+    Question,
+    Reply,
+    Secret,
+    SecretPurpose,
+    SecretReply,
+)
 from hermes.tools.registry.types import ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium here")]
@@ -112,7 +121,11 @@ def test_save_login_asks_and_tells_no_answer_from_a_decline(tmp_path: Path, site
         answered = replace(ctx, ask=_asker([SecretReply("me@example.com"), SecretReply(PASSWORD)], seen))
         saved = _vault(answered, action="save_login", label="Mine")
         assert saved["success"] and saved["identifier_type"] == "email" and saved["fill"]["filled_fields"] == 2
-        assert all(isinstance(q, Secret) for q in seen)
+        host = site.split("://", 1)[1]
+        # Each asks what it is for and the page's host (a phone words it as main's vault.save_login request).
+        assert [(type(q), q.purpose, q.site) for q in seen if isinstance(q, Secret)] == [
+            (Secret, SecretPurpose.SAVE_LOGIN, host)] * 3 + [(Secret, SecretPurpose.SAVE_LOGIN_PASSWORD, host)]
+        assert len(seen) == 4
         (item,) = VaultStore(ctx.home.path).items()
         assert (item.label, item.origin, item.identifier) == ("Mine", site, Identifier("me@example.com", "email"))
         assert VaultStore(ctx.home.path).snapshot()[item.id][1] == {"password": PASSWORD}
@@ -132,6 +145,40 @@ def test_enter_code_types_the_authenticator_code(tmp_path: Path, site: str) -> N
         entered = _vault(ctx, action="enter_code", handle=item.id)
         assert entered["success"] and entered["source"] == "local" and entered["filled_fields"] == 1
         assert totp(seed) not in _values(ctx)        # in the page, masked in every result
+    finally:
+        ctx.state.close()
+
+
+def test_a_typed_code_is_masked_as_a_whole_run_and_leaves_numbers_that_contain_it(tmp_path: Path, site: str) -> None:
+    """Six digits are not a password (harness invariant 49): `main` masks a vault code as a substring in every later
+    browser result, so `PR #1482913` lost its digits. Here only the code standing alone is masked."""
+    seen: list[Question] = []
+    ctx = _ctx(tmp_path)
+    try:
+        _open(ctx, site + "/otp")
+        typed = replace(ctx, ask=_asker([SecretReply("482 913")], seen))
+        entered = _vault(typed, action="enter_code")
+        assert entered["success"] and entered["source"] == "user" and entered["filled_fields"] == 1
+        printed = json.loads(browser_exec({"code": "print('PR #1482913, order 4829130, code 482913.')"}, ctx))
+        assert printed["output"].strip() == "PR #1482913, order 4829130, code «redacted-secret»."
+        assert "482913" not in _values(ctx)          # the field itself still never comes back
+    finally:
+        ctx.state.close()
+
+
+def test_enter_code_without_an_authenticator_key_asks_the_user(tmp_path: Path, site: str) -> None:
+    seen: list[Question] = []
+    ctx = _ctx(tmp_path)
+    try:
+        _open(ctx, site + "/otp")
+        entered = _vault(replace(ctx, ask=_asker([SecretReply("123 456")], seen)), action="enter_code")
+        assert entered["success"] and entered["source"] == "user" and entered["filled_fields"] == 1
+        host = site.split("://", 1)[1]
+        (asked,) = seen
+        assert isinstance(asked, Secret)
+        assert (asked.name, asked.purpose, asked.site) == (f"one-time code for {host}", SecretPurpose.ONE_TIME_CODE,
+                                                           host)
+        assert "123456" not in _values(ctx)          # in the page, masked in every result
     finally:
         ctx.state.close()
 

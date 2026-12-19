@@ -19,6 +19,10 @@ ALIASES = {
     "grok-oauth": "xai-oauth",
     "x-ai-oauth": "xai-oauth",
     "xai-grok-oauth": "xai-oauth",
+    # Gemini's spellings still name it where no plugin serves it (`main` reports "Unknown provider 'gemini'").
+    "google": "gemini",
+    "google-gemini": "gemini",
+    "google-ai-studio": "gemini",
 }
 CUSTOM_PREFIX = "custom:"
 
@@ -81,7 +85,7 @@ def normalize(typed: str, config: Mapping[str, Any]) -> str:
     for entry in custom_entries(config):
         if custom_pool_name(entry["name"]) == custom:
             return CUSTOM_PREFIX + custom
-    return name
+    return ALIASES.get(name, name)
 
 
 def custom_twin(typed: str, config: Mapping[str, Any]) -> str | None:

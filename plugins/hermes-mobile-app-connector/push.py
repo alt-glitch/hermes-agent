@@ -13,18 +13,20 @@ ended in a silence marker.
 
 import json
 import logging
+import math
 import queue
 import re
 import threading
 import urllib.error
 import urllib.request
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hermes_plugin import Plugin
 from hermes_plugin.hooks import (
     ApprovalRequest,
+    Client,
     ModelRequest,
     QuestionClose,
     QuestionOpen,
@@ -52,6 +54,13 @@ WEBHOOK_SURFACES = frozenset({"webhook", "msgraph_webhook"})
 SURFACE_NAMES = {"whatsapp": "WhatsApp", "imessage": "iMessage", "bluebubbles": "iMessage", "ios": "iOS"}
 SILENCE_MARKERS = frozenset({"[SILENT]", "SILENT", "NO_REPLY", "NO REPLY"})
 PROSE_KINDS = frozenset({"reply", "delivery"})
+# Clients a person reads at a computer (main's _COMPUTER_CLIENT_KINDS), and how recently their input counts as
+# someone being there unless `platforms.push` sets `active_seconds`.
+COMPUTER_KINDS = frozenset({"desktop", "webapp"})
+DEFAULT_ACTIVE_SECONDS = 300.0
+# The turns Hermes starts itself whose reply may read as a Desktop reply (main's _RELABELLED_TURN_ORIGINS): any
+# other origin, a value a newer Hermes adds included, keeps the push as it is.
+RELABELLED_ORIGINS = frozenset({"delegation_result", "process_notification"})
 
 _MD_FENCE = re.compile(r"^\s*(```|~~~)")
 _MD_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
@@ -94,7 +103,7 @@ class Deliveries:
     """One daemon thread POSTing queued notifications (at most 64 waiting; the oldest is dropped)."""
 
     def __init__(self) -> None:
-        self._queue: queue.Queue[tuple[str, str, Path, dict]] = queue.Queue(maxsize=64)
+        self._queue: queue.Queue[tuple[str, str, Path, dict] | None] = queue.Queue(maxsize=64)   # None: stop
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
 
@@ -123,9 +132,22 @@ class Deliveries:
         waiter.start()
         done.wait(timeout)
 
+    def close(self, timeout: float) -> None:
+        """Send what is queued (up to *timeout* seconds), then stop the worker; a later notification starts one."""
+        self.flush(timeout)
+        with self._lock:
+            worker, self._worker = self._worker, None
+            if worker is None or not worker.is_alive():
+                return
+            try:
+                self._queue.put_nowait(None)
+            except queue.Full:   # still sending after *timeout*: the daemon worker ends with the process
+                return
+        worker.join(timeout)
+
     def _drain(self) -> None:
-        while True:
-            relay_url, install_key, home, payload = self._queue.get()
+        while (item := self._queue.get()) is not None:
+            relay_url, install_key, home, payload = item
             kind = payload.get("kind") or "delivery"
             try:
                 status, response = post(relay_url, install_key, home, payload)
@@ -143,6 +165,7 @@ class Deliveries:
                 log.exception("Push relay delivery failed")
             finally:
                 self._queue.task_done()
+        self._queue.task_done()
 
 
 def sealed(payload: dict, install_key: str, home: Path) -> dict:
@@ -184,6 +207,7 @@ class Activation:
 
     followups: continuation.Followups
     tracker: activity.Tracker
+    warned: threading.Event = field(default_factory=threading.Event)   # an unusable `active_seconds`, said once
 
 
 def setup(plugin: Plugin) -> Activation:
@@ -191,7 +215,7 @@ def setup(plugin: Plugin) -> Activation:
     state = Activation(continuation.Followups(plugin), activity.Tracker(user_agent=USER_AGENT))
     plugin.on_close(state.followups.close)
     plugin.on_close(state.tracker.unload)
-    plugin.on_close(lambda: DELIVERIES.flush(5.0))
+    plugin.on_close(lambda: DELIVERIES.close(5.0))
     return state
 
 
@@ -321,9 +345,74 @@ def turn_ended(event: TurnEnd, plugin: Plugin) -> None:
     surface = surface_label(platform)
     hermes = {**origin(plugin, event.session_id, platform), "kind": "agent_end", "session_id": event.session_id,
               "platform": platform, "turn_id": str(event.turn)}
+    present = event.present
+    settings = Profile(plugin).push_config() if present is not None else {}
+
+    def someone_at_a_computer() -> bool:
+        seconds = _active_seconds(settings, plugin)
+        return any(_at_computer(client, seconds) for client in present or ())
+
+    # main's _present_for_unattributed_turn: the reply to a turn Hermes started itself (a background delegation's
+    # result, a background process's notice) on one of Hermes' own surfaces reads as a Desktop reply while the
+    # person is at a computer, so each device's choice for Desktop replies applies to it too.
+    unattributed = (present is not None and not event.client and bool(platform) and platform in OWN_SURFACES
+                    and event.origin in RELABELLED_ORIGINS and someone_at_a_computer())
+    if event.client in COMPUTER_KINDS or unattributed:
+        hermes["source"] = "desktop"   # main labels a reply by the client that sent its turn first
+    if unattributed:
+        hermes["desktop_active"] = True
+    elif present is not None and hermes.get("source") == "desktop":
+        # The relay reads it on a Desktop reply only; a host that cannot say who is where adds nothing.
+        anyone = someone_at_a_computer()
+        hermes["desktop_active"] = event.client in COMPUTER_KINDS and anyone
+    if hermes.get("desktop_active") is True and _quiet_while_active(settings):
+        return   # the person is at the computer: the reply is not pushed at all
     DELIVERIES.put(Profile(plugin), {
         "title": "Hermes", **({"subtitle": surface} if surface else {}), "body": body[:MAX_MESSAGE_LENGTH],
         "kind": "reply", "thread_id": event.session_id, "hermes": hermes})
+
+
+def _at_computer(client: Client, active_seconds: float) -> bool:
+    """main's _active_at_computer: a Desktop or Webapp whose person gave input less than *active_seconds* ago and
+    that can get their attention itself (or never said it cannot)."""
+    idle = client.idle_seconds
+    return (client.kind in COMPUTER_KINDS and idle is not None and 0 <= idle < active_seconds
+            and client.can_alert is not False)
+
+
+def _active_seconds(settings: dict, plugin: Plugin) -> float:
+    """`platforms.push` `active_seconds`: a positive number of seconds, else 300 (an unusable value is said once per
+    profile, never the value itself: whatever was typed there could be anything)."""
+    value = settings.get("active_seconds")
+    if value is None:
+        return DEFAULT_ACTIVE_SECONDS
+    seconds = _number(value)
+    if seconds is not None and math.isfinite(seconds) and seconds > 0:
+        return seconds
+    state = activation(plugin)
+    if state is not None and not state.warned.is_set():
+        state.warned.set()
+        plugin.log.warning("The push platform's active_seconds for Hermes home %s is not a positive number of "
+                           "seconds; using %d", plugin.home, DEFAULT_ACTIVE_SECONDS)
+    return DEFAULT_ACTIVE_SECONDS
+
+
+def _number(value: object) -> float | None:
+    """*value* as a float, None when it is a boolean or no number (an integer too big for a float included)."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
+    try:
+        return float(value)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _quiet_while_active(settings: dict) -> bool:
+    """`platforms.push` `quiet_while_active`: a reply the person is at the computer to see is not pushed at all."""
+    value = settings.get("quiet_while_active")
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "yes", "on", "1"}
+    return value is True or (type(value) is int and value == 1)
 
 
 def _excerpt(value: str, limit: int) -> str:
@@ -348,8 +437,11 @@ def approval_requested(event: ApprovalRequest, plugin: Plugin) -> None:
     DELIVERIES.put(Profile(plugin), payload)
 
 
-# What a prompt is called on the lock screen (main's _HUMAN_REQUESTS).
-QUESTION_TITLES = {"clarify": "Question", "secret": "Secret needed"}
+# What a prompt is called on the lock screen and the `kind` the app reads (main's _HUMAN_REQUESTS): by the
+# question's kind, and a secret's by what it asks for. A browser login's password is asked right after its sign-in
+# name, where main's one save-login card asked both: the person was pinged for the name, so not again.
+QUESTION_TITLES = {"clarify": ("clarify", "Question"), "credential": ("secret", "Secret needed"),
+                   "one_time_code": ("input", "Input needed"), "save_login": ("input", "Input needed")}
 # main's "local" sessions: the terminal's, the terminal UI's and the desktop's, which its gateway serves and whose
 # prompts it reports (`on_session_prompt`). A messaging platform's question is asked where the person already is.
 ASKS_THE_PHONE = frozenset({"cli", "tui", "desktop"})
@@ -361,17 +453,24 @@ def question_opened(event: QuestionOpen, plugin: Plugin) -> None:
     gateway redacts a prompt's params."""
     if (state := activation(plugin)) is not None:
         state.tracker.attention(event.session_id, True)
-    title = QUESTION_TITLES.get(event.kind)
+    named = QUESTION_TITLES.get(event.purpose if event.kind == "secret" else event.kind)
     platform = TURNS.platform(event.session_id)
-    if title is None or platform not in ASKS_THE_PHONE:
+    if named is None or platform not in ASKS_THE_PHONE:
         return
+    kind, title = named
     answer: dict[str, str] = {}
-    if event.kind == "clarify":
-        body, answer = _question_body(event, plugin)
-    else:
-        body = plugin.redact(event.prompt.strip()) or event.name.strip() or "Hermes needs a secret to continue."
-    payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": event.kind,
-               "hermes": {**origin(plugin, event.session_id, platform), "kind": event.kind, **answer,
+    site = event.site.strip()
+    match event.kind, event.purpose:
+        case "clarify", _:
+            body, answer = _question_body(event, plugin)
+        case _, "one_time_code":
+            body = f"Hermes needs a one-time code for {site}." if site else "Hermes needs a one-time code."
+        case _, "save_login":
+            body = f"Save a login for {site}?" if site else "Save a login?"
+        case _:
+            body = plugin.redact(event.prompt.strip()) or event.name.strip() or "Hermes needs a secret to continue."
+    payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": kind,
+               "hermes": {**origin(plugin, event.session_id, platform), "kind": kind, **answer,
                           "request_id": event.question_id}}
     if event.session_id:
         payload["thread_id"] = event.session_id

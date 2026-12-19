@@ -3,24 +3,26 @@
 Worker: proofs. Worktree `/home/dev/workspaces/_refs/wt2/proofs`, branch `rw/proofs` (from rewrite/first-principles
 at 87288d4c0f). Wrapper `/home/dev/workspaces/_refs/wt2/proofs.sh`. Scratch `/home/dev/workspaces/_refs/tmp/proofs/`.
 
-## Progress (bars: done/total; updated 2026-12-19 13:10 UTC)
+## Progress (bars: done/total; updated 2026-12-19 16:45 UTC)
 ```
-formal models (4 asked)        [##########] 4/4 + GatewayRestartGap_Next5 (gateway's cron fix: still fails, as expected)
+formal models (4 asked)        [##########] 4/4 + GatewayRestartGap_Next5 (fails as expected); 19/19 at 733cc3dddf
 replays >=5 per package (13)   [##########] 13/13
-coverage >= 75% own-set (13)   [###-------] 4/13 pass: agent 76.0, core 75.6, rpc 75.3 (mp3), cron 82.8 (mp4)
-                               mp5 (after the 211-commit merge): agent 76.2 (2957/3880), rpc 75.2 (2842/3780),
-                               core 74.4 (2642/3552; integration added
-                               core/profiles/distribution.py, 0/140 here, tested by test_cli_profile_distribution_vs_main)
-                               below (mp4, * = run had the BENCH_CWD leak, lower bound; re-measuring on mp5):
-                               gateway 72.9*, model 72.5*, kanban 64.3* (65.0 with 138e8e4e5e), plugins 64.3*,
-                               tools 63.2*, services 46.4*, slash 44.7*; cli, store running (mp4)
-shuffled x3 (13 pkgs, 39 runs) [#---------] mp5 queue (per-file shuffle, no leak): s1-s3 x 13 after 5 cov runs.
-                               Clean so far: rpc s1 (mp3); cron s1, kanban s1 (mp4)
-raise weakest / test bugs      [########--] 13 test races/harness bugs fixed today (see Round 4); 1 redact bug fixed
-merge points                   [########--] MP1 56abc49123, MP2 3c5331ce1c, MP3 71d3552c0b recorded; MP4 next
+coverage >= 75% own-set (13)   [####------] CORE 76.0 (2706/3562) = cov core at tmp/proofs/at-0d07600627 (74.5) plus
+                               the new core oracle tests measured at head (src identical to 0d07600627; supp/core,
+                               combined 16:50). agent 76.2, rpc 75.2 (mp5), cron 82.8 (mp4) pass. Below: gateway 73.2,
+                               model 72.4 (mp5; + gemini/responses/chat/bedrock oracles not yet measured), kanban
+                               65.0, plugins 64.3 (mp5), tools 63.2*, services 46.4*, slash 44.7* (* mp4 with leak).
+                               Own-set undercounts code tested through another surface (core/profiles via test_cli_*).
+shuffled x3 (13 pkgs, 39 runs) [###-------] s1 clean: cron, kanban, model, slash, store (mp5), rpc (mp3). Blocked by
+                               non-order failures: core (redact linear-cost, load), services (setup differential:
+                               extra installed), plugins (bubblewrap probe, host I/O): overall.md 15:54. s2/s3 queued.
+raise weakest / test bugs      [########--] 16 test races/harness bugs fixed (Round 4); 1 redact bug fixed
+merge points                   [#########-] MP1-MP4 landed; MP5 733cc3dddf (15:34), MP6 1c0a3f5d4a (16:30), MP7 236e4b9f53 (16:42), MP8 a070722c8a (16:52) recorded
 ```
-Host (19-12): the sync(2) hang is gone (reboot). The wall clock steps back ~0.9 s every 30 s (use time.monotonic for
-intervals across processes). A packed blob in the shared repo was corrupt (repaired with a loose copy, 12:5x).
+Method change (11:50): shuffles are per-file (pytest-randomly style: file order and test order inside a file
+shuffled, module fixtures kept), not one global shuffle; and runs strip BENCH_CWD/BENCH_HOME (12:25).
+Host (19-12): the wall clock steps back ~0.9 s every 30 s (use time.monotonic across processes); ext4 journal
+D-state stalls under load. NEVER `git stash` in a worktree (shared stash list; see Round 4 16:0x).
 
 ## Round 4 (2026-12-19, from 08:40 UTC, after the weekly limit + host reboot; integration still d2b7a2f0f0)
 - runs-wt7 (worktree ~c1a86fd8c9, sigterm + fixed hook; load 100-160, live tree): rpc 75.2 (2805/3730), core 75.6
@@ -102,6 +104,44 @@ intervals across processes). A packed blob in the shared repo was corrupt (repai
   test_agent_cron_session_vs_main: main answered with a provider failure instead of its refusal once; passes alone
   (load). cov rpc: 1069 passed, clean. cov core: 1 F linear-cost (load). shuf cron s1 (mp5): 157 passed, clean.
 - gateway_session held-message invariant failure (mp4 cov gateway) handed to gateway-v1 (14:02).
+- 41f47654aa gateway session test: stop_chat snapshot raced a turn already stopping (logged trace, redirect mode);
+  fixed like aef62aa52b. Seeds 1 and 6 still fail chats_run_in_arrival_order (4/4 uninstrumented, 0/9
+  instrumented): handed to gateway-v1 with the command (15:17). t30/ has the seed loop and instrumenter.
+  Red/green for 41f47654aa (scratch, explicit schedule: boot redirect, burst p0 a 2, stop_chat p0 a, held
+  invariant; 15 tries each): parent 6/15 fail, fix 0/15.
+- 16:2x mp5 s1 triage: rpc s1 clean (1069 passed). core s1: only redact linear-cost x6 (load, core-v1). gateway s1:
+  test_gateway_session (fixed by gateway after 7daa3ad918), pause[queue] (load, seen before), telegram redirect =
+  TEST RACE: JSONDecodeError reading the fake provider's log mid-append -> ea60e5a43a (9 files use
+  fake_provider.requests; 95 passed). tools s1: browser_real_profile x6 + browser_exec persistent + real-profile
+  differential = HOST (Chromium 1254 segfaults on a profile's 2nd launch, integration.md 16:45; red alone too,
+  t36.log); docker x2 pass alone (load); ts02 linear (load). Other plain read_text().splitlines() log readers
+  (failing_provider.requests, test_cli_tui:148, setup_first_reply, platform tests) are not polled live: left.
+- 16:3x 1c0a3f5d4a model-section canon vs main (core config layers); b95d47dcee Gemini wire vs main's published-API
+  validator (1500 transcripts; 2 v1 schema gaps = strict xfails, handed to gateway-v1 16:34). robust_order in cov
+  gateway: "b/2 never ran" after 20 s under coverage at load 60 (Hypothesis FlakyFailure: passed on rerun): load.
+- 16:4x cov gateway (mp5) api_runs[done]: ours had `runtime`, main's retained record had none at that poll (main's
+  own record shape race under load; passes 16/16 alone at head, t38.log). Not ours; not chased.
+- 16:5x model oracles: 2c89465d68 Responses (SDK), 4571c94271 chat (SDK), a070722c8a Bedrock (botocore), all via main's
+  tests/fakes/providers validators (anthropic_messages needs the anthropic SDK: in neither env; vertex needs OAuth
+  routing: skipped). d9ebe84552 effort picker: offered levels send distinct requests on 24 routes; fallback
+  providers offer no-op levels -> gateway-v1 16:56. Core own-set 76.0 with supplement (supp/, see Progress).
+- 16:1x NEW FROZEN COPY tmp/proofs/at-0d07600627 (= MP5 + reaper fix; integration c2d5d582d4 merged). mp5 queue
+  stopped (its running s1 cli/core/gateway/rpc/tools finish into runs-mp5). Queue jobs-at0d.txt -> runs-at0d: cov
+  core/rpc/model/gateway/agent, shuf agent 1, s2+s3 x 13, then cov of the other 8. Restart: `cd tmp/proofs;
+  JOBS=jobs-at0d.txt RUNS=runs-at0d SETS=$PWD/sets-at0d TREE=$PWD/at-0d07600627 setsid nohup bash bin/queue5.sh 5 &`.
+  Triage: `bash bin/tri.sh runs-at0d`.
+- 0d07600627 differential reaper matches the program (exe + script/module), not arguments: a rewrite process naming
+  main's checkout in its args was reaped (scratch proof passed = leak hidden); now its teardown fails. main's
+  leftovers still stopped (36 passed, t33.log).
+- 15:20 REAL BUG (gateway, deterministic; ALREADY FIXED on integration c2d5d582d4 by gateway f99dbee564/2bdc52473f): a /stop-held message runs after a restart + platform replay in
+  interrupt/redirect/steer modes (the resend is admitted as a new input, sessions.py:449, not adopted as the held
+  orphan). Repro t31/test_held_survives_restart.py (9/12 fail). Handed to gateway-v1 (their resend/request ids).
+- db68310d65 model keychain test's token endpoint shut down (shuffled model s1 left 2 serve_forever threads).
+  NEVER `git stash` here: the stash list is shared by every worktree; a no-op stash + pop applied rw/plugins-v1's
+  stash@{0} to my tree (conflict, restored with checkout; their stash kept intact).
+- mp5 s1 so far clean: cron, kanban, model (after db68310d65 no thread), slash, store. plugins s1: bubblewrap = host
+  I/O; services s1: setup differential x3 (env: our venv has the stt extra) + test_services_update_bridge
+  (main's update ending on this tree: see below).
 - 09:15 harness: bin/run_one2.sh now sets TMPDIR=/tmp/pf-MODE-SET-SEED (deleted after the run) instead of
   runs/.../tmp: the long scratch path pushed tests' AF_UNIX sockets past 108 bytes (gateway notify socket, cli
   uninstall stale socket: "env" failures in every earlier shuffled run). Runs started before 09:15 keep the old path.
@@ -166,6 +206,36 @@ intervals across processes). A packed blob in the shared repo was corrupt (repai
 - Model/CLI-fallback regression for routing.is_local at HEAD running: tmp/proofs/t13-model.log.
 
 ## Merge points
+- **MP8 RECORDED (2026-12-19 16:52 UTC): rw/proofs a070722c8a** = MP7 236e4b9f53 + three test-only oracle differentials
+  on the model wires, each judged by main's own validator: 2c89465d68 Responses (OpenAI SDK ResponseCreateParams,
+  1200 transcripts, 6 backends), 4571c94271 chat completions (SDK streaming CompletionCreateParams, 1000, 4
+  routes), a070722c8a Bedrock Converse (botocore ParamValidator + Converse rules, >500 bodies). Integration still
+  c2d5d582d4. Evidence: checks.sh ALL CLEAN incl. `just types` 0 (checks15.log); the four model oracle files 5
+  passed 2 xfailed (supp/model.log, run under coverage); red mutants in each commit body.
+  Known at c2d5d582d4, not mine: test_core_config_views cv3 x2 (views.py stale for terminal.background_on_timeout;
+  integration fixed it on rw/w0-b22b, integration.md 1986).
+- **MP7 RECORDED (2026-12-19 16:42 UTC): rw/proofs 236e4b9f53** = MP6 1c0a3f5d4a + b95d47dcee + 236e4b9f53 (test-only;
+  integration still c2d5d582d4). tests/differential/test_model_gemini_wire_vs_main.py: 1500 generated transcripts
+  and 400 streamed-and-replayed conversations judged by main's published-API validator (2 passed), plus 2 strict
+  xfails for v1 schema shapes the wire still sends (handed to gateway-v1 16:34; they XPASS-fail when fixed).
+  Evidence: checks.sh ALL CLEAN incl. `just types` 0 (checks14.log); the file 2 passed 2 xfailed; mutants in the
+  commit bodies (red and surviving both listed). Full suite: integration's batch.
+- **MP6 RECORDED (2026-12-19 16:30 UTC host clock): rw/proofs 1c0a3f5d4a** = MP5 733cc3dddf + five test-only commits
+  (integration still c2d5d582d4, nothing to merge): 0d07600627 differential reaper matches the program, not its
+  arguments (a rewrite leak naming main's checkout was hidden; proof in commit body); 292782bbd9 python_target vs
+  CPython (generated argv); c2a89c6a4f expand_vars/expand_user vs posixpath; ea60e5a43a nine e2e/integration files
+  read the fake model's log via fake_provider.requests (half-written line race, seen in shuffled gateway s1);
+  1c0a3f5d4a config model-section canon vs main's _normalize_root_model_keys (4000 trees + warnings).
+  Evidence: checks.sh ALL CLEAN incl. `just types` 0 (checks12.log); new files 5 passed (t37.log); the nine log
+  reader files 95 passed (t35.log); differential conftest via 4 differentials 36 passed (t33.log); mutants red for
+  each new oracle (commit bodies). Formal unchanged since MP5 (19/19). Full suite: integration's batch.
+- **MP5 RECORDED (2026-12-19 15:34 UTC): rw/proofs 733cc3dddf** = merge of rewrite/first-principles c2d5d582d4 (283
+  commits; MP3 and MP4 had landed; no conflict) + 41f47654aa (gateway session test: /stop snapshot waits for a
+  stopping turn) + db68310d65 (model keychain test stops its token endpoint). Test-only.
+  Checks at 733cc3dddf: checks.sh ALL CLEAN incl. `just types` 0 (checks11.log); formal/run.sh 19 models as
+  expected (formal6.log); keychain + turn-claim files: 8 passed, rc 0 (t32-mp5.log); test_gateway_session seeds 3
+  and 1: 6 passed each (t32-gs-*.log; seed 1 failed at 7daa3ad918, fixed by gateway's f99dbee564/2bdc52473f that
+  came in with this merge). Full suite: integration's batch.
 - **MP4 RECORDED (2026-12-19 13:18 UTC): rw/proofs 7daa3ad918** = MP3 + test-only fixes for races and harness traps
   every worker's runs hit: voice Stop waits for voice (e5174264f5); differential conftest stops whatever runs from
   main's trees on a test's homes (83fa0fc7f7); compaction differential line diff + picture named as long as main's
@@ -359,24 +429,16 @@ reads the setting from the nearest ancestor (runs-v2, runs-wt2, runs-b2 use it).
   (run.log, junit.xml, rc, procs-left.txt, threads.txt, docker-diff.txt, git-diff.txt). `bin/progress.sh` = bars.
   `bin/covreport.sh PKG [N]` combines and prints totals. A job with `rc` is skipped on re-run of queue.sh.
 
-## Next (for whoever resumes this plan; updated 2026-12-19 13:10 UTC)
-1. Queues: mp5 (7daa3ad918) runs jobs-mp5.txt (cov agent/core/rpc/model/gateway, shuffles s1 x 13, cov
-   cli/plugins/services/tools/slash/kanban, shuffles s2/s3) into runs-mp5; mp4 (71d3552c0b) finishes cov cli and
-   a few shuffles. No full suites from workers any more (LEAD-1219 item 11). Restart commands in Round 4.
-   Triage each finished run: read FAILED/ERROR + junit; classify order / temp-path / clock / load / env / real;
-   reproduce alone, with the run's TMPDIR length, and with the prefix replay (plug/order_plugin.py, ORDER_FILE).
-2. Record MP4 (test-only fixes after MP3: e5174264f5 .. 7daa3ad918): merge integration if it moved, checks.sh
-   (checks10.log), touched files (t29-mp4.log).
-3. Raise below-bar packages only after the mp5 figures land; pick lines no test reaches at any surface
-   (python3 bin/missed.py runs-mp5/cov-PKG-0/cov.json 25, then grep the user entry). Kanban: tasks.validated,
-   workspace, default_kind are reached only over rpc (rpc/handlers/kanban.py:169,204) and the kanban tool, not the
-   CLI; drive those (runs-k add-coverage loop: copy runs-mp4/cov-kanban-0 -> runs-k, run the test with
-   COVERAGE_PROCESS_START=runs-k/cov-kanban-0/cov.rc, `RUNS=runs-k TREE=<wt> bash bin/covreport.sh kanban 0`).
-4. Lead decision still open: own-set vs whole-suite coverage (overall.md "From proofs" 23:40, 14-12). Whole-suite
-   run dropped today (it would hold a host slot for hours).
-5. When fsck ends (tmp/proofs/fsck.log): report what it lists to the lead; do not hand-repair history objects.
-6. Cleanup when done: `git worktree remove --force` tmp/proofs/mp4 and mp5; delete runs-*/ raw cov dirs and full/mp*;
-   remove zz_proofs_coverage.pth from the worktree's venv.
+## Next (for whoever resumes this plan; updated 2026-12-19 16:45 UTC)
+1. Triage `bash tmp/proofs/bin/tri.sh runs-at0d` (cov core/rpc/model/gateway/agent first, then s2/s3 x 13, then
+   cov of the other 8). Map shuffle failures with order.txt (bin/replay via plug/order_plugin.py). Known non-order
+   failures: see overall.md 15:54; do not chase them.
+2. Record MP7 = rw/proofs head after merging rewrite/first-principles if it moved: checks.sh, formal if formal/ or
+   merged product code changed, touched files. No full suite.
+3. Coverage: core is the cheapest (proc.py/platform.py/fs.py/log.py parsers: oracle tests like 292782bbd9);
+   model then gateway. Ask the lead (overall.md) whether own-set or whole-suite attribution is the bar.
+4. Cleanup when done: `git worktree remove --force` tmp/proofs/mp4, mp5, at-0d07600627; runs-* raw coverage data;
+   zz_proofs_coverage.pth in the frozen copies only (never in wt2/proofs).
 
 ## Log
 - 18:20 worktree made; plan created; measurement queue started 18:24 (51 jobs, 5 at a time).
