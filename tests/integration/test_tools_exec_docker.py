@@ -162,6 +162,55 @@ def test_a_persistent_container_is_reused_only_with_the_same_image_and_mounts(tm
             subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
 
 
+def _labelled(key: str, value: str) -> list[str]:
+    out = subprocess.run(["docker", "ps", "-a", "-q", "--filter", "label=hermes-agent=1", "--filter",
+                          f"label={key}={value}"], capture_output=True, text=True, check=True)
+    return out.stdout.split()
+
+
+def test_profiles_with_one_shared_key_share_one_container(tmp_path: Path) -> None:
+    """`terminal.docker_shared_container_key` (`main` #84671, `_container_identity`): trusted profiles that set the
+    same key share one container (the first creator's settings), labelled with the key's identity instead of the
+    profile; without the key each profile keeps its own."""
+    key = "team-" + _profile("s", tmp_path)
+    shared = f"  container_persistent: true\n  docker_network: false\n  docker_shared_container_key: {key}\n"
+    first = _context(tmp_path / "a", shared, session="one", profile=_profile("a", tmp_path))
+    second = _context(tmp_path / "b", shared, session="two", profile=_profile("b", tmp_path))
+    try:
+        run(first, command="echo from-a > /root/shared-mark")
+        assert run(second, command="cat /root/shared-mark")["output"] == "from-a"
+        identity = f"{key[:50]}-{hashlib.sha256(key.encode()).hexdigest()[:12]}"
+        assert len(_labelled("hermes-profile", identity)) == 1
+        assert _containers(_profile("a", tmp_path)) == _containers(_profile("b", tmp_path)) == []
+    finally:
+        first.state.close()
+        second.state.close()
+        for cid in _labelled("hermes-profile", f"{key[:50]}-{hashlib.sha256(key.encode()).hexdigest()[:12]}"):
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
+
+
+def test_without_persisting_across_processes_each_conversation_gets_its_own_container(tmp_path: Path) -> None:
+    """`terminal.docker_persist_across_processes: false` (`main`'s opt-out of "one long-lived container shared across
+    sessions"): a conversation never attaches to a container an earlier one left, and its own is removed when it
+    closes."""
+    profile = _profile("n", tmp_path)
+    config = "  container_persistent: true\n  docker_network: false\n  docker_persist_across_processes: false\n"
+    first = _context(tmp_path, config, session="one", profile=profile)
+    try:
+        run(first, command="true")
+        (made,) = _containers(profile)
+        first.state.close()
+        assert _containers(profile) == []
+        second = _context(tmp_path, config, session="two", profile=profile)
+        run(second, command="true")
+        assert _containers(profile) != [made] and len(_containers(profile)) == 1
+        second.state.close()
+        assert _containers(profile) == []
+    finally:
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
+
+
 def test_mounting_the_work_directory_is_host_access(tmp_path: Path) -> None:
     ctx = _context(tmp_path, "  container_persistent: false\n  docker_mount_cwd_to_workspace: true\n")
     try:

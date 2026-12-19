@@ -63,6 +63,8 @@ class TerminalPolicy:
     docker_shm_size: str = "1g"
     docker_run_as_host_user: bool = False
     docker_snap_compat: bool = False
+    docker_shared_container_key: str = ""           # trusted profiles sharing one container (`main` #84671)
+    docker_persist_across_processes: bool = True    # False: a conversation never reuses an earlier one's container
     ssh_host: str = ""
     ssh_user: str = ""
     ssh_port: int = 22

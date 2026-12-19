@@ -130,15 +130,28 @@ def _task(policy: TerminalPolicy, setup: Setup) -> str:
     return "default" if policy.container_persistent else _label(setup.conversation)
 
 
+def _identity(policy: TerminalPolicy, setup: Setup) -> str:
+    """The `hermes-profile` label: the profile, or for trusted profiles sharing one container the shared key's
+    identity (`main` `_container_identity`: the key made label-safe, plus a digest so two keys never collide)."""
+    if not (key := policy.docker_shared_container_key.strip()):
+        return _label(setup.profile)
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", key)[:63] or "unknown"
+    return f"{safe[:50]}-{hashlib.sha256(key.encode()).hexdigest()[:12]}"
+
+
 def _labels(policy: TerminalPolicy, setup: Setup, egress: sandbox.Plan, mounts: list[str]) -> list[tuple[str, str]]:
     """`main`'s labels. `hermes-environment` fingerprints the image, the mounts and the home (`main`
     `_reuse_environment_fingerprint`), so a container made under other settings is never reused: a volume added to
-    `docker_volumes` reaches the next conversation's sandbox."""
+    `docker_volumes` reaches the next conversation's sandbox. A shared container has none: profiles sharing one
+    take the first creator's settings, as in `main`."""
+    labels = [("hermes-agent", "1"), ("hermes-task-id", _task(policy, setup)),
+              ("hermes-profile", _identity(policy, setup)), (sandbox.LABEL, egress.label)]
+    if policy.docker_shared_container_key.strip():
+        return labels
     payload = json.dumps({"image": policy.docker_image, "mount_args": mounts,
                           "hermes_home": os.path.normcase(os.path.abspath(setup.home))},
                          sort_keys=True, separators=(",", ":"))
-    return [("hermes-agent", "1"), ("hermes-task-id", _task(policy, setup)), ("hermes-profile", _label(setup.profile)),
-            (sandbox.LABEL, egress.label), (_ENVIRONMENT, hashlib.sha256(payload.encode()).hexdigest()[:24])]
+    return [*labels, (_ENVIRONMENT, hashlib.sha256(payload.encode()).hexdigest()[:24])]
 
 
 def _mounts(policy: TerminalPolicy, setup: Setup) -> list[str]:
@@ -248,8 +261,9 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
     cwd = "/workspace" if policy.docker_mount_cwd_to_workspace else "/root"
 
     def provision() -> str:
-        """The labelled container (started if stopped), else a new one."""
-        if (found := _existing(binary, env, labels, policy)) is not None:
+        """The labelled container (started if stopped), else a new one; always a new one when containers are not
+        kept across processes (`docker_persist_across_processes: false`)."""
+        if policy.docker_persist_across_processes and (found := _existing(binary, env, labels, policy)) is not None:
             return found
         argv = _run_argv(binary, policy, labels, mounts, cwd, env, egress, container_env)
         code, out = _call(argv, {**env, **container_env}, 600)
@@ -260,4 +274,5 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
     container = provision()
     Path(setup.scratch).mkdir(parents=True, exist_ok=True)
     return Docker(binary, container, client_env=env, forward=forward, skill_env=setup.skill_env,
-                  keep=policy.container_persistent, isolated=not docker_host_access(policy), provision=provision)
+                  keep=policy.container_persistent and policy.docker_persist_across_processes,
+                  isolated=not docker_host_access(policy), provision=provision)
