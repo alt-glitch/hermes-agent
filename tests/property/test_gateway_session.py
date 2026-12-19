@@ -474,3 +474,21 @@ def test_inputs_kept_by_both_stores_run_in_arrival_order() -> None:
         machine.burst(profile="p0", chat="a", size=2, crash=True)
         machine.chats_run_in_arrival_order()
     machine.teardown()
+
+
+def test_a_held_steer_only_the_gateway_kept_stays_held_across_a_restart() -> None:
+    """Seed 329966913602456034705573964205238930230, shrunk: steer mode, a burst of three into a new chat (the
+    two steers reach the session before its row exists, so only the gateway's ledger keeps them), `/stop` holds
+    the two, the process restarts. The gateway resends what it kept; the resent steers must wait, held, for
+    `/queue` (item 33) as the stored holds say, not run by themselves at start; and the chat is not told again
+    that they steer (busy acks on for the new process)."""
+    machine = GatewaySessions()
+    machine.boot(mode="steer")
+    machine.burst(profile="p1", chat="b", size=3, crash=False)
+    machine.stop_chat(profile="p1", chat="b")
+    profile = machine.profiles["p1"]
+    profile.tree["display"] = {**profile.tree["display"], "busy_ack_enabled": True}
+    machine.restart(profile="p1")
+    machine.a_held_message_waits_for_queue()
+    assert [shown.text for shown in profile.adapter.chat.messages.values()] == []
+    machine.teardown()

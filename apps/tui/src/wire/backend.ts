@@ -141,6 +141,12 @@ export class Backend {
     this.start()
   }
 
+  /** The UI is quitting: a server that exits from now on (a signal from outside stops both) is not restarted,
+   * while the wire still carries what the UI says on its way out. */
+  leaving(): void {
+    this.stopping = true
+  }
+
   stop(): void {
     this.stopping = true
     this.client.detach('closing')

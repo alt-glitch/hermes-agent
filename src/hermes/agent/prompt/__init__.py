@@ -9,6 +9,7 @@
 - `memory`: the frozen MEMORY.md / USER.md snapshot.
 - `tail`: platform hint, active-profile line, session block.
 - `environment`: runtime environment block and the Python toolchain probe.
+- `stored`: what a stored prompt says about the runtime it was built for (resume, `sessions repair-prompts`).
 - `texts`: the fixed prose the model reads.
 - `size`: schema and skill byte attribution shared by prompt-size and /context.
 - `types`: `PromptInputs`, `PromptSection`, `PromptSnapshot`.
@@ -22,4 +23,4 @@ from hermes.agent.prompt.texts import DEFAULT_IDENTITY, SEEDED_SOULS
 __all__ = ["DEFAULT_IDENTITY", "SEEDED_SOULS"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["build", "environment", "facts", "personality", "size", "types"]
+__all__ += ["build", "coding", "environment", "facts", "personality", "size", "stored", "types"]

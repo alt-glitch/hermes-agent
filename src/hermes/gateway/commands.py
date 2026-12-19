@@ -10,13 +10,18 @@ a named profile `run`, `start`, `restart` and `install` therefore attach to it o
 the host (`process.fleet`).
 """
 
+import json
 import os
 import sys
 import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.core.config.store import Unreadable
+from hermes.core.platform import is_termux, managed_system
 from hermes.core.profiles.ownership import marker
+from hermes.gateway.process.startup_watchdog import StartupWatchdog
+from hermes.gateway.service import legacy, login, systemd
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -37,6 +42,18 @@ class Invocation(Protocol):
 
 def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
     """`hermes gateway run`; *upgrade*: how a served profile's config.yaml is brought to this build's schema."""
+    # Armed before the gateway is imported: a deadlock while importing or claiming is in scope. Whatever way this
+    # returns, it stands down: a run that never reached the event loop (refused, parked under s6) must not leave
+    # a thread that later ends the process.
+    startup = StartupWatchdog.arm(ctx.home.path, ctx.environ)
+    try:
+        return _run(ctx, upgrade, startup)
+    finally:
+        if startup is not None:
+            startup.disarm()
+
+
+def _run(ctx: Invocation, upgrade: Upgrade | None, startup: StartupWatchdog | None) -> int:
     from hermes.gateway.process.serve import Options
     from hermes.gateway.process.serve import run as serve
     from hermes.gateway.service import s6
@@ -46,7 +63,8 @@ def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
                   or getattr(args, "external_supervisor", False) or ctx.environ.get("HERMES_S6_SUPERVISED_CHILD")
                   or ctx.environ.get("HERMES_GATEWAY_NO_SUPERVISE", "").lower() in ("1", "true", "yes"))
     if not foreground and s6.managed(ctx.home):
-
+        if startup is not None:
+            startup.disarm()   # this process only parks: s6 runs the gateway
         result = start(ctx)
         if result:
             return result
@@ -55,7 +73,7 @@ def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
                       quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)),
                       upgrade=upgrade)
-    return serve(ctx.home, ctx.environ, options)
+    return serve(ctx.home, ctx.environ, options, startup=startup)
 
 
 def running(home: Home) -> ProcessId | None:
@@ -384,24 +402,117 @@ def _runs_elsewhere(home: Home) -> bool:
     return False
 
 
-def install(ctx: Invocation) -> int:
-    from hermes.gateway.service.systemd import install as do_install
+def _managed(ctx: Invocation, action: str) -> bool:
+    """A package manager owns this install: say so (as `main`'s `managed_error`) and change nothing."""
+    if not (system := managed_system(ctx.home, ctx.environ)):
+        return False
+    print(f"Cannot {action}: this Hermes installation is managed by {system}.\n"
+          "Use your package manager to upgrade or reinstall Hermes.", file=sys.stderr)
+    return True
 
+
+def _login_on(ctx: Invocation, warning: str, *, system: bool | None = None) -> bool | None:
+    """Whether start at login is on now; None (after a warning) when the service manager cannot say."""
+    found = None if is_termux(ctx.environ) else login.backend(ctx.environ)
+    try:
+        return login.enabled(ctx.home, ctx.environ, found, system=system)
+    except login.ProbeFailed as error:
+        print(f"⚠ {warning} ({error})")
+        return None
+
+
+def _decline_install(ctx: Invocation) -> int:
+    """`gateway install --decline`: record the opt-out and install nothing; say whether a service installed
+    earlier still starts at login."""
+    if _managed(ctx, "configure gateway service"):
+        return 0
+    login.record(ctx.home, "decline")
+    still_on = _login_on(ctx, "Gateway service choice saved as declined, but could not confirm whether an "
+                              "existing login service is still enabled")
+    if still_on is True:
+        print("✓ Gateway service choice saved as declined; your existing login service stays on "
+              "(turn it off with: hermes gateway uninstall --keep-running).")
+    elif still_on is False:
+        print("✓ Gateway service declined. Install it any time: hermes gateway install")
+    return 0
+
+
+def install(ctx: Invocation) -> int:
+    if getattr(ctx.args, "decline", False):
+        return _decline_install(ctx)
     if _runs_elsewhere(ctx.home):
         return 78
     refused = _refuse(ctx, "install")
     if refused is not None:
         return refused
     args = ctx.args
-    return do_install(ctx.home, ctx.environ, force=bool(getattr(args, "force", False)),
-                      start_now=getattr(args, "start_now", None), start_on_login=getattr(args, "start_on_login", None),
+    start_on_login = getattr(args, "start_on_login", None)
+    code = systemd.install(ctx.home, ctx.environ, force=bool(getattr(args, "force", False)),
+                      start_now=getattr(args, "start_now", None), start_on_login=start_on_login,
                       if_missing=bool(getattr(args, "if_missing", False)))
+    # The choice is recorded once a service is there (the manager the install just used: no second probe);
+    # asked for start at login, only once it is really on.
+    if login.installed(ctx.home, ctx.environ, systemd.manager()) and (
+            start_on_login is not True
+            or _login_on(ctx, "Could not confirm start-at-login state; gateway service choice was not recorded")):
+        login.record(ctx.home, "install")
+    return code
+
+
+def _login_off(ctx: Invocation) -> int:
+    """`uninstall --keep-running`: start at login goes, a running gateway keeps running."""
+    systemd.disable_login(ctx.home, ctx.environ)
+    still_on = _login_on(ctx, "Could not confirm start-at-login state after disabling",
+                         system=False if login.backend(ctx.environ) == "systemd" else None)
+    if still_on is True:
+        print("✗ Could not turn off start at login; the gateway service is still enabled.")
+        return 1
+    if still_on is False:
+        print("✓ Start at login is off. A running gateway keeps running until it stops.")
+    return 0
 
 
 def uninstall(ctx: Invocation) -> int:
-    from hermes.gateway.service.systemd import uninstall as do_uninstall
+    """`gateway uninstall`; `--keep-running` turns off start at login only; `--decline` then records that the
+    person does not want the service, once start at login is really off."""
+    decline = bool(getattr(ctx.args, "decline", False))
+    if getattr(ctx.args, "keep_running", False):
+        if _managed(ctx, "uninstall gateway service"):
+            return 0
+        code = _login_off(ctx)
+        if code == 0 and decline:
+            login.record(ctx.home, "decline")
+        return code
+    code = systemd.uninstall(ctx.home, ctx.environ)
+    if decline and not managed_system(ctx.home, ctx.environ):
+        # Never record an opt-out the host does not honour.
+        if _login_on(ctx, "Could not confirm start-at-login state after uninstall") is True:
+            print("✗ Start at login is still on; the gateway service choice was not saved.")
+            return 1
+        login.record(ctx.home, "decline")
+    return code
 
-    return do_uninstall(ctx.home, ctx.environ, keep_running=bool(getattr(ctx.args, "keep_running", False)))
+
+def migrate_legacy(ctx: Invocation) -> int:
+    """`gateway migrate-legacy [--dry-run] [-y]`: remove the pre-rename `hermes.service` units."""
+    if login.backend(ctx.environ) is None and sys.platform != "darwin":
+        print("Legacy unit migration only applies to systemd-based Linux hosts.")
+        return 0
+    legacy.remove(ctx.environ, ask=not getattr(ctx.args, "yes", False), dry_run=getattr(ctx.args, "dry_run", False))
+    return 0
+
+
+def service_status(ctx: Invocation) -> int:
+    """`gateway service-status [--json]`: one JSON line on stdout, read-only; a probe that failed reports
+    `reason: error` and exits 1 (the desktop then offers Retry instead of a false "off")."""
+    try:
+        payload, code = login.status(ctx.home, ctx.environ), 0
+    except (login.ProbeFailed, Unreadable, OSError, ValueError) as error:
+        # A config.yaml that does not parse: the parser's words, as main's loader raises them.
+        print(f"gateway service-status: {error.error if isinstance(error, Unreadable) else error}", file=sys.stderr)
+        payload, code = dict(login.UNKNOWN), 1
+    print(json.dumps(payload, separators=(",", ":"), sort_keys=True))
+    return code
 
 
 def start(ctx: Invocation) -> int:

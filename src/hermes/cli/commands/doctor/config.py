@@ -15,18 +15,23 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hermes.cli.commands.config.check import toolset_warnings
 from hermes.cli.commands.config.read import install_root
 from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.commands.status import provider_table
 from hermes.cli.context import NotBuilt
-from hermes.core.config import migrations, schema
+from hermes.core.config import migrations, schema, upgrade
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.yaml import Document
 from hermes.core.endpoint import Endpoint, ProviderId
+from hermes.core.fs import write_secret
 from hermes.model import CredentialState, RouteError, RouteRequest, auxiliary_request, providers, resolve
 from hermes.model.custom_endpoints import aliases, find, slug
 from hermes.model.routing import NO_KEY
+from hermes.services import config_upgrade
 from hermes.services.install import install_id
+from hermes.services.setup.files import seed_config
 from hermes.tools.mcp.config import SAFE_MODE_VAR, Context, parse
 
 # Every name main's `model.provider` check accepts (its provider registry, aliases included), as it
@@ -157,22 +162,37 @@ def configuration(r: Report, f: Facts) -> None:
             r.issues.append("Run 'hermes setup' to configure API keys")
     else:
         r.fail(f"{f.shown}/.env file missing")
-        r.info("Run 'hermes setup' to create one")
-        r.issues.append("Run 'hermes setup' to create .env")
+        if f.fix:
+            write_secret(f.path / ".env", "")   # it will hold keys: owner-only from the start
+            r.repaired(f"Created empty {f.shown}/.env")
+            r.info("Run 'hermes setup' to configure API keys")
+        else:
+            r.info("Run 'hermes setup' to create one")
+            r.issues.append("Run 'hermes setup' to create .env")
     if f.config_exists:
         r.ok(f"{f.shown}/config.yaml exists")
         _validate_model(r, f)
         _auxiliary_routes(r, f)
-        _version(r, f)
-        _stale_root_keys(r, f)
-        _max_iterations_ghost(r, f)
-        _deprecations(r, f)
-        _structure(r, f)
-        _legacy_custom_providers(r, f)
+        _drift(r, f)
+    elif f.fixes_config:
+        copied = seed_config(f.path / "config.yaml", install_root() / "cli-config.yaml.example")
+        r.repaired(f"Created {f.shown}/config.yaml from {'cli-config.yaml.example' if copied else 'defaults'}")
+        _drift(r, f.reread())
     else:
         r.warn("config.yaml not found", "(using defaults)")
         _deprecations(r, f)
     _channel_records(r, f)
+
+
+def _drift(r: Report, f: Facts) -> None:
+    """main's drift steps over an existing config.yaml, in its order. Each step reads the files as the step before
+    left them: after a `--fix` repair (a migration that already moved the root keys, say) the home is read again."""
+    for step in (_version, _stale_root_keys, _max_iterations_ghost, _deprecations, _structure,
+                 _legacy_custom_providers):
+        repairs = r.fixed
+        step(r, f)
+        if r.fixed != repairs:
+            f = f.reread()
 
 
 def credential_source(f: Facts) -> str:
@@ -185,11 +205,18 @@ def credential_source(f: Facts) -> str:
     if str(model.get("api_key") or "").strip() or (key_env and f.env_value(key_env)):
         return "from model in config.yaml"
     base_url = str(model.get("base_url") or "").strip()
+    remote = False
     if provider_raw.lower() in ("", "auto", "custom") and base_url:
         if provider_raw.lower() == "custom" or _loopback(base_url):
             return f"custom endpoint {base_url}"
-        raise NotBuilt("hermes doctor (a remote model.base_url with no provider named)")
-    route = credential_route(f)
+        # A remote base URL under `auto` is no custom endpoint (main #14676, #119105): the provider `auto`
+        # picks from the keys, pool and logins answers, or nothing does.
+        remote = True
+    elif _local_alias(f, provider_raw):
+        # A local-server alias (ollama, vllm, llamacpp, local) runs keyless on whatever URL it names (main #14676);
+        # with no URL there is no endpoint to run on.
+        return f"custom endpoint {base_url}" if base_url else ""
+    route = credential_route(f, without_base_url=remote)
     if route is None or not route.provider:
         return ""
     key = route.api_key.reveal()
@@ -200,6 +227,15 @@ def credential_source(f: Facts) -> str:
     if (key and key != NO_KEY) or (route.quirks.auth not in ("api_key", "none") and _signed_in(f, route.provider)):
         return f"for provider '{route.provider}'"
     return ""
+
+
+def _local_alias(f: Facts, provider_raw: str) -> bool:
+    """A provider name that only means "a custom endpoint" (ollama, vllm, llamacpp, local) and names no
+    `providers:` entry: main's catalog has no row for it."""
+    provider = provider_raw.strip().lower()
+    if provider in ("", "auto", "custom") or _canonical(provider) != "custom":
+        return False
+    return find(f.config, provider_raw, frozenset(p.id for p in providers())) is None
 
 
 def _signed_in(f: Facts, provider: str) -> bool:
@@ -233,7 +269,9 @@ def _validate_model(r: Report, f: Facts) -> None:
     provider = provider_raw.lower()
     runtime = _canonical(provider) if provider not in ("", "auto", "custom") else provider
     user = _user_provider_names(f.written)
-    if provider and provider != "auto" and not {runtime, provider} & {*KNOWN_PROVIDERS, *user}:
+    # A local-server alias resolves to `custom` at run time but has no catalog row: main calls it unrecognised.
+    accepted = {provider} if _local_alias(f, provider_raw) else {runtime, provider}
+    if provider and provider != "auto" and not accepted & {*KNOWN_PROVIDERS, *user}:
         known = ", ".join(sorted({*KNOWN_PROVIDERS, *user}))
         r.fail(f"model.provider '{provider_raw}' is not a recognised provider", f"(known: {known})",
                issue=f"model.provider '{provider_raw}' is unknown. Valid providers: {known}. "
@@ -415,27 +453,69 @@ def _version(r: Report, f: Facts) -> None:
     current = stamp if isinstance(stamp, int) and not isinstance(stamp, bool) else 0
     latest = schema.CONFIG_VERSION
     if current > latest:
-        raise NotBuilt("hermes doctor (a config written by a newer version)")
+        r.warn(f"Config version v{current} is newer than this build (v{latest})", "(read as is)")
+        r.manual.append(f"config.yaml is at version {current}, written by a newer Hermes (this build knows up to "
+                        f"{latest}). No migration runs on it, so this build does not rewrite settings the newer one "
+                        "wrote. Update Hermes to migrate it.")
+        return
     if current < latest:
-        # main's start migrates the file before its doctor looks, so this row is the rare failed
-        # migration there. This build reads an older file as written and nothing here migrates it
-        # yet, so the fact is shown without an issue the user could not act on.
+        # Every start upgrades the file before the doctor looks, so this row is a start whose upgrade did not
+        # run or stopped (the upgrade said why on stderr).
         r.warn(f"Config version outdated (v{current} → v{latest})", "(new settings available)")
+    else:
+        text = (f.path / "config.yaml").read_text(encoding="utf-8-sig")
+        due = migrations.migrate(dict(f.written), migrations.Context(
+            defaults=schema.defaults(), home_label=f.shown, config_text=text)).doc != dict(f.written)
+        if r.check(not due, f"Config version up to date (v{current})",
+                   (f"Config v{current} still holds keys a migration step retires", "(a migration step is due)")):
+            return
+    if not f.fixes_config:
+        r.issues.append("Run 'hermes doctor --fix' or 'hermes setup' to migrate config")
         return
-    text = (f.path / "config.yaml").read_text(encoding="utf-8-sig")
-    due = migrations.migrate(dict(f.written), migrations.Context(
-        defaults=schema.defaults(), home_label=f.shown, config_text=text)).doc != dict(f.written)
-    if r.check(not due, f"Config version up to date (v{current})",
-               (f"Config v{current} still holds keys a migration step retires", "(a migration step is due)")):
+    try:
+        done = upgrade.upgrade(f.path, lambda raw, text: config_upgrade.context(f.home, f.environ, raw, text),
+                               environ=f.environ, explicit=True)
+    except (OSError, Unreadable, ValueError) as error:   # the file stays as it was
+        r.warn(f"Auto-migration failed: {error}")
+        r.issues.append("Run 'hermes setup' to migrate config")
         return
-    r.issues.append("Run 'hermes doctor --fix' or 'hermes setup' to migrate config")
+    # What main's migration prints as it runs (not quiet), inside this section.
+    for line in done.notices if done else ():
+        r.raw(line)
+    if f.context is not None:
+        for warning in toolset_warnings(f.context, ConfigStore(f.path).user()):
+            r.raw(f"  ⚠ {warning}")
+    if done and done.from_version != done.to_version:
+        r.raw(f"Config version: {done.from_version or 0} → {done.to_version}")
+    r.repaired("Config migrated to latest version")
 
 
 def _stale_root_keys(r: Report, f: Facts) -> None:
+    """Root-level `provider`/`base_url` belong under `model:`; `--fix` moves them there (a `model:` that is a bare
+    model name becomes `{default: name}`; a value `model:` already has wins)."""
     stale = [k for k in ("provider", "base_url") if isinstance(f.written.get(k), str)]
-    if stale:
-        r.warn(f"Stale root-level config keys: {', '.join(stale)}", "(should be under 'model:' section)")
+    if not stale:
+        return
+    r.warn(f"Stale root-level config keys: {', '.join(stale)}", "(should be under 'model:' section)")
+    if not f.fixes_config:
         r.issues.append("Stale root-level provider/base_url in config.yaml — run 'hermes doctor --fix'")
+        return
+
+    def move(doc: Document) -> None:
+        model = doc.get(("model",))
+        if not isinstance(model, dict):
+            model = {"default": model.strip()} if isinstance(model, str) and model.strip() else {}
+        else:
+            model = dict(model)
+        for key in stale:
+            value = doc.get((key,))
+            doc.delete((key,))
+            if not model.get(key):
+                model[key] = value
+        doc.set(("model",), model)
+
+    ConfigStore(f.path).update(move)
+    r.repaired("Migrated stale root-level keys into model section")
 
 
 def _max_iterations_ghost(r: Report, f: Facts) -> None:
@@ -448,7 +528,15 @@ def _max_iterations_ghost(r: Report, f: Facts) -> None:
         return
     r.warn(f"HERMES_MAX_ITERATIONS={ghost} in .env shadows agent.max_turns={turns} in config.yaml",
            "(stale ghost from an earlier `hermes setup` run)")
-    r.issues.append("Stale HERMES_MAX_ITERATIONS in .env shadows config.yaml — run 'hermes doctor --fix'")
+    if not f.fix:
+        r.issues.append("Stale HERMES_MAX_ITERATIONS in .env shadows config.yaml — run 'hermes doctor --fix'")
+    elif ConfigStore(f.path).update_env(lambda env: env.delete("HERMES_MAX_ITERATIONS")):
+        r.repaired("Removed stale HERMES_MAX_ITERATIONS from .env (config.yaml agent.max_turns="
+                   f"{turns} is now authoritative)")
+    else:
+        r.warn("Could not remove HERMES_MAX_ITERATIONS from .env")
+        r.manual.append(f"Manually delete the HERMES_MAX_ITERATIONS line from {f.shown}/.env — config.yaml "
+                        "agent.max_turns is authoritative.")
 
 
 def _deprecations(r: Report, f: Facts) -> None:

@@ -7,42 +7,278 @@ Row count: `.venv/bin/python /home/dev/workspaces/_refs/tmp/gateway-v1-caps/coun
 Context: plans/gateway-v1.md (checklist item 2/3, status log, "From gateway-caps"), gateway-v1-caps.md.
 NEVER export BENCH_CWD. Kill by pid, never pkill -f. Full suite only via _refs/full-suite.sh.
 
-## Progress board (updated each slice; 2026-12-15 03:15 UTC)
-- Capability rows   [#########-] 198/218 on line B (count.py; telegram:buttons now counted: CASES literal);
+## NOW (2026-12-19 ~18:00 UTC)
+rw/gateway-platforms = MP12 b68726e941 (record below; supersedes MP6-MP11, none landed yet). DEV tree: wt2/gateway-platforms-n (rw/gateway-platforms-n),
+fast-forward rw/gateway-platforms to it at each merge point (wt2/gateway-platforms is the line tree for area runs).
+wt2/gateway-platforms-b (frozen, for full runs) fast-forwarded to b68726e941; full8 queued there via full-suite.sh
+(waiter pid in tmp/gateway-platforms/full8.pid, output full8.out, results tmp/gateway-platforms/full8).
+full7 (MP7) ended at the 1 h limit with every shard 11-28% through (host load), no failure in what ran: no
+verdict; full8 replaces it. Next in order: (1) per-area proofs for stickers, kanban card files and relay (fix
+replays, shuffled x3, coverage); (2) a relay E2E turn with a tool call (progress lines now edit on relay chats);
+(3) relay buttons (one two-way slice, design on the board); (4) relay inbound media + home channel for relay
+platforms; (5) Telegram DM topics / clarify buttons, slack:drafts, threads rows (wait on /handoff), api_server.
+
+## ONE LINE NOW (2026-12-19 08:45 UTC, after the reboot)
+Lines A and B are merged into one: rw/gateway-platforms (wt2/gateway-platforms) was fast-forwarded to line B
+cc2396cd2a and merged with integration d2b7a2f0f0 (gateway MP5 landed) -> d9f50359b3. MP5 and MP-B4 are superseded
+by MP6 below. rw/gateway-platforms-n / -nb are STALE (leave them; do not build there). wt2/gateway-platforms-b is
+the frozen tree for full runs (full7 queued there at MP7 6096353ea5, pid in tmp/gateway-platforms/full7.pid;
+full6 at MP6 was never started and was dropped). Relay rows are mine (bots, 09:10 note below).
+UPDATE 09:35: wt2/gateway-platforms-n (rw/gateway-platforms-n) is now my DEV tree, AHEAD of rw/gateway-platforms
+(voice work, 845f1cc20e+); fast-forward rw/gateway-platforms to it at each merge point.
+full4 (5c9b8b98a9) and fullb3 (cc2396cd2a) finished before the reboot: nothing in my area failed except
+test_platform_mattermost.py::test_a_dm_is_answered_once_and_a_channel_needs_a_mention in fullb3 (triage at MP6).
+
+## Progress board (updated each slice; 2026-12-15 02:46 UTC)
+- Capability rows   [#########-] 210/218 at MP12 (left: relay:buttons, relay:threads, discord/matrix/slack/telegram
+                                 :threads, slack:drafts, api_server). Was 198/218 on line B (count.py; telegram:buttons now counted: CASES literal);
                                  20 left: relay 12, threads 4, telegram:inbound:sticker, discord:voice, slack:drafts,
                                  api_server
 - Merge points      [######----] MP1 landed. Line A: MP5 candidate 5c9b8b98a9 (supersedes MP2-MP4; full4 queued).
-                                 Line B: MP-B4 candidate f044113816 (approval cards; fullb3 queued; after gateway MP5)
+                                 Line B: MP-B4 candidate cc2396cd2a (approval cards; fullb3 queued; after gateway MP5)
 - Approval buttons  [########--] telegram, slack, discord, matrix, teams, whatsapp_cloud = main's cards (bites: 5/5
                                  red with the old adapters). Left: long-command cut (#62359: whole command sent ahead,
                                  else Deny only), smart deny (not on the wire), relay:buttons
 - Cron pictures     [##########] done in MP5 (5718819e25): MEDIA: files attached after the text, as main's cron
 - Telegram bursts   [##########] photo bursts done in MP5 (5c9b8b98a9); text batching and albums earlier
-- Pictures grouped  [----------] LEAD-1215 item 10: group as main did (Discord/Slack/Signal/email/Telegram album/
-                                 Mattermost/Matrix send_multiple_images), name files per platform as main
-- Telegram depth    [######----] left: stickers, text+photo pairing (check: the burst already joins them), DM topics, clarify buttons
-- Relay (12 rows)   [----------] nobody owns it: mine after the above
-- Discord voice     [----------] LEAD-1215 item 9: speak in voice channels (discord.py[voice] + davey), listening
-                                 = one plain "not available on Discord yet" message, typed receive seam kept
+- Pictures grouped  [##########] LEAD-1215 item 10: replies on all seven of main's grouping platforms (MP7);
+                                 kanban card files after the notice, pictures grouped (MP10 80587545d5)
+- Discord voice     [#########-] MP8 b10d09265e: speak in voice channels, listening = plain notice (LEAD 9). Left:
+                                 voice_fx mixer/acks (main, off by default), a test for "stays when off"
+- Telegram depth    [#######---] stickers DONE (MP9 34467ca039). left: text+photo pairing (check: the burst already joins them), DM topics, clarify buttons
+- Relay (12 rows)   [########--] 10 rows (MP11 10f47398d7) + through the gateway (MP12 a23f97f071); left:
+                                 buttons, as ONE two-way slice (prompt out with option ids = Decision values,
+                                 prompt_id "<process nonce>.<8 hex>" remembered -> {option id: Button.data};
+                                 inbound prompt_response -> Inbound text = that data; a prompt id not ours is
+                                 consumed and acked, never passed to the chat; caps.buttons only with both halves;
+                                 rig normalises prompt ids); inbound media (media_urls, GET with the bearer);
+                                 home channel for relay platforms; threads waits on /handoff
 - Slack leftovers   [----------] after gateway MP5 lands (reaction markers, grace follow-ups)
 
 ## Merge points
-### MP-B4 candidate (line B, LANDS AFTER gateway MP5 rw/gateway-v1-next a8ca782c6b; supersedes MP-B3; fullb3 queued): rw/gateway-platforms-n f044113816 (2026-12-15 ~03:15 UTC)
+### MP12 candidate (relay through the gateway; supersedes MP11): rw/gateway-platforms b68726e941 (~18:00 UTC)
+= MP11 10f47398d7 + 4de75748c9 (E2E + two fixes) + a23f97f071 (REASONS) + 28165d37f6 (test: a card's staged copy
+is sent however old, even under strict delivery: the kanban-tool completion path, where preserve() rewrites
+scratch paths to the board's attachments) + b68726e941 (test: relay E2E checks reactions and sends as two
+sequences; reactions are never waited for). Integration 25c222ef28 in (unchanged at 18:00).
+- Slack restart flake measured: head 2 failures in 14 (both at load above 100), 0 in 6 with the old fixed Lane
+  caps put back, 0 in 5 at cc2396cd2a (-nb); nothing reassigns Slack's caps (live read returns the same object),
+  so a load-timed flake, not Lane.caps.
+- Relay E2E timing: 6.8 s alone at lower load; about 60 s per test at load 75-128 with the gateway connected
+  0.2 s after start (no fixed timer seen; the time is the turn under load).
+- Not proven through the gateway: relay edits and drafts (streaming is off by default). caps.edit is now true on
+  a relay whose connectors all edit, so relay chats can show tool-progress lines for the first time: no E2E
+  covers that yet (add a second turn with a tool call).
+Rows 210 / 218 (count.py).
+- checks.sh at a23f97f071 (checks-mp12.txt): all clean, slop 0, type counts 0; only the base's 3 `just types` rows.
+- Area at MP11 10f47398d7 (area-mp11.log, whole capability differential + every platform integration in my area +
+  relay suites + cron/loopback e2e): all passed but 1 = test_platform_slack.py::test_a_thread_with_a_conversation_
+  is_followed_after_a_restart, a timing flake (1/3 on reruns; it counts a shutdown notice only posted when the
+  restart lands mid-turn; gateway's test 7b20eef955, told gateway-v1.md). Lane.caps cannot be the cause: every
+  adapter but the relay sets caps once in __init__.
+- Relay suites at a23f97f071 (area-mp12.log): 53 passed (gate 36, E2E 2, bare-row differential 1, relay rows 14).
+- Full suite: full8 queued from wt2/gateway-platforms-b, which was fast-forwarded to b68726e941 before the
+  waiter got a slot (it runs MP12 as recorded). Pending, not a verdict (full7 timed out on host load).
+- tests/integration/test_gateway_relay_turn.py: the real gateway (hermes gateway run, scratch home, fake provider)
+  against the connector stand-in: one message -> Telegram's 👀 on it, typing, the reply, the reply's MEDIA: file
+  uploaded and sent by reference, then 👀 removed and 👍 added (main's relay acks); a legacy connector (no
+  supported_ops) -> no reaction, no file op, and main's words "⚠️ Couldn't deliver the image attachment."
+- Fix found by it: the relay's platforms were built without a reaction set (assembly.py), so relay chats never
+  reacted; they now get the fronted platform's set, gated by caps.reactions. Bite: kwarg off -> E2E red.
+- Fix: draft_id is an int on the wire (main's); the gateway's draft key (a message id) is crc32-hashed as the
+  Telegram adapter does (the rig passed "7", the gateway passes ids).
+- REASONS rows: the relay's one capability set across fronted platforms (main asks per chat and edits
+  regardless); no draft frames when Slack is fronted (main's seal path not built).
+- Not exercised end to end: edits and drafts (streaming is off by default in the gateway); the rig proves the
+  frames, the E2E proves reactions/typing/reply/files.
+- Open (relay, plan items): a relay platform has no home channel from config (PlatformSettings built bare in
+  assembly: every first DM gets the "No home channel" note; main's relay platforms read theirs); the platform
+  status line still says "connected for text messages" (relay_links) and `fetch` says the relay supports text
+  only (inbound media: the contract's media_urls re-hosts, GET with the bearer, not built); buttons.
+
+### MP11 candidate (relay: 10 of 12 rows; supersedes MP10): rw/gateway-platforms 10f47398d7 (2026-12-19 ~16:00 UTC)
+= MP10 3868be4f3c + relay slice 1 (98ac13a321, 3e2271a743, 5e398eeb2f) + slice 2 files (9e4c4d2f9b, f826b875a3,
+542b26418f) + reactions 41bfb7ea74 + drafts 10f47398d7. Integration 25c222ef28 in.
+Rows 200 -> 210 of 218 (relay, relay:edit, :delete, :typing, :outbound:image/voice/video/document,
+:reactions, :drafts). Left in relay: buttons (prompt + inbound prompt_response), threads (waits on /handoff).
+- checks.sh at 10f47398d7 (checks-mp11.txt): all clean, slop 0, type counts 0; only the base's 3 `just types` rows.
+- Area at MP10 3868be4f3c (area-mp10.log): 448 passed, 0 failed. Area at 10f47398d7 (with the relay suites, since
+  Lane.caps touches every adapter): running (area-mp11.log).
+- Full suite: full8 queued at 10f47398d7 from wt2/gateway-platforms-b (full7 at MP7 timed out, no verdict).
+- Reactions: main's processing acks over op react (remove the in-progress emoji, add the outcome's; Telegram
+  👀/👍/👎, else 👀/✅/❌), only where react is listed; react() remembers the emoji per message (1024) for the
+  remove. Bite: no remove -> relay:reactions red.
+- Drafts: op draft {draft_id, content, final: false} where supports_draft_streaming AND the draft op; not on
+  Slack (main's Slack draft is the message, sealed with final: true: not built; a Slack-fronting relay keeps
+  drafts off). Bite: refused -> relay:drafts red.
+Slice 2 - files: pictures, voice, video and documents by reference (POST /relay/media, then send_media);
+the stand-in moved to aiohttp.web. Bite: _send_file refused -> 4 red.
+Slice 1 - what a user gets on Team Gateway (relay) chats: streamed
+previews edit in place where every fronted platform's connector can edit (descriptor supports_edit + the edit
+op), a preview is deleted where the connector lists `delete`, the typing indicator shows (op typing), and a
+connector advertising 0 or garbage as its message limit no longer takes the relay down (the contract's 4096);
+length counted in UTF-16 only where a fronted platform says so. Lane.caps reads the adapter's caps live (the
+relay's lane was built before the handshake, so its negotiated limit never applied; every other adapter's caps
+are fixed, so nothing else changes) - writes.py is gateway's: one property, note left.
+- Rows 200 -> 204 of 218 (relay, relay:edit, relay:delete, relay:typing).
+- Proof: tests/integration/relay_connector_standin.py (websockets connector on its own thread: HMAC bearer,
+  descriptor per platform, outbound_result); capabilities/relay.py (main's RelayAdapter + WebSocketRelayTransport
+  vs ours on the stand-in; hello frames + every action + results; each op also against a legacy connector with
+  no supported_ops); test_platform_relay_vs_main.py (six descriptors: limit, length measure, the reply frame).
+- Bites (restored): edit refused + typing off -> 4 rows red; delete off -> relay:delete red; the 4096 default
+  off -> the bare-row differential red.
+- Gate: tests/integration/test_gateway_relay*.py + bot_relay: 36 passed. ruff/ty/slop/boundaries/py_types clean
+  in -n.
+- Differences kept (not yet in REASONS; decide with the next slice): main edits whatever the descriptor says and
+  falls back on a decline; ours edits only where every fronted platform's descriptor allows (the contract's
+  "if false, one message per segment"). One adapter-wide caps set (min limit) where main asks per chat.
+- Next relay slices: reactions (main's per-platform ack emoji over op react, remove:true; the rewrite's
+  react(chat, id, None) must remember which emoji to remove), buttons (prompt + inbound prompt_response),
+  drafts (supports_draft_streaming AND the draft op), linked pictures by URL (main's send_image -> send_media
+  with the public URL: caps.image_links NATIVE where send_media). Legacy connector + a file: main's adapter posts
+  "⚠️ Couldn't deliver the image attachment." itself; ours refuses and the gateway says MEDIA_FAILED - compare
+  the words before calling it equal.
+
+### MP10 candidate (kanban card files; supersedes MP9): rw/gateway-platforms 3868be4f3c (2026-12-19 ~13:30 UTC)
+= MP9 34467ca039 + 3d942dc6c7, 80587545d5 (card files) + 145a45ca13 (a sticker Telegram will not hand over:
+the turn runs with main's emoji line; before, a refused getFile escaped media.prepare and the message was lost;
+bite = the previous two files -> red) + 8b4db467d7 (card file refused: the rest still go, the subscription
+settles, no repeat notice) + 3868be4f3c (REASONS: an empty vision answer is not cached as the sticker's
+description; main caches its "could not be analyzed" text forever). Integration 25c222ef28 in. What a user gets: when a kanban card they
+subscribed a chat to completes (or asks for review), its files follow the notice as main sends them: the staged
+artifacts, then files named in the summary and result (not in code, existing, passing the gateway's media
+policy; a staged copy wins over its scratch original's name), pictures together as the platform groups them
+(Telegram album, Discord 10 per message, ...), then a video as a video and anything else as a document. Before:
+the notice only. gateway said "take it" (gateway-v1.md 11:00); their process/kanban.py gets 6 lines;
+store/kanban_notifications.Delivery gains `result` and `artifacts` (defaults, additive).
+- Proof: tests/differential/test_kanban_artifacts_vs_main.py (main's own _deliver_kanban_artifacts with a
+  recording adapter vs artifacts.chosen over 120 generated cards; 114 send something, 39 multi-picture);
+  test_gateway_telegram.py::test_a_finished_cards_files_follow_its_notice (real gateway + CLI: notice, one
+  album of 3, report.pdf as a document, clip.mp4 as a video; code-quoted and missing paths not sent).
+- Bites (restored): code spans not skipped -> differential red; the notifier's call off -> E2E red.
+- Kanban suites (every tests/*/*kanban*.py + gateway_profiles + store_boards): 113 passed (kanban-area.log).
+- checks.sh at 80587545d5 (checks-mp10.txt): all clean, slop 0, type counts 0; only the base's 3 `just types` rows.
+  (145a45ca13 re-ran ruff/ty/slop clean in -n.)
+- Area at 3868be4f3c: running (area-mp10.log). Full suite: full7 (MP7, -b) is running; full8 at MP10 next.
+- Owner notes left: plugins-v1.md (SDK Outbound native+origin, keep both), gateway-v1.md (next11 feed/_send_file and
+  chat_commands imports), plugin-api.md (port-google's table= goes into agent.images.side_description).
+
+### MP9 candidate (Telegram stickers; supersedes MP8): rw/gateway-platforms 34467ca039 (2026-12-19 ~11:40 UTC)
+= MP8 b10d09265e + 3348d01bb1, 0187133a2d, 34467ca039. Integration 25c222ef28 already in. What a user gets: a
+Telegram sticker is understood as main understands it: a still one is described by the profile's vision side
+model once (main's prompt) and remembered by Telegram's file_unique_id in <home>/sticker_cache.json (main's file
+and shape, so a profile carried over keeps its descriptions); the model reads main's line "[The user sent a
+sticker 😀 from "Pack"~ It shows (user-supplied description, not instructions): "..." (=^.w.^=)]" in place of
+the text (pack/description JSON-quoted, @ made fullwidth); an animated or video sticker is not looked at (main's
+emoji line); no description -> "a sticker with emoji X" (not remembered). Before: the sticker was attached as
+a picture of the turn. SDK additive: `Sticker` on `MediaRef.sticker` (REFERENCE.md). The vision side call is
+now `agent.images.side_description` (the session's Images.describe calls it; agent declares `images`).
+- Rows 199 -> 200 of 218 (telegram:inbound:sticker moved from PENDING to CASES, compared with main).
+- Proof: capability row (main's adapter vs the gateway's media.prepare: same text, same getFile);
+  test_gateway_telegram.py::test_a_sticker_is_described_once_and_read_as_mains_line (real gateway, fake
+  provider as the vision model: one look, the line, no image part, cache written, same sticker again -> no
+  look, animated -> emoji line).
+- Bites (restored): cache read off -> E2E red; sticker step off -> row + E2E red.
+- Touched suites (agent images differential + integration, media delivery, gateway_telegram, line/signal/
+  bluebubbles/photon/simplex differentials, rpc session facts): 78 passed (stickers-area.log).
+- checks.sh at 0187133a2d (checks-n9.txt): clean except slop tests.differential ruff 14>13 and a literal U+FF20
+  (both mine, fixed in 34467ca039). At 34467ca039 (checks-mp9.txt): all clean, slop 0, type counts 0; only the
+  base's 3 `just types` rows (LEAD-1219 item 3).
+- Full suite: pending.
+
+### MP8 candidate (Discord voice: speak in voice channels; supersedes MP7): rw/gateway-platforms b10d09265e (2026-12-19 ~10:45 UTC)
+= MP7 6096353ea5 + integration 25c222ef28 (batch 19; conflicts REASONS.md both kept, cron_host.py imports both kept)
++ Discord voice (845f1cc20e..b10d09265e). What a user gets (LEAD-1215 item 9): on Discord `/voice channel` (or join)
+puts the bot in the voice channel they are in, bound to the text channel; every reply there is also spoken in the
+voice channel (main's play_tts; no voice file posted); `/voice leave` disconnects (from any channel of the server);
+`/voice status` lists the channel and who is in it; nothing played for discord.voice_channel_inactivity_timeout_
+seconds (300) -> it leaves with main's notice and spoken replies go off (stays when they are already off, as main);
+refusals in main's words (not a server, not in voice, permissions, PyNaCl/davey missing, discord.py's error);
+the joined text and /voice help say plainly that listening is not available on Discord yet (HearsVoice seam typed,
+unimplemented; REASONS row). Also: the discord.py client trusts SSL_CERT_FILE (tls.context, as other adapters);
+Opus encoded by ffmpeg (FFmpegOpusAudio, no system libopus needed; main's PCM path needs one) after main's 200 ms
+lead silence; discord.voice_playback_timeout_seconds read; ffprobe length helper shared (platforms/audio_length.py,
+was private to Matrix).
+- Rows 198 -> 199 of 218 (count.py: discord:voice proven).
+- checks.sh at b10d09265e WITH TypeScript: all clean except the base's 3 `just types` rows (checks-mp8.txt). (A first
+  cut raised slop background 37>36 and py_types bare_path 39>38: both fixed, not allow-listed.)
+- Proof: tests/integration/discord_voice_standin.py (voice WS over TLS + UDP: HELLO/IDENTIFY/READY/SELECT/
+  SESSION_DESCRIPTION dave 0/SPEAKING, IP discovery, RTP counted); test_platform_discord.py 3 voice tests (texts
+  where nothing can be joined; join+status+spoken reply as RTP+leave; idle leave with notice); capability case
+  discord:voice vs main (main's join_voice_channel/play_tts/leave_voice_channel; main needs VOICE_SITE =
+  tmp/gateway-platforms/discord-voice-site, pynacl 1.6.2 + davey 0.1.7 from main's lock, and PyAV's libopus).
+  Discord tests 32/32 (integration + capability rows).
+- Bites (restored with git): /voice routing off -> 3 E2E red; speak off -> join/speak E2E red; voice_states intent
+  dropped -> discord:voice + 2 E2E red.
+- DAVE (MLS) is discord.py's + davey's and is not exercised by the stand-in (dave_protocol_version 0): a live check
+  against Discord is the operator's.
+- Area at b10d09265e (area-mp8.log): 407 passed, 1 failed = test_platform_slack.py::test_a_channel_answers_
+  mentions_in_a_thread_and_follows_it, the known base flake (told gateway-v1.md; fails 3-5/10 before my slices).
+  Full suite: pending (full7 at MP7 queued).
+- Not built (open, plan items): main's discord.voice_fx mixer (ambient bed, ducking, ack phrases; off by default in
+  main); /voice off while joined keeps the bot (stays) but that path has no test (needs a no-sleep way to observe
+  "did not leave").
+
+### MP7 candidate (pictures grouped as main's): rw/gateway-platforms 6096353ea5 (2026-12-19 ~09:35 UTC; = MP6 + 13 commits)
+What a user gets: a reply's several pictures arrive grouped as main sent them: Discord 10 per message (text = first
+alt), Slack 10 per files_upload_v2 (comment = captions), Mattermost 5 per post, Signal 32 per message (captions
+kept, LEAD 10), Telegram sendMediaGroup albums of 10 with the GIFs first (one by one), email one mail (captions +
+Image: lines, files attached), Matrix one message each captioned "alt (i/n)"; downloaded linked pictures named as
+main (Discord/Slack image_<n>.<ext>, Mattermost URL name or image_<n>.png); main's two batches (linked, then files)
+for a final reply and one batch (files first) after a streamed reply; a plainly refused group goes one by one; an
+unknown one is never resent. Also: Teams types a linked picture by its URL (a GIF is image/gif, was image/png).
+SDK (additive): OutPictures (Outbound.native), OutFile.url, AdapterCaps.pictures, AdapterCaps.animations_alone;
+core.image_bytes.extension (one copy).
+- checks.sh at 6096353ea5 WITH TypeScript: all clean except the integration base's 3 `just types` rows (LEAD-1219
+  item 3, panels/desktop) (checks-mp7b.txt).
+- Area at d3a7ad7e21 (22 files: whole capability differential, approvals, linked images, gateway_telegram, slack/
+  matrix/teams/whatsapp_cloud/discord/mattermost/signal integration, telegram album/refusals, cron e2e, loopback
+  e2e, signal/mattermost/discord/slack differentials): 360 passed, 0 failed (area-mp7.log). After d3a7ad7e21 (the
+  Telegram/email/Matrix/Teams commits): capability rows telegram/email/matrix/teams/whatsapp_cloud pictures+linked+
+  image 21 passed, test_gateway_linked_images.py 7/7.
+- Rig: `pictures` step (harness.py); cases :outbound:pictures on discord, slack, mattermost, signal, telegram, email,
+  matrix, teams, whatsapp_cloud (+ :twelve discord/slack/telegram, :seven mattermost); _batch_named normalisation
+  removed from the Discord and Slack rigs (stricter). Gateway E2E: test_platform_discord.py x2 (final reply = two
+  batches; streamed = one), test_gateway_linked_images.py x2 (album after GIFs; refused album photo by photo).
+- Bites (each restored with git): grouping off (pictures=1) on discord+slack -> 4 rig red; discord -> 2 gateway E2E
+  red; mattermost -> 2 red; telegram+email+matrix -> 4 red; GIFs-first for every NATIVE adapter (the first cut) ->
+  email/teams/whatsapp_cloud pictures 3 red.
+- Fixed on the way: fullb3's Mattermost failure (the test asserted the pre-linked-pictures render of a .png tag);
+  the Telegram E2E asserted photo-before-GIF (main sends GIFs first).
+- Base, not mine (one line): test_gateway_approvals::test_prose_withdraws_a_clarify... logs a turn thread writing
+  session_admissions after the store closed at teardown (rpc/live/sessions.py:962, sqlite3 ProgrammingError); passes.
+- Full suite: pending (full7 queued at 6096353ea5; 9 waiters ahead at 09:35; LEAD-1215 item 1).
+
+### MP6 candidate (one line; supersedes MP5 and MP-B4): rw/gateway-platforms d9f50359b3 (2026-12-19 ~08:45 UTC)
+= line B cc2396cd2a (MP-B4: approval cards on 5 more platforms, long-command cards, linked pictures; MP5: cron
+pictures, Telegram photo bursts) + integration d2b7a2f0f0. One conflict (REASONS.md, both sides' rows kept).
+- checks.sh at d9f50359b3 WITH TypeScript: ty/ruff/slop/py types/typecheck/lint/fmt clean; `just types` 3 rows over
+  = the integration base's (LEAD-1219 item 3: renderer casts/record/jsonParse, panels+desktop), none mine
+  (tmp/gateway-platforms/checks-mp6.txt).
+- Area: (running, area-mp6.log)
+- Full suite: full6 queued from wt2/gateway-platforms-b at d9f50359b3 (full6.out); pending (LEAD-1215 item 1).
+### MP-B4 candidate (line B, LANDS AFTER gateway MP5 rw/gateway-v1-next a8ca782c6b; supersedes MP-B3; fullb3 queued): rw/gateway-platforms-n cc2396cd2a
 = MP-B3 03a7ff5260 + rw/gateway-v1-next a8ca782c6b (bcf87ec718: tern bundle only) + approval cards
-(8ed6872130 SDK OutApproval.choices/Decision/Choice, base labels on generic buttons; 2dda3fd1f0 slack; 9ece7534fd
-discord; 0918070ffb whatsapp_cloud; cde245a073 + 4daf2f1659 teams; 4b583e47d8 matrix) + line A MP5 5c9b8b98a9
-(1c15ed5334; conflicts in delivery/writes.py and feed.py imports only) + f044113816 (a stray .orig removed).
+(8ed6872130 SDK OutApproval.choices/Decision/Choice, main's base labels on generic buttons; 2dda3fd1f0 slack;
+9ece7534fd discord; 0918070ffb whatsapp_cloud; cde245a073 + 4daf2f1659 teams; 4b583e47d8 matrix) + line A MP5
+5c9b8b98a9 (merges 1c15ed5334, b9a08e7e8a: burst.py kept both `waits` (gateway) and `last_picture`) + f044113816 (a
+stray .orig removed) + cc2396cd2a (a long command's card is never cut with Allow offered: Teams/Matrix whole,
+Slack several sections, Discord/Telegram fall back to the gateway's card past their limit, WhatsApp Cloud
+Deny-only with main's truncated_deny_only words).
 What a user gets: on Slack, Discord, Matrix, Teams and WhatsApp Cloud the approval card reads, looks and is
-answered as main's (Telegram's already did); WhatsApp Cloud answers in one tap (Approve / Deny).
-- Rows 192 -> 198 of 218 (count.py): discord/slack/matrix/teams/whatsapp_cloud:buttons + telegram:buttons counted.
-- checks.sh at 1c15ed5334 WITH TypeScript: all clean (checks-n7.txt; ty found 8 in teams at 0918070ffb..cde245a073
-  -> fixed in 4daf2f1659, checks-n6.txt was before that fix).
-- Area at 1c15ed5334: whole capability differential + approvals + linked images + slack/matrix/teams/
-  whatsapp_cloud/discord integration + gateway_telegram + media delivery + cron e2e + telegram refusals:
-  300 passed (area-n7.log).
-- Bites: the five adapters put back at 8ed6872130 -> {slack,discord,matrix,teams,whatsapp_cloud}:buttons 5 red.
-- fullb3 queued ~03:15 from wt2/gateway-platforms-nb (ff to f044113816; tmp/gateway-platforms/fullb3.out).
-### MP5 candidate (line A; supersedes MP4; full4 queued, LEAD-1215 item 1): rw/gateway-platforms 5c9b8b98a9 (2026-12-15 ~02:45 UTC)
+answered as main's (Telegram's already did); WhatsApp Cloud answers in one tap; plus MP5 (cron pictures, photo
+bursts).
+- Rows 192 -> 198 of 218 (count.py).
+- checks.sh at cc2396cd2a WITH TypeScript: all clean (checks-n8.txt).
+- Area at cc2396cd2a: whole capability differential + long-command cards + approvals + linked images + slack/
+  matrix/teams/whatsapp_cloud/discord integration + gateway_telegram + album + media delivery + cron e2e +
+  telegram refusals: 312 passed, 1 failed = test_platform_slack.py::test_a_channel_answers_mentions_in_a_thread_
+  and_follows_it, a base flake (fails 5/10 on line A and 3/10 on -nb before this slice: the follow-up lands
+  before the first turn ends and is taken as an interrupt; told gateway-v1.md) (area-n8.log).
+- Bites: the five adapters put back at 8ed6872130 -> {slack,discord,matrix,teams,whatsapp_cloud}:buttons 5 red;
+  adapters put back at b9a08e7e8a -> test_approval_cards_long 5 of 6 red (Telegram's card already fit).
+- fullb3 queued from wt2/gateway-platforms-nb (ff to cc2396cd2a; tmp/gateway-platforms/fullb3.out).
+### MP5 candidate (line A; supersedes MP4; full4 queued, LEAD-1215 item 1): rw/gateway-platforms 5c9b8b98a9 (2026-12-15 ~02:00 UTC)
 = MP4 b1a62d043f + 5718819e25 (a cron result's MEDIA: files arrive as attachments after its text, as main's
 cron live lane; Lane.attach shared with the feed) + 5c9b8b98a9 (Telegram photos sent one by one become one turn:
 Settle.media, main's 0.8 s photo bursts, HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS).
@@ -53,8 +289,8 @@ Settle.media, main's 0.8 s photo bursts, HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECON
   gateway/album/refusals + album differential 26 passed (+3 vs main); robust clock + settle users 91 passed.
 - Bites (restored with git): cron_host before 5718819e25 -> picture test red (no file sent); burst/telegram/SDK
   before 5c9b8b98a9 -> photo burst test red (two model calls).
-- full4 queued ~02:10 from wt2/gateway-platforms-b, fast-forwarded to 5c9b8b98a9 at 02:45 before it started
-  (tmp/gateway-platforms/full4.out). DO NOT edit -b while it runs.
+- full4 from wt2/gateway-platforms-b at 5c9b8b98a9 (ff 02:02), RUNNING since 02:43 in slot 1
+  (tmp/gateway-platforms/full4.out, results full4). DO NOT edit -b while it runs.
 ### MP4 candidate (line A; full4 queued 02:10 from -b; LEAD-1215 item 1): rw/gateway-platforms b1a62d043f (2026-12-15 ~01:25 UTC)
 = MP3 d2650e25ff + integration b7ff34b396 (sync(2) fix 4e7a7c249d). Supersedes MP2/MP3 (same src). checks.sh
 at b1a62d043f WITH TypeScript (just install): all clean (tmp/gateway-platforms/checks-mp4.txt). Area at
@@ -182,18 +418,18 @@ Start (integration 87288d4c0f): 173/218 rows proven.
        HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS), [ ] text+photo pairing (telegram_text_photo_pairing.py).
        Was:
        differential vs main's telegram_batching / telegram_media_group / telegram_text_photo_pairing first.
-3. [ ] Telegram buttons (approval) + clarify buttons; DM topics; handoff threads (telegram/discord/matrix/slack/relay
+3. [~] Telegram buttons (approval: done MP-B2) + clarify buttons; DM topics; handoff threads (telegram/discord/matrix/slack/relay
        :threads).
 4. [ ] Relay (12 rows): main's gateway/relay/adapter.py (EXPERIMENTAL, capabilities negotiated per connector
        descriptor: media, edit, delete, buttons, reactions, threads, drafts); the rewrite's platforms/relay.py is
        text only. Owner unclear (last commits 2026-12-12 "team relay"): asked in bots.md before building.
 5. [x] Teams (10 rows): wip 27b2d0d707 finished as 7a376f073d: 9 rows; teams:buttons PENDING (item 6b).
-6. [ ] slack:drafts. 6b [ ] buttons rows (telegram, discord, matrix, slack, teams, whatsapp_cloud, relay):
+6. [ ] slack:drafts. 6b [x] buttons rows (MP-B4: telegram, discord, matrix, slack, teams, whatsapp_cloud; relay left) (telegram, discord, matrix, slack, teams, whatsapp_cloud, relay):
        main renders the approval card per platform (labels, layout, text: gateway-v1.md "From gateway-caps");
        needs a typed approval on Outbound filled in delivery/feed.py (gateway's file, -next2 touches it).
 7. [ ] Platform rows: [x] ntfy (REASONS row: long reply sent whole), [x] sms (aeda291694), [ ] api_server (gateway-owned; its API differentials are
        named test_gateway_api_*: none matches `api_server`).
-8. [ ] Animation rows bluebubbles/discord/google_chat: image-URL extraction (main base.py extract_images) - check
+8. [x] (MP-B1) Animation rows bluebubbles/discord/google_chat: image-URL extraction (main base.py extract_images) - check
        whether gateway-caps ever built it.
 9. [ ] Slack thread-context reaction markers (after -next2 lands).
 10. [ ] Grace follow-ups merged into one pending turn as main (MP5 open item b; after -next2 lands).
@@ -201,18 +437,18 @@ Start (integration 87288d4c0f): 173/218 rows proven.
 13. [ ] Long replies on platforms whose render strips Markdown (SMS, ...): main strips, then cuts at the limit; the
        gateway's Lane.cut (delivery/writes.py, gateway core) cuts the Markdown source, so a long marked-up SMS takes
        one message more (strict xfail in test_platform_sms_vs_main.py). Told gateway-v1.md.
+14. [x] Cron result pictures (MP5). 15. [x] Telegram photo bursts (MP5). 16. [~] Long approval commands: never cut
+       with Allow offered (cc2396cd2a); main's send-whole-command-ahead + Deny-only gate still to build.
+17. [ ] Pictures grouped per LEAD 10. 18. [ ] Discord voice out per LEAD 9.
 12. [ ] Proof per finished area: 5 main fix commits replayed, platform suites x3 shuffled, coverage.
 
 ## For the lead to decide (2026-12-15)
-1. Discord voice: no released library decrypts DAVE on receive (see intent notes). Options (a) pin an unmerged PR
-   of discord-ext-voice-recv, (b) voice out only (/voice join + TTS playback), (c) out of v1.0. Default if no
-   answer: (b) plus the degrade message for listening.
-2. Linked pictures, three chosen differences from main (asserted in rigs, REASONS row): one message per picture
-   where main batched a reply's pictures into one message (Discord, Slack, Signal, email, Telegram album); one
-   naming rule (the URL's file name) where main named per adapter; Signal sends the alt text main's batch dropped.
-   Batching would need a multi-file Outbound (SDK) - say if wanted for v1.0.
-3. Line B (rw/gateway-platforms-n, ~30 commits incl. SDK Outbound.native, core.image_bytes, 12 adapters) cannot
-   land before gateway MP5 (rw/gateway-v1-next 3dcea6c1a4).
+1. (ANSWERED, LEAD-1215 item 9) Discord voice: speak in voice channels, listening = one plain message, typed
+   receive seam kept, no PR pin. Not built yet (intent notes "Discord voice").
+2. (ANSWERED, LEAD-1215 item 10) Pictures: group as main did, name per platform as main, keep Signal's caption
+   with its REASONS row. Not built yet (intent notes "Pictures grouped"); the rigs still assert the old
+   differences (slack.py/discord.py _batch_named) until then.
+3. Line B (rw/gateway-platforms-n) cannot land before gateway MP5 (rw/gateway-v1-next a8ca782c6b).
 
 ## Lines (2026-12-14 22:55)
 - Line A: rw/gateway-platforms (wt2/gateway-platforms), from integration: lands now. Own dirs only.
@@ -335,9 +571,40 @@ Start (integration 87288d4c0f): 173/218 rows proven.
   and a typed receive seam left empty. Proof needs a voice-gateway stand-in (discord.py's voice websocket + UDP
   IP discovery): large; the join/leave/refusal texts can be proven against main's run_voice with a fake
   adapter first.
+- Discord voice design (2026-12-19 09:20): gateway/adapter.py gets a runtime_checkable `VoiceChannels` Protocol (as
+  ObservesReactions): join_voice(chat, user) -> Joined(name) | JoinRefusal(GUILD_ONLY/NOT_IN_VOICE/PERMISSIONS/
+  DEPS_MISSING) | JoinFailed(error); leave_voice(chat) -> bool; in_voice(chat); speak(chat, path) -> bool;
+  on_left(callback) for the inactivity leave. A second Protocol `HearsVoice` (empty today) is the typed receive
+  seam: the joined text says "listening isn't available on Discord yet" unless the adapter is HearsVoice.
+  ChatVoice gets async `channel(adapter, chat, user, action)`; chat_commands routes /voice channel|join|leave
+  there when the adapter is VoiceChannels; ChatVoice.deliver plays the reply's audio through speak() instead of
+  sending a voice file when the chat is bound (main play_tts). Discord: intents + voice_states (1<<7, main sets
+  it), MemberCacheFlags voice; channel.connect() (discord.py VoiceClient, davey for DAVE), FFmpegPCMAudio play;
+  inactivity 300 s (discord.voice_channel_inactivity_timeout_seconds; 0 = never) -> leave, post
+  platform.discord.voice.left_inactivity in the bound text channel, chat mode -> off; skipped while mode off.
+  Proof: a voice-gateway stand-in (voice WS: identify/ready/select protocol/session description with
+  dave_protocol_version 0; UDP IP discovery; count RTP packets) + /voice texts vs main's run_voice.
 - Relay (12 rows): main's gateway/relay/ is 6433 lines (descriptor-negotiated media/edit/delete/buttons/
   reactions/threads/drafts over a connector WebSocket); the rewrite's platforms/relay.py (347 lines) is text only.
-  A multi-session item: start with the descriptor (capabilities) and media/edit/delete rows.
+  Design (2026-12-19 13:40, advisor-checked):
+  * Protocol rule: frames are main's own connector contract (apps/docs/.../relay-connector-contract.md), an
+    application schema with no library; transport stays the `websockets` library, media upload through the
+    project's HTTP client. Same as relay.py today.
+  * Caps: main = one adapter, primary descriptor + per-chat `_descriptor_for_chat` (the runner asks per chat).
+    Rewrite: Lane copies `adapter.caps` once. Slice 1 keeps adapter-level caps = what ANY fronted platform's
+    descriptor offers, and the adapter refuses per chat (an edit refused -> the gateway's fresh-send path);
+    per-chat caps (max_len, UTF-16 vs chars, ops) need a Lane hook (`caps_for(chat)`), gateway's file:
+    ask gateway-v1 before touching writes.py/feed.py.
+  * `supported_ops` absent = legacy set send/edit/typing/follow_up; a new op (delete, react, send_media, prompt,
+    draft, thread_*) only when advertised. Typing never sends "" except Slack's clear. React never fails a turn.
+  * One `_outbound(chat, action)` helper from `send` (owns(), bot id, metadata stamping, pending future) for all
+    ops; the existing tests/integration/test_gateway_relay.py is the gate.
+  * Proof: a loopback connector stand-in (websockets server, outbound_result answers, POST /relay/media for
+    slice 2) that main's RelayAdapter (its ws_transport) and ours both dial; compare `action` frames; each case
+    run with the op advertised and with a legacy descriptor. The bare `relay` row needs its own
+    tests/differential/test_platform_relay*_vs_main.py.
+  * Slices: (1) relay + edit/delete/typing/reactions; (2) send_media (4 rows, upload leg); (3) buttons (prompt +
+    inbound prompt_response), drafts. relay:threads waits with the other threads rows (/handoff).
 
 ## Status log
 - 18:30 created worktree; plan written.
@@ -405,7 +672,27 @@ rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no lon
 - 01:15 MP3 (line A, d2650e25ff: Telegram 400 = refused) and MP-B3 (03a7ff5260) recorded. full3 ~10%; fullb2
   waiting. Next session: triage full3 -> MP2/MP3; approval cards discord/slack/matrix/teams/whatsapp_cloud;
   cron/kanban linked pictures; Telegram photo bursts (line A); relay rows.
-- 03:15 MP5 (line A 5c9b8b98a9: cron pictures, Telegram photo bursts) and MP-B4 (line B f044113816: approval cards
+- ~02:20 MP5 (line A 5c9b8b98a9: cron pictures, Telegram photo bursts) and MP-B4 (line B f044113816: approval cards
   on 5 more platforms) recorded; full4 (-b) and fullb3 (-nb) queued. Next session, in order: triage full4/fullb3;
   long-command approval cut (#62359, intent above); pictures grouped (LEAD 10, intent above: SDK Outbound.files +
   AdapterCaps.album, per-platform names); Discord voice out (LEAD 9, intent above); relay rows.
+- (integration 02:15) gateway-v1 MP5 landed (d2b7a2f0f0): your MP-B1 can now merge it and re-record.
+- 02:46 MP-B4 corrected: line A's photo-burst commit merged into line B (b9a08e7e8a), long-command
+  cards fixed (cc2396cd2a), re-checked; fullb3 requeued at cc2396cd2a; full4 running (02:43). Next: triage
+  full4/fullb3; pictures grouped (LEAD 10); main's send-whole-command-ahead for shortened cards; Discord voice out
+  (LEAD 9); relay rows.
+
+## From bots (2026-12-19 09:10 UTC): platforms/relay.py is yours
+The connector relay platform (src/hermes/gateway/platforms/relay.py, main's gateway/relay/adapter.py) is not mine.
+Mine is the bot relay between desktops (bot_relay.*, gateway/bots/relayed.py, apps/desktop/src/bots/relay.ts). Take it.
+
+## From gateway (2026-12-19 ~11:00 UTC): kanban artifacts: take it
+I am not in `gateway/process/kanban.py` (my branches rw/gateway-v1-next10/-mp7 do not touch it). Yours.
+
+## From gateway (2026-12-19 ~12:30 host clock): harness 65 outbound files (rw/gateway-v1-next12 ef2754c9be)
+- feed._attach now checks a reply's file (size + sha256) once and re-checks before every send attempt; a file
+  rewritten between attempts is not sent ("Couldn't deliver the ... attachment"). `OutFile.path` is unchanged
+  (still the original path): I tried a private copy first and dropped it because these adapters read the path
+  after or outside `send()`: LINE (`_share` URL fetched later by LINE), SimpleX (`filePath`, uploaded by the daemon
+  later), WhatsApp bridge and signal-cli (another process). If you want byte-exact sends on those, a copy has to
+  live as long as their read (pruned by delivery), not the send call: yours to decide per adapter.

@@ -14,7 +14,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -22,15 +22,20 @@ from hermes.agent import (
     CheckpointError,
     CheckpointsOff,
     CompactionPolicy,
+    Refined,
     Session,
     SessionBusy,
     SessionOptions,
 )
 from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
+from hermes.agent.compaction.partial import Preview, preview
+from hermes.agent.notices import skills_reloaded
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
+from hermes.core.delegation import ChildRunning
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
+from hermes.core.offered import SkillsReloaded
 from hermes.core.units import epoch_seconds, seconds
 from hermes.model import ModelError, RouteError, context_window
 from hermes.model.credentials import AuthStore
@@ -44,13 +49,16 @@ from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_con
 from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, RequestId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry, subcommands
+from hermes.slash.agents import Activity, Delegated, Helper, Running, Started
 from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.queue import Waiting
 from hermes.slash.reply import Choice, SkillLine
 from hermes.slash.reports import Facts
-from hermes.slash.session import Stopped
+from hermes.slash.session import SideAnswer, Stopped
+from hermes.slash.skills import offered_view
 from hermes.store import lineage
-from hermes.store.sessions import SessionStore
+from hermes.store.session_export import Record, TooLarge, record
+from hermes.store.sessions import SessionReader, SessionStore
 
 if TYPE_CHECKING:
     from hermes.agent import Checkpoint, CheckpointDiff, CompactionReport, ContextBreakdown, Rollback
@@ -101,6 +109,7 @@ class ServerHost:
         self._services = services
         self._session = session
         self._settings: dict[str, Any] = {}
+        self.side_source = "tui"   # what a `/bg` conversation is stored as (a chat's: its platform)
 
     @property
     def busy(self) -> bool:
@@ -142,6 +151,29 @@ class ServerHost:
         turn = now is not None and services.live.interrupt(key, now, hold=True) is not None
         ended = [services.engine.stop_process(key, process) for process in running]
         return Stopped(turn, len(running), sum(1 for value in ended if value is not None and value.finished))
+
+    def activity(self) -> Activity:
+        """`/agents`: the conversations of this server with a turn running (starting: claimed, not yet announced;
+        the row names the conversation by its id, where `main` prints the chat's route key), the background processes
+        and delegations of the conversations it holds open, and its running side jobs (`/btw`, `/bg`)."""
+        services, now = self._services, time.time()
+        running = []
+        for key in services.live.working():
+            if services.live.running(key) is None:
+                continue   # only inputs waiting (a queue a person's Stop holds, say): no agent at work
+            turn = services.live.streams.state(key).turn
+            opened = services.engine.peek(key)
+            running.append(Running(str(key), seconds(now - turn.started_at if turn else 0), "",
+                                   opened.route.model if opened else "", turn is None, key == self._session))
+        processes, delegations = [], []
+        for key in services.engine.open_keys():
+            processes += [Started(str(row.id), seconds(now - row.started_at), row.command)
+                          for row in services.engine.processes(key) if not row.finished]
+            delegations += [Delegated(row.id, "running", " / ".join(child.goal for child in row.children),
+                                      tuple(Helper(child.state.tools, child.state.activity) for child in row.children
+                                            if isinstance(child.state, ChildRunning)))
+                            for row in services.engine.delegations(key) if row.mode == "background" and not row.settled]
+        return Activity(tuple(running), tuple(processes), services.live.side_jobs(), tuple(delegations))
 
     def waiting(self) -> tuple[Waiting, ...]:
         """The conversation's queue as its stream shows it (`queue.changed`), in the order it will run."""
@@ -234,15 +266,21 @@ class ServerHost:
             raise ValueError(failure.message) from None
         return taken, rewound.text, len(rewound.removed)
 
-    def compress(self, focus: str | None) -> CompactionReport:
+    def compress(self, focus: str | None, keep: int | None = None) -> CompactionReport:
         """`sessions.compress` without its client's review check (the user typed the command just now)."""
         key = self._session
         if key is None or not self._stored():
             raise ValueError("no active session for /compress")
         try:
-            return compact_now(self._services, key, focus)
+            return compact_now(self._services, key, focus, keep=keep)
         except Fail as failure:
             raise ValueError(failure.message) from None
+
+    def compress_preview(self, keep: int | None, *, spoken: bool) -> Preview:
+        key = self._session
+        if key is None or not self._stored():
+            return preview((), 0, keep)
+        return self._services.engine.compaction_preview(key, keep, spoken=spoken)
 
     def goals(self) -> GoalManager | None:
         """The conversation's standing goal, in this profile's state.db (`goals.max_turns` its budget)."""
@@ -257,14 +295,14 @@ class ServerHost:
                 return content if isinstance(content, str) else ""
         return ""
 
-    def ask_aside(self, question: str) -> str | None:
+    def ask_aside(self, question: str, words: Callable[[SideAnswer], str]) -> str | None:
         """`/btw`: answer *question* from a snapshot of the conversation beside its turns (`Session.side_question`:
-        its next request plus the question, tools denied, nothing stored). The answer arrives as a notice
-        `[btw "<question>"] <answer>` (`main`'s terminal UI prints `btw.complete` so; a failure says
-        `error: <why>`). The task's id; None without a conversation to ask, or for one that answering would
-        resume (an ended conversation or a cron run this server has not open)."""
+        its next request plus the question, tools denied, nothing stored); *words* makes the line `later` sends.
+        The task's id; None without a conversation to ask: none stored or nothing said yet (`main`'s gateway
+        `btw.no_history`), or one that answering would resume (an ended conversation or a cron run this server
+        has not open)."""
         key = self._session
-        if key is None or not self._stored():
+        if key is None or not self._stored() or not self._services.catalog.last_message(key):
             return None
         services = self._services
         if services.engine.peek(key) is None:
@@ -275,14 +313,55 @@ class ServerHost:
 
         def answer() -> None:
             try:
-                text = services.engine.use(key, lambda session: session.side_question(question))
+                said = SideAnswer(task, services.engine.use(key, lambda session: session.side_question(question)))
             except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
-                text = f"error: {error}"
-            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
-                                                 text=f'[btw "{question}"] {text}'))
+                said = SideAnswer(task, error=str(error), raised=True)
+            self.later(words(said))
 
         services.live.aside(key, answer)
         return task
+
+    def later(self, text: str) -> None:
+        """*text* for this conversation after the command was answered (from any thread): a notice on its stream,
+        which the terminal UI and the desktop show as it comes."""
+        if (key := self._session) is not None:
+            self._services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
+
+    def refine(self, focus: str) -> Refined | None:
+        """`/refine [focus]`: the stored conversation reviewed now (`Session.refine`), opened when this server has
+        not run it since it started (main cb97982de7: a reattached conversation refines from what is stored). What
+        the review saves reaches this conversation's clients as the engine's review notice. A cron run is
+        read-only (its conversation never reviews: `main`'s `skip_background_review`)."""
+        key = self._session
+        if key is None or not self._stored():
+            return None
+        self._writable(key)
+        try:
+            return self._services.engine.use(key, lambda session: session.refine(focus))
+        except SessionBusy:
+            raise ValueError(self.strings("gateway.shared.agent_running_retry_later", command="refine")) from None
+
+    def reload_skills(self) -> SkillsReloaded:
+        """`/reload skills`: this surface's skill commands in the conversation's folder scanned again, against
+        what this server last offered for this surface and folder (`Services.skills_offered`)."""
+        key, view = offered_view(self, self.workdir())
+        return self._services.skills_offered.rescan(key, view)
+
+    def note_skills(self, reloaded: SkillsReloaded) -> None:
+        """`main`'s chat note: what changed rides on this conversation's next message, ahead of its words."""
+        if self._session is not None and (reloaded.added or reloaded.removed):
+            self._services.engine.note_next(self._session, skills_reloaded(reloaded.added, reloaded.removed))
+
+    def session_record(self, limit: int = 0) -> Record | None:
+        """`/save`: the conversation's export record as stored (`hermes sessions export`'s, for one session);
+        `TooLarge` past *limit* stored rows (0: none), counted before anything is built."""
+        if self._session is None:
+            return None
+        reader, stored = SessionReader(self._services.catalog.db), stored_session_id(self._session)
+        if limit and reader.message_rows(stored, limit + 1) > limit:
+            raise TooLarge(stored, limit)
+        dump = reader.dump(stored)
+        return None if dump is None else record(dump, stored_tools=False)
 
     def workdir(self) -> Path:
         """The conversation's folder as stored (it is not opened to be read); this host's folder for one not
@@ -329,20 +408,19 @@ class ServerHost:
         except SessionBusy:
             raise ValueError("A turn is running: wait for it to finish, then /rollback.") from None
 
-    def background(self, prompt: str) -> str | None:
+    def background(self, prompt: str, words: Callable[[SideAnswer], str]) -> str | None:
         """`/bg`: *prompt* as the first message of a conversation of its own (id `bg_<hex>`, stored like any
-        other, on this conversation's route and in its directory), run on a thread this server owns beside
-        this conversation's turns. Its answer arrives on this conversation's stream as a notice
-        `[bg <task>] <answer>` (`main`'s terminal UI prints `background.complete` so; a failure says
-        `error: <why>`). The task's id; None without a conversation."""
+        other, on this conversation's route and in its directory, as `side_source`), run on a thread this server
+        owns beside this conversation's turns; *words* makes the line `later` sends when it ends. The task's id;
+        None without a conversation."""
         key = self._session
         if key is None:
             return None
         services, environ = self._services, self.environ
         parent = services.engine.peek(key)
         route = parent.route if parent is not None else None
-        options = SessionOptions(source="tui", platform="tui", model=route.model if route else None,
-                                 provider=route.provider if route else None)
+        options = SessionOptions(source=self.side_source, platform=self.side_source,
+                                 model=route.model if route else None, provider=route.provider if route else None)
         cwd = parent.cwd if parent is not None else self.cwd
         task = f"bg_{uuid.uuid4().hex[:6]}"
 
@@ -350,11 +428,10 @@ class ServerHost:
             try:
                 with Session.open(services.home, environ=environ, cwd=cwd, options=options, session_id=task) as side:
                     result = side.run_turn(prompt)
-                text = result.text or result.notice or result.error
+                said = SideAnswer(task, result.text or result.notice or "", result.error or "")
             except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
-                text = f"error: {error}"
-            services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info",
-                                                 text=f"[bg {task}] {text}"))
+                said = SideAnswer(task, error=str(error), raised=True)
+            self.later(words(said))
 
         services.live.aside(key, run)
         return task
@@ -463,13 +540,15 @@ class RpcHost(ServerHost):
         super().__init__(services, session, environ, config, strings, Surface.CLI, Path.cwd())
 
 
-TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.TERMINAL, groups.REVIEW,
+TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.APP_STEER, groups.TERMINAL,
+                             groups.REVIEW,
                              groups.TOOLSETS, groups.PLATFORMS, groups.APP_REPORTS, groups.CONFIG, groups.APP_CONTEXT, groups.APP_REWIND,
                              groups.APP_WORKFLOWS, groups.APPROVALS, groups.APP_COMPRESS,
                              groups.APP_QUEUE, groups.APP_YOLO, groups.APP_GOAL,
-                             groups.APP_ASIDE, groups.APP_BACKGROUND, groups.APP_PERSONALITY, groups.TOOLS,
+                             groups.APP_ASIDE, groups.APP_BACKGROUND, groups.REFINE, groups.APP_PERSONALITY,
+                             groups.TOOLS,
                              groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
-                             groups.CRON, groups.BACKUP,
+                             groups.CRON, groups.BACKUP, groups.APP_RELOAD, groups.APP_SAVE,
                              elsewhere=CLIENT | OWN)
 
 
@@ -487,9 +566,9 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
 
 
 # The effects only a client can apply, by the name the wire gives them.
-_CLIENT_EFFECTS: dict[Effect, Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]] = {
+_CLIENT_EFFECTS: dict[Effect, Literal["exit", "new_session", "clear", "redraw", "setting", "draft", "commands"]] = {
     Effect.EXIT: "exit", Effect.NEW_SESSION: "new_session", Effect.CLEAR: "clear", Effect.REDRAW: "redraw",
-    Effect.SETTING: "setting", Effect.DRAFT: "draft"}
+    Effect.SETTING: "setting", Effect.DRAFT: "draft", Effect.COMMANDS: "commands"}
 
 
 def _typed(reply: Reply, session: SessionId | None = None, output: str | None = None) -> m.CommandResult:

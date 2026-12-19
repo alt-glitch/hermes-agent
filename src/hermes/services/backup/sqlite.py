@@ -11,6 +11,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from hermes.store.db import giving_way
+
 HEADER = b"SQLite format 3\x00"
 BUSY_SECONDS = 10.0
 _BUSY = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
@@ -81,12 +83,14 @@ def restore_into(staged: Path, live: Path) -> None:
     """Write the database *staged* into the existing database *live*, page by page.
 
     The live file keeps its inode, mode and owner, so a process that has it open reads the
-    restored rows on its next transaction instead of a deleted file's."""
+    restored rows on its next transaction instead of a deleted file's. A history-index build on
+    the live file gives way meanwhile (`hermes.store.db.giving_way`)."""
     source = target = None
     try:
         source = _readonly(staged)
         target = sqlite3.connect(live, timeout=BUSY_SECONDS)
-        source.backup(target)
+        with giving_way(live):
+            source.backup(target)
     except sqlite3.Error as error:
         raise OSError(f"could not write into the existing database: {error}") from error
     finally:

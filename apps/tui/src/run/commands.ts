@@ -4,10 +4,11 @@
  * registry decides what it means (`/q` is `/queue`, `/compact` is `/compress`, as on `main`).
  */
 
-import type { Command, Json } from '@hermes/wire'
+import type { Command, Json, WireClient } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { Voice } from './voice'
+import type { Wake } from './wake'
 import { INDICATOR_STYLES } from './settings'
 import type { Theme } from '../view/theme'
 
@@ -54,7 +55,7 @@ export interface ClientHost {
   /** The conversation on screen (the daily fortune's seed). */
   sessionId(): string
   /** Voice mode (the record key starts and ends a take while it is on) and the key. */
-  voice(): { readonly state: Voice; readonly key: string }
+  voice(): { readonly state: Voice; readonly key: string; readonly stopHint: string; readonly wake: Wake }
   /** `/theme-info`: the palette in use and how its light or dark side was chosen. */
   themeInfo(): {
     readonly mode: 'light' | 'dark'
@@ -290,39 +291,54 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     )
   }),
   voice: command(
-    'Voice mode: the record key talks to Hermes',
+    'Voice mode: the record key talks to Hermes, replies read aloud with tts',
     (host, word) => {
       const s = host.strings()
-      const { state: voice, key } = host.voice()
-      const action = word.toLowerCase() || (voice.on ? 'off' : 'on')
+      const { state: voice, key, stopHint } = host.voice()
+      // main's TUI: on, off and tts act; anything else (bare included) shows the status
+      const action = ['on', 'off', 'tts'].find(a => a === word.trim().toLowerCase()) ?? 'status'
       if (action === 'on') {
-        voice.on = true
+        voice.enable()
         return host.note(
           'info',
           [
-            s.t('slashCmd.session.voice.enabled'),
+            s.t(voice.tts ? 'slashCmd.session.voice.enabledWithTts' : 'slashCmd.session.voice.enabled'),
             s.t('slashCmd.session.voice.recordHint', key),
+            ...(stopHint ? [`  Say "${stopHint}" to end the voice chat.`] : []),
+            s.t('slashCmd.session.voice.ttsHint'),
             s.t('slashCmd.session.voice.offHint'),
           ].join('\n'),
         )
       }
       if (action === 'off') {
-        voice.on = false
+        voice.disable()
         return host.note('info', s.t('slashCmd.session.voice.disabled'))
       }
-      if (action === 'tts') return host.note('info', s.t('own.voiceTts'))
-      if (action !== 'status') return host.note('info', s.t('own.voiceUsage'))
-      const mode = s.t(voice.on ? 'slashCmd.session.voice.on' : 'slashCmd.session.voice.off')
+      if (action === 'tts') {
+        if (!voice.on) return host.note('info', s.t('own.voiceFirst'))
+        voice.toggleTts()
+        return host.note(
+          'info',
+          s.t(voice.tts ? 'slashCmd.session.voice.ttsEnabled' : 'slashCmd.session.voice.ttsDisabled'),
+        )
+      }
+      const on = (yes: boolean): string =>
+        s.t(yes ? 'slashCmd.session.voice.on' : 'slashCmd.session.voice.off')
       host.note(
         'info',
         [
           s.t('slashCmd.session.voice.statusTitle'),
-          s.t('slashCmd.session.voice.statusMode', mode),
-          s.t('slashCmd.session.voice.statusTts', s.t('slashCmd.session.voice.off')),
+          s.t('slashCmd.session.voice.statusMode', on(voice.on)),
+          s.t('slashCmd.session.voice.statusTts', on(voice.tts)),
           s.t('slashCmd.session.voice.statusRecordKey', key),
         ].join('\n'),
       )
     },
+    '[on|off|tts|status]',
+  ),
+  wake: command(
+    "Toggle the 'Hey Hermes' wake word listener",
+    (host, word) => host.voice().wake.command(word),
     '[on|off|status]',
   ),
   skin: command('Show or switch the skin', (host, name) => skin(host, name), '[name]'),
@@ -421,8 +437,19 @@ export function clientCommand(host: ClientHost, line: string): (() => void | Pro
   return found === undefined ? null : () => found.run(host, args)
 }
 
+/** The commands this terminal offers, as the server last listed them (`commands.list`, at start and after
+ * `/reload skills`: main's client re-reads its catalog after a reload). */
+export class Palette {
+  commands: readonly Command[] = []
+
+  async list(client: WireClient): Promise<void> {
+    const listed = await client.call('commands.list').catch(() => null)
+    if (listed !== null) this.commands = palette(listed.commands)
+  }
+}
+
 /** The palette: the server's commands, then this terminal's own that the server does not list. */
-export function palette(server: readonly Command[]): Command[] {
+function palette(server: readonly Command[]): Command[] {
   const known = new Set(server.flatMap(c => [c.name, ...c.aliases]))
   const own = Object.entries(CLIENT)
     .filter(([name]) => !known.has(name))

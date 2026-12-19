@@ -16,7 +16,9 @@ from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
 from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
+from hermes.store.maintenance import SHARED_FS, fstype, wal_reset_vulnerable
 from hermes.tools.exec import BACKENDS
+from pm import InstallError, Layout, ensure_tool, find_tool
 
 if TYPE_CHECKING:
     from hermes.core.platform import Search
@@ -53,7 +55,6 @@ ADVISORY = Advisory(
     "2026-05-12", "critical")
 DATABASES = ("state.db", "cron/executions.db", "gateway/discord_message_recovery.db", "projects.db",
              "response_store.db", "memory_store.db", "verification_evidence.db", "kanban.db")
-SHARED_FS = frozenset({"virtiofs", "9p", "nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs"})
 REPAIR = "Run `hermes pm repair`, then restart Hermes"
 
 
@@ -62,7 +63,7 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (on macOS: the TCC and Full Disk Access rows)")
     if sys.platform == "win32":
         raise NotBuilt("hermes doctor (on Windows: the gateway autostart rows)")
-    if _wal_reset_vulnerable(sqlite3.sqlite_version_info):
+    if wal_reset_vulnerable(sqlite3.sqlite_version_info):
         raise NotBuilt("hermes doctor (with a SQLite that has the WAL-reset bug: its repair hint)")
     from hermes.core.platform import is_container
 
@@ -111,11 +112,6 @@ def _serves_terminal(f: Facts) -> bool:
         return plugin_terminals(plugins).get(terminal_backend(f)) is not None
     finally:
         plugins.close()
-
-
-def _wal_reset_vulnerable(info: tuple[int, ...]) -> bool:
-    v = (*info, 0, 0, 0)[:3]
-    return not (v < (3, 7, 0) or v >= (3, 51, 3) or (3, 50, 7) <= v < (3, 51, 0) or (3, 44, 6) <= v < (3, 45, 0))
 
 
 def _unit_dir(f: Facts) -> Path:
@@ -193,7 +189,7 @@ def _journal_modes(r: Report, f: Facts) -> None:
         size = _size(path)
         if error is not None:
             r.info(f"{name}: journal mode could not be read ({error})")
-        elif mode == "wal" and (configured == "delete" or _fstype(path) in SHARED_FS):
+        elif mode == "wal" and (configured == "delete" or fstype(path) in SHARED_FS):
             raise NotBuilt("hermes doctor (a WAL database that must be converted: its holder scan)")
         elif mode == "wal":
             r.info(f"{name}: WAL journal mode ({size})")
@@ -232,23 +228,6 @@ def _size(path: Path) -> str:
         return human_bytes(path.stat().st_size)
     except OSError:
         return "size unknown"
-
-
-def _fstype(path: Path) -> str:
-    """The filesystem type of the mount holding *path*'s directory (longest mount point)."""
-    directory = os.path.dirname(os.path.realpath(path)) or "/"
-    best, kind = -1, ""
-    try:
-        lines = Path("/proc/self/mountinfo").read_text().splitlines()
-    except OSError:
-        return ""
-    for line in lines:
-        head, _, tail = line.partition(" - ")
-        fields = head.split()
-        mount = fields[4] if len(fields) >= 5 and tail else ""
-        if mount and (directory == mount or directory.startswith(mount.rstrip("/") + "/")) and len(mount) > best:
-            best, kind = len(mount), tail.split()[0].lower()
-    return kind
 
 
 def certificates(r: Report, f: Facts) -> None:
@@ -315,16 +294,37 @@ def command_installation(r: Report, f: Facts) -> None:
             r.warn(f"{display}/hermes points to wrong target", f"(→ {target}, expected → {expected})")
             tree = _checkout()
             owned = tree is not None and target in {(tree / n / "bin" / "hermes").resolve() for n in ("venv", ".venv")}
-            if owned:
-                r.issues.append(f"Broken symlink at {display}/hermes — run 'hermes doctor --fix'")
-            else:
+            if not owned:
                 r.manual.append(f"Review {display}/hermes manually; its target is user-managed and was not changed")
+            elif f.fix:
+                _relink(link, entry)
+                r.repaired(f"Fixed symlink: {display}/hermes → {entry}")
+            else:
+                r.issues.append(f"Broken symlink at {display}/hermes — run 'hermes doctor --fix'")
     elif link.exists():
         r.ok(f"{display}/hermes exists (non-symlink)")
     else:
-        r.fail(f"{display}/hermes not found", "(hermes command may not work outside the venv)",
-               issue=f"Missing {display}/hermes symlink — run 'hermes doctor --fix'")
+        r.fail(f"{display}/hermes not found", "(hermes command may not work outside the venv)")
+        if not f.fix:
+            r.issues.append(f"Missing {display}/hermes symlink — run 'hermes doctor --fix'")
+        else:
+            link_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                link.symlink_to(entry)
+            except FileExistsError:   # something published the command after the check: not ours to replace
+                r.warn(f"{display}/hermes appeared while doctor was creating it", "(left unchanged)")
+                r.manual.append(f"Rerun 'hermes doctor' to check {display}/hermes")
+            else:
+                r.repaired(f"Created symlink: {display}/hermes → {entry}")
     _on_path(r, f, (link_dir, display), entry, termux)
+
+
+def _relink(link: Path, target: Path) -> None:
+    """Point the symlink *link* at *target* in one rename: no moment without a `hermes` command."""
+    staged = link.with_name(f".{link.name}.{os.getpid()}.tmp")
+    staged.unlink(missing_ok=True)
+    staged.symlink_to(target)
+    os.replace(staged, link)
 
 
 def _checkout() -> Path | None:
@@ -462,13 +462,21 @@ def _termux(f: Facts) -> bool:
 
 def _pm_tool(f: Facts, name: str) -> str | None:
     """The binary pm has selected for *name* in this install, read from its records only."""
-    from pm import Layout, find_tool
-
     try:
         tool = find_tool(Layout.resolve(environ={**f.environ, "HERMES_HOME": str(f.path)}), name)
     except (OSError, ValueError, KeyError):
         return None
     return str(tool.binary) if tool is not None and tool.binary is not None else None
+
+
+def _install_chromium(r: Report, f: Facts) -> str | None:
+    """`--fix` fetches the pinned Chromium through pm (`main` acquires it only on --fix)."""
+    try:
+        tool = ensure_tool(Layout.resolve(environ={**f.environ, "HERMES_HOME": str(f.path)}), "chromium")
+    except (InstallError, OSError, RuntimeError) as error:
+        r.warn("Chromium install failed", f"({error})")
+        return None
+    return str(tool.binary) if tool.binary is not None else None
 
 
 def _chromium(r: Report, f: Facts, search: Search) -> None:
@@ -486,6 +494,8 @@ def _chromium(r: Report, f: Facts, search: Search) -> None:
                 "or clear it to use Hermes's Chromium.")
     else:
         found, hint = _pm_tool(f, "chromium"), ""
+        if not found and f.fix and not _termux(f):
+            found = _install_chromium(r, f)
     if found:
         r.ok("Chromium", f"({found})")
         return

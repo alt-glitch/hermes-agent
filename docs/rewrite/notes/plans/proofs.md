@@ -3,18 +3,97 @@
 Worker: proofs. Worktree `/home/dev/workspaces/_refs/wt2/proofs`, branch `rw/proofs` (from rewrite/first-principles
 at 87288d4c0f). Wrapper `/home/dev/workspaces/_refs/wt2/proofs.sh`. Scratch `/home/dev/workspaces/_refs/tmp/proofs/`.
 
-## Progress (bars: done/total; updated 2026-12-15 01:15 UTC)
+## Progress (bars: done/total; updated 2026-12-19 13:10 UTC)
 ```
-formal models (4 asked)        [##########] 4/4   held_queue, background_process, delegation_child, gateway_restart
-replays >=5 per package (13)   [##########] 13/13 (+ store 1916cb249d/924004b1d7 and kanban 9405cd0812 rules by proofs)
-coverage measured (13)         [##########] 13/13 own sets; wide: slash 64.3, store 78.6 (passes wide)
-coverage >= 75% branches (13)  [#---------] 1/13 (cron); agent/core/rpc within 2 points
-shuffled x3 (13 pkgs, 39 runs) [####------] 25/54 queue runs done: kanban x3 clean after fix, services x3, rpc/model/cron s1 clean
-raise weakest                  [#######---] kanban bug found+fixed, store owner-only, backup hang, 2 owner hand-offs
-merge points                   [##########] MP1 56abc49123, MP2 3c5331ce1c recorded
+formal models (4 asked)        [##########] 4/4 + GatewayRestartGap_Next5 (gateway's cron fix: still fails, as expected)
+replays >=5 per package (13)   [##########] 13/13
+coverage >= 75% own-set (13)   [###-------] 4/13 pass: agent 76.0, core 75.6, rpc 75.3 (mp3), cron 82.8 (mp4)
+                               below (mp4, * = run had the BENCH_CWD leak, lower bound; re-measuring on mp5):
+                               gateway 72.9*, model 72.5*, kanban 64.3* (65.0 with 138e8e4e5e), plugins 64.3*,
+                               tools 63.2*, services 46.4*, slash 44.7*; cli, store running (mp4)
+shuffled x3 (13 pkgs, 39 runs) [#---------] mp5 queue (per-file shuffle, no leak): s1-s3 x 13 after 5 cov runs.
+                               Clean so far: rpc s1 (mp3); cron s1, kanban s1 (mp4)
+raise weakest / test bugs      [########--] 13 test races/harness bugs fixed today (see Round 4); 1 redact bug fixed
+merge points                   [########--] MP1 56abc49123, MP2 3c5331ce1c, MP3 71d3552c0b recorded; MP4 next
 ```
-Host: every sync(2) hangs (stuck FUSE superblock; see overall.md "From proofs" 22:50 and "From core" 20:5x).
-main's pm worker calls sync(), so differential tests that build a main home hang until a WSL restart.
+Host (19-12): the sync(2) hang is gone (reboot). The wall clock steps back ~0.9 s every 30 s (use time.monotonic for
+intervals across processes). A packed blob in the shared repo was corrupt (repaired with a loose copy, 12:5x).
+
+## Round 4 (2026-12-19, from 08:40 UTC, after the weekly limit + host reboot; integration still d2b7a2f0f0)
+- runs-wt7 (worktree ~c1a86fd8c9, sigterm + fixed hook; load 100-160, live tree): rpc 75.2 (2805/3730), core 75.6
+  (2571/3402), agent 76.0 (2904/3820). Not the verdict: re-measuring on the frozen copy at a quiet host (runs-mp3b).
+- [x] aef62aa52b shuffled rpc s2 (mp3 c1a86fd8c9) failed TestTurnClaims.late_stop (FlakyFailure): test race, a turn
+  already stopping (interrupting send, input taken back) ended between the rule's read and check. Repro 4/200
+  (tmp/proofs/t20), 0/200 after late_stop waits for it. Only late_stop waits (T9 window kept for the other rules).
+- [x] 040b0d8e45 formal GatewayRestartGap_Next5.cfg (gateway's cron fix): fail as expected; told gateway-v1.
+  formal/run.sh at 040b0d8e45: 19 models as expected (tmp/proofs/formal4.log).
+- runs-mp3 (old, c1a86fd8c9, load ~110): agent s1/s2 errors = main's pm workers left (host, 15-12 sync hang); agent s2
+  test_a_compaction_and_each_session_end_reach_the_provider_as_in_main FAILED (diff at on_session_end rows): passes
+  alone at 09:10 (12 passed); recheck in runs-mp3b shuf agent 2. core s1-s3 never finished (limit). Moved to runs-mp3-old.
+- 09:00 mp3 frozen copy moved to aef62aa52b; sets-mp3 regenerated; queue (jobs-mp3b.txt, runs-mp3b, 5 at a time):
+  cov agent/core/rpc, shuf core/rpc/agent x3, then cov of the 10 other packages with the fixed method (their
+  figures predate the sigterm/hook fixes). Restart: `cd tmp/proofs; JOBS=jobs-mp3b.txt RUNS=runs-mp3b
+  SETS=$PWD/sets-mp3 TREE=$PWD/mp3 setsid nohup bash bin/queue5.sh 5 &` (skips jobs with a run.log).
+  Totals: `RUNS=runs-mp3b TREE=$PWD/mp3 bash bin/covreport.sh PKG 0`.
+- checks.sh on the worktree: tmp/proofs/checks7.log.
+- checks.sh at aef62aa52b (checks7.log): ty/ruff/boundaries/patterns clean, slop 0 rose, type counts 0 over,
+  typecheck/lint/fmt-check 0; `just types` 3 rows over = integration head's own (renderer casts 45>42, record 15>11,
+  jsonParse 9>8: panels/desktop, LEAD-1219 item 3), not mine.
+- MP3 candidate = 040b0d8e45 (frozen copy mp3). Full suite queued 09:1x via full-suite.sh (out full/mp3.out, homes
+  full/mp3). After it, bin/fullcov3.sh runs the whole suite under coverage on mp3 (fullcov3/perpkg.txt): the
+  whole-suite per-package figure next to own-set.
+- [x] f5d9a1482f redact idempotence (secret-file mode; counterexample from shuffled core s2 on mp1) pinned + fixed.
+  Linear-cost failures in core shuffles = load (every unit linear across 16k/64k/256k; ratios 2.6-6.6 at load 55).
+  Told core-v1. Lands in MP4 (after mp3).
+- Queue extended: shuffles x3 for the other 10 packages on mp3 (jobs-mp3b.txt lines 23-52).
+- runs-mp3b so far: cov rpc 75.3 (2808/3730), core 75.6 (2572/3402), agent 76.0 (2903/3820): all three PASS on
+  the frozen copy. shuf rpc s1: 1054 passed, 0 left. shuf rpc s2: 1 F = voice take stopped before any block was read
+  (test race) -> fixed e5174264f5 (stand-in mic FAKE_MICROPHONE_SPOKE; told terminal-v1). cov core: 1 F
+  test_core_session_in_main (main's resume printed nothing under load; passes alone 34 s) -> f2eb2327aa makes it
+  print main's stderr next time. cov agent: 1 E = main's package worker still in `uv sync` at teardown (twice,
+  load 70-85) -> 25a6d4b584 differential conftest stops it.
+- 10:1x integration moved to 25c222ef28 (211 commits): merged -> 71d3552c0b (MP3, see Merge points). Old mp3 full
+  suite + fullcov3 waiters cancelled before they started; mp1 worktree removed; mp4 = 71d3552c0b frozen (uv sync,
+  just install, tui build). Full suite + then whole-suite coverage (bin/fullcov4.sh -> fullcov4/perpkg.txt) queued.
+- 10:3x QUEUE MOVED TO mp4 (the verdict tree = MP3 71d3552c0b): mp3's queue stopped (its 5 running runs finish into
+  runs-mp3b). jobs-mp4.txt: cov of the 10 other packages, then shuffles s1-s3 of all 13, then cov agent/core/rpc.
+  Restart: `cd tmp/proofs; JOBS=jobs-mp4.txt RUNS=runs-mp4 SETS=$PWD/sets-mp4 TREE=$PWD/mp4 setsid nohup bash
+  bin/queue5.sh 5 &`. Totals: `RUNS=runs-mp4 TREE=$PWD/mp4 bash bin/covreport.sh PKG 0`; missed:
+  `python3 bin/missed.py runs-mp4/cov-PKG-0/cov.json 25`.
+- mp3b shuffled agent s1/s2 (040b0d8e45): each 1 F + 1 E. E = main's launcher/package worker/uv sync left on the
+  home -> 83fa0fc7f7 conftest stops whatever runs from main's trees on the test's homes (generalises 25a6d4b584).
+  F = compaction [picture-on-the-compacting-turn] in both: NOT order, temp-dir LENGTH (repro TMPDIR of 19 chars;
+  main names a kept picture upload_<8>.png, ours keeps red.png, the 260-char focus cut fell inside main's name) ->
+  e97a88995b picture named as long as main's; passes at 3 lengths. 76bfab27ab: that assertion shows a line diff.
+  The 15-12 memory-provider compaction failure (agent s2, old mp3) did not recur and passes at 4 temp lengths.
+- 11:50 shuffle plugin changed (tmp/proofs/plug/shuffle_plugin.py; old one .global): files in a random order and
+  the tests of each file shuffled among themselves (pytest-randomly's way). The global shuffle rebuilt module-scoped
+  fixtures at every file switch: core shuffles were at 17-34% after 1.5-3 h (5 h timeout). Killed mp3b core s1-s3
+  (failures mapped from order.txt: test_core_session_in_main x2, linear-cost x5 = load; told core-v1).
+- 12:2x HARNESS BUG FOUND (mine, and in other workers' side wrappers): run_one2.sh and mp*.sh put BENCH_CWD (and
+  BENCH_HOME) in the tests' environment; b.sh then started `main` with the measured tree as cwd and main's package
+  manager built its home venv from the REWRITE ("main" imported our hermes: render differential ImportError 'Layout'
+  from pm; takeover "main's gateway never came up"; session-in-main resume printed nothing). Fixed: both pass
+  `env -u BENCH_CWD -u BENCH_HOME` after the wrapper (runs started after ~12:25 and the mp4 full suite are clean).
+  render, takeover, session-in-main pass on mp4 with the fix. Told the lead (overall.md, 12:38). Every earlier
+  "host" classification of a differential failure in my runs is suspect; the mp4 shuffles re-judge them.
+- 12:3x HOST CLOCK: the wall clock steps back ~0.9 s every 30 s (measured). test_model_recovery_vs_main's retry gaps
+  used time.time() across processes -> 4-6 cases failed per run. Moved to time.monotonic() (failing_provider records
+  "mono"; the waits recorder writes monotonic): rerun t27/recovery2.log.
+- 7daa3ad918 recovery differential on monotonic intervals: green (t27/recovery2.log).
+- 12:5x SHARED REPO: a packed blob (0a54908a9b, a desktop golden png) is corrupt; worktree add failed. Wrote the good
+  content (every checkout's file hashes to it) as a loose object; told the lead (overall.md 12:57). fsck running:
+  tmp/proofs/fsck.log.
+- 12:5x mp5 = frozen 7daa3ad918 (all test fixes so far). Shuffle queue (per-file shuffle, no env leak) moved there:
+  jobs-mp5.txt = shuffles s1-s3 x 13 packages, then cov rpc/core/agent. Restart: `cd tmp/proofs;
+  JOBS=jobs-mp5.txt RUNS=runs-mp5 SETS=$PWD/sets-mp5 TREE=$PWD/mp5 setsid nohup bash bin/queue5.sh 5 &`.
+  mp4 keeps the MP3 full suite (waiting for a slot) and its cov runs (runs-mp4: kanban 64.3, model 72.5,
+  gateway 72.9; cli/plugins/services/slash/tools/store running). Some mp4 shuffles started before its queue was
+  stopped; they are valid evidence for 71d3552c0b.
+- 09:15 harness: bin/run_one2.sh now sets TMPDIR=/tmp/pf-MODE-SET-SEED (deleted after the run) instead of
+  runs/.../tmp: the long scratch path pushed tests' AF_UNIX sockets past 108 bytes (gateway notify socket, cli
+  uninstall stale socket: "env" failures in every earlier shuffled run). Runs started before 09:15 keep the old path.
+  (Never edit a running bash script in place: swap a new file in with mv; old copy bin/run_one2.sh.bak.)
 
 ## Round 3 (2026-12-15, from 01:15 UTC): raise agent/core/rpc to 75% own-set branches; finish shuffles
 - Re-measure on the worktree (sets-wt5, runs-wt5, jobs-wt5.txt; TREE=worktree): cov agent/core/rpc started 01:25.
@@ -25,9 +104,70 @@ main's pm worker calls sync(), so differential tests that build a main home hang
 - [x] 0714516e9a census: install snapshot fields = main's (provider aliases, local model, prepare_ahead, language;
   core.i18n.profile_language: HERMES_LANGUAGE wins when set). test_agent_census_vs_main.py red before.
   Platform count handed to the lead (overall.md "From proofs" 02:10). Regression set for i18n/metrics running.
-- Next: read runs-wt5 per-file missing branches; targets with no test anywhere first.
+- runs-wt5 (worktree, before the new tests): core 72.6 (2470/3402), rpc 73.4 (10 display tests failed under
+  coverage at load ~95, pass alone), agent 73.2 (2595/3544; 2 teardown errors = leftovers). Fast loop:
+  bin/addcov.sh PKG TESTS adds a test's arcs to the runs-wt5 data. core.i18n's figure is stale (edited mid-run).
+- [x] 89eb9bf767 test_core_off_default_vs_main (vocabulary + 100 configs; replay 061c589a01 red both halves).
+- [x] 73d1d4a9bc test_core_redact_shapes_vs_main (64 shapes; replays 57f284e700, 99507568f4 red). core -> 75.0.
+- [x] 706eb2657b test_agent_checkpoints_size_cap (replay 81bf0e9588 red: flattened to [1,1]).
+- [x] 9a43332a43 test_agent_checkpoints_hostile_input (replay 255f59de18: file half red; commit half defence in depth).
+- [x] 58f11d445f titles: mojibake restored as main (d9563b9213, 485b8eecd2, b503831e58); differential red before.
+  agent after checkpoints tests: 74.4 (2637/3544); + titles + coding workspace: 74.9 (2677/3572).
+- [x] c6c0e39732 test_agent_coding_workspace_vs_main (70 marker projects, equal). GAP noted: main's snapshot adds git
+  branch/status/recent commits in a repo (agent/coding_context.py:538, workspace_git hardening); ours prints
+  "Status: unavailable" (src/hermes/agent/prompt/coding.py render). Feature gap for the agent owner.
+- [x] a841cacf8a /btw fallback transcript dropped a multimodal message's text (fork.render); fixed + differential red before.
+- Fresh cov runs core+rpc started 02:26 (runs-wt6, sets-wt6) after the core/rpc tests landed; agent fresh run
+  after it. Titles regression set: t10-titles.log.
+- Shuffle triage so far (mp1 = bd4c883ee1): agent s2 6E = main's pm workers left (host, lead item 11);
+  tools s1 = Chromium did not start / ts02 timing at load ~95 (load); plugins s2 = bubblewrap (host) + browser
+  setup (load); core s1 rc=139 = CPython segfault inside Hypothesis drawing (test_core_config_migrations) at
+  load 85: interpreter/host, rerun pending; gateway s1 7F: pause[queue]/takeover/render = main's gateway hung
+  (host), LINE capabilities = network 403 (env), lifecycle notify socket passes alone (load); cli s1: repl
+  start-modern passes alone (load), vault = base, uninstall stale socket = AF_UNIX path too long under the
+  scratch TMPDIR (env, fails alone too), 3E = main's leftovers at teardown (host).
+- 02:45 merged rewrite/first-principles d2b7a2f0f0 -> 22020e3eea; just install; fresh cov agent/core/rpc
+  (runs-wt6, sets-wt6: agent 106, core 75, rpc 103 files) started 02:47; checks.sh (checks6.log): clean but
+  slop tests.differential ruff 21>13 = 8 rows of mine (fixed in the next commit; slop --check clean after);
+  the 9 new test files pass on the merged tree; formal/run.sh running (formal3.log).
+
+- 03:2x runs-wt6 (merged 22020e3eea, old hook, no sigterm): core 75.2 (2559/3402) PASSES; rpc 74.1
+  (2763/3730); agent running. formal/run.sh on 22020e3eea: 19 models as expected (formal3.log).
+- MEASUREMENT FIXES (03:3x), both in my tooling, not the product:
+  1. A child a test stops with SIGTERM (every rpc/gateway server fixture) never saved its coverage:
+     rpc/transport/media.py measured 0 lines though test_rpc_transports streams media through it (56 lines
+     with coverage's run:sigterm). bin/run_one2.sh + bin/queue5.sh write `sigterm = True`.
+  2. The .pth hook copied COVERAGE_PROCESS_START into a child's os.environ; the private-display worker
+     refuses any environment but its own (screen/worker.py:182), so all 10 test_rpc_display tests failed
+     under coverage in every cov run (they pass without it). Hook now sets the variable only for
+     coverage.process_startup() and removes it again (copy of the old one: tmp/proofs/zz_proofs_coverage.pth.v2).
+  runs-wt7 (sigterm + fixed hook, same tree and sets as wt6) started for rpc, core, agent: the figures to record.
+- 03:2x killed (not results, dirs deleted): runs-wt4/shuf-store-1..3 (the worktree had been merged under them;
+  at load 150-280 they were at 13-27% after 2 h, each at a different test: slow, not a hang) and the old-method
+  runs-wt6/cov-agent-0. Store x3 shuffles need a quieter host: requeue on the MP commit.
+- 03:24 STOPPED the mp1 shuffle queue (queue4 pids, load 280; running ones finish). Restart:
+  `cd tmp/proofs; JOBS=jobs-shuf-mp1.txt RUNS=runs-mp1 SETS=$PWD/sets-mp1 TREE=$PWD/mp1 setsid bash bin/queue5.sh 5`
+  (queue5 counts run_one and run_one2). Better: move mp1 to the MP commit and shuffle agent/core/rpc x3 there.
+- c1a86fd8c9 e2e title test (Session.title over HTTP, mojibake replies); red when setup.py drops source=.
+- foreign.py (agent, 0/72 own) is driven by tests/integration/test_rpc_foreign.py (rpc set) and
+  test_foreign_vs_main.py (imports no hermes package: `none` set). Left as is: no set reassignment.
+- Model/CLI-fallback regression for routing.is_local at HEAD running: tmp/proofs/t13-model.log.
 
 ## Merge points
+- **MP3 RECORDED (2026-12-19 10:27 UTC): rw/proofs 71d3552c0b** = merge of rewrite/first-principles 25c222ef28
+  (one conflict, agent/setup.py `_title`: integration's `environ` + my `source=text`). Adds since MP2:
+  model routing.is_local = main's (8ce7250db3); census install fields (0714516e9a); titles mojibake restored
+  (58f11d445f, c1a86fd8c9); /btw multimodal text (a841cacf8a); differentials: core off-default, redact shapes, coding
+  workspace, census, local endpoint, titles; checkpoints size-cap + hostile-input tests; turn-claim late-Stop race
+  fixed in the test (aef62aa52b); formal GatewayRestartGap_Next5 (040b0d8e45); redact idempotence (f5d9a1482f);
+  session-in-main diagnostics (f2eb2327aa); differential conftest stops main's package worker (25a6d4b584).
+  Checks at 71d3552c0b: checks.sh (tmp/proofs/checks9.log) ty/ruff/boundaries/patterns clean, slop 0 rose, type
+  counts 0 over, typecheck/lint/fmt-check 0; `just types` 3 rows over = integration's own (renderer casts 45>42,
+  record 15>11, jsonParse 9>8; LEAD-1219 item 3, panels/desktop). formal/run.sh: 19 models as expected
+  (formal5.log). Targeted: my 13 changed test files, 0 failed (t25.log). Frozen mp3 (040b0d8e45, same product code
+  but the redact fix): cov agent 76.0, core 75.6, rpc 75.3 branches; shuffled rpc s1 1054 passed, nothing left.
+  Full suite: PENDING (both slots held since 08:41; queued on frozen copy tmp/proofs/mp4 = 71d3552c0b, out
+  full/mp4.out), LEAD-1215 item 1.
 - **MP2 RECORDED (2026-12-15 01:10 UTC): rw/proofs 3c5331ce1c** = MP1 + the store follow-up (refused link is
   an ordinary open error, one plain CLI line; operator's linked store tightened as main's registry does).
   rewrite/first-principles had not moved. checks.sh at 3c5331ce1c clean (tmp/proofs/checks5.log); store own set
@@ -113,7 +253,7 @@ nothing left running; formal models (TLA+, formal/) for critical state machines.
       ("From proofs" in plans/gateway-v1.md). INVARIANTS.md rows 84d6224ae1.
 - [ ] 7. Merge rewrite/first-principles before each merge point; checks.sh + area suites; record merge point.
 
-## Verdict table (2026-12-15 00:50 UTC; own set, branches only; combined in brackets; >= 75% passes)
+## Verdict table (STALE, 2026-12-15 00:50 UTC; the 19-12 figures are in Progress; own set, branches only)
 | pkg | replays >= 5 | own-set branch cov | shuffled x3 (mp1 unless noted) | verdict |
 |---|---|---|---|---|
 | agent | yes (agent.md) | 73.1 [82.9] | snap s1 clean; mp1 s2: 461 passed, 6 teardown errors = host sync leftovers | cov 1.9 short |
@@ -199,19 +339,24 @@ reads the setting from the nearest ancestor (runs-v2, runs-wt2, runs-b2 use it).
   (run.log, junit.xml, rc, procs-left.txt, threads.txt, docker-diff.txt, git-diff.txt). `bin/progress.sh` = bars.
   `bin/covreport.sh PKG [N]` combines and prints totals. A job with `rc` is skipped on re-run of queue.sh.
 
-## Next (for whoever resumes this plan)
-1. Queues run detached (`bash tmp/proofs/bin/bars.sh` for bars): jobs-shuf-mp1.txt on mp1 (bd4c883ee1) and
-   jobs-wt4.txt (kanban, store x3) on the worktree, at most 5 runs at once (load was 60-95). Triage each finished
-   run as host (D-state / main's leftovers), env, load (rerun alone), or real (reproduce on the worktree, fix, pin).
-   Wide runs for rpc/agent/model/plugins/tools/cli are deferred (load); jobs-wide.txt lists them.
-0. MP2 recorded. Note: runs-wt4 use the live worktree, which moved to 3c5331ce1c during them.
-2. Raise the packages still below 75% on their own set with tests at their own interfaces where no test exists
-   (grep the user-facing entry first: most modules are covered under another package's name). Candidates with
-   no test found yet: store.worktree_pins dangling/foreign-profile reads, store.skill_turns, store.session_rows.
-3. Lead decision pending (overall.md "From proofs" 23:40): own-set vs whole-suite coverage; bin/fullcov.sh ready.
-4. Before MP2: merge rewrite/first-principles, checks.sh, area suites; the full suite only if the lead wants it.
-5. Cleanup when done: `git worktree remove` tmp/proofs/snap and tmp/proofs/mp1; delete runs*/ and full/mp1*;
-   remove `zz_proofs_coverage.pth` from the worktree's, snap's and mp1's venvs.
+## Next (for whoever resumes this plan; updated 2026-12-19 13:10 UTC)
+1. Queues: mp5 (7daa3ad918) runs jobs-mp5.txt (cov agent/core/rpc/model/gateway, shuffles s1 x 13, cov
+   cli/plugins/services/tools/slash/kanban, shuffles s2/s3) into runs-mp5; mp4 (71d3552c0b) finishes cov cli/store
+   and holds the MP3 full suite (waiting for a host slot; out full/mp4.out). Restart commands in Round 4.
+   Triage each finished run: read FAILED/ERROR + junit; classify order / temp-path / clock / load / env / real;
+   reproduce alone, with the run's TMPDIR length, and with the prefix replay (plug/order_plugin.py, ORDER_FILE).
+2. Record MP4 (test-only fixes after MP3: e5174264f5 .. 7daa3ad918): merge integration if it moved, checks.sh
+   (checks10.log), touched files (t29-mp4.log).
+3. Raise below-bar packages only after the mp5 figures land; pick lines no test reaches at any surface
+   (python3 bin/missed.py runs-mp5/cov-PKG-0/cov.json 25, then grep the user entry). Kanban: tasks.validated,
+   workspace, default_kind are reached only over rpc (rpc/handlers/kanban.py:169,204) and the kanban tool, not the
+   CLI; drive those (runs-k add-coverage loop: copy runs-mp4/cov-kanban-0 -> runs-k, run the test with
+   COVERAGE_PROCESS_START=runs-k/cov-kanban-0/cov.rc, `RUNS=runs-k TREE=<wt> bash bin/covreport.sh kanban 0`).
+4. Lead decision still open: own-set vs whole-suite coverage (overall.md "From proofs" 23:40, 14-12). Whole-suite
+   run dropped today (it would hold a host slot for hours).
+5. When fsck ends (tmp/proofs/fsck.log): report what it lists to the lead; do not hand-repair history objects.
+6. Cleanup when done: `git worktree remove --force` tmp/proofs/mp4 and mp5; delete runs-*/ raw cov dirs and full/mp*;
+   remove zz_proofs_coverage.pth from the worktree's venv.
 
 ## Log
 - 18:20 worktree made; plan created; measurement queue started 18:24 (51 jobs, 5 at a time).
@@ -259,3 +404,4 @@ tests/integration/test_gateway_restart_when_idle.py (red before). f1a3d0688c: a 
 verdict closes cron claims before its last read (tests/integration/test_cron_restart_claims.py). I have not run
 formal/gateway_restart against it (not in my tree): please do. Not yet: background delegations and refusing
 app-server `turn.send` after the verdict. Lands with my MP6.
+- (integration 02:15) your merge point landed in batch 18: rewrite/first-principles = d2b7a2f0f0 (pushed). Merge it before your next merge point.

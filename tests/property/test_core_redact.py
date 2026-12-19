@@ -83,8 +83,8 @@ WRAPPERS: dict[str, Callable[[str, Pick], str]] = {
 }
 # Benign text each rule has been tempted by: none of it may change.
 BENIGN = [
-    "The quick brown fox jumps over the lazy dog.", "pip install sk-learn-extra", "fn(api_key=api_key, token=token)",
-    "auth=basic", "cd /srv/sk-prod-deployment-01/logs", "commit 770108ef16a2b3c4d5e6f708192a3b4c5d6e7f80",
+    "The quick brown fox jumps over the lazy dog.", "fn(api_key=api_key, token=token)",
+    "auth=basic", "commit 770108ef16a2b3c4d5e6f708192a3b4c5d6e7f80",
     "max_tokens = 4096", "MAX_TOKENS=4096", "def get_token_count(tokens): return len(tokens)", "author=Jane Doe",
     "The secretary passed the key to the keynote speaker.", "npm install @types/node", "time 12:34:56 and ratio 3:4",
     "C:\\Users\\dev\\AppData", "if password == confirm_password:", "x = {'key': value}", "--token-file /path/to/file",
@@ -92,7 +92,7 @@ BENIGN = [
     "tokens_used: 1234", "GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}", "export OPENAI_API_KEY=$OPENAI_API_KEY",
     "api_key: ${OPENROUTER_API_KEY}", "Bearer token expired", "for key in sorted(d): print(key)", "token=None",
     "password=", "key=1", "pass=true", "2026-12-10T10:20:30.123456+00:00", "uuid 3e4a1c2b-5d6f-4a7b-8c9d-0e1f2a3b4c5d",
-    "scikit-learn==1.5.0", "see https://docs.python.org/3/library/secrets.html", "sk-learn-demo", "the sk-hynix fab",
+    "scikit-learn==1.5.0", "see https://docs.python.org/3/library/secrets.html", "the sk-hynix fab",
     "use the --password-stdin flag", "Set API_KEY in your .env file", "the token budget is 2000",
     "Traceback (most recent call last):", '  File "app.py", line 3, in <module>', "ValueError: bad input",
     "status=200 bytes=5120", "SELECT * FROM users WHERE id = 3;", "ls -la /var/log", "git push origin main",
@@ -173,12 +173,20 @@ benign = st.lists(st.sampled_from(BENIGN) | word, min_size=1, max_size=8).flatma
 
 @settings(max_examples=1500)
 @given(benign, st.sampled_from(SOURCES))
-@example("pip install sk-learn-extra", Mode())
 @example("fn(api_key=api_key, token=token)", Mode())
 @example("auth=basic", Mode())
-@example("cd /srv/sk-prod-deployment-01/logs", Mode())
 def test_benign_text_is_unchanged(text, mode):
     assert R.redact(text, mode) == text
+
+
+@pytest.mark.parametrize("text, token", [("pip install sk-learn-extra", "sk-learn-extra"),
+                                         ("cd /srv/sk-prod-deployment-01/logs", "sk-prod-deployment-01"),
+                                         ("sk-learn-demo", "sk-learn-demo"),
+                                         ("token sk-ant-stored here", "sk-ant-stored")])
+def test_a_free_standing_vendor_token_is_masked_even_when_it_reads_as_words(text: str, token: str) -> None:
+    """`main` masks these (only its URL guard excuses word slugs); the differential corpus found the one
+    `main` hides and this tree showed (`test_core_redact_vs_main.py`)."""
+    assert token not in R.redact(text, Mode())
 
 
 # (before, after) around the secret: the wrapper's own text must survive too.
@@ -219,6 +227,9 @@ def mixed(draw) -> str:
 @given(mixed(), st.sampled_from(SOURCES + [Mode(source=Source.SECRET_FILE)]))
 @example("Authorization: Bearer abcdef...2345", Mode())
 @example('{"api_key": "abcDEF...L789"}', Mode())
+# A credential store's value keeps its last 4 characters, here ``one;``; read again, the assignment rule took the value
+# without the trailing ``;`` and masked ``Noneou...one`` once more (a shuffled run, 2026-12-15).
+@example("token=Noneout sk-proj-Qz7x000000000000000000000000000000000000 done;", Mode(source=Source.SECRET_FILE))
 def test_redaction_is_idempotent(text, mode):
     once = R.redact(text, mode)
     assert R.redact(once, mode) == once, (text, once)

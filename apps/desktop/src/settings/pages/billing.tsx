@@ -1,12 +1,13 @@
 /** The active profile's Nous balance and plan, independent of this machine's Cloud session. */
 import type { BillingState } from '@hermes/wire'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { Button, Card, Section } from '../blocks'
 import { useProviderAccounts } from '../provider-accounts'
 import { SignIn } from '../provider-login'
 import { SettingRow } from '../row'
+import { KeepGoingRow } from './billing-keep-going'
 
 const dollars = (value: string | null): string =>
   value === null
@@ -51,7 +52,15 @@ const Connect = ({ guest, reload }: { readonly guest: boolean; readonly reload: 
   )
 }
 
-const Plan = ({ data }: { readonly data: BillingState }) => {
+const Plan = ({
+  data,
+  reload,
+  hold,
+}: {
+  readonly data: BillingState
+  readonly reload: () => void
+  readonly hold: (held: boolean) => void
+}) => {
   const { t, bridge } = useServices()
   const [failed, setFailed] = useState<string | null>(null)
   const open = (topup = false) => {
@@ -135,12 +144,8 @@ const Plan = ({ data }: { readonly data: BillingState }) => {
               control={toggle(data.auto_refill)}
             />
           )}
-          {data.keep_going !== null && (
-            <SettingRow
-              label={t.t('settings.billing.keepGoingOnCredits.title')}
-              control={toggle(data.keep_going)}
-            />
-          )}
+          {/* Window plans only (null for other plans and non-admins). */}
+          {data.keep_going !== null && <KeepGoingRow enabled={data.keep_going} reload={reload} hold={hold} />}
         </Card>
         {failed && <p role="alert">{failed}</p>}
       </Section>
@@ -178,11 +183,17 @@ export const BillingPage = () => {
   const [data, setData] = useState<BillingState | null>(null)
   const [revision, setRevision] = useState(0)
   const reload = () => setRevision(previous => previous + 1)
+  // While a Remote Spending approval is in flight the login is about to be swapped: a background read on the old
+  // one can be refused and collapse the page, the row that started the approval included (main's $stepUpInFlight).
+  const approvals = useRef(0)
+  const hold = (held: boolean) => {
+    approvals.current = Math.max(0, approvals.current + (held ? 1 : -1))
+  }
   useEffect(() => {
     let active = true
     let busy = false
     const fetch = async () => {
-      if (busy || document.hidden) return
+      if (busy || document.hidden || approvals.current > 0) return
       busy = true
       try {
         const next = await (await backends.client()).call('billing.state')
@@ -245,7 +256,7 @@ export const BillingPage = () => {
         <Connect guest={guest} reload={reload} />
       ) : null}
       {summary}
-      {ready && <Plan data={data} />}
+      {ready && <Plan data={data} reload={reload} hold={hold} />}
     </div>
   )
 }

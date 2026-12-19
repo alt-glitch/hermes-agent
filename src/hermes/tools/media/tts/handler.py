@@ -235,7 +235,7 @@ def _output_base(raw: Any, plan: _Plan, ctx: ToolContext) -> Path | str:
             return refusal(f"output_path contains '..' traversal component: {given}. Use an absolute path or one "
                            "relative to the current directory without '..'.")
         path = Path(expand_user(given, ctx.environ))
-        path = path if path.is_absolute() else ctx.cwd / path
+        path = path if path.is_absolute() else ctx.workdir / path
         if plan.command is not None:
             path = path.with_suffix("." + _command_format(plan.command))
         if _protected(given, path, ctx):

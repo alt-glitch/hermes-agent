@@ -15,6 +15,7 @@ admission is closed. Invariant `NothingCutOff`: when the process stops for the r
 | `GatewayRestartOld_LateClose.cfg` | `main` before 3fed600eba: admission closed one step after the idle verdict; a turn admitted in between was interrupted | fail |
 | `GatewayRestartGap_Counted.cfg` | the rewrite at 87288d4c0f: `Runtime.work` counts Live's sessions only (chat and rpc turns), not a running cron job or a background delegation | fail |
 | `GatewayRestartGap_Rpc.cfg` | the rewrite at 87288d4c0f with everything counted: `Runtime.closing` gates platform messages only; an rpc send between the verdict and `Live.close` (the shutdown's `notify_stopping` awaits) starts a turn the stop then interrupts | fail |
+| `GatewayRestartGap_Next5.cfg` | the gateway workstream's rw/gateway-v1-next5 (7a6612746b, f1a3d0688c): a running cron job is counted and cron claims close at the verdict; a background delegation is not counted and an rpc send is not gated | fail |
 
 `GatewayRestartGap_Counted` reproduced on the real gateway: a job due now runs its turn against the fake model, SIGUSR1
 arrives, and the gateway exits at once instead of draining (`_refs/tmp/proofs/restart-cron-repro.diff`, a case for

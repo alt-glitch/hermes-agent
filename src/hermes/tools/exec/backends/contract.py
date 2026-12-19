@@ -83,11 +83,34 @@ class Yielding(Protocol):
 _POLL_TIMEOUT = 30.0
 
 
+class Copies(Protocol):
+    """The profile home's copy a remote backend keeps (`hermes.tools.exec.staging.Staging`)."""
+
+    base: str
+
+    def sync(self, *, force: bool = False) -> None:
+        """Bring the copy up to date before a command (at most every few seconds unless *force*; a failure is logged,
+        never raised)."""
+        ...
+
+    def pull_back(self) -> int:
+        """Bring back what was written in the copy, before the backend closes."""
+        ...
+
+
 class FileJobs:
-    """`Backend.start` for a backend without a local process handle: every background process is a `FileJob`."""
+    """`Backend.start` for a backend without a local process handle: every background process is a `FileJob`. A
+    backend on another machine keeps a copy of the profile home there (`staging`, set by the environment); its
+    `run` calls `prepared` first."""
+
+    staging: Copies | None = None
 
     def start(self: Backend, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def prepared(self) -> None:
+        if self.staging is not None:
+            self.staging.sync()
 
 
 class FileJob:

@@ -70,8 +70,7 @@ def render(rows: Sequence[Mapping[str, Any]]) -> str:
     """The fallback's transcript: newest-first fit to the budget, tool calls by name."""
     lines: list[str] = []
     for row in rows:
-        role, content = row.get("role"), row.get("content")
-        body = content.strip() if isinstance(content, str) else ""
+        role, body = row.get("role"), _text(row.get("content"))
         if role == "assistant" and row.get("tool_calls"):
             names = [(c.get("function") or {}).get("name", "?") for c in row["tool_calls"]]
             lines.append(f"ASSISTANT [called tools: {', '.join(names)}]")
@@ -87,3 +86,10 @@ def render(rows: Sequence[Mapping[str, Any]]) -> str:
     if not kept:
         return text("fork", "empty")
     return (text("fork", "omitted") if len(kept) < len(lines) else "") + "\n".join(reversed(kept))
+
+
+def _text(content: object) -> str:
+    """A message's text: a multimodal message's text parts joined (an image's text is none)."""
+    if isinstance(content, list):
+        content = " ".join(part.get("text", "") for part in content if isinstance(part, Mapping))
+    return content.strip() if isinstance(content, str) else ""

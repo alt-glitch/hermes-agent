@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, assert_never
 from hermes.core import fs
 from hermes.core.home import Home, account_home
 from hermes.model.credentials import signin, singletons
-from hermes.model.credentials.login import Console, handoff, transport
+from hermes.model.credentials.login import Console, handoff, nous, transport
 from hermes.model.credentials.oauth import system_keychain
 from hermes.model.credentials.seed import Sources
 from hermes.model.credentials.store import AuthStore, RowStatus
@@ -186,6 +186,8 @@ def login(call: Call[Services], params: m.LoginStart) -> m.LoginProgress:
         raise Fail("invalid_params", "This provider has no in-app sign-in.", path="$.id")
     if params.upgrade and params.id != "nous":
         raise Fail("invalid_params", "Only Nous has a free tier.", path="$.upgrade")
+    if params.step_up and (params.id != "nous" or params.upgrade):
+        raise Fail("invalid_params", "Only a signed-in Nous account can allow Remote Spending.", path="$.step_up")
     connection, home = call.connection, call.services.home
     sources = _sources(home)
     options = signin.SignInOptions(open_browser=False, import_shared=signin.SharedLogin.SKIP)
@@ -196,14 +198,37 @@ def login(call: Call[Services], params: m.LoginStart) -> m.LoginProgress:
         if connection.login and connection.login[1].progress().kind not in signin.TERMINAL:
             raise Fail("busy", "Finish or cancel the active sign-in first.")
         token = secrets.token_urlsafe(24)
-        if params.id == "nous":
+        if params.step_up:
+            attempt = _step_up(AuthStore.at(home.path), sources, console)
+        elif params.id == "nous":
             attempt = signin.begin_desktop_nous(AuthStore.at(home.path), sources, console, upgrade=params.upgrade,
                                                 post=transport)
         else:
             attempt = signin.begin(params.id, AuthStore(home.path / "auth.json"), sources, options, console=console,
                                    flow=plugin_signin.flow(plugin) if plugin is not None else None)
         connection.login = (token, attempt)
-    return _progress(token, attempt)
+    return _progress(token, attempt, home)
+
+
+def _step_up(store: AuthStore, sources: Sources, console: Console) -> signin.Attempt:
+    """main's `step_up_nous_billing_scope`: the device flow again on the login's own Portal, client and inference
+    URL, asking for its scopes plus `billing:manage`; the new login replaces the old one when it lands."""
+    held = store.read().provider_state("nous") or {}
+    if not held.get("access_token") or singletons.is_guest(held):
+        raise Fail("conflict", "Sign in to Nous before allowing Remote Spending.")
+    prior = [scope for scope in str(held.get("scope") or "").split() if scope] or [nous.INVOKE]
+    options = signin.SignInOptions(
+        open_browser=False, import_shared=signin.SharedLogin.SKIP,
+        scope=nous.install_scope(" ".join(dict.fromkeys([*prior, nous.BILLING])), sources.environ),
+        portal_url=str(held.get("portal_base_url") or ""), inference_url=str(held.get("inference_base_url") or ""),
+        client_id=str(held.get("client_id") or ""))
+    return signin.begin("nous", store, sources, options, console=console)
+
+
+def _remote_spending(home: Home) -> bool:
+    """Whether the stored Nous login holds `billing:manage` (main's step-up `granted`)."""
+    held = AuthStore.at(home.path).read().provider_state("nous") or {}
+    return nous.BILLING in nous.scopes(held.get("scope"))
 
 
 def _attempt(call: Call[Services], token: str) -> signin.Attempt:
@@ -214,7 +239,7 @@ def _attempt(call: Call[Services], token: str) -> signin.Attempt:
 
 
 def poll(call: Call[Services], params: m.LoginRef) -> m.LoginProgress:
-    return _progress(params.attempt, _attempt(call, params.attempt))
+    return _progress(params.attempt, _attempt(call, params.attempt), call.services.home)
 
 
 def answer(call: Call[Services], params: m.LoginAnswer) -> m.LoginProgress:
@@ -271,7 +296,7 @@ def _failure(provider: str, phase: signin.Denied | signin.Expired | signin.Faile
     return _REMEDIES.get((provider, code), f"{name} sign-in did not finish. Check your connection and retry.")
 
 
-def _progress(token: str, attempt: signin.Attempt) -> m.LoginProgress:
+def _progress(token: str, attempt: signin.Attempt, home: Home) -> m.LoginProgress:
     phase = attempt.progress()
     step: m.LoginStep
     match phase:
@@ -288,7 +313,8 @@ def _progress(token: str, attempt: signin.Attempt) -> m.LoginProgress:
             transfer = None if outcome is None else m.LoginTransfer(
                 lines=tuple(handoff.lines(outcome, app_title)), dropped_toolkits=outcome.dropped,
                 probably_moved=outcome.probably_moved)
-            step = m.LoginDone(label=phase.signed_in.label, transfer=transfer)
+            step = m.LoginDone(label=phase.signed_in.label, transfer=transfer,
+                               remote_spending=_remote_spending(home) if attempt.provider == "nous" else None)
         case signin.Denied() | signin.Expired() | signin.Failed() | signin.Cancelled():
             step = m.LoginFailure(reason=phase.kind.value, message=_failure(attempt.provider, phase))
         case _:

@@ -1,4 +1,4 @@
-import { parseId, type Event, type SessionId, type WireClient } from '@hermes/wire'
+import { parseId, type Event, type SessionId, type Unfollow, type WireClient } from '@hermes/wire'
 
 /** Only user input accepts an alias. Stored IDs (including the literal ID "latest") are exact. */
 export async function resolveResume(client: WireClient, target: string): Promise<SessionId> {
@@ -27,6 +27,8 @@ interface Reader {
   readonly session: SessionId
   ready?: Promise<boolean>
   leave?: () => void
+  /** Asks the server to end the conversation as it is left (`WireClient.endWith`). */
+  end?: (reason: NonNullable<Unfollow['end_reason']>) => void
 }
 
 /** Navigation changes the reader immediately, even before session.follow replies. */
@@ -49,11 +51,21 @@ export class SessionStream {
     return this.current?.leave !== undefined
   }
 
-  clear(): void {
+  /**
+   * Stop following the current conversation. *endReason* says the person left it for good (main's `tui_close` at
+   * /new or a switch, `tui_shutdown` at exit): the server ends it once nobody else follows it and nothing runs.
+   */
+  clear(endReason?: Unfollow['end_reason']): void {
     const old = this.current
     this.current = null
     this.failed = false
+    if (endReason) old?.end?.(endReason)
     old?.leave?.()
+  }
+
+  /** The conversation followed now (or being followed), if any. */
+  get session(): SessionId | null {
+    return this.current?.session ?? null
   }
 
   select(client: WireClient, session: SessionId, receive: (event: Event) => void): Promise<boolean> {
@@ -82,6 +94,7 @@ export class SessionStream {
       return false
     }
     this.current.leave = stop
+    this.current.end = reason => client.endWith(owner.session, reason)
     return true
   }
 }

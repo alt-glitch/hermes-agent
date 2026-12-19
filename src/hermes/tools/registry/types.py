@@ -200,8 +200,15 @@ class ToolSpec:
     - `render(schema, ctx) -> schema | None`: the per-surface schema; None drops the tool.
     - `deferred`: listed in the `tool_search` catalog instead of `tools[]`.
     - `parallel_safe`: may run concurrently with the other calls of the same round.
+    - `claims(args, ctx) -> tuple[rounds.Claim, ...]`: the paths a call reads or writes; it runs beside the
+      round's other calls unless a claim conflicts (`hermes.tools.registry.rounds`). Empty: it runs alone.
     - `guard`: names what the approval gate must clear before the handler runs (a command line,
       a script); None means the tool needs no consent.
+    - `own_deadline`: the seconds one call may take by its author's own declaration (an MCP server's `timeout`); a
+      round's deadline never cuts it short: a call whose budget is longer runs alone (`main` f30020ed5e).
+    - `deadline_floor(args, ctx) -> float | None`: how long this call blocks by its own arguments (a foreground
+      command's timeout); the deadline of a call run alone clears it, so the tool's own timeout fires first and
+      returns what it collected (`main` e1ac37eba1).
     """
 
     name: str
@@ -212,8 +219,17 @@ class ToolSpec:
     render: Ref | None = None
     deferred: bool = False
     parallel_safe: bool = False
+    claims: Ref | None = None
     max_result_chars: int | None = None
     guard: Ref | None = None           # guard(args, ctx) -> approval Request | None: what needs consent
+    # an MCP server's or a plugin's tool: its schema is its author's promise, not a description of a handler of ours
+    # (a schema that closes the object refuses undeclared names; no bound in it is waived for a handler to clamp)
+    third_party: bool = False
+    # the parameters with rules `schema` cannot carry to a provider (a root oneOf/anyOf/allOf/enum/not):
+    # arguments are validated against these; None: `schema`'s parameters say everything
+    rules: Mapping[str, object] | None = None
+    own_deadline: float | None = None
+    deadline_floor: Ref | None = None
 
 
 class Status(enum.Enum):
@@ -226,6 +242,7 @@ class Status(enum.Enum):
     UNKNOWN_TOOL = "unknown_tool"      # no such tool on this surface or in the catalog
     NOT_RUN = "not_run"                # never started (stop, failed save): synthetic result
     OUTCOME_UNKNOWN = "outcome_unknown"  # started, result lost (stop while running): synthetic
+    TIMED_OUT = "timed_out"            # started, still running at the round's deadline (`registry.deadline`)
 
 
 type DeniedBy = Literal["person", "expired", "withdrawn", "policy", "hard_block", "hook"]
@@ -326,6 +343,14 @@ class SkillMerge:
     rewrites: list[JobRewrite] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class Workdir:
+    """Where the conversation's terminal is: the directory its last command ended in (a `cd` carries)."""
+
+    path: str                          # in the terminal's own namespace
+    host: bool                         # a directory on this host (the terminal runs here); else in a sandbox
+
+
 @dataclass(slots=True)
 class ConversationState:
     """Mutable state one conversation's tools share (read stamps for the stale-write guard,
@@ -371,6 +396,11 @@ class ConversationState:
     approved_job_revisions: tuple[str, ...] | None = None
     curator_merges: list[SkillMerge] = field(default_factory=list)
     """Local receipts for the report. Never include job details in model-facing tool results."""
+
+    workdir: Workdir | None = None
+    """The terminal's directory after its last command; None until one ended somewhere, and again once the terminal's
+    backend is replaced. The terminal writes it; relative file paths start there (`ToolContext.workdir`), as `main`
+    anchors them on the session's own terminal directory (`_authoritative_workspace_root`, 75e05d827a)."""
 
     epoch: int = 0
     """Which stretch of the conversation the model sees: it goes up each time tool results leave it (a compaction
@@ -531,6 +561,13 @@ class ToolContext:
     """True once (it is taken) when a person's message arrived while this round's tools ran: a foreground command
     still running is handed to the background so the message is not held behind it (`main` 463292351f). None:
     nobody can send one."""
+
+    @property
+    def workdir(self) -> Path:
+        """Where a relative file path starts on this host: the terminal's directory when the terminal runs here,
+        else the conversation's (`cwd`)."""
+        where = self.state.workdir
+        return Path(where.path) if where is not None and where.host else self.cwd
 
     @property
     def delegated(self) -> bool:

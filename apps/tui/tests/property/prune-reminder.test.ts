@@ -125,7 +125,7 @@ test('a late startup offer cannot undo a later decision or block the composer', 
 
 test('the notice wraps and keeps the cursor visible in a short window', async () => {
   const started = await start()
-  started.app.stop()
+  void started.app.stop()
   const { backend, launch } = started
   const hello = backend.client.hello
   if (!hello) throw new Error('No hello')
@@ -153,7 +153,7 @@ test('the notice wraps and keeps the cursor visible in a short window', async ()
   const cursor = screens.at(-1)?.cursor
   expect(cursor).toBeTruthy()
   expect(cursor?.row).toBeLessThan(size.rows)
-  app.stop()
+  void app.stop()
 })
 
 test('a replacement backend cannot inherit a different profile’s reminder', async () => {

@@ -36,6 +36,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from hermes.core.ids import stored_session_id
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.rpc import events as ev
 from hermes.rpc.artifacts import WidgetOrigin
@@ -359,9 +360,14 @@ class Live:
         self._sessions: dict[SessionId, SessionLive] = {}
         self._lock = threading.Lock()
         self._threads: set[threading.Thread] = set()
+        self._asides = 0
         self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self._holds: dict[str, frozenset[str]] = {}   # what a dead process's Stops held: adopted as held
+        # What a dead process held that only its host kept (sent before the session's row existed, so never in the
+        # ledger): its resend waits, held, as it did there. Gone once resent, or once the person releases the queue.
+        self._unsent_holds: dict[str, set[str]] = {}
+        self._lost: dict[SessionId, RequestId] = {}   # a person's turn a dead process lost, per session (`lost`)
         self.closed = False
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
         # when the turn started (the standing goal's judge, `goal_loop`).
@@ -373,7 +379,7 @@ class Live:
         # row finished, and `held` tells its sender (after `turn.finished` of the turn it waited for).
         self.paused: Callable[[], str | None] = lambda: None
         # What a person queued behind their turn that a dead process lost waits, held, for them (harness 34). A
-        # host that cannot tell its people so yet (the messaging gateway) keeps the old order: it runs on.
+        # host that cannot tell its people so keeps the old order: it runs on (`assembly.start(hold_behind_lost=)`).
         self.hold_behind_lost = True
         self.held: Callable[[SessionId, RequestId, str], None] | None = None
 
@@ -435,7 +441,8 @@ class Live:
                           skill_replay=skill_replay, unattended=params.unattended, pausable=pausable)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
-            entry.held = params.hold and live.held
+            resent = self._resent_held(params.session, params.request)
+            entry.held = (params.hold and live.held) or resent
             if live.claim is None and live.runnable() is None and not entry.held:
                 if pausable and (notice := self.paused()) is not None:
                     raise OnHold(notice)
@@ -470,6 +477,8 @@ class Live:
             if entry.held:
                 self._holds_changed_locked(params.session, live)
             self._queue_changed_locked(params.session, live)
+            if resent:   # what the dead process held, as it was there: seen before, nothing new (no ack)
+                return Receipt(request=params.request, status="queued", duplicate=True)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
 
     def completion(self, key: SessionId) -> None:
@@ -607,6 +616,8 @@ class Live:
                 return None
             for entry in live.inbox:
                 entry.held = False
+            with self._lock:
+                self._unsent_holds.pop(key, None)
             self._holds_changed_locked(key, live)
             try:
                 started = self._start_next_locked(key, live)
@@ -767,8 +778,9 @@ class Live:
         """At start: inputs a dead process started have an unknown outcome; the inputs it queued
         wait to be adopted, by their resend (a host that kept them resends them in the order they
         arrived) or by `recover`."""
-        lost = {a.session for a in self.ledger.abandon_started(self.epoch)
-                if a.payload.get("completion") is not True and a.payload.get("note") is not True}
+        people = [a for a in self.ledger.abandon_started(self.epoch)
+                  if a.payload.get("completion") is not True and a.payload.get("note") is not True]
+        lost = {a.session for a in people}
         found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
         holds = self.ledger.holds()
         # A person's turn lost with the dead process: what was queued behind it waits for them (harness 34; `main`
@@ -780,6 +792,16 @@ class Live:
                 self.ledger.hold(key, holds[key])
         with self._lock:
             self._orphans, self._holds = found, holds
+            self._unsent_holds = {key: set(held) - {request for session, request in found if session == key}
+                                  for key, held in holds.items()}
+            self._lost = {stored_session_id(a.session): RequestId(a.request) for a in people}
+
+    def lost(self) -> dict[SessionId, RequestId]:
+        """Each session whose person's turn the dead process lost (found at start, `orphans`), and that turn's
+        request (the newest, when it lost more than one): a host tells the person, who decides whether to run it
+        again (harness 34)."""
+        with self._lock:
+            return dict(self._lost)
 
     def recover(self) -> None:
         """Run every input a dead process queued that no resend has adopted yet, oldest first. Each stays an orphan
@@ -850,7 +872,25 @@ class Live:
     def aside(self, key: SessionId, work: Callable[[], None]) -> None:
         """Run *work* beside the conversation's turns (`/btw`'s side question) on a thread this server
         owns: `join` waits for it like a turn. Raises `_Closing` once the server is shutting down."""
-        self._spawn(f"aside-{key}", work, lambda: None, lambda: None)
+        def counted() -> None:
+            try:
+                work()
+            finally:
+                with self._lock:
+                    self._asides -= 1
+
+        def started() -> None:   # `_spawn` calls these under the lock
+            self._asides += 1
+
+        def failed() -> None:
+            self._asides -= 1
+
+        self._spawn(f"aside-{key}", counted, started, failed)
+
+    def side_jobs(self) -> int:
+        """How many side jobs (`aside`: `/btw`, `/bg`) are still running (`main`'s gateway async jobs)."""
+        with self._lock:
+            return self._asides
 
     def _spawn(self, name: str, work: Callable[[], None], started: Callable[[], None],
                failed: Callable[[], None]) -> None:
@@ -1038,6 +1078,16 @@ class Live:
         each)."""
         self.streams.emit(key, ev.QueueChanged(queue=_waiting(live), held=live.held))
 
+    def _resent_held(self, key: SessionId, request: RequestId) -> bool:
+        """Whether *request* is a resend of an input a dead process's Stop held that only its host kept (a steer sent
+        before the session's row existed): it waits, held, as it did there, instead of running by itself."""
+        with self._lock:
+            kept = self._unsent_holds.get(key)
+            if kept is None or request not in kept:
+                return False
+            kept.discard(request)
+            return True
+
     def _holds_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         """Store which of the session's inputs are held, so a restart holds them too: those waiting here, the steers
         a turn a person stopped has taken, and what a dead process held of the inputs not adopted yet
@@ -1047,7 +1097,9 @@ class Live:
             held |= live.claim.taken.keys()
         with self._lock:
             before = self._holds.get(key, frozenset())
-            held = frozenset(held | {request for request in before if (key, request) in self._orphans})
+            kept = self._unsent_holds.get(key, set())
+            held = frozenset(held | {request for request in before
+                                     if (key, request) in self._orphans or request in kept})
             if before == held:
                 return
             self._holds[key] = held

@@ -6,6 +6,7 @@ config.yaml. Text from outside (a reference, an error) is escaped before Rich re
 shown, not read as markup.
 """
 
+import functools
 import getpass
 import io
 import re
@@ -44,6 +45,24 @@ if TYPE_CHECKING:
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _asking[C](command: Callable[[C], int]) -> Callable[[C], int]:
+    """A command that asks at the terminal: Ctrl-C at a prompt ends it with nothing written and exit 130, not the
+    traceback `main` prints (its masked prompt raises KeyboardInterrupt to the top)."""
+    @functools.wraps(command)
+    def run(ctx: C) -> int:
+        try:
+            return command(ctx)
+        except KeyboardInterrupt:
+            print()
+            return 130
+    return run
+
+
+def _secret(prompt: str) -> str:
+    """A token typed at the terminal: one `*` per key, never the text (`main`'s masked_secret_prompt)."""
+    return getpass.getpass(prompt, echo_char="*").strip()
 
 
 def _safe(text: str) -> str:
@@ -404,8 +423,8 @@ def _rotate(ctx: Context[object], console: Console, given: str | None, token_env
             console.print(f"[red]No TTY — pass the token with {flag}.[/red]")
             return 1
         console.print(intro)
-        token = getpass.getpass(f"Paste new token ({token_env}): " if flag == "--token"
-                                else f"Paste new access token ({token_env}): ").strip()
+        token = _secret(f"Paste new token ({token_env}): " if flag == "--token"
+                        else f"Paste new access token ({token_env}): ")
     if not token:
         console.print("[red]Empty token, aborting.[/red]")
         return 1
@@ -422,6 +441,7 @@ def _rotate(ctx: Context[object], console: Console, given: str | None, token_env
     return 0
 
 
+@_asking
 def bitwarden_token(ctx: Context[BwToken]) -> int:
     if _elsewhere(ctx):
         return 1
@@ -464,6 +484,7 @@ def bitwarden_token(ctx: Context[BwToken]) -> int:
                        "bitwarden setup` (or set secrets.bitwarden.enabled: true) to turn it on.[/yellow]"))
 
 
+@_asking
 def onepassword_token(ctx: Context[OpToken]) -> int:
     if _elsewhere(ctx):
         return 1
@@ -624,6 +645,7 @@ def _defaults() -> dict[str, object]:
     return layers.effective({}, lookup=lambda _name: None)
 
 
+@_asking
 def bitwarden_setup(ctx: Context[BwSetup]) -> int:
     if _elsewhere(ctx):
         return 1
@@ -667,7 +689,7 @@ def bitwarden_setup(ctx: Context[BwSetup]) -> int:
     section = settings.bitwarden
     token_env = section.access_token_env or "BWS_ACCESS_TOKEN"
     _step(console, 2, "Provide your access token")
-    token = (args.access_token or "").strip() or getpass.getpass(f"  Paste access token ({token_env}): ").strip()
+    token = (args.access_token or "").strip() or _secret(f"  Paste access token ({token_env}): ")
     if not token:
         console.print("  [red]Empty token, aborting.[/red]")
         return 1
