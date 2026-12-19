@@ -1,6 +1,7 @@
 /**
  * One `device.exec` command run on this computer (main/user-device/executor.ts), through the real
- * bash, against what main's executor.test.ts and its history ask: output of both streams in one
+ * bash, against main's executor.test.ts cases and the fixes 46e51b2eef (a backgrounded job returns and lives),
+ * 2b9fdf8fea (no tokens or secrets in the env) and b2e65c1a3d (bash, never sh): output of both streams in one
  * buffer, stdin, the directory first (a missing one fails with 126, never runs elsewhere), the
  * timeout (124) and cancel (130) end the whole process tree, a backgrounded job does not hold the
  * answer, the last megabyte is kept, and the app's secrets never reach the command.

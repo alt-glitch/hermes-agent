@@ -1,7 +1,10 @@
 /**
  * The authority over "Execution on this computer" (main/user-device/authority.ts), driven by random
  * sequences of settings changes, consent, grants, commands, cancels and releases from several agents
- * and chats, against a model of what `main`'s authority.ts and its tests ask:
+ * and chats, against a model of main's authority.ts. main's authority.test.ts cases (a grant for its own chat,
+ * Off refuses even an older grant, Ask by default, expiry, another chat's or an unknown or released grant,
+ * another device, Always vs Ask, cancel by id, a reused exec id) are each covered here or in
+ * user-device-settings.test.ts; the replays named in the commits are mutations of this port. What is asked:
  * - a command runs only on a grant this app minted for that agent's chat, unexpired, while the agent
  *   is not Off; the agent is the profile the backend named, never the one on screen;
  * - Off denies authorize, refuses grant and exec, and stops that agent's running commands; any change

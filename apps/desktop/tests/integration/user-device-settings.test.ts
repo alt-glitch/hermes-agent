@@ -1,14 +1,16 @@
 /**
  * The saved settings of "Execution on this computer" (main/user-device/settings.ts) in `main`'s own
  * file, `user-device.json`, and the computer's facts (main/user-device/descriptor.ts) from a stand-in
- * host for each platform, as main's settings.ts and descriptor.test.ts read them.
+ * host for each platform, as main's settings.ts and descriptor.test.ts read them; and the settings channels'
+ * fix history (main df9a7845f9 a failed save changes nothing, 3c1a99bd87 and d1d88a4591 a removed connection
+ * revokes every grant even when its save fails, d34562b0aa per agent and on by default, ipc.test.ts's cases).
  */
 
 import { afterAll, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
-import { channels, userDeviceAgentKey, userDeviceDeclaration } from '@hermes/desktop-ipc'
+import { type Caller, channels, userDeviceAgentKey, userDeviceDeclaration } from '@hermes/desktop-ipc'
 
 import { type DescriptorHost, detectDeviceFacts, shellPath } from '../../main/user-device/descriptor.ts'
 import { findOnPath, UserDevices } from '../../main/user-device/index.ts'
@@ -247,4 +249,133 @@ test('a command or its stdin is not held to the consent card cap: a large file w
     stdin: big,
   }
   expect(channels['userDevice.exec'].params.parse({ connection: null, session: 's', params }).ok).toBe(true)
+})
+
+/** A window's call, as main's IPC layer hands it to a handler. */
+const CALLER: Caller = { windowId: 1 }
+
+const openDevices = async (dir: string, warnings: string[] = []) =>
+  UserDevices.open({
+    userData: dir,
+    hermesHome: join(dir, 'home'),
+    appVersion: '1.0.0',
+    platform: 'linux',
+    env: {},
+    broadcast: () => undefined,
+    log: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: (_scope, message) => void warnings.push(message),
+      error: () => undefined,
+      flush: () => undefined,
+    },
+    host: toolsDirs => host({ toolsDirs, isFile: file => file === '/bin/bash' }),
+  })
+
+/** The settings file can no longer be replaced (a folder now stands where it was). */
+const breakSaves = (dir: string): void => {
+  rmSync(join(dir, USER_DEVICE_SETTINGS_FILE))
+  mkdirSync(join(dir, USER_DEVICE_SETTINGS_FILE, 'x'), { recursive: true })
+}
+
+test('a setting that cannot be saved is not applied either (main df9a7845f9)', async () => {
+  const dir = userData()
+  const devices = await openDevices(dir)
+  breakSaves(dir)
+  const agent = { connection: 'box', profile: 'work' }
+  await expect(devices.setMode(agent, 'off')).rejects.toThrow()
+  expect(devices.state().agents).toEqual({})
+  // Still Ask: a grant is minted on the card's Allow.
+  const handlers = devices.handlers()
+  const answer = await handlers['userDevice.grant']({ agent, session: 's', scope: 'once' }, CALLER)
+  expect(answer.ok).toBe(true)
+})
+
+test("a removed connection's grants are revoked even when its settings cannot be saved (main 3c1a99bd87)", async () => {
+  const dir = userData()
+  const warnings: string[] = []
+  const devices = await openDevices(dir, warnings)
+  const agent = { connection: 'box', profile: 'work' }
+  await devices.setMode(agent, 'always')
+  const handlers = devices.handlers()
+  const caller = CALLER
+  const deviceId = devices.state().descriptor.device_id
+  const granted = await handlers['userDevice.authorize'](
+    { connection: 'box', session: 's', params: { device_id: deviceId, profile: 'work' } },
+    caller,
+  )
+  if (!granted.ok || !('grant' in granted.result)) throw new Error('no grant')
+  breakSaves(dir)
+  await devices.forgetConnection('box')
+  expect(warnings).toEqual(["could not forget a removed connection's settings"])
+  expect(devices.state().agents).toEqual({})
+  expect(
+    await handlers['userDevice.release'](
+      {
+        connection: 'box',
+        session: 's',
+        params: { device_id: deviceId, profile: 'work', grant: granted.result.grant },
+      },
+      caller,
+    ),
+  ).toEqual({ ok: true, result: { released: false } })
+})
+
+test("a removed connection ends an Ask agent's grants too: no saved setting is needed to revoke them", async () => {
+  const devices = await openDevices(userData())
+  const handlers = devices.handlers()
+  const deviceId = devices.state().descriptor.device_id
+  const agent = { connection: 'box', profile: 'asked' }
+  const granted = await handlers['userDevice.grant']({ agent, session: 's', scope: 'session' }, CALLER)
+  if (!granted.ok || !('grant' in granted.result)) throw new Error('no grant')
+  await devices.forgetConnection('box')
+  expect(
+    await handlers['userDevice.release'](
+      {
+        connection: 'box',
+        session: 's',
+        params: { device_id: deviceId, profile: 'asked', grant: granted.result.grant },
+      },
+      CALLER,
+    ),
+  ).toEqual({ ok: true, result: { released: false } })
+})
+
+test('a deleted Always agent leaves nothing for a newcomer under its name: Ask, and the old grant is gone', async () => {
+  const devices = await openDevices(userData())
+  const handlers = devices.handlers()
+  const deviceId = devices.state().descriptor.device_id
+  const agent = { connection: null, profile: 'gone' }
+  await devices.setMode(agent, 'always')
+  const old = await handlers['userDevice.authorize'](
+    { connection: null, session: 's', params: { device_id: deviceId, profile: 'gone' } },
+    CALLER,
+  )
+  if (!old.ok || !('grant' in old.result)) throw new Error('no grant')
+  await devices.forgetAgent(agent, null)
+  expect(
+    await handlers['userDevice.authorize'](
+      { connection: null, session: 's', params: { device_id: deviceId, profile: 'gone' } },
+      CALLER,
+    ),
+  ).toEqual({ ok: true, result: { ask: true } })
+  expect(
+    await handlers['userDevice.release'](
+      {
+        connection: null,
+        session: 's',
+        params: { device_id: deviceId, profile: 'gone', grant: old.result.grant },
+      },
+      CALLER,
+    ),
+  ).toEqual({ ok: true, result: { released: false } })
+})
+
+test('bash outside /bin and /usr/bin is found on PATH', () => {
+  const facts = detectDeviceFacts(
+    host({ findOnPath: command => (command === 'bash' ? '/opt/homebrew/bin/bash' : null) }),
+    'd',
+  )
+  expect(facts.shell).toBe('/opt/homebrew/bin/bash')
+  expect(facts.descriptor.shell_available).toBe(true)
 })
