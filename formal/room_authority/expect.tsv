@@ -1,0 +1,3 @@
+RoomAuthority.tla RoomAuthority.cfg pass
+RoomAuthority.tla RoomAuthorityOld_EpochRegression.cfg fail:EpochMonotone
+RoomAuthority.tla RoomAuthorityOld_RewoundSnapshot.cfg fail:SnapshotNeverRewinds
