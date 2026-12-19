@@ -1,0 +1,101 @@
+"""The room's home talking to a member's gateway on another computer (main's tui_gateway/hosted_room_peer_http.py
+`PeerRunsHTTPClient`): every call carries the seat's grant (`Authorization: HermesRoom <grant>`) to the endpoint the
+member's catalog advertised, and nowhere else. Redirects are never followed, so the grant cannot leave that origin.
+
+A failure says what the home may do next: `retryable` (the link may come back), `ambiguous` (a POST whose outcome is
+unknown: it may have been admitted, so it must never be sent as a new one), and the member gateway's own error code
+(`invalid_room_grant`, `room_reauthorization_required`, ...), as main's client classifies them.
+"""
+
+import json
+
+import httpx
+
+from hermes.core.json import JsonObject
+from hermes.gateway.bots import grants
+
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_ERROR_BYTES = 16 * 1024
+TIMEOUT_SECONDS = 30.0
+USER_AGENT = "Hermes-RoomLink/1.0"
+
+
+class PeerError(Exception):
+    """A member gateway call that did not give an answer the home can use."""
+
+    def __init__(self, message: str, *, status: int | None = None, code: str | None = None, retryable: bool = False,
+                 ambiguous: bool = False) -> None:
+        super().__init__(message)
+        self.status, self.code, self.retryable, self.ambiguous = status, code, retryable, ambiguous
+
+
+def _code(body: bytes) -> str | None:
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return None
+    error = payload.get("error") if isinstance(payload, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) and 0 < len(code) <= 128 else None
+
+
+class PeerClient:
+    """One member gateway's RoomLink API, at the endpoint a pinned catalog advertised."""
+
+    def __init__(self, base_url: str, *, transport: httpx.BaseTransport | None = None,
+                 timeout: float = TIMEOUT_SECONDS) -> None:
+        self.base_url, self.transport_security = grants.link_url(base_url)
+        self._http = httpx.Client(base_url=self.base_url, timeout=timeout, follow_redirects=False,
+                                  transport=transport, headers={"User-Agent": USER_AGENT})
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> PeerClient:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def call(self, method: str, path: str, grant: str, body: JsonObject | None = None) -> JsonObject:
+        ambiguous = method == "POST"
+        try:
+            with self._http.stream(method, path, json=body,
+                                   headers={"Authorization": f"HermesRoom {grant}"}) as response:
+                limit = MAX_RESPONSE_BYTES if response.is_success else MAX_ERROR_BYTES
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    data += chunk
+                    if len(data) > limit:
+                        raise PeerError("peer response exceeded the RoomLink size limit",
+                                        retryable=ambiguous, ambiguous=ambiguous)
+        except httpx.TimeoutException as error:
+            raise PeerError("peer RoomLink endpoint timed out", retryable=True, ambiguous=ambiguous) from error
+        except httpx.TransportError as error:
+            # Refused before a byte was sent: nothing was admitted.
+            sent = not isinstance(error, httpx.ConnectError)
+            raise PeerError("peer RoomLink endpoint is unreachable", retryable=True,
+                            ambiguous=ambiguous and sent) from error
+        status = response.status_code
+        if not response.is_success:
+            code = _code(bytes(data))
+            conflict = status == 409 and code in (None, "idempotency_key_conflict")
+            raise PeerError(f"peer rejected {method} {path} with HTTP {status}", status=status, code=code,
+                            retryable=status in (408, 425, 429) or status >= 500,
+                            ambiguous=ambiguous and (status >= 500 or conflict))
+        try:
+            payload = json.loads(bytes(data))
+        except ValueError as error:
+            raise PeerError("peer returned non-JSON data", retryable=ambiguous,
+                            ambiguous=ambiguous) from error
+        if not isinstance(payload, dict):
+            raise PeerError("peer returned a non-object response", retryable=ambiguous, ambiguous=ambiguous)
+        return payload
+
+    def probe(self, grant: str) -> JsonObject:
+        """The member gateway's live catalog and the seat this grant names (`GET /v1/room-members/capabilities`)."""
+        return self.call("GET", "/v1/room-members/capabilities", grant)
+
+    def revoke(self, grant: str) -> JsonObject:
+        """Fence every grant of the seat this one names (`POST /v1/room-members/grants/revoke`)."""
+        return self.call("POST", "/v1/room-members/grants/revoke", grant, {})

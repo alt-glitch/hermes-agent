@@ -10,12 +10,15 @@ import re
 import sqlite3
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, NewType
 
-from hermes.store import room_files
+from hermes.core.units import epoch_seconds
+from hermes.store import room_files, room_links
 from hermes.store.room_files import GroupAttachment as GroupAttachment
 from hermes.store.room_files import PublishedFile, manifest, published
+from hermes.store.room_links import RoomLinkRow
 
 if TYPE_CHECKING:
     from hermes.store.db import Database
@@ -626,6 +629,41 @@ class RoomBook:
         if row is None:
             raise Refused("This group is unavailable on this gateway.")
         return row
+
+    def seat(self, room: RoomId, member_id: str) -> tuple[Group, GroupMember | None, bool]:
+        """A group this owner hosts here, live or ended, its member *member_id* and whether it was disbanded."""
+        def read(conn: sqlite3.Connection) -> tuple[Group, GroupMember | None, bool]:
+            row = _rows(conn).execute(_GROUPS + " JOIN state_meta m ON m.key = ? || r.room_id"
+                                      " WHERE r.room_id = ? AND r.authority_gateway_id = ? AND m.value = ?",
+                                      (OWNER_PREFIX, room, self.authority, self.owner)).fetchone()
+            if row is None:
+                raise Refused("This group is unavailable on this gateway.")
+            group = _group(row)
+            member = next((m for m in group.members if m.member_id == member_id), None)
+            return group, member, row["disbanded_at"] is not None
+        return self.db.read(read)
+
+    def link(self, room: RoomId, epoch: int, member_id: str, route: Callable[[str, str], RoomLinkRow],
+             expiry: Callable[[str], float]) -> bool:
+        """Store the route to a peer member, built from its route identity (kept from an earlier route), only while
+        the group is live under the authority *epoch* it was checked against. False when it ended or moved."""
+        def write(conn: sqlite3.Connection) -> bool:
+            try:
+                group = _group(self._read(conn, room))
+            except Refused:
+                return False
+            if group.epoch != epoch:
+                return False
+            row = route(*room_links.route_identity(conn, home=self.authority, room_id=room, member_id=member_id))
+            room_links.save(conn, row, now=epoch_seconds(time.time()), expiry=expiry)
+            return True
+        return self.db.write(write)
+
+    def owe_revoke(self, room: RoomId, member_id: str, target_url: str, grant: str, expires_at: float) -> None:
+        """Record that this home must give a grant back to the member's gateway (paid by the gateway's cycle)."""
+        self.db.write(lambda conn: room_links.owe_revoke(conn, room_id=room, member_id=member_id,
+                                                         target_url=target_url, grant=grant, expires_at=expires_at,
+                                                         now=epoch_seconds(time.time())))
 
     def groups(self) -> tuple[Group, ...]:
         def read(conn: sqlite3.Connection) -> tuple[Group, ...]:

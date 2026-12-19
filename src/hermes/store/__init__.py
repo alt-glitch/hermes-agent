@@ -80,6 +80,7 @@ __all__ += [
     "retention",
     "room_files",
     "room_grants",
+    "room_links",
     "room_sessions",
     "rooms",
     "routes",

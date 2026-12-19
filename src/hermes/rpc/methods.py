@@ -1725,6 +1725,9 @@ GROUPS_PEER_INVITE = Method("groups.peer.invite", gt.InviteRoomMember, gt.RoomMe
                             "Seat this profile's agent in a group hosted on another install.", Lane.WRITE)
 GROUPS_PEER_REVOKE = Method("groups.peer.revoke", gt.RevokeRoomMember, Ok,
                             "Take back a seat this gateway granted.", Lane.WRITE)
+GROUPS_PEER_REGISTER = Method("groups.peer.register", gt.RegisterRoomMember, gt.RoomMemberRegistered,
+                              "Seat a group's member on another computer with the grant its gateway minted.",
+                              Lane.WRITE)
 
 
 # Agent Screen.
@@ -2974,7 +2977,7 @@ METHODS: tuple[Method, ...] = (
     BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
     GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
     GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND, GROUPS_ROOM_LINK, GROUPS_PEER_INVITE,
-    GROUPS_PEER_REVOKE,
+    GROUPS_PEER_REVOKE, GROUPS_PEER_REGISTER,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
     PROFILES_EXPORT, PROFILES_IMPORT,

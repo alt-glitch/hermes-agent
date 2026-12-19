@@ -16,11 +16,14 @@ from hermes.rpc.group_types import (
     GroupTurn,
     InviteRoomMember,
     NotThisSeat,
+    PeerRefused,
+    RegisterRoomMember,
     RevokeRoomMember,
     RoomLink,
     RoomLinkOff,
     RoomLinkState,
     RoomMemberGrant,
+    RoomMemberRegistered,
     UploadGroupFile,
 )
 from hermes.rpc.server import Call, Fail, Handlers
@@ -39,6 +42,7 @@ class GroupHost(Protocol):
     def member_state(self, room: RoomId, task: str, attempt: int) -> LiveState | None: ...
     def approve(self, room: RoomId, task: str, attempt: int, prompt: PromptId,
                 decision: ApprovalDecision) -> bool: ...
+    def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered: ...
 
 
 class RoomLinkHost(Protocol):
@@ -69,6 +73,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_ROOM_LINK)(room_link)
     handlers.add(m.GROUPS_PEER_INVITE)(peer_invite)
     handlers.add(m.GROUPS_PEER_REVOKE)(peer_revoke)
+    handlers.add(m.GROUPS_PEER_REGISTER)(peer_register)
 
 
 @contextmanager
@@ -258,3 +263,15 @@ def peer_revoke(call: Call[Services], params: RevokeRoomMember) -> m.Ok:
         raise Fail("invalid_params", "This is not a live grant of this gateway.",
                    reason="invalid_room_grant") from error
     return m.Ok()
+
+
+def peer_register(call: Call[Services], params: RegisterRoomMember) -> RoomMemberRegistered:
+    """main's `groups.peer.register` on the group's home: seat a pinned member with the grant its own gateway minted,
+    once that gateway answered for it live. Refusals carry main's reasons."""
+    with _access(call) as (host, book):
+        try:
+            return host.register_peer(book, params)
+        except PeerRefused as refused:
+            code = "not_found" if refused.reason == "room_not_found" else (
+                "busy" if refused.reason == "peer_unreachable" else "conflict")
+            raise Fail(code, str(refused), reason=refused.reason) from refused

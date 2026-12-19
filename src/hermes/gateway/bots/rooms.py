@@ -24,6 +24,9 @@ from hermes.core.config import layers
 from hermes.core.config.views import HostedRoomsDiscussionSection, HostedRoomsSection
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.platform import system_tool
+from hermes.gateway.bots import peer_seats
+from hermes.gateway.bots.peer_client import PeerClient
+from hermes.rpc.group_types import RegisterRoomMember, RoomMemberRegistered
 from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt
 from hermes.store.rooms import (
     MAX_TEXT_BYTES,
@@ -193,6 +196,9 @@ class LocalGroups:
             authority = _authority(self.home.root)
         owner = f"uid:{os.getuid()}" if os.name != "nt" else _windows_owner()
         return RoomBook(self.db, owner, authority, self.limits)
+
+    def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered:
+        return peer_seats.register(book, params, PeerClient)
 
     def check_members(self, members: tuple[GroupMember, ...]) -> None:
         for member in members:

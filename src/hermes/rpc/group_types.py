@@ -168,3 +168,39 @@ class NotThisSeat(ValueError):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RevokeRoomMember:
     grant: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RegisterRoomMember:
+    """The group's home binds the grant a member's gateway on another computer minted (`groups.peer.invite` there) to
+    the member the group pinned (main's `groups.peer.register`). The home checks it live at *target_url* first."""
+
+    room_id: RoomId
+    member_id: str
+    target_profile: str
+    grant: str
+    target_url: str
+    catalog: str
+    """The catalog the grant was minted under, as the member's gateway sealed it (`RoomMemberGrant.catalog`)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RoomMemberRegistered:
+    registered: Literal[True] = True
+    mode: Literal["direct"] = "direct"
+    transport_security: Literal["tls", "loopback"]
+    target_install_id: str
+    target_profile: str
+
+
+type PeerRefusal = Literal["invalid_params", "peer_target_mismatch", "peer_target_unsupported", "peer_unreachable",
+                           "invalid_room_grant", "room_reauthorization_required", "room_not_found",
+                           "room_link_storage_full"]
+
+
+class PeerRefused(Exception):
+    """Why a member's grant was not registered (main's AuthorityRefusal reasons)."""
+
+    def __init__(self, reason: PeerRefusal, message: str) -> None:
+        super().__init__(message)
+        self.reason: PeerRefusal = reason

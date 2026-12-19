@@ -5,6 +5,7 @@ minted (the grant under the install's secret, the catalog's digest and policy, t
 home gateway of either version and a downgrade of this install keep the seat.
 """
 
+import hashlib
 import http.client
 import json
 import os
@@ -27,8 +28,9 @@ pytestmark = pytest.mark.platforms("posix")
 
 
 class Client:
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, proc: subprocess.Popen[bytes] | None = None) -> None:
         self.port = port
+        self.proc = proc
 
     def call(self, method: str, path: str, body: Any = None, *, key: bool = False,
              grant: str | None = None, raw: bytes | None = None) -> tuple[int, Any]:
@@ -57,13 +59,13 @@ def gateway(tmp_path: Path) -> Iterator[Callable[[str], tuple[Client, Path]]]:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake\n"
-                                          "  base_url: http://127.0.0.1:9/v1\n" + config)
+                                          "  base_url: http://127.0.0.1:9/v1\n" + config.replace("{port}", str(port)))
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nAPI_SERVER_KEY={KEY}\nAPI_SERVER_PORT={port}\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "API_SERVER"))}
         env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
         procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL))
-        client = Client(port)
+        client = Client(port, procs[-1])
         deadline = time.monotonic() + 40
         while not _answers(client):
             assert time.monotonic() < deadline and procs[-1].poll() is None, "the API never answered"
@@ -235,3 +237,84 @@ def test_a_gateway_that_cannot_seat_its_agent_says_why(gateway, config: str, rea
     assert _rpc(home, "groups.roomLink")["result"]["link"] == {"enabled": False, "reason": reason}
     refused = _rpc(home, "groups.peer.invite", **ROOM)["error"]
     assert refused["data"]["reason"] == "room_link_unavailable" and reason in refused["message"]
+
+
+def _registered(home: Path, member: Path, *, room: str = "room-across") -> tuple[dict[str, Any], dict[str, Any]]:
+    """A group on *home* with its own agent and *member*'s, pinned to the catalog *member* offers now, and the grant
+    *member* mints for that seat: (the group, the grant)."""
+    link = _rpc(member, "groups.roomLink")["result"]["link"]
+    catalog = json.loads(link["catalog"])
+    scout = {"profile": "default", "handle": "scout", "display_name": "Scout",
+             "peer": {"member_id": "scout", "installation_id": catalog["installation_id"],
+                      "capability_digest": catalog["catalog_digest"]}}
+    group = _rpc(home, "groups.create", room_id=room, name="Across computers",
+                 members=[{"profile": "default", "handle": "hermes", "display_name": "Hermes"}, scout])["result"]
+    authority = "install:" + (home / "install_id").read_text().strip()
+    granted = _rpc(member, "groups.peer.invite", room_id=room, home_install_id=authority,
+                   authority_gateway_id=authority, authority_epoch=group["epoch"], member_id="scout",
+                   ttl_seconds=600)["result"]
+    return group, granted
+
+
+def _register(home: Path, granted: dict[str, Any], *, room: str = "room-across", **changes: object) -> dict[str, Any]:
+    return _rpc(home, "groups.peer.register", **{
+        "room_id": room, "member_id": "scout", "target_profile": granted["target_profile"], "grant": granted["grant"],
+        "target_url": granted["endpoint_url"], "catalog": granted["catalog"], **changes})
+
+
+def _links(home: Path) -> list[tuple[Any, ...]]:
+    import sqlite3
+
+    with sqlite3.connect(home / "state.db") as db:
+        return db.execute("SELECT room_id, member_id, target_url, target_profile, grant, catalog_json,"
+                          " cancellation_scope_id, trace_id, transport_security, status FROM hosted_room_links").fetchall()
+
+
+def test_a_group_seats_its_member_on_another_computer_after_that_gateway_answers_for_the_grant(gateway) -> None:
+    """main's groups.peer.register (gateway/session_group_peers.register): the home binds the grant only to the member
+    it pinned, for that catalog and endpoint, after a live probe of the member's gateway; the route keeps its identity
+    when a fresh grant replaces the first."""
+    _member_client, member = gateway("approvals:\n  mode: manual\ngateway:\n  room_link_url: http://127.0.0.1:{port}\n")
+    _home_client, home = gateway("approvals:\n  mode: manual\n")
+    group, granted = _registered(home, member)
+    assert group["local"] is False and group["members"][1]["peer"]["member_id"] == "scout"
+
+    # Another member, another profile, another endpoint or a catalog the gateway did not seal: refused unprobed.
+    assert _register(home, granted, member_id="hermes")["error"]["data"]["reason"] == "peer_target_mismatch"
+    assert _register(home, granted, target_profile="work")["error"]["data"]["reason"] == "peer_target_mismatch"
+    moved = granted["endpoint_url"].replace("127.0.0.1", "localhost")
+    assert _register(home, granted, target_url=moved)["error"]["data"]["reason"] == "peer_target_mismatch"
+    assert _register(home, granted, catalog="{}")["error"]["data"]["reason"] == "invalid_params"
+    assert _register(home, granted, grant="x.y")["error"]["data"]["reason"] == "invalid_room_grant"
+    assert _links(home) == []
+
+    answer = _register(home, granted)["result"]
+    catalog = json.loads(granted["catalog"])
+    assert answer == {"registered": True, "mode": "direct", "transport_security": "loopback",
+                      "target_install_id": catalog["installation_id"], "target_profile": "default"}
+    authority = "install:" + (home / "install_id").read_text().strip()
+    trace = "trace-" + hashlib.sha256("\0".join((authority, "room-across", "scout")).encode()).hexdigest()[:32]
+    assert _links(home) == [("room-across", "scout", granted["endpoint_url"], "default", granted["grant"],
+                             granted["catalog"], "cancel-room-across", trace, "loopback", "ready")]
+
+    # A fresh grant for the same seat replaces the route and keeps its identity.
+    again = _rpc(member, "groups.peer.invite", room_id="room-across", home_install_id=authority,
+                 authority_gateway_id=authority, authority_epoch=group["epoch"], member_id="scout",
+                 ttl_seconds=900)["result"]
+    assert _register(home, again)["result"]["registered"] is True
+    assert [row[4] for row in _links(home)] == [again["grant"]] and _links(home)[0][6:8] == ("cancel-room-across", trace)
+
+    # The member's gateway takes the seat back: the home learns it at the next registration.
+    assert _rpc(member, "groups.peer.revoke", grant=again["grant"])["result"] == {"ok": True}
+    assert _register(home, again)["error"]["data"]["reason"] == "room_reauthorization_required"
+
+
+def test_a_member_gateway_that_does_not_answer_is_not_seated(gateway) -> None:
+    member_client, member = gateway("approvals:\n  mode: manual\ngateway:\n  room_link_url: http://127.0.0.1:{port}\n")
+    _home_client, home = gateway("approvals:\n  mode: manual\n")
+    _group, granted = _registered(home, member)
+    assert member_client.proc is not None
+    member_client.proc.terminate()   # the member's computer went away after minting
+    member_client.proc.wait(timeout=30)
+    refused = _register(home, granted)["error"]
+    assert refused["data"]["reason"] == "peer_unreachable" and _links(home) == []
