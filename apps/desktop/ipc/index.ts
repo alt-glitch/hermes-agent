@@ -69,6 +69,7 @@ export {
   DEVICE_CANNOT_RUN,
   DEVICE_NOT_THIS,
   DEVICE_REFUSED,
+  keyParts,
   parseAgentKey,
   USER_DEVICE_MODES,
   userDeviceAgentKey,

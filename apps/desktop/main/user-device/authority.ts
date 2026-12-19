@@ -22,6 +22,7 @@ import {
   DEVICE_CANNOT_RUN,
   DEVICE_NOT_THIS,
   DEVICE_REFUSED,
+  keyParts,
   userDeviceAgentKey,
 } from '@hermes/desktop-ipc'
 import type { DeviceExecSpec, RunningDeviceExec } from './executor.ts'
@@ -88,18 +89,7 @@ export function withAgentMode(agents: Agents, agent: UserDeviceAgent, mode: User
   return mode === DEFAULT_USER_DEVICE_MODE ? others : { ...others, [key]: mode }
 }
 
-/** The machine a key (an agent's, or an unnamed agent's with a null profile) belongs to. */
-const machineOfKey = (key: string): string | null => {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(key)
-  } catch {
-    return null
-  }
-  return Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : null
-}
-
-const onMachine = (key: string, connection: string): boolean => machineOfKey(key) === (connection || 'local')
+const onMachine = (key: string, connection: string): boolean => keyParts(key)?.[0] === (connection || 'local')
 
 export class UserDeviceAuthority {
   readonly #deps: UserDeviceAuthorityDeps

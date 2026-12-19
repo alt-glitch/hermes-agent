@@ -156,19 +156,20 @@ const profileOf = (profile: string | null): string | null => (profile === null ?
 export const userDeviceAgentKey = (agent: UserDeviceAgent): string =>
   JSON.stringify([machineOf(agent.connection), profileOf(agent.profile)])
 
+const agentKeyShape = s.array(s.nullable(s.string({ max: 200 })), { max: 2 })
+
+/** A saved key's machine, and its profile (null for an unnamed agent's grant), or null when it is not one. */
+export const keyParts = (key: string): readonly [string, string | null] | null => {
+  const parsed = s.parseJsonText(agentKeyShape, key)
+  if (!parsed.ok || parsed.value.length !== 2) return null
+  const [machine = null, profile = null] = parsed.value
+  return machine === null || machine === '' || profile === '' ? null : [machine, profile]
+}
+
 /** The saved key's machine and profile, or null for a key main would not have written. */
 export const parseAgentKey = (key: string): readonly [string, string] | null => {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(key)
-  } catch {
-    return null
-  }
-  if (!Array.isArray(parsed) || parsed.length !== 2) return null
-  const [machine, profile] = parsed
-  return typeof machine === 'string' && machine !== '' && typeof profile === 'string' && profile !== ''
-    ? [machine, profile]
-    : null
+  const parts = keyParts(key)
+  return parts === null || parts[1] === null ? null : [parts[0], parts[1]]
 }
 
 /** An agent's setting; an unnamed agent gets Off when any agent of its machine is Off, else Ask. */
