@@ -58,7 +58,6 @@ class GatedAgent:
             world.starts[job.request] += 1
             world.instructions[job.request] = job.instructions
             gate = self.gates.setdefault(job.request, threading.Event())
-            world.waiting.add(job.request)
         try:
             # As the agent does: store the user row under the request id (creating the session), then begin.
             user = MessageRecord(role="user", content=job.text, timestamp=time.time(), uid=job.request)
@@ -72,6 +71,8 @@ class GatedAgent:
                 store.append(job.session, user)
             host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
                                created_at=user.timestamp), created)
+            with world.lock:   # parked only once its row is stored: a send that follows sees the conversation
+                world.waiting.add(job.request)
             while not gate.wait(0.01):
                 if job.cancel.is_set:
                     return Ended("interrupted")
