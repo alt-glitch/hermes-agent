@@ -178,6 +178,7 @@ const BATCH: ClarifyPrompt = {
   turn: id('TurnId', 't1'),
   call: null,
   expires_at: null,
+  locked: {},
   questions: [
     {
       id: 'q0',
