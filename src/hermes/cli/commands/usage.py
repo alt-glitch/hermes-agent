@@ -28,6 +28,9 @@ def main(ctx: Context[Usage]) -> int:
     try:
         places = Places(ctx.home.path, account_home(ctx.environ), dict(environ), system_keychain())
         snapshot = account_usage.fetch(provider, environ, config.data, AuthStore.at(ctx.home.path), places)
+    except account_usage.Unavailable as error:
+        print(f"No account usage available for provider '{provider}': {error}.", file=sys.stderr)
+        return 1
     except (httpx.HTTPError, OSError, ValueError, account_usage.AuthError, RefreshError) as error:
         print(f"No account usage available for provider '{provider}': the fetch failed: "
               f"{account_usage.describe(error)}.", file=sys.stderr)

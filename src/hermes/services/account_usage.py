@@ -37,6 +37,14 @@ class AuthError(Exception):
     """No credential where `main`'s fetch path raised its `AuthError` (the OpenCode Go hook) instead of saying so."""
 
 
+class Unavailable(Exception):
+    """Credentials are configured but none can be used now (every one cooling down or disabled): `main`'s
+    `UsageCredentialUnavailable` (db442745f0), said as it is, never as "no credential"."""
+
+    def __init__(self) -> None:
+        super().__init__("every configured credential is cooling down or disabled")
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Window:
     """One usage window. `tail` is when it resets (a time) or what to say instead (a note), when known."""
@@ -82,7 +90,8 @@ def _credential(provider: str, environ: Mapping[str, str], config: Mapping[str, 
 
 def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object], store: AuthStore,
           places: Places, *, transport: httpx.BaseTransport | None = None) -> Snapshot | None:
-    """The snapshot for *provider*, or None (no credential, or no endpoint). Network and HTTP errors raise.
+    """The snapshot for *provider*, or None (no credential, or no endpoint). Network and HTTP errors raise, and
+    `Unavailable` when a Codex pool holds rows but none can be used.
     *places*: where other programs' sign-ins live (a renewed Codex pair is written where it was read).
     *transport* replaces the network (a test's stand-in for the provider)."""
     if not has_usage(provider):
@@ -91,6 +100,8 @@ def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object
     if not key and provider == "opencode-go":
         # main's provider hook asks its runtime resolver, which raises for a missing key: a failed fetch there.
         raise AuthError("no OpenCode Go API key is configured")
+    if not key and provider == "openai-codex" and store.read().rows(provider):
+        raise Unavailable()
     if not key:
         return None
     if provider == "openrouter":
@@ -388,4 +399,5 @@ def describe(error: BaseException) -> str:
     return name
 
 
-__all__ = ["AuthError", "Snapshot", "Window", "codex_usage_url", "describe", "document", "fetch", "has_usage", "lines"]
+__all__ = ["AuthError", "Snapshot", "Unavailable", "Window", "codex_usage_url", "describe", "document", "fetch",
+           "has_usage", "lines"]

@@ -267,3 +267,27 @@ def test_a_pool_only_login_is_renewed_after_a_401(tmp_path: Path) -> None:
     seen = run_usage(tmp_path, pooled(), Recorder(ok({}, 401), ok(PAYLOAD)), refresh=renewed)
     assert [h["authorization"] for h in seen[1]] == [f"Bearer {LIVE}", f"Bearer {RENEWED}"]
 
+
+
+def test_a_pool_whose_every_login_is_benched_says_so(tmp_path: Path) -> None:
+    """Configured but unusable now (a billing bench days long): `main` says every configured credential is
+    cooling down or disabled, never that none is configured (db442745f0), and asks nothing."""
+    files = pooled(last_status="exhausted", last_status_at=NOW, last_error_code=402, last_error_reason="billing",
+                   last_error_reset_at=NOW + 3 * 86400)
+    seen = run_usage(tmp_path, files, Recorder(ok(PAYLOAD)))
+    assert seen == [[], []]
+
+
+def test_a_pool_whose_every_login_is_dead_says_so(tmp_path: Path) -> None:
+    files = pooled(last_status="dead", last_status_at=NOW, last_error_code=401, last_error_reason="invalid_grant")
+    assert run_usage(tmp_path, files, Recorder(ok(PAYLOAD))) == [[], []]
+
+
+@pytest.mark.xfail(strict=True, reason="main asks the usage endpoint whether a Codex row in a 429 cooldown got its "
+                   "quota back early (credential_pool_selection._codex_quota_restored_upstream) before it says the "
+                   "pool is cooling down; this build waits out last_error_reset_at and asks nothing. The quota "
+                   "probe is the model layer's (plans/cli-v1.md, lead item 3b).")
+def test_a_pool_cooling_down_after_a_429_says_so(tmp_path: Path) -> None:
+    files = pooled(last_status="exhausted", last_status_at=NOW, last_error_code=429,
+                   last_error_reason="usage_limit_reached", last_error_reset_at=NOW + 3 * 86400)
+    run_usage(tmp_path, files, Recorder(ok({"error": {"type": "usage_limit_reached"}}, 429)))
