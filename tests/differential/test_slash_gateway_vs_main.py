@@ -709,18 +709,23 @@ def test_agents_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -
 
 
 def test_stop_in_a_chat_ends_its_background_processes_as_main_does(chats: Callable[..., Chat]) -> None:
-    """main's chat /stop between turns ends the background processes the chat started and says so."""
-    shown = {}
+    """main's chat /stop between turns ends the background processes the chat started and says so, and nothing
+    more: the process it stopped is not reported as a failed background task (the next message's answer is the
+    next thing the chat shows)."""
+    shown, after = {}, {}
     try:
         for main in (True, False):
             chat, _ = _sleeper_chat(chats, main, "sleep 3134")
             shown[main] = (chat.say("/stop"), _sleepers("sleep 3134"))
+            after[main] = chat.say("/status")[0].splitlines()[0]
     finally:
         for pid in _sleepers("sleep 3134"):
             os.kill(pid, signal.SIGKILL)
     assert shown[True] == (["⚡ Stopped. You can continue this session.\nAlso stopped 1 background process(es) this "
                             "chat started."], [])
     assert shown[False] == shown[True]
+    assert after[True].startswith("📊")
+    assert after[False] == after[True]
 
 
 SAVE = {"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [

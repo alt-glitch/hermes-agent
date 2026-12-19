@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core import units
-from hermes.core.background import Process
+from hermes.core.background import Process, Signalled
 from hermes.core.ids import SessionId
 from hermes.core.paths import user_home
 from hermes.gateway import texts as texts
@@ -625,11 +625,14 @@ class Feed:
     async def _process(self, process: Process) -> None:
         """A background process of this session ended: the chat its latest turn answered is told, by the
         platform's `display.background_process_notifications` (`main`'s process watcher). One the model is told
-        about (`notify`) is reported by the model's own turn, so the chat gets no separate line."""
+        about (`notify`) is reported by the model's own turn, so the chat gets no separate line, and so is one a person
+        or the model stopped on purpose: the stop said so (`main`'s chat `/stop` reports what it ended and nothing
+        after; an explicit kill consumes the completion, `process_registry.kill_process`)."""
         served = self.last
-        if served is None or not process.finished or process.notify or _to_bot(served):
+        if (served is None or not process.finished or process.notify or _to_bot(served)
+                or (isinstance(process.state, Signalled) and process.state.stopped_by in ("user", "model"))):
             return
-        if self.answering:   # after the command's reply (`/stop` ends the chat's processes, then says so)
+        if self.answering:   # after a chat command's reply
             self.after_reply.append(process)
             return
         text = render.process_finished(process, self.runtime.display(served.target.chat).processes)
