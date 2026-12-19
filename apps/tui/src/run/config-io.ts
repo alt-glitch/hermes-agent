@@ -46,4 +46,9 @@ export class ConfigIO {
   mark(): number | null {
     return this.saving > 0 ? null : this.edits
   }
+
+  /** No save was on its way when *mark* was taken, and none started or finished since. */
+  still(mark: number | null): boolean {
+    return mark !== null && mark === this.mark()
+  }
 }

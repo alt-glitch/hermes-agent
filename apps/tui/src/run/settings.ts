@@ -97,9 +97,10 @@ const KEYS = [
   'display.battery',
 ]
 
-export async function readSettings(client: WireClient): Promise<Settings> {
+/** The profile's settings; null when config.yaml cannot be read (half written, or not YAML). */
+export async function readSettings(client: WireClient): Promise<Settings | null> {
   const read = await client.call('config.get', { keys: KEYS }).catch(() => null)
-  if (read === null) return DEFAULT_SETTINGS
+  if (read === null) return null
   const theme = read.values['display.tui_theme']
   return {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
@@ -173,18 +174,21 @@ function busyMode(raw: unknown): BusyMode {
 export async function readProfile(
   client: WireClient,
   background: 'light' | 'dark' | null,
-): Promise<{ strings: Strings | null; settings: Settings; theme: Theme }> {
+): Promise<{ strings: Strings | null; settings: Settings; theme: Theme } | null> {
   const [pack, settings, skin] = await Promise.all([
     client.call('i18n.catalog', { surface: 'tui' }).catch(() => null),
     readSettings(client),
     client.call('skin.get').catch(() => null),
   ])
+  // An unreadable config.yaml (a hand edit half saved, a YAML slip) changes nothing: what is on screen stays
+  // until the file reads again, rather than every setting and the skin falling back to the defaults.
+  if (settings === null || skin === null) return null
   const light = settings.theme === 'light' || (settings.theme === 'auto' && background === 'light')
   const base = light ? DAY : NIGHT
   return {
     strings: pack === null ? null : new Strings(new Map(Object.entries(pack.messages))),
     settings,
-    theme: skin === null ? base : skinnedWith(base, skin.name, skin),
+    theme: skinnedWith(base, skin.name, skin),
   }
 }
 

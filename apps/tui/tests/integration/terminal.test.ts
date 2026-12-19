@@ -1328,7 +1328,7 @@ test('/skin switches the look live and saves it; /theme says and sets light or d
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_theme: light/)
 }, 60_000)
 
-test("a skin file edited by hand repaints at once, as main's change watcher does; so does config.yaml", async () => {
+test("a skin file edited by hand repaints at once, as main's change watcher does; so does config.yaml, unless it does not read", async () => {
   const { pty, world } = await start('skin-edit', [], {}, [100, 30], 'display:\n  skin: mine\n')
   const skin = join(world.home, 'skins', 'mine.yaml')
   mkdirSync(join(world.home, 'skins'), { recursive: true })
@@ -1340,8 +1340,16 @@ test("a skin file edited by hand repaints at once, as main's change watcher does
   await waitFor(pty, /^◆ /m)
   // and config.yaml: another skin by name
   const config = join(world.home, 'config.yaml')
-  writeFileSync(config, readFileSync(config, 'utf8').replace('skin: mine', 'skin: ares'))
+  const good = readFileSync(config, 'utf8').replace('skin: mine', 'skin: ares')
+  writeFileSync(config, good)
   await waitFor(pty, /^⚔ /m)
+  // a slip while editing: config.yaml is not YAML for a while. What is on screen stays (the watcher reads it
+  // within about two seconds of the edit; for four, the prompt must stay ares's, never fall back to the default ❯)
+  writeFileSync(config, `${good}display: [unclosed\n`)
+  for (const until = Date.now() + 4000; Date.now() < until; await Bun.sleep(100))
+    expect(await text(pty)).toMatch(/^⚔ /m)
+  writeFileSync(config, good.replace('skin: ares', 'skin: mine')) // fixed: read again
+  await waitFor(pty, /^◆ /m)
 }, 60_000)
 
 test("main's Ink-only diagnostics: /fortune daily is stable, /mem, /heapdump writes a snapshot and its sidecar", async () => {
