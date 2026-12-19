@@ -454,6 +454,9 @@ describe('the app', () => {
   })
 
   test('a second launch hands its argv to the first and exits', async () => {
+    // hermes://launch only brings the app up: nothing reaches the page, even with a malformed tail.
+    const launcher = await App.launch({ dir: app.dir, args: ['hermes://launch/%?tab=general'] })
+    expect(await launcher.exited).toBe(0)
     const second = await App.launch({ dir: app.dir, args: ['hermes://open/settings?tab=general'] })
     expect(await second.exited).toBe(0)
     await until(

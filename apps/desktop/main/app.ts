@@ -233,10 +233,13 @@ export async function start(
     releaseOnClose: linuxToasts !== null,
   })
   const keepAwake = new KeepAwakeBlocker()
-  const deepLinks = new DeepLinks(link => {
-    const main = windows.showMain()
-    windows.pushTo(main.id, 'app.deepLink', link)
-  })
+  const deepLinks = new DeepLinks(
+    link => {
+      const main = windows.showMain()
+      windows.pushTo(main.id, 'app.deepLink', link)
+    },
+    () => windows.activateMain(),
+  )
 
   const preferences = new Preferences(startup.hermesHome)
   const marketplace = new ThemeMarketplace()

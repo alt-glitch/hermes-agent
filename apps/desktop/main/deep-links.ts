@@ -2,6 +2,11 @@
  * `hermes://` links. A link arrives from the OS (macOS `open-url`), from a second launch's argv,
  * or from our own argv at a cold start. Until the main window's renderer says it is ready, the
  * latest link waits; then it is delivered once. A link is `{kind: host, name: path, params}`.
+ *
+ * `hermes://launch` brings the app up and does nothing else (main cb99aaa173): it is handled here,
+ * never queued or delivered, and nothing after `launch` is read, so it cannot navigate or prefill.
+ * It is recognized on the raw URL before any decoding, so a malformed tail cannot stop it
+ * (81b193e757).
  */
 
 import type { DeepLink } from '@hermes/desktop-ipc'
@@ -32,17 +37,38 @@ export function parseDeepLink(raw: string): DeepLink | null {
   }
 }
 
+/** `hermes://launch`, whatever follows it. */
+export function isLaunchLink(raw: string): boolean {
+  if (raw.length > MAX_LINK_LENGTH) return false
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  return (
+    s.isOneOf(DEEP_LINK_SCHEMES, url.protocol.replace(/:$/, '').toLowerCase()) && url.hostname === 'launch'
+  )
+}
+
 /** Holds the latest link until the renderer is ready for it. */
 export class DeepLinks {
   readonly #deliver: (link: DeepLink) => void
+  readonly #launch: () => void
   #pending: DeepLink | null = null
   #ready = false
 
-  constructor(deliver: (link: DeepLink) => void) {
+  /** `launch` brings the app up for `hermes://launch` (a window still booting keeps its own reveal). */
+  constructor(deliver: (link: DeepLink) => void, launch: () => void = () => undefined) {
     this.#deliver = deliver
+    this.#launch = launch
   }
 
   receive(raw: string): boolean {
+    if (isLaunchLink(raw)) {
+      this.#launch()
+      return true
+    }
     const link = parseDeepLink(raw)
     if (link === null) return false
     if (this.#ready) this.#deliver(link)

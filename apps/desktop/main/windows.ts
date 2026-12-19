@@ -83,6 +83,8 @@ export class Windows {
   readonly #deps: WindowsDeps
   readonly #registry = new WindowRegistry<BrowserWindow>()
   readonly #published = new Map<Subscriber, string>()
+  /** Windows whose first paint is on screen (a launch link restores only those). */
+  readonly #revealed = new WeakSet<BrowserWindow>()
   readonly #dirty = new Set<number>()
   readonly #sizing = new WindowSizing()
   /** Pages that hold F12 for a keybinding of their own. */
@@ -109,6 +111,15 @@ export class Windows {
   }
 
   /** Shows the main window, creating it if there is none. */
+  /**
+   * `hermes://launch`: restores and focuses the main window once it has been revealed (the repair
+   * page included, main 2665dca7d1); one still booting is left to its own reveal (81b193e757).
+   */
+  activateMain(): void {
+    const main = this.#main
+    if (main !== null && !main.isDestroyed() && this.#revealed.has(main)) focusWindow(main)
+  }
+
   showMain(): BrowserWindow {
     const existing = this.#main
     if (existing !== null && !existing.isDestroyed()) {
@@ -390,6 +401,7 @@ export class Windows {
     const reveal = (): void => {
       if (shown || window.isDestroyed()) return
       shown = true
+      this.#revealed.add(window)
       if (policy.reveal === 'inactive') window.showInactive()
       else focusWindow(window)
       onReveal?.(window)
