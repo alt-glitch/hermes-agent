@@ -381,6 +381,26 @@ def test_the_context_gauge_counts_against_the_models_own_window(tmp_path: Path) 
 
 
 @needs_ui
+def test_completion_offers_the_trusted_projects_skills(world: World) -> None:
+    """Launched in a trusted project, the terminal UI's completion offers the project's own skills: it lists its
+    commands for the conversation's folder (`main`'s client lists `commands.catalog` for its session)."""
+    (world.work / ".git").write_text("gitdir: ../tree")
+    folder = world.work / ".hermes" / "skills" / "kettle-timer"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: kettle-timer\ndescription: Time the kettle for oolong.\n---\n\n"
+                                     "# kettle-timer\n\nDo the thing.\n")
+    with (world.home / "config.yaml").open("a") as config:
+        config.write(f"skills:\n  trusted_project_dirs: [{json.dumps(str(world.work))}]\n")
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60, screen_only=True)
+        term.wait_idle(1000)   # the backend answered and the UI listed its commands
+        term.type("/kettle-t")
+        term.wait_text("Time the kettle", timeout=30, screen_only=True)
+        term.press("ctrl-c")
+        term.press("ctrl-c")
+        term.wait_exit(30)
+
+
 def test_reload_skills_offers_a_skill_installed_while_the_ui_runs(world: World) -> None:
     """A skill installed while the terminal UI runs: `/reload skills` reports it added, and the UI lists the
     commands again so completion offers it (`main`'s client re-reads its catalog after `skills.reload`)."""

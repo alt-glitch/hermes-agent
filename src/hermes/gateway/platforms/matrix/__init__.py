@@ -31,6 +31,7 @@ reactions the bot seeds (`outbound.controls`), files through the content reposit
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import mimetypes
 import time
@@ -50,11 +51,15 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -75,6 +80,7 @@ POLL_MS = 30_000
 TYPING_MS = 30_000
 REDACT_AFTER = 5.0
 KEPT = 512
+PICTURES = 100   # `main` numbered a reply's whole batch of pictures, one message each
 E2EE_REQUIRED = ("Matrix end-to-end encryption (MATRIX_E2EE_MODE=required) is not available in this version of "
                  "Hermes: encrypted rooms can be neither read nor answered. Set MATRIX_E2EE_MODE=off (or optional) "
                  "to serve the unencrypted rooms.")
@@ -96,7 +102,8 @@ class MatrixAdapter:
         self.caps = AdapterCaps(max_len=options.max_len, length=Length.UTF8, edit=True, delete=True, typing=True,
                                 typing_every=10.0,
                                 reactions=options.reactions, threads=True, buttons=True, files=files, resolves=True,
-                                settle=settle if options.batch > 0 else None, command_prefix="!")
+                                settle=settle if options.batch > 0 else None, command_prefix="!",
+                                image_links=ImageLinks.FILE, pictures=PICTURES)
         self.me = ""
         self.since: str | None = None
         self.cursor: SyncToken | None = None
@@ -376,8 +383,14 @@ class MatrixAdapter:
         chat = out.target.chat
         if out.file is not None:
             return await self._send_file(out)
-        legend, choices = outbound.controls(out.buttons) if out.buttons else ("", {})
-        content = message_html.content(out.text + legend, room_mentions=self.options.room_mentions)
+        if isinstance(out.native, OutPictures):
+            return await self._send_pictures(out, out.native)
+        if isinstance(out.native, OutApproval):
+            text, choices = outbound.approval(out.native)
+        else:
+            legend, choices = outbound.controls(out.buttons) if out.buttons else ("", {})
+            text = out.text + legend
+        content = message_html.content(text, room_mentions=self.options.room_mentions)
         outbound.relate(content, out.target.reply_to, chat.thread_id)
         result = await self._put(chat.chat_id, "m.room.message", content, out.key)
         if result.outcome.value == "ok" and result.message_id:
@@ -430,6 +443,22 @@ class MatrixAdapter:
                 content["org.matrix.msc1767.audio"] = meta
         outbound.relate(content, out.target.reply_to, out.target.chat.thread_id)
         return await self._put(out.target.chat.chat_id, "m.room.message", content, out.key)
+
+    async def _send_pictures(self, out: Outbound, pictures: OutPictures) -> SendResult:
+        """A reply's pictures, one message each, a caption numbered by its place (`alt (2/3)`), as `main`'s
+        `send_multiple_images`; shown when any of them is (a failed one is logged, as `main` logged it)."""
+        files = [item for item in pictures.items if isinstance(item, OutFile)]
+        results: list[SendResult] = []
+        for at, file in enumerate(files, start=1):
+            caption = f"{file.caption} ({at}/{len(files)})" if file.caption and len(files) > 1 else file.caption
+            one = dataclasses.replace(out, native=None, key=f"{out.key}:{at}" if out.key else "",
+                                      file=dataclasses.replace(file, caption=caption))
+            results.append(result := await self._send_file(one))
+            if result.outcome.value != "ok":
+                log.warning("matrix: picture %d/%d was not sent: %s", at, len(files), result.error)
+        return next((r for r in results if r.outcome.value == "ok"), None) \
+            or next((r for r in results if r.outcome.value == "unknown"), None) \
+            or (results[-1] if results else SendResult.refused("no pictures to send"))
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Matrix shows no drafts")

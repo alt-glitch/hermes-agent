@@ -170,3 +170,26 @@ def test_a_sign_in_the_previous_hermes_stored_is_refreshed_and_keeps_its_shape(t
     assert {k: kept[k] for k in ("google_sub", "email", "refresh_token", "source", "priority")} == {
         "google_sub": "1234", "email": "user@example.com", "refresh_token": "1//rotated",
         "source": "manual:loopback_pkce", "priority": 0}
+
+
+ACCOUNT_MANIFEST = TOKEN_MANIFEST.replace('api = "1.1"', 'api = "1.6"').replace(
+    'refresh = "prov:refresh"\n', 'refresh = "prov:refresh"\naccount = "sub"\n')
+ACCOUNT_CODE = TOKEN_CODE.replace(
+    'return Credential(kind="oauth", secret=secret, label="first", expires_at=time.time() + 5)',
+    'return Credential(kind="oauth", secret=secret, label=secret, expires_at=time.time() + 3600,\n'
+    '                      extra={"sub": secret.split("-")[0]})')
+
+
+def test_a_new_sign_in_to_the_same_account_replaces_its_row(tmp_path: Path) -> None:
+    """(1.6) `[[provider]] account`: signing in again to an account replaces its row (main's google plugin
+    replaced the pool row with the same `google_sub`); another account adds one."""
+    home = tmp_path / "home"
+    plugin = home / "plugins" / "tokenprov"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.toml").write_text(ACCOUNT_MANIFEST)
+    (plugin / "prov.py").write_text(ACCOUNT_CODE)
+    for secret in ("alice-1", "alice-2", "bob-1"):
+        added = run(home, "auth", "add", "tokenprov", "--api-key", secret)
+        assert added.returncode == 0, added.stdout + added.stderr
+    rows = json.loads((home / "auth.json").read_text())["credential_pool"]["tokenprov"]
+    assert sorted((row["sub"], row["access_token"]) for row in rows) == [("alice", "alice-2"), ("bob", "bob-1")]

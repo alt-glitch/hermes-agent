@@ -167,9 +167,10 @@ def _remove(repo: Git, home: Home, plan: Plan, settings: WorktreesSection, days:
         return f"archived, kept ({error}) → {ref}" if ref else f"kept {path.name} ({error})"
 
 
-def _trees(repo: Git, home: Home, settings: WorktreesSection, days: float | None, result: Reclaimed) -> None:
+def _trees(repo: Git, home: Home, settings: WorktreesSection, days: float | None, result: Reclaimed,
+           keep: Path | None) -> None:
     linked = repo.checkouts()
-    found = inspections(repo, linked)
+    found = [tree for tree in inspections(repo, linked) if tree.checkout.path != keep]
     active = owners(home, repo.env, {item.checkout.path for item in found})
     plans = [_plan(repo, tree, active, settings, days) for tree in found]
     _budget(plans, settings.max_total_gb)
@@ -213,13 +214,15 @@ def _branches(repo: Git, home: Home, initial: dict[str, str], result: Reclaimed)
 
 
 def prune(repo: Git, home: Home, settings: WorktreesSection, days: float | None, *,
-          dry_run: bool, trees_only: bool, branches_only: bool) -> Reclaimed:
+          dry_run: bool, trees_only: bool, branches_only: bool, keep: Path | None = None) -> Reclaimed:
+    """`hermes worktree prune`'s reclaim; *keep* is a tree left out whatever it holds (`/worktree prune` never
+    reaps the tree its conversation works in, as `main`'s doesn't)."""
     if settings.problems:
         raise ValueError("Invalid worktrees configuration. Check your profile before pruning.")
     result = Reclaimed(str(repo.path), dry_run)
     initial = repo.refs("refs/heads/") if not trees_only else {}
     if not branches_only:
-        _trees(repo, home, settings, days, result)
+        _trees(repo, home, settings, days, result, keep)
     if not trees_only:
         _branches(repo, home, initial, result)
     return result

@@ -26,9 +26,11 @@ the gateway's: one call here is one write, never retried.
 """
 
 import asyncio
+import contextlib
 import dataclasses
 import datetime
 import hmac
+import html
 import json
 import logging
 import urllib.parse
@@ -51,6 +53,7 @@ from telegram import (
     Document,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InputMediaPhoto,
     Message,
     ReactionTypeEmoji,
     ReplyParameters,
@@ -65,24 +68,33 @@ from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, Re
 from telegram.request import HTTPXRequest
 from telegram.warnings import PTBDeprecationWarning
 
-from hermes.core.scalars import parse_bool
+from hermes.core.i18n import Strings
+from hermes.core.scalars import parse_bool, parse_float
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.telegram import location
+from hermes.gateway.platforms.telegram.album import WAIT_SECONDS, Album, wait_seconds
 from hermes.gateway.platforms.telegram.location import LiveShares
 from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.platforms.telegram.menu import Menu
 from hermes.gateway.types import (
     AdapterCaps,
+    Button,
+    Buttons,
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
+    OutImage,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -91,6 +103,7 @@ from hermes.gateway.types import (
     Wait,
     ids,
 )
+from hermes.gateway.types import Sticker as StickerInfo
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -99,8 +112,12 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway.platforms.telegram")
 
 POLL_SECONDS: Final = 25
+ALBUM_PACE: Final = 0.25   # how often to ask Telegram for more while an album is held
 GENERAL_TOPIC: Final = "1"
+_ENGLISH: Final = Strings()   # the card's button labels (`main` worded them in the display language)
 CAPTION_CHARS: Final = 1024
+ALBUM_LIMIT: Final = 10   # photos one `sendMediaGroup` takes
+PHOTO_BURST: Final = 0.8   # `main`'s photo-burst window (HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS)
 _CHAT_TYPES: Final = {Chat.PRIVATE: ChatType.DM, Chat.GROUP: ChatType.GROUP, Chat.SUPERGROUP: ChatType.GROUP,
                       Chat.CHANNEL: ChatType.CHANNEL}
 _ALLOWED: Final = (Update.MESSAGE, Update.EDITED_MESSAGE, Update.CALLBACK_QUERY)
@@ -109,7 +126,8 @@ _GONE: Final = ("bot was blocked", "chat not found", "bot was kicked", "user is 
 _NOT_SENT: Final = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 CAPS: Final = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=True, typing=True, typing_every=4.0,
                           reactions=True, threads=True, buttons=True, max_parts=8, settle=Settle(), drafts=True,
-                          inline_text_files=True,
+                          inline_text_files=True, image_links=ImageLinks.NATIVE, pictures=ALBUM_LIMIT,
+                          animations_alone=True,
                           files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
                                            MediaKind.VIDEO}))
 
@@ -152,13 +170,16 @@ class TelegramAdapter:
     listener: Listener | None = None   # set by `create` from the settings (another profile's webhook shares a port)
 
     def __init__(self, bot: Bot, *, require_mention: bool = False, reactions: bool = False,
-                 menu: Menu | None = None, webhook: Webhook | None = None, drop_pending: bool = False) -> None:
-        self.caps = dataclasses.replace(CAPS, reactions=reactions)   # `main`: off unless TELEGRAM_REACTIONS
+                 menu: Menu | None = None, webhook: Webhook | None = None, drop_pending: bool = False,
+                 album_wait: float = WAIT_SECONDS, photo_burst: float = PHOTO_BURST) -> None:
+        # `main`: reactions off unless TELEGRAM_REACTIONS; photos sent one by one held `photo_burst` for more
+        self.caps = dataclasses.replace(CAPS, reactions=reactions, settle=Settle(media=photo_burst))
         self.bot = bot
         self.menu = menu or Menu()
         self.require_mention = require_mention
         self.webhook = webhook
         self.drop_pending = drop_pending
+        self.album_wait = album_wait
         self.me: User | None = None   # who `getMe` says we are, once connected
         self.offset: int | None = None
         self._booted = False   # a later connect is a reconnect: it never drops what Telegram queued
@@ -206,9 +227,19 @@ class TelegramAdapter:
         if self.webhook is not None:
             await self._serve(self.webhook, sink)
             return
+        albums: dict[tuple[str, str], Album] = {}   # held until their wait is over, each unacknowledged till given
+        handled = (self.offset or 0) - 1   # the newest update read; Telegram sends a held album's again until acked
         while not self._closed.is_set():
+            if albums:   # Telegram answers at once while held items are unacknowledged: ask at a pace
+                due = min(album.due(self.album_wait) for album in albums.values())
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._closed.wait(), min(due, ALBUM_PACE))
+                if self._closed.is_set():
+                    return
+                await self._give_due(albums, sink, handled)
+            wait = 0 if albums else POLL_SECONDS
             poll = asyncio.create_task(self.bot.get_updates(
-                offset=self.offset, timeout=POLL_SECONDS, read_timeout=POLL_SECONDS + 10, allowed_updates=_ALLOWED))
+                offset=self.offset, timeout=wait, read_timeout=wait + 10, allowed_updates=_ALLOWED))
             closed = asyncio.create_task(self._closed.wait())
             try:
                 await asyncio.wait({poll, closed}, return_when=asyncio.FIRST_COMPLETED)
@@ -220,41 +251,78 @@ class TelegramAdapter:
             if self._closed.is_set():
                 return
             for update in poll.result():
+                if update.update_id <= handled:
+                    continue   # an item of a held album, sent again until it is acknowledged
+                handled = update.update_id
                 inbound = await self._inbound(update)
+                key = _album_key(update, inbound)
+                if key is not None and inbound is not None:
+                    if key in albums:
+                        albums[key].add(inbound, update.update_id)
+                    else:
+                        albums[key] = Album.start(key, inbound, update.update_id)
+                    continue
                 if inbound is not None:
+                    for held in [k for k in albums if k[0] == inbound.chat.chat_id]:   # the chat's order is kept
+                        await sink(albums.pop(held).inbound())
                     await sink(inbound)
-                self.offset = update.update_id + 1
+                self.offset = _acknowledged(albums, handled)
+            await self._give_due(albums, sink, handled)
+
+    async def _give_due(self, albums: dict[tuple[str, str], Album], sink: Sink, handled: int) -> None:
+        """Each held album whose wait is over to the sink as one message, then acknowledged."""
+        for key in [k for k, album in albums.items() if not album.due(self.album_wait)]:
+            await sink(albums.pop(key).inbound())
+        self.offset = _acknowledged(albums, handled)
 
     async def _serve(self, hook: Webhook, sink: Sink) -> None:
         """Telegram's pushes, each answered 200 once the sink admitted it (anything else: Telegram retries)."""
         secret = hook.secret.reveal().encode()
 
-        async def handle(request: Request) -> Response:
-            if not hook.serves(request.path):
-                return Response(404)
-            if request.method != "POST":
-                return Response(405)
-            if not hmac.compare_digest(request.headers.get(SECRET_HEADER, "").encode(), secret):
-                log.warning("telegram: refused a webhook request without the secret token from %s", request.peer)
-                return Response(403)
-            try:
-                update = Update.de_json(json.loads(request.body), self.bot)
-            except (ValueError, TypeError, KeyError):
-                return Response(400)
-            if update is None:
-                return Response(400)
-            inbound = await self._inbound(update)
-            if inbound is not None:
-                await sink(inbound)
-            return Response(200)
+        albums: dict[tuple[str, str], Album] = {}
+        async with asyncio.TaskGroup() as group:   # the albums being held; a sink that fails ends the server
+            async def handle(request: Request) -> Response:
+                if not hook.serves(request.path):
+                    return Response(404)
+                if request.method != "POST":
+                    return Response(405)
+                if not hmac.compare_digest(request.headers.get(SECRET_HEADER, "").encode(), secret):
+                    log.warning("telegram: refused a webhook request without the secret token from %s", request.peer)
+                    return Response(403)
+                try:
+                    update = Update.de_json(json.loads(request.body), self.bot)
+                except (ValueError, TypeError, KeyError):
+                    return Response(400)
+                if update is None:
+                    return Response(400)
+                inbound = await self._inbound(update)
+                key = _album_key(update, inbound)
+                if key is not None and inbound is not None and key in albums:
+                    albums[key].add(inbound, update.update_id)
+                elif key is not None and inbound is not None:
+                    # Held, and this push answered at once: Telegram pushes the album's next item only after
+                    # this answer, so holding the answer until the album is given would split it.
+                    albums[key] = Album.start(key, inbound, update.update_id)
+                    group.create_task(self._give_when_due(albums, key, sink))
+                elif inbound is not None:
+                    await sink(inbound)
+                return Response(200)
 
-        server = await serve_on(self.listener, handle, hook.host, hook.port)
-        log.info("telegram: webhook server listening on %s:%d%s", hook.host or "* (all interfaces, IPv4+IPv6)",
-                 hook.port, hook.path)
-        try:
-            await self._closed.wait()
-        finally:
-            server.close()
+            server = await serve_on(self.listener, handle, hook.host, hook.port)
+            log.info("telegram: webhook server listening on %s:%d%s",
+                     hook.host or "* (all interfaces, IPv4+IPv6)", hook.port, hook.path)
+            try:
+                await self._closed.wait()
+            finally:
+                server.close()
+
+    async def _give_when_due(self, albums: dict[tuple[str, str], Album], key: tuple[str, str], sink: Sink) -> None:
+        album = albums[key]
+        while (left := album.due(self.album_wait)) > 0:   # each later item moves the album's wait on
+            album.arrived.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(album.arrived.wait(), left)
+        await sink(albums.pop(key).inbound())
 
     # --- in: one typed update to one Inbound ---------------------------------------------------
 
@@ -321,13 +389,23 @@ class TelegramAdapter:
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
             return await self._send_file(out)
+        if isinstance(out.native, OutImage):
+            return await self._send_linked(out, out.native)
+        if isinstance(out.native, OutPictures):
+            return await self._send_album(out, out.native)
         chat, thread = _where(out.target.chat)
+        card = approval_html(out.native) if isinstance(out.native, OutApproval) else None
+        if card is not None and Length.UTF16.measure(card) > CAPS.max_len:
+            card = None   # past one message: the gateway's own card fits one, and nothing is cut with Allow offered
+        buttons = approval_buttons(out.native) if isinstance(out.native, OutApproval) else out.buttons
         markup = InlineKeyboardMarkup([[InlineKeyboardButton(b.label, callback_data=b.data[:64]) for b in row]
-                                       for row in out.buttons]) if out.buttons else None
+                                       for row in buttons]) if buttons else None
         reply = _reply_to(out.target)
 
+        body = card if card is not None else to_html(out.text)
+
         def html(thread: int | None) -> Write:
-            return lambda: self.bot.send_message(chat, to_html(out.text), parse_mode="HTML",
+            return lambda: self.bot.send_message(chat, body, parse_mode="HTML",
                                                  disable_notification=out.silent, message_thread_id=thread,
                                                  reply_parameters=reply, reply_markup=markup)
 
@@ -356,6 +434,42 @@ class TelegramAdapter:
                 and not result.gone:
             return await self._one(lambda: upload.send(self.bot, MediaKind.DOCUMENT))
         return result
+
+    async def _send_linked(self, out: Outbound, image: OutImage) -> SendResult:
+        """A picture the reply links, by its URL (Telegram fetches it): `sendAnimation` for a GIF, else
+        `sendPhoto`, the caption plain and cut to 1024 characters, as `main` sends them."""
+        chat, thread = _where(out.target.chat)
+        caption, reply = image.alt[:CAPTION_CHARS] or None, _reply_to(out.target)
+        if image.animated:
+            return await self._one(lambda: self.bot.send_animation(
+                chat, image.url, caption=caption, disable_notification=out.silent, message_thread_id=thread,
+                reply_parameters=reply))
+        return await self._one(lambda: self.bot.send_photo(
+            chat, image.url, caption=caption, disable_notification=out.silent, message_thread_id=thread,
+            reply_parameters=reply))
+
+    async def _send_album(self, out: Outbound, pictures: OutPictures) -> SendResult:
+        """Several pictures as one album (`sendMediaGroup`): a linked one by its URL, a file by its bytes, each
+        with its caption plain and cut to 1024 characters, as `main`'s `telegram_album.send_photo_album`."""
+        media: list[InputMediaPhoto] = []
+        for item in pictures.items:
+            if isinstance(item, OutImage):
+                media.append(InputMediaPhoto(item.url, caption=item.alt[:CAPTION_CHARS] or None))
+                continue
+            path = Path(item.path)
+            try:
+                data = await asyncio.to_thread(path.read_bytes)
+            except OSError as error:
+                return SendResult.refused(f"cannot read {path}: {error}")
+            media.append(InputMediaPhoto(data, caption=(item.caption or "")[:CAPTION_CHARS] or None,
+                                         filename=path.name))
+        chat, thread = _where(out.target.chat)
+        try:
+            sent = await self.bot.send_media_group(chat, media, disable_notification=out.silent,
+                                                   message_thread_id=thread, reply_parameters=_reply_to(out.target))
+        except TelegramError as error:
+            return _failed(error)
+        return SendResult.ok(str(sent[0].message_id) if sent else None)
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         """`sendMessageDraft` (Bot API 9.5): private chats only, as `main` streams DMs."""
@@ -448,6 +562,31 @@ class TelegramAdapter:
         return True
 
 
+REASON_BUDGET: Final = 500   # `main`'s `_EA_REASON_BUDGET`: UTF-16 units of the escaped reason
+
+
+def approval_html(card: OutApproval) -> str:
+    """The approval card as `main`'s Telegram drew it: the header in bold, the command in `<pre>`, the
+    reason cut to `REASON_BUDGET` after escaping (`...` when cut), the deadline line."""
+    reason = approval_card.fit(card.reason, REASON_BUDGET, _escaped_units)
+    text = (f"⚠️ <b>{html.escape(card.header)}</b>\n\n<pre>{html.escape(card.command)}</pre>\n\n"
+            f"{html.escape(card.reason_label)}: {html.escape(reason)}")
+    return text + (f"\n\n{html.escape(card.deadline)}" if card.deadline else "")
+
+
+def approval_buttons(card: OutApproval) -> Buttons:
+    """The card's choices as `main`'s Telegram drew them: its shorter labels (two share a row on a phone,
+    `platform.telegram.approval.action_*`), two to a row."""
+    row = [Button(_ENGLISH(f"platform.telegram.approval.action_{c.decision.value}"), c.button.data)
+           for c in card.choices]
+    return tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))
+
+
+def _escaped_units(text: str) -> int:
+    """UTF-16 units of *text* once HTML-escaped (what Telegram counts of the card)."""
+    return len(html.escape(text).encode("utf-16-le")) // 2
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Upload:
     """One file to write, and the method that writes its kind (anything without its own is a document)."""
@@ -496,6 +635,8 @@ def _failed(error: TelegramError) -> SendResult:
             return SendResult.refused(str(error), retry_after=Wait.parse(_seconds(error.retry_after)))
         case Forbidden():
             return SendResult.refused(str(error), gone=True)
+        case BadRequest():   # Telegram answered 400: nothing was sent (the library derives it from NetworkError)
+            return SendResult.refused(str(error), gone=any(reason in str(error).lower() for reason in _GONE))
         case TimedOut() | NetworkError() if isinstance(error.__cause__, _NOT_SENT):
             return SendResult.refused(str(error))
         case TimedOut() | NetworkError():
@@ -551,10 +692,25 @@ def _media(message: Message) -> tuple[MediaRef, ...]:
                 case Document():
                     found.append(MediaRef(kind, item.file_id, item.mime_type, item.file_name, item.file_size))
                 case Sticker():
-                    found.append(MediaRef(kind, item.file_id, None, None, item.file_size))
+                    about = StickerInfo(item.file_unique_id, item.emoji or "", item.set_name or "",
+                                        item.is_animated or item.is_video)
+                    found.append(MediaRef(kind, item.file_id, None, None, item.file_size, sticker=about))
                 case _:
                     continue
     return tuple(found)
+
+
+def _acknowledged(albums: dict[tuple[str, str], Album], handled: int) -> int:
+    """The offset to poll from: past every update read, but not past a held album's first item."""
+    return min((album.updates[0] for album in albums.values()), default=handled + 1)
+
+
+def _album_key(update: Update, inbound: Inbound | None) -> tuple[str, str] | None:
+    """(chat id, `media_group_id`) when *update* is a new item of an album (an edit of one is its own message)."""
+    message = update.message
+    if inbound is None or message is None or message.media_group_id is None:
+        return None
+    return (str(message.chat_id), str(message.media_group_id))
 
 
 def build(token: Secret, base_url: str, proxy: str | None) -> Bot:
@@ -582,7 +738,10 @@ def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
                               reactions=reactions, menu=Menu.parse(settings.extra.get("command_menu")),
                               webhook=_webhook(settings),
                               drop_pending=parse_bool(str(settings.extra.get("drop_pending_on_cold_boot", "")),
-                                                      default=False))
+                                                      default=False),
+                              album_wait=wait_seconds(settings.extra.get("media_group_wait_seconds", WAIT_SECONDS)),
+                              photo_burst=parse_float(settings.env("HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS"),
+                                                      PHOTO_BURST, lo=0.0, hi=60.0))
     adapter.listener = settings.listener
     return adapter
 

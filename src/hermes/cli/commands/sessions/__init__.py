@@ -12,6 +12,9 @@ import time
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.core.ids import SessionId
+from hermes.plugins import notify_session_end
+from hermes.store.retention import remove_transcripts
 from hermes.store.sessions import AUTOMATED_SOURCES, SessionFilter
 
 if TYPE_CHECKING:
@@ -27,6 +30,7 @@ if TYPE_CHECKING:
         SessionsRename,
         SessionsUnpin,
     )
+    from hermes.core.profiles.ownership import ProfileOwner
     from hermes.store.sessions import ListedSession, SessionReader, SessionStore
 
 
@@ -250,7 +254,6 @@ def _pin(ctx: Context[SessionsPin] | Context[SessionsUnpin], pinning: bool) -> i
 
 def delete(ctx: Context[SessionsDelete]) -> int:
     from hermes.core.profiles.ownership import ProfileOwner
-    from hermes.store.retention import remove_transcripts
 
     profile = ProfileOwner.bind(ctx.home.path)
 
@@ -259,9 +262,6 @@ def delete(ctx: Context[SessionsDelete]) -> int:
         if not sid:
             return _not_found(ctx.args.session_id)
         targets = store.deletion_scope(sid)
-        blocker = _plugin_hooks(ctx)
-        if blocker:
-            raise NotBuilt(f"hermes sessions delete of {blocker}")
         found = store.row(sid)
         note = " (this session is PINNED)" if found and found[1] else ""
         if not ctx.args.yes:
@@ -273,13 +273,24 @@ def delete(ctx: Context[SessionsDelete]) -> int:
         if reason := profile.problem():
             print(reason)
             return 1
-        if not store.delete(sid, time.time(), expected=targets):
+        if not remove(ctx, profile, store, sid, targets):
             return _not_found(ctx.args.session_id)
-        remove_transcripts(profile, store, set(targets))
         print(f"Deleted session '{sid}'.")
         return 0
 
     return _with_store(ctx, "delete", act)
+
+
+def remove(ctx: Context[object], profile: ProfileOwner, store: SessionStore, sid: SessionId,
+           targets: tuple[SessionId, ...]) -> bool:
+    """Delete *sid* with the delegate sessions *targets* named when asked (`DeleteRefused` when they changed since),
+    their transcript files, and tell the profile's plugins the conversation ended (`session.end`, `deleted`: the
+    RPC server's delete does the same; `main` fires `on_session_delete` after the commit). False when it was gone."""
+    if not store.delete(sid, time.time(), expected=targets):
+        return False
+    remove_transcripts(profile, store, set(targets))
+    notify_session_end(ctx.home, ctx.environ, sid, "deleted")
+    return True
 
 
 def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore], int]) -> int:
@@ -336,8 +347,3 @@ def _confirm(prompt: str, *, declined: str = "Cancelled.", unattended: str | Non
     print(declined)
     return 0
 
-
-def _plugin_hooks(ctx: Context[object]) -> str | None:
-    """Installed plugins hear about deletes; this build has no plugin hooks yet."""
-    plugins = ctx.home.path / "plugins"
-    return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None

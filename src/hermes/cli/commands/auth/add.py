@@ -43,6 +43,8 @@ def base_url_for(auth: pool.Auth, provider: str) -> str:
         entry = known.custom_entry(provider, auth.config)
         return str((entry or {}).get("base_url") or "").strip()
     row = known.auth_row(provider)
+    if row is None and (plugin := pool.plugin_provider(auth, provider)) is not None:
+        return plugin.declared.base_url   # (1.6) the endpoint a plugin's transport reaches, as main stored it
     return row.base_url if row else ""
 
 
@@ -50,7 +52,8 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
     from hermes.cli.commands.auth import status
 
     provider = pool.typed(auth, getattr(args, "provider", ""))
-    if (plugin := _plugin_provider(auth, provider)) is not None:
+    plugin = pool.plugin_provider(auth, provider)
+    if plugin is not None and (plugin.declared.sign_in is not None or not plugin.declared.key_variables):
         _add_plugin_login(auth, args, plugin)
         return
     if not pool.is_known_pool(auth, provider):
@@ -76,16 +79,6 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
         moved = pool.move_row(auth, provider, added.id, int(priority))
         if moved is not None:
             report_priority(auth, provider, moved, int(priority), "Placed", "at")
-
-
-def _plugin_provider(auth: pool.Auth, provider: str) -> Found | None:
-    """The enabled plugin provider *provider* names (`hermes.plugins.signin.Found`), when no built-in does."""
-    if not provider or known.is_known(provider) or provider == "openrouter" or provider.startswith(known.CUSTOM_PREFIX):
-        return None
-    from hermes.core.home import Home
-    from hermes.plugins import signin
-
-    return signin.provider(Home.at(auth.home), auth.sources.environ, provider)
 
 
 def _add_plugin_login(auth: pool.Auth, args: pool.Args, plugin: Found) -> None:

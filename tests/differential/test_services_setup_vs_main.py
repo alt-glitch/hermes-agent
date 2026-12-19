@@ -467,6 +467,10 @@ def drive(side: str, home: Path, scenario: Scenario) -> Run:
         "BENCH_HOME": str(home),
         "BENCH_CWD": str(user),
         "HERMES_HOME": str(home),
+        # main's records were made offline (unshare -n), so main's default-plugin pass installed nothing;
+        # this build ships its defaults and would enable them. main's own opt-out puts both sides in that
+        # state (main's tests/conftest.py sets it too); tests/e2e/test_plugins_defaults.py covers the pass.
+        "HERMES_DISABLE_LAZY_INSTALLS": "1",
         "TZ": "UTC",
         **scenario.env,
     }

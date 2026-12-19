@@ -272,14 +272,14 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
     name = request.provider.strip()
     if not name:
         return Provider(id="", wire=ApiMode.CHAT), request.base_url
-    provider = str(ProviderId.parse(name))
+    provider = table.canonical(str(ProviderId.parse(name)))
     if provider == "auto":
         provider = "custom" if request.base_url else _auto(environ, table, auth, request.config)
     row = table.providers.get(provider)
     if row is None:
         raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build",
                          provider=provider)
-    if row.transport is not None:  # code, not an endpoint: `main` stored `process://<id>` as its base_url
+    if row.transport is not None and not row.base_url_env:  # code: `main` stored `process://<id>` as its base_url
         return row, row.base_url
     base_url = request.base_url or (environ.get(row.base_url_env, "").strip() if row.base_url_env else "") \
         or row.base_url

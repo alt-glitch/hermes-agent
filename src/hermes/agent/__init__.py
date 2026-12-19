@@ -278,6 +278,7 @@ __all__ += [
     "delegation",
     "events",
     "failures",
+    "images",
     "memory",
     "metering",
     "notices",

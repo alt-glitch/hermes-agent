@@ -76,15 +76,18 @@ def rig(tmp_path: Path):
 def test_next_turn_is_not_held_up_by_a_review(rig) -> None:
     """The review's request hangs; the next turn cuts it at once and answers; nothing is written,
     shown, or sent again by the cut review."""
-    r = rig([{"text": "Noted."}, {"text": "", "delay": 20.0}, {"text": "Sure."}, {"text": "Nothing to save."}])
-    with r.open() as session:
-        session.run_turn("I like green tea.")
-        while len(r.chats()) < 2:
-            time.sleep(0.02)
-        started = time.monotonic()
-        result = session.run_turn("And biscuits.")
-        took = time.monotonic() - started
-        _settle()
+    hung = threading.Event()   # the review's request is held until the test ends (its handler thread then returns)
+    r = rig([{"text": "Noted."}, {"text": "", "until": hung}, {"text": "Sure."}, {"text": "Nothing to save."}])
+    try:
+        with r.open() as session:
+            session.run_turn("I like green tea.")
+            until(lambda: len(r.chats()) >= 2, timeout=30, why="the review never asked the model")
+            started = time.monotonic()
+            result = session.run_turn("And biscuits.")
+            took = time.monotonic() - started
+            _settle()
+    finally:
+        hung.set()
     assert result.text == "Sure."
     assert took < CANCEL_WAIT + 1.5
     assert len(r.forks()) == 2          # the cut one, then the review after the second turn
@@ -180,15 +183,18 @@ def test_an_unattended_review_may_not_remove_memory(rig, blocked: bool) -> None:
 
 
 def test_interrupt_stops_a_running_review(rig) -> None:
-    r = rig([{"text": "Noted."}, {"text": "", "delay": 20.0}, {"text": "Saved."}])
-    with r.open() as session:
-        session.run_turn("I like green tea.")
-        while len(r.chats()) < 2:
-            time.sleep(0.02)
-        assert session.interrupt() is False     # no turn was running
-        _settle(timeout=CANCEL_WAIT + 2)
-        assert not any(t.name == "bg-review" for t in threading.enumerate())
-    assert len(r.chats()) == 2
+    hung = threading.Event()   # the review's request is held until the test ends (its handler thread then returns)
+    r = rig([{"text": "Noted."}, {"text": "", "until": hung}, {"text": "Saved."}])
+    try:
+        with r.open() as session:
+            session.run_turn("I like green tea.")
+            until(lambda: len(r.chats()) >= 2, timeout=30, why="the review never asked the model")
+            assert session.interrupt() is False     # no turn was running
+            _settle(timeout=CANCEL_WAIT + 2)
+            assert not any(t.name == "bg-review" for t in threading.enumerate())
+        assert len(r.chats()) == 2
+    finally:
+        hung.set()
 
 
 def test_refine_reviews_now_with_the_persons_focus_even_when_reviews_are_off(rig) -> None:

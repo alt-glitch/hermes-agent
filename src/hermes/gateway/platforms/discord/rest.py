@@ -31,7 +31,7 @@ from hermes.gateway.types import SendResult, Wait
 API = "https://discord.com/api/v10"
 _GONE_CODES = frozenset({10003, 10004, 50001, 50007, 50083})   # unknown channel/guild, no access, DMs closed, archived
 _LONGEST_WAIT = 3600.0   # a 429 asking for longer is answered as a refusal, never slept on (GD-12)
-_FLAGS = {1: "guilds", 1 << 1: "members", 1 << 9: "guild_messages", 1 << 12: "dm_messages",
+_FLAGS = {1: "guilds", 1 << 1: "members", 1 << 7: "voice_states", 1 << 9: "guild_messages", 1 << 12: "dm_messages",
           1 << 15: "message_content"}
 
 
@@ -90,9 +90,14 @@ class Bot:
                 if self.base != API:   # a stand-in; discord.py has one base URL per process
                     Route.BASE = self.base
                 flags = {name: True for bit, name in _FLAGS.items() if self.intents & bit}
+                cached = discord.MemberCacheFlags.none()
+                cached.voice = "voice_states" in flags   # who is in which voice channel (`/voice channel`)
+                # the profile's CA bundle (SSL_CERT_FILE) for the API, the Gateway and voice servers, as every
+                # other adapter's client trusts it
+                connector = aiohttp.TCPConnector(ssl=tls.context(os.environ))
                 client = discord.Client(intents=discord.Intents(**flags), proxy=self.proxy, enable_debug_events=True,
-                                        max_messages=None, chunk_guilds_at_startup=False,
-                                        member_cache_flags=discord.MemberCacheFlags.none(),
+                                        connector=connector,
+                                        max_messages=None, chunk_guilds_at_startup=False, member_cache_flags=cached,
                                         max_ratelimit_timeout=_LONGEST_WAIT)
                 await client.login(self.token.reveal())
                 if self.base != API:

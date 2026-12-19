@@ -39,6 +39,9 @@ class _Hooks:
         self.before_calls.append((session_id, call_id, name))
         return None, ""
 
+    def start(self, event: object) -> None:
+        pass   # only tool.before / tool.after are watched here
+
     def after(self, session_id: str, call_id: str, name: str, args: object, result: str, status: str,
               duration_ms: int) -> None:
         self.after_calls.append((session_id, name))

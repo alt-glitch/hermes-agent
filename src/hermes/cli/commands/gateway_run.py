@@ -17,11 +17,13 @@ from hermes.services.config_upgrade import on_start
 
 def _upgrade(home: Home, environ: Mapping[str, str]) -> None:
     on_start(home, environ, quiet=True)
+    plugins.enable_defaults_at_start(home, environ)
     if plugins.has_any(home):
         plugins.prepare_at_start(home, environ, server=True)
 
 
 def run(ctx: commands.Invocation) -> int:
-    if plugins.has_any(ctx.home):   # the launch profile's, before it serves
+    plugins.enable_defaults_at_start(ctx.home, ctx.environ)   # the launch profile's, before it serves
+    if plugins.has_any(ctx.home):
         plugins.prepare_at_start(ctx.home, ctx.environ, server=True)
     return commands.run(ctx, upgrade=_upgrade)
