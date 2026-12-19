@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from hermes.core.json import JsonObject
 from hermes.gateway.bots.botchat import DeliveryId, admit
 from hermes.gateway.bots.chain import Author, Chains
+from hermes.rpc import events as ev
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import Busy, BusyElsewhere
 from hermes.rpc.types import RequestId
@@ -246,6 +247,7 @@ class GatewayDoor:
         except OSError as error:
             return unsent({"error": f"The message to {route.label} could not be queued ({error}) — it was NOT sent; "
                                     "it is safe to resend.", "reason": "runtime_unavailable"})
+        self.app.services.streams.emit(None, ev.RelayPending())   # the desktop drains now (main #93091)
         self.notify()
         if not reply:
             return {"status": "queued", "delivery_id": envelope.id, "to": route.label, "expects_reply": False,

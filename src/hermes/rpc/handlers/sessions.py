@@ -297,7 +297,7 @@ def compress(call: Call[Services], params: m.Compress) -> m.Compressed:
 
 
 def compact_now(services: Services, session: SessionId, focus: str | None = None, *,
-                check: Callable[[SessionId], None] | None = None) -> CompactionReport:
+                check: Callable[[SessionId], None] | None = None, keep: int | None = None) -> CompactionReport:
     """`sessions.compress`'s change for any caller holding this server's services (`/compress`): under the
     conversation's compaction claim, *check* first, then summarize. Raises `Fail` with the words to show."""
     from hermes.agent import SessionBusy
@@ -315,7 +315,7 @@ def compact_now(services: Services, session: SessionId, focus: str | None = None
             config = config_files.read(services.home).merged.get("compression")
             if isinstance(config, dict) and parse_bool(config.get("checkpoint_required"), False):
                 raise Fail("unsupported", "Compression requires a completed memory checkpoint.")
-            report = services.engine.compact(key, cancel, focus)
+            report = services.engine.compact(key, cancel, focus, keep)
             if report.outcome in ("compacted", "fallback"):
                 services.live.updated(key)
             return report

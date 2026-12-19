@@ -110,7 +110,22 @@ def doctor_sections(text: str) -> list[tuple[str, list[str]]]:
     return sections
 
 
-@pytest.mark.parametrize("name", list(HOMES))
+REMOTE = "model:\n  default: m\n  base_url: https://llm.example.com/v1\n"
+# A remote `model.base_url` under no provider or `auto` is not a custom endpoint in main (#14676, #119105): the
+# provider `auto` picks answers the credential row. A local-server alias trusts its LAN URL.
+DOCTOR_HOMES = {
+    **HOMES,
+    "remote-url-no-provider": {"config.yaml": REMOTE},
+    "remote-url-no-provider-key": {"config.yaml": REMOTE, ".env": "OPENROUTER_API_KEY=sk-or-xyz\n"},
+    "remote-url-auto": {"config.yaml": REMOTE + "  provider: auto\n"},
+    "remote-url-auto-key": {"config.yaml": REMOTE + "  provider: auto\n", ".env": "OPENROUTER_API_KEY=sk-or-xyz\n"},
+    "ollama-lan": {"config.yaml": "model:\n  provider: ollama\n  default: llama3\n"
+                                  "  base_url: http://192.168.1.20:11434/v1\n", ".env": ""},
+    "llamacpp-no-url": {"config.yaml": "model:\n  provider: llamacpp\n  default: q\n", ".env": ""},
+}
+
+
+@pytest.mark.parametrize("name", list(DOCTOR_HOMES))
 def test_doctor_matches_main_on_the_home(name: str, tmp_path: Path) -> None:
     """The home is one main has run in once (main seeds its folders and SOUL.md on any start; this
     build's doctor writes nothing). PATH holds only what main's launcher script needs: `gh auth
@@ -119,7 +134,7 @@ def test_doctor_matches_main_on_the_home(name: str, tmp_path: Path) -> None:
     for tool in ("realpath", "dirname"):
         (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
     path = {"PATH": str(tmp_path / "bin")}
-    seeded = prepare(tmp_path / "seeded", HOMES[name])
+    seeded = prepare(tmp_path / "seeded", DOCTOR_HOMES[name])
     run(["doctor"], seeded, False, path)
     ours, theirs = tmp_path / "new", tmp_path / "old"
     shutil.copytree(seeded, ours, symlinks=True)

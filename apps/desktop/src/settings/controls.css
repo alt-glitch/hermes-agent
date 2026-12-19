@@ -162,6 +162,12 @@
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
+/* main's SelectItem: data-[disabled]:pointer-events-none data-[disabled]:opacity-50 */
+.s-choice-item[data-disabled] {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
 /* Text and number boxes */
 
 .s-input {
@@ -1872,4 +1878,12 @@
 .s-advanced[data-searching='true'] :is(.s-section, .s-card):not(:has(.s-row, .s-link-row)),
 .s-advanced:has(.s-row, .s-link-row) .s-advanced-empty {
   display: none;
+}
+
+/* A billing control's one line of feedback under its row (main's inline-feedback). */
+.s-billing-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }

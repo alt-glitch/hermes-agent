@@ -57,7 +57,8 @@ def _paint(text: str, *codes: str) -> str:
     return "".join(codes) + text + RESET
 
 
-def _api(ctx: Context, **args: Any) -> dict[str, Any]:
+def manage(ctx: Context[object], **args: Any) -> dict[str, Any]:
+    """The schedule tool's `cronjob` action *args* for this profile, as the agent runs it (also `hermes console`)."""
     from hermes.tools.registry.types import ConversationState, ToolContext
     from hermes.tools.scheduling.tool.manage import cronjob_manage
 
@@ -305,7 +306,7 @@ def cron_create(ctx: Context) -> int:
         return 1
     paused = {"paused": a.paused, "paused_reason": getattr(a, "paused_reason", None)} \
         if getattr(a, "paused", False) or getattr(a, "paused_reason", None) is not None else {}
-    result = _api(ctx, action="create", schedule=a.schedule, prompt=a.prompt, skill=getattr(a, "skill", None),
+    result = manage(ctx, action="create", schedule=a.schedule, prompt=a.prompt, skill=getattr(a, "skill", None),
                   skills=_skills(getattr(a, "skill", None), getattr(a, "skills", None)),
                   no_agent=getattr(a, "no_agent", False) or None, **paused, **_fields(a))
     if not result.get("success"):
@@ -355,7 +356,7 @@ def cron_edit(ctx: Context) -> int:
     except ValueError as error:
         print(_paint(f"Failed to update job: {error}", RED))
         return 1
-    result = _api(ctx, action="update", job_id=a.job_id, schedule=getattr(a, "schedule", None),
+    result = manage(ctx, action="update", job_id=a.job_id, schedule=getattr(a, "schedule", None),
                   prompt=getattr(a, "prompt", None), skills=final, no_agent=getattr(a, "no_agent", None), **_fields(a))
     if not result.get("success") and not (pins and result.get("error") == NO_UPDATES):
         print(_paint(f"Failed to update job: {result.get('error', 'unknown error')}", RED))
@@ -372,7 +373,7 @@ def cron_edit(ctx: Context) -> int:
 
 def _action(ctx: Context, action: str, verb: str) -> int:
     job_id = ctx.args.job_id
-    result = _api(ctx, action=action, job_id=job_id)
+    result = manage(ctx, action=action, job_id=job_id)
     if not result.get("success"):
         print(_paint(f"Failed to {action} job: {result.get('error', 'unknown error')}", RED))
         return 1
@@ -451,7 +452,7 @@ def cron_remove(ctx: Context) -> int:
 
 def cron_cancel(ctx: Context) -> int:
     a = ctx.args
-    result = _api(ctx, action="cancel", job_id=a.job_id, reason=getattr(a, "reason", None))
+    result = manage(ctx, action="cancel", job_id=a.job_id, reason=getattr(a, "reason", None))
     if not result.get("success"):
         print(_paint(f"Failed to cancel run: {result.get('error', 'unknown error')}", RED))
         return 1

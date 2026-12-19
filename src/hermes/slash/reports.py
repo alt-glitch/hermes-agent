@@ -83,7 +83,7 @@ def status(call: Call[Reports]) -> Reply:
     t, host, facts, row = call.host.strings, call.host, call.host.facts(), _row(call)
     created = datetime.fromtimestamp(row.started_at if row else facts.started)
     last = datetime.fromtimestamp(row.last_active_at) if row and row.last_active_at else created
-    tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens) if row else 0
+    tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens + row.cache_write_tokens) if row else 0
     lines = [t("cli.session.status_title"), "", f"Session ID: {host.session_id or ''}", f"Path: {_shown(call)}"]
     title = (row.title or "").strip() if row else str(host.setting("pending_title") or "").strip()
     if title:
@@ -105,7 +105,7 @@ def status_app(call: Call[Reports]) -> Reply:
     host, facts, row = call.host, call.host.facts(), _row(call)
     created = datetime.fromtimestamp(row.started_at if row else facts.started)
     last = datetime.fromtimestamp(row.last_active_at) if row and row.last_active_at else created
-    tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens) if row else 0
+    tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens + row.cache_write_tokens) if row else 0
     title = (row.title or "").strip() if row else ""
     lines = ["Hermes TUI Status", "", f"Session ID: {host.session_id or ''}", f"Path: {_shown(call)}",
              *([f"Title: {title}"] if title else []),
@@ -209,7 +209,7 @@ def usage(call: Call[Reports]) -> Reply:
     if row is None or not row.api_calls:
         return Reply.say(t("cli.usage.no_api_calls"))
 
-    prompt = row.input_tokens + row.cache_read_tokens
+    prompt = row.input_tokens + row.cache_read_tokens + row.cache_write_tokens
     lines = [f"  {t('cli.usage.header_session')}", f"  {'─' * 40}"]
     rows = [("cli.usage.label_model", facts.model), ("cli.usage.label_input_tokens", f"{row.input_tokens:>10,}"),
             ("cli.usage.label_output_tokens", f"{row.output_tokens:>10,}")]
@@ -237,7 +237,7 @@ def usage_app(call: Call[Reports]) -> Reply:
     row, facts = _row(call), call.host.facts()
     if row is None or not row.api_calls:
         return Reply.say(_NO_AGENT_USAGE)
-    prompt = row.input_tokens + row.cache_read_tokens
+    prompt = row.input_tokens + row.cache_read_tokens + row.cache_write_tokens
     rows = [("Input tokens:", row.input_tokens), ("Output tokens:", row.output_tokens)]
     if row.reasoning_tokens:
         rows.append(("Reasoning tokens:", row.reasoning_tokens))
@@ -576,7 +576,7 @@ def usage_chat(call: Call[Readings]) -> Reply:
         return not_built("usage reset")
     row = _row(call)
     if call.host.resident() and row is not None and row.api_calls:
-        prompt = row.input_tokens + row.cache_read_tokens
+        prompt = row.input_tokens + row.cache_read_tokens + row.cache_write_tokens
         lines = [t("gateway.usage.header_session"), t("gateway.usage.label_model", model=facts.model),
                  t("gateway.usage.label_input_tokens", count=f"{row.input_tokens:,}"),
                  t("gateway.usage.label_output_tokens", count=f"{row.output_tokens:,}"),
@@ -656,7 +656,7 @@ def _compaction_lines(call: Call[Readings], facts: Facts, mark: str) -> list[str
     row = _row(call)
     calls, given, made, thought = ((row.api_calls, row.input_tokens, row.output_tokens, row.reasoning_tokens)
                                    if row is not None else (0, 0, 0, 0))
-    billed = given + (row.cache_read_tokens if row is not None else 0) + made
+    billed = given + (row.cache_read_tokens + row.cache_write_tokens if row is not None else 0) + made
     return [*lines, "", t("gateway.context.totals_header", calls=calls),
             t("gateway.context.totals_line", input=f"{given:,}", output=f"{made:,}", reasoning=f"{thought:,}"),
             t("gateway.context.total_billed", total=f"{billed:,}"), t("gateway.context.throughput_note")]

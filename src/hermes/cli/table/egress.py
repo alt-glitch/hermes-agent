@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S, handlers
+from hermes.cli.spec import A, Args, C, S, group_help, handlers
 
 
 class Egress(Args):
@@ -31,7 +31,7 @@ _egress = handlers('hermes.cli.commands.egress')
 
 NODES = (
     C(('egress',),
-      handler='hermes.cli.commands.group_help:main',
+      handler=group_help('main'),
       help='Manage the iron-proxy egress credential-injection firewall',
       description='Manage iron-proxy, the optional TLS-intercepting egress firewall that swaps proxy tokens for real API credentials before outbound requests leave a sandbox.  Disabled by default.  See: https://hermes-agent.nousresearch.com/docs/user-guide/egress/iron-proxy',
       arguments=Egress),

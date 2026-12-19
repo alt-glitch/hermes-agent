@@ -62,6 +62,7 @@ INFERENCE = "https://inference-api.nousresearch.com/v1"
 WELCOME = "https://welcome-api.nousresearch.com/v1"
 CLIENT_ID = "hermes-cli"
 INVOKE, CLOUD = "inference:invoke", "cloud_agents:manage"
+BILLING = "billing:manage"  # Remote Spending: buy credits, change the plan (main NOUS_BILLING_MANAGE_SCOPE)
 INFERENCE_HOSTS = frozenset({"inference-api.nousresearch.com", "welcome-api.nousresearch.com"})
 SKEW = 120
 DEAD_CODES = frozenset({"invalid_grant", "invalid_token", "refresh_token_reused"})
@@ -346,7 +347,8 @@ def read_reply(spec: RefreshSpec, reply: TokenReply, *, owner: Mapping[str, str]
     code = "invalid_grant" if code is None and reply.status in (401, 403) else code
     description = str(payload.get("error_description") or "Refresh token exchange failed")
     if code == "refresh_token_reused" or "reuse" in description.lower():
-        return Refused("refresh_token_reused", REUSED, True)
+        # `main` keeps the Portal's own code (an `invalid_grant` that says "reused" stays one).
+        return Refused(code or "refresh_token_reused", REUSED, True)
     return Refused(str(code or "refresh_failed"), description, code in DEAD_CODES)
 
 

@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Protocol
@@ -9,7 +10,19 @@ from typing import TYPE_CHECKING, Protocol
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import download_verified
 from hermes.rpc.artifacts import ArtifactChunk
-from hermes.rpc.group_types import ApproveGroupTurn, GroupActivity, GroupTurn, UploadGroupFile
+from hermes.rpc.group_types import (
+    ApproveGroupTurn,
+    GroupActivity,
+    GroupTurn,
+    InviteRoomMember,
+    NotThisSeat,
+    RevokeRoomMember,
+    RoomLink,
+    RoomLinkOff,
+    RoomLinkState,
+    RoomMemberGrant,
+    UploadGroupFile,
+)
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import ApprovalDecision, LiveState, PromptId
 from hermes.store.room_files import MAX_FILE
@@ -28,6 +41,15 @@ class GroupHost(Protocol):
                 decision: ApprovalDecision) -> bool: ...
 
 
+class RoomLinkHost(Protocol):
+    """The member side of a group hosted on another install: only a gateway with its API server can seat its agent
+    there, since the room reaches the member through it."""
+
+    def link(self) -> RoomLink: ...
+    def invite(self, params: InviteRoomMember) -> RoomMemberGrant: ...
+    def revoke(self, grant: str) -> None: ...
+
+
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_SEND)(send)
     handlers.add(m.GROUPS_STOP)(stop)
@@ -44,6 +66,9 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_DISCARD)(discard)
     handlers.add(m.GROUPS_APPROVE)(approve)
     handlers.add(m.GROUPS_UPLOAD)(upload)
+    handlers.add(m.GROUPS_ROOM_LINK)(room_link)
+    handlers.add(m.GROUPS_PEER_INVITE)(peer_invite)
+    handlers.add(m.GROUPS_PEER_REVOKE)(peer_revoke)
 
 
 @contextmanager
@@ -188,3 +213,48 @@ def upload(call: Call[Services], params: UploadGroupFile) -> GroupAttachment:
         raise Fail("invalid_params", "The file is not valid base64.", path="$.data") from None
     with _access(call) as (_, book):
         return book.upload(params.room_id, params.upload_id, params.name, params.mime, data)
+
+
+_NO_LINK = "Seating this agent in a group on another computer needs this gateway's API server (API_SERVER_KEY)."
+
+
+def room_link(call: Call[Services], params: m.Empty) -> RoomLinkState:
+    host = call.services.room_link
+    return RoomLinkState(link=host.link() if host is not None else RoomLinkOff(reason="api_server_required"))
+
+
+def peer_invite(call: Call[Services], params: InviteRoomMember) -> RoomMemberGrant:
+    """main's `groups.peer.invite` (session_group_peers._invite): the operator lends this profile's agent to a room
+    hosted elsewhere; the grant goes to that room's home and is not kept here."""
+    host = call.services.room_link
+    if host is None:
+        raise Fail("unsupported", _NO_LINK, reason="room_link_unavailable")
+    if (not all((params.room_id, params.home_install_id, params.authority_gateway_id, params.member_id))
+            or not 1 <= params.authority_epoch < 2**63):
+        raise Fail("invalid_params", "An invitation names the room, its home and authority, its epoch and the member.",
+                   reason="invalid_params")
+    link = host.link()
+    if isinstance(link, RoomLinkOff):
+        raise Fail("unsupported", f"This gateway cannot seat its agent in another computer's group ({link.reason}).",
+                   reason="room_link_unavailable")
+    try:
+        return host.invite(params)
+    except (ValueError, OSError, sqlite3.Error) as error:
+        raise Fail("invalid_params", str(error), reason="invalid_params") from error
+
+
+def peer_revoke(call: Call[Services], params: RevokeRoomMember) -> m.Ok:
+    """main's `groups.peer.revoke`: fence every grant of the seat this grant names (its room, member and profile)."""
+    host = call.services.room_link
+    if host is None:
+        raise Fail("unsupported", _NO_LINK, reason="room_link_unavailable")
+    if not params.grant:
+        raise Fail("invalid_params", "Name the grant to take back.", reason="invalid_params")
+    try:
+        host.revoke(params.grant)
+    except NotThisSeat as error:
+        raise Fail("invalid_params", str(error), reason="permission_denied") from error
+    except ValueError as error:
+        raise Fail("invalid_params", "This is not a live grant of this gateway.",
+                   reason="invalid_room_grant") from error
+    return m.Ok()

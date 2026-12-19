@@ -192,7 +192,7 @@ class _Workspace:
                    manifests=tuple(m for m in _MARKERS if m not in _CONTEXT_FILES and (root / m).is_file()),
                    managers=tuple(dict.fromkeys(pm for lock, pm in (*_PY_LOCKS, *_JS_LOCKS)
                                                 if (root / lock).is_file())),
-                   verify=tuple(dict.fromkeys(_verify_commands(root)))[:8],
+                   verify=verify_commands(root),
                    context_files=tuple(c for c in _CONTEXT_FILES if (root / c).is_file()))
 
     def render(self) -> str:
@@ -209,6 +209,12 @@ class _Workspace:
         if self.context_files:
             lines.append(f"- Context files: {', '.join(self.context_files)}")
         return "\n".join(lines)
+
+
+def verify_commands(root: Path) -> tuple[str, ...]:
+    """The first 8 commands that check a change in the project at *root* (also what `hermes verify` adds to a
+    detected recipe's tests)."""
+    return tuple(dict.fromkeys(_verify_commands(root)))[:8]
 
 
 def _verify_commands(root: Path) -> Iterator[str]:

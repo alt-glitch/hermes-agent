@@ -33,9 +33,10 @@ from typing import TYPE_CHECKING, Any
 from hermes.core import ids
 from hermes.gateway import texts
 from hermes.gateway.api.client_ids import agent_error
+from hermes.gateway.bots.room_members import MemberTurn, run_key
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
-from hermes.rpc.methods import Send
+from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt, ClarifyAnswer, ClarifyPrompt, PromptId, RequestId
 
 if TYPE_CHECKING:
@@ -73,6 +74,8 @@ class Run:
     tool: str | None = None             # the latest tool call and when it started (`main`'s run progress)
     progress_at: float | None = None
     tools: dict[str, str] = field(default_factory=dict)   # call id -> tool name
+    scope: str | None = None            # the room seat whose grant started it; None: the API key's
+    error: str | None = None
 
     @property
     def session(self) -> ids.SessionId:
@@ -117,6 +120,39 @@ class Runs:
         if key:
             self.api.runtime.ledger.settle_request(f"run:{key}", json.dumps({"run_id": run.id}))
         run.turn = await self.api.start(run.session, text)
+        run.request = run.turn.request
+        self.runs[run.id] = run
+        asyncio.get_running_loop().create_task(self._follow(run), name=f"run-{run.id}")
+        return _json(202, {"run_id": run.id, "status": "started", "replayed": False})
+
+    def find(self, run_id: str, scope: str | None) -> Run | None:
+        """The run, if the caller may see it: a room seat sees only the runs its grants started, the API key only the
+        rest (main's run namespaces)."""
+        run = self.runs.get(run_id)
+        return run if run is not None and run.scope == scope else None
+
+    async def create_member(self, turn: MemberTurn) -> Response:
+        """`POST /v1/runs` under a grant: one attempt of a member turn, run in the seat's hidden conversation with the
+        execution policy it was seated under (its toolsets and turn limit; the approval mode is the profile's own,
+        which the policy digest pins). The attempt's key replays its first run; a key closed by `runs/close` or
+        used with another dispatch is a 409."""
+        from hermes.gateway.api.openai import _error, _json
+
+        run = Run(id="run_" + uuid.uuid4().hex, request="", created=time.time(), scope=turn.scope)
+        admitted = self.api.runtime.ledger.admit_request(run_key(turn.scope, turn.key), turn.fingerprint,
+                                                         json.dumps({"run_id": run.id}))
+        if admitted is None:
+            return _json(409, _error("Idempotency-Key was already used with a different request payload",
+                                     "invalid_request_error", "idempotency_key_conflict"))
+        new, stored = admitted
+        if not new:
+            first = self.find(json.loads(stored)["run_id"], turn.scope)
+            return _json(202, {"run_id": json.loads(stored)["run_id"],
+                               "status": first.status if first is not None else "completed", "replayed": True},
+                         (("Idempotency-Replayed", "true"),))
+        create = NewSession(source="bot_room", cwd=self.api.runtime.cwd, toolsets=turn.policy.enabled_toolsets,
+                            max_turns=turn.policy.max_iterations)
+        run.turn = await self.api.start(turn.session, turn.dispatch.prompt, create=create)
         run.request = run.turn.request
         self.runs[run.id] = run
         asyncio.get_running_loop().create_task(self._follow(run), name=f"run-{run.id}")
@@ -171,7 +207,7 @@ class Runs:
             run.emit("run.cancelled", completed=False, partial=False, interrupted=True,
                      turn_exit_reason="interrupted_during_api_call")
         elif outcome == "failed":
-            run.status = "failed"
+            run.status, run.error = "failed", error or "error"
             run.emit("run.failed", error=error or "error", runtime=runtime, completed=False, partial=False,
                      interrupted=False)
         else:
@@ -179,10 +215,10 @@ class Runs:
             run.emit("run.completed", output=run.output, usage=run.usage, runtime=runtime, completed=True,
                      partial=False, interrupted=False)
 
-    def record(self, run_id: str) -> Response:
+    def record(self, run_id: str, scope: str | None = None) -> Response:
         from hermes.gateway.api.openai import _json
 
-        run = self.runs.get(run_id)
+        run = self.find(run_id, scope)
         if run is None:
             return _missing(run_id)
         head: dict[str, Any] = {"object": "hermes.run", "model": self.api.settings.model}
@@ -194,16 +230,18 @@ class Runs:
         waiting = any(control["kind"] == "approval" for control in run.pending.values())
         status = run.status if run.done else "waiting_for_approval" if waiting else "running"
         return _json(200, {**head, "pending_controls": list(run.pending.values()), "run_id": run.id,
-                           "status": status, "session_id": run.id, "admission_id": run.request,
-                           "execution_generation": 1, "output": run.output, "usage": run.usage if run.done else {}})
+                           "status": status, "session_id": run.turn.session if run.turn is not None else run.id,
+                           "admission_id": run.request,
+                           "execution_generation": 1, "output": run.output, "usage": run.usage if run.done else {},
+                           **({"error": run.error} if run.error is not None else {})})
 
-    async def approval(self, run_id: str, request: Request) -> Response:
+    async def approval(self, run_id: str, request: Request, scope: str | None = None) -> Response:
         """`main`'s `POST /v1/runs/{id}/approval` on its session authority (`api_server_authority_runs.respond_run`):
         the body is exactly `request_id` (the question's `prompt_id`), `execution_generation` and `choice`, else
         400 `invalid_params` (an unoffered choice too); another generation 409 `stale_generation`; a question
         not open on this run 409 `approval_not_pending`. Answered: 200 `{"run_id", "status": "resolved",
         "prompt_id"}`."""
-        run = self.runs.get(run_id)
+        run = self.find(run_id, scope)
         if run is None:
             return _missing(run_id)
         try:
@@ -230,14 +268,14 @@ class Runs:
             return refused(409, "approval_not_pending")
         return _reply(200, {"run_id": run.id, "status": "resolved", "prompt_id": prompt})
 
-    async def clarify(self, run_id: str, request: Request) -> Response:
+    async def clarify(self, run_id: str, request: Request, scope: str | None = None) -> Response:
         """`main`'s `POST /v1/runs/{id}/clarify` (`api_server_authority_runs.respond_run`, kind clarify): the body
         is exactly `request_id`, `execution_generation` and `answer`, else 400 `invalid_params`; another
         generation or a finished run 409 `stale_generation`; no such clarify question open 409
         `approval_not_pending`; an answer that is not text 400 `invalid_params`. A blank
         answer skips the question. Answered: 200 `{"run_id", "status": "resolved", "prompt_id"}`, and the
         call's next question opens, or the call gets its answers."""
-        run = self.runs.get(run_id)
+        run = self.find(run_id, scope)
         if run is None:
             return _missing(run_id)
         try:
@@ -270,8 +308,8 @@ class Runs:
                                     ClarifyAnswer(answers=dict(asking.answers)))
         return _reply(200, {"run_id": run.id, "status": "resolved", "prompt_id": prompt})
 
-    def events(self, run_id: str) -> Response | Stream:
-        run = self.runs.get(run_id)
+    def events(self, run_id: str, scope: str | None = None) -> Response | Stream:
+        run = self.find(run_id, scope)
         if run is None:
             return _missing(run_id)
 
@@ -295,13 +333,13 @@ class Runs:
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
                             ("X-Accel-Buffering", "no")), frames())
 
-    async def steer(self, run_id: str, request: Request) -> Response:
+    async def steer(self, run_id: str, request: Request, scope: str | None = None) -> Response:
         """`main`'s `POST /v1/runs/{id}/steer` (`api_server_runs._handle_steer_run`): guidance for the running
         turn, which reads it at its next step (`input`, `message` or `text`). A run that is not running is
         409; empty text 400; accepted: `run.steered` on the run's events."""
         from hermes.gateway.api.openai import _error, _input_text, _json
 
-        run = self.runs.get(run_id)
+        run = self.find(run_id, scope)
         if run is None:
             return _missing(run_id)
         if run.done or run.stopping or run.turn is None:
@@ -324,10 +362,10 @@ class Runs:
         run.emit("run.steered", accepted=True)
         return _json(200, {"object": "hermes.run.steer", "run_id": run.id, "accepted": True})
 
-    async def stop(self, run_id: str) -> Response:
+    async def stop(self, run_id: str, scope: str | None = None) -> Response:
         from hermes.gateway.api.openai import _json
 
-        run = self.runs.get(run_id)
+        run = self.find(run_id, scope)
         if run is None:
             return _missing(run_id)
         if not run.done:
