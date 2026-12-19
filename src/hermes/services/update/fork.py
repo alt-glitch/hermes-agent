@@ -42,18 +42,16 @@ class Synced(NamedTuple):
 def sync(tree: Tree, target: Target, home: Path, ask: Ask | None, say: Say) -> Synced:
     """Compare the fork's `main` (*target*, fetched from origin) with upstream's; upstream's commit becomes the
     target when the fork trails it with nothing of its own."""
-    if tree.git("remote", "get-url", "upstream").returncode != 0 and (
+    if not has_upstream(tree) and (
         (home / SKIP_PROMPT).exists() or not _offer(tree, home, ask, say)
     ):
         return Synced(target, checked=False)
     say("")
     say("→ Fetching upstream...")
-    fetched = tree.git("fetch", "--quiet", "upstream", f"+refs/heads/main:{_UPSTREAM}", timeout=300)
-    if fetched.returncode != 0:
+    upstream = fetch_upstream(tree)
+    if upstream is None:
         say("  ✗ Failed to fetch upstream. Skipping upstream sync.")
         return Synced(target, checked=False)
-    resolved = tree.git("rev-parse", "--quiet", "--verify", f"{_UPSTREAM}^{{commit}}")
-    upstream = resolved.stdout.strip() if resolved.returncode == 0 else ""
     fork_ahead, upstream_ahead = _count(tree, upstream, target.sha), _count(tree, target.sha, upstream)
     if not upstream or fork_ahead is None or upstream_ahead is None:
         say("  ✗ Could not compare branches. Skipping upstream sync.")
@@ -73,6 +71,19 @@ def sync(tree: Tree, target: Target, home: Path, ask: Ask | None, say: Say) -> S
     say("→ Pulling from upstream...")
     moved = place(tree, Target(target.channel, "upstream/main", upstream, Relation.CURRENT, 0))
     return Synced(moved, checked=True, origin=target.sha)
+
+
+def has_upstream(tree: Tree) -> bool:
+    return tree.git("remote", "get-url", "upstream").returncode == 0
+
+
+def fetch_upstream(tree: Tree) -> str | None:
+    """Upstream's `main` fetched into its remote-tracking ref (whatever `remote.upstream.fetch` says) and resolved
+    once, by its full name; None when the fetch fails. "" when git cannot resolve it."""
+    if tree.git("fetch", "--quiet", "upstream", f"+refs/heads/main:{_UPSTREAM}", timeout=300).returncode != 0:
+        return None
+    resolved = tree.git("rev-parse", "--quiet", "--verify", f"{_UPSTREAM}^{{commit}}")
+    return resolved.stdout.strip() if resolved.returncode == 0 else ""
 
 
 def publish(tree: Tree, synced: Synced, say: Say) -> None:

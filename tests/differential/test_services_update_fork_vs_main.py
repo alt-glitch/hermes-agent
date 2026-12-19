@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from main_tree import environment, launcher, requires_main
 
-from hermes.services.update import Tree, fork
+from hermes.services.update import Tree, check, fork
 from hermes.services.update.target import Relation, resolve
 
 pytestmark = requires_main
@@ -158,3 +158,43 @@ def test_a_forks_sync_with_upstream_is_mains(tmp_path: Path, monkeypatch: pytest
     assert f"checked={synced.checked}" == their_checked
     assert _state(ours) == _state(theirs)
     assert os.environ["GIT_CONFIG_COUNT"] == "1"
+
+
+_MAIN_CHECK = """
+import pathlib, sys
+from hermes_cli import update_cmd_check as check
+root = pathlib.Path(sys.argv[1])
+print("→ Update channel: main")  # channel_compare_branch's first line, before it hands over the branch
+fetched, compare = check.fetch_compare_branch(["git"], root, "main", [])
+if fetched.returncode == 0:
+    check.report_rev_list_verdict(["git"], root, compare)
+"""
+
+# `hermes update --check` on `main`: the fork's checkout compares with upstream's `main` when it follows it.
+_CHECK_CASES = {
+    "upstream ahead": "remote",
+    "upstream even": "even remote",
+    "no upstream remote": "",
+    "upstream unreachable: origin instead": "broken-remote",
+}
+
+
+@pytest.mark.parametrize("case", _CHECK_CASES)
+def test_check_compares_a_fork_with_upstream_as_main_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                           case: str) -> None:
+    _fixture(tmp_path / "fixture", _CHECK_CASES[case])
+    theirs, ours = tmp_path / "main", tmp_path / "ours"
+    shutil.copytree(tmp_path / "fixture", theirs, symlinks=True)
+    shutil.copytree(tmp_path / "fixture", ours, symlinks=True)
+    env = environment() | _redirect(theirs) | {
+        "BENCH_HOME": str(theirs / "home"), "BENCH_CWD": str(theirs), "HOME": str(theirs),
+        "HERMES_HOME": str(theirs / "home"), "LC_ALL": "C.UTF-8", "NO_COLOR": "1", "TZ": "UTC"}
+    done = subprocess.run([str(launcher()), "python", "-c", _MAIN_CHECK, str(theirs / "co")], env=env,
+                          capture_output=True, text=True, timeout=300, check=False, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stderr
+
+    for key, value in _redirect(ours).items():
+        monkeypatch.setenv(key, value)
+    lines: list[str] = []
+    assert check(Tree(ours / "co"), "main", "main", "0.0.0", lines.append, as_json=False) == 0
+    assert lines == done.stdout.splitlines()
