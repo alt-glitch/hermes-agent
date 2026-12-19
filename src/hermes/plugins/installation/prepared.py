@@ -37,7 +37,8 @@ from hermes.core.fs import FileLock, LockTimeout, read_json, write_json
 from hermes.core.home import Home, ProfileId
 from hermes.core.profiles.ownership import marker
 from hermes.plugins import requirements
-from hermes.plugins.installation import defaults
+from hermes.plugins.installation import catalog, defaults, records
+from hermes.plugins.runtime.discover import plugins_root
 from hermes.plugins.runtime.host import Plugins
 from pm import InstallError
 
@@ -203,8 +204,9 @@ def prepare_at_start(home: Home, environ: Mapping[str, str], *, server: bool = F
 def prepare_every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
     """`hermes update --prepare-plugins` (what an update runs with the new build): every profile of the
     data root gets the catalog's default plugins it never had (`installation.defaults`, a line for each, in
-    `main`'s words), then its enabled plugins' packages, one line per problem; 0 even when a plugin could not be
-    prepared (an update never fails for a plugin, `main`'s rule)."""
+    `main`'s words), then its enabled plugins' packages, one line per problem, then the catalog installs the new
+    catalog moved past (`catalog_updates`, `main`'s report_catalog_updates_after_hermes_update); 0 even when a
+    plugin could not be prepared (an update never fails for a plugin, `main`'s rule)."""
     store = home.store
     for profile in (ProfileId.DEFAULT, *store.profiles()):
         target = store.home(profile)
@@ -213,8 +215,27 @@ def prepare_every_profile(home: Home, environ: Mapping[str, str], say: Say) -> i
             for name in defaults.enable_defaults(target, each):
                 say(f"✓ Installed default plugin '{name}' for profile '{profile}'")
             prepare_enabled(target, each, say)
+            if behind := catalog_updates(target):
+                label = "this profile" if target.path == home.path else str(profile)
+                say(f"→ {len(behind)} plugin update(s) from the new catalog in {label}: {', '.join(behind)}")
+                say("  apply: hermes plugins update")
         except Unreadable as error:
             say(f"⚠ Plugins of profile {profile} not prepared: its config.yaml cannot be read ({error}).")
         except (OSError, LockTimeout) as error:
             say(f"⚠ Plugins of profile {profile} not prepared: {error}.")
     return 0
+
+
+def catalog_updates(home: Home) -> tuple[str, ...]:
+    """The catalog installs of *home* whose installed commit is not the in-tree catalog's pin (`main`'s
+    `catalog_pins_behind`): what `hermes plugins update` would move. An install the user held on a commit of their
+    own (`install <name> --ref`: recorded pinned with no catalog pin) is not behind; nothing is fetched."""
+    behind = []
+    for name, record in records.read(plugins_root(home)).items():
+        pin = record.catalog
+        if pin is None or (record.pinned and not pin.pin):
+            continue
+        entry = catalog.find(pin.name)
+        if entry is not None and entry.sha and entry.sha.lower() not in (pin.sha.lower(), pin.pin.lower()):
+            behind.append(name)
+    return tuple(sorted(behind))
