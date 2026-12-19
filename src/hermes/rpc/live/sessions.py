@@ -142,7 +142,6 @@ class Job:
     queued_revision: str | None = None
     unattended: bool = False
     completion: bool = False   # run the conversation's oldest waiting notification, not an input (`Live.completion`)
-    after_lost: bool = False   # the first turn since a dead process lost one here: close that one first (`close_lost`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,7 +406,6 @@ class Live:
         self._lost: dict[SessionId, RequestId] = {}   # a person's turn a dead process lost, per session (`lost`)
         # Every person's input a dead process lost and nobody acknowledged yet (`lost_inputs`), with its admission.
         self._lost_inputs: dict[SessionId, list[tuple[AdmissionId, LostInput]]] = {}
-        self._lost_open: set[SessionId] = set()   # whose next turn closes the lost one first (`Job.after_lost`)
         self.closed = False
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
         # when the turn started (the standing goal's judge, `goal_loop`).
@@ -422,6 +420,9 @@ class Live:
         # host that cannot tell its people so keeps the old order: it runs on (`assembly.start(hold_behind_lost=)`).
         self.hold_behind_lost = True
         self.held: Callable[[SessionId, RequestId, str], None] | None = None
+        # At start, for each conversation whose person's turn a dead process lost: close that turn in the store
+        # (`main`'s `close_discarded_turn`), so the next message is not joined to its words (`assembly.start`).
+        self.close_lost: Callable[[SessionId], object] = lambda _key: None
 
     def session(self, key: SessionId) -> SessionLive:
         with self._lock:
@@ -902,7 +903,8 @@ class Live:
                                   for key, held in holds.items()}
             self._lost = {stored_session_id(a.session): RequestId(a.request) for a in people}
             self._lost_inputs = unacknowledged
-            self._lost_open = set(unacknowledged)
+        for key in {stored_session_id(a.session) for a in people}:
+            self.close_lost(key)
 
     def _lost_input(self, admission: Admission) -> LostInput:
         """A lost admission as the wire shows it: its words, and the files it named that are still here."""
@@ -913,13 +915,6 @@ class Live:
             attachments = ()
         return LostInput(request=RequestId(admission.request), text=text if isinstance(text, str) else "",
                          attachments=attachments)
-
-    def _first_since_lost(self, key: SessionId) -> bool:
-        """Whether the turn starting in *key* is its first since a dead process lost one there (asked once)."""
-        with self._lock:
-            first = key in self._lost_open
-            self._lost_open.discard(key)
-            return first
 
     def lost_inputs(self, key: SessionId) -> tuple[LostInput, ...]:
         """The session's inputs whose turn a dead process lost, oldest first, until each is acknowledged (harness
@@ -1100,7 +1095,7 @@ class Live:
                   desktop=entry.desktop,
                   skill_revision=entry.skill_revision, skill_replay=entry.skill_replay,
                   queued_revision=entry.queued_revision, context_paths=entry.context_paths,
-                  unattended=entry.unattended, completion=entry.completion, after_lost=self._first_since_lost(key))
+                  unattended=entry.unattended, completion=entry.completion)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         def claimed() -> None:
             live.claim = claim

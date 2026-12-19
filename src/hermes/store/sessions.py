@@ -288,6 +288,20 @@ class SessionStore:
             self._pricing = updated
         return True
 
+    def close_lost_turn(self, session_id: str, boundary: MessageRecord) -> bool:
+        """`main`'s `close_discarded_turn`: a turn a dead process lost left the person's words last in *session_id*;
+        *boundary* (a Hermes-authored `failed_turn` row) closes it in one transaction, so the next message is not
+        joined to them and resent as context. False (nothing written) when the tail is not an open user row."""
+        def change(conn: sqlite3.Connection) -> bool:
+            tail = conn.execute("SELECT role FROM messages WHERE session_id = ? AND active = 1 AND role NOT IN"
+                                " ('session_meta', 'system') ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
+            if tail is None or tail[0] != "user":
+                return False
+            insert_message(conn, session_id, boundary, None)
+            return True
+
+        return self.db.write(change)
+
     def repin(self, session_id: str, system_prompt: str, tool_surface: str, stable_chars: int) -> None:
         """Point the session at a new prompt and tools[] (rebuilt for another model), stored content-addressed like
         the others, with the length of the prompt's stable head; its rows are untouched."""

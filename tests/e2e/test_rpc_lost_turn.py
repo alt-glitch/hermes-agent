@@ -53,6 +53,12 @@ def test_a_turn_lost_with_the_server_is_listed_until_the_person_lets_it_go(world
         changed = [e["event"] for e in peer.events if e["event"]["kind"] == "queue.changed"][-1]
         assert changed["lost"] == []
         assert peer.call("turn.unqueue", {"session": "lost", "request": "l-1"})["removed"] is False
+    finally:
+        server.kill()
+        server.wait(timeout=10)
+    server, peer = _serve(home)                       # let go, then a restart, then the next message
+    try:
+        assert _state(peer)["lost"] == []             # acknowledged for good
         peer.call("turn.send", {"session": "lost", "request": "l-2", "text": "Next one."})
         assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
     finally:
@@ -61,11 +67,7 @@ def test_a_turn_lost_with_the_server_is_listed_until_the_person_lets_it_go(world
     bodies = [json.loads(line)["body"] for line in Path(log).read_text().splitlines()]
     sent = [(m["role"], m["content"]) for m in [b for b in bodies if b.get("tools")][-1]["messages"]
             if m["role"] != "system"]
-    # never merged into the lost turn's words: main's hedged boundary closes that turn first (close_discarded_turn)
+    # Never merged into the lost turn's words: main's hedged boundary closes that turn (close_discarded_turn), once,
+    # however many restarts came before the next message.
     assert sent[-3:] == [("user", "Slow one."), ("assistant", PARTIAL), ("user", "Next one.")]
-    server, peer = _serve(home)
-    try:
-        assert _state(peer)["lost"] == []             # acknowledged for good
-    finally:
-        server.kill()
-        server.wait(timeout=10)
+    assert [content for _role, content in sent].count(PARTIAL) == 1

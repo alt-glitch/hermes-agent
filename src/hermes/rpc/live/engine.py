@@ -219,6 +219,8 @@ class AgentEngine:
         finally:
             with self._lock:
                 self._running.discard(key)
+                if (opened := self._open.get(key)) is not None:
+                    opened.used = time.monotonic()   # idle from the end of its turn, not from when it opened
             self._evict()
 
     def model_switched(self, key: SessionId, old: str, new: str, provider: str) -> None:
@@ -261,8 +263,6 @@ class AgentEngine:
                        else UserMessage.typed(job.text, uploads=uploads,
                                               widget=job.widget.identity if job.widget else None))
             opened, created = self._session(job.session, job.create, for_turn=True)
-            if job.after_lost:
-                opened.session.close_lost()
             if job.skill:
                 try:
                     context, revision = load_invocation(job.text, opened.session.skill_context(),
@@ -338,8 +338,6 @@ class AgentEngine:
         or a wait or a poll already took it): it ends without a turn. More waiting: the registry is told again."""
         with self._running_session(job.session):
             opened, _created = self._session(job.session, None, for_turn=True, delivering=True)
-            if job.after_lost:
-                opened.session.close_lost()
             waiting = opened.session.notices()
             if not waiting:
                 return Ended("answered")
@@ -385,7 +383,7 @@ class AgentEngine:
             try:
                 context = prompt_context.attached(prompt_context.documents(session.skill_context(), documents),
                                                   _window(session), cancel)
-            except prompt_context.TooLarge:
+            except (prompt_context.TooLarge, Cancelled):
                 return None
         return SteerFiles(_uploads(steer.attachments), self._pictures(steer.attachments), context)
 

@@ -14,7 +14,9 @@ from functools import partial
 from importlib import metadata
 from typing import TYPE_CHECKING
 
+from hermes.agent import failures
 from hermes.agent.census import recorder
+from hermes.agent.transcript import FAILED_TURN
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.core.estop import Estop, paused_reply
@@ -199,7 +201,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     from hermes.store import profile_moves
     from hermes.store.admissions import Admissions
     from hermes.store.catalog import Catalog
-    from hermes.store.sessions import open_state
+    from hermes.store.records import MessageRecord
+    from hermes.store.sessions import SessionStore, open_state
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
@@ -253,6 +256,13 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="warning", text=text))
 
     live.held = held
+
+    def close_lost(key: SessionId) -> None:   # the hedged copy: what the lost turn did is unknown
+        boundary = MessageRecord(role="assistant", content=failures.closed("", partial=True), timestamp=time.time(),
+                                 display_kind=FAILED_TURN)
+        SessionStore(state).close_lost_turn(key, boundary)
+
+    live.close_lost = close_lost
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
