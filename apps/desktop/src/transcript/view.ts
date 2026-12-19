@@ -165,6 +165,8 @@ const storedRow = (c: Context, id: MessageId): Row | null => {
       turn: null,
       outcome: 'failed',
       error: textOf(message, 'text'),
+      failure: null,
+      at: message.created_at,
     }
   if (message.role === 'user') return userFromMessage(message)
   if (message.role === 'assistant') return assistantFromMessage(c, message)
@@ -189,7 +191,15 @@ const extraRow = (c: Context, row: Extra): Row => {
       }
     }
     case 'turn-end':
-      return { kind: 'turn-end', key: row.key, turn: row.turn, outcome: row.outcome, error: row.error }
+      return {
+        kind: 'turn-end',
+        key: row.key,
+        turn: row.turn,
+        outcome: row.outcome,
+        error: row.error,
+        failure: row.failure,
+        at: row.at,
+      }
     case 'notice':
       return {
         kind: 'notice',

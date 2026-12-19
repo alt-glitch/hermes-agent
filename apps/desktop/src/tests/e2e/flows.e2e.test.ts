@@ -618,11 +618,34 @@ run(
   w => w.seed('An older chat'),
 )
 
-run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], async (_w, window) => {
-  await sendPrompt(window, 'Try to answer')
-  await window.waitFor(`!!document.querySelector('.turn-end-failed')`, 'the failure', 60_000)
-  await window.screenshot(`${world?.dir}/failed-portal.png`)
-})
+run(
+  'a failed turn says what failed and offers the fix main offers: a rejected key opens Keys, Retry runs it again',
+  [{ status: 401, error: 'invalid api key' }, { text: 'Fine now.' }],
+  async (_w, window) => {
+    await sendPrompt(window, 'Try to answer')
+    const card = '[data-slot=aui_error-card]'
+    await window.waitFor(`!!document.querySelector('${card}')`, 'the failure', 60_000)
+    // main's card for a provider that rejected its key (agent/error_surface.py + lib/error-surface.ts).
+    expect(await window.text(`${card} .aui-error-card-title`)).toBe('custom rejected your API key')
+    expect(await window.eval<string>(`document.querySelector('${card}').dataset.severity`)).toBe('blocking')
+    const actions = `[...document.querySelectorAll('${card} .aui-error-btn')].map(b => b.dataset.action)`
+    expect(await window.eval<string[]>(actions)).toEqual(['update_api_key', 'retry'])
+    await window.click(`${card} .aui-error-card-toggle`)
+    await window.waitFor(`!document.querySelector('${card} .aui-error-details').hidden`, 'the error details')
+    await window.screenshot(`${world?.dir}/failed-portal.png`)
+    const chat = await window.eval<string>('location.hash')
+    await window.click(`${card} [data-action=update_api_key]`)
+    await window.waitFor(
+      `location.hash.includes('tab=providers') && location.hash.includes('pview=keys')`,
+      'Keys',
+    )
+    await window.eval(`location.hash = ${JSON.stringify(chat)}`)
+    await window.waitFor(`!!document.querySelector('${card} [data-action=retry]')`, 'the card again')
+    await window.click(`${card} [data-action=retry]`)
+    await window.waitFor(has('Fine now.'), 'the retried answer', 60_000)
+    expect(await window.eval<boolean>(`!document.querySelector('${card}')`)).toBe(true)
+  },
+)
 
 export const dragFile = async (window: AppWindow, file: string) => {
   const target = '[data-composer-input]'

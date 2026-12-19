@@ -46,7 +46,16 @@ import type { Owner } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { recoverSends, type InterruptedSend } from './recovery'
 import { createStore, type ReadStore } from '../core/store'
-import { admit, draw, emptyTranscript, notify, receive, receivePage, refuse } from '../transcript/reduce'
+import {
+  admit,
+  draw,
+  emptyTranscript,
+  notify,
+  receive,
+  receivePage,
+  refuse,
+  stampEnd,
+} from '../transcript/reduce'
 import type { Transcript } from '../transcript/types'
 import { paging, status } from '../transcript/view'
 
@@ -260,6 +269,8 @@ export const openSession = (
       const before = store.get()
       store.update(t => receive(t, frame))
       const event = frame.event
+      if (event.kind === 'turn.finished' && event.failure !== null)
+        store.update(t => stampEnd(t, event.turn, Math.floor(options.clock() / 1000)))
       if (
         followed &&
         !closed &&
