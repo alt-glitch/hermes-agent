@@ -29,7 +29,7 @@ from hermes.core.background import Process
 from hermes.core.ids import SessionId
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
-from hermes.gateway.delivery import render
+from hermes.gateway.delivery import images, render
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.voice import TurnSpeech
 from hermes.gateway.delivery.writes import Lane, Reply
@@ -37,15 +37,16 @@ from hermes.gateway.hooks import SessionHooks
 from hermes.gateway.inbound import media
 from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.types import (
-    Button,
     Buttons,
     MediaKind,
+    OutApproval,
     Outbound,
     Outcome,
     OutFile,
     PlatformMessageId,
     ReplyTarget,
     Sender,
+    SendResult,
 )
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
@@ -319,6 +320,7 @@ class Feed:
         if "MEDIA:" in text or "[[" in text:
             files, text = await asyncio.to_thread(media.directives, text, home=self.runtime.home,
                                                   policy=self.runtime.settings.media)
+        linked, text = images.extract(text)
         caps = served.lane.caps
         if text and len(served.lane.pieces(text)) > caps.max_parts and MediaKind.DOCUMENT in caps.files:
             path = await asyncio.to_thread(media.long_reply, self.runtime.home.path, text)
@@ -335,24 +337,45 @@ class Feed:
                 await self._say(served, texts.DELIVERY_FAILED)
         for directive in files:
             served.speech.sent.add(directive.path)
-            caption = media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
-            if await self._send_file(served, directive, caption):
+        long_reply = files[0] if files and files[0].path.name.startswith("reply-") and not text else None
+        if long_reply is not None and await self._send_file(served, files.pop(0), media.LONG_REPLY_CAPTION):
+            served.shown = True
+        pictures = [d for d in files if d.kind is MediaKind.IMAGE] if MediaKind.IMAGE in caps.files else []
+        local = [OutFile(str(d.path), MediaKind.IMAGE) for d in pictures]
+        # `main` sent a streamed reply's pictures as one batch, its files first (run_notifications
+        # _deliver_media_from_response); otherwise the linked ones, then the files (base _deliver_attachments).
+        batches = [[*local, *linked]] if self.streaming.enabled else [list(linked), local]
+        for batch in batches:
+            fates = await images.send_all(batch, served.target, caps, self._writer(served), self._fetcher())
+            served.shown = served.shown or any(fate is not images.Sent.NOTHING for fate in fates)
+            for picture, fate in zip(batch, fates, strict=True):
+                if isinstance(picture, OutFile) and fate is images.Sent.NOTHING:
+                    await self._say(served, texts.MEDIA_FAILED.format(kind=MediaKind.IMAGE.value))
+        for directive in files:
+            if directive not in pictures and await self._send_file(served, directive, None):
                 served.shown = True
+
+    @staticmethod
+    def _writer(served: Served) -> images.Write:
+        async def write(out: Outbound) -> SendResult:
+            return await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
+        return write
+
+    def _fetcher(self) -> images.Fetcher:
+        runtime = self.runtime
+        return images.Fetcher.of(runtime.home.path, runtime.tree, runtime.environ)
 
     async def _send_file(self, served: Served, directive: media.Directive, caption: str | None) -> bool:
         """One file as the platform sends that kind (a document where it has no such kind)."""
-        caps = served.lane.caps
-        kind = directive.kind if directive.kind in caps.files else MediaKind.DOCUMENT
-        if kind not in caps.files:
-            await self._say(served, texts.MEDIA_FAILED.format(kind=directive.kind.value))
-            return False
-        out = Outbound(served.target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
-        result = await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
-        if result.outcome is not Outcome.OK:
+        result = await served.lane.attach(served.target, str(directive.path), directive.kind, caption)
+        if result is not None and result.outcome is Outcome.OK:
+            return True
+        failed = directive.kind   # the kind it was, where the platform takes neither it nor a document
+        if result is not None:
             log.warning("%s: sending %s failed: %s", served.target.chat.platform, directive.path, result.error)
-            await self._say(served, texts.MEDIA_FAILED.format(kind=kind.value))
-            return False
-        return True
+            failed = directive.kind if directive.kind in served.lane.caps.files else MediaKind.DOCUMENT
+        await self._say(served, texts.MEDIA_FAILED.format(kind=failed.value))
+        return False
 
     async def _prompt(self, prompt: Prompt) -> None:
         served = self.turns.get(prompt.turn)
@@ -362,15 +385,15 @@ class Feed:
         self.prompts[prompt.id] = (prompt, served.target, requester)
         match prompt:
             case ApprovalPrompt() if served.lane.caps.buttons:
-                labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
-                row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
+                choices = texts.approval_choices(prompt.id, prompt.choices, self.runtime.labels)
                 # worded from approvals.timeout as `main` words it, not from the time left (a late card)
                 section = self.runtime.tree.get("approvals")
                 limit = timeout_of(section if isinstance(section, Mapping) else {})
                 window = (texts.approval_window(limit, self.runtime.labels)
                           if prompt.expires_at is not None else None)
                 await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
-                                buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
+                                buttons=texts.approval_rows(choices),
+                                approval=texts.approval_parts(prompt.detail, prompt.title, window, choices))
             case ApprovalPrompt():
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
                 await self._say(served, card)
@@ -490,9 +513,10 @@ class Feed:
         await Reply(served.lane, ReplyTarget(served.target.chat), key=f"notice:{time.monotonic_ns()}").show(
             text, final=True)
 
-    async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
-        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,
-                                                                                                        final=True)
+    async def _say(self, served: Served, text: str, *, buttons: Buttons = (),
+                   approval: OutApproval | None = None) -> None:
+        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons,
+                    approval=approval).show(text, final=True)
 
     def _next_flush(self) -> float | None:
         dues = [s.progress.updated + PROGRESS_EVERY for s in self.turns.values() if s.progress.due]
@@ -512,7 +536,10 @@ class Feed:
             if not served.buffers or now - served.flushed_at < self.streaming.edit_interval:
                 continue
             served.flushed_at = now
-            for message, text in list(served.buffers.items()):
+            for message, raw in list(served.buffers.items()):
+                text = images.hide(raw)
+                if images.pending(text):
+                    continue
                 if len(text.strip()) < self.streaming.buffer_threshold and message not in served.replies:
                     continue
                 if await self._draft(served, message, text):

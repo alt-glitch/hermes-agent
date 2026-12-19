@@ -40,10 +40,13 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     MediaKind,
     MediaRef,
     Outbound,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -61,9 +64,10 @@ log = logging.getLogger("hermes.gateway.platforms.mattermost")
 MAX_POST = 4000
 _CHAT_TYPES = {"D": ChatType.DM, "G": ChatType.GROUP, "P": ChatType.GROUP, "O": ChatType.CHANNEL}
 _IMAGE_LINK = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
+PICTURES = 5   # files one post carries (`main`'s chunk)
 CAPS = AdapterCaps(max_len=MAX_POST, edit=True, typing=True, typing_every=5.0, threads=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
-                                    MediaKind.VIDEO}))
+                                    MediaKind.VIDEO}), image_links=ImageLinks.FILE, pictures=PICTURES)
 TOKEN_REJECTED = ("Mattermost rejected the token ({detail}). The bot token is invalid, revoked, or lacks permission — "
                   "check MATTERMOST_TOKEN and the bot account in the System Console.")
 
@@ -222,10 +226,21 @@ class MattermostAdapter:
         file_ids: list[str] = []
         message = render(out.text)
         if out.file is not None:
-            uploaded = await self._upload(out.target.chat.chat_id, out.file.path)
+            uploaded = await self._upload(out.target.chat.chat_id, out.file, 0)
             if isinstance(uploaded, SendResult):
                 return uploaded
             file_ids, message = [uploaded], out.file.caption or ""
+        elif isinstance(out.native, OutPictures):   # one post, its text every caption (`main`'s batch post)
+            files = [item for item in out.native.items if isinstance(item, OutFile)]
+            for file in files:
+                uploaded = await self._upload(out.target.chat.chat_id, file, len(file_ids))
+                if isinstance(uploaded, SendResult):
+                    log.warning("mattermost: a picture of the post was not uploaded: %s", uploaded.error)
+                else:
+                    file_ids.append(uploaded)
+            if not file_ids:
+                return SendResult.refused("none of the pictures could be uploaded")
+            message = "\n".join(file.caption for file in files if file.caption)
         payload: dict[str, Any] = {"channel_id": out.target.chat.chat_id, "message": message,
                                    "props": {"disable_mentions": True}}
         if file_ids:
@@ -240,12 +255,14 @@ class MattermostAdapter:
         found = await self._get(f"/posts/{post_id}")
         return str(found.get("root_id") or post_id)
 
-    async def _upload(self, channel: str, path: str) -> str | SendResult:
+    async def _upload(self, channel: str, file: OutFile, index: int) -> str | SendResult:
+        """*file* stored for a post; its id. A picture the reply linked is named by its URL's last path
+        segment, else `image_<index>.png` (*index*: its place among the post's files), as `main` named it."""
         try:
-            data = await asyncio.to_thread(Path(path).read_bytes)
+            data = await asyncio.to_thread(Path(file.path).read_bytes)
         except OSError as error:
-            return SendResult.refused(f"cannot read {path}: {error}")
-        name = Path(path).name
+            return SendResult.refused(f"cannot read {file.path}: {error}")
+        name = (file.url.rsplit("/", 1)[-1].split("?")[0] or f"image_{index}.png") if file.url else Path(file.path).name
         kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
         answer = await write(self.web.request("POST", "/files", form={"channel_id": channel},
                                               files={"files": (name, data, kind)}, timeout=60.0))

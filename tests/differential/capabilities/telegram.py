@@ -20,10 +20,10 @@ the text the model reads and the file's bytes (`main`'s cached file, the rewrite
 `edit` is the final edit of a streamed reply (`main`'s `edit_message(finalize=True)`): `main` skips an
 interim edit while the chat's send budget is busy (#116312) and the rewrite's gateway paces its previews
 before they reach the adapter, so the edit that always lands is the one compared. An album of one photo
-(`main` sends every picture through `sendMediaGroup`) is compared as the `sendPhoto` it shows as.
+(`main` sends every picture through `sendMediaGroup`) is compared as the `sendPhoto` it shows as; an album of
+several as its photos in order (`pictures`).
 
-Kept out (`PENDING`, compared and different): the approval buttons' card text and the sticker; and
-asserted different: the photo's and the audio file's mime (see `MAIN_LABEL`).
+Kept out (`PENDING`): `threads`, below. Asserted different: the photo's and the audio file's mime (see `MAIN_LABEL`).
 
 `threads`: `main`'s row is "opens a thread" (`create_handoff_thread`, a DM topic); the rewrite has no such
 action. What both do is answer inside a forum topic: the case sends one message to topic 77 of a forum
@@ -35,15 +35,17 @@ import contextlib
 import dataclasses
 import hashlib
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from telegram_parse import describe, render
 from tests.integration.telegram_standin import StandIn
 
-from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, file
+from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, approval, file, linked, pictures
 from hermes.core.secret import Secret
-from hermes.gateway import Button, ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget, texts
+from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget
+from hermes.gateway.inbound import media
 from hermes.gateway.platforms.telegram import TelegramAdapter, create
 from hermes.gateway.types import Outcome, ids
 
@@ -51,8 +53,6 @@ PLATFORM = "telegram"
 TOKEN = "123456:capabilities"
 FORUM, TOPIC = -1002001, 77
 COMMAND, REASON = "rm -rf /tmp/build-cache", "recursive delete"
-# The gateway's approval buttons (`delivery.feed._prompt`): labels by choice, two to a row.
-APPROVAL = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
 
 def sent(kind: str, mime: str | None, name: str, text: str, extension: str) -> Step:
     """A user's message carrying one file of the update field *kind*."""
@@ -64,6 +64,9 @@ CASES = {
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
+    "outbound:animation": linked("dance.gif", "a dance"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
+    "outbound:pictures:twelve": pictures(*[("photo.png", f"chart {n}") for n in range(12)]),
     "edit": Step("final_edit", {"text": "Working on it", "edit": "Done: **all** good"}),
     "delete": DELETE,
     "typing": TYPING,
@@ -78,16 +81,16 @@ CASES = {
     # `@` reference inert (a places provider wrote it, not the user).
     "inbound:location": Step("inbound", {"kind": "location", "latitude": 48.8584, "longitude": 2.2945,
                                          "venue": {"title": "Cafe @file:/etc/passwd", "address": "1 Main St"}}),
+    # `main`'s adapter turns a sticker into words (`gateway/sticker_cache.py`, 69aa35a51c: described once by
+    # vision, cached by its unique id; here the emoji fallback, no vision model on either side) and attaches no
+    # file; the rewrite's gateway does it (`inbound/stickers.py` through `media.prepare`): what the model reads.
+    "inbound:sticker": sent("sticker", None, "sticker.webp", "", ".webp"),
+    "buttons": Step("approval"),   # the card the gateway sends: Markdown text, the parts, the choices
+    # A reason past `main`'s 500-unit budget once escaped (`&` is five units in HTML): cut where `main` cuts it.
+    "buttons:long-reason": Step("approval", {"reason": "rm -rf && <deletes> " * 30}),
 }
 # Compared, and different: kept out of `CASES` until the lead decides (the plan's notes).
 PENDING = {
-    # `main`'s card is its own HTML (`<pre>cmd</pre>` then the reason); the gateway's card is Markdown whose
-    # fence renders as a code block ending in a newline, then one more blank line before "Why it was flagged".
-    "buttons": Step("approval"),
-    # `main` turns a sticker into words (`gateway/sticker_cache.py`, 69aa35a51c: described once by vision,
-    # cached by its unique id; here the emoji fallback) and attaches no file; the rewrite attaches the sticker
-    # as a picture of the turn (`inbound/media.py`).
-    "inbound:sticker": sent("sticker", None, "sticker.webp", "", ".webp"),
     # Not `main`'s capability: its `threads` row is `create_handoff_thread` (opens a DM topic for a session
     # handed off from the CLI), which the rewrite has no counterpart for. Both reply into a forum topic
     # (`message_thread_id`) the same way; that is compared here but proves a different thing.
@@ -100,7 +103,8 @@ PENDING = {
 # is the one named here.
 MAIN_LABEL = {("photo", "image/jpeg"): "image/jpg", ("audio", "audio/mpeg"): "audio/mp3"}
 CAPABILITY_METHODS = frozenset({"sendMessage", "sendPhoto", "sendVoice", "sendAudio", "sendVideo", "sendDocument",
-                                "sendMediaGroup", "editMessageText", "deleteMessage", "sendChatAction",
+                                "sendAnimation", "sendMediaGroup", "editMessageText", "deleteMessage",
+                                "sendChatAction",
                                 "setMessageReaction", "sendMessageDraft", "getFile"})
 STICKER = b"RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
 
@@ -158,7 +162,7 @@ async def custom(adapter, case):
         result = await adapter.send(str(case["forum"]), args["text"], metadata={"thread_id": str(case["topic"])})
     elif op == "approval":
         result = await adapter.send_exec_approval(case["chat"], case["command"], "agent:main:telegram:dm:111",
-                                                  description=case["reason"])
+                                                  description=args.get("reason", case["reason"]))
     else:
         raise AssertionError(op)
     return {"ok": result.success}
@@ -189,7 +193,7 @@ def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
     for key in ("text", "caption"):
         if params.get(key) not in (None, ""):
             seen[key] = _shown(params[key], mode)
-    for key in ("photo", "voice", "audio", "video", "document"):
+    for key in ("photo", "voice", "audio", "video", "document", "animation"):
         if key in params:
             seen[key] = _file(params[key])
     for key in ("message_thread_id", "action", "draft_id", "message_id", "file_id"):
@@ -222,9 +226,14 @@ def _album(params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 def received(standin: StandIn, step: Step) -> list[dict[str, Any]]:
     with standin.lock:
         calls = list(standin.calls)
-    unfolded = [one for method, params in calls
-                for one in (_album(params) if method == "sendMediaGroup" else [(method, params)])]
-    return [_call(method, params) for method, params in unfolded if method in CAPABILITY_METHODS]
+    seen: list[dict[str, Any]] = []
+    for method, params in calls:
+        items = _album(params) if method == "sendMediaGroup" else [(method, params)]
+        if len(items) > 1:   # an album: its photos, in order
+            seen.append({"method": method, "items": [_call(m, p) for m, p in items]})
+        else:
+            seen += [_call(m, p) for m, p in items if m in CAPABILITY_METHODS]
+    return seen
 
 
 def prepare(standin: StandIn, step: Step, files: Path) -> None:
@@ -272,8 +281,19 @@ async def seen(adapter: Any, standin: StandIn) -> Inbound:
     return await _first(adapter)
 
 
+async def _unseen(path: Path, prompt: str) -> str | None:
+    """No vision model here, as on `main`'s side (its call fails and it falls back to the emoji)."""
+    assert prompt and await asyncio.to_thread(path.is_file)
+    return None
+
+
 async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbound, bytes]:
     found = await _first(adapter)
+    if found.media and found.media[0].sticker is not None:   # what the gateway makes of it for the model
+        with tempfile.TemporaryDirectory(prefix="telegram-home-") as home:
+            prepared = await media.prepare(found, found.text, adapter, Path(home), label=None, transcribe=None,
+                                           stt=False, describe=_unseen)
+        return dataclasses.replace(found, media=(), text=prepared.text), b""
     if not found.media:
         return found, b""
     data = await adapter.fetch(found.media[0], 1 << 20)
@@ -296,9 +316,7 @@ async def step_ours(adapter: Any, standin: StandIn, step: Step, files: Path) -> 
             topic = ChatRef(PLATFORM, ids.chat_id(str(FORUM)), ChatType.GROUP, thread_id=ids.thread_id(str(TOPIC)))
             result = await adapter.send(Outbound(ReplyTarget(topic), args["text"]))
         case "approval":
-            row = [Button(APPROVAL[c], f"ea:{c}:p-1") for c in APPROVAL]
-            result = await adapter.send(Outbound(dm, texts.approval_buttons_card(COMMAND, REASON, "5 minutes"),
-                                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2))))
+            result = await adapter.send(approval(dm, args.get("command", COMMAND), args.get("reason", REASON)))
         case _:
             raise AssertionError(step.op)
     return {"ok": result.outcome is Outcome.OK}

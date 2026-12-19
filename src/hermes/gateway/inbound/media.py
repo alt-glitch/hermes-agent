@@ -5,13 +5,13 @@ Each step wraps the result of the one before, so the reply pointer ends up outer
 
 1. the text as written (a merged burst: its parts joined by newlines);
 2. in a chat several people share one session in, the sender's name as `[name] `;
-3. files, fetched through the adapter (at most `LIMIT` bytes) into the profile's media cache
-   (`cache/images`, `cache/audio`, `cache/videos`, `cache/documents`, owner-only files named as
-   `main` names them): an image or sticker becomes an attachment of the turn (the model sees the
-   image itself); a voice note is handed to the transcriber and its words quoted, or the model is
-   told where the audio is; an audio file, a video and any other document get a note saying where
-   they are saved (a small text document's content is inlined where the adapter says its platform
-   does, `AdapterCaps.inline_text_files`);
+3. files, fetched through the adapter (at most `LIMIT` bytes) into the profile's media cache (`cache/images`,
+   `cache/audio`, `cache/videos`, `cache/documents`, owner-only files named as `main` names them): an image or
+   sticker becomes an attachment of the turn (the model sees the image itself), except a sticker the platform
+   describes (Telegram's), which is read as `main`'s line saying what it shows (`stickers`), in place of the
+   text; a voice note is handed to the transcriber and its words quoted, or the model is told where the audio
+   is; an audio file, a video and any other document get a note saying where they are saved (a small text
+   document's content is inlined where the adapter says its platform does, `AdapterCaps.inline_text_files`);
 4. `[Replying to: "..."]` when the message answers another one.
 
 A file the platform will not hand over is skipped with a warning; the turn still runs.
@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.gateway.inbound import stickers
 from hermes.gateway.types import Inbound, MediaKind, MediaRef
 
 if TYPE_CHECKING:
@@ -149,15 +150,26 @@ def cache(home: Path, ref: MediaRef, data: bytes) -> Path:
 
 
 async def prepare(inbound: Inbound, text: str, adapter: Adapter, home: Path, *, label: str | None,
-                  transcribe: Transcriber | None, stt: bool) -> Prepared:
+                  transcribe: Transcriber | None, stt: bool, describe: stickers.Describer | None = None) -> Prepared:
     prepared = Prepared(f"[{label}] {text}" if label and text else text)
     notes: list[str] = []
     for ref in inbound.media:
+        # A sticker the platform describes is read as `main`'s line, in place of the text (`stickers`).
+        sticker = ref.sticker if ref.kind is MediaKind.STICKER else None
+        if sticker is not None and (line := await stickers.known(home, sticker)) is not None:
+            prepared.text = f"[{label}] {line}" if label else line
+            continue
         try:
             data = await adapter.fetch(ref, LIMIT)
             path = cache(home, ref, data)
         except Exception as error:
             log.warning("%s: could not fetch %s %s: %s", inbound.chat.platform, ref.kind, ref.name or ref.ref, error)
+            if sticker is not None:
+                prepared.text = f"[{label}] {stickers.unseen(sticker)}" if label else stickers.unseen(sticker)
+            continue
+        if sticker is not None:
+            line = await stickers.seen(home, sticker, path, describe)
+            prepared.text = f"[{label}] {line}" if label else line
             continue
         if ref.kind in (MediaKind.IMAGE, MediaKind.STICKER):
             prepared.images.append(path)

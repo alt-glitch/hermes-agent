@@ -31,6 +31,7 @@ class StandIn:
         self.refusals: dict[str, deque[dict[str, Any]]] = {}
         self.files: dict[str, bytes] = {}   # file_id -> bytes (`getFile` + `/file/bot<token>/<path>`)
         self.file_paths: dict[str, str] = {}   # file_id -> `file_path` when not a photo's `photos/<id>.png`
+        self.download_seconds = 0.0   # how long each file download takes: a slow network, as the platform's input
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -47,9 +48,10 @@ class StandIn:
 
     def user_says(self, text: str, *, chat: int = 111, chat_type: str = "private", user: int = 111,
                   thread: int | None = None, forum: bool = False, reply_to: int | None = None,
-                  photo: bytes | None = None) -> int:
+                  photo: bytes | None = None, album: str | None = None) -> int:
         """A user's message; with *photo*, a photo whose caption is *text*, as Telegram sends one
-        (sizes smallest first, each a `file_id` the bot fetches through `getFile`)."""
+        (sizes smallest first, each a `file_id` the bot fetches through `getFile`); with *album*, one item of
+        that album (`media_group_id`: Telegram sends each item of an album as its own message)."""
         with self.lock:
             message_id = self.next_message
             self.next_message += 1
@@ -63,6 +65,10 @@ class StandIn:
                     {"file_id": file_id, "file_unique_id": f"u{message_id}", "width": 800, "height": 800,
                      "file_size": len(photo)}]}
                 self.files[f"{file_id}-thumb"] = photo
+                if not text:
+                    del body["caption"]
+                if album is not None:
+                    body["media_group_id"] = album
             message: dict[str, Any] = {
                 "message_id": message_id, "date": int(time.time()), **body,
                 "from": {"id": user, "is_bot": False, "first_name": "Alice"},
@@ -81,10 +87,12 @@ class StandIn:
             return message_id
 
     def user_sends(self, kind: str, data: bytes, *, mime: str | None, name: str | None, caption: str = "",
-                   chat: int = 111, user: int = 111, extension: str = "") -> int:
+                   chat: int = 111, user: int = 111, extension: str = "", sticker: dict[str, Any] | None = None
+                   ) -> int:
         """A user's file as Telegram sends one: *kind* is the message field (`voice`, `audio`, `video`,
         `document`, `sticker`), the object carrying a `file_id` the bot fetches through `getFile`, whose
-        `file_path` ends in *extension*."""
+        `file_path` ends in *extension*. *sticker*: fields of a sticker over the defaults (a still one,
+        emoji 😀, its own `file_unique_id`), e.g. the same `file_unique_id` again, a `set_name`."""
         with self.lock:
             message_id = self.next_message
             self.next_message += 1
@@ -101,7 +109,7 @@ class StandIn:
             if kind in ("video", "sticker"):
                 item |= {"width": 512, "height": 512}
             if kind == "sticker":
-                item |= {"type": "regular", "is_animated": False, "is_video": False, "emoji": "😀"}
+                item |= {"type": "regular", "is_animated": False, "is_video": False, "emoji": "😀"} | (sticker or {})
             message: dict[str, Any] = {
                 "message_id": message_id, "date": int(time.time()), kind: item,
                 "from": {"id": user, "is_bot": False, "first_name": "Alice"},
@@ -267,6 +275,8 @@ class StandIn:
                     self.send_response(404)
                     self.end_headers()
                     return
+                if standin.download_seconds:
+                    threading.Event().wait(standin.download_seconds)
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
                 self.send_header("Content-Length", str(len(data)))
@@ -285,7 +295,8 @@ class StandIn:
         return Handler
 
 
-_SENDS = frozenset({"sendMessage", "sendPhoto", "sendVoice", "sendAudio", "sendVideo", "sendDocument"})
+_SENDS = frozenset({"sendMessage", "sendPhoto", "sendVoice", "sendAudio", "sendVideo", "sendDocument",
+                    "sendAnimation"})
 _TEXT = frozenset({"text", "caption", "callback_data", "data", "description", "emoji", "chat_id", "file_id"})
 
 

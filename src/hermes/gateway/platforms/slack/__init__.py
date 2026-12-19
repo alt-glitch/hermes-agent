@@ -36,8 +36,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.image_bytes import extension, sniff
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, ReactionObserver, Sink
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
 from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Recent, Workspace
@@ -48,12 +50,17 @@ from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
     ChatRef,
+    Decision,
     Identity,
+    ImageLinks,
     Inbound,
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -67,6 +74,9 @@ log = logging.getLogger("hermes.gateway.platforms.slack")
 
 MAX_LEN = 39_000   # Slack takes 40 000 characters; `main` kept a margin
 SECTION_MAX = 3000
+APPROVAL_FALLBACK = "⚠️ Command approval required: {command}"   # platform.slack.approval.fallback_text
+APPROVAL_REASON_BUDGET = 500                                    # `main`'s _EA_REASON_BUDGET for Slack
+_APPROVAL_STYLES = {Decision.ONCE: "primary", Decision.DENY: "danger"}
 MARKDOWN_BLOCK_MAX = 11_500
 THINKING = "is thinking..."                       # platform.slack.status.thinking
 STILL_WORKING = "still working… ({elapsed})"      # platform.slack.status.still_working
@@ -78,11 +88,12 @@ _MESSAGES = ("message", "app_mention")   # a mention arrives as both, with one t
 _REACTIONS = ("reaction_added", "reaction_removed")
 _TS = re.compile(r"^\d+\.\d+$")
 _KEEP = 5000
+PICTURES = 10   # files one `files_upload_v2` shares as one message (`main`'s chunk)
 CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.CHARS, edit=True, delete=True, typing=True, typing_every=4.0,
                    reactions=True, threads=True, buttons=True, max_parts=20, command_prefix="!",
                    inline_text_files=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
-                                    MediaKind.VIDEO}))
+                                    MediaKind.VIDEO}), image_links=ImageLinks.FILE, pictures=PICTURES)
 
 
 class SlackAdapter:
@@ -239,8 +250,12 @@ class SlackAdapter:
         if out.file is None and not out.buttons and out.target.reply_to and out.target.reply_to in self._slash:
             return await self._ephemeral(self._slash.pop(out.target.reply_to), out.text)
         if out.file is not None:
-            return await self._send_file(out)
-        text = to_mrkdwn(out.text)
+            return await self._send_files(out, (out.file,), out.file.caption or out.text or None)
+        if isinstance(out.native, OutPictures):
+            files = tuple(item for item in out.native.items if isinstance(item, OutFile))
+            return await self._send_files(out, files, "\n".join(f.caption for f in files if f.caption) or None)
+        card = out.native if isinstance(out.native, OutApproval) else None
+        text = APPROVAL_FALLBACK.format(command=card.command[:100]) if card is not None else to_mrkdwn(out.text)
         if not text.strip():
             return SendResult.ok(None)   # Slack refuses an empty message; there is nothing to show
         space, channel = await self._place(chat)
@@ -260,6 +275,8 @@ class SlackAdapter:
         return result
 
     def _blocks(self, out: Outbound, text: str) -> dict[str, Any]:
+        if isinstance(out.native, OutApproval):
+            return {"blocks": approval_blocks(out.native)}
         if out.buttons:
             return {"blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text[:SECTION_MAX]}},
                                *_actions(out.buttons)]}
@@ -311,18 +328,22 @@ class SlackAdapter:
         result = await self._write("chat.postEphemeral", space.token, {"channel": channel, "user": user, "text": text})
         return SendResult.ok(None) if result.outcome.value == "ok" else result
 
-    async def _send_file(self, out: Outbound) -> SendResult:
-        assert out.file is not None
-        path = Path(out.file.path)
-        try:
-            data = await asyncio.to_thread(path.read_bytes)
-        except OSError as error:
-            return SendResult.refused(f"cannot read {path.name}: {error}")
+    async def _send_files(self, out: Outbound, files: tuple[OutFile, ...], caption: str | None) -> SendResult:
+        """*files* as one message with *caption* as its text. A picture the reply linked is named
+        `image_<n>.<ext>` (its place among the message's files, its type from its bytes), a file by its own
+        name, as `main` named them (`adapter_image_batch.collect_image_uploads`)."""
+        named: list[tuple[str, bytes]] = []
+        for file in files:
+            path = Path(file.path)
+            try:
+                data = await asyncio.to_thread(path.read_bytes)
+            except OSError as error:
+                return SendResult.refused(f"cannot read {path.name}: {error}")
+            kind = sniff(data) or "image/png"
+            named.append((f"image_{len(named)}.{extension(kind)}" if file.url else path.name, data))
         space, channel = await self._place(out.target.chat)
-        caption = out.file.caption or out.text or None
         try:
-            found = await self.api.upload(space.token, filename=path.name, data=data, channel=channel,
-                                          thread_ts=self._thread(out.target),
+            found = await self.api.upload(space.token, files=named, channel=channel, thread_ts=self._thread(out.target),
                                           comment=to_mrkdwn(caption) if caption else None)
         except NotSent as error:
             return SendResult.refused(str(error))
@@ -330,8 +351,8 @@ class SlackAdapter:
             return SendResult.unknown(str(error))
         except SlackError as error:
             return SendResult.refused(str(error), retry_after=error.retry_after, gone=error.code in GONE)
-        files = found.get("files") or [{}]
-        return SendResult.ok(str(files[0].get("id") or "") or None)
+        shared = found.get("files") or [{}]
+        return SendResult.ok(str(shared[0].get("id") or "") or None)
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Slack replies stream by edits")
@@ -452,6 +473,37 @@ def _actions(buttons: Buttons) -> list[dict[str, Any]]:
             elements.append(element)
         blocks.append({"type": "actions", "elements": elements})
     return blocks
+
+
+def approval_blocks(card: OutApproval) -> list[dict[str, Any]]:
+    """The approval card as `main`'s Slack drew it: a mrkdwn section (the header in bold, the command in a
+    fence its backticks cannot close, the reason cut to 500 characters, the deadline line) over one row of
+    buttons, Allow Once in the primary style and Deny in the danger one."""
+    code = approval_card.fence(card.command)
+    text = (f":warning: *{card.header}*\n{code}\n{card.command}\n{code}\n"
+            f"{card.reason_label}: {approval_card.fit(card.reason, APPROVAL_REASON_BUDGET)}")
+    text += f"\n\n{card.deadline}" if card.deadline else ""
+    elements: list[dict[str, Any]] = []
+    for choice in card.choices:
+        element: dict[str, Any] = {"type": "button", "text": {"type": "plain_text", "text": choice.button.label[:75]}}
+        if style := _APPROVAL_STYLES.get(choice.decision):
+            element["style"] = style
+        elements.append(element | {"action_id": f"{BUTTON_PREFIX}_{choice.decision.value}",
+                                   "value": choice.button.data[:2000]})
+    sections = [{"type": "section", "text": {"type": "mrkdwn", "text": part}} for part in _sections(text)]
+    return [*sections, {"type": "actions", "elements": elements}]
+
+
+def _sections(text: str) -> list[str]:
+    """*text* in parts of at most one section's 3000 characters, cut at a line break where there is one (a card
+    past it is never cut short: `main` sent the whole command ahead of a shortened card instead)."""
+    parts: list[str] = []
+    while len(text) > SECTION_MAX:
+        cut = text.rfind("\n", 0, SECTION_MAX)
+        cut = cut if cut > 0 else SECTION_MAX
+        parts.append(text[:cut])
+        text = text[cut:].lstrip("\n")
+    return [*parts, text]
 
 
 def _status(elapsed: float) -> str:

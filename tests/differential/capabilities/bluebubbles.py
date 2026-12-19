@@ -10,9 +10,16 @@ what each side returned. Left out of the calls: connect's and close's (`ping`, `
 rewrite's listener), its attachment downloaded through the REST API by each side; read receipts are
 off on both sides for these cases (`main` marks a chat read when the webhook arrives, the rewrite
 when the agent starts on it: a gateway timing, not this capability).
+
+Different on purpose, and asserted: a picture the reply links is downloaded and attached on both sides,
+but `main` names every downloaded picture as its image cache does, `img_<12 hex>.jpg` (a GIF too,
+so iMessage is told a JPEG), and the rewrite by the URL's file name (`main`'s Matrix and Mattermost
+rule). `received` reads `main`'s cache name (`MAIN_CACHE_NAME`) on a `linked` case's attachment upload
+as the URL's file name.
 """
 
 import asyncio
+import re
 import socket
 from email import policy
 from email.message import EmailMessage
@@ -22,7 +29,7 @@ from typing import Any
 
 from tests.integration.bluebubbles_standin import StandIn
 
-from capabilities.harness import FILES, TYPING, Rig, Step, digest, file, inbound
+from capabilities.harness import FILES, TYPING, Rig, Step, digest, file, inbound, linked
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.bluebubbles import BlueBubblesAdapter, create
 from hermes.gateway.types import ids
@@ -36,6 +43,7 @@ CASES = {
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
+    "outbound:animation": linked("dance.gif", "a dance"),
     "typing": TYPING,
     "inbound:image": inbound("image/png", "photo.png", "look at this"),
     "inbound:voice": inbound("audio/ogg", "voice.ogg"),
@@ -119,6 +127,17 @@ def _form(raw: bytes) -> dict[str, Any]:
     return fields
 
 
+# `main`'s cache name for a downloaded picture.
+MAIN_CACHE_NAME = re.compile(r"img_[0-9a-f]{12}\.jpg")
+
+
+def _named(body: dict[str, Any], ours: str) -> dict[str, Any]:
+    if not MAIN_CACHE_NAME.fullmatch(str(body.get("name", ""))):
+        return body
+    _name, mime, data = body["attachment"]
+    return {**body, "name": ours, "attachment": (ours, mime, data)}
+
+
 def received(standin: StandIn, step: Step) -> list[Any]:
     with standin.lock:
         calls = list(standin.calls)
@@ -130,6 +149,8 @@ def received(standin: StandIn, step: Step) -> list[Any]:
             body = {k: v for k, v in body.items() if k != "tempGuid"}
         else:
             body = _form(body) if body else None
+        if step.op == "linked" and path == "/api/v1/message/attachment" and isinstance(body, dict):
+            body = _named(body, step.args["name"])
         out.append((method, path, body))
     return out
 

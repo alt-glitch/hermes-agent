@@ -20,6 +20,7 @@ class StandIn:
         self.lock = threading.Lock()
         self.published: list[dict[str, Any]] = []
         self.subscribers: list[tuple[str, queue.Queue[dict[str, Any] | None]]] = []
+        self.primed: dict[str, list[dict[str, Any]]] = {}   # topic -> events its next subscriber is sent at once
         self.ids = itertools.count(1)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.server.daemon_threads = True
@@ -45,6 +46,13 @@ class StandIn:
                 if subscribed == topic:
                     inbox.put(event)
         return event
+
+    def prime(self, topic: str, events: list[dict[str, Any]]) -> None:
+        """*events* (ntfy's event JSON, each naming its own topic) are streamed to the next subscriber of *topic*
+        right after `open`, as ntfy sends what was published before a client's `since`: a test needs no wait for
+        the subscription."""
+        with self.lock:
+            self.primed.setdefault(topic, []).extend(events)
 
     def drop_subscribers(self) -> None:
         """The server closes every stream (a restart, a load balancer timeout)."""
@@ -93,6 +101,8 @@ class StandIn:
                 inbox: queue.Queue[dict[str, Any] | None] = queue.Queue()
                 with standin.lock:
                     standin.subscribers.append((topic, inbox))
+                    for event in standin.primed.pop(topic, []):
+                        inbox.put(event)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
                 self.send_header("Connection", "close")

@@ -34,7 +34,20 @@ from hermes.core.text import split_message
 from hermes.core.units import seconds
 from hermes.gateway.adapter import Adapter
 from hermes.gateway.process.supervisor import Link
-from hermes.gateway.types import Buttons, ChatRef, Origin, Outbound, Outcome, PlatformMessageId, ReplyTarget, SendResult
+from hermes.gateway.types import (
+    AdapterCaps,
+    Buttons,
+    ChatRef,
+    MediaKind,
+    Origin,
+    OutApproval,
+    Outbound,
+    Outcome,
+    OutFile,
+    PlatformMessageId,
+    ReplyTarget,
+    SendResult,
+)
 
 log = logging.getLogger("hermes.gateway.egress")
 
@@ -52,12 +65,16 @@ class Lane:
     def __init__(self, adapter: Adapter, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                  clock: Callable[[], float] = time.monotonic, link: Link | None = None) -> None:
         self.adapter = adapter
-        self.caps = adapter.caps
         self.link = link if link is not None else Link(up=True)
         self._sleep = sleep
         self._clock = clock
         self._dead: dict[tuple[str, str], float] = {}
         self._turns: dict[tuple[str, str | None], _Turn] = {}
+
+    @property
+    def caps(self) -> AdapterCaps:
+        """The adapter's caps as they are now (a relay's are negotiated when it connects, after the lane exists)."""
+        return self.adapter.caps
 
     def measure(self, text: str) -> int:
         """The length the platform counts for *text* once the adapter has rendered it."""
@@ -148,6 +165,16 @@ class Lane:
                 return result
             await self._sleep(wait.seconds if wait is not None else RETRY_GAPS[attempt - 1])
 
+    async def attach(self, target: ReplyTarget, path: str, kind: MediaKind, caption: str | None = None, *,
+                     key: str = "", origin: Origin | None = None) -> SendResult | None:
+        """One file as this platform sends its *kind* (a document where it has no such kind); None when it
+        takes neither (nothing is written)."""
+        kind = kind if kind in self.caps.files else MediaKind.DOCUMENT
+        if kind not in self.caps.files:
+            return None
+        out = Outbound(target, key=key or f"file:{path}", file=OutFile(path, kind, caption), origin=origin)
+        return await self.write(lambda: self.adapter.send(out), target.chat)
+
 
 @dataclass(slots=True)
 class _Turn:
@@ -172,6 +199,7 @@ class Reply:
     failed: bool = False
     silent: bool = False           # no notification (progress lines, as `main`'s "important" mode)
     buttons: Buttons = ()          # under the last part
+    approval: OutApproval | None = None   # the card's parts, for an adapter that draws it (one part only)
     wanted: int = 0
     origin: Origin | None = None   # a scheduled job's delivery (`Outbound.origin`)
 
@@ -270,4 +298,5 @@ class Reply:
         reply_to = self.target.reply_to if index == 0 else None
         last = index == self.wanted - 1
         return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
-                        silent=self.silent, buttons=self.buttons if last else (), origin=self.origin)
+                        silent=self.silent, buttons=self.buttons if last else (),
+                        native=self.approval if self.wanted == 1 else None, origin=self.origin)

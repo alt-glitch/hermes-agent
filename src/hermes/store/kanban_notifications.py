@@ -41,6 +41,16 @@ def _metadata(raw: object) -> Scalars:
     return {k: v for k, v in decoded.items() if isinstance(k, str) and isinstance(v, (str, int, float, bool))}
 
 
+def _paths(raw: object) -> tuple[str, ...]:
+    """A stored event's `artifacts`: its non-blank strings."""
+    try:
+        decoded = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return ()
+    found = decoded.get("artifacts") if isinstance(decoded, Mapping) else None
+    return tuple(a.strip() for a in found if isinstance(a, str) and a.strip()) if isinstance(found, list) else ()
+
+
 _BLANK_IS_NULL = ("user_id", "user_id_alt", "notifier_profile")  # stored NULL when "", read back as ""
 
 
@@ -78,6 +88,8 @@ class Delivery:
     sub: Subscription
     title: str
     event: TaskEvent
+    result: str = ""                    # the task's `result`, and the event's `artifacts` (paths): a finished
+    artifacts: tuple[str, ...] = ()     # task's files are sent after its notice
 
 
 def _row(row: sqlite3.Row) -> Subscription:
@@ -187,14 +199,15 @@ class Subscriptions:
             for row in cursor:
                 sub = _row(row)
                 event = conn.execute(
-                    f"SELECT t.title,e.id,e.kind,e.payload,e.created_at,e.run_id FROM task_events e "
+                    f"SELECT t.title,e.id,e.kind,e.payload,e.created_at,e.run_id,t.result FROM task_events e "
                     f"JOIN tasks t ON t.id=e.task_id WHERE e.task_id=? AND e.id>? AND e.kind IN ({marks}) "
                     "ORDER BY e.id LIMIT 1",
                     (sub.task_id, sub.last_event_id, *_EVENTS),
                 ).fetchone()
                 if event:
-                    title, key, kind, payload, stamp, run = event
-                    rows.append(Delivery(sub, title, TaskEvent(key, sub.task_id, kind, _metadata(payload), stamp, run)))
+                    title, key, kind, payload, stamp, run, result = event
+                    rows.append(Delivery(sub, title, TaskEvent(key, sub.task_id, kind, _metadata(payload), stamp, run),
+                                         result or "", _paths(payload)))
             return rows
 
         return self.db.read(read)

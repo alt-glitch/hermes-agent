@@ -15,15 +15,18 @@ from hermes.core.i18n import Strings
 from hermes.core.json import JsonObject, NotJson, parse_object
 from hermes.core.media_delivery import Policy
 from hermes.core.scalars import parse_bool
+from hermes.gateway.adapter import HearsVoice, Joined, JoinFailed, JoinRefusal, VoiceChannels, VoiceInfo
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.inbound import media
-from hermes.gateway.types import ChatRef, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.gateway.types import ChatRef, MediaKind, Outbound, Outcome, OutFile, ReplyTarget, UserId
 from hermes.rpc.types import Message
 from hermes.tools.media.stt import HomeSpeech
 from hermes.tools.media.tts import SynthesisError, voice_files
 from hermes.tools.registry import tool_search
 
 log = logging.getLogger("hermes.gateway.voice")
+_REFUSALS = {JoinRefusal.GUILD_ONLY: "guild_only", JoinRefusal.NOT_IN_VOICE: "not_in_voice",
+             JoinRefusal.PERMISSIONS: "join_permissions"}
 
 
 def speech(home: Home, environ: Mapping[str, str]) -> HomeSpeech:
@@ -67,13 +70,21 @@ class ChatVoice:
         # A pre-platform entry can only veto the default. It cannot opt a different bot in.
         return "off" if self.home.profile.is_default and modes.get(chat.chat_id) == "off" else default
 
-    def command(self, chat: ChatRef, arg: str) -> str:
-        """Set or toggle the chat's mode under the shared file lock."""
+    def command(self, chat: ChatRef, arg: str, *, channels: VoiceChannels | None = None,
+                info: VoiceInfo | None = None) -> str:
+        """Set or toggle the chat's mode under the shared file lock. *channels*: the platform has voice
+        channels (the help says how to join one); *info*: the one bound to this chat, for the status."""
         try:
             t = self.labels
             action = arg.strip().lower()
             if action == "status":
-                return t("gateway.voice.status_mode", label=t("gateway.voice.label_" + self.mode(chat, explicit=True)))
+                label = t("gateway.voice.label_" + self.mode(chat, explicit=True))
+                lines = [t("gateway.voice.status_mode", label=label)]
+                if info is not None:   # `main`'s status lists the channel and who is in it
+                    lines += [t("gateway.voice.status_channel", channel=info.name),
+                              t("gateway.voice.status_participants", count=len(info.members))]
+                    lines += [t("gateway.voice.status_member", name=name, status="") for name in info.members]
+                return "\n".join(lines)
             if action in ("channel", "join", "leave"):
                 return t("gateway.voice.channel_unsupported")
             key = self.key(chat)
@@ -93,19 +104,58 @@ class ChatVoice:
                     enable = modes.get(key, "off") == "off"
                     modes[key] = "voice_only" if enable else "off"
                     toggle = t("gateway.voice.enabled_short" if enable else "gateway.voice.disabled_short")
-                    reply = t("gateway.voice.help", toggle=toggle, channels="")
+                    help_channels = t("gateway.voice.help_channels" if isinstance(channels, HearsVoice)
+                                      else "gateway.voice.help_channels_speaking") if channels is not None else ""
+                    reply = t("gateway.voice.help", toggle=toggle, channels=help_channels)
 
             fs.update_json(self.path, change, default=dict, mode=0o600)
             return reply
         except (OSError, ValueError):
             return "Could not read or save voice preferences. Check gateway_voice_mode.json and try again."
 
+    async def channel(self, adapter: VoiceChannels, chat: ChatRef, user: UserId | None, action: str) -> str:
+        """`/voice channel` (or `join`) and `/voice leave` where the platform has voice channels (`main`'s
+        `_handle_voice_channel_join` / `_leave`): joining binds the voice channel to this chat and turns its
+        spoken replies on ("all"); leaving turns them off."""
+        t = self.labels
+        if action == "leave":
+            if not await adapter.leave_voice(chat):   # the server's voice connection, from any of its channels
+                return t("gateway.voice.channel_not_joined")
+            await asyncio.to_thread(self.set, chat, "off")
+            return t("gateway.voice.channel_left")
+        match await adapter.join_voice(chat, user):
+            case Joined(name=name):
+                await asyncio.to_thread(self.set, chat, "all")
+                listens = isinstance(adapter, HearsVoice)
+                return t("gateway.voice.channel_joined" if listens else "gateway.voice.channel_joined_speaking",
+                         name=name)
+            case JoinFailed(error=error):
+                return t("gateway.voice.channel_join_failed", error=error)
+            case JoinRefusal.DEPS_MISSING:
+                return t("gateway.voice.channel_deps_missing", hint=f"hermes pm install --extra {chat.platform}")
+            case refusal:
+                return t(f"gateway.voice.channel_{_REFUSALS[refusal]}")
+
+    def set(self, chat: ChatRef, mode: str) -> None:
+        """Store *chat*'s mode (a voice channel joined or left)."""
+        def change(modes: JsonObject) -> None:
+            if not isinstance(modes, dict):
+                raise ValueError("Invalid gateway voice settings")
+            modes[self.key(chat)] = mode
+
+        try:
+            fs.update_json(self.path, change, default=dict, mode=0o600)
+        except (OSError, ValueError) as error:
+            log.warning("voice: could not save the mode of %s: %s", chat.platform, type(error).__name__)
+
     async def deliver(self, speaker: Callable[[], HomeSpeech], lane: Lane, target: ReplyTarget, turn: str,
                       text: str, *, voice_input: bool) -> None:
         """The answer is already visible. Failure of its audio copy leaves that reply intact."""
         platform = target.chat.platform
         kind = MediaKind.VOICE if MediaKind.VOICE in lane.caps.files else MediaKind.AUDIO
-        if platform in ("a2a", "local") or kind not in lane.caps.files:
+        channel = lane.adapter if isinstance(lane.adapter, VoiceChannels) and lane.adapter.in_voice(target.chat) \
+            else None
+        if platform in ("a2a", "local") or (kind not in lane.caps.files and channel is None):
             return
         try:
             mode = await asyncio.to_thread(self.mode, target.chat)
@@ -121,6 +171,8 @@ class ChatVoice:
                     await asyncio.gather(render, return_exceptions=True)
                     raise
                 for index, path in enumerate(files):
+                    if channel is not None and await channel.speak(target.chat, path):
+                        continue   # played in the voice channel bound to this chat (`main`'s `play_tts`)
                     out = Outbound(target, key=f"voice:{turn}:{index}", file=OutFile(str(path), kind))
                     result = await lane.write(lambda out=out: lane.adapter.send(out), target.chat)
                     if result.outcome is not Outcome.OK:
