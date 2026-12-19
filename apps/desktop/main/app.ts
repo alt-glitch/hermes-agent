@@ -18,6 +18,7 @@ import {
   Notification,
 } from 'electron'
 import { existsSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
 import { homedir, release } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, WindowRole } from '@hermes/desktop-ipc'
@@ -30,6 +31,7 @@ import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
 import { desktopPluginHandlers } from './desktop-plugins.ts'
+import { liftProfileDesktopPlugins } from './desktop-plugins-lift.ts'
 import { installGuard } from './guard.ts'
 import { browserFeatures } from './browser.ts'
 import { resumeInTerminal } from './session-terminal.ts'
@@ -146,6 +148,11 @@ export async function start(
   // The theme the user pinned, before the first window takes its backing from it.
   nativeTheme.themeSource = look.themeSource
   const desktopPlugins = join(startup.hermesHome, 'desktop-plugins')
+  // Plugins older builds kept per profile move to the app's own folder before any page scans it.
+  await mkdir(desktopPlugins, { recursive: true }).catch(() => undefined)
+  const lifted = await liftProfileDesktopPlugins(startup.hermesHome, desktopPlugins)
+  if (lifted.length > 0)
+    log.info('plugins', 'moved per-profile desktop plugins to the app', { folders: lifted })
   // main's REMOTE_DISPLAY_REASON: the override first, both ways.
   const remoteDisplay =
     startup.gpu === 'on'

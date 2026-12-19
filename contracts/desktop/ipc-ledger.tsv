@@ -74,7 +74,7 @@ hermes:find-in-page	kept	ipc:window.find	read:main electron/main.ts:16120	Find i
 hermes:focus-session	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	The click names the session (NotificationClick.sessionId) in the window that asked.
 hermes:found-in-page	kept	ipc:window.found	read:main electron/find-in-page.ts:152	Find results to the sender (main find-in-page.ts:152).
 hermes:freeTierChallenge:run	missing		-	main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
-hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	read:main electron/fs-ipc.ts:158	The desktop plugins folder is a boot fact.
+hermes:fs:desktopPluginsRoot	merged	boot:desktopPlugins	test:apps/desktop/tests/differential/desktop-plugins-lift.test.ts	Read side by side (19-12, session 6): the app-level <home>/desktop-plugins folder is a boot fact. main's root call also lifted per-profile plugins into it (migrateProfileScopedDesktopPlugins, ff93f0ee9b): missing here until this session, now done at start (main/desktop-plugins-lift.ts; differential against main's own function, 3 replays red). main's other pass, copying an agent package's desktop half into the root, is replaced by plugin-api's design (the half is served by the connected Hermes; a copy main left on disk still loads).
 hermes:fs:gitRoot	kept	ipc:fs.gitRoot	read:main electron/fs-ipc.ts:70	The git root above a path (main fs-ipc.ts:70).
 hermes:fs:logsRoot	merged	ipc:shell.openProfileFolder	read:main electron/fs-ipc.ts:177	Its one use was opening the owning profile's logs or home folder from a failed chat (assistant-message.tsx:953 openProfileDir); main resolves the folder from the profile name, made if missing.
 hermes:fs:openDir	merged	ipc:shell.openProfileFolder;ipc:shell.reveal	read:main electron/fs-ipc.ts:105	main opened any path it was sent (mkdir -p first); here a profile folder by name (shell.openProfileFolder) or a known file shown in its folder (shell.reveal).
@@ -165,7 +165,7 @@ hermes:pet-overlay:state	merged	ipc:window.publish;ipc:window.published	read:mai
 hermes:plugin-profile-routes	missing		-	main resolves each profile's backend route for desktop plugins; not traced yet.
 hermes:plugin:installDesktop	missing		-	main installs a desktop plugin from a repo; not traced yet.
 hermes:plugin:probe	missing		-	main probes a plugin repo before install; not traced yet.
-hermes:plugin:removeDesktop	kept	ipc:desktopPlugins.remove	read:main electron/fs-ipc.ts:213	Same.
+hermes:plugin:removeDesktop	kept	ipc:desktopPlugins.remove	read:main electron/fs-ipc.ts:213	Read side by side (19-12, session 6): removes a standalone desktop plugin by folder name under the app root, never a path from the page, containment re-checked (main desktop-plugin-remove.ts); here also the digest the page showed must still match and the user confirms natively; a desktop half owned by an agent package is refused (uninstall the package).
 hermes:plugin:ws-url	missing		-	main mints a one-use local plugin socket URL; not traced yet.
 hermes:pluginFiles:changed	missing		-	main's plugin SDK folder-scoped file door (plugin-files-ipc.ts).
 hermes:pluginFiles:grants	missing		-	As pluginFiles:changed.
