@@ -350,3 +350,88 @@ def test_a_held_input_stays_held_when_another_is_taken_back_before_recovery(tmp_
             new.close()
             new.join(timeout=5)
         world.db.close()
+
+
+class LateRowAgent(GatedAgent):
+    """A body slow to store its conversation's first row (its system prompt still being built): it waits on `row`."""
+
+    def __init__(self, world: World) -> None:
+        super().__init__(world)
+        self.row = threading.Event()
+
+    def run(self, job, host):  # type: ignore[no-untyped-def]
+        self.row.wait(5)
+        return super().run(job, host)
+
+
+def test_an_input_queued_before_the_conversation_had_its_first_row_survives_a_restart(tmp_path: Path) -> None:
+    """The person sends twice into a new conversation, the second before the first turn stored the conversation's
+    row; the process then stops without the client resending. The queued input must run in the next process, as one
+    queued after the row does (seen as an empty inbox after a restart in the stop-holds machine under load)."""
+    world = World(tmp_path)
+    agent = LateRowAgent(world)
+    old = Live(Streams(Epoch("00000001")), Admissions(world.db), agent, epoch=1)
+    old.orphans()
+    old.recover()
+    new: Live | None = None
+    try:
+        _send(old, world, REQUESTS[0])
+        _send(old, world, REQUESTS[1])
+        assert not world.session_exists(), "the schedule needs the second send before the first row"
+        agent.row.set()
+        until(world.session_exists, timeout=5, interval=0.002)
+        old.close()
+        old.join(timeout=5)
+        new = Live(Streams(Epoch("00000002")), Admissions(world.db), GatedAgent(world), epoch=2)
+        new.orphans()
+        new.recover()
+        until(lambda: REQUESTS[1] in world.waiting, timeout=5, interval=0.002)
+        assert world.starts[REQUESTS[1]] == 1
+    finally:
+        agent.row.set()
+        old.close()
+        old.join(timeout=5)
+        if new is not None:
+            for gate in list(new.engine.gates.values()):  # type: ignore[attr-defined]
+                gate.set()
+            new.close()
+            new.join(timeout=5)
+        world.db.close()
+
+
+def test_what_a_stop_held_before_the_conversation_had_its_first_row_stays_held_across_a_restart(
+        tmp_path: Path) -> None:
+    """The schedule the stop-holds machine drew under load: three sends into a new conversation, the later two
+    before the first turn stored the conversation's row, then a Stop that holds them and a restart without a
+    resend. Both stay held and neither runs."""
+    world = World(tmp_path)
+    agent = LateRowAgent(world)
+    old = Live(Streams(Epoch("00000001")), Admissions(world.db), agent, epoch=1)
+    old.orphans()
+    old.recover()
+    new: Live | None = None
+    try:
+        for request in REQUESTS[:3]:
+            _send(old, world, request)
+        assert not world.session_exists(), "the schedule needs the later sends before the first row"
+        old.interrupt(SESSION, None, hold=True)
+        agent.row.set()
+        until(lambda: old.session(SESSION).claim is None, timeout=5, interval=0.002)
+        assert _held(old) == REQUESTS[1:3]
+        old.close()
+        old.join(timeout=5)
+        new = Live(Streams(Epoch("00000002")), Admissions(world.db), GatedAgent(world), epoch=2)
+        new.orphans()
+        new.recover()
+        assert _held(new) == REQUESTS[1:3]
+        assert world.starts[REQUESTS[1]] == 0 and world.starts[REQUESTS[2]] == 0
+    finally:
+        agent.row.set()
+        old.close()
+        old.join(timeout=5)
+        if new is not None:
+            for gate in list(new.engine.gates.values()):  # type: ignore[attr-defined]
+                gate.set()
+            new.close()
+            new.join(timeout=5)
+        world.db.close()

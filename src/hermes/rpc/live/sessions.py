@@ -280,6 +280,7 @@ class Entry:
     completion: bool = False        # a waiting notification's turn (`Live.completion`), not a person's input
     held: bool = False              # a person's Stop holds it: it waits until `turn.resume`, or is removed
     pausable: bool = False          # `hermes pause` holds it (`Live.send`); not kept across a restart
+    admitted: bool = False          # its admission is in the ledger (it waits there across a restart)
 
 
 @dataclass(slots=True)
@@ -455,10 +456,12 @@ class Live:
                 # An RPC command resolves only after duplicate detection and only if it must wait.
                 entry.queued_revision = resolve_skill() if resolve_skill else ""
             if exists(params.session):
+                self._admit_waiting_locked(params.session, live)
                 admission, _ = self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
                                                  _payload(entry), skill_revision=entry.queued_revision)
                 if admission.status is not Status.QUEUED:
                     return _receipt(params.request, admission, duplicate=True)
+                entry.admitted = True
             if params.mode == "interrupt" and self._redirect_locked(live, entry):
                 if exists(params.session):
                     self.ledger.finish(admission.id, "redirected")
@@ -471,6 +474,18 @@ class Live:
                 self._holds_changed_locked(params.session, live)
             self._queue_changed_locked(params.session, live)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
+
+    def _admit_waiting_locked(self, key: SessionId, live: SessionLive) -> None:
+        """Admit, in arrival order, the person's inputs that queued before their conversation had its first row (the
+        creating turn was still building its prompt): the ledger keys on the conversation, and from here they wait
+        there across a restart like every input queued after it."""
+        from hermes.store.admissions import Intent
+
+        for entry in live.inbox:
+            if not entry.admitted and entry.note is None and not entry.completion:
+                self.ledger.queue(key, entry.request, Intent(_INTENT[entry.mode]), _payload(entry),
+                                  skill_revision=entry.queued_revision)
+                entry.admitted = True
 
     def completion(self, key: SessionId) -> None:
         """A notification waits for this conversation (a background delegation's result, a background process's
@@ -828,7 +843,7 @@ class Live:
                       skill_revision=payload.get("skill_revision", ""), skill_replay=payload.get("skill_replay"),
                       unattended=payload.get("unattended") is True,
                       queued_revision=admission.skill_revision or "",
-                      held=admission.request in self._holds.get(key, frozenset()))
+                      held=admission.request in self._holds.get(key, frozenset()), admitted=True)
         if live.claim is None and live.runnable() is None and not entry.held:
             with self._held_locked(key, live):
                 turn = self._start_locked(key, live, entry)
@@ -1101,6 +1116,7 @@ class TurnHost:
                                               generation=self.claim.generation)
         self.claim.admission = admission.id
         with self.session.lock:
+            self.live._admit_waiting_locked(self.key, self.session)   # the conversation's row exists from here
             self.live.streams.emit(self.key, ev.TurnStarted(turn=job.turn, request=job.request, message=user))
             if created:
                 self.live.streams.emit(None, ev.SessionsChanged(session=job.session, change="created"))
