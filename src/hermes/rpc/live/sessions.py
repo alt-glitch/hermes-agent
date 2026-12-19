@@ -885,7 +885,7 @@ class Live:
         # one-shot beside a gateway); only a server that died lets its leases go.
         people = [a for a in self.ledger.abandon_started(self.epoch)
                   if a.payload.get("completion") is not True and a.payload.get("note") is not True
-                  and not self._running_elsewhere(SessionId(a.session))]
+                  and not self._running_elsewhere(stored_session_id(a.session))]
         lost = {a.session for a in people}
         found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
         holds = self.ledger.holds()
@@ -899,7 +899,7 @@ class Live:
         unacknowledged: dict[SessionId, list[tuple[AdmissionId, LostInput]]] = {}
         for admission in self.ledger.lost():
             if (admission.payload.get("completion") is not True and admission.payload.get("note") is not True
-                    and not self._running_elsewhere(SessionId(admission.session))):
+                    and not self._running_elsewhere(stored_session_id(admission.session))):
                 unacknowledged.setdefault(stored_session_id(admission.session), []).append(
                     (admission.id, self._lost_input(admission)))
         with self._lock:
