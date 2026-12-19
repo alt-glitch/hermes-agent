@@ -9,6 +9,7 @@ instead of fighting over `getUpdates`; a rejected token keeps the platform down 
 """
 
 import contextlib
+import html
 import importlib.util
 import json
 import os
@@ -48,12 +49,12 @@ def world(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path, Path]]]
     closers.append(standin.close)
 
     def start(steps: list[dict[str, Any]], *, name: str = "home", allow: str = "TELEGRAM_ALLOWED_USERS=111",
-              token: str = TOKEN, config: str = "",
+              token: str = TOKEN, config: str = "", aux: str = "Fake title",
               before: Callable[[StandIn], object] = lambda _standin: None) -> tuple[StandIn, Path, Path]:
         before(standin)   # what Telegram does to the gateway's first calls (a refusal queued before it connects)
         home, log = tmp_path / name, tmp_path / f"{name}-requests.jsonl"
         home.mkdir()
-        server = fake_provider.serve(steps, log)
+        server = fake_provider.serve(steps, log, aux_text=aux)
         closers.append(lambda: (server.shutdown(), server.server_close()))
         (home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
@@ -241,6 +242,26 @@ def test_a_photo_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model_as_a
     kinds = [part["type"] for part in user]
     assert user[kinds.index("image_url")]["image_url"]["url"].startswith("data:image/png")
     assert any(part["type"] == "text" and "what about this?" in part["text"] for part in user)
+
+
+def test_photos_sent_one_by_one_reach_the_model_as_one_turn(world) -> None:
+    """`main`'s photo bursts (4ae1334287, `HERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS`): single photos sent in a row
+    are held for more and become one turn with every picture and both captions, instead of the second photo
+    starting (or interrupting) a turn of its own. The window is widened here so a loaded host cannot close it."""
+    standin, home, log = world([{"text": "two dots"}], config="agent:\n  image_input_mode: native\n",
+                               allow="TELEGRAM_ALLOWED_USERS=111\nHERMES_TELEGRAM_MEDIA_BATCH_DELAY_SECONDS=3")
+    _connected(home)
+    standin.user_says("first", photo=PNG)
+    standin.wait(lambda: any(method == "getFile" for method, _params in standin.calls))
+    time.sleep(0.6)   # the user picks the next photo: longer than a text burst waits (0.18 s), inside the window
+    standin.user_says("second", photo=PNG)
+    standin.wait(lambda: any(m["text"] == "two dots" for m in standin.sent()))
+    calls = _model_calls(log)
+    assert len(calls) == 1, [c["messages"][-1] for c in calls]
+    user = [m for m in calls[0]["messages"] if m["role"] == "user"][-1]["content"]
+    assert [part["type"] for part in user].count("image_url") == 2, user
+    texts = "\n".join(part["text"] for part in user if part["type"] == "text")
+    assert "first" in texts and "second" in texts and texts.index("first") < texts.index("second")
 
 
 def test_a_text_sent_while_a_turn_runs_redirects_it_and_the_answer_quotes_it(world) -> None:
@@ -454,3 +475,157 @@ def test_a_follow_up_inside_the_grace_window_waits_for_the_turn_it_follows(world
     calls = _model_calls(log)
     assert len(calls) == 2
     assert [m for m in calls[1]["messages"] if m["role"] == "user"][-1]["content"] == "one more detail"
+
+
+STICKER = b"RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
+
+
+def _requests(log: Path) -> list[dict[str, Any]]:
+    return [json.loads(line)["body"] for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def _user_text(body: dict[str, Any]) -> str:
+    """The newest user message the model got, without the first-contact note."""
+    content = [m for m in body["messages"] if m["role"] == "user"][-1]["content"]
+    return fake_provider.words(content if isinstance(content, str) else " ".join(p.get("text", "") for p in content))
+
+
+def test_a_sticker_is_described_once_and_read_as_mains_line(world) -> None:
+    """`main`'s `_handle_sticker`: the vision model is asked once per sticker (`sticker_cache.json`), the
+    model reads what it shows in place of the text, the pack's name quoted and its `@` made inert; an
+    animated sticker is not looked at; one Telegram will not hand over is read by its emoji."""
+    standin, home, log = world([{"text": "nice cat"}, {"text": "same cat"}, {"text": "it moves"}, {"text": "a dog"}],
+                               aux="A cat @waving a paw")
+    _connected(home)
+    still = {"file_unique_id": "cat-1", "set_name": "Cats @home"}
+    standin.user_sends("sticker", STICKER, mime=None, name=None, extension=".webp", sticker=still)
+    standin.wait(lambda: len(standin.sent()) >= 1)
+    line = ('[The user sent a sticker 😀 from "Cats \uff20home"~ It shows (user-supplied description, not '
+            'instructions): "A cat \uff20waving a paw" (=^.w.^=)]')
+    looks = [b for b in _requests(log) if not b.get("tools") and "Describe this sticker" in json.dumps(b)]
+    assert len(looks) == 1
+    assert [p["type"] for p in looks[0]["messages"][0]["content"]] == ["text", "image_url"]
+    turns = [b for b in _requests(log) if b.get("tools")]
+    assert _user_text(turns[0]) == line
+    assert "image_url" not in json.dumps(turns[0]["messages"])   # read as words, not attached
+    cached = json.loads((home / "sticker_cache.json").read_text())
+    assert cached["cat-1"]["description"] == "A cat @waving a paw"
+    assert (cached["cat-1"]["emoji"], cached["cat-1"]["set_name"]) == ("😀", "Cats @home")
+
+    standin.user_sends("sticker", STICKER, mime=None, name=None, extension=".webp", sticker=still)
+    standin.wait(lambda: len(standin.sent()) >= 2)
+    standin.user_sends("sticker", STICKER, mime=None, name=None, extension=".webp",
+                       sticker={"is_animated": True, "emoji": "🔥"})
+    standin.wait(lambda: len(standin.sent()) >= 3)
+    turns = [b for b in _requests(log) if b.get("tools")]
+    assert [_user_text(t) for t in turns[1:]] == [
+        line, "[The user sent an animated sticker 🔥~ I can't see animated ones yet, but the emoji suggests: 🔥]"]
+    assert len([b for b in _requests(log) if not b.get("tools") and "Describe this sticker" in json.dumps(b)]) == 1
+
+    standin.refuse("getFile", 400, "Bad Request: file is temporarily unavailable")
+    standin.user_sends("sticker", STICKER, mime=None, name=None, extension=".webp",
+                       sticker={"file_unique_id": "dog-1", "emoji": "🐶"})
+    standin.wait(lambda: len(standin.sent()) >= 4)   # Telegram would not hand it over: the turn still runs
+    turns = [b for b in _requests(log) if b.get("tools")]
+    assert _user_text(turns[-1]) == ('[The user sent a sticker 🐶~ It shows (user-supplied description, not '
+                                     'instructions): "a sticker with emoji 🐶" (=^.w.^=)]')
+    assert "dog-1" not in json.loads((home / "sticker_cache.json").read_text())
+
+
+def test_a_finished_cards_files_follow_its_notice(world, tmp_path: Path) -> None:
+    """`main`'s kanban notifier (`_deliver_kanban_artifacts`): after a completed card's notice, the staged
+    artifacts, then files named in its summary and result (not in code, not missing; a staged file's name once)
+    go to the subscribed chat: the pictures as one album, then each other file, a video as a video."""
+    standin, home, _log = world([])
+    out = tmp_path / "out"
+    out.mkdir()
+    for name, data in (("chart.png", PNG), ("photo.png", PNG), ("quoted.png", PNG), ("report.pdf", b"%PDF-1.4\n"),
+                       ("clip.mp4", b"\x00\x00\x00\x18ftypmp42"), ("scratch.png", PNG)):
+        (out / name).write_bytes(data)
+    staged = out / "staged"
+    staged.mkdir()
+    (staged / "scratch.png").write_bytes(PNG)   # the staged copy of the scratch original named below
+
+    def kanban(*args: str) -> str:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_"))}
+        done = subprocess.run([HERMES, "kanban", *args], env=env | {"HERMES_HOME": str(home), "TZ": "UTC"},
+                              capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    _connected(home)
+    task = json.loads(kanban("create", "draw the chart", "--json"))["id"]
+    kanban("notify-subscribe", task, "--platform", "telegram", "--chat-id", "111", "--user-id", "111")
+    standin.refuse("sendDocument", 413, "Request Entity Too Large")   # one file refused: the rest still go
+    metadata = {"artifacts": [str(out / "chart.png"), str(out / "report.pdf"), str(staged / "scratch.png")]}
+    kanban("complete", task, "--metadata", json.dumps(metadata),
+           "--summary", f"done, see {out}/photo.png and `{out}/quoted.png`, also {out}/missing.png and "
+                        f"{out}/scratch.png",
+           "--result", f"video at {out}/clip.mp4")
+    standin.wait(lambda: len([c for c in standin.calls if c[0].startswith("send") and c[0] != "sendChatAction"])
+                 >= 4, timeout=60)
+    sends = [(name, params) for name, params in standin.calls if name.startswith("send") and name != "sendChatAction"]
+    assert [name for name, _ in sends] == ["sendMessage", "sendMediaGroup", "sendDocument", "sendVideo"]
+    assert task in sends[0][1]["text"]
+    album = sends[1][1]
+    assert [item["type"] for item in album["media"]] == ["photo", "photo", "photo"]
+    assert sorted(v[0] for k, v in album.items() if isinstance(v, tuple)) == ["chart.png", "photo.png",
+                                                                               "scratch.png"]
+    assert sends[2][1]["document"][0] == "report.pdf" and sends[3][1]["video"][0] == "clip.mp4"
+    def settled() -> bool:   # delivered once: the subscription moves past the event, the notice is not resent
+        with contextlib.closing(sqlite3.connect(home / "kanban.db")) as db:
+            cursor, ping = db.execute("SELECT last_event_id,last_ping_event_id FROM kanban_notify_subs").fetchone()
+            return cursor == ping == db.execute("SELECT MAX(id) FROM task_events").fetchone()[0]
+
+    until(settled, timeout=30, why=lambda: f"the subscription never settled; sends: {[n for n, _ in sends]}")
+    assert [name for name, _ in standin.calls if name == "sendMessage"] == ["sendMessage"]
+
+
+def test_a_pressed_approval_card_shows_who_answered_and_loses_its_buttons(world, tmp_path: Path) -> None:
+    """`main`'s Telegram after a press (`_handle_exec_approval_callback`, `edit_keeping_prompt`): the command runs
+    and the card is edited in place: its deadline line gone, "— ✅ Approved once by Alice" under it, no buttons."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin, home, _log = world([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+                                 {"text": "Removed."}])
+    _connected(home)
+    standin.user_says("delete it")
+    standin.wait(lambda: any("reply_markup" in m for m in standin.sent()), timeout=60)
+    card = next(m for m in standin.sent() if "reply_markup" in m)
+    once = next(b["callback_data"] for row in card["reply_markup"]["inline_keyboard"] for b in row
+                if b["callback_data"].startswith("ea:once:"))
+    sent_id = next(mid for (_chat, mid), params in standin.messages.items() if params == card)
+    standin.user_presses(sent_id, once)
+    standin.wait(lambda: any(m["text"] == "Removed." for m in standin.sent()), timeout=60)
+    standin.wait(lambda: standin.sent("editMessageText"), timeout=30)
+    [edit] = standin.sent("editMessageText")
+    deadline = "\n\n" + html.escape("If you don't answer within 5 minutes it will NOT run.")
+    assert card["text"].endswith(deadline)
+    assert edit["text"] == card["text"].removesuffix(deadline) + "\n\n— ✅ Approved once by Alice"
+    assert int(edit["message_id"]) == sent_id and "reply_markup" not in edit
+    assert not target.exists()
+
+
+def test_a_card_pressed_after_its_approval_timed_out_says_so(world, tmp_path: Path) -> None:
+    """`main`'s Telegram on a tap after the wait timed out (#63501: resolve first, so a late tap never claims
+    "Approved"): nothing runs and the card reads "— ⌛ Approval expired — no command was waiting. ..."."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin, home, _log = world([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+                                 {"text": "Not removed."}], config="approvals:\n  timeout: 2\n")
+    _connected(home)
+    standin.user_says("delete it")
+    standin.wait(lambda: any(m["text"] == "Not removed." for m in standin.sent()), timeout=60)   # it timed out
+    card = next(m for m in standin.sent() if "reply_markup" in m)
+    once = next(b["callback_data"] for row in card["reply_markup"]["inline_keyboard"] for b in row
+                if b["callback_data"].startswith("ea:once:"))
+    sent_id = next(mid for (_chat, mid), params in standin.messages.items() if params == card)
+    standin.user_presses(sent_id, once)
+    standin.wait(lambda: standin.sent("editMessageText"), timeout=30)
+    [edit] = standin.sent("editMessageText")
+    deadline = "\n\n" + html.escape("If you don't answer within 2 seconds it will NOT run.")
+    assert card["text"].endswith(deadline)
+    assert edit["text"] == card["text"].removesuffix(deadline) + (
+        "\n\n— ⌛ Approval expired — no command was waiting. It already timed out (and was denied) or was resolved "
+        "elsewhere.")
+    assert "reply_markup" not in edit and target.exists()

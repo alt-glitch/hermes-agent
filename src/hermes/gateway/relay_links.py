@@ -154,6 +154,11 @@ class RelayLinks:
         base = urlsplit(_base(self._url))
         return base._replace(scheme="wss" if base.scheme == "https" else "ws").geturl() + "/relay"
 
+    def media_url(self) -> str:
+        """Where a file is uploaded for the connector to send by reference (the contract's `POST /relay/media`;
+        `<media_url>/<id>` names it)."""
+        return _base(self._url) + "/relay/media"
+
     def authorization(self) -> str:
         require_current(self._owner)
         if not self.identity or not self._secret:

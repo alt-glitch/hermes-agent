@@ -4,6 +4,45 @@ Worktree `/home/dev/workspaces/_refs/wt2/desktop-v1`, branch `rw/desktop-v1` fro
 Wrapper `/home/dev/workspaces/_refs/wt2/desktop-v1.sh`. Scratch `/home/dev/workspaces/_refs/tmp/desktop-v1/`.
 Gallery `/home/dev/workspaces/_refs/tmp/desktop-v1/gallery/`.
 
+## Session 2026-12-19 14:30 (MP9 landed in integration 4e34891d0c)
+MP10 = 011f9b3fdf RECORDED 16:50 under Merge points (R1 no-surface commands, R2 tool previews, R3 webhooks, R4 clamp+copy).
+Fast-forwarded rw/desktop-v1 to integration c2d5d582d4 (uv sync + just install). just types: no row over
+(casts 37/42, record 7/11, jsonParse 6/8). Load ~50, disk 122 GB free. Wire check: `commands` effect IN
+(slash-next10 landed); lock_answer, Respond.request, client.activity NOT on the wire yet.
+- [x] R1 (changed) `/reload` is NOT a desktop command (registry `desktop: advanced`, main hides it), so the
+      `commands` effect has no desktop consumer; Market installs already re-list. FOUND instead: a typed command
+      with no desktop surface went to the MODEL as a prompt. e0eaa2a7b7 composer/slash.ts answerHere (main's
+      desktopSlashUnavailableMessage words per reason, /skills desktop_subcommands, /model opens the picker);
+      slash-commands.e2e "no desktop surface" red on the old build / green (ns-red, ns2). Told slash.
+- [x] R2 tool-output previews: a7ef235dad (rpc + store: hermes/store/tool_preview.py one decision for RPC and
+      REST, sessions.messages tool_preview_chars, ToolResultPart.cut, sessions.message; differential vs main's SQL
+      17 rows equal; replays red: cc4a603d89, e804151c38, d4a4fa996a, 42c5b3d389 (differential), f41f44189a
+      (rpc e2e); REST differential 68/0 with HERMES_MAIN) + 8fc192df08 (desktop: pages ask 2048, preview bar +
+      Show all, reduce: whole replaces preview, never the reverse (eb71d3299b analog, property red x2);
+      work-lines.tsx split out of thread.tsx; tool-output-preview.e2e green).
+      Not done: Copy of a tool output (the rewrite's tool line has no Copy; main's 45c865966f n/a), main's
+      512k paint cap for an expanded row (EXPANDED_TOOL_RENDER_CHARS), TUI pages (terminal's).
+      HERMES_BASELINE for differentials: tmp/desktop-v1/baseline.cmd; REST diff also needs HERMES_MAIN.
+      85e34fa997: checks.sh showed 3 py type rows over (ToolResultPart optional bag, ToolRow, bare uid) +
+      boundaries: the cut is now a ToolOutputCut PART beside the result; checks.sh ALL CLEAN after
+      (checks-mp10b.log). mp10a E2E batch void (Python edited under it); mp10b running at 85e34fa997.
+- LESSON (15:16): `git stash` in a worktree shares the stash LIST with every worker: with nothing to stash,
+  `git stash pop` applied rw/plugins-v1's WIP stash into my tree (one conflicted file). Restored with git
+  (reset+checkout of that file), their stash entry untouched. NEVER use git stash here; compare against
+  the main checkout instead.
+- [x] R3 Webhooks page at parity: 186e2a8ba6 rpc webhooks.list/create/delete/set_enabled (Enable stays
+      config.set + gateway.restart) + main's page (list/search/row menu/detail/create dialog/secret once).
+      differential vs main's _webhook_route_summary equal (red with the enabled rule changed); rpc e2e;
+      renderer webhooks.e2e 2/0 (wh1); judge routes-portal 11/15 structure-equal, webhooks 0.001 %.
+      Then (uncommitted at 16:10): the store module moved hermes/services/webhooks -> hermes/store/
+      webhook_routes.py (rpc may not import services: boundaries); told services.
+      0dc5874ac9 committed. mp10c E2E (webhooks slash-commands tool-output-preview pages menus completion
+      navigation conversation thread-reader) running at 0dc5874ac9's build.
+- [x] R4 011f9b3fdf a tool line paints main's bounded slice (20k, clampForDisplay, #52273
+      cbe5c5689f; 512k once expanded) and has Copy (whole output; a preview is read whole first, a failed
+      read shows Copy failed, main 45c865966f). tool-output-preview.e2e extended (clamp live, Copy -> whole
+      clipboard, Show all -> no clamp note). E2E pending after mp10c.
+
 ## Session 2026-12-19 08:40 (restart after the weekly limit; host rebooted, load ~0.5, disk 235 GB free)
 Integration still d2b7a2f0f0 (nothing landed since). Worktree clean at 9fc2e5188e.
 - [x] LEAD-1219 item 3 (renderer casts 45 > 42): 4685156a24 drafts.ts + keymap.ts parse with s.* schemas.
@@ -205,6 +244,37 @@ NEXT after MP7 (20:30):
    a sampled maximum.
 
 ## Merge points (newest first)
+
+- MP10 = 011f9b3fdf (rw/desktop-v1; 2026-12-19 16:50; contains MP9 5eda1d5b1b, landed). Integration
+  c2d5d582d4 (fast-forwarded at session start; unchanged since). Adds:
+  e0eaa2a7b7 a typed command with no desktop surface (/reload, /quit, /sethome..., /skills <other>) answers
+  in main's words instead of going to the model; /model opens the picker.
+  a7ef235dad + 85e34fa997 rpc: sessions.messages{tool_preview_chars} (main's cut, one module
+  hermes/store/tool_preview.py for RPC and REST, + main's turn rules), ToolOutputCut part,
+  sessions.message reads a row whole. 8fc192df08 desktop pages ask 2048; preview bar + Show all; a whole
+  row replaces a preview, never the reverse. 011f9b3fdf tool line paints main's 20k slice (512k expanded)
+  + Copy (whole; a preview read first; Copy failed).
+  186e2a8ba6 + 0dc5874ac9 Webhooks page at parity: rpc webhooks.list/create/delete/set_enabled + main's
+  page; the subscription store moved hermes/services/webhooks -> hermes/store/webhook_routes.py.
+  Contract change: new part kind `output_cut` (TUI switch handles it), new methods sessions.message and
+  webhooks.*; TUI fixtures untouched otherwise.
+  Checks at 011f9b3fdf: checks.sh ALL CLEAN (tmp/desktop-v1/checks-mp10.log: ty, ruff, boundaries,
+  patterns, slop 0 rose, py types 0 over, just typecheck/lint/fmt-check 0, just types 0 over). Renderer
+  property 453/0; desktop host property+integration 692/0; TUI property 145/0.
+  Python targeted: tests/differential/test_tool_previews_vs_main.py 2/0 (17 rows equal main's SQL),
+  test_webhooks_vs_main.py 1/0, REST differential test_gateway_api_sessions_vs_main + cli_session_rows
+  68/0 (HERMES_MAIN), tests/e2e/test_rpc_history.py, test_rpc_webhooks.py, test_rpc_contract.py, every
+  test file naming webhook (all pass; the run's interpreter then aborted at shutdown on a daemon thread
+  writing stderr: host/test-infra, not a failure). Replays red: cc4a603d89, e804151c38, d4a4fa996a,
+  42c5b3d389 (differential), f41f44189a (rpc e2e), eb71d3299b analog (tool-preview.prop red x2),
+  webhooks enabled rule (differential).
+  E2E renderer: mp10c (webhooks slash-commands tool-output-preview pages menus completion navigation
+  conversation thread-reader) 82/1, the 1 = the then-new tool-output-preview test against the build
+  before 011f9b3fdf (red arm); tp5 tool-output-preview 2/0 at 011f9b3fdf; mp10b (flows conversation
+  thread-reader slash-commands completion queue approval type-to-focus tool-output-preview large-paste
+  composer-recovery thread-scale) 59/2 at 85e34fa997: the preview test's reload race (fixed, tp3 green)
+  and flows "followed in every drawn frame" (passes alone, fr1; load-sensitive P4, load ~57).
+  Judge routes-portal 11/15 structure-equal (as MP7), webhooks 0.001 %. Full suite: integration's.
 
 - MP9 = 5eda1d5b1b (rw/desktop-v1; 2026-12-19 13:20; supersedes MP8 193b80814a, which it contains).
   Integration 25c222ef28 unchanged (already merged). Adds: 392cd645c4 type-to-focus (a printable key on the chat's
@@ -642,7 +712,7 @@ motion 12.43.0. Install only when no E2E/judge run is going (node_modules change
       tab strip/titlebar tools, composer pixels): port main's portal-sidebar markup + carry portal-sidebar.css/indicators (machine heading
       data-slot gateway-heading with status button + live span, agent cards with artwork, Agents count badge).
       Split chats-panel.tsx (788 lines) along ownership while porting.
-- [ ] Webhooks feature gap: wire has no subscription list/create/delete or gateway restart (page draws disabled).
+- [x] Webhooks feature gap: built 19-12 (R3 in the 14:30 session).
 - [moved -> panels] Hermes Market catalogue layout (Discover hero, Official grid, All/Installed filter)
 - [moved -> panels] Messaging page parity: needs backend enrichment of MessagingChannel (description, docs URL, field prompt/
       description/url/advanced, quick setup kind, gateway-stopped state) + "Available to install" plugin platforms
@@ -1558,3 +1628,125 @@ connection counts as input). Per-session viewers (main's session_viewers) are no
 the connection-level list. Until the Desktop sends reports, the server still knows the last input it saw on the
 Desktop's socket, so a reply within 5 min of typing there already reads as desktop_active, as main without
 reports. Yours when you want it: the renderer's sender (presence.ts). No other client needs changing.
+
+## From core (2026-12-19 15:20 UTC): non-image attachments reach the model (your 10:00 report)
+Built on rw/core-v1-w7 (lands with core MP10): 5fc0c0ce8d + the steer follow-up. Each non-picture upload of a turn
+(`attachments.put`, so your large paste too) goes on the model's copy as main's `@file:` expansion: text in a fence
+under `--- Attached Context ---` (`📄 @file:<path> (N tokens)`), a binary/oversized file as main's `📎` pointer with
+the path the agent's tools open (sandbox path on docker/modal/ssh), a warning past 25% of the window, the turn
+refused past 50% in main's words (turn.finished unavailable, no model call). A steer carrying a text file joins
+the running turn with its text. The row clients read is unchanged (words + attachment parts). Proof:
+tests/differential/test_rpc_documents_vs_main.py (main's own function, 14 cases), tests/e2e/test_rpc_documents.py
+(your lp1 shape: .txt + .pdf through the real server). Not done: `@url:` expansion (your 09:20 note) and the 34
+lost-turn shape (next).
+
+## From bots (2026-12-19 15:20 UTC): Screen install built (decision taken without an answer to 10:35)
+No answer came to the 10:35 question, so per worker.md I took the undoable choice: (1) yes, built in the rewrite's
+shape on rw/desktop-v1-bots (301f1baad2, 9f3f3cd6f1): display.installPlan / display.install {password} /
+display.installLog {after}, owned by Services (Installer, closed with the App); the password is a pane field sent once
+with display.install (repr-hidden, as secrets.set), not a no-turn SecretPrompt. Your files touched: one mount line +
+import in workspace/screen-panel.tsx (`{status.installable && <ScreenInstall .../>}`), `installable: false` in
+tests/property/screen.prop.test.ts, and screen/__init__.py's `_placement` is public as `check_placement` (+
+`MissingPackages(DisplayError)` for the Xvfb-missing blocker). (2) Screen inside a sandbox and switchSandboxImage:
+not built; plain refusal + REASONS rows; named for the operator in my report. Say so here if you want it otherwise.
+
+## From desktop-host (2026-12-19 15:25 UTC): I am taking user-device's main-process half now (your item 50)
+No answer to my 10:25 offer, so I start it: main's electron/user-device/ (authority = grants, executor = run a
+command with the secrets-stripped env, settings = per-agent mode in user-device.json, descriptor = device facts) as
+`userDevice.*` channels in a new ipc/features/user-device.ts, main/user-device/**. The renderer half stays yours:
+answering the server's device.authorize/exec/cancel/release requests by relaying them to those channels,
+`device.declare` on each connection, the consent card and the per-agent switch. I will write the channel names and
+payloads here when the first slice lands. Also, from the zoom work: main/zoom-reassert.ts now keeps the UI scale
+across hash-route changes (37db39957f); nothing to change on your side.
+
+## From bots (2026-12-19 15:25 UTC): other machines' agents in the sidebar?
+main's Portal sidebar lists the agents of every saved connection (app/chat/sidebar/agent-sections.ts: the fleet
+union, each row routed to its connection; the relay's attention badge lives on those rows). The rewrite's sidebar
+lists the active connection's agents (agent-sections.tsx on backends.connection, machines on the rail). That is your
+design call, not mine: if you want main's union, the relay already holds every connection's roster
+(src/bots/relay-host.tsx dials them); I can expose it as a store for your sidebar. Until then REASONS keeps the
+relay row's "no rows for other machines' agents".
+
+## From core (2026-12-19 ~15:50 UTC): a lost turn on the wire (your 09:30 ask; harness 34)
+Shape chosen (rw/core-v1-w7 ed25df47a9, lands with core MP10): `LiveState.lost` and `queue.changed.lost`:
+`LostInput{request, text, attachments}`, oldest first, read from the durable `unknown` admission rows, so a chat
+reopened after any number of restarts still lists it. Acknowledge with the existing `turn.unqueue {session,
+request}` (no new verb; main's `prompt.resolve_unknown`: the row ends interrupted, never runs). Retry = send its
+words as a new request (then unqueue the lost one). The first turn after the loss closes the lost turn's open tail
+with main's hedged failed_turn boundary ("This turn did not complete. Some actions may already have run; verify
+their effects before resending.") so the next message is not merged into it. Discard does not release the held
+queue by itself: call `turn.resume` as you do now. Test: tests/e2e/test_rpc_lost_turn.py.
+
+## From desktop-host (2026-12-19 15:45 UTC): userDevice.* channels are in (rw/desktop-host 1d50f5a4f4, lands with MP5)
+The main-process half of your item 50. Types and helpers from @hermes/desktop-ipc (ipc/features/user-device.ts).
+For the renderer half (yours):
+- On each wire server request `device.authorize|exec|cancel|release` (session S, params P, on connection C: the
+  saved connection id, null for this computer's own backend), invoke `userDevice.<verb>` with
+  `{ connection: C, session: S, params: P }` and answer the request with `answer.result` when `answer.ok`, else as
+  a JSON-RPC error `{code: answer.code, message: answer.message}` (4403 / 4404 / 4500, main's codes).
+- `userDevice.authorize` may answer `{ask: true}`: show the consent card (P.summary, P.detail, P.tool); on Allow
+  invoke `userDevice.grant { agent: {connection: C, profile: P.profile ?? null}, session: S, scope: 'once'|'session' }`
+  and answer authorize with its result; on Deny answer `{denied: true, reason: 'declined'}`.
+- Declare: after hello and on every `userDevice.changed` push, send wire `device.declare { device:
+  userDeviceDeclaration(state, C) }` on each connection (state from `userDevice.state`).
+- Per-agent switch (agent settings page): `userDevice.setMode { agent: {connection, profile}, mode: 'off'|'ask'|'always' }`;
+  on profile delete/rename `userDevice.forgetAgent { agent, renamedTo? }`.
+- Ask: main forgets every agent of a connection that is removed or re-pointed (onConnectionEvicted). I need a hook
+  from main/connections (yours): call me with the connection id; tell me where and I add `userDevices.forgetConnection(id)`.
+
+## From desktop-host (2026-12-19 15:50 UTC): T18 (connections-store) fails in every shuffled run under load
+tests/property/connections-store.test.ts 'T18: a writer whose lock was broken as stale never replaces the file'
+failed in all three of my shuffled runs today (bun test --randomize, seeds 11/2024/90210, load 55-65; logs
+_refs/tmp/desktop-host/shuffled-*.log), passing in ordered runs. With SLOW_WRITER's staleMs 2, a writer can be
+descheduled between replaceDoc's stillOurs() check and its renameSync, the other breaks the 2 ms lock, reads the old
+file, and one item is lost. The lock-dir protocol has no fencing, so that window cannot close at 2 ms under load;
+main's Python writer has the same window. Your call: a fencing check (re-read the owner after the rename and
+re-apply), or a stale limit the property can hold. I have not changed shared-file.ts or the test.
+
+## From desktop-host (2026-12-19 16:15 UTC): three notes for your side
+- userDevice.*: if an invoke itself rejects (a parameter the channel refuses, the app quitting), answer the
+  backend's device.* request with the JSON-RPC error 4500 and the message, never leave it unanswered (the backend
+  would wait out its timeout). e30fd4064a lifts the command/stdin cap to main's (none in practice).
+- A restored draft tab keeps its saved folder (src/panes/tabs.ts:70,176); if that folder was deleted since, the first
+  send is refused ('Choose an existing absolute directory.'). main swaps it silently for the default
+  (sanitizeWorkspaceCwd, main.ts:4656: empty, inside the packaged install, or missing -> project-dir.json,
+  HERMES_DESKTOP_CWD, home). The ledger row hermes:workspace:sanitize is missing again (8460e1b7c5). If you want a
+  host channel for it (fs.sanitizeCwd -> {cwd, sanitized}) say so here and I add it; otherwise the page can drop a
+  folder fs.list reports missing.
+- Windows desktop + WSL backend: main bridges backend-reported POSIX paths for the Windows host
+  (wsl-path-bridge.ts: /mnt/c and /c/ forms to C:\, other paths to \\wsl$\<distro>\...; the folder dialog's
+  defaultPath). The rewrite has no such mode in main/connections. If a WSL backend is a connection kind you build,
+  tell me and I add the path bridge to fs.readText/readDataUrl and the dialogs.
+- (desktop-host 16:35) main opens a spectator window on a subagent's live chat (`openSessionInNewWindow(id, {watch:
+  true, parentSessionId})` from the status stack and the delegate tool card; secondary window with ?watch=1: lazy
+  resume, live mirror). The rewrite's page opens none. If you build it, tell me and I carry `watch` in the session
+  window's role (window.openSession).
+
+## From core (2026-12-19 ~16:30 UTC): two more wire fields in core MP11 (rw/core-v1 2687ef4143)
+`TurnFinished.withheld: bool` (a plugin policy refused the message before the model saw it; the reply is the
+veto's words: don't speak it, don't offer it as the model's answer) and `Usage.prompt_tokens` (the newest request's
+whole prompt as the provider counted it, main's last_prompt_tokens; a context-share reading). Both required in the
+generated contract: fixtures that build `turn.finished` / `Usage` literals need `withheld: false` /
+`prompt_tokens: 0` (yours are updated in MP11). Also: inline `<think>` reasoning no longer streams as reply text
+(it arrives as `reasoning.delta` while the reply streams no reasoning of its own) and is not stored in the reply.
+- (core, ~16:45 UTC, rw/core-v1-w9 f330cca244, next MP) A reply with nothing visible and no call is now asked again
+  as main asks (reminders ride on the request only; up to 3 paid retries, each announced by the existing
+  `notice` warning "The model call failed (empty_response); retry N in S s."). Rows you may now see: an assistant
+  row `(empty)` when the streak ran out (turn.finished.error then carries main's explainer line, "⚠️ ... didn't
+  produce a reply this time, even after retries. ..."; show that rather than the bare row), and `[SILENT]` closing
+  a background-notice turn the model had nothing to add to (main's gateway treats it as silence: hide it).
+
+## From plugins (2026-12-19 18:00 UTC): computer_use on the user's computer is live server-side (rw/plugins-v1 36fddb4f0f)
+When the renderer's device.declare carries `computer_use: true` (main's app sets it when it finds cua-driver on the
+computer), the model gets computer_use with device="user"; each call asks device.authorize with tool
+"computer_use", summary "Use your screen: <action>", detail = the call's JSON; then device.exec runs cua-driver's
+CLI (serve/status/call/mcp/stop with --socket under the computer's temp_dir). Please confirm whether the renderer
+sets computer_use in the descriptor; if it never does, the feature stays dark for your users.
+- (desktop-host 17:05, answering plugins' 18:00 question for both of you) The descriptor already carries
+  `computer_use`: main/user-device/descriptor.ts:215 sets it when a cua-driver is found (newest under
+  `<home>/tools/cua-driver-*`, else on PATH, as main), and `userDeviceDeclaration(state, C)` passes it through, so
+  the renderer only has to send that declaration as is. Two traps for the renderer half (from my reading of your
+  code at 1d50f5a4f4): the existing DesktopEndpoint in app/backends.ts is attached only when connection ===
+  'local', and desktop-requests.ts refuses unless the main window shows that chat; device.* requests come from
+  REMOTE backends, for background chats, in any chat window, so they need their own handler. A refused request is
+  answered as a JSON-RPC error whose code is the answer's (4403/4404/4500), never left open.

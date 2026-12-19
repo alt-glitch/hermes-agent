@@ -79,6 +79,8 @@ def create_profile(ctx: Context) -> int:
         return Refused("Error: The source profile changed during creation. Try again.").report()
     except (homes.ProfileExists, OSError, ValueError) as error:
         return Refused(f"Error: {error}").report()
+    # main's fresh profile got the catalog's default plugins at creation (profile_provision `ensure_defaults`)
+    plugins.enable_defaults_at_start(store.home(profile), ctx.environ)
     _announce(ctx, profile, made)
     return 0
 

@@ -24,8 +24,8 @@ def _context(tmp_path: Path, *args: str) -> Context:
 @pytest.mark.parametrize("value", [None, -1, 0, 3])
 def test_limit_overrides_include_zero_and_only_this_launch(tmp_path: Path, value: int | None) -> None:
     flags = [] if value is None else ["--max-turns", str(value)]
-    classic = launch.parse(_context(tmp_path, "--cli", *flags))
-    assert classic.options.session().max_turns == value
+    single = launch.parse(_context(tmp_path, "-q", "hi", "--oneshot", *flags))
+    assert single.options.session().max_turns == value
     env = tui._environment(_context(tmp_path, "--tui", *flags), None)
     assert env.get("HERMES_TUI_MAX_TURNS") == (None if value is None else str(value))
     assert "HERMES_TUI_YOLO" not in env

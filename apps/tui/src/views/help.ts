@@ -1,6 +1,7 @@
 /**
  * The quick help a lone `?` in an empty composer shows above it (main's Ink `HelpHint`): the common commands and
- * this terminal's keys, in a box; Backspace takes the `?` away and the box with it. `/help` is the full list.
+ * this terminal's keys, in a box; Backspace takes the `?` away and the box with it. `/help` is the full list, and
+ * ends with this terminal's own section and every key (`helpTail`), as main's Ink `/help` panel does.
  */
 
 import type { StringKey, Strings } from '../strings'
@@ -39,6 +40,32 @@ const KEYS: readonly (readonly [string, StringKey])[] = [
   ['Ctrl+U/K', 'hints.killLine'],
   ['Ctrl+Z', 'own.suspend'],
 ]
+
+/** Rows only `/help`'s tail has (the quick help has no room): main's TUI section and the shell keys. */
+const TERMINAL: readonly (readonly [string, StringKey])[] = [
+  ['/verbose details [hidden|collapsed|expanded|cycle]', 'slashCmd.core.help.detailsGlobal'],
+  ['/fortune [random|daily]', 'slashCmd.core.help.fortune'],
+]
+const SHELL: readonly (readonly [string, StringKey])[] = [
+  ['!<cmd>', 'hints.shell'],
+  ['{!<cmd>}', 'hints.interpolate'],
+]
+
+/**
+ * What a bare `/help` adds after the registry's answer (plain lines, in its layout): the commands only this terminal
+ * draws and the keys it binds (main's Ink `/help`: its "TUI" and "Hotkeys" sections, ui-tui content/hotkeys.ts).
+ */
+export function helpTail(s: Strings): string {
+  const section = (title: string, rows: readonly (readonly [string, StringKey])[]): string[] => {
+    const width = Math.max(15, ...rows.map(([k]) => textWidth(k)))
+    return ['', `  ── ${title} ──`, ...rows.map(([k, v]) => `    ${padEnd(k, width)} - ${s.t(v)}`)]
+  }
+  return [
+    ...section(s.t('slashCmd.core.help.tuiSection'), TERMINAL),
+    ...section(s.t('help.hotkeys'), [...KEYS, ...SHELL]),
+    '',
+  ].join('\n')
+}
 
 /** The box, at most *width* cells wide and *height* rows tall (keys past the room are left out). */
 export function helpRows(t: Theme, s: Strings, width: number, height: number): Line[] {

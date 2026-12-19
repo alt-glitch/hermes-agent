@@ -165,6 +165,9 @@ def test_the_picker_thumb_is_the_idle_frame_of_an_installed_pet_and_is_cached(tm
         assert frame.size == (96, 104)
         assert frame.convert("RGBA").getcolors() == [(96 * 104, (255, 0, 0, 255))]
         assert (tmp_path / "pets" / ".thumbs" / "local.png").is_file()
+        # The cache directory sits beside the pets (main's place) and is never listed as one.
+        assert client.ok("pets.list")["pets"] == [{"slug": "local", "name": "local", "installed": True,
+                                                    "sheet_url": ""}]
         (folder / "sprite.png").unlink()   # the cache answers from now on
         assert client.ok("pets.thumb", {"slug": "local"})["data_uri"].startswith("data:image/png;base64,")
         assert client.ok("pets.thumb", {"slug": "missing"}) == {"slug": "missing", "data_uri": ""}

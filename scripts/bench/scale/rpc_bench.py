@@ -33,23 +33,34 @@ class Server:
         self.proc = subprocess.Popen([python, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=self.err, env=env)
         self.next = 0
+        self.received = 0   # bytes of the replies read so far
+        self.early: dict[int, tuple[dict, int]] = {}   # replies read while waiting for another, by id
 
-    def call(self, method: str, params: dict) -> dict:
+    def send(self, method: str, params: dict) -> int:
         self.next += 1
-        ident = self.next
-        assert self.proc.stdin and self.proc.stdout
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": ident, "method": method,
+        assert self.proc.stdin
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.next, "method": method,
                                           "params": params}).encode() + b"\n")
         self.proc.stdin.flush()
-        while True:
+        return self.next
+
+    def reply(self, ident: int, method: str) -> dict:
+        assert self.proc.stdout
+        while ident not in self.early:
             line = self.proc.stdout.readline()
             if not line:
                 raise RuntimeError(f"server closed during {method}")
             frame = json.loads(line)
-            if frame.get("id") == ident:
-                if "error" in frame:
-                    raise RuntimeError(f"{method}: {frame['error']}")
-                return frame["result"]
+            if isinstance(frame.get("id"), int):
+                self.early[frame["id"]] = (frame, len(line))
+        frame, size = self.early.pop(ident)
+        self.received += size
+        if "error" in frame:
+            raise RuntimeError(f"{method}: {frame['error']}")
+        return frame["result"]
+
+    def call(self, method: str, params: dict) -> dict:
+        return self.reply(self.send(method, params), method)
 
     def rss_mb(self) -> float:
         for line in Path(f"/proc/{self.proc.pid}/status").read_text().splitlines():
@@ -75,9 +86,10 @@ def run(home: Path, out: Path, python: str = sys.executable) -> dict:
     server = Server(home, trace, python)
 
     def act(name: str, fn):
-        start = time.time()
+        start, mono, received = time.time(), time.monotonic(), server.received
         value = fn()
-        actions.append({"action": name, "start": start, "end": time.time(), "rss_mb": round(server.rss_mb(), 1)})
+        actions.append({"action": name, "start": start, "end": time.time(), "mono": (mono, time.monotonic()),
+                        "bytes": server.received - received, "rss_mb": round(server.rss_mb(), 1)})
         return value
 
     try:
@@ -105,6 +117,18 @@ def run(home: Path, out: Path, python: str = sys.executable) -> dict:
         act("message search (sessions.search)", lambda: server.call("sessions.search", {"query": common.lower()}))
         giant = max(first["sessions"], key=lambda s: s["message_count"])
         act("open longest chat header (sessions.get)", lambda: server.call("sessions.get", {"session": giant["id"]}))
+
+        meter: list[int] = []
+
+        def as_the_desktop() -> dict:
+            """The desktop asks the context meter and the newest page together on opening a chat: the action ends
+            when the page is answered (a page that waits behind the meter's read shows here)."""
+            meter.append(server.send("session.context_breakdown", {"session": giant["id"]}))
+            return server.reply(server.send("sessions.messages", {"session": giant["id"], "limit": 50}),
+                                "sessions.messages")
+
+        act("open longest chat as the desktop does (context meter + newest page together)", as_the_desktop)
+        server.reply(meter[0], "session.context_breakdown")   # outside every action: the next starts after it
         newest = act("open longest chat newest page (sessions.messages 50)",
                      lambda: server.call("sessions.messages", {"session": giant["id"], "limit": 50}))
 
@@ -129,9 +153,11 @@ def run(home: Path, out: Path, python: str = sys.executable) -> dict:
     db = home / "state.db"
     results = []
     for a in actions:
-        mine = [e for e in events if a["start"] <= e["t"] <= a["end"]]
-        results.append({"action": a["action"], "ms": round((a["end"] - a["start"]) * 1000, 1),
-                        "rss_mb": a["rss_mb"], **sqltrace.summarise(mine, db)})
+        # By the monotonic clock: the host's wall clock can step back mid-run (it did by ~0.9 s) and move statements
+        # between actions.
+        mine = [e for e in events if a["mono"][0] <= e.get("mono", e["t"]) <= a["mono"][1]]
+        results.append({"action": a["action"], "ms": round((a["mono"][1] - a["mono"][0]) * 1000, 1),
+                        "bytes": a["bytes"], "rss_mb": a["rss_mb"], **sqltrace.summarise(mine, db)})
     report = {"surface": "rpc", "home": str(home), "listed": listed, "scrolled_messages": scrolled,
               "giant": giant["id"], "giant_messages": giant["message_count"], "actions": results}
     out.write_text(json.dumps(report, indent=1))

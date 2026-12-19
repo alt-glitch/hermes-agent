@@ -8,7 +8,7 @@ import heapq
 import os
 import re
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 
@@ -35,22 +35,40 @@ def _matches_kind(kind: str | None, directory: bool) -> bool:
 def directory_items(root: Path, prefix: str, kind: str | None, limit: int,
                     *, exclude: Path | None = None) -> tuple[str, ...]:
     """An @reference stays in the chosen workspace. Shell path completion may name other directories."""
+    planned = completion_plan(root, prefix, kind, exclude, lambda raw: Path(raw).expanduser())
+    if planned is None:
+        return ()
+    directory, shown, partial = planned
+    if kind and directory.resolve(strict=True) != directory:
+        return ()
+    return pick(_visible_entries(directory, exclude), shown, partial, kind, limit)
+
+
+def completion_plan(root: Path, prefix: str, kind: str | None, exclude: Path | None,
+                    expand: Callable[[str], Path]) -> tuple[Path, str, str] | None:
+    """The directory *prefix* lists under *root* (`~` *expand*ed where the files are), what is shown before each name
+    and the partial name typed; None for a prefix that leaves the workspace. A reference (*kind* given) must also
+    name the directory as it is: the caller checks that it resolves to itself."""
     shown, slash, partial = prefix.replace(os.sep, "/").rpartition("/")
     shown += slash
     if shown.startswith(("//", "/??/")) or "\0" in prefix:
-        return ()
+        return None
     if kind and re.fullmatch(r"/[^/]*", prefix):
         shown = ""  # @/Desktop is the shorthand for @Desktop
-    directory = root / Path(shown).expanduser()
+    directory = root / expand(shown)
     if kind:
         if ".." in directory.parts or not directory.is_relative_to(root):
-            return ()
+            return None
         if exclude and directory.is_relative_to(exclude):
-            return ()
-        if directory.resolve(strict=True) != directory:
-            return ()
+            return None
+    return directory, shown, partial
+
+
+def pick(entries: Iterable[tuple[str, bool]], shown: str, partial: str, kind: str | None,
+         limit: int) -> tuple[str, ...]:
+    """The first *limit* of a directory's *entries* (name, is a folder) that complete *partial*."""
     fold = partial == partial.lower()
-    candidates = (shown + name + ("/" if is_dir else "") for name, is_dir in _visible_entries(directory, exclude)
+    candidates = (shown + name + ("/" if is_dir else "") for name, is_dir in entries
                   if _matches_kind(kind, is_dir) and (partial.startswith(".") or not name.startswith("."))
                   and (name.lower() if fold else name).startswith(partial))
     return tuple(heapq.nsmallest(limit, candidates, key=str.lower))

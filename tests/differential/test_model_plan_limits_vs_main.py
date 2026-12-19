@@ -44,7 +44,9 @@ def test_a_model_exclusion_can_use_the_backup_but_a_plan_limit_requires_user_act
     for side in ("main", "ours"):
         result = run(side, tmp_path, scenario)
         ended = time.time()
-        assert [(item[1], item[-1]) for item in result["sent"]] == expected
+        # `sent` rows are (key, model, stream, stream_options, status, client): the model and the status it got
+        sent = [(model_sent, status) for _key, model_sent, _stream, _options, status, _client in result["sent"]]
+        assert sent == expected
         assert not result["tokens"]
         assert result["exit"] == (0 if len(expected) == 2 else 2)
         if provider == "nous":

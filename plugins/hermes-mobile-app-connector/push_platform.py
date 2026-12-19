@@ -69,7 +69,8 @@ def payload(profile: Profile, text: str, chat_id: str, origin: Origin | None = N
         notification["thread_id"] = chat_id
     hermes: dict = {"profile": profile.name, "kind": kind}
     if origin is not None:
-        # main's notify is cron.delivery.notify, on unless set false; this build has no such setting (always on).
+        # main's route metadata carries cron.delivery.notify too; its privacy filter drops it before the relay, so
+        # the push is the same either way (this build reads that setting nowhere yet: gateway-platforms.md).
         hermes |= {"job_id": origin.job_id, "notify": True}
         if origin.session_id:
             hermes |= {"session_id": origin.session_id, "source": "cron"}

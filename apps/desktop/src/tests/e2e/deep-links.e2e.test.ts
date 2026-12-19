@@ -70,7 +70,10 @@ test(`portal: OS deep links review a plugin, skill and MCP server in the current
     )
     expect(existsSync(join(w.home, 'skills', 'writing', 'river-walk'))).toBe(false)
     await choose(app, 'Install')
-    await app.waitFor(`!!document.querySelector('[data-skill="river-walk"]')`, 'skill installed')
+    // The Skills tab's Installed filter lists it (the discovery page shelves only some skills).
+    await app.waitFor(`!${dialog} && location.hash.includes('tab=skills') && !!(${installed})`, 'Skills tab')
+    await app.eval(`(${installed}).click()`)
+    await app.waitFor(`!!document.querySelector('[data-entry-id="installed:river-walk"]')`, 'skill installed')
 
     const draft = { command: 'echo', args: ['no server started', 'echo Ω'], env: { LABEL: 'linked' } }
     const encoded = Buffer.from(JSON.stringify(draft)).toString('base64url')

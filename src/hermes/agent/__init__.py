@@ -89,6 +89,7 @@ if TYPE_CHECKING:
     from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
     from hermes.agent.review import Phrase, ReviewSaved
     from hermes.agent.session import (
+        Attendance,
         Refined,
         Rewound,
         Session,
@@ -141,8 +142,8 @@ _EXPORTS = {
     "hermes.agent.prompt.personality": ("UnknownPersonality", "personalities"),
     "hermes.agent.questions": ("Ask", "OpenQuestion", "QuestionClosed", "QuestionOpened"),
     "hermes.agent.review": ("Phrase", "ReviewSaved"),
-    "hermes.agent.session": ("Refined", "Rewound", "Session", "SessionBusy", "SessionNotFound", "SessionOptions",
-                             "profile_title"),
+    "hermes.agent.session": ("Attendance", "Refined", "Rewound", "Session", "SessionBusy", "SessionNotFound",
+                             "SessionOptions", "profile_title"),
     "hermes.agent.transcript": ("IllegalAppend", "Transcript"),
     "hermes.model": ("ReasoningDelta", "TextDelta"),
     "hermes.store": ("ChatColumns",),
@@ -180,6 +181,7 @@ __all__ = [
     "Approval",
     "ApprovalReply",
     "Ask",
+    "Attendance",
     "ChatColumns",
     "Checkpoint",
     "CheckpointDiff",
@@ -278,6 +280,7 @@ __all__ += [
     "delegation",
     "events",
     "failures",
+    "images",
     "memory",
     "metering",
     "notices",

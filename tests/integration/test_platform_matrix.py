@@ -133,6 +133,31 @@ def test_a_choice_is_offered_as_reactions_and_a_reaction_picks_it(world: tuple[W
     assert "session" in standin.messages(DM)[-1]["body"].lower()
 
 
+def test_a_reaction_answers_an_approval_and_the_bots_reactions_go(world: tuple[World, StandIn],
+                                                                   tmp_path: Path) -> None:
+    """`main`'s Matrix after a reaction answered an approval (`_handle_approval_reaction`): the command runs, the
+    card's words stay as they were and the reactions the bot seeded on it are redacted (the person's stays)."""
+    gateway, standin = world
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin.room(DM, {ALICE: "Alice"})
+    home, _log = _start(gateway, standin, [
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]}, {"text": "Removed."}])
+    _ready(standin, home)
+    standin.say(DM, ALICE, "delete it")
+    standin.wait(lambda: any(r["m.relates_to"]["key"] == "❌" for r in standin.reactions()), timeout=60)
+    card = next(r["m.relates_to"]["event_id"] for r in standin.reactions() if r["m.relates_to"]["key"] == "✅")
+    seeded = [ident for ident, r in zip(standin.event_ids("m.reaction"), standin.reactions(), strict=True)
+              if r["m.relates_to"]["event_id"] == card]
+    assert len(seeded) == 4   # ✅ 🌀 ♾️ ❌ (the processing 👀 is on the person's message)
+    standin.event(DM, ALICE, "m.reaction", {"m.relates_to": {"rel_type": "m.annotation", "event_id": card,
+                                                             "key": "✅"}})
+    standin.wait(lambda: any(m["body"] == "Removed." for m in standin.messages(DM)), timeout=60)
+    standin.wait(lambda: set(seeded) <= set(standin.redacted), timeout=30)
+    assert not [m for m in standin.messages(DM) if m.get("m.relates_to", {}).get("rel_type") == "m.replace"]
+    assert not target.exists()
+
+
 def test_a_file_comes_in_and_a_file_goes_out(world: tuple[World, StandIn], tmp_path: Path) -> None:
     gateway, standin = world
     picture = tmp_path / "chart.png"

@@ -39,6 +39,7 @@ from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
     Identity,
+    ImageLinks,
     Length,
     MediaKind,
     MediaRef,
@@ -74,7 +75,7 @@ class WhatsAppAdapter:
         self.caps = AdapterCaps(max_len=max(1024, LIMIT - utf16_len(prefix)), length=Length.UTF16, edit=True,
                                 typing=True, settle=settle, inline_text_files=True,
                                 files=frozenset({MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.VOICE,
-                                                 MediaKind.AUDIO, MediaKind.DOCUMENT}))
+                                                 MediaKind.AUDIO, MediaKind.DOCUMENT}), image_links=ImageLinks.FILE)
         self._closed = asyncio.Event()
         self._tasks: set[asyncio.Task[None]] = set()
         self._desync: str | None = None

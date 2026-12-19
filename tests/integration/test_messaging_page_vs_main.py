@@ -62,3 +62,38 @@ def test_no_recorded_value_reaches_the_page(tmp_path: Path) -> None:
     channels = Messaging(tmp_path, SPECS, {}, store.user(), inherited=env, launch=False).channels().channels
     telegram = next(c for c in channels if c.platform == "telegram")
     assert all(field.source == "missing" and field.value in (None, "") for field in telegram.fields)
+
+
+def _available(root: Path) -> list[dict]:
+    """`messaging.list` through the server's dispatcher, as the desktop asks a gateway for it."""
+    from queue import Queue
+
+    from hermes.core.home import Home
+    from hermes.rpc.assembly import start
+    from hermes.rpc.server import Connection
+
+    app = start(Home.at(root))
+    app.services.messaging = Messaging(root, SPECS, {}, {}, inherited={}, launch=False)
+    replies: Queue[str] = Queue()
+    socket = Connection(send=replies.put, authenticated_socket=True)
+    try:
+        for index, (method, params) in enumerate((("hello", {"protocol": 1, "client": "tui"}),
+                                                  ("messaging.list", {}))):
+            app.dispatcher.receive(socket, json.dumps({"jsonrpc": "2.0", "id": index, "method": method,
+                                                       "params": params}))
+            reply = json.loads(replies.get(timeout=30))
+        return reply["result"]["available"]
+    finally:
+        app.close()
+
+
+def test_available_to_install_is_mains_list_in_mains_order_names_and_summaries(tmp_path: Path) -> None:
+    """main's catalog_platform_listing.available_catalog_platforms: the catalogue's own title (else its name),
+    the description's first sentence, sorted by title. Every row both list is the same, in the same order."""
+    theirs = json.loads(MAIN.read_text(encoding="utf-8"))["rest"]["/api/messaging/platforms"]["body"]["available"]
+    ours = _available(tmp_path)
+    names = {row["name"] for row in ours} & {row["name"] for row in theirs}
+    assert len(names) >= 5
+    assert [(r["name"], r["title"], r["summary"], r["badge"]) for r in ours if r["name"] in names] == \
+        [(r["name"], r["title"], r["summary"], r["badge"]) for r in theirs if r["name"] in names]
+    assert [row["title"].lower() for row in ours] == sorted(row["title"].lower() for row in ours)

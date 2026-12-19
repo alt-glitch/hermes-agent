@@ -15,6 +15,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from importlib import resources
+from types import MappingProxyType
 from typing import Any
 
 from hermes.core.endpoint import provider_id
@@ -84,6 +85,8 @@ class Facts:
     menu: tuple[str, ...] | None
     menu_note: str
     hint: tuple[str, ...]
+    efforts: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+    """(plugin providers) the levels the effort step offers per model; a model not listed gets the ladder."""
 
 
 def facts(slug: str) -> Facts:
@@ -142,11 +145,12 @@ def plugin_providers(files: Files, environ: Mapping[str, str]) -> tuple[Facts, .
     for _entry, declared in Plugins.open(home, environ).each_enabled(lambda m: m.providers):
         if declared.id in known or provider_id(declared.id) != declared.id:
             continue  # a built-in's id or alias: the host refuses it too (`plugins.providers.catalog`)
-        flow = "plugin_key" if declared.key_env else "plugin_signin" if declared.sign_in else "plugin"
+        flow = "plugin_key" if declared.key_variables else "plugin_signin" if declared.sign_in else "plugin"
         menu = tuple(dict.fromkeys(m for m in (declared.default_model, *declared.models) if m))
         out.append(Facts(slug=declared.id, label=declared.label, name=declared.label, flow=flow,
-                         keys=(declared.key_env,) if declared.key_env else (), base_url=declared.base_url,
-                         base_url_env="", api_mode=None, menu=menu, menu_note="", hint=()))
+                         keys=declared.key_variables, base_url=declared.base_url,
+                         base_url_env="", api_mode=None, menu=menu, menu_note="", hint=(),
+                         efforts=MappingProxyType(dict(declared.efforts))))
     return tuple(out)
 
 
@@ -306,15 +310,31 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
         existing = next((v for k in known.keys if (v := now.value(k))), "")
         if (yield from _key(ctx, files, known, existing)):
             return False
+        if not _key_accepted(ctx, files, known):
+            return False
     picked = yield from model_menu(ctx, list(known.menu or ()), now.model)
     if not picked:
         ctx.say("No change.")
         return False
     files.apply(SetRoute(provider_id(known.slug), model_id(picked), known.base_url or None))
     ctx.say(f"Default model set to: {picked} (via {known.name})")
-    yield from effort(ctx, files)
+    yield from effort(ctx, files, known.efforts.get(picked))
     files.finish()
     return True
+
+
+def _key_accepted(ctx: Ctx, files: Files, known: Facts) -> bool:
+    """The plugin's check of the key now set (`[[provider]] check_key`; `main` refused a free-tier Gemini key here
+    and saved nothing as the default provider). A provider without a check accepts every key."""
+    from hermes.core.home import Home
+    from hermes.plugins import signin
+
+    key = next((v for k in known.keys if (v := current.read(files.store, ctx.environ).value(k))), "")
+    found = signin.provider(Home.at(files.home), ctx.environ, known.slug)
+    checked = signin.check_key(found, key) if key and found is not None else None
+    for line in checked.lines if checked is not None else ():
+        ctx.say(line)
+    return checked is None or checked.ok
 
 
 def signed_in(files: Files, slug: str) -> bool:
@@ -539,15 +559,19 @@ def model_menu(ctx: Ctx, ids: list[str], present: str) -> Flow[str | None]:
     return None
 
 
-def effort(ctx: Ctx, files: Files) -> Flow[None]:
-    """`main`'s effort menu: the ladder (the current level marked), "Disable reasoning", "Skip"."""
-    efforts = list(picker()["efforts"])
+def effort(ctx: Ctx, files: Files, declared: tuple[str, ...] | None = None) -> Flow[None]:
+    """`main`'s effort menu: the ladder (the current level marked), "Disable reasoning", "Skip". *declared*: the
+    levels a plugin provider lists for the model (main's `setup_reasoning_efforts`); none listed skips the step."""
+    if declared is not None and not declared:
+        return
+    efforts = list(declared if declared is not None else picker()["efforts"])
     present = current.read(files.store, ctx.environ).effort
     labels = (*(f"{e}{_CURRENT}" if e == present else e for e in efforts), "Disable reasoning", "Skip (keep current)")
     if present == "none":
         selected = len(efforts)
     else:
-        selected = efforts.index(present) if present in efforts else efforts.index("medium")
+        fallback = efforts.index("medium") if "medium" in efforts else 0
+        selected = efforts.index(present) if present in efforts else fallback
     answer = yield from ask(Choice("Select reasoning effort:", labels, selected), "model.effort")
     if not isinstance(answer, Picked):
         return

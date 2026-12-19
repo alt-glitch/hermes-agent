@@ -23,6 +23,8 @@ from dataclasses import replace
 from difflib import SequenceMatcher
 from typing import Any
 
+from hermes_plugin.hooks import ToolStart
+
 from hermes.core import units
 from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject, NotJson, parse_object
@@ -330,6 +332,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     if scripts is not None:
         scripts.fire("on_tool_start", shell_hooks.tool_fields(ctx, spec.name, call_id, args), ctx.cancel)
         ctx.cancel.check()
+    if ctx.hooks is not None:   # as main's on_tool_start: after every gate, for the call that runs
+        ctx.hooks.start(ToolStart(ctx.session_id or "", call_id, spec.name))
     if spec.guard is not None or scripts is not None or ctx.hooks is not None:
         ctx.check_profile()  # An approval or hook may have held the call.
     started = time.monotonic()

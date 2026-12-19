@@ -45,6 +45,7 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     MediaKind,
     MediaRef,
@@ -200,7 +201,7 @@ class SimplexAdapter:
         self.auto_accept = auto_accept
         delay = max(batch_delay, 0.0)
         self.caps = AdapterCaps(max_len=MAX_LEN, settle=Settle(delay, 320, delay, 1024, delay, delay),
-                                files=frozenset(MediaKind) - {MediaKind.STICKER})
+                                files=frozenset(MediaKind) - {MediaKind.STICKER}, image_links=ImageLinks.FILE)
         self._ws: Any = None
         self._serial = itertools.count(1)
         self._replies: dict[str, asyncio.Future[dict[str, Any]]] = {}

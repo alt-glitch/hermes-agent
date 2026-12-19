@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.clock import Instant
 from hermes.cron.deliver import Report, Sent, Target
 from hermes.cron.scheduler import Inflight
+from hermes.gateway.inbound import media
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -74,7 +75,7 @@ class Courier:
 
     async def _send(self, target: Target, text: str, report: Report) -> Sent:
         from hermes.gateway.delivery.writes import Reply
-        from hermes.gateway.types import ChatRef, ChatType, Origin, ReplyTarget, ids
+        from hermes.gateway.types import ChatRef, ChatType, Origin, Outcome, ReplyTarget, ids
 
         if (lane := self.lanes.get(target.platform)) is not None:
             # A local origin is a chat too, with the same optional cron wrapper.
@@ -84,11 +85,28 @@ class Courier:
             return Sent(False, f"{target.platform} is not connected to this gateway")
         chat = ChatRef(target.platform, ids.chat_id(target.chat_id), ChatType.DM,   # cron's target, parsed here
                        thread_id=ids.thread_id(target.thread_id) if target.thread_id is not None else None)
+        files: list[media.Directive] = []
+        if "MEDIA:" in text or "[[" in text:   # the files the result attaches go after its text, as `main`'s cron
+            files, text = await asyncio.to_thread(media.directives, text, home=self.runtime.home,
+                                                  policy=self.runtime.settings.media)
+        if not text.strip() and not files:
+            return Sent(False, "nothing to send (no text and no attachment)")
+        key = f"cron:{time.monotonic_ns()}"
         # The run's conversation when this is its answer, not for a notice about it (main's run_session_id).
         origin = Origin(report.job_id, "" if report.failure else report.session or "")
-        reply = Reply(served.lane, ReplyTarget(chat), key=f"cron:{time.monotonic_ns()}", origin=origin)
-        shown = await reply.show(text, final=True)
-        return Sent(shown, None if shown else "the platform did not confirm the message")
+        if text.strip() and not await Reply(served.lane, ReplyTarget(chat), key=key, origin=origin).show(
+                text, final=True):
+            return Sent(False, "the platform did not confirm the message")
+        missed: list[str] = []
+        for directive in files:
+            sent = await served.lane.attach(ReplyTarget(chat), str(directive.path), directive.kind,
+                                            key=f"{key}:{directive.path}", origin=origin)
+            if sent is None or sent.outcome is not Outcome.OK:
+                log.warning("cron: %s attachment %s not delivered: %s", target.platform, directive.path.name,
+                            "the platform takes no such file" if sent is None else sent.error)
+                missed.append(directive.path.name)
+        # delivered: a dropped attachment is reported, not a failed delivery (`main`'s delivery_errors)
+        return Sent(True, f"attachment(s) not delivered: {', '.join(missed)}" if missed else None)
 
 
 @dataclass(slots=True)

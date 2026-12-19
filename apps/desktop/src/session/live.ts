@@ -37,6 +37,7 @@ import {
   type RequestId,
   type SessionId,
   type TurnId,
+  type Json,
   type WireClient,
   type WidgetOrigin,
 } from '@hermes/wire'
@@ -150,6 +151,19 @@ export interface Outgoing {
 
 const PAGE = 50
 
+/** What a followed conversation tells the desktop plugins (`ctx.onEvent`): a tool call that ended, with the name
+ * and arguments it started with, or an event a plugin sent to the clients showing the conversation. */
+export type Observed =
+  | {
+      readonly kind: 'tool'
+      readonly call: string
+      readonly name: string
+      readonly arguments: string
+      readonly ok: boolean
+      readonly duration: number | null
+    }
+  | { readonly kind: 'plugin'; readonly plugin: string; readonly event: string; readonly payload: Json }
+
 /** Older history than the first run held: read only when the user scrolls up (`older`). */
 const isHistory = (t: Transcript, before: MessageId | null): boolean =>
   before !== null && before === t.runs[0]?.ids[0] && t.stored.has(before)
@@ -210,8 +224,10 @@ export const openSession = (
     readonly owner: Owner
     readonly clock: () => number
     readonly answered?: (turn: TurnId) => void
-    /** Every event the stream delivered, with the transcript before and after it. */
-    readonly observe?: (event: WireEvent, before: Transcript, after: Transcript) => void
+    /** Every event the stream delivered, with the transcript before and after it (chat notifications). */
+    readonly transition?: (event: WireEvent, before: Transcript, after: Transcript) => void
+    /** Live events only (never a page of history read back). */
+    readonly observe?: (observed: Observed) => void
     readonly fresh?: boolean
     readonly cwd?: string | null
     readonly project?: string | null
@@ -264,10 +280,32 @@ export const openSession = (
 
   const recovery = recoverSends(options.kv, { owner: options.owner, sessionId: id }, store, report)
 
+  // The calls of the turn under way, by id, until they end: `tool.finished` names only the call.
+  const calls = new Map<string, { readonly name: string; readonly arguments: string }>()
+  const observe = (event: WireEvent, followed: boolean): void => {
+    if (event.kind === 'reset') calls.clear()
+    if (event.kind === 'tool.started') calls.set(event.call, { name: event.name, arguments: event.arguments })
+    if (event.kind === 'tool.finished') {
+      const started = calls.get(event.call)
+      calls.delete(event.call)
+      if (started && followed && !closed)
+        options.observe?.({
+          kind: 'tool',
+          call: event.call,
+          ...started,
+          ok: !event.is_error,
+          duration: event.duration_s,
+        })
+    }
+    if (event.kind === 'plugin.event' && followed && !closed)
+      options.observe?.({ kind: 'plugin', plugin: event.plugin, event: event.event, payload: event.payload })
+  }
+
   const start = async (): Promise<void> => {
     let followed = false
     unfollow = await client.follow(id, (_event, frame) => {
       work.receive(frame.event)
+      observe(frame.event, followed)
       if (frame.event.kind === 'reset' && followed && known) void work.reset(client).catch(report)
       const before = store.get()
       store.update(t => receive(t, frame))
@@ -286,7 +324,7 @@ export const openSession = (
       ) {
         options.answered?.(event.turn)
       }
-      if (!closed) options.observe?.(event, before, store.get())
+      if (!closed) options.transition?.(event, before, store.get())
       // A reset or a stored row the stream named but did not carry: read what is missing. The
       // page to read depends on the runs and the stored rows alone (a delta changes neither).
       const after = store.get()

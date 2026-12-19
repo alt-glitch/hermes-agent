@@ -230,10 +230,12 @@ async function main(): Promise<void> {
   renderer.keyInput.on('keypress', (e: KeyEvent) =>
     app?.key({
       name: e.name,
-      text: e.sequence.length === 1 || !e.sequence.startsWith('\x1b') ? e.sequence : '',
+      // a Cmd chord types nothing (kitty reports Cmd+Z as `z` with the super bit)
+      text: e.super !== true && (e.sequence.length === 1 || !e.sequence.startsWith('\x1b')) ? e.sequence : '',
       ctrl: e.ctrl,
       alt: e.meta || e.option,
       shift: e.shift,
+      super: e.super === true,
     }),
   )
   renderer.keyInput.on('paste', (e: { bytes: Uint8Array }) => app?.paste(new TextDecoder().decode(e.bytes)))

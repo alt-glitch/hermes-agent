@@ -15,6 +15,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.integration.waiting import until
+
+from hermes.plugins.installation.defaults import shipped_defaults
 
 HERE = Path(__file__).resolve().parent
 NEW = Path(sys.executable).parent / "hermes"
@@ -24,7 +27,7 @@ PROMPT = "\u276f"  # the composer's glyph
 READY = "\u25cf "  # the status line's solid dot: the backend answered
 
 sys.path.insert(0, str(HERE))
-from repl_pty import Terminal  # noqa: E402
+from repl_pty import IDE_VARIABLES, Terminal  # noqa: E402
 
 needs_ui = pytest.mark.skipif(not BUNDLE.is_file() or shutil.which("node") is None,
                               reason="the TUI bundle is built by `just tui build` (apps/tui) and runs on node")
@@ -48,9 +51,12 @@ class World:
         (self.home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n"
             # the metrics-sharing offer already answered, so the classic REPL starts at its prompt
-            "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n")
+            "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
+            # the default plugins were offered once and taken away, so a conversation's start (main's default-plugin
+            # pass) leaves config.yaml as it is and the tests that compare it see only what the UI wrote
+            "_default_plugins_enabled:\n" + "".join(f"  - {name}\n" for name in shipped_defaults()))
         (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON", *IDE_VARIABLES))}
         # TMPDIR: the active-session file is made here, so the test can see it come and go.
         self.env.update(HERMES_HOME=str(self.home), TMPDIR=str(self.tmp), TERM="xterm-256color", TZ="UTC",
                         LANG="C.UTF-8", LC_ALL="C.UTF-8", HERMES_NO_UPDATE_CHECK="1")
@@ -107,6 +113,27 @@ def test_setup_runs_this_installs_wizard_in_the_terminal_and_comes_back(world: W
         term.wait_text(re.compile(r"hermes setup exited with code \d+|setup complete"), timeout=60)
         term.press("ctrl-d")
         assert term.wait_exit(30) in (0, 130)
+
+
+@needs_ui
+def test_update_leaves_the_ui_and_runs_this_installs_hermes_update(world: World) -> None:
+    """`/update` (main's Ink core.ts `update` + main_tui_launch's exit 42): the UI says it is leaving, exits 42, and the
+    launcher prints main's line and becomes `hermes update` with no chat flags; no resume epilogue. The home says it
+    is managed, so the update refuses (main's words) instead of touching this checkout."""
+    (world.home / ".managed").write_text("nixos\n")
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60)
+        term.type("/update")
+        term.press("enter")
+        term.wait_text("exiting TUI to run update...", timeout=30)
+        code = term.wait_exit(60)
+        after = term.raw[term.raw.rfind(b"\x1b[?1049l"):].decode("utf-8", "replace").replace("\r\n", "\n")
+    assert "\n\u2624 Launching update...\n" in after, after
+    assert after.rstrip().endswith("Cannot update Hermes Agent: this Hermes installation is managed by nixos.\n"
+                                   "Use your package manager to upgrade or reinstall Hermes."), after
+    assert "Resume this session" not in after
+    assert code == 2, "the launcher became `hermes update`: this is its refusal's exit code, not the UI's 42"
+    assert world.leftovers() == []
 
 
 def _no_ui(world: World, *argv: str) -> tuple[int, str]:
@@ -198,7 +225,7 @@ def test_a_dumb_terminal_keeps_the_line_prompt_even_with_a_pty(world: World) -> 
 
 
 @needs_ui
-@pytest.mark.parametrize("argv", [[], ["--tui"]])
+@pytest.mark.parametrize("argv", [[], ["--tui"], ["--cli"], ["chat", "--cli"]])
 def test_bare_hermes_and_its_old_aliases_open_the_one_ui(world: World, argv: list[str]) -> None:
     with Terminal.spawn([str(NEW), *argv], env=world.env, cwd=world.work, columns=100, lines=30) as term:
         term.wait_text(READY, timeout=60)
@@ -333,6 +360,11 @@ def test_native_mode_leaves_scrollback_and_mouse_to_the_terminal(world: World, f
     assert b"Hello from the fake model." in output
 
 
+def counters(database: Path) -> list[tuple[str, str, int]]:
+    with sqlite3.connect(database) as db:
+        return db.execute("SELECT metric_name, dimensions_json, value FROM counter_aggregates").fetchall()
+
+
 @needs_ui
 def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(world: World) -> None:
     """With collection on, a command typed in the UI and the UI's launch-to-ready time are counted for the
@@ -346,11 +378,15 @@ def test_the_ui_reports_its_slash_commands_and_ready_time_for_shared_metrics(wor
         term.type("/help zqsecret")
         term.press("enter")
         term.wait_text("Filtered by", timeout=30)   # it ran
+        # The status dot shows when the backend answers; the UI reports its ready time once its first screen's
+        # reads finish, which a loaded host can take past the /help above: quit once it has, not before.
+        database = world.home / "telemetry" / "shared_metrics" / "metrics.sqlite3"
+        until(lambda: database.exists() and any(row[0] == "hermes.startup.latency" for row in counters(database)),
+              timeout=60,
+              why=lambda: counters(database) if database.exists() else "no metrics database")
         term.press("ctrl-c")
         term.wait_exit(30)
-    database = world.home / "telemetry" / "shared_metrics" / "metrics.sqlite3"
-    with sqlite3.connect(database) as db:
-        rows = db.execute("SELECT metric_name, dimensions_json, value FROM counter_aggregates").fetchall()
+    rows = counters(database)
     counted = {(name, dims): value for name, dims, value in rows}
     assert counted.get(("hermes.slash_command.count", '{"command":"help","execution_surface":"tui"}')) == 1, rows
     assert [json.loads(dims)["surface"] for name, dims, _ in rows if name == "hermes.startup.latency"] == ["tui"]
@@ -381,6 +417,26 @@ def test_the_context_gauge_counts_against_the_models_own_window(tmp_path: Path) 
 
 
 @needs_ui
+def test_completion_offers_the_trusted_projects_skills(world: World) -> None:
+    """Launched in a trusted project, the terminal UI's completion offers the project's own skills: it lists its
+    commands for the conversation's folder (`main`'s client lists `commands.catalog` for its session)."""
+    (world.work / ".git").write_text("gitdir: ../tree")
+    folder = world.work / ".hermes" / "skills" / "kettle-timer"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: kettle-timer\ndescription: Time the kettle for oolong.\n---\n\n"
+                                     "# kettle-timer\n\nDo the thing.\n")
+    with (world.home / "config.yaml").open("a") as config:
+        config.write(f"skills:\n  trusted_project_dirs: [{json.dumps(str(world.work))}]\n")
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60, screen_only=True)
+        term.wait_idle(1000)   # the backend answered and the UI listed its commands
+        term.type("/kettle-t")
+        term.wait_text("Time the kettle", timeout=30, screen_only=True)
+        term.press("ctrl-c")
+        term.press("ctrl-c")
+        term.wait_exit(30)
+
+
 def test_reload_skills_offers_a_skill_installed_while_the_ui_runs(world: World) -> None:
     """A skill installed while the terminal UI runs: `/reload skills` reports it added, and the UI lists the
     commands again so completion offers it (`main`'s client re-reads its catalog after `skills.reload`)."""

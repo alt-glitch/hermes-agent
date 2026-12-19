@@ -19,9 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-import yaml
 from cli_pair import Ran, run
 from main_tree import requires_main
+from ruamel.yaml import YAML
 
 pytestmark = requires_main
 
@@ -201,14 +201,14 @@ _GENERATED = re.compile(r"peer-[0-9a-f]{32}")
 def _home(root: Path, url: str, *, with_key: bool = True) -> None:
     home = root / "h"
     home.mkdir(parents=True)
-    (home / "config.yaml").write_text(yaml.safe_dump({"bot_peers": {"spark": {"url": url, "note": "the GPU box"},
-                                                                    "keyless": {"url": url}}}))
+    YAML(typ="safe").dump({"bot_peers": {"spark": {"url": url, "note": "the GPU box"}, "keyless": {"url": url}}},
+                          home / "config.yaml")
     if with_key:
         (home / ".env").write_text(f"HERMES_PEER_SPARK_KEY={KEY}\n")
 
 
 def _registry(root: Path) -> tuple[object, list[str]]:
-    config = yaml.safe_load((root / "h" / "config.yaml").read_text()) or {}
+    config = YAML(typ="safe").load((root / "h" / "config.yaml").read_text()) or {}
     env = root / "h" / ".env"
     keys = sorted(line for line in env.read_text().splitlines() if line.startswith("HERMES_PEER_")) \
         if env.exists() else []

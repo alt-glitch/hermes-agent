@@ -17,14 +17,26 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 import pytest
+from hermes_plugin import testing
 from test_plugins_mobile_push_vs_main import HERE, INSTALL_KEY, PLUGIN, Relay, _paired, opened
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
+
+from hermes.core.home import Home
+from hermes.plugins import Plugins
+
+PORT = Path(__file__).resolve().parents[2] / "plugins" / "hermes-mobile-app-connector"
+LOADED = testing.load(PORT)
+PUSH: Any = import_module(f"{LOADED.package}.push")
+PUSH_PLATFORM: Any = import_module(f"{LOADED.package}.push_platform")
+PROFILE: Any = import_module(f"{LOADED.package}.profile")
 
 HERMES = str(Path(sys.executable).parent / "hermes")
 JOB, NAME = "a1b2c3d4e5f6", "disk report"
@@ -107,6 +119,7 @@ def _ours(tmp_path: Path, relay: Relay, steps: list[dict[str, Any]]) -> tuple[di
         model.server_close()
     sent = relay.received[before:]
     assert len(sent) == 1, sent
+    assert relay.paths[-1:] == ["/notify"] and "/activity" not in relay.paths  # a cron run is not on the Live Activity
     return opened(sent[0]), home
 
 
@@ -154,6 +167,28 @@ def test_a_failed_runs_notice_is_filed_as_mains(tmp_path: Path, stand_in: Relay)
     theirs, their_home = _main(tmp_path, stand_in, wrapped, json.dumps({"job_id": JOB, "notify": True}))
     their_filed = theirs["private"]["hermes"]["session_id"]
     assert _filed(their_home, their_filed) == ("cron", title, [("assistant", notice)])
+
+    def unfiled(note: dict[str, Any]) -> dict[str, Any]:   # each store mints its own id
+        return json.loads(json.dumps(note).replace(filed, "<filed>").replace(their_filed, "<filed>"))
+
+    assert unfiled(ours) == unfiled(theirs)
+
+
+def test_a_delivery_that_names_no_run_is_filed_as_mains(tmp_path: Path, stand_in: Relay) -> None:
+    """A delivery without an origin (main: the standalone sender, cron outside the gateway) files its text as a
+    conversation of its own: the port's payload on a real plugin handle against main's `_standalone_send`."""
+    theirs, their_home = _main(tmp_path, stand_in, WRAPPED)
+    home = tmp_path / "ours"
+    _paired(home, stand_in)
+    (home / "config.yaml").write_text("plugins:\n  enabled: [hermes-mobile-app-connector]\n")
+    with closing(Plugins.open(Home.at(home), {"TZ": "UTC"})) as plugins:
+        handle = plugins.activation("hermes-mobile-app-connector").handle
+        notification = PUSH_PLATFORM.payload(PROFILE.Profile(handle), WRAPPED, "device")
+        PUSH.post(stand_in.url, INSTALL_KEY, home, notification)
+    ours = opened(stand_in.received[-1])
+    filed, their_filed = ours["private"]["hermes"]["session_id"], theirs["private"]["hermes"]["session_id"]
+    assert _filed(home, filed) == _filed(their_home, their_filed) == ("push", "Push delivery", [
+        ("assistant", ANSWER)])
 
     def unfiled(note: dict[str, Any]) -> dict[str, Any]:   # each store mints its own id
         return json.loads(json.dumps(note).replace(filed, "<filed>").replace(their_filed, "<filed>"))

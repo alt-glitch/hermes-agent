@@ -12,7 +12,7 @@ import { Find } from './find'
 import type { ChatInputs } from './inputs'
 import type { Key } from './key'
 import { Menu } from './menu'
-import { Switcher } from './switcher'
+import { Listed, Switcher } from './switcher'
 import { WorkPanel } from './work'
 
 export type Overlay =
@@ -39,6 +39,8 @@ export interface OverlayHost {
 
 export class Overlays {
   current: Overlay | null = null
+  /** The switcher's rows between openings, so it opens with them. */
+  private readonly listed = new Listed()
 
   constructor(private readonly host: OverlayHost) {}
 
@@ -62,19 +64,30 @@ export class Overlays {
   sessions(): void {
     const host = this.host
     if (host.stopped() || this.current) return
-    const sw = Switcher.open({
-      client: host.client(),
-      current: () => ({ id: host.session().id, running: host.session().turn.kind === 'running' }),
-      cols: () => host.cols(),
-      note: (level, text) => host.note(level, text),
-      render: () => host.render(),
-      open: async id => {
-        if (this.current?.kind === 'sessions') this.current = null
-        await host.open(id)
+    const sw = Switcher.open(
+      {
+        client: host.client(),
+        current: () => ({ id: host.session().id, running: host.session().turn.kind === 'running' }),
+        cols: () => host.cols(),
+        note: (level, text) => host.note(level, text),
+        render: () => host.render(),
+        open: async id => {
+          if (this.current?.kind === 'sessions') this.current = null
+          await host.open(id)
+        },
       },
-    })
+      this.listed,
+    )
     this.current = { kind: 'sessions', switcher: sw }
     host.render()
+  }
+
+  /** On the UI's clock: list the conversations again once the one on screen changed and idles (`Listed`). */
+  tick(): Promise<void> {
+    const session = this.host.session()
+    if (this.current?.kind === 'sessions' || session.turn.kind !== 'idle') return Promise.resolve()
+    const state = [session.id, session.turn.finished?.at ?? '', session.info?.title ?? ''].join('\u0000')
+    return this.listed.refresh(this.host.client(), state)
   }
 
   find(text: string): void {
