@@ -475,12 +475,12 @@ def test_a_turn_its_member_s_computer_lost_is_held_discarded_and_disband_gives_t
         model.server_close()
 
 
-def test_a_member_whose_access_ended_is_seated_again_and_retry_stops_its_earlier_run_first(gateway,
-                                                                                           tmp_path) -> None:
+def test_a_member_whose_access_ended_is_seated_again_and_retry_finds_its_run_again(gateway, tmp_path) -> None:
     """main: a member whose gateway stopped accepting the grant mid-turn shows as needing reauthorization and its turn
-    is held; Retry starts a new attempt only once the member's gateway confirmed the earlier one ended, so the agent
-    never runs the prompt twice. The group reports each pinned member's route (main's groups.state peer_routes) and
-    when its grant stops starting turns, which the desktop renews before."""
+    is held; Retry is refused until the member's gateway answers for the grant, then reopens the same attempt
+    (`_retry_deferred`): the home watches the run that was already going there, so the agent never runs the prompt
+    twice. The group reports each pinned member's route (main's groups.state peer_routes) and when its grant stops
+    starting turns, which the desktop renews before."""
     from tests.e2e import fake_provider
 
     model = fake_provider.serve([RM, {"text": "Scout: tidied."}], tmp_path / "requests.jsonl")
@@ -494,19 +494,19 @@ def test_a_member_whose_access_ended_is_seated_again_and_retry_stops_its_earlier
         assert route["status"] == "ready" and time.time() < route["renew_by"] <= time.time() + 600
         _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
              request="ask-scout", text="@scout please tidy the temp folder")
-        _until(lambda: ((_log(home)["activity"] or {}).get("answering") or {}).get("approvals"))
+        first = _until(lambda: ((_log(home)["activity"] or {}).get("answering") or {}).get("approvals"))
 
         # The member's gateway takes the seat back while the run waits on its approval.
         assert _rpc(member, "groups.peer.revoke", grant=granted["grant"])["result"] == {"ok": True}
         held = _until(lambda: (lambda a: a if a.get("held") else None)(_log(home)["activity"] or {}))
         assert (held["member"], held["attempt"]) == ("scout", 1)
         assert [p["status"] for p in _log(home)["peers"]] == ["needs_reauthorization"]
-        # The earlier attempt cannot be confirmed ended without access: no second attempt starts beside it.
-        refused = _rpc(home, "groups.retry", room_id="room-across", task=held["task"], attempt=1)
-        assert refused["error"]["data"]["kind"] == "conflict"
-        assert (_log(home)["activity"] or {}).get("attempt") == 1
+        # Without access the member's gateway cannot answer for the attempt: Retry is refused with main's reason.
+        refused = _rpc(home, "groups.retry", room_id="room-across", task=held["task"], attempt=1)["error"]
+        assert (refused["data"]["kind"], refused["data"]["reason"]) == ("conflict", "room_reauthorization_required")
+        assert (_log(home)["activity"] or {}).get("held") is True
 
-        # Seated again (what the desktop does by itself), Retry stops the earlier run there, then runs attempt 2.
+        # Seated again (what the desktop does by itself), Retry reopens attempt 1: the same run, the same approval.
         authority = "install:" + (home / "install_id").read_text().strip()
         again = _rpc(member, "groups.peer.invite", room_id="room-across", home_install_id=authority,
                      authority_gateway_id=authority, authority_epoch=group["epoch"], member_id="scout",
@@ -515,12 +515,58 @@ def test_a_member_whose_access_ended_is_seated_again_and_retry_stops_its_earlier
         assert [p["status"] for p in _log(home)["peers"]] == ["ready"]
         assert _rpc(home, "groups.retry", room_id="room-across", task=held["task"], attempt=1)["result"] == {
             "ok": True}
+        activity = _until(lambda: (lambda a: a if (a.get("answering") or {}).get("approvals") else None)(
+            _log(home)["activity"] or {}))
+        assert activity["attempt"] == 1 and activity["answering"]["approvals"] == first
+        assert _rpc(home, "groups.approve", room_id="room-across", task=held["task"], attempt=1,
+                    prompt=first[0]["prompt"], decision="once")["result"] == {"ok": True}
         log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
         assert [(e["kind"], e["text"]) for e in log["events"]][-2:] == [
             ("message.member", "Scout: tidied."), ("turn.settled", "")]
-        # Attempt 1's approval was never answered and its run is over: the model was asked twice, once per attempt.
+        # One run: the model was asked for the tool call, then again with its result, in one conversation.
         asked = [r for r in fake_provider.requests(tmp_path / "requests.jsonl") if r["body"].get("tools")]
-        assert len(asked) == 2
+        assert len(asked) == 2 and any(m.get("role") == "tool" for m in asked[1]["body"]["messages"])
+    finally:
+        model.shutdown()
+        model.server_close()
+
+
+def test_retry_waits_for_the_member_s_computer_and_ends_a_turn_an_earlier_discard_closed_there(gateway,
+                                                                                              tmp_path) -> None:
+    """main `_retry_peer`: Retry of a held turn whose member's computer is away is refused (peer_unreachable) and the
+    turn stays held. When that computer is back and the attempt's key was already closed there (a Discard that went
+    through but whose answer was lost), the replayed admission is refused, the close is confirmed, and the turn ends
+    as discarded: the agent never runs it."""
+    from tests.e2e import fake_provider
+
+    model = fake_provider.serve([{"text": "never asked"}], tmp_path / "requests.jsonl")
+    try:
+        member_side = gateway(MEMBER, model.server_address[1])
+        member_client, member = member_side
+        _home_client, home = gateway("approvals:\n  mode: manual\n")
+        group, granted = _registered(home, member)
+        assert _register(home, granted)["result"]["registered"] is True
+        assert member_client.proc is not None
+        member_client.proc.terminate()
+        member_client.proc.wait(timeout=30)
+        _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
+             request="ask-scout", text="@scout are you there?")
+        held = _until(lambda: (lambda a: a if a.get("held") else None)(_log(home)["activity"] or {}))
+        refused = _rpc(home, "groups.retry", room_id="room-across", task=held["task"], attempt=1)["error"]
+        assert (refused["data"]["kind"], refused["data"]["reason"]) == ("busy", "peer_unreachable")
+        assert (_log(home)["activity"] or {}).get("held") is True
+
+        back, _ = gateway(MEMBER, model.server_address[1], again=member_side)
+        assert back.call("POST", "/v1/room-members/runs/close", {"task_id": held["task"], "execution_generation": 1},
+                         grant=granted["grant"]) == (
+            200, {"object": "hermes.room_member.run_close", "closed": True})
+        assert _rpc(home, "groups.retry", room_id="room-across", task=held["task"], attempt=1)["result"] == {
+            "ok": True}
+        log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
+        assert [(e["kind"], e["text"]) for e in log["events"]] == [
+            ("message.user", "@scout are you there?"), ("turn.deferred", "Turn deferred"),
+            ("turn.cancelled", "Discarded")]
+        assert not (tmp_path / "requests.jsonl").exists() or not fake_provider.requests(tmp_path / "requests.jsonl")
     finally:
         model.shutdown()
         model.server_close()

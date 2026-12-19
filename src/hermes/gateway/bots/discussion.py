@@ -156,6 +156,12 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
                 outcome = None
             if isinstance(outcome, peer_turns.Stopped):
                 return
+            if isinstance(outcome, peer_turns.Closed):   # an earlier Discard went through there: end it as one
+                if isinstance(turn, Routing):
+                    await asyncio.to_thread(book.finish, turn, error="discarded")
+                else:
+                    await asyncio.to_thread(book.finish, turn, discarded=True)
+                continue
             if outcome is None:
                 await asyncio.to_thread(book.defer, turn)
                 return

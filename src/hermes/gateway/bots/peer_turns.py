@@ -5,8 +5,9 @@ The home sends one dispatch per attempt to the endpoint the member's route names
 idempotency key `room:<task>:<generation>`, keeps the run's receipt, and reads the run until it ends. What can be
 proven failed before the member's gateway saw anything ends the turn with a reason (files on this route, no route
 yet). What cannot be proven (an admission whose answer was lost twice, a run the member's gateway no longer knows,
-a grant it no longer accepts) holds the turn: the user retries it as a new attempt or discards it, which first closes
-the attempt's key on the member's gateway so it can never start there.
+a grant it no longer accepts) holds the turn. Retry reopens the same attempt once the member's gateway answers (main's
+`_retry_deferred`): the driver finds the run it already started, or admits it under the same key, so it never runs
+twice. Discard first closes the attempt's key on the member's gateway so it can never start there.
 """
 
 import asyncio
@@ -23,7 +24,7 @@ from hermes.core.units import seconds
 from hermes.gateway.bots import grants
 from hermes.gateway.bots.grants import GrantError
 from hermes.gateway.bots.peer_client import PeerClient, PeerError
-from hermes.rpc.group_types import GroupApproval, GroupDecision, MemberAnswering
+from hermes.rpc.group_types import GroupApproval, GroupDecision, MemberAnswering, PeerRefused
 from hermes.rpc.types import PromptId
 from hermes.store.room_links import RemoteRun, RoomLinkRow
 from hermes.store.rooms import Discussion, GroupMember, RoomBook, RoomId, Routing
@@ -37,6 +38,9 @@ TERMINAL = frozenset({"completed", "failed", "interrupted", "cancelled"})
 ACTIVE = frozenset({"queued", "running", "waiting_for_approval", "stopping"})
 GRANT_CODES = frozenset({"invalid_room_grant", "room_reauthorization_required", "room_execution_policy_changed",
                          "room_capability_catalog_changed"})
+CLOSED_KEY = "idempotency_key_conflict"
+"""The member's gateway refuses an attempt's key: a Discard closed it there (its answer was lost) or it ran other
+input."""
 NO_FILES = "This agent is on another computer: files cannot reach it in a group yet."
 NOT_JOINED = "This agent on another computer has not joined the group yet."
 NOT_COMPLETED = "The agent did not complete its turn."
@@ -154,8 +158,16 @@ class Stopped:
 STOPPED = Stopped()
 
 
+class Closed:
+    """The attempt's key is closed on the member's gateway, which confirmed nothing runs under it: an earlier Discard
+    went through there though its answer was lost (main `_retry_peer`: the turn is cancelled)."""
+
+
+CLOSED = Closed()
+
+
 def _admitted(book: RoomBook, turn: Discussion | Routing, member: GroupMember, prompt: str,
-              ) -> PeerRun | tuple[str, str] | None:
+              ) -> PeerRun | tuple[str, str] | Closed | None:
     """Admit this attempt on the member's gateway, or find the run an earlier process admitted for it."""
     if isinstance(turn, Discussion) and turn.context[0] == turn.post and turn.post.attachments:
         return "", NO_FILES   # main: attachments_unsupported_on_route, a proven failure before submit
@@ -181,6 +193,9 @@ def _admitted(book: RoomBook, turn: Discussion | Routing, member: GroupMember, p
         if link.status == "unavailable":   # main: the next dispatch checks availability again
             book.route_status(turn.group.room_id, member.member_id, "ready")
     except PeerError as error:
+        if error.code == CLOSED_KEY and _closed(client, link, attempt):
+            client.close()
+            return CLOSED
         client.close()
         if error.code in GRANT_CODES:
             book.route_status(turn.group.room_id, member.member_id, "needs_reauthorization")
@@ -189,6 +204,48 @@ def _admitted(book: RoomBook, turn: Discussion | Routing, member: GroupMember, p
         log.info("Group turn %s held: the member's gateway did not admit it (%s)", turn.run_request, error)
         return None
     return PeerRun(client, grant, receipt, time.time())
+
+
+def _closed(client: PeerClient, link: RoomLinkRow, attempt: RemoteRun) -> bool:
+    try:
+        return client.close_admission(link.grant, attempt).get("closed") is True
+    except PeerError:
+        return False
+
+
+def check_retry(book: RoomBook, turn: Discussion | Routing, member: GroupMember) -> None:
+    """Before a held attempt is reopened (main `_retry_deferred`, `refresh_receipt`): the member's gateway must answer
+    for it. A kept receipt whose run that gateway no longer holds is forgotten, so the reopened attempt is admitted
+    again under its own key; one it holds is watched again. A gateway that does not answer, or no longer accepts the
+    grant, keeps the turn held (main's refusal reasons)."""
+    link = book.peer_link(turn.group.room_id, member.member_id)
+    if link is None:
+        return   # never joined: the reopened attempt ends as not joined, nothing can run there
+    try:
+        catalog = grants.Catalog.parse(json.loads(link.catalog_json))
+    except (ValueError, GrantError):
+        return
+    receipt = book.remote_run(_attempt(book, turn, member, link, catalog))
+    with PeerClient(link.target_url) as client:
+        try:
+            grant = _grant(book, client, link)
+            if receipt is None:
+                client.probe(grant)
+            else:
+                try:
+                    client.run(grant, receipt)
+                except PeerError as error:
+                    if error.status != 404 or error.code != "run_not_found":
+                        raise
+                    book.drop_remote_run(receipt)
+        except PeerError as error:
+            if error.code in GRANT_CODES:
+                book.route_status(turn.group.room_id, member.member_id, "needs_reauthorization")
+            if error.code == "invalid_room_grant" or error.code == "room_reauthorization_required":
+                raise PeerRefused(error.code, "The agent's computer no longer accepts this group's access. "
+                                              "Seat it again, then retry.") from error
+            raise PeerRefused("peer_unreachable", "The agent's computer did not answer. Try again when it is back.") \
+                from error
 
 
 def _read(book: RoomBook, run: PeerRun) -> Outcome | str:
@@ -221,9 +278,11 @@ def _read(book: RoomBook, run: PeerRun) -> Outcome | str:
 
 
 async def answer(book: RoomBook, turn: Discussion | Routing, member: GroupMember, prompt: str,
-                 runs: dict[RoomId, PeerRun | MemberRun], pending: Callable[[], Awaitable[bool]]) -> Outcome | Stopped:
-    """Run the attempt on the member's gateway: its outcome, None to hold it, or STOPPED when the user ended the
-    discussion meanwhile (its run is stopped there too). Polls back off from 0.1 s to 2 s, as main's client."""
+                 runs: dict[RoomId, PeerRun | MemberRun], pending: Callable[[], Awaitable[bool]],
+                 ) -> Outcome | Stopped | Closed:
+    """Run the attempt on the member's gateway: its outcome, None to hold it, STOPPED when the user ended the
+    discussion meanwhile (its run is stopped there too), or CLOSED when its key was closed there. Polls back off from
+    0.1 s to 2 s, as main's client."""
     admitted = await asyncio.to_thread(_admitted, book, turn, member, prompt)
     if not isinstance(admitted, PeerRun):
         return admitted

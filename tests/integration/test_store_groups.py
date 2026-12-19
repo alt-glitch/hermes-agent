@@ -442,3 +442,32 @@ def test_routing_survives_reopen_without_broadcasting_a_private_answer(
         assert isinstance(stopped, Routing)
         assert book.finish(stopped, cancelled=True)
         assert not book.finish(stopped, text=answer) and not book.active()
+
+
+def test_a_held_attempt_reopens_at_its_own_generation_and_can_be_held_again(tmp_path: Path) -> None:
+    """main's Retry of a deferred peer turn (`reopen_deferred_task`): the same attempt runs again, never a new one
+    beside a run the member's computer may already have; it can be held again and reopened again, and only a held
+    attempt can be reopened. The first-held event keeps main's id."""
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY, DiscussionLimits())
+        group = book.create(ROOM, "Design", TEAM)
+        book.post(ROOM, group.epoch, group.revision, "ask", "@dawn what next?")
+        turn = next_discussion(book)
+        with pytest.raises(Refused):
+            book.reopen(ROOM, turn.request, 1)   # not held
+        for held_times in (1, 2):
+            assert book.defer(turn)
+            held = book.peek(ROOM)
+            assert held is not None and (held.attempt, held.held) == (1, True)
+            assert not book.defer(turn)   # one hold per run of the attempt
+            reopened = book.reopen(ROOM, turn.request, 1)
+            assert (reopened.attempt, reopened.held, reopened.run_request) == (1, False, turn.request)
+            assert next_discussion(book).held is False
+            with pytest.raises(Refused):
+                book.reopen(ROOM, turn.request, 1)
+            ids = [row[0] for row in db.read(lambda conn: conn.execute(
+                "SELECT event_id FROM hosted_room_events WHERE kind = 'turn.deferred' ORDER BY seq").fetchall())]
+            assert ids == [f"defer-{turn.request}", f"defer-{turn.request}-2"][:held_times]
+        assert book.finish(next_discussion(book), text="Done.")
+        assert db.read(lambda conn: conn.execute(
+            "SELECT COUNT(*) FROM state_meta WHERE key LIKE 'hermes.group.%'").fetchone()[0]) == 0

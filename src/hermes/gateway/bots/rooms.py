@@ -239,6 +239,18 @@ class LocalGroups:
         member = turn.lead if isinstance(turn, Routing) else turn.member
         return member is None or member.peer is None or peer_turns.close_attempt(book, turn, member)
 
+    def retry_held(self, book: RoomBook, room: RoomId, task: str, attempt: int) -> None:
+        """Retry a held turn as main does: a member on another computer may already run this attempt, so it is reopened
+        at its own generation once that gateway answers (`_retry_deferred`); a member here runs a new attempt."""
+        turn = book.peek(room)
+        member = None if turn is None else turn.lead if isinstance(turn, Routing) else turn.member
+        if turn is None or (turn.request, turn.attempt) != (task, attempt) or not turn.held or member is None \
+                or member.peer is None:
+            book.retry(room, task, attempt)   # the store refuses a turn that is no longer held
+            return
+        peer_turns.check_retry(book, turn, member)
+        book.reopen(room, task, attempt)
+
     def check_members(self, members: tuple[GroupMember, ...]) -> None:
         for member in members:
             # A peer is served by its own gateway: `groups.peer.register` checks it there, by a live probe.

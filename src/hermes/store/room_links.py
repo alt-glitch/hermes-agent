@@ -165,6 +165,13 @@ def save_remote_run(conn: sqlite3.Connection, run: RemoteRun, now: EpochSeconds)
                  (*(getattr(run, name) for name in _RUN_IDENTITY), run.run_id, run.session_id, now, now))
 
 
+def drop_remote_run(conn: sqlite3.Connection, run: RemoteRun) -> bool:
+    """Forget an attempt's receipt while it still names *run*'s run: its member gateway answered it holds no such run
+    (main's `drop_remote_run_receipt`)."""
+    return conn.execute(f"DELETE FROM hosted_room_remote_runs WHERE {_RUN_WHERE} AND run_id=?",
+                        (*(getattr(run, name) for name in _RUN_IDENTITY), run.run_id)).rowcount == 1
+
+
 def set_status(conn: sqlite3.Connection, room_id: RoomId, member_id: MemberId, status: str, now: EpochSeconds) -> None:
     """A route's state as the home last found it (main's statuses: ready, needs_reauthorization, unavailable)."""
     conn.execute("UPDATE hosted_room_links SET status=?, updated_at=? WHERE room_id=? AND member_id=?",

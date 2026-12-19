@@ -33,6 +33,9 @@ MemberId = NewType("MemberId", str)
 QUEUE_PREFIX = "hermes.group.pending.v1:"
 ATTEMPT_PREFIX = "hermes.group.attempt.v1:"
 """state_meta key of a room's retried turns: {task request: attempt}. Pruned when the room's queue empties."""
+REOPEN_PREFIX = "hermes.group.reopened.v1:"
+"""state_meta key of a room's held attempts reopened at their own generation: {"<task>:<attempt>": holds reopened}
+(main's `reopen_deferred_task`: a member on another computer may already run that attempt). Pruned with the queue."""
 STOPPED, DISCARDED = "Stopped by user", "Discarded by user"
 """`turn.cancelled` reasons: a Stop ends the discussion; a discarded turn ends only for its member."""
 UNAVAILABLE = "member_unavailable"
@@ -352,6 +355,19 @@ def run_request(task: str, attempt: int) -> str:
 def _attempts(conn: sqlite3.Connection, room: RoomId) -> dict[str, int]:
     row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (ATTEMPT_PREFIX + room,)).fetchone()
     return json.loads(row[0]) if row else {}
+
+
+def _reopened(conn: sqlite3.Connection, room: RoomId) -> dict[str, int]:
+    row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (REOPEN_PREFIX + room,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def _holds(conn: sqlite3.Connection, room: RoomId, task: str, attempt: int) -> int:
+    """How many times this attempt was held (`turn.deferred` at its generation)."""
+    return int(conn.execute(
+        "SELECT COUNT(*) FROM hosted_room_events WHERE room_id = ? AND kind = 'turn.deferred'"
+        " AND json_extract(payload_json, '$.task_id') = ? AND json_extract(payload_json, '$.execution_generation') = ?",
+        (room, task, attempt)).fetchone()[0])
 
 
 @dataclass(frozen=True, slots=True)
@@ -696,6 +712,9 @@ class RoomBook:
         self.db.write(lambda conn: room_links.save_remote_run(conn, run, epoch_seconds(time.time())))
         return run
 
+    def drop_remote_run(self, run: RemoteRun) -> bool:
+        return self.db.write(lambda conn: room_links.drop_remote_run(conn, run))
+
     def owe_revoke(self, room: RoomId, member_id: MemberId, target_url: str, grant: str) -> None:
         """Record that this home must give a grant back to the member's gateway (paid by the gateway's cycle)."""
         self.db.write(lambda conn: room_links.owe_revoke(conn, room_id=room, member_id=member_id,
@@ -1009,11 +1028,7 @@ class RoomBook:
         turn = self._plan(conn, room)
         if isinstance(turn, (Discussion, Routing)):
             attempt = _attempts(conn, room).get(turn.request, 1)
-            held = conn.execute(
-                "SELECT 1 FROM hosted_room_events WHERE room_id = ? AND kind = 'turn.deferred'"
-                " AND json_extract(payload_json, '$.task_id') = ?"
-                " AND json_extract(payload_json, '$.execution_generation') = ?",
-                (room, turn.request, attempt)).fetchone() is not None
+            held = _holds(conn, room, turn.request, attempt) > _reopened(conn, room).get(f"{turn.request}:{attempt}", 0)
             if attempt != 1 or held:
                 return replace(turn, attempt=attempt, held=held)
         return turn
@@ -1088,7 +1103,9 @@ class RoomBook:
                 return False
             payload = {**_coordinates(turn), "seen_through_seq": turn.context[-1].seq,
                        "execution_generation": turn.attempt, "reason": UNAVAILABLE}
-            append(conn, room, self.authority, f"defer-{turn.run_request}", "turn.deferred",
+            again = _holds(conn, room, turn.request, turn.attempt)   # held again after a reopen
+            append(conn, room, self.authority, f"defer-{turn.run_request}" + (f"-{again + 1}" if again else ""),
+                   "turn.deferred",
                    compact({"kind": "gateway", "id": self.authority}), compact(payload), time.time())
             return True
         return self.db.write(write)
@@ -1101,6 +1118,18 @@ class RoomBook:
             conn.execute("INSERT INTO state_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET"
                          " value = excluded.value", (ATTEMPT_PREFIX + room, compact(attempts)))
             return replace(current, attempt=attempt + 1, held=False)
+        return self.db.write(write)
+
+    def reopen(self, room: RoomId, task: str, attempt: int) -> Discussion | Routing:
+        """Run a held turn again at its own attempt (main's Retry of a deferred peer turn, `reopen_deferred_task`): the
+        member's gateway may already run that attempt, so the driver finds it again under the same key, or admits it
+        under that key, and never starts a second one."""
+        def write(conn: sqlite3.Connection) -> Discussion | Routing:
+            current = self._held(conn, room, task, attempt)
+            reopened = {**_reopened(conn, room), f"{task}:{attempt}": _holds(conn, room, task, attempt)}
+            conn.execute("INSERT INTO state_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET"
+                         " value = excluded.value", (REOPEN_PREFIX + room, compact(reopened)))
+            return replace(current, held=False)
         return self.db.write(write)
 
     def discard(self, room: RoomId, task: str, attempt: int) -> bool:
@@ -1229,4 +1258,5 @@ def _advance(conn: sqlite3.Connection, room: RoomId) -> None:
     if rest:
         conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (compact(rest), QUEUE_PREFIX + room))
     else:
-        conn.execute("DELETE FROM state_meta WHERE key IN (?, ?)", (QUEUE_PREFIX + room, ATTEMPT_PREFIX + room))
+        conn.execute("DELETE FROM state_meta WHERE key IN (?, ?, ?)",
+                     (QUEUE_PREFIX + room, ATTEMPT_PREFIX + room, REOPEN_PREFIX + room))

@@ -60,6 +60,7 @@ class GroupHost(Protocol):
                 decision: GroupDecision) -> bool: ...
     def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered: ...
     def close_held(self, book: RoomBook, room: RoomId, task: str, attempt: int) -> bool: ...
+    def retry_held(self, book: RoomBook, room: RoomId, task: str, attempt: int) -> None: ...
     def peer_routes(self, book: RoomBook, group: Group) -> tuple[PeerRoute, ...]: ...
 
 
@@ -212,10 +213,11 @@ def stop(call: Call[Services], params: m.StopGroup) -> m.Ok:
 
 def retry(call: Call[Services], params: GroupTurn) -> m.Ok:
     with _access(call) as (host, book):
-        # A member on another computer must not run the earlier attempt beside the new one.
-        if not host.close_held(book, params.room_id, params.task, params.attempt):
-            raise Fail("conflict", "The agent's computer did not confirm the earlier attempt stopped. Try again.")
-        book.retry(params.room_id, params.task, params.attempt)
+        try:
+            host.retry_held(book, params.room_id, params.task, params.attempt)
+        except PeerRefused as refused:   # main's refusal reasons; the turn stays held
+            code = "busy" if refused.reason == "peer_unreachable" else "conflict"
+            raise Fail(code, str(refused), reason=refused.reason) from refused
         host.notify()
         return m.Ok()
 
