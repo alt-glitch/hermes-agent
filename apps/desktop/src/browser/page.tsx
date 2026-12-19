@@ -8,6 +8,7 @@ import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import type { ChatTab } from '../panes/tabs'
 import { addressOf, popOut, type BrowserPage } from './tabs'
+import { asAsked, remember, type Forwards } from './forwards'
 import { guestDocument } from './guidance'
 import { openGuestMenu } from '../menus/edit-context'
 import './browser.css'
@@ -18,11 +19,20 @@ const button = (icon: string, title: string, click: () => void, disabled = false
   </button>
 )
 
-/** `url` as this machine can load it: a remote backend's loopback address through main's forward. */
-const reach = (bridge: Bridge, remote: boolean, page: BrowserPage, url: string): Promise<string> =>
-  remote && loopbackTarget(url) !== null
-    ? bridge.invoke('browser.reach', { url, profile: page.profile }).catch(() => url)
-    : Promise.resolve(url)
+/** `url` as this machine can load it: a remote backend's loopback address through main's forward
+ * (remembered in `forwards`, so the address bar and the page's location keep the one asked for). */
+const reach = async (
+  bridge: Bridge,
+  remote: boolean,
+  page: BrowserPage,
+  forwards: Forwards,
+  url: string,
+): Promise<string> => {
+  if (!remote || loopbackTarget(url) === null) return url
+  const target = await bridge.invoke('browser.reach', { url, profile: page.profile }).catch(() => url)
+  remember(forwards, url, target)
+  return target
+}
 
 export const BrowserView = ({
   page,
@@ -52,7 +62,8 @@ export const BrowserView = ({
   // Against a remote backend an agent's localhost is the host's: main forwards it over SSH
   // (`browser.reach`); a URL or cloud backend leaves it as it is, and a failure says why.
   const remote = backends.connection !== 'local'
-  const reachable = (url: string) => reach(bridge, remote, page, url)
+  const forwards = useRef<Forwards>(new Map())
+  const reachable = (url: string) => reach(bridge, remote, page, forwards.current, url)
   useEffect(() => {
     if (!mount || !host.current) return
     const view = document.createElement('webview')
@@ -66,7 +77,7 @@ export const BrowserView = ({
     }
     const update = () => {
       if (guest.current !== view) return
-      const url = addressOf(view.getURL())
+      const url = addressOf(asAsked(forwards.current, view.getURL()))
       if (url) page.location.set({ url, title: view.getTitle() })
       setHistory({ back: view.canGoBack(), forward: view.canGoForward() })
     }
@@ -106,7 +117,7 @@ export const BrowserView = ({
     view.addEventListener('did-fail-load', event => {
       if (event.isMainFrame && event.errorCode !== -3) {
         setFailed(event.errorDescription)
-        const url = addressOf(event.validatedURL)
+        const url = addressOf(asAsked(forwards.current, event.validatedURL))
         if (url) page.location.set({ url, title: '' })
       }
     })
@@ -116,7 +127,8 @@ export const BrowserView = ({
     view.addEventListener('console-message', event =>
       setLog(current => [...current.slice(-299), event.message]),
     )
-    if (remote && loopbackTarget(first) !== null) void reach(bridge, remote, page, first).then(attach)
+    if (remote && loopbackTarget(first) !== null)
+      void reach(bridge, remote, page, forwards.current, first).then(attach)
     else attach(first)
     return () => {
       page.document.set(null)

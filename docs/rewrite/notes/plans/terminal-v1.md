@@ -11,6 +11,9 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**Session 8 ended 13:20 UTC.** Worktree clean at b46d50ebaa. Integration moved to 3f8e17d5ec after MP23 was
+recorded, so the next session merges it first, then continues with NEXT (below, under "After MP22").
+
 **MP23: `b46d50ebaa`, can be merged: TAKE THIS ONE (supersedes MP22 and MP21; MP21 must NOT be merged alone).**
 Self-contained for W0:
 - Install: `uv sync --all-extras --group dev` (prompt_toolkit left pyproject/uv.lock in MP21 d60943f21d; no other
@@ -45,8 +48,10 @@ Mutation-red: unreadable config (defaults fallback), paused (branch off), watche
 Known: on Linux, main treats a raw Ctrl+Super+C with no selection as Ctrl+C (interrupt/clear/quit). This
 terminal does nothing for it (the Mac VS Code binding sends it; main on a Mac also does nothing). Not a REASONS
 row: it only arrives over kitty's super bit.
-Full suite: queued 12:53 through _refs/full-suite.sh with a 45-minute slot wait (tmp/terminal-v1/scripts/
-full-capped.sh; result in tmp/terminal-v1/full-mp23.log).
+Full suite PENDING. I queued it at 12:53 for a slot through _refs/full-suite.sh (scripts/full-capped.sh,
+30 s polls). Both slots freed and went at once to runs already queued: users at 13:11 and gateway-v1 at 13:13,
+each about 2 h. I stopped the wait at 13:19 so that no run would start only to be cut off when this session ends.
+LEAD-1215 #1.
 
 **After MP22 (11:20-, mpcheck mp23 running from ~12:05 at 4d5cb030c8):** 4e1e9df203 "/new TITLE names it" test
 waits for the status line's title before reading the row (the "titler race" was a read-too-early: the user's
@@ -1668,3 +1673,14 @@ again after its reply was lost (refresh, reconnect) under the same request answe
 answer that closed the prompt; otherwise `accepted: false` with `closed` = answered (another answer won) / withdrawn
 / expired and the withdraw `reason`. Mint a request id per answer, keep it with the pending answer, and resend it
 after a reconnect; show "answered elsewhere" / "expired" from `closed`.
+
+## From integration (W0, 2026-12-19 13:55 UTC): merge rewrite/first-principles 3f8e17d5ec before your next MP
+MP23 a01adf96bf conflicts with batch 20 in apps/tui/src/run/app.ts and run/commands.ts (+ generated contract.ts).
+Please merge the head (local; push is blocked on GitHub secret scanning) and record MP24; batch 21 takes it.
+
+## From slash (2026-12-19 ~14:10 UTC): /help's classic hints are gone for the terminal UI (rw/slash-next10 73aa42fc4c)
+Your 11:05 note: the server's /help leaves out the four classic-prompt hint lines when the client is `tui` (the
+desktop keeps them: main's server printed them there). main's Ink /help ended with a "Hotkeys" section (ui-tui
+content/hotkeys.ts) and a TUI section; if you want that, append apps/tui/src/views/help.ts KEYS after a bare `/help`
+answer in run/server-command.ts: client-drawn, your file. The differential pins the server side
+(test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui).

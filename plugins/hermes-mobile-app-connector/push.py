@@ -1,5 +1,5 @@
 """Push notifications to the paired phones, through the push relay, as main's plugin sent them: a finished turn's
-reply and an approval the agent waits on.
+reply, an approval the agent waits on, and a question or secret prompt of a desktop session.
 
 Every notification is POSTed to `<relay>/notify` with the install key as the bearer token, from one background
 thread (a slow relay never holds up a turn), its preview sealed with the profile's preview key (privacy.protect:
@@ -18,12 +18,25 @@ import re
 import threading
 import urllib.error
 import urllib.request
+import uuid
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hermes_plugin import Plugin
-from hermes_plugin.hooks import ApprovalRequest, TurnEnd, TurnStart
+from hermes_plugin.hooks import (
+    ApprovalRequest,
+    ModelRequest,
+    QuestionClose,
+    QuestionOpen,
+    SessionEnd,
+    StreamStart,
+    ToolAfter,
+    ToolStart,
+    TurnEnd,
+    TurnStart,
+)
 
-from . import bridge, pairing, privacy
+from . import activity, bridge, continuation, pairing, privacy
 from .profile import Profile
 
 log = logging.getLogger(__name__)
@@ -165,30 +178,81 @@ def failure(status: int, response: str) -> str:
 DELIVERIES = Deliveries()
 
 
-def setup(plugin: Plugin) -> None:
+@dataclass(frozen=True, slots=True)
+class Activation:
+    """What the plugin keeps in one process (`plugin.state`): its follow-up replies and its Live Activity reporter."""
+
+    followups: continuation.Followups
+    tracker: activity.Tracker
+
+
+def setup(plugin: Plugin) -> Activation:
+    """The activation's state; at close the reporter says idle, timers stop, queued notifications get 5 s."""
+    state = Activation(continuation.Followups(plugin), activity.Tracker(user_agent=USER_AGENT))
+    plugin.on_close(state.followups.close)
+    plugin.on_close(state.tracker.unload)
     plugin.on_close(lambda: DELIVERIES.flush(5.0))
+    return state
+
+
+def activation(plugin: Plugin) -> Activation | None:
+    """What `setup` made in this process (None before it ran)."""
+    state = plugin.state
+    return state if isinstance(state, Activation) else None
+
+
+def followups(plugin: Plugin) -> continuation.Followups | None:
+    state = activation(plugin)
+    return state.followups if state is not None else None
+
+
+def can_deliver_followup(plugin: Plugin) -> bool:
+    """main's rule: a follow-up is promised only when a push could carry it (the relay settings resolve)."""
+    profile = Profile(plugin)
+    relay_url, install_key = pairing.relay_settings(profile, extra=pairing.configured_extra(profile))
+    return bool(relay_url and install_key)
 
 
 # --- what notifies -----------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class Turn:
+    """A running turn as turn.start saw it: its surface, the session's creation label, what its person asked (main's
+    `user_task`) and an id of its own (main's turn id: a later turn in the session is another)."""
+
+    platform: str
+    source: str
+    task: str
+    id: str
+
+
 class Turns:
-    """The surface each running turn came from (turn.start), read back at its end."""
+    """The running turns by session (turn.start), read back later in the turn: the reply's notification, a device
+    request's follow-up, the Live Activity."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._platforms: dict[str, str] = {}
+        self._turns: dict[str, Turn] = {}
 
-    def started(self, session_id: str, platform: str) -> None:
+    def started(self, session_id: str, turn: Turn) -> None:
         with self._lock:
-            self._platforms.pop(session_id, None)
-            self._platforms[session_id] = platform
-            while len(self._platforms) > 256:
-                self._platforms.pop(next(iter(self._platforms)))
+            self._turns.pop(session_id, None)
+            self._turns[session_id] = turn
+            while len(self._turns) > 256:
+                self._turns.pop(next(iter(self._turns)))
+
+    def get(self, session_id: str) -> Turn | None:
+        with self._lock:
+            return self._turns.get(session_id)
 
     def platform(self, session_id: str) -> str:
-        with self._lock:
-            return self._platforms.get(session_id, "")
+        turn = self.get(session_id)
+        return turn.platform if turn else ""
+
+    def task(self, session_id: str) -> str:
+        turn = self.get(session_id)
+        return turn.task if turn else ""
 
 
 TURNS = Turns()
@@ -232,11 +296,16 @@ def origin(plugin: Plugin, session_id: str, source: str) -> dict:
 
 
 def turn_started(event: TurnStart, plugin: Plugin) -> None:
-    TURNS.started(event.session_id, (event.platform or "").strip().lower())
+    facts = plugin.sessions.get(event.session_id)
+    TURNS.started(event.session_id, Turn((event.platform or "").strip().lower(), (facts.source if facts else "") or "",
+                                         event.message, uuid.uuid4().hex))
 
 
 def turn_ended(event: TurnEnd, plugin: Plugin) -> None:
-    """A completed turn's reply, on a surface that notifies."""
+    """The turn leaves the Live Activity; a completed turn's reply notifies, on a surface that notifies."""
+    if (state := activation(plugin)) is not None:
+        turn = TURNS.get(event.session_id)
+        state.tracker.end(event.session_id, turn.id if turn else "")
     if event.reason != "answer" or not event.reply.strip():
         return
     platform = TURNS.platform(event.session_id)
@@ -277,3 +346,99 @@ def approval_requested(event: ApprovalRequest, plugin: Plugin) -> None:
     if event.session_id:
         payload["thread_id"] = event.session_id
     DELIVERIES.put(Profile(plugin), payload)
+
+
+# What a prompt is called on the lock screen (main's _HUMAN_REQUESTS).
+QUESTION_TITLES = {"clarify": "Question", "secret": "Secret needed"}
+# main's "local" sessions: the terminal's, the terminal UI's and the desktop's, which its gateway serves and whose
+# prompts it reports (`on_session_prompt`). A messaging platform's question is asked where the person already is.
+ASKS_THE_PHONE = frozenset({"cli", "tui", "desktop"})
+
+
+def question_opened(event: QuestionOpen, plugin: Plugin) -> None:
+    """A question or a secret prompt in one of Hermes' own sessions (main: `on_session_prompt` for a `local` session,
+    sent as `_server_request_payload`). An approval notifies from `approval.request`. Text is redacted as main's
+    gateway redacts a prompt's params."""
+    if (state := activation(plugin)) is not None:
+        state.tracker.attention(event.session_id, True)
+    title = QUESTION_TITLES.get(event.kind)
+    platform = TURNS.platform(event.session_id)
+    if title is None or platform not in ASKS_THE_PHONE:
+        return
+    answer: dict[str, str] = {}
+    if event.kind == "clarify":
+        body, answer = _question_body(event, plugin)
+    else:
+        body = plugin.redact(event.prompt.strip()) or event.name.strip() or "Hermes needs a secret to continue."
+    payload = {"title": title, "subtitle": "Waiting on you", "body": _excerpt(body, 600), "kind": event.kind,
+               "hermes": {**origin(plugin, event.session_id, platform), "kind": event.kind, **answer,
+                          "request_id": event.question_id}}
+    if event.session_id:
+        payload["thread_id"] = event.session_id
+    DELIVERIES.put(Profile(plugin), payload)
+
+
+def _question_body(event: QuestionOpen, plugin: Plugin) -> tuple[str, dict[str, str]]:
+    """main's `_question_preview` of a clarify batch: the first question with its options and whether several may be
+    chosen, and the metadata that lets the app answer that question by typing."""
+    if not event.questions:
+        return "Open Hermes Agent to review the question.", {}
+    first = event.questions[0]
+    if not first.id.strip():
+        return "Open Hermes Agent to review these questions.", {}
+    text = plugin.redact(first.question.strip())
+    if not text:
+        return "Open Hermes Agent to review the question.", {}
+    body = _excerpt(text, 400)
+    if first.choices:
+        body += "\nOptions: " + _excerpt(", ".join(plugin.redact(c) for c in first.choices), 140)
+    if first.multi_select:
+        body += "\nYou can choose more than one."
+    return body, {"question_id": first.id, "answer_mode": "text"}
+
+
+# --- the Live Activity (activity.py): which turn is where, from the conversation's own hooks -------------------
+
+
+def model_requested(event: ModelRequest, plugin: Plugin) -> None:
+    """A model call of a watched turn starts (main's pre_api_request): the turn is on the activity, thinking."""
+    turn, state = TURNS.get(event.session_id), activation(plugin)
+    if event.purpose != "main" or turn is None or state is None:
+        return
+    if not turn.source and (facts := plugin.sessions.get(event.session_id)) is not None and facts.source:
+        # The conversation is stored by its first model call, not always by turn.start (a one-shot run).
+        turn = replace(turn, source=facts.source)
+        TURNS.started(event.session_id, turn)
+    if not activity.counts(event.session_id, turn.platform, turn.source, natively_notifying=NATIVELY_NOTIFYING):
+        return
+    profile = Profile(plugin)
+    relay = pairing.relay_settings(profile, extra=pairing.configured_extra(profile))
+    state.tracker.begin(event.session_id, profile=plugin.profile, relay=relay, turn_id=turn.id)
+
+
+def tool_started(event: ToolStart, plugin: Plugin) -> None:
+    """The turn uses a tool (main's observer on_tool_start)."""
+    if (state := activation(plugin)) is not None and (turn := TURNS.get(event.session_id)) is not None:
+        state.tracker.tool_started(event.session_id, turn.id)
+
+
+def tool_finished(event: ToolAfter, plugin: Plugin) -> None:
+    """Observes only: the result is kept as it is."""
+    if (state := activation(plugin)) is not None and (turn := TURNS.get(event.session_id)) is not None:
+        state.tracker.tool_finished(event.session_id, turn.id)
+
+
+def stream_started(event: StreamStart, plugin: Plugin) -> None:
+    """The shown reply starts streaming (main's on_stream_start): the agent is writing."""
+    if (state := activation(plugin)) is not None and (turn := TURNS.get(event.session_id)) is not None:
+        state.tracker.writing(event.session_id, turn.id)
+
+
+def question_closed(event: QuestionClose, plugin: Plugin) -> None:
+    if (state := activation(plugin)) is not None:
+        state.tracker.attention(event.session_id, False)
+
+
+def session_ended(event: SessionEnd, plugin: Plugin) -> None:
+    if (state := activation(plugin)) is not None:
+        state.tracker.end(event.session_id)

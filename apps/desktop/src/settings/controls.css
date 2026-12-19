@@ -1887,3 +1887,62 @@
   align-items: center;
   gap: 8px;
 }
+
+.s-billing-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The Plans view (main plans-view.tsx): a card per tier, one to three columns by width. */
+.s-plan-grid {
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.s-plan-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--ui-bg-quaternary);
+  outline: none;
+}
+
+.s-plan-card[data-state='current'] {
+  background: color-mix(in srgb, var(--ui-green) 10%, transparent);
+}
+
+.s-plan-name {
+  color: var(--foreground);
+}
+
+.s-plan-caption {
+  color: var(--ui-text-tertiary);
+  font-size: var(--conversation-caption-font-size);
+}
+
+.s-plan-foot {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.s-plan-confirm {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--ui-bg-elevated);
+  outline: none;
+}
+
+.s-billing-meter {
+  width: 96px;
+}

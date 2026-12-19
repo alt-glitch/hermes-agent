@@ -15,7 +15,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes_plugin.hooks import EVENTS, Block, CuratorEnd, Rewrite, SessionEnd, ToolAfter, ToolBefore
+from hermes_plugin.hooks import EVENTS, Block, CuratorEnd, Rewrite, SessionEnd, ToolAfter, ToolBefore, ToolStart
 
 from hermes.plugins.runtime.call import Failed, call
 from hermes.plugins.runtime.discover import has_any
@@ -165,18 +165,20 @@ def notify_session_end(home: Home, environ: Mapping[str, str], session_id: Sessi
 
 
 class ToolHookBridge:
-    """`tool.before` / `tool.after` in the shape the tool dispatcher asks for (`hermes.tools.ToolHooks`)."""
+    """`tool.before` / `tool.start` / `tool.after` in the shape the tool dispatcher asks for (`hermes.tools.ToolHooks`):
+    `tool.start` once every `tool.before` let the call run."""
 
     def __init__(self, hooks: Hooks) -> None:
         self.hooks = hooks
 
     def before(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any]) -> tuple[Any, str]:
         """(new args or None, block reason or "")."""
-        if not self.hooks.wants("tool.before"):
-            return None, ""
-        answer = self.hooks.fire("tool.before", ToolBefore(session_id, call_id, name, dict(args)))
+        answer = self.hooks.fire("tool.before", ToolBefore(session_id, call_id, name, dict(args))) \
+            if self.hooks.wants("tool.before") else None
         if isinstance(answer, Block):
             return None, answer.reason
+        if self.hooks.wants("tool.start"):
+            self.hooks.fire("tool.start", ToolStart(session_id, call_id, name))
         return (dict(answer.args), "") if isinstance(answer, Rewrite) else (None, "")
 
     def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,

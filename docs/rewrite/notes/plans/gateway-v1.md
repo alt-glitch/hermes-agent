@@ -7,16 +7,14 @@ Main env for differentials: `source /home/dev/workspaces/_refs/tmp/gateway/r5/en
 Older notes: plans/gateway.md, gateway-parity.md, platforms.md, deps.md, deps-platforms.md. Audit:
 tmp/audit-1213/gateway_models.md, critic.md.
 
-## Progress board (gateway core + HTTP API; updated 2026-12-15 03:40Z)
+## Progress board (gateway core + HTTP API; updated 2026-12-19 ~13:30 host clock)
 Scope: API routes, run approvals, held queue in chats, restart leftovers, onboarding note, busy tips, harness
 items. Platforms (Telegram depth, Slack reactions rest, Discord voice, capability rows) -> gateway-platforms.
-- Merge points  [########--] MP1-MP5 landed (MP5 = 80de6c983c); MP6 RECORDED rw/gateway-v1-next6 3c81653907;
-                             MP7 RECORDED rw/gateway-v1-mp7 2bdc52473f (full16 queued in wt2/gateway-v1: hands off).
-                             MP9 candidate next11 e90b8d7fc0: area+checks RUNNING in wt2/gateway-v1-hooks
-                             (tmp/gateway-v1/mp9): hands off it. New work: wt2/gateway-v1-b on rw/gateway-v1-next12.
-                             MP8 RECORDED rw/gateway-v1-mp8 a0fdcd71b9. (was) New work: wt2/gateway-v1-hooks on
-                             rw/gateway-v1-next11 (ddc1e0f64a picks+plugin commands, 2b34e7cfa2 main_home
-                             oracle, e90b8d7fc0 MEDIA tags as main: harness 17b).
+- Merge points  [#########-] MP1-MP6 landed (MP6 = cde969fc71 on integration). MP9 RECORDED rw/gateway-v1-mp9
+                             cd7372c754 (supersedes MP7 2bdc52473f and MP8 a0fdcd71b9; integration 25c222ef28
+                             merged in); full suites are integration-only (LEAD-1219 #11). wt2/gateway-v1 detached at cd7372c754.
+                             New work: wt2/gateway-v1-hooks on rw/gateway-v1-next15 (head a397266dc3, not an MP).
+                             wt2/gateway-v1-b free (rw/gateway-v1-next14 = MP9).
 - API routes    [######----] built: runs approvals/clarify, /api/jobs*, /v1/responses items, /v1/skills,
                              plugin routes, /v1/toolsets (next10 e5c96c5605); left: /api/model/options, runs
                              resolve-unknown, /api/cron/fire (Chronos: ASKED the lead)
@@ -49,7 +47,29 @@ items. Platforms (Telegram depth, Slack reactions rest, Discord voice, capabilit
   test_a_channel_answers_mentions_in_a_thread_and_follows_it (users' 02:45 note: wait for the turn's end).
 
 ## Merge points
-### MP8: rw/gateway-v1-mp8 a0fdcd71b9 (2026-12-19 ~12:00 host clock; = MP7 2bdc52473f + next10) FULL SUITE PENDING
+### MP9: rw/gateway-v1-mp9 cd7372c754 (2026-12-19 ~13:25 host clock) checks + area (full suite: integration's batch)
+= MP8 + next11/12/13 + integration 25c222ef28 merged (1999698e48: contract.ts regenerated, tern bundle rebuilt,
+both --check 0). What a user can now do beyond MP8:
+- run an enabled plugin's /command in a chat (was "Unknown command"), and answer a command's question there as
+  main asks it (clarify card; number/words pick, "skip" cancels, words move on, a command leaves it waiting)
+  (ddc1e0f64a, d3dddfebdb; e2e x3, replays red);
+- see the runtime footer under the final reply (display.runtime_footer, per platform, read per message)
+  (e7375d1f8e; differential vs main + e2e, replay red) so /footer can bind;
+- talk to bot peers without loops: a known bot gets only the model's reply (09092fe363; e2e, 2 replays red);
+- get main's start-up warning for a retired idle/daily session_reset (f080d3d481; differential, replay red);
+- MEDIA: tags read as main (JSON values stored text, whole tag in inline code live) (e90b8d7fc0; differential,
+  2 replays red); a reply's file is sent only as checked (ef2754c9be; harness 65; integration, replay red).
+- Tests: main_home oracle (2b34e7cfa2, checked against MP8's recorded failure).
+Evidence (tmp/gateway-v1/mp9c): checks.sh at cd7372c754: ty/ruff/boundaries clean, slop 0 rose, py types 0 over,
+TS typecheck/lint/fmt 0, just types = integration's 3 renderer rows (LEAD-1219 #3). Shuffled: 1 of 3 seeds
+failed the session property invariant (timing; OPEN, see 14:30 status). Area (load 25-35): failures
+= test_model_recovery_vs_main timing cases (base: fail on the integration checkout too, mp8), pause[steer] x2
+(torn log line in the harness: fixed on next15 1a40f9f633; pass alone), test_gateway_profiles attach (flaky:
+2 of 26 runs at cd7372c754, 0 of 11 at integration; not attributed). Full suite: full17 got a slot 13:13 but every shard hit my --timeout 1440 (24 min; others use 10800): no result.
+full18 refused: full-suite.sh now says full suites are integration-only (LEAD-1219 item 11): MP9 stands on
+checks.sh + area; integration's batch run is the full evidence.
+
+### MP8: rw/gateway-v1-mp8 a0fdcd71b9 SUPERSEDED BY MP9 (land MP9 only; MP8 lacked integration 25c222ef28)
 Contents beyond MP7: e5c96c5605 GET /v1/toolsets as main's (differential test_gateway_api_toolsets_vs_main 8 homes;
 replay red; /v1/capabilities lists it, REASONS row updated; PluginToolset.description, plugin_table(registered=));
 9b9da14177 feed.Later result/file for chat commands (/bg files, /save export; integration
@@ -63,9 +83,9 @@ message; keys.single_principal = main's; e2e + keys differential, replays red); 
   2b34e7cfa2, passes there); (b) test_model_recovery_vs_main x6 retry-timing cases: base, the integration checkout
   shows 5 F in the same file at this load (mp8/recovery-integration.txt), different cases on each run, and MP8
   touches nothing in hermes.model; (c) test_gateway_pause_vs_main[queue]: passes alone at a0fdcd71b9 (load).
-- Integration d2b7a2f0f0 is merged (unchanged since MP6). Full suite: not queued (7 waiters; LEAD-1215 #1).
+- WRONG at the time: integration had moved (25c222ef28, 208 commits) unnoticed; MP9 merges it. Full suite: not queued.
 
-### MP7: rw/gateway-v1-mp7 2bdc52473f (2026-12-19 09:45Z; = rw/gateway-v1-next9; integration d2b7a2f0f0 already merged) FULL SUITE PENDING
+### MP7: rw/gateway-v1-mp7 2bdc52473f SUPERSEDED BY MP9 (land MP9 only; its full16 waiter was replaced by full17)
 Contents beyond MP6 3c81653907: db49df85bf first-contact note + /sethome nudge gate (differential
 test_gateway_first_contact_vs_main 4/4); b7966663ac harness 34 chat side (chat told of a turn lost with the gateway,
 what it queued waits; e2e red with the hold off); 7f7f7c94e6 platform skip_context_files (NewSession.project_files
@@ -368,6 +388,33 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
   commands (integration test), e00cc05d69 chat /yolo seams (e2e + keys differential). Told slash, cli, gateway-
   platforms. Next: Display re-read (/verbose /footer), engine.ended at expiry, review lines held during a chat
   command (/refine race), Pick rendering in chats, /api/model/options.
+  14:30 (host clock): shuffled runs at MP9 cd7372c754 (17 tests of the delta files; tmp/gateway-v1/ids-*.txt,
+  shuffle-*.txt): seeds 1, 2 clean; seed 3 FAILED tests/property/test_gateway_session.py::TestGatewaySessions
+  invariant a_held_message_waits_for_queue ({'p0/b/4'} started while held), then hypothesis FlakyStrategyDefinition
+  (timing). Seed-3 order failed 3 of 3 reruns, then passed twice (once with -s/verbose); alone 1 of 4 failed;
+  integration checkout (lacks my held-steer fix f99dbee564) 0 of 4 alone. OPEN, TOP OF NEXT: get the steps
+  (run the seed-3 order with --hypothesis-verbosity=verbose -s until it fails; save the output), decide harness race
+  vs Live held-queue bug (rpc/live/sessions.py _unsent_holds / _resent_held), fix, replay. Not stated as green.
+  Note: full suites are integration-only now (LEAD-1219 #11); a collection slip of mine briefly ran an unfiltered
+  pytest in -b (stopped by task id after <10 min; nothing left running).
+  14:00 (host clock): next15 a397266dc3: harness 65 digest taken when the policy accepts the tag (media.directives
+  -> Directive.checked), not at _attach (integration test, replay red). next15 is NOT a merge point yet: head
+  a397266dc3 (1a40f9f633 harness fix, 634cdb7a58 review fixes, 1b7fb638b7 comment, a397266dc3); to make MP10 run
+  checks.sh + area at it (wt2/gateway-v1-hooks, wrapper gateway-v1-hooks.sh, no node_modules there: run checks in
+  -b after `git checkout rw/gateway-v1-next15`).
+  13:50 (host clock): next15 634cdb7a58 (review fixes: a bot's /commands answered as main; the steer-ack test proves
+  the Runtime.say gate; footer released in a finally), 1b7fb638b7 (main_home comment). Told core (Checked,
+  session_reset; ask: a last-prompt Usage field) and gateway-platforms (bot gating, loopback "bot"). MP7/MP8 marked
+  superseded. test_gateway_profiles attach/park: 2 of 26 runs failed at cd7372c754, 0 of 11 at integration
+  3f8e17d5ec: not attributed, watch it in full17. full17 venv: pyproject/uv.lock unchanged since MP7's head.
+  13:30 (host clock): MP9 RECORDED (rw/gateway-v1-mp9 cd7372c754), told integration. next15 1a40f9f633 harness
+  torn-line fix. NEXT (in order): (1) bot-peer gaps: a replayed bot message's acks (replay -> _send outside
+  _process; needs a restart-while-busy test), approval cards to a bot-authored turn (check main first);
+  (2) footer gaps: photo caption (main #74547), context % from the last prompt reading (main last_prompt_tokens:
+  needs a Usage field from core); (3) /api/model/options (main hermes_cli/inventory.py
+  build_model_options_payload, 1168 lines: large; the rewrite's model.views.inventory is the base);
+  (4) review lines held during a chat command (after slash's Later replied() hold lands); (5) typed outbound
+  send() for `hermes send` (claimed for cli); (6) answer_pick drops a rerun's Confirm/seed (when slash makes one).
   13:05 (host clock): integration moved (25c222ef28, 208 commits incl. my MP6). Merged into rw/gateway-v1-next14
   (1999698e48: contract.ts regenerated, tern bundle rebuilt, both --check 0) + next13 = cd7372c754 = MP9
   CANDIDATE: area+checks RUNNING in -b (tmp/gateway-v1/mp9c), full17 QUEUED from wt2/gateway-v1 (detached at
@@ -1613,3 +1660,33 @@ turn has finished first there are 2 and the wait times out. Waiting for "glad to
 it unchanged) would remove the race. Not touched by me.
 - (plugins, 13:00) Built: e814d38808 on rw/plugins-v1 (Reply.origin, Courier._send sets Origin). Also
   tools/registry/dispatch.py now calls ctx.hooks.start(ToolStart(...)) after the guard (plugin `tool.start`).
+
+## From integration (W0, 2026-12-19 13:55 UTC): merge rewrite/first-principles 3f8e17d5ec before MP10
+Batch 20 landed locally as 3f8e17d5ec (push blocked by GitHub secret scanning on slash's synthetic key; the shared
+repo has it). It carries your MP7, plus slash MP7, cli-v1 MP5 and core MP7. MP9 cd7372c754 does not merge onto it
+by hand safely: gateway/inbound/chat_commands.py (slash's `_deliverer` for /btw and /background lines vs your
+command questions), slash_host.py (side_source vs deliver_result/send_file; imports), doctor/config.py imports
+(cli's `upgrade` vs your session_reset). Please merge the head into rw/gateway-v1 and record MP10; batch 21 takes it.
+
+## From gateway-platforms (2026-12-19 14:35 UTC host clock): claiming two small hooks for press confirmations
+Gap found: after a button press answers an approval, main confirms it on the card on every button platform
+(Telegram edits the card: body + "— ✅ Approved once by Alice", buttons gone; Slack/Discord/Teams the same in
+their markup; main's relay posts "✅ Approved once"); the rewrite says nothing (runtime._press -> _answer_prompt
+is silent). I intend to add, unless you object here:
+- feed.py `_prompt`: keep the approval card's sent message id per prompt (`Feed.cards[prompt_id]`, dropped with
+  the prompt's other state) - the Reply already has it in `parts`.
+- runtime.py `_press`: after `_answer_prompt` answered an `ea:` press (Answered.YES and the prompt was open), one
+  call `feed.resolved(prompt_id, decision, inbound.sender)` which hands the card to the adapter through a typed
+  runtime_checkable Protocol in adapter.py (`DrawsCards.resolved(chat, message_id, card, Resolution)`, as
+  ObservesReactions/VoiceChannels); adapters without it get nothing (as today).
+The words and the drawing are per adapter (mine). Tell me here if you would rather own the runtime half.
+
+## From proofs (2026-12-19 14:02 UTC): test_gateway_session's held-message invariant failed once at 71d3552c0b
+A coverage run of the gateway set on rw/proofs 71d3552c0b (your MP6 merged; load 50-70) failed
+TestGatewaySessions::runTest with Hypothesis FlakyFailure: `a_held_message_waits_for_queue` saw `{'p0/b/7'}` started
+while held (`started {'p0/b/5','p0/b/6','p0/b/7'} & held {'p0/b/7','p0/b/8'}`), and the replay drew different data
+(timing-dependent). Two readings: (a) product: a message a /stop held started without the chat's release word (the
+rpc side's equivalent was the `taken` steer case fixed in held_queue, 503e35ab5e); (b) test: `stop_chat` computes
+`waiting` before the /stop lands, so an item a redirect/steer mode hands to the running turn in between is counted as
+held. The run's junit: _refs/tmp/proofs/runs-mp4/cov-gateway-0/junit.xml (testcase runTest). Not reproduced alone;
+the mp5 shuffles (7daa3ad918) run this file three more times, I will add what they show here.

@@ -25,12 +25,14 @@ import {
   KEYBINDS_PREF,
   typesInFields,
   type Chord,
+  type UserBindings,
 } from '../settings/keymap'
 import { sessionTitle } from '../sessions/title'
 import { UpdatePanel } from '../updates/updates'
 import { focusFromWorkspace } from '../workspace/selection'
 import { WorktreeDialog } from '../workspace/worktree-dialog'
 import { Palette } from './palette'
+import { composerTakesKey, pasteIntoComposer, typedChar, typeIntoComposer } from './type-to-focus'
 import { FindBar } from './find-bar'
 import type { FindRequest } from './find'
 import {
@@ -59,7 +61,7 @@ export interface CommandLayer {
   /** The agent (profile) the empty chat starts with; null: the window's own. */
   readonly draftProfile: ReadStore<string | null>
   readonly context: CommandContext
-  /** Run a command of `RUNS` by id; false when the table has none. */
+  /** Run a command of `RUNS` by id; false when the table has none or the command declined. */
   run(id: string): boolean
   runRow(row: PaletteRow): void
   /** An empty chat with `profile`'s agent; by default the agent of the chat on screen. */
@@ -115,9 +117,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
   }
   const run = (id: string): boolean => {
     const act = RUNS[id]
-    if (act === undefined) return false
-    act(context)
-    return true
+    return act !== undefined && act(context) !== false
   }
   return {
     palette,
@@ -164,10 +164,57 @@ const INPUT_SAFE = new Set([
   'view.findInPage',
 ])
 
+/** A bare PageUp or PageDown: it pages the focused chat from anywhere but a control that pages itself. */
+const paging = (chord: Chord): boolean => chord.length === 1 && (chord[0] === 'PgUp' || chord[0] === 'PgDn')
+
+/** Where PageUp/PageDown already mean something: text (main keeps text navigation keys in an editable
+ * target, 957a7c20cd), a list, a slider, a menu, a dialog, a terminal. */
+const PAGES_ITSELF = [
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]:not([contenteditable=false])',
+  '[role=slider]',
+  '[role=listbox]',
+  '[role=grid]',
+  '[role=tree]',
+  '[role=treegrid]',
+  '[role=menu]',
+  '[role=dialog]',
+  '[role=alertdialog]',
+  '[aria-modal=true]',
+  '.workspace-xterm',
+].join(',')
+
+// Keys the composer reads itself (send, steer, @, /, ?, Esc): outside it they bind nothing.
+const COMPOSER_OWN = new Set([
+  'composer.send',
+  'composer.steer',
+  'composer.mention',
+  'composer.slash',
+  'composer.help',
+  'composer.cancel',
+])
+
+/**
+ * Type-to-focus (main use-keybinds.ts: an unbound printable focuses the composer and types; the soft `/`
+ * of composer.focus types itself). True when the press went to the composer.
+ */
+const typeToComposer = (event: KeyboardEvent, chord: Chord, user: UserBindings, route: Route): boolean => {
+  const typed = typedChar(event)
+  if (typed === null || !composerTakesKey(event, route)) return false
+  const bound = actionsPressedBy(chord, user).filter(action => !COMPOSER_OWN.has(action))
+  if (bound.some(action => action !== 'composer.focus')) return false
+  if (!typeIntoComposer(typed)) return false
+  event.preventDefault()
+  return true
+}
+
 // Printable keys belong to the focused control. Portal's [ shortcut also works
 // from buttons and splitters, but never inside an editor or another open surface.
 const keepForControl = (event: KeyboardEvent, chord: Chord): boolean => {
   if (!typesInFields(chord)) return false
+  if (paging(chord)) return event.target instanceof Element && !!event.target.closest(PAGES_ITSELF)
   if (chord.length !== 1 || chord[0] !== '[') return event.target !== document.body
   const { target } = event
   if (event.key !== '[' || !(target instanceof HTMLElement) || target.isContentEditable) return true
@@ -181,10 +228,14 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
   useEffect(() => {
     const platform = services.bridge.boot.platform
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || composing(event) || event.repeat) return
+      if (event.defaultPrevented || composing(event)) return
       const chord = chordOfPress(event, platform)
       if (chord === null) return
+      const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
+      if (typeToComposer(event, chord, user, services.route.get())) return
       const typing = keepForControl(event, chord)
+      // A held key repeats a page (main pages on every repeat); other commands run once per press.
+      if (event.repeat && !paging(chord)) return
       // Readline control letters (history, clear, EOF, word erase…) belong to
       // xterm. Shifted commands and the terminal toggle still work here.
       if (
@@ -197,7 +248,6 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
         event.target.closest('.workspace-xterm')
       )
         return
-      const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
       const actions = actionsPressedBy(chord, user).filter(
         action => RUNS[action] !== undefined && (!typing || INPUT_SAFE.has(action)),
       )
@@ -227,8 +277,7 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       }
       // While the palette is open its field has the keyboard; only its own chord closes it.
       if (layer.palette.get().open && id !== 'nav.commandPalette') return
-      event.preventDefault()
-      layer.run(id)
+      if (layer.run(id)) event.preventDefault()
     }
     const off = services.bridge.on('app.command', command => {
       if (command === 'find' && !layer.palette.get().open) layer.run('view.findInPage')
@@ -252,10 +301,13 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       if (command === 'open-folder') layer.run('workspace.openFolder')
       if (command === 'open-updates') layer.run('cc.update')
     })
+    const onPaste = (event: ClipboardEvent) => pasteIntoComposer(event, services.route.get())
     globalThis.addEventListener('keydown', onKey)
+    globalThis.addEventListener('paste', onPaste)
     return () => {
       off()
       globalThis.removeEventListener('keydown', onKey)
+      globalThis.removeEventListener('paste', onPaste)
     }
   }, [layer, services])
 }

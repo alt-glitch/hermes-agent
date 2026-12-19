@@ -34,4 +34,33 @@ describe('history paging read on every change', () => {
       400,
     )
   })
+
+  // A hostile delivery changes the stored rows alone only where the answer cannot change (a page
+  // merged into runs always gives new runs), so the test above cannot tell the stored check from
+  // none. The reader is a cache of exactly two inputs: asked about any sequence of runs and stored
+  // rows, mixed across the steps of a delivery, it answers as historyBefore.
+  test('the reader caches runs and stored rows: any mix of them across steps reads as historyBefore', () => {
+    holds(
+      fc.property(
+        conversation,
+        planOf({ resets: true, notices: false }),
+        fc.array(fc.tuple(fc.nat(), fc.nat()), { minLength: 1, maxLength: 60 }),
+        (spec, plan, picks) => {
+          const steps: Transcript[] = []
+          hostile(simulate(spec), plan, t => {
+            steps.push(t)
+          })
+          const read = historyBeforeReader()
+          for (const [runs, stored] of picks) {
+            const from = steps[runs % steps.length]
+            const rows = steps[stored % steps.length]
+            if (from === undefined || rows === undefined) return
+            const t: Transcript = { ...from, stored: rows.stored }
+            expect(read(t)).toBe(historyBefore(t))
+          }
+        },
+      ),
+      300,
+    )
+  })
 })

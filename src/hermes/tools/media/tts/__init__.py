@@ -26,15 +26,18 @@ from hermes.tools.media.tts.settings import (
     selection,
 )
 from hermes.tools.media.tts.spoken import THINK_TAG_NAMES, spoken_text, strip_reasoning
+from hermes.tools.media.tts.voices import AccountVoices, account_voices
 
 __all__ = [
     "THINK_TAG_NAMES",
+    "AccountVoices",
     "AudioEndpoint",
     "Clip",
     "CommandFailed",
     "EndpointUnavailable",
     "SynthesisError",
     "Tool",
+    "account_voices",
     "command_provider",
     "elevenlabs_voices",
     "env",

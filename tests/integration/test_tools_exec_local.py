@@ -142,6 +142,33 @@ def test_trailing_ampersand_and_over_cap_timeout_run_in_the_background(ctx: Tool
     assert refused["status"] == "error" and "'&' backgrounding" in refused["error"]
 
 
+def test_opted_in_a_command_still_running_at_its_timeout_goes_on_in_the_background(tmp_path: Path) -> None:
+    """Harness item 53: with `terminal.background_on_timeout: true`, a foreground command still running when its
+    timeout comes is handed to the background (not killed, as `main` and the default do): the result says so, shows
+    what it printed so far and names the process, which ends on its own and is waited on like any other. Off (the
+    default), the same command is cut at its timeout."""
+    ctx = _context(tmp_path, config_yaml="terminal:\n  background_on_timeout: true\n")
+    work = tmp_path / "work"
+    try:
+        moved = run(ctx, command="echo start; until [ -f go ]; do sleep 0.05; done; echo end", timeout=1)
+        assert moved["status"] == "backgrounded_on_timeout" and moved["exit_code"] is None, moved
+        assert moved["output"] == "start" and moved["notify_on_complete"] is True, moved
+        assert "1s timeout" in moved["note"] and "WITHOUT being killed" in moved["note"], moved
+        (work / "go").touch()
+        waited = manage(ctx, action="wait", session_id=moved["session_id"], timeout=30)
+        assert (waited["status"], waited["exit_code"]) == ("exited", 0), waited
+        assert waited["output"].split() == ["start", "end"], waited
+    finally:
+        ctx.state.close()
+    (work / "go").unlink()
+    default = _context(tmp_path, config_yaml="terminal:\n  background_on_timeout: false\n")
+    try:
+        cut = run(default, command="echo start; until [ -f go ]; do sleep 0.05; done; echo end", timeout=1)
+        assert cut["exit_code"] == 124 and "timed out after 1s" in cut["output"], cut
+    finally:
+        default.state.close()
+
+
 def test_a_pty_process_takes_input(ctx: ToolContext) -> None:
     sid = run(ctx, command="read -r line; echo got:$line", background=True, pty=True)["session_id"]
     assert manage(ctx, action="submit", session_id=sid, data="hi") == {"status": "ok", "bytes_written": 3}

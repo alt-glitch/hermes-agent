@@ -91,9 +91,9 @@
   background: var(--ui-row-active-background, #e8e8e8);
 }
 
+/* The live mark fills the row's leading slot (.portal-row-mark sizes it). It was placed absolutely for the
+   panel's old rows; inside the slot that sized it to the agent card and spun it over the rows. */
 .portal-chat-row-mark {
-  position: absolute;
-  inset-inline-start: 10px;
   width: 6px;
   height: 6px;
   border-radius: 999px;

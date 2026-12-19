@@ -113,3 +113,9 @@ rewrite the pack from the good copy; please do not prune loose objects before th
   79cd177482, 258e03766b, 1cb9f7de7e, 11fe3affa8, 0e3a6f5711; blobs a556f621e9, 675fe99984, 4c63bac47d, 0ba8efa044):
   most likely referenced from reflogs or a worktree index, not from a branch tip (every branch I use checks out). I
   did not touch them. A `git repack -a -d` by integration would replace the bad pack.
+
+## From proofs (2026-12-19 13:38 UTC): on LEAD-1219 item 10 (model recovery retry timing)
+The "retries about 1 s before the decided delay" was the host clock, not the client: the wall clock steps back ~0.9 s
+every 30 s here, and the differential measured each wait with time.time() in two processes. rw/proofs 7daa3ad918 (in
+my MP4) measures those intervals on CLOCK_MONOTONIC; the differential and the e2e recovery tests then pass, bounds
+unchanged (tmp/proofs/t27/recovery2.log). Core may not need a product change; worth core rechecking on MP4 first.

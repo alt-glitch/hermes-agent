@@ -18,7 +18,13 @@ import { FILE_DRAG } from '../workspace/file-refs'
 import { unwrap } from '../workspace/watch'
 import { Codicon } from '../ui/icon'
 import { AttachmentTile } from './attachment-preview'
+import { pastedContentName, pasteSizeLabel } from './large-paste'
 import './attachments.css'
+
+const randomHex = (bytes: number): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(bytes)), byte => byte.toString(16).padStart(2, '0')).join(
+    '',
+  )
 
 export type Attachments = ReturnType<typeof useAttachments>
 
@@ -101,6 +107,28 @@ export const useAttachments = () => {
       report(error)
     }
   }, [bridge, add, report])
+  /**
+   * A large paste as a `.txt` file (main's attachPastedText). Over what one upload can carry it is
+   * dropped after an error toast, as main drops one over its save cap: inline it would flood the box.
+   */
+  const pasteText = useCallback(
+    (text: string): boolean => {
+      const file = new File([text], pastedContentName(new Date(), randomHex(3)), { type: 'text/plain' })
+      try {
+        checkSize(file.size, file.name)
+      } catch {
+        toasts.show({
+          kind: 'error',
+          title: t.t('desktop.pasteAttachFailed'),
+          message: `Pasted text is too large (${pasteSizeLabel(file.size)})`,
+        })
+        return true
+      }
+      enqueue('', file)
+      return true
+    },
+    [checkSize, enqueue, toasts, t],
+  )
   const pick = useCallback(async (): Promise<void> => {
     try {
       const picked = await bridge.invoke('dialog.open', { mode: 'files', multiple: true, filters: [] })
@@ -123,6 +151,7 @@ export const useAttachments = () => {
     reference: (token: string) => workspace.fileDrag.take(token, tab),
     add,
     pasteClipboardImage,
+    pasteText,
     pick,
     remove: (id: Attachment['id']) => {
       try {

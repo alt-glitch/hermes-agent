@@ -174,16 +174,18 @@ class IndexBuild:
             conn.set_progress_handler(self._tick, TICK_OPS)
             for step, name in enumerate(pending, 1):
                 self._current = (name, step, len(pending))
-                if not self._until_built(conn, statements[name]):
+                if not self._until_built(conn, name, statements[name]):
                     return
-            self._say(Phase.DONE)
+            if self._began is not None:     # else another server built them while this one settled: nothing to say
+                self._say(Phase.DONE)
         except sqlite3.Error as error:
             self._say(Phase.FAILED, str(error))
         finally:
             conn.close()
 
-    def _until_built(self, conn: sqlite3.Connection, statement: str) -> bool:
-        """Build one index, starting again after each time it gave way; False when the server stopped first."""
+    def _until_built(self, conn: sqlite3.Connection, name: str, statement: str) -> bool:
+        """Build one index, starting again after each time it gave way; False when the server stopped first. An index
+        another server built since `start` looked is left as it is (asked once this build holds the file)."""
         while True:
             if self._busy() or probe_held(self._wanted):
                 # Wait until the server is quiet for a moment: a writer that made the build give way gets the
@@ -199,6 +201,9 @@ class IndexBuild:
                 if error.sqlite_errorcode not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_INTERRUPT):
                     raise
                 continue    # another writer holds the file: look again
+            if name not in missing(conn):
+                conn.execute("ROLLBACK")
+                return True
             if self._began is None:
                 self._began = time.monotonic()
                 self._say(Phase.STARTED)
