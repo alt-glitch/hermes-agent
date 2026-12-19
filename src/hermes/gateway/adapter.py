@@ -36,7 +36,8 @@ if TYPE_CHECKING:
     from hermes.gateway.config import PlatformSettings
     from hermes.gateway.listener.server import Handler
 
-__all__ = ["Adapter", "Command", "Factory", "Fatal", "ObservesReactions", "PlatformSpec", "ReactionObserver", "Sink"]
+__all__ = ["Adapter", "Command", "Factory", "Fatal", "ObservesReactions", "PlatformSpec", "ReactionObserver",
+           "SendsAlone", "Sink"]
 
 
 class Bound(Protocol):
@@ -81,6 +82,15 @@ class ObservesReactions(Protocol):
     """An adapter whose platform reports reactions (Slack): the gateway hands it its hooks' observer."""
 
     def observe_reactions(self, observer: ReactionObserver) -> None: ...
+
+
+@runtime_checkable
+class SendsAlone(Protocol):
+    """An adapter that can send without receiving (`hermes send`, `main`'s standalone senders): `open_to_send` makes
+    it ready to `send` with no side effect on how the platform delivers to a running gateway (no webhook change, no
+    polling, no command menu); `close` ends it. One without it sends only from the running gateway."""
+
+    async def open_to_send(self) -> None: ...
 
 
 type Factory = Callable[["PlatformSettings", "Home"], Adapter]

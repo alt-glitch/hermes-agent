@@ -166,6 +166,20 @@ class TelegramAdapter:
         self._closed = asyncio.Event()
 
     async def connect(self) -> Identity:
+        me = await self._open()
+        drop = self._drop_now()
+        if self.webhook is None:
+            await self.bot.delete_webhook(drop_pending_updates=drop)
+        else:
+            await self._set_webhook(self.webhook, drop)
+        self._booted = True
+        return Identity(str(me.id), me.username)
+
+    async def open_to_send(self) -> None:
+        """`getMe` only: a send from outside the gateway leaves its webhook or polling as it is (`SendsAlone`)."""
+        await self._open()
+
+    async def _open(self) -> User:
         self._closed.clear()
         try:
             await self.bot.initialize()   # getMe
@@ -175,13 +189,7 @@ class TelegramAdapter:
         except TelegramError as error:   # retried by the supervisor; `main`'s state text for it
             raise ConnectionError(f"Telegram startup failed: {error}") from error
         self.me = self.bot.bot
-        drop = self._drop_now()
-        if self.webhook is None:
-            await self.bot.delete_webhook(drop_pending_updates=drop)
-        else:
-            await self._set_webhook(self.webhook, drop)
-        self._booted = True
-        return Identity(str(self.me.id), self.me.username)
+        return self.me
 
     def _drop_now(self) -> bool:
         """Whether this connect asks Telegram to discard the updates it queued: only a cold boot, only when the
