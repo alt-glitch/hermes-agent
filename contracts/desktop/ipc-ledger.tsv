@@ -29,17 +29,17 @@ hermes:cloud:login-cancel	missing		-	main cancels a cloud login in progress; not
 hermes:cloud:login-url	missing		-	main hands the renderer the login URL to copy; not traced yet.
 hermes:cloud:logout	kept	ipc:cloud.signOut	read:main electron/hermes-cloud-runtime.ts:213	Same.
 hermes:cloud:status	merged	ipc:connections.list	read:main electron/hermes-cloud-runtime.ts:194	The Hermes Cloud sign-in state is part of ConnectionsView.
-hermes:connection	merged	ipc:backend.connect	read:main electron/main.ts:13268	One call returns how to reach the profile's backend.
-hermes:connection-config:apply	merged	ipc:connections.select	read:main electron/main.ts:14640	The single remote config of main became the saved connections list.
-hermes:connection-config:get	merged	ipc:connections.list	read:main electron/main.ts:13749	As connection-config:apply.
-hermes:connection-config:oauth-login	merged	ipc:connections.signIn	read:main electron/main.ts:14442	As connection-config:apply.
-hermes:connection-config:oauth-logout	merged	ipc:connections.signOut	read:main electron/main.ts:14579	As connection-config:apply.
-hermes:connection-config:probe	merged	ipc:connections.test	read:main electron/main.ts:14441	As connection-config:apply.
-hermes:connection-config:save	merged	ipc:connections.save	read:main electron/main.ts:14605	As connection-config:apply.
-hermes:connection-config:test	merged	ipc:connections.test	read:main electron/main.ts:13865	As connection-config:apply.
+hermes:connection	merged	ipc:backend.connect	read:main electron/main.ts:13268	Read side by side (19-12, session 6): main dialed the window's profile route, concurrent dials of one profile scope sharing one attempt (#90812), and recorded the window's route; here backend.connect dials the profile on the window's gateway, concurrent callers sharing one attempt (backend.ts #inflight). main's wake flag (refuse an automatic dial of an asleep Hermes Cloud machine, open it on a user's dial) has no flag here: cloud dials retry a timed-out wake (connections/remote.ts) and refreshes never wake a machine (cloud-sync.ts).
+hermes:connection-config:apply	merged	ipc:connections.select	read:main electron/main.ts:14640	As connection-config:get.
+hermes:connection-config:get	merged	ipc:connections.list	read:main electron/main.ts:13749	Read side by side (19-12, session 6): main's v1 single-gateway config API (connection.json: a global remote plus per-profile overrides) for its older settings page. This build reads the v1 file once into the list (connections/legacy.ts, secrets opened and kept plain as main's opt-out default) and the page uses connections.* only.
+hermes:connection-config:oauth-login	merged	ipc:connections.signIn	read:main electron/main.ts:14442	As connection-config:get: sign-in is connections.signIn.
+hermes:connection-config:oauth-logout	merged	ipc:connections.signOut	read:main electron/main.ts:14579	As connection-config:get: sign-out is connections.signOut.
+hermes:connection-config:probe	merged	ipc:connections.test	read:main electron/main.ts:14441	As connection-config:get.
+hermes:connection-config:save	merged	ipc:connections.save	read:main electron/main.ts:14605	As connection-config:get.
+hermes:connection-config:test	merged	ipc:connections.test	read:main electron/main.ts:13865	As connection-config:get.
 hermes:connection:active-route	missing		-	main records which connection each window is on (recordWindowConnectionRoute); not traced yet.
-hermes:connection:applied	merged	ipc:connections.changed;ipc:backend.changed	read:main electron/main.ts:9701	A switch of connection reaches every window as the new view and backend status.
-hermes:connection:for	merged	ipc:backend.connect	read:main electron/main.ts:13321	As hermes:connection.
+hermes:connection:applied	merged	ipc:connections.changed;ipc:backend.changed	read:main electron/main.ts:9701	Read side by side (19-12, session 6): main told a window its route was recorded; here backend.changed and connections.changed carry the new route.
+hermes:connection:for	merged	ipc:backend.connect	read:main electron/main.ts:13321	As connection: a saved connection id and profile.
 hermes:connection:revalidate	missing		-	main revalidates cached remote descriptors after wake or an auth failure; not traced yet.
 hermes:connections:changed	kept	ipc:connections.changed	read:main electron/main.ts:9714	Read side by side (19-12, session 6): every window hears the list after any save, removal or sign-in, its own or another writer's (main broadcastConnectionsChanged; here the store watcher and #changed push connections.changed).
 hermes:connections:list	kept	ipc:connections.list	read:main electron/main.ts:13877	Read side by side (19-12, session 6): the saved list with secrets left out (main sanitizeConnectionsRegistry): connections.list is the view without tokens or header values.
@@ -87,7 +87,7 @@ hermes:fs:writeText	kept	ipc:fs.writeText	test:apps/desktop/tests/integration/wo
 hermes:gateway-service:changed	kept	ipc:gatewayService.changed	read:main electron/gateway-service.ts:137	Same.
 hermes:gateway-service:get	kept	ipc:gatewayService.status	read:main electron/gateway-service.ts:297	main refuses a window not connected to this computer's gateway (assertLocal, gateway-service.ts:289); here the switch answers unsupported while the app's target is not this computer.
 hermes:gateway-service:set	kept	ipc:gatewayService.set	read:main electron/gateway-service.ts:302	As gateway-service:get.
-hermes:gateway:ws-url-for	merged	ipc:backend.connect	read:main electron/main.ts:14294	As hermes:connection.
+hermes:gateway:ws-url-for	merged	ipc:backend.connect	read:main electron/main.ts:14294	As connection: the socket address with a one-use ticket for an OAuth gateway comes back in backend.connect’s connection.
 hermes:get-remote-display-reason	merged	boot:remoteDisplay	test:apps/desktop/tests/differential/remote-display.test.ts	Why the GPU is off for a remote display is a boot fact (main's detectRemoteDisplay, same reasons); the main window says it once per launch (src/notify/remote-display.ts).
 hermes:git:baseBranchList	merged	ipc:git.branches	test:apps/desktop/tests/integration/workspace-git.test.ts	Branch lists are one call.
 hermes:git:branchList	kept	ipc:git.branches	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
