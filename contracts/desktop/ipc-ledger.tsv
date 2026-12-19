@@ -3,7 +3,7 @@ hermes:active-work	kept	ipc:app.activeWork	guess	The renderer reports running tu
 hermes:agents:roster	missing		-	main unions the agent roster across every saved connection (main.ts:14264); not found in the rewrite yet.
 hermes:ambient:claim	kept	ipc:ambient.claim	test:apps/desktop/tests/property/ambient-claims.test.ts	One window owns a cue several would play (main's createAmbientClaimArbiter: speak:* holds 10 min, others 1 s); automatic read-aloud claims speak:<message> (src/voice/controls.tsx); the completion chime shares a Web Lock per turn (src/notify/sounds.ts).
 hermes:api	merged	file:packages/wire/src/contract.ts	guess	main proxied the dashboard REST API through main; the rewrite renderer speaks the typed wire to the backend directly (backend.connect gives the socket).
-hermes:app:relaunch	kept	ipc:app.relaunch	guess	Same: relaunch the app.
+hermes:app:relaunch	kept	ipc:app.relaunch	read:main electron/main.ts:16439	Relaunch the app (main 16439: the About page's Restart); here unsaved edits are reviewed first.
 hermes:backend-exit	kept	ipc:backend.exited	guess	Same: the backend stopped answering.
 hermes:backend:recycle	kept	ipc:backend.recycle	guess	Same: Restart Hermes.
 hermes:boot-progress	merged	ipc:backend.changed;ipc:runtime.changed	guess	Boot steps travel in BackendStatus.step and the installer's status.
@@ -14,7 +14,7 @@ hermes:bootstrap:event	merged	ipc:runtime.line;ipc:runtime.changed	guess	Install
 hermes:bootstrap:get	kept	ipc:runtime.status	guess	Same: the installer's state after a reload.
 hermes:bootstrap:repair	kept	ipc:runtime.repair	guess	Same: repair the install.
 hermes:bootstrap:reset	merged	ipc:backend.retry	read:main electron/main.ts:13631	Reload and retry: main tore down the primary backend, cleared the latched failures and started again; backend.retry retries the primary backend (main/handlers.ts backend.retry).
-hermes:browser-popout:closed	kept	ipc:window.browserClosed	guess	Same: a browser pop-out closed, the tab docks again.
+hermes:browser-popout:closed	kept	ipc:window.browserClosed	test:apps/desktop/tests/e2e/app.test.ts	A browser pop-out closed: every window hears the tab id (main 11646 broadcasts to all), the tab docks again.
 hermes:capturePreview	kept	ipc:browser.capture	test:apps/desktop/tests/e2e/browser.test.ts	A guest of the caller's window to PNG, whole or a rect (main 15653 capturePreviewContents); another window's guest refused.
 hermes:close-preview-requested	missing		-	main asks the renderer to close the preview (a shortcut caught in main); not traced yet.
 hermes:cloud-signin:done	merged	ipc:cloud.signIn	guess	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
@@ -58,19 +58,19 @@ hermes:context-menu:guest-add-word	kept	ipc:browser.guestEdit	read:main apps/des
 hermes:context-menu:spellcheck	kept	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:38	Replace the misspelling or add the word to the dictionary, word-validated (main's WORD_RE; here spellWord).
 hermes:data-url-read-max:get	merged	ipc:settings.get	guess	dataUrlReadMaxMb is a desktop setting.
 hermes:data-url-read-max:set	merged	ipc:settings.set	guess	As data-url-read-max:get.
-hermes:deep-link	kept	ipc:app.deepLink	guess	Same.
-hermes:deep-link-ready	kept	ipc:app.deepLinkReady	guess	Same.
+hermes:deep-link	kept	ipc:app.deepLink	test:apps/desktop/tests/e2e/app.test.ts	A parsed link to the main window after it is shown (main 16878); a second launch hands it over (app.test.ts).
+hermes:deep-link-ready	kept	ipc:app.deepLinkReady	read:main electron/main.ts:16889	The main window's page is listening: the link held during boot is delivered once (main 16889).
 hermes:desktop-metrics:crash:ack	kept	ipc:telemetry.crash.ack	guess	Same.
 hermes:desktop-metrics:crash:take	kept	ipc:telemetry.crash.take	guess	Same.
 hermes:desktop-metrics:set-enabled	kept	ipc:telemetry.setEnabled	guess	Same.
 hermes:devtools:disable-f12	merged	ipc:settings.set	read:main electron/main.ts:6360	disableF12 is a desktop setting; with it F12 is stopped (main: block), unless a page claimed it.
 hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	guess	The media origin is a shared constant (MEDIA_ORIGIN), not a question to main.
-hermes:external-open-failed	merged	ipc:shell.openExternal	guess	shell.openExternal answers false when the OS refused.
+hermes:external-open-failed	merged	ipc:shell.openExternal	read:main electron/main.ts:2321	main broadcast an open failure to every window; here shell.openExternal answers false to the asking page, which shows main's externalOpenFailed text (src/app/open-link.ts).
 hermes:f12-shortcut	kept	ipc:window.f12	read:main electron/main.ts:6353	Chromium takes F12 before the page, so main stops a claimed F12 and forwards it; the page dispatches it as a keydown (windows/f12.ts).
 hermes:f12ShortcutActive	kept	ipc:window.claimF12	read:main src/app/hooks/use-keybinds.ts:539	A window holds F12 while a binding ends in F12 or one is being recorded (main f12-shortcut.ts:14: forward before block before DevTools).
 hermes:feature-flags	merged	boot:flags	read:main electron/main.ts feature-flags sendSync	Launch flags (--local, --fresh-install) are boot facts (ipc/boot.ts flags); main's launchId has no reader here.
 hermes:fetchLinkTitle	merged	wire:links.preview	guess	The backend reads a link's title.
-hermes:find-in-page	kept	ipc:window.find	guess	Same.
+hermes:find-in-page	kept	ipc:window.find	read:main electron/main.ts:16120	Find in the sender's page (main 16120); results come back as window.found.
 hermes:focus-session	merged	ipc:notify.clicked	test:apps/desktop/tests/integration/notify.test.ts	The click names the session (NotificationClick.sessionId) in the window that asked.
 hermes:found-in-page	kept	ipc:window.found	guess	Same.
 hermes:freeTierChallenge:run	missing		-	main runs the free tier's browser challenge in a hidden window (challenge-window.ts); not traced yet.
