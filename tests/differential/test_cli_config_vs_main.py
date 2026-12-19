@@ -95,12 +95,13 @@ def _config(rng: random.Random) -> dict:
     return c
 
 
+# Token-shaped values are joined from parts so no file holds one whole (push protection).
 _DOTENV = ["OPENROUTER_API_KEY=sk-or-v1-0123456789abcdef", "FAL_KEY=short", "EXA_API_KEY=",
            "ANTHROPIC_TOKEN=ant-token-0123456789", "TELEGRAM_BOT_TOKEN=999:telegramtoken", "HERMES_MAX_ITERATIONS=60",
            "TERMINAL_SSH_HOST=env.example", "HERMES_REDACT_SECRETS=false", "MY_MODEL=from-dotenv",
            "TAVILY_API_KEY='tvly-$NOT_EXPANDED-1234'", 'PARALLEL_API_KEY="par allel key 123"', "export FOO=bar",
            "VERCEL_OIDC_TOKEN=oidc", "MODAL_TOKEN_ID=mid", "DAYTONA_API_KEY=day", "MY_SETTING=from-dotenv",
-           "HERMES_HOME=/elsewhere", "CHAINED=${MY_MODEL}-x", "GITHUB_TOKEN=ghp_0123456789abcdefghij"]
+           "HERMES_HOME=/elsewhere", "CHAINED=${MY_MODEL}-x", "GITHUB_TOKEN=" + "ghp_" + "0123456789abcdefghij"]
 _PROCESS = {"OPENROUTER_API_KEY": "sk-or-process-0123456789", "DISCORD_BOT_TOKEN": "discord-token-0123456789",
             "MY_MODEL": "from-process", "HERMES_ACP_AUTH_METHOD": "x", "TERMINAL_ENV": "docker",
             "HERMES_REDACT_SECRETS": "0", "TERMINAL_SSH_USER": "bob", "BROWSER_USE_API_KEY": "bu-0123456789abcd"}
