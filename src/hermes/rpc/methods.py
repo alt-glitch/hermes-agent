@@ -36,6 +36,7 @@ from hermes.rpc import skill_types as st
 from hermes.rpc import starmap_types as sm
 from hermes.rpc import terminal_types as tt
 from hermes.rpc import voice_types as vt
+from hermes.rpc import webhook_types as wt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
 from hermes.rpc.links import LinkPreview, LinkRef
@@ -2653,6 +2654,13 @@ KANBAN_IMPORT_BOARD = Method(
 )
 KANBAN_PLAN = Method("kanban.plan", kt.PlanTask, KanbanTask, "Plan a triage task.", Lane.WRITE)
 GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gateway restart.", Lane.WRITE)
+WEBHOOKS_LIST = Method("webhooks.list", Empty, wt.Webhooks,
+                       "The webhook receiver's switch and base URL, and the profile's subscriptions (secrets left out).")
+WEBHOOKS_CREATE = Method("webhooks.create", wt.CreateWebhook, wt.CreatedWebhook,
+                         "Create or replace a subscription; its secret is answered once.", Lane.WRITE)
+WEBHOOKS_DELETE = Method("webhooks.delete", wt.WebhookRef, Ok, "Remove a subscription.", Lane.WRITE)
+WEBHOOKS_SET_ENABLED = Method("webhooks.set_enabled", wt.ToggleWebhook, Ok,
+                              "Turn a subscription off (its events are refused) or on again.", Lane.WRITE)
 MESSAGING_LIST = Method("messaging.list", Empty, msg.MessagingChannels, "Messaging platforms on this profile.")
 MESSAGING_UPDATE = Method("messaging.update", msg.UpdateChannel, msg.MessagingChannel,
                           "Save channel fields or switch a platform on or off.", Lane.WRITE, (ev.ConfigChanged,))
@@ -3105,7 +3113,7 @@ METHODS: tuple[Method, ...] = (
     METRICS_FEATURE_USE, METRICS_FRICTION, METRICS_ONBOARDING, METRICS_LONG_FRAMES,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
-    USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
+    USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART, WEBHOOKS_LIST, WEBHOOKS_CREATE, WEBHOOKS_DELETE, WEBHOOKS_SET_ENABLED,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,

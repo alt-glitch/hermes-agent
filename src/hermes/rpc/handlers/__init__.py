@@ -39,6 +39,7 @@ def table() -> Handlers[Services]:
         starmap,
         terminal,
         turns,
+        webhooks,
         workspace,
     )
     from hermes.rpc.server import Handlers
@@ -62,6 +63,7 @@ def table() -> Handlers[Services]:
     automation.register(handlers)
     kanban.register(handlers)
     messaging.register(handlers)
+    webhooks.register(handlers)
     pets.register(handlers)
     plugins.register(handlers)
     local_models.register(handlers)

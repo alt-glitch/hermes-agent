@@ -34,10 +34,23 @@ test('portal: a reopened chat previews a long tool output and Show all reads it 
     await sendPrompt(window, 'Count please')
     await window.waitFor(has('Counted to four thousand.'), 'the answer')
     await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    // Page.reload answers before the new document loads: the old one carries a mark the new one lacks.
+    await window.eval(`window.beforeReload = true`)
     await window.page.call('Page.reload', {})
-    await window.waitFor(has('Counted to four thousand.'), 'the answer read back from history')
-    const fold = '.work-fold .scaffold-button[aria-expanded="false"]'
-    if (await window.eval<boolean>(`!!document.querySelector('${fold}')`)) await window.click(fold)
+    await window.waitFor(
+      `!window.beforeReload && ${has('Counted to four thousand.')}`,
+      'the answer read back from history',
+    )
+    // The settled turn folds its work; the fold draws with the reread row, so wait for it before opening.
+    const fold = '.work-fold .scaffold-button'
+    await window.waitFor(`!!document.querySelector('${fold}')`, 'the folded work line')
+    if (
+      await window.eval<boolean>(
+        `document.querySelector('${fold}').getAttribute('aria-expanded') === 'false'`,
+      )
+    )
+      await window.click(fold)
+    await window.waitFor(`!!document.querySelector('.work-tool .scaffold-button')`, 'the tool line')
     await window.click('.work-tool .scaffold-button')
     await window.waitFor(`!!document.querySelector('${BAR}')`, 'the preview bar')
     const summary = await window.eval<string>(`document.querySelector('${BAR}').innerText`)
