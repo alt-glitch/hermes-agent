@@ -42,6 +42,7 @@ from hermes.gateway.types import (
     OutApproval,
     Outbound,
     Outcome,
+    OutFile,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -334,13 +335,24 @@ class Feed:
                     served.speech.reply = text
             elif reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
-        for image in linked:
-            sent = await images.send(image, served.target, served.lane.caps, self._writer(served), self._fetcher())
-            served.shown = served.shown or sent is not images.Sent.NOTHING
         for directive in files:
             served.speech.sent.add(directive.path)
-            caption = media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
-            if await self._send_file(served, directive, caption):
+        long_reply = files[0] if files and files[0].path.name.startswith("reply-") and not text else None
+        if long_reply is not None and await self._send_file(served, files.pop(0), media.LONG_REPLY_CAPTION):
+            served.shown = True
+        pictures = [d for d in files if d.kind is MediaKind.IMAGE] if MediaKind.IMAGE in caps.files else []
+        local = [OutFile(str(d.path), MediaKind.IMAGE) for d in pictures]
+        # `main` sent a streamed reply's pictures as one batch, its files first (run_notifications
+        # _deliver_media_from_response); otherwise the linked ones, then the files (base _deliver_attachments).
+        batches = [[*local, *linked]] if self.streaming.enabled else [list(linked), local]
+        for batch in batches:
+            fates = await images.send_all(batch, served.target, caps, self._writer(served), self._fetcher())
+            served.shown = served.shown or any(fate is not images.Sent.NOTHING for fate in fates)
+            for picture, fate in zip(batch, fates, strict=True):
+                if isinstance(picture, OutFile) and fate is images.Sent.NOTHING:
+                    await self._say(served, texts.MEDIA_FAILED.format(kind=MediaKind.IMAGE.value))
+        for directive in files:
+            if directive not in pictures and await self._send_file(served, directive, None):
                 served.shown = True
 
     @staticmethod

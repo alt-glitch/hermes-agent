@@ -175,11 +175,14 @@ type Buttons = tuple[tuple[Button, ...], ...]
 
 @dataclass(frozen=True, slots=True)
 class OutFile:
-    """A local file to send (the media downloader and tool outputs both produce paths)."""
+    """A local file to send (the media downloader and tool outputs both produce paths). `url`: the address
+    the gateway downloaded it from, for a picture the reply linked (None: a file the agent made or named);
+    an adapter whose platform named such pictures by their place in a message reads it."""
 
     path: str
     kind: MediaKind
     caption: str | None = None
+    url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +194,16 @@ class OutImage:
     url: str
     alt: str = ""
     animated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class OutPictures:
+    """Several pictures as one platform message (an album, a post with several files), for an adapter whose
+    `AdapterCaps.pictures` is above 1; never more than that many, never fewer than two. Each is a file (with
+    its caption) or, where the adapter takes linked pictures natively, a URL. A plain refusal of the whole
+    message makes the gateway send them one by one; the adapter never falls back itself."""
+
+    items: tuple[OutFile | OutImage, ...]
 
 
 class Decision(enum.StrEnum):
@@ -245,8 +258,9 @@ class Outbound:
     already cut to fit (`AdapterCaps.max_len` after the adapter's rendering); the adapter renders
     it for its platform. `key` identifies this write for adapters that can resolve an unknown
     outcome (`AdapterCaps.resolves`). `native`: what this message is, for an adapter that draws it in its
-    platform's own way: a picture the reply links (`ImageLinks.NATIVE`, sent with no text) or an approval
-    card (`text` holds the same card as Markdown for every other adapter)."""
+    platform's own way: a picture the reply links (`ImageLinks.NATIVE`, sent with no text), several pictures
+    as one message (`OutPictures`, no text), or an approval card (`text` holds the same card as Markdown for
+    every other adapter)."""
 
     target: ReplyTarget
     text: str = ""
@@ -254,7 +268,7 @@ class Outbound:
     buttons: Buttons = ()
     file: OutFile | None = None
     silent: bool = False
-    native: OutImage | OutApproval | None = None
+    native: OutImage | OutPictures | OutApproval | None = None
 
 
 class Outcome(enum.StrEnum):
@@ -380,6 +394,8 @@ class AdapterCaps:
     the platform). `inline_text_files`: a small text document's content goes into the model's text
     (`main`'s Telegram did; elsewhere the model is told where the file is). `image_links`: how
     pictures the reply links are sent here (`ImageLinks`; `main`'s base adapter posted the URL as text).
+    `pictures`: how many pictures one message can carry (`OutPictures`); a reply's pictures go in groups
+    of that many (1: one message each, `main`'s base adapter).
     """
 
     max_len: int
@@ -399,10 +415,13 @@ class AdapterCaps:
     command_prefix: str = "/"
     inline_text_files: bool = False
     image_links: ImageLinks = ImageLinks.TEXT
+    pictures: int = 1
 
     def __post_init__(self) -> None:
         if self.max_len < 16:
             raise ValueError("max_len below 16 cannot hold a chunk indicator")
+        if self.pictures < 1:
+            raise ValueError("pictures below 1: a message carries at least one picture")
 
 
 @dataclass(frozen=True, slots=True)

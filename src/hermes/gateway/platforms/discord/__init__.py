@@ -32,6 +32,7 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.i18n import Strings
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.discord import commands as _commands
@@ -63,6 +64,8 @@ from hermes.gateway.types import (
     MediaRef,
     OutApproval,
     Outbound,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     Sender,
@@ -105,6 +108,7 @@ class DiscordAdapter:
         self.caps = AdapterCaps(max_len=MAX_LEN, edit=True, delete=True, typing=True, typing_every=8.0,
                                 reactions=policy.reactions, threads=True, buttons=True, resolves=True, max_parts=8,
                                 settle=settle, inline_text_files=True, image_links=ImageLinks.FILE,
+                                pictures=uploads.PICTURES,
                                 files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE,
                                                  MediaKind.AUDIO, MediaKind.VIDEO}))
         self.me = Identity("", None)
@@ -113,6 +117,7 @@ class DiscordAdapter:
         self._failed: set[str] = set()
         self._opening = asyncio.Lock()
         self._reacted: dict[str, str] = {}
+        self.strings = Strings()
 
     # --- connection ------------------------------------------------------------------------------
 
@@ -288,10 +293,14 @@ class DiscordAdapter:
         base = self._base(out, channel_id)
         known = self.chats.channels.get(channel_id)
         forum = known is not None and known.forum
+        limit = max(uploads.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
+                    if known is not None else 0)
         if out.file is not None:
-            limit = max(uploads.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
-                        if known is not None else 0)
             result = await uploads.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
+        elif isinstance(out.native, OutPictures):
+            files = tuple(item for item in out.native.items if isinstance(item, OutFile))
+            result = await uploads.pictures(self.rest, channel_id, files, base, limit=limit, forum=forum,
+                                            strings=self.strings)
         elif forum:
             result = await self._forum_post(channel_id, base, out.text)
         elif isinstance(out.native, OutApproval) and len((card := approval_message(out.native))["content"]) <= MAX_LEN:

@@ -15,6 +15,13 @@ write each, in the platform's way (`AdapterCaps.image_links`):
 - `NATIVE`: the adapter gets the picture as `Outbound.native` and the platform fetches the URL (Telegram); a
   refused write falls back to `FILE` where the platform takes images, then to `TEXT`.
 
+A platform whose message carries several pictures (`AdapterCaps.pictures` above 1: `main`'s
+`send_multiple_images` overrides) gets them in groups of that many (`send_all`), each group one
+`OutPictures` write: linked pictures are downloaded (or kept as URLs where the platform takes them) a
+group at a time, and one that cannot be fetched goes as its link before the group, as `main`'s Slack and
+Mattermost sent it. `main`'s Telegram sent a reply's linked GIFs one by one ahead of its albums (an
+animation cannot join one); so does this. A group the platform plainly refuses is sent one by one.
+
 Only a plain refusal falls back (no wait asked, the chat not gone): a write whose fate is unknown may have
 landed, and sending the picture again, then its link, would show it twice (`main` stopped on an unconfirmed
 send).
@@ -28,7 +35,7 @@ import enum
 import logging
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,6 +50,7 @@ from hermes.gateway.types import (
     Outcome,
     OutFile,
     OutImage,
+    OutPictures,
     ReplyTarget,
     SendResult,
 )
@@ -249,3 +257,89 @@ def _plainly_refused(sent: SendResult) -> bool:
 def _fate(sent: SendResult) -> Sent:
     """A picture write that was not plainly refused: shown, or maybe shown (never sent again)."""
     return Sent.NOTHING if sent.outcome is Outcome.REFUSED else Sent.PICTURE
+
+
+type Picture = Linked | OutFile
+"""A picture a reply sends: one it links, or an image file it names (a `MEDIA:` directive)."""
+
+
+async def send_all(pictures: Sequence[Picture], target: ReplyTarget, caps: AdapterCaps, write: Write,
+                   fetcher: Fetcher) -> list[Sent]:
+    """*pictures* to *target* in order, grouped as the platform's messages carry them; what became of
+    each, in the same order."""
+    fates: dict[int, Sent] = {}
+    order = list(enumerate(pictures))
+    if caps.image_links is ImageLinks.NATIVE:   # GIFs first, one by one (`main`'s Telegram)
+        for at, picture in order:
+            if isinstance(picture, Linked) and picture.animated:
+                fates[at] = await send(picture, target, caps, write, fetcher)
+        order = [(at, picture) for at, picture in order if at not in fates]
+    if caps.pictures == 1 or MediaKind.IMAGE not in caps.files:
+        for at, picture in order:
+            fates[at] = await _one(picture, target, caps, write, fetcher)
+        return [fates[at] for at in range(len(pictures))]
+    for start in range(0, len(order), caps.pictures):
+        chunk = order[start:start + caps.pictures]
+        items: list[tuple[int, Picture, OutFile | OutImage]] = []
+        for at, picture in chunk:
+            item = await _ready(picture, caps, fetcher)
+            if item is None:
+                fates[at] = await _link(picture, target, write)
+            else:
+                items.append((at, picture, item))
+        if len(items) == 1:
+            at, picture, item = items[0]
+            fates[at] = await _one(picture, target, caps, write, fetcher, ready=item)
+            continue
+        if not items:
+            continue
+        key = "pictures:" + "|".join(_key(picture) for _, picture, _ in items)
+        sent = await write(Outbound(target, key=key, native=OutPictures(tuple(item for _, _, item in items))))
+        if not _plainly_refused(sent):
+            fates.update((at, _fate(sent)) for at, _, _ in items)
+            continue
+        log.warning("%s: the platform refused %d pictures as one message: %s", target.chat.platform, len(items),
+                    sent.error)
+        for at, picture, item in items:
+            fates[at] = await _one(picture, target, caps, write, fetcher, ready=item)
+    return [fates[at] for at in range(len(pictures))]
+
+
+async def _ready(picture: Picture, caps: AdapterCaps, fetcher: Fetcher) -> OutFile | OutImage | None:
+    """*picture* as one item of a group: a file (a linked one downloaded), or its URL where the platform
+    fetches it; None when it can only go as its link."""
+    if isinstance(picture, OutFile):
+        return picture
+    if caps.image_links is ImageLinks.NATIVE and not await fetcher.refused(picture):
+        return OutImage(picture.url, picture.alt, picture.animated)
+    if caps.image_links is ImageLinks.TEXT:
+        return None
+    path = await fetcher.fetch(picture)
+    return None if path is None else OutFile(str(path), MediaKind.IMAGE, picture.alt or None, url=picture.url)
+
+
+async def _one(picture: Picture, target: ReplyTarget, caps: AdapterCaps, write: Write, fetcher: Fetcher, *,
+               ready: OutFile | OutImage | None = None) -> Sent:
+    """One picture as its own message (a downloaded one is not fetched again)."""
+    if isinstance(ready, OutFile):
+        file = ready
+    elif isinstance(picture, OutFile):
+        file = picture
+    else:
+        return await send(picture, target, caps, write, fetcher)
+    sent = await write(Outbound(target, key=f"image:{file.url}" if file.url else f"file:{file.path}", file=file))
+    if not _plainly_refused(sent):
+        return _fate(sent)
+    log.warning("%s: sending the picture failed: %s", target.chat.platform, sent.error)
+    return await _link(picture, target, write) if isinstance(picture, Linked) else Sent.NOTHING
+
+
+async def _link(picture: Picture, target: ReplyTarget, write: Write) -> Sent:
+    if not isinstance(picture, Linked):
+        return Sent.NOTHING
+    sent = await write(Outbound(target, picture.text(), key=f"image-text:{picture.url}"))
+    return Sent.LINK if sent.outcome is not Outcome.REFUSED else Sent.NOTHING
+
+
+def _key(picture: Picture) -> str:
+    return picture.url if isinstance(picture, Linked) else picture.path
