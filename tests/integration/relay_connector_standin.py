@@ -26,7 +26,7 @@ from aiohttp import WSMsgType, web
 
 GATEWAY_ID = "fixture"
 SECRET = "private-token"
-OPS = ["send", "edit", "typing", "follow_up", "delete", "react", "get_chat_info", "send_media"]
+OPS = ["send", "edit", "typing", "follow_up", "delete", "react", "get_chat_info", "send_media", "prompt"]
 
 
 def descriptor(platform: str, **changes: Any) -> dict[str, Any]:
@@ -76,7 +76,18 @@ class Connector:
         frame = {"type": "inbound", "bufferId": f"b-{message}", "botId": bot, "event": {
             "source": {"platform": platform, "chat_type": "dm", "chat_id": chat, "user_id": user,
                        "user_name": "Alice"}, "message_id": message, "text": text}}
+        self._push(frame)
 
+    def user_presses(self, prompt: str, option: str, *, platform: str = "telegram", chat: str = "common",
+                     user: str = "u1", press: str = "p1", bot: str = "bot-1") -> None:
+        """A user's press of a prompt's button, as the contract's `prompt_response` (§ Phase 3 inbound): the event's
+        text mirrors `/<option>` for a gateway predating the field."""
+        self._push({"type": "inbound", "bufferId": f"b-{press}", "botId": bot, "event": {
+            "source": {"platform": platform, "chat_type": "dm", "chat_id": chat, "user_id": user,
+                       "user_name": "Alice"}, "message_id": press, "text": f"/{option}", "message_type": "command",
+            "prompt_response": {"prompt_id": prompt, "option_id": option}}})
+
+    def _push(self, frame: dict[str, Any]) -> None:
         async def push() -> None:
             for socket in list(self._sockets):
                 await socket.send_str(json.dumps(frame) + "\n")

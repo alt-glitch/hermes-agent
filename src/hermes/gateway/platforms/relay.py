@@ -9,10 +9,12 @@ import asyncio
 import hashlib
 import json
 import mimetypes
+import re
 import secrets
 import time
 import zlib
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,16 +24,21 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketExce
 
 from hermes.core.home import ProfileId
 from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.platforms import approval_card
 from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.types import (
     AdapterCaps,
+    Button,
+    Buttons,
     ChatRef,
     ChatType,
+    Decision,
     Identity,
     Inbound,
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
     Outcome,
     OutFile,
@@ -55,6 +62,21 @@ DEFAULT_LIMIT = 4096   # a descriptor's `max_message_length` of 0 or garbage (ma
 MEDIA_LIMIT = 25 * 1024 * 1024   # the connector refuses a larger upload (contract: mediaStore MEDIA_MAX_BYTES)
 REACTED = 1024   # messages whose reaction is remembered (to remove it when it changes)
 FILES = frozenset({MediaKind.IMAGE, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.VIDEO, MediaKind.DOCUMENT})
+PROMPT_WAIT = 3600.0   # main's `_mint_prompt`: a prompt's buttons answer for an hour (the wire's timeout is advisory)
+ANSWERED = 256   # presses remembered, so a double tap or a redelivered press acts once (main's memory)
+CMD_BUDGET = 1500   # main's RelayAdapter._EA_CMD_BUDGET: the approval card's command preview, in the chat's units
+# platform.relay.prompt_expired: a press on a prompt this gateway made that no longer waits
+PROMPT_EXPIRED = "⌛ That prompt is no longer waiting for an answer. Send your reply as a normal message."
+_STYLES = {"once": "primary", "deny": "danger", "cancel": "danger"}   # main's _EA_ACTION_STYLES and slash confirm's
+_OPTION = re.compile(r"(?:ea|sc):([A-Za-z0-9_-]{1,32}):.+")   # the gateway's approval and confirm buttons
+
+
+@dataclass(frozen=True, slots=True)
+class _Prompt:
+    """A prompt this gateway sent: what each option's press brings back (its button's data), and until when."""
+
+    options: Mapping[str, str]
+    until: float
 
 
 class _Upgrade(connect):
@@ -86,10 +108,22 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _inbound(frame: Frame, relay: Relay, commands: frozenset[str]) -> Inbound | None:
+def _response(frame: Frame) -> tuple[str, str] | None:
+    """A press of a prompt's button (the event's `prompt_response`): its prompt id and option id, or None (a
+    malformed one is read as the message it mirrors, `/<option>`, as `main` does)."""
+    event = frame.get("event")
+    found = event.get("prompt_response") if isinstance(event, Mapping) else None
+    if not isinstance(found, Mapping):
+        return None
+    prompt, option = _text(found.get("prompt_id")), _text(found.get("option_id"))
+    return (prompt, option) if prompt and option else None
+
+
+def _inbound(frame: Frame, relay: Relay, commands: frozenset[str], pressed: str | None = None) -> Inbound | None:
+    """The message an `inbound` frame carries, or with *pressed* the press of a button whose data that is."""
     identities = relay.links.identities
     event = frame.get("event")
-    if not isinstance(event, Mapping) or event.get("prompt_response"):
+    if not isinstance(event, Mapping):
         return None
     source = event.get("source")
     if not isinstance(source, Mapping):
@@ -104,16 +138,18 @@ def _inbound(frame: Frame, relay: Relay, commands: frozenset[str]) -> Inbound | 
     if (not name or name not in identities or frame.get("platform", name) != name
             or frame.get("botId", identities[name]) != identities[name]):
         return None
-    text = _text(event.get("text"))
+    text = pressed or _text(event.get("text"))
     if not text or source.get("is_bot") or event.get("is_bot"):
         return None
-    if name == "slack" and text.split(maxsplit=1)[:1] == ["/hermes"]:
+    if pressed is None and name == "slack" and text.split(maxsplit=1)[:1] == ["/hermes"]:
         payload = text.strip()[len("/hermes"):].strip()
         word, _, rest = payload.partition(" ")
         text = (f"/{word} {rest}".strip() if word in commands else payload) or "/help"
     try:
         sender = ids.user_id(source.get("user_id"))
-        message = ids.platform_message_id(event.get("message_id") or source.get("message_id"))
+        # a press need not name a message of its own: its dedupe is the relay's (`Relay._answered`)
+        message = ids.platform_message_id(event.get("message_id") or source.get("message_id")
+                                          or (f"press-{secrets.token_hex(8)}" if pressed else None))
         chat_id = ids.chat_id(source.get("chat_id"))
         if not sender or not message or not chat_id or sender == identities[name]:
             return None
@@ -148,6 +184,12 @@ class Relay:
         self._commands: frozenset[str] = frozenset()
         self._descriptors: dict[str, Frame] = {}
         self._reacted: dict[tuple[str, str, str], str] = {}   # (platform, chat, message) -> the bot's emoji there
+        # The prompts this process sent, by id: `<nonce>.<8 hex>`, the nonce telling ours from a sibling gateway's
+        # (the connector fans a press out to every gateway of the tenant). Presses already passed on, by
+        # (prompt, presser), oldest first.
+        self._nonce = secrets.token_hex(3)
+        self._prompts: dict[str, _Prompt] = {}
+        self._answered: dict[tuple[str, str | None], None] = {}
 
     def binding(self, platform: str) -> str:
         """A pending receipt must not follow a changed bot, host or connector after restart."""
@@ -205,16 +247,14 @@ class Relay:
             descriptor = frame.get("descriptor")
             if frame.get("type") != "descriptor" or not isinstance(descriptor, Mapping):
                 raise ValueError("Expected a connector descriptor")
-            name, length = _text(descriptor.get("platform")), descriptor.get("max_message_length")
-            if name not in waiting or descriptor.get("contract_version") != 1:
+            name = _text(descriptor.get("platform"))
+            if name is None or name not in waiting or descriptor.get("contract_version") != 1:
                 raise Fatal("Team Gateway did not confirm the configured platforms or protocol.")
-            if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
-                length = DEFAULT_LIMIT   # "no limit" or garbage: the contract's default, so replies can be cut
-            if length < 16:
+            self._descriptors[name] = descriptor
+            if self._limit(name) < 16:
                 raise Fatal("Team Gateway did not advertise a valid message limit.")
             waiting.remove(name)
-            limits.append(length)
-            self._descriptors[name] = descriptor
+            limits.append(self._limit(name))
         # One lane serves every fronted platform: text must fit whichever owns the reply, and a preview is
         # edited (or a message deleted) only where every connector sender can.
         names = list(self._descriptors)
@@ -225,6 +265,7 @@ class Relay:
                                 delete=all("delete" in self._ops(n) for n in names),
                                 reactions=all("react" in self._ops(n) for n in names),
                                 drafts=all(self._drafts(n) for n in names),
+                                buttons=all("prompt" in self._ops(n) for n in names),
                                 files=FILES if all("send_media" in self._ops(n) for n in names) else frozenset())
 
     async def listen(self, sink: Sink) -> None:
@@ -277,15 +318,41 @@ class Relay:
                         and frame.get("botId", bot) == bot and frame.get("platform", platform) == platform):
                     self.interrupt(profile, platform, key, chat)
         elif frame.get("type") == "inbound":
-            event = _inbound(frame, self, self._commands)
-            if event is None:
-                return
-            try:
-                await sink(event)
-            except Unserved:
-                return
-            if buffer := _text(frame.get("bufferId")):
+            response = _response(frame)
+            event = (_inbound(frame, self, self._commands) if response is None
+                     else await self._press(socket, frame, *response))
+            if event is not None:
+                try:
+                    await sink(event)
+                except Unserved:
+                    return
+            elif response is None:
+                return   # not admitted: the connector keeps it
+            if buffer := _text(frame.get("bufferId")):   # a press is always consumed, whoever it was for
                 await _send(socket, {"type": "inbound_ack", "bufferId": buffer})
+
+    async def _press(self, socket: ClientConnection, frame: Frame, prompt: str, option: str) -> Inbound | None:
+        """A press of a prompt's button as the press of the gateway's button it stands for (an `Inbound` whose
+        text is that button's data, from whoever pressed it), or None when there is nothing to pass on: a sibling
+        gateway's prompt, a repeat of a press already passed on, or (with `main`'s notice to the chat) a prompt of
+        ours that no longer waits. The presser's right to answer is the gateway's to judge, as for a typed one."""
+        head, dot, _ = prompt.partition(".")
+        if dot and head != self._nonce:
+            return None
+        found = self._prompts.get(prompt)
+        if found is None or found.until < time.monotonic() or option not in found.options:
+            event = _inbound(frame, self, self._commands, PROMPT_EXPIRED)
+            if event is not None and (sent := self._frame(event.chat, {"op": "send", "chat_id": event.chat.chat_id,
+                                                                       "content": PROMPT_EXPIRED})) is not None:
+                await _send(socket, sent)   # its result is not awaited: this is the loop that would read it
+            return None
+        event = _inbound(frame, self, self._commands, found.options[option])
+        if event is None or (prompt, event.sender.id) in self._answered:
+            return None
+        self._answered[(prompt, event.sender.id)] = None
+        while len(self._answered) > ANSWERED:
+            self._answered.pop(next(iter(self._answered)))
+        return event
 
     def _ops(self, platform: str) -> frozenset[str]:
         """The outbound ops the connector's sender for *platform* takes (`supported_ops`, else the legacy set)."""
@@ -306,10 +373,93 @@ class Relay:
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
             return await self._send_file(out, out.file)
+        if out.buttons and "prompt" in self._ops(out.target.chat.platform):
+            return await self._prompt(out, out.buttons)
         action: dict[str, object] = {"op": "send", "chat_id": out.target.chat.chat_id, "content": out.text}
         if out.target.reply_to:
             action["reply_to"] = out.target.reply_to
         return await self._outbound(out.target.chat, action)
+
+    async def _prompt(self, out: Outbound, buttons: Buttons) -> SendResult:
+        """The message with its buttons as one `prompt` (the connector draws the platform's own controls): each
+        option's id is the choice the gateway's button names (`once`, `deny`, ...), else its place; a press comes
+        back as a `prompt_response` naming the prompt and the option. An approval card is drawn as `main`'s base
+        card (`render_exec_approval`), its command whole up to 1500 units, else shortened after being sent whole
+        just before it, or with only Deny offered where it cannot be (`main`'s #62359)."""
+        chat = out.target.chat
+        flat = [button for row in buttons for button in row]
+        if isinstance(out.native, OutApproval) and out.native.choices:
+            content, flat = await self._card(out, out.native)
+        else:
+            content = out.text
+        named = [m[1] if (m := _OPTION.fullmatch(b.data)) else "" for b in flat]
+        kind = "approval"   # the gateway's buttons answer an approval or a confirmation
+        if "" in named or len(set(named)) < len(named):
+            named, kind = [f"b{i}" for i in range(len(flat))], "choice"
+        options = [{"id": n, "label": b.label, **({"style": _STYLES[n]} if n in _STYLES else {})}
+                   for n, b in zip(named, flat, strict=True)]
+        now = time.monotonic()
+        for stale in [k for k, p in self._prompts.items() if p.until < now]:
+            del self._prompts[stale]
+        prompt = f"{self._nonce}.{secrets.token_hex(4)}"
+        self._prompts[prompt] = _Prompt({n: b.data for n, b in zip(named, flat, strict=True)}, now + PROMPT_WAIT)
+        action: dict[str, object] = {"op": "prompt", "chat_id": chat.chat_id, "content": content,
+                                     "prompt_kind": kind,
+                                     "prompt_id": prompt, "options": options}
+        if out.target.reply_to:
+            action["reply_to"] = out.target.reply_to
+        result = await self._outbound(chat, action)
+        if result.outcome is not Outcome.OK:   # a card never drawn must not take a later press as its answer
+            self._prompts.pop(prompt, None)
+        return result
+
+    async def _card(self, out: Outbound, card: OutApproval) -> tuple[str, list[Button]]:
+        """`main`'s base approval card for *card* (`render_exec_approval`) and the buttons it offers."""
+        measure = self._measure(out.target.chat.platform)
+        total = len(card.command)
+
+        def shown(notice: str) -> tuple[str, str]:   # the preview and its fence, beside *notice* when cut
+            def fit(fence: str) -> str:
+                budget = CMD_BUDGET - 2 * (len(fence) - 3)
+                whole = approval_card.fit(card.command, budget, measure)
+                return whole if whole == card.command else approval_card.fit(
+                    card.command, max(budget - measure(notice), budget // 2), measure)
+            return approval_card.fit_fenced(card.command, fit)
+
+        offered = [choice.button for choice in card.choices]
+        notice = "\n\n" + approval_card.FULL_ABOVE.format(total=total)
+        preview, fence = shown(notice)
+        if preview == card.command:
+            notice = ""
+        elif not await self._whole(out, card.command):
+            notice = "\n\n" + approval_card.DENY_ONLY.format(total=total)
+            preview, fence = shown(notice)
+            offered = [choice.button for choice in card.choices if choice.decision is Decision.DENY]
+        text = f"⚠️ {card.header}\n\n{fence}\n{preview}\n{fence}\n{card.reason_label}: {card.reason}{notice}"
+        return text + (f"\n\n{card.deadline}" if card.deadline else ""), offered
+
+    async def _whole(self, out: Outbound, command: str) -> bool:
+        """The whole command sent as one fenced message ahead of a card that shortens it (`main`'s
+        `send_full_command`): not where its own backticks would end the fence, nor where it would not fit one
+        message (the connector splits, and its answer could not say a part was lost)."""
+        chat = out.target.chat
+        content = f"```\n{command}\n```"
+        if "```" in command or self._measure(chat.platform)(content) > self._limit(chat.platform):
+            return False
+        return (await self._outbound(chat, {"op": "send", "chat_id": chat.chat_id, "content": content})).outcome \
+            is Outcome.OK
+
+    def _limit(self, platform: str) -> int:
+        """*platform*'s message limit as its descriptor gives it ("no limit" or garbage: the contract's default, so
+        replies can still be cut)."""
+        length = self._descriptors.get(platform, {}).get("max_message_length")
+        return length if isinstance(length, int) and not isinstance(length, bool) and length > 0 else DEFAULT_LIMIT
+
+    def _measure(self, platform: str) -> Callable[[str], int]:
+        """How *platform*'s connector counts a message's length (`len_unit`)."""
+        if self._descriptors.get(platform, {}).get("len_unit") == "utf16":
+            return lambda text: len(text.encode("utf-16-le")) // 2
+        return len
 
     async def _send_file(self, out: Outbound, file: OutFile) -> SendResult:
         """A file by reference (`send_media`): uploaded to the connector first, as `main`'s relay re-hosts a
@@ -345,17 +495,17 @@ class Relay:
             raise ValueError("the connector did not name the upload")
         return f"{url}/{ident}"
 
-    async def _outbound(self, chat: ChatRef, action: dict[str, object]) -> SendResult:
-        """One `outbound` frame for *chat*'s platform and bot, its `metadata` stamped with the chat's thread and,
-        for a chat the connector delivered, its tenant discriminators; the connector's `outbound_result`."""
-        socket = self._socket
+    def _frame(self, chat: ChatRef, action: dict[str, object]) -> dict[str, object] | None:
+        """The `outbound` frame for *chat*'s platform and bot, its `metadata` stamped with the chat's thread and,
+        for a chat the connector delivered, its tenant discriminators; None where this connection cannot send it
+        (no bot for the platform, or the chat came through another account)."""
         bot = self.links.identities.get(chat.platform)
-        if not socket or not bot:
-            return SendResult.refused("Team Gateway cannot send this message.")
+        if not bot:
+            return None
         metadata = {"thread_id": str(chat.thread_id)} if chat.thread_id else {}
         if isinstance(chat, RelayChat):
             if not self.owns(chat):
-                return SendResult.refused("The Team Gateway account changed.")
+                return None
             metadata["user_id"] = chat.relay_user
             if chat.relay_profile:
                 metadata["profile"] = chat.relay_profile
@@ -363,13 +513,23 @@ class Relay:
                 metadata["scope_id"] = chat.scope_id
         if metadata:
             action["metadata"] = metadata
-        request = secrets.token_hex(16)
+        return {"type": "outbound", "requestId": secrets.token_hex(16), "platform": chat.platform, "botId": bot,
+                "action": action}
+
+    async def _outbound(self, chat: ChatRef, action: dict[str, object]) -> SendResult:
+        """One `outbound` frame (`_frame`) and the connector's `outbound_result`."""
+        if isinstance(chat, RelayChat) and not self.owns(chat):
+            return SendResult.refused("The Team Gateway account changed.")
+        socket = self._socket
+        frame = self._frame(chat, action)
+        if not socket or frame is None:
+            return SendResult.refused("Team Gateway cannot send this message.")
+        request = str(frame["requestId"])
         answer: asyncio.Future[SendResult] = asyncio.get_running_loop().create_future()
         self._pending[request] = answer
         try:
             async with asyncio.timeout(30):
-                await _send(socket, {"type": "outbound", "requestId": request, "platform": chat.platform,
-                                     "botId": bot, "action": action})
+                await _send(socket, frame)
                 return await answer
         except (OSError, WebSocketException):
             return SendResult.unknown("Team Gateway did not confirm the write.")

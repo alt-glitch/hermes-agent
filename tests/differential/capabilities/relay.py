@@ -12,12 +12,13 @@ field (`:legacy`), which takes only send, edit, typing and follow_up: a `delete`
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from tests.integration.relay_connector_standin import GATEWAY_ID, OPS, SECRET, Connector, descriptor
 
-from capabilities.harness import Rig, Step, digest
+from capabilities.harness import Rig, Step, approval, digest
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, ReplyTarget
 from hermes.gateway.platforms import BY_NAME, relay
 from hermes.gateway.relay_links import RelayLinks
@@ -48,6 +49,11 @@ CASES = {
     "outbound:voice": _op("file", kind="voice", name="voice.ogg"),
     "outbound:video": _op("file", kind="video", name="clip.mp4"),
     "outbound:document": _op("file", kind="document", name="report.pdf"),
+    # The approval card as a `prompt` (main's base card, its four choices as options); past the 1500-unit preview the
+    # command is first sent whole; with ``` in it that cannot be, so only Deny is offered (#62359).
+    "buttons": _op("approval", command="rm -rf /tmp/scratch", reason="recursive delete"),
+    "buttons:long": _op("approval", command="echo " + "x" * 1800, reason="long"),
+    "buttons:deny-only": _op("approval", command="echo ```" + "y" * 1800, reason="long"),
 }
 
 MAIN = r'''
@@ -103,6 +109,10 @@ async def custom(adapter, case):
         await adapter.on_processing_start(event)
         await adapter.on_processing_complete(event, ProcessingOutcome.SUCCESS)
         return {"ok": True}
+    if op == "relay_approval":   # what the runner calls for a pending approval (`send_exec_approval`)
+        result = await adapter.send_exec_approval(chat, args["command"], "agent:main:telegram:dm:common",
+                                                  description=args["reason"])
+        return {"ok": result.success}
     if op == "relay_file":   # as the harness drives every platform's files (its MAIN_DRIVER "file")
         path, kind = os.path.join(case["files"], args["name"]), args["kind"]
         if kind == "image":
@@ -137,6 +147,12 @@ def received(connector: Connector, step: Step) -> dict[str, Any]:
         empty = {"metadata": {}, "reply_to": None}
         return {k: v for k, v in action.items() if k not in empty or v != empty[k]}
 
+    def minted(action: dict[str, Any]) -> dict[str, Any]:   # a prompt's id is random: compare its shape
+        if action.get("op") == "prompt":
+            assert re.fullmatch(r"[0-9a-f]{6}\.[0-9a-f]{8}", str(action["prompt_id"])), action
+            action = {**action, "prompt_id": "<nonce>.<8 hex>"}
+        return action
+
     def named(action: dict[str, Any]) -> dict[str, Any]:   # an upload's id is random: compare what it holds
         source = str(action.get("source_url", ""))
         if source.startswith(f"{connector.url}/relay/media/"):
@@ -146,7 +162,7 @@ def received(connector: Connector, step: Step) -> dict[str, Any]:
 
     with connector.lock:
         hellos = [dict(frame) for frame in connector.hellos]
-    return {"hellos": hellos, "actions": [named(plain(a)) for a in connector.actions()]}
+    return {"hellos": hellos, "actions": [minted(named(plain(a))) for a in connector.actions()]}
 
 
 def ours(connector: Connector) -> relay.Relay:
@@ -183,6 +199,9 @@ async def step_ours(adapter: Any, connector: Connector, step: Step, files: Path)
                 await adapter.react(CHAT, ids.platform_message_id("m-in"), working)
                 await adapter.react(CHAT, ids.platform_message_id("m-in"), done)
                 result = {"ok": True}
+            case "relay_approval":
+                sent = await adapter.send(approval(target, args["command"], args["reason"]))
+                result = {"ok": sent.outcome is Outcome.OK}
             case "relay_file":
                 file = OutFile(str(files / args["name"]), MediaKind(args["kind"]))
                 result = {"ok": (await adapter.send(Outbound(target, file=file))).outcome is Outcome.OK}

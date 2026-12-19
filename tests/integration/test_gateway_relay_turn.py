@@ -114,3 +114,44 @@ def test_a_legacy_connector_gets_text_only(gateway, tmp_path: Path) -> None:
     assert sends[1] == ("send", "⚠️ Couldn't deliver the image attachment.")   # main's relay posts these words
     assert not [op for op in _ops(connector) if op[0] in ("react", "send_media")]
     assert not connector.uploads
+
+
+def _prompts(connector: Connector) -> list[dict[str, Any]]:
+    return [action for action in connector.actions() if action["op"] == "prompt"]
+
+
+def test_an_approval_is_a_prompt_and_a_press_answers_it(gateway, tmp_path: Path) -> None:
+    """The model runs `rm -rf` on a directory: the approval card reaches the chat as a `prompt` (main's base card,
+    the four choices as options); the person's press (`prompt_response`) answers it and the command runs. A second
+    press of the same prompt, a press of a sibling gateway's prompt and one of this gateway's prompt ids it never
+    sent are each consumed (acknowledged, never read as a message); the last is told main's "no longer waiting"."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    connector, _home = gateway([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+                                {"text": "Removed."}])
+    connector.wait(lambda: connector.hellos, timeout=60)
+    connector.user_says("delete it")
+    connector.wait(lambda: _prompts(connector), timeout=60)
+    [prompt] = _prompts(connector)
+    assert prompt["prompt_kind"] == "approval"
+    assert prompt["content"].startswith(f"⚠️ Hermes wants to run a command that needs your OK\n\n```\nrm -rf {target}\n"
+                                        f"```\nWhy it was flagged: ")
+    assert prompt["content"].endswith("\n\nIf you don't answer within 5 minutes it will NOT run.")
+    assert prompt["options"] == [{"id": "once", "label": "Allow Once", "style": "primary"},
+                                 {"id": "session", "label": "Allow Session"},
+                                 {"id": "always", "label": "Always Allow"},
+                                 {"id": "deny", "label": "Deny", "style": "danger"}]
+    assert target.exists()
+    connector.user_presses(prompt["prompt_id"], "once", press="p1")
+    connector.wait(lambda: ("send", "Removed.") in _ops(connector), timeout=60)
+    assert not target.exists()
+    nonce = prompt["prompt_id"].split(".")[0]
+    connector.user_presses(prompt["prompt_id"], "once", press="p2")   # a double tap
+    connector.user_presses("abcdef.00000000" if nonce != "abcdef" else "fedcba.00000000", "deny", press="p3")
+    connector.user_presses(f"{nonce}.00000000", "deny", press="p4")   # ours, but never sent
+    connector.wait(lambda: {"b-p1", "b-p2", "b-p3", "b-p4"} <= set(connector.acks), timeout=60)
+    expired = "⌛ That prompt is no longer waiting for an answer. Send your reply as a normal message."
+    connector.wait(lambda: ("send", expired) in _ops(connector), timeout=60)
+    sends = [op for op in _ops(connector) if op[0] == "send"]
+    assert sends.count(("send", expired)) == 1 and sends[-1] == ("send", expired)
+    assert len(_prompts(connector)) == 1

@@ -69,9 +69,6 @@ MAX_BODY = 3 * 1024 * 1024
 # platform.whatsapp.approve_button / deny_button
 APPROVAL_LABELS: Final = {Decision.ONCE: "✅ Approve", Decision.DENY: "❌ Deny"}
 BODY_MAX: Final = 1024   # interactive.body.text
-# gateway.exec_approval.truncated_deny_only
-DENY_ONLY: Final = ("Preview shortened ({total} characters) and the full command could not be shown here, so only "
-                    "Deny is offered. Review it in the CLI or Desktop app.")
 RETRY = Wait(2.0)   # Graph names no wait; `main` backed off 2 s before resending
 _RATE_CODES = frozenset({4, 613, 80007, 130429, 131048, 131056})
 _KIND = {MediaKind.IMAGE: "image", MediaKind.STICKER: "image", MediaKind.VIDEO: "video", MediaKind.VOICE: "audio",
@@ -322,7 +319,7 @@ def approval_card_of(card: OutApproval, text: str) -> tuple[str, Buttons]:
     `truncated_deny_only`, for a command it could not show whole)."""
     if len(text) <= BODY_MAX:
         return text, approval_buttons(card)
-    notice = DENY_ONLY.format(total=len(card.command))
+    notice = approval_card.DENY_ONLY.format(total=len(card.command))
     reason = approval_card.fit(card.reason, 200)
     tail = f"\n```\n\n{card.reason_label}: {reason}\n\n{notice}" + (f"\n\n{card.deadline}" if card.deadline else "")
     head = f"⚠️ *{card.header}*\n\n```\n"
