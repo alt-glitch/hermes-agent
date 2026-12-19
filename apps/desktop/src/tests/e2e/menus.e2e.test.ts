@@ -1342,6 +1342,26 @@ test('portal: focus or hover to inspect a running delegation without interruptin
     await app.waitFor("!!document.querySelector('[data-child-state=running]')", 'a running worker')
     const row = "document.querySelector('.portal-session-item[data-selected=true] .portal-session-open')"
     await app.waitFor(`!!${row}`, 'chat row')
+    // The live mark spins inside its slot: at every phase of its turn the pointer over the row's title
+    // reaches the row, not the mark.
+    const reach = await app.eval<{ spins: number; missed: number }>(`(() => {
+      const open = ${row}
+      const box = open.getBoundingClientRect()
+      const spins = document.getAnimations().filter(a => a.effect?.target?.closest?.('.portal-row-mark'))
+      let missed = 0
+      for (const phase of [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]) {
+        for (const spin of spins) {
+          spin.pause()
+          spin.currentTime = phase * Number(spin.effect.getTiming().duration)
+        }
+        for (const across of [0.25, 0.5, 0.75]) {
+          if (!open.contains(document.elementFromPoint(box.x + box.width * across, box.y + box.height / 2))) missed++
+        }
+      }
+      for (const spin of spins) spin.play()
+      return { spins: spins.length, missed }
+    })()`)
+    expect(reach).toEqual({ spins: 1, missed: 0 })
     await app.eval(`${row}.focus()`)
     const tip = "document.querySelector('.portal-worker-details')"
     await app.waitFor(
