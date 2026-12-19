@@ -245,3 +245,25 @@ def test_claude_environment_token_still_answers_once_its_row_is_seeded(tmp_path:
     stand_in.routes[CLAUDE] = usage
     both(tmp_path, ["usage"], stand_in, env=env)
     assert [[h["authorization"] for h in run] for run in usage.headers] == [["Bearer sk-ant-oat01-env"]] * 2
+
+
+def pooled(**row: Any) -> dict[str, Any]:
+    """A ChatGPT login kept only in the credential pool, as `hermes auth add openai-codex` leaves it (its own
+    pair, source `manual:device_code`), no singleton."""
+    entry = {"id": "e0aaaa", "label": "codex@example.com", "auth_type": "oauth", "source": "manual:device_code",
+             "priority": 0,
+             "access_token": LIVE, "refresh_token": "rt-1", "base_url": "https://chatgpt.com/backend-api/codex",
+             "request_count": 0, **row}
+    return {"home/auth.json": {"version": 1, "credential_pool": {"openai-codex": [entry]}}}
+
+
+def test_a_pool_only_login_is_asked(tmp_path: Path) -> None:
+    seen = run_usage(tmp_path, pooled(), Recorder(ok(PAYLOAD)))
+    assert [h["authorization"] for h in seen[1]] == [f"Bearer {LIVE}"]
+
+
+def test_a_pool_only_login_is_renewed_after_a_401(tmp_path: Path) -> None:
+    renewed = ok({"access_token": RENEWED, "refresh_token": "rt-2", "id_token": RENEWED})
+    seen = run_usage(tmp_path, pooled(), Recorder(ok({}, 401), ok(PAYLOAD)), refresh=renewed)
+    assert [h["authorization"] for h in seen[1]] == [f"Bearer {LIVE}", f"Bearer {RENEWED}"]
+
