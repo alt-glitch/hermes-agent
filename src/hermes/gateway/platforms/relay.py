@@ -223,6 +223,7 @@ class Relay:
                                 edit=all(self._edits(n) for n in names),
                                 delete=all("delete" in self._ops(n) for n in names),
                                 reactions=all("react" in self._ops(n) for n in names),
+                                drafts=all(self._drafts(n) for n in names),
                                 files=FILES if all("send_media" in self._ops(n) for n in names) else frozenset())
 
     async def listen(self, sink: Sink) -> None:
@@ -291,6 +292,12 @@ class Relay:
         if isinstance(listed, list) and listed:
             return frozenset(str(op) for op in listed)
         return LEGACY_OPS
+
+    def _drafts(self, platform: str) -> bool:
+        """The descriptor says so and lists the `draft` op (it predates no connector: never assumed). Not on Slack,
+        where main's draft is the message itself and is sealed instead of followed by a send (not built here)."""
+        found = self._descriptors.get(platform, {})
+        return platform != "slack" and found.get("supports_draft_streaming") is True and "draft" in self._ops(platform)
 
     def _edits(self, platform: str) -> bool:
         return self._descriptors.get(platform, {}).get("supports_edit") is True and "edit" in self._ops(platform)
@@ -411,7 +418,15 @@ class Relay:
         return SendResult.ok(message_id) if result.outcome is Outcome.OK else result
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
-        return SendResult.refused("Team Gateway does not stream drafts.")
+        """One `draft` frame (not final: the reply is sent as usual after it), where the connector streams drafts
+        on the chat's platform (main's send_draft)."""
+        chat = target.chat
+        if not self._drafts(chat.platform):
+            return SendResult.refused("Team Gateway does not stream drafts on this platform.")
+        result = await self._outbound(chat, {"op": "draft", "chat_id": chat.chat_id,
+                                             "draft_id": int(draft) if draft.isdigit() else draft, "content": text,
+                                             "final": False})
+        return SendResult.ok(None) if result.outcome is Outcome.OK else result
 
     async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         """Only where the connector advertises `delete` (else the preview stays, as `main`)."""

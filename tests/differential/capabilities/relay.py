@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from tests.integration.relay_connector_standin import GATEWAY_ID, SECRET, Connector
+from tests.integration.relay_connector_standin import GATEWAY_ID, OPS, SECRET, Connector, descriptor
 
 from capabilities.harness import Rig, Step, digest
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, ReplyTarget
@@ -40,6 +40,8 @@ CASES = {
     "delete:legacy": _op("delete", True, text="a preview to remove"),
     "typing": _op("typing"),
     "typing:legacy": _op("typing", True),
+    "drafts": _op("draft", drafts=True, id=7, text="Thinking about **it**"),
+    "drafts:legacy": _op("draft", True, id=7, text="Thinking about **it**"),
     "reactions": _op("react"),
     "reactions:legacy": _op("react", True),
     "outbound:image": _op("file", kind="image", name="photo.png"),
@@ -91,6 +93,11 @@ async def custom(adapter, case):
     if op == "relay_typing":
         await adapter.send_typing(chat)
         return {"ok": True}
+    if op == "relay_draft":
+        try:
+            return {"ok": (await adapter.send_draft(chat, args["id"], args["text"])).success}
+        except NotImplementedError:   # the connector does not advertise drafts
+            return {"ok": False}
     if op == "relay_react":   # the processing acks on the user's message (its platform picks the emoji)
         event = SimpleNamespace(message_id="m-in", source=SimpleNamespace(chat_id=chat, platform="telegram"))
         await adapter.on_processing_start(event)
@@ -120,6 +127,9 @@ def standin() -> Connector:
 def prepare(connector: Connector, step: Step, files: Path) -> None:
     if step.args.get("legacy"):
         connector.legacy(FRONTED)
+    elif step.args.get("drafts"):
+        connector.descriptors[FRONTED] = descriptor(FRONTED, supports_draft_streaming=True,
+                                                    supported_ops=[*OPS, "draft"])
 
 
 def received(connector: Connector, step: Step) -> dict[str, Any]:
@@ -166,6 +176,8 @@ async def step_ours(adapter: Any, connector: Connector, step: Step, files: Path)
             case "relay_typing":
                 await adapter.typing(CHAT)
                 result = {"ok": True}
+            case "relay_draft":
+                result = {"ok": (await adapter.draft(target, str(args["id"]), args["text"])).outcome is Outcome.OK}
             case "relay_react":
                 working, done, _failed = BY_NAME[FRONTED].reactions or ("", "", "")
                 await adapter.react(CHAT, ids.platform_message_id("m-in"), working)
