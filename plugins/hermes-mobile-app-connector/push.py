@@ -58,6 +58,9 @@ PROSE_KINDS = frozenset({"reply", "delivery"})
 # someone being there unless `platforms.push` sets `active_seconds`.
 COMPUTER_KINDS = frozenset({"desktop", "webapp"})
 DEFAULT_ACTIVE_SECONDS = 300.0
+# The turns Hermes starts itself whose reply may read as a Desktop reply (main's _RELABELLED_TURN_ORIGINS): any
+# other origin, a value a newer Hermes adds included, keeps the push as it is.
+RELABELLED_ORIGINS = frozenset({"delegation_result", "process_notification"})
 
 _MD_FENCE = re.compile(r"^\s*(```|~~~)")
 _MD_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
@@ -342,16 +345,28 @@ def turn_ended(event: TurnEnd, plugin: Plugin) -> None:
     surface = surface_label(platform)
     hermes = {**origin(plugin, event.session_id, platform), "kind": "agent_end", "session_id": event.session_id,
               "platform": platform, "turn_id": str(event.turn)}
-    if event.client in COMPUTER_KINDS:
-        hermes["source"] = "desktop"   # main labels a reply by the client that sent its turn first
-    if event.present is not None and hermes.get("source") == "desktop":
-        # The relay reads it on a Desktop reply only; a host that cannot say who is where adds nothing.
-        settings = Profile(plugin).push_config()
+    present = event.present
+    settings = Profile(plugin).push_config() if present is not None else {}
+
+    def someone_at_a_computer() -> bool:
         seconds = _active_seconds(settings, plugin)
-        hermes["desktop_active"] = event.client in COMPUTER_KINDS and any(
-            _at_computer(client, seconds) for client in event.present)
-        if hermes["desktop_active"] and _quiet_while_active(settings):
-            return   # the person is at the computer: the reply is not pushed at all
+        return any(_at_computer(client, seconds) for client in present or ())
+
+    # main's _present_for_unattributed_turn: the reply to a turn Hermes started itself (a background delegation's
+    # result, a background process's notice) on one of Hermes' own surfaces reads as a Desktop reply while the
+    # person is at a computer, so each device's choice for Desktop replies applies to it too.
+    unattributed = (present is not None and not event.client and bool(platform) and platform in OWN_SURFACES
+                    and event.origin in RELABELLED_ORIGINS and someone_at_a_computer())
+    if event.client in COMPUTER_KINDS or unattributed:
+        hermes["source"] = "desktop"   # main labels a reply by the client that sent its turn first
+    if unattributed:
+        hermes["desktop_active"] = True
+    elif present is not None and hermes.get("source") == "desktop":
+        # The relay reads it on a Desktop reply only; a host that cannot say who is where adds nothing.
+        anyone = someone_at_a_computer()
+        hermes["desktop_active"] = event.client in COMPUTER_KINDS and anyone
+    if hermes.get("desktop_active") is True and _quiet_while_active(settings):
+        return   # the person is at the computer: the reply is not pushed at all
     DELIVERIES.put(Profile(plugin), {
         "title": "Hermes", **({"subtitle": surface} if surface else {}), "body": body[:MAX_MESSAGE_LENGTH],
         "kind": "reply", "thread_id": event.session_id, "hermes": hermes})

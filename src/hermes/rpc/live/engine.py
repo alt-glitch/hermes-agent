@@ -333,7 +333,8 @@ class AgentEngine:
             stop = _Stop(job, opened.session)
             relay = _Relay(self.catalog, job, host, opened.session, False, stop, self._steer_files)
             with job.cancel.on_cancel(stop):
-                result = opened.session.deliver(waiting[0], relay, uid=job.request)
+                result = opened.session.deliver(waiting[0], relay, uid=job.request,
+                                                attendance=Attendance("", self.present))
             host.steers_returned(relay.pushed)
             opened.last = self.catalog.last_message(opened.session.id)
             more = bool(opened.session.notices())

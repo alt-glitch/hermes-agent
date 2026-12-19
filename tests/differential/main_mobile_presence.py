@@ -4,7 +4,7 @@ environment (b.sh's python):
     python tests/differential/main_mobile_presence.py PLUGIN_DIR CASE_JSON
 
 CASE_JSON: `session_id`, `platform`, `reply`; `turn_client` (the identity the sending connection announced, or
-null); `connections`, each `{"identity": {...}, "actions": [...]}` where an action is `{"input": true}` (a request
+null); `turn_origin` (what Hermes started the turn for, or null); `connections`, each `{"identity": {...}, "actions": [...]}` where an action is `{"input": true}` (a request
 `main`'s gateway touches presence for: the person's own hand there), `{"report": {...}}` (a `client.activity`
 call's params) or `{"refused": {...}}` (params `main` refuses); `settings` (`platforms.push` extra the push adapter
 was configured with). Each connection's presence is built by `main`'s own gateway/session_presence.py (`report`, `ClientPresence.seen`) and read as
@@ -30,13 +30,16 @@ class _Transport:
 
 
 class _Context:
-    """The two plugin accessors the reply hook reads, answering as `main`'s gateway does for the running turn."""
+    """The plugin accessors the reply hook reads, answering as `main`'s gateway does for the running turn."""
 
-    def __init__(self, client: dict | None, transports: list[_Transport]) -> None:
-        self._client, self._transports = client, transports
+    def __init__(self, client: dict | None, origin: str | None, transports: list[_Transport]) -> None:
+        self._client, self._origin, self._transports = client, origin, transports
 
     def turn_client(self) -> dict | None:
         return self._client
+
+    def turn_origin(self) -> str | None:
+        return self._origin
 
     def active_clients(self) -> list[dict]:
         now = time.monotonic()
@@ -72,7 +75,7 @@ def main() -> None:
                 transport.client_presence.seen(None, case["session_id"], time.monotonic())
         transports.append(transport)
     adapter = _adapter(source)
-    adapter._ctx = _Context(case["turn_client"], transports)
+    adapter._ctx = _Context(case["turn_client"], case.get("turn_origin"), transports)
     if case["settings"]:
         adapter._remember_platform_settings(case["settings"])
     session_id = case["session_id"]

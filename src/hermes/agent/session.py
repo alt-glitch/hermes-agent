@@ -220,6 +220,11 @@ _NO_BOUNDARY = frozenset({Reason.context_overflow, Reason.payload_too_large, Rea
                           Reason.content_policy_blocked})
 
 
+# The turns Hermes starts for a notification, as `main`'s `turn_origin()` names them.
+_ORIGINS = {Kind.DELEGATION: "delegation_result", Kind.PROCESS: "process_notification",
+            Kind.WATCH: "process_notification", Kind.HEARTBEAT: "process_notification"}
+
+
 @dataclass(frozen=True, slots=True)
 class Attendance:
     """Who sent a turn and who sits at a client, as the server that took the turn knows them (`main`'s
@@ -229,6 +234,7 @@ class Attendance:
 
     client: str
     present: Callable[[], tuple[Client, ...] | None]
+    origin: str = ""   # set by `deliver`: the notification Hermes started the turn for (`main`'s turn_origin)
 
 
 class Session:
@@ -695,8 +701,9 @@ class Session:
                                                      str(self.cwd)))
         if not hooks.wants("turn.end"):
             return
-        client, present = (attendance.client, attendance.present()) if attendance is not None else ("", None)
-        hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value, client, present))
+        attended = attendance or Attendance("", lambda: None)
+        hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value, attended.client,
+                                       attended.present(), attended.origin))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None, *,
                 cancel: Cancel | None = None, keep: int | None = None) -> CompactionReport:
@@ -1036,14 +1043,18 @@ class Session:
         ledger.drop_unreplayable(self.id)
         return bool(ledger.pending(self.id))
 
-    def deliver(self, notice: Notice, on_event: EventSink | None = None, *, uid: str | None = None
-                ) -> TurnResult | None:
+    def deliver(self, notice: Notice, on_event: EventSink | None = None, *, uid: str | None = None,
+                attendance: Attendance | None = None) -> TurnResult | None:
         """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
         (`POLICY[kind].display_kind`). A delegation result is delivered exactly once, also against
         another process on this profile and across a crash: None when it is already in the
-        conversation or another live process is delivering it. Raises `SessionBusy` as `run_turn`."""
+        conversation or another live process is delivering it. Raises `SessionBusy` as `run_turn`.
+        *attendance* as `run_turn`'s, told which notification Hermes started the turn for."""
+        if attendance is not None:
+            attendance = replace(attendance, origin=_ORIGINS.get(notice.kind, ""))
+
         def run(held: Notice) -> TurnResult:
-            return self.run_turn(held, on_event, uid=uid)
+            return self.run_turn(held, on_event, uid=uid, attendance=attendance)
         if notice.kind is not Kind.DELEGATION:
             if notice in self._waiting:   # a process event lives in this process only: handed over once
                 self._waiting.remove(notice)

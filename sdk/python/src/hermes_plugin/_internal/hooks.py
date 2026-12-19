@@ -81,7 +81,10 @@ class TurnEnd:
     """`reason`: `answered`, `interrupted`, `failed`, `limit`. (1.6) `client`: the kind of client connection that sent
     the turn (`desktop`, `webapp`, `tui`; "" when Hermes started it itself or the sender named no known kind);
     `present`: every client connected when the turn ended, None where this Hermes cannot tell (a turn that did not
-    come through a client connection's server, such as the terminal's own REPL or a one-shot run)."""
+    come through a client connection's server, such as the terminal's own REPL or a one-shot run); `origin`: what
+    Hermes started the turn for, where it knows (`delegation_result`: a background delegation's result came back;
+    `process_notification`: a background process finished, matched a watch or sent a liveness tick; "" for every
+    other turn). Compare against the values you handle: new ones may be added."""
 
     session_id: str
     turn: int
@@ -89,6 +92,7 @@ class TurnEnd:
     reason: str
     client: str = ""
     present: tuple[Client, ...] | None = None
+    origin: str = ""
 
 
 @dataclass(frozen=True, slots=True)
