@@ -521,3 +521,46 @@ def test_doctor_command_installation_of_a_packaged_install_matches_main(name: st
         return [*section.splitlines(), "--", *steps]
 
     assert install_rows(new[0], ours) == install_rows(old[0], theirs), new[0]
+
+
+LIGHTPANDA = "browser:\n  engine: lightpanda\n"
+LIGHTPANDA_HOMES = {   # (config.yaml, .env, a lightpanda on PATH)
+    "found": (LIGHTPANDA, "", True),
+    "missing": (LIGHTPANDA, "", False),
+    "cdp url": (LIGHTPANDA + "  cdp_url: http://127.0.0.1:9/\n", "", True),
+    "real profile": (LIGHTPANDA + "  use_real_profile: true\n", "", True),
+    "browserbase": (LIGHTPANDA + "  cloud_provider: browserbase\n", "BROWSERBASE_API_KEY=bb-key\n", True),
+    "browser use key": (LIGHTPANDA, "BROWSER_USE_API_KEY=bu-key\n", True),
+    "written local": (LIGHTPANDA + "  cloud_provider: local\n", "BROWSER_USE_API_KEY=bu-key\n", False),
+}
+
+
+@pytest.mark.parametrize("name", list(LIGHTPANDA_HOMES))
+def test_doctor_lightpanda_engine_matches_main(name: str, tmp_path: Path) -> None:
+    """`browser.engine: lightpanda`: what shadows it (a CDP override, the real-profile consent, a cloud provider),
+    else whether the binary is found, with main's words and hints."""
+    config, dotenv, on_path = LIGHTPANDA_HOMES[name]
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    if on_path:
+        (tmp_path / "bin" / "lightpanda").write_text("#!/bin/sh\nexit 0\n")
+        (tmp_path / "bin" / "lightpanda").chmod(0o755)
+    files = {"config.yaml": config, **({".env": dotenv} if dotenv else {})}
+    seeded = prepare(tmp_path / "seeded", files)
+    path = {"PATH": str(tmp_path / "bin")}
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    assert new[2] != 69, new[1]
+
+    def rows(out: str) -> list[str]:
+        lines = out.replace(str(tmp_path), "<TMP>").splitlines()
+        return [line for i, line in enumerate(lines)
+                if "ightpanda" in line or (i and "ightpanda" in lines[i - 1] and line.startswith("    →"))]
+
+    assert rows(new[0]) == rows(old[0]), new[0]
+    assert rows(old[0]), old[0]

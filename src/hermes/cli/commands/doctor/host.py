@@ -26,6 +26,7 @@ from hermes.services.install import NIX_METHODS, executing_root, install_method,
 from hermes.store.maintenance import SHARED_FS, fstype, wal_reset_vulnerable
 from hermes.tools.exec import BACKENDS
 from hermes.tools.exec.policy import policy
+from hermes.tools.registry.types import ConversationState, ToolContext
 from pm import InstallError, Layout, ensure_tool, find_tool
 
 if TYPE_CHECKING:
@@ -78,8 +79,6 @@ def refuse_unbuilt(f: Facts) -> None:
     backend = checked_backend(f)
     if backend not in ("local", "docker", "modal", "managed_modal", "ssh") and not _serves_terminal(f):
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
-    if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
-        raise NotBuilt("hermes doctor (with browser.engine: lightpanda: its engine rows)")
     if _s6():
         raise NotBuilt("hermes doctor (under s6: its supervision rows)")
 
@@ -499,6 +498,38 @@ def external_tools(r: Report, f: Facts) -> None:
     else:
         r.warn("Node.js not found", "(optional; run: hermes pm install node)")
     _chromium(r, f, search)
+    _lightpanda(r, f)
+
+
+# A cloud provider's name as main's provider plugins label it.
+_CLOUD_LABELS = {"browser-use": "Browser Use", "browserbase": "Browserbase", "firecrawl": "Firecrawl"}
+
+
+def _lightpanda(r: Report, f: Facts) -> None:
+    """`main`'s `_check_lightpanda`: with `browser.engine: lightpanda`, what shadows it (in the order a browser
+    session is made: a CDP override, the real-profile consent, a cloud provider), else whether the binary is
+    found. Config-only: nothing is launched or asked."""
+    from hermes.tools import browser, runtime
+
+    tools = ToolContext(f.home, f.path, f.env, Config(f.config, f.written), "doctor", "cli", ConversationState())
+    settings = browser.read_settings(tools)
+    if settings.engine != "lightpanda":
+        return
+    reason = ""
+    if settings.cdp_override:
+        reason = "a CDP override is active (/browser connect or browser.cdp_url)"
+    elif settings.real_profile:
+        reason = "browser.use_real_profile is on (Lightpanda cannot load a Chromium profile)"
+    elif settings.cloud is not None:
+        reason = (f"cloud provider {_CLOUD_LABELS.get(settings.cloud.name, settings.cloud.name)} is selected "
+                  "(browser.cloud_provider, or auto-detected from credentials)")
+    if reason:
+        r.warn("browser.engine=lightpanda is shadowed", f"({reason})")
+        r.info("Fix: pick Lightpanda in `hermes tools` → Browser Automation, or set browser.engine: auto")
+    elif not r.check(runtime.lightpanda(f.path, f.env),
+                     ("Lightpanda", "(Hermes spawns `lightpanda serve` per browser session)"),
+                     ("Lightpanda selected but binary not found", "(browser tools will fail until it is installed)")):
+        r.info(browser.LIGHTPANDA_INSTALL)
 
 
 def _docker(r: Report, f: Facts, search: Search) -> None:
