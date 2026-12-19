@@ -175,7 +175,7 @@ hermes:pluginFiles:revoke	missing		-	As pluginFiles:changed.
 hermes:power-battery	merged	ipc:power.changed	read:main electron/main.ts:6069	Battery is part of the power state.
 hermes:power-battery:get	merged	ipc:power.state	read:main electron/main.ts:6070	As power-battery.
 hermes:power-resume	kept	ipc:power.resumed	read:main electron/main.ts:6058	Same.
-hermes:prepared-submissions:compare-and-set	missing		-	main's prepared submissions store (prepared-submissions.ts); not traced yet.
+hermes:prepared-submissions:compare-and-set	missing		-	main's native journal of prepared sends (prepared-submissions.ts, e06671bd4c, 3edb6e3e9e, 4149282e49): one private file per page origin in userData, written by atomic rename before the IPC answers, so a crash or kill right after Send cannot lose an acknowledged entry to Chromium's deferred localStorage commit; a torn file is set aside, not fatal. Here the page journals its sends in localStorage (src/session/recovery.ts recoverSends, hermes.desktop.send.v1:*): a clean quit keeps them, a crash in the seconds after Send (or while an offline backend holds the send) can lose one. Traced session 6; building it needs this host channel and the page's recovery to use it (desktop-v1's).
 hermes:prepared-submissions:read	missing		-	As prepared-submissions:compare-and-set.
 hermes:prepared-submissions:update	missing		-	As prepared-submissions:compare-and-set.
 hermes:presence	merged	ipc:power.changed	read:main electron/presence.ts:156	Idle seconds and lock state are part of the power state.
