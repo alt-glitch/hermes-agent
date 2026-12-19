@@ -26,6 +26,8 @@ UNIT_DIRS = ("~/.config/systemd/user", "/etc/systemd/user", "/etc/systemd/system
              "/usr/lib/systemd/system", "/lib/systemd/system")
 UNIT_WORDS = ("hermes-serve", "hermes-dashboard", "hermes-backend")
 LOW_FREE_BYTES = 100 << 20
+SOUL_TEMPLATE = ("# Hermes Agent Persona\n\n<!-- Edit this file to customize how Hermes communicates. -->\n\n"
+                 "You are Hermes, a helpful AI assistant.\n")
 HOG_BYTES = 1 << 30
 
 
@@ -121,12 +123,13 @@ def directory_structure(r: Report, f: Facts) -> None:
 
     r.section("Directory Structure")
     shown = f.shown
-    _exists(r, f.path, f"{shown} directory exists", f"{shown} not found")
+    _exists(r, f, f.path, f"{shown} directory exists", f"Created {shown} directory", f"{shown} not found")
     memory = f.section("memory") if f.config_exists else {}
     notes = parse_bool(memory.get("memory_enabled", True), True)
     user = parse_bool(memory.get("user_profile_enabled", True), True)
     for name in ["cron", "sessions", "logs", "skills"] + (["memories"] if notes or user else []):
-        _exists(r, f.path / name, f"{shown}/{name}/ exists", f"{shown}/{name}/ not found")
+        _exists(r, f, f.path / name, f"{shown}/{name}/ exists", f"Created {shown}/{name}/",
+                f"{shown}/{name}/ not found")
     _scratch(r, f)
     _soul(r, f)
     if not (notes or user):
@@ -134,7 +137,8 @@ def directory_structure(r: Report, f: Facts) -> None:
     else:
         memories = f.path / "memories"
         existed = memories.exists()
-        _exists(r, memories, f"{shown}/memories/ directory exists", f"{shown}/memories/ not found")
+        _exists(r, f, memories, f"{shown}/memories/ directory exists", f"Created {shown}/memories/",
+                f"{shown}/memories/ not found")
         for on, name in ((notes, "MEMORY.md"), (user, "USER.md")):
             if not (on and existed):
                 continue
@@ -147,9 +151,12 @@ def directory_structure(r: Report, f: Facts) -> None:
     checkpoint_notice(r, f)
 
 
-def _exists(r: Report, path: Path, ok: str, missing: str) -> None:
+def _exists(r: Report, f: Facts, path: Path, ok: str, created: str, missing: str) -> None:
     if path.exists():
         r.ok(ok)
+    elif f.fix:
+        path.mkdir(parents=True, exist_ok=True)
+        r.repaired(created)
     else:
         r.warn(missing, "(will be created on first use)")
 
@@ -189,6 +196,10 @@ def _soul(r: Report, f: Facts) -> None:
     soul = f.path / "SOUL.md"
     if not soul.exists():
         r.warn(f"{f.shown}/SOUL.md not found", "(create it to give Hermes a custom personality)")
+        if f.fix:
+            soul.parent.mkdir(parents=True, exist_ok=True)
+            soul.write_text(SOUL_TEMPLATE, encoding="utf-8")
+            r.repaired(f"Created {f.shown}/SOUL.md with basic template")
         return
     lines = soul.read_text(encoding="utf-8-sig").strip().splitlines()
     if any(line.strip() and not line.strip().startswith(("<!--", "-->", "#")) for line in lines):

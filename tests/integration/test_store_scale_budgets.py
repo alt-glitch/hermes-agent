@@ -43,6 +43,7 @@ class Cost:
     steps: int                       # SQLite VM instructions, in units of STEP
     repeated: int                    # the most any one statement shape ran (an N+1 shows here)
     scans: tuple[str, ...]           # full scans of messages or a full-text table
+    every_session: tuple[str, ...] = ()   # full scans of `sessions` (a sidebar page reads its own rows, not these)
 
 
 def _record(ident: str, at: float, parent: str | None = None) -> SessionRecord:
@@ -101,6 +102,29 @@ def _shape(sql: str) -> str:
     return re.sub(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b", "?", sql)
 
 
+MESSAGES = r"messages|messages_fts\w*"
+
+
+def full_scans(conn: sqlite3.Connection, sql: str, args: object, table: str) -> list[str]:
+    """The tables matching *table* that *sql* reads row by row: read off the statement's program (`EXPLAIN`), where a
+    cursor opened on a table's own b-tree, rewound to one end and stepped along it is a full scan. So an aliased table
+    (`messages m`, which the query plan calls `SCAN m`) counts; a common table expression, an index, a lookup by rowid
+    and a jump to the last row (`max(id)`) do not."""
+    roots = {page: name for name, page in conn.execute("SELECT name, rootpage FROM sqlite_master WHERE type = 'table'")
+             if re.fullmatch(table, name)}
+    cursors: dict[int, str] = {}
+    rewound: set[int] = set()
+    stepped: set[int] = set()
+    for _addr, opcode, p1, p2, *_ in conn.execute(f"EXPLAIN {sql}", args if isinstance(args, list | dict) else ()):
+        if opcode == "OpenRead" and p2 in roots:
+            cursors[p1] = roots[p2]
+        elif opcode in ("Rewind", "Last"):
+            rewound.add(p1)
+        elif opcode in ("Next", "Prev"):
+            stepped.add(p1)
+    return [f"SCAN {cursors[c]}: {sql[:120]}" for c in sorted(cursors.keys() & rewound & stepped)]
+
+
 def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
     """Run *action* (which reads through *db* as a caller does) with a statement trace and a step counter on the
     store's one connection. The lock is not held around the action: the action takes it itself."""
@@ -120,21 +144,21 @@ def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
         conn.set_trace_callback(None)
         conn.set_progress_handler(None, 0)
 
-    def plans(conn: sqlite3.Connection) -> tuple[str, ...]:
-        scans = []
+    def plans(conn: sqlite3.Connection) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        scans, every_session = [], []
         for sql in statements:
             if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
                 continue
-            for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}"):
-                if re.match(r"SCAN (messages|messages_fts\w*)\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
-                    scans.append(f"{row[3]}: {sql[:120]}")
-        return tuple(scans)
+            scans += full_scans(conn, sql, (), MESSAGES)
+            every_session += full_scans(conn, sql, (), "sessions")
+        return tuple(scans), tuple(every_session)
 
     # SQLite reports the full-text engine's own reads of its segment table as `-- ` lines: one per index segment,
     # not a statement the store runs.
     statements = [sql for sql in statements if not sql.startswith("-- ")]
     shapes = Counter(_shape(sql) for sql in statements)
-    return Cost(len(statements), steps[0], max(shapes.values(), default=0), db.read(plans)), result
+    scans, every_session = db.read(plans)
+    return Cost(len(statements), steps[0], max(shapes.values(), default=0), scans, every_session), result
 
 
 SIDEBAR = SessionQuery(filters=(Archived(False),), limit=50)
@@ -144,6 +168,10 @@ def test_the_sidebars_first_page_reads_the_freshest_not_every_conversation(home:
     cost, (rows, after) = measure(home, lambda: home.read(lambda conn: pinned_first(conn, SIDEBAR)))
     assert len(rows) == 50 and after is not None
     assert cost.scans == ()
+    # One read of every session left: the pinned lookup (`pinned = 1` has no index; one comes with the store's
+    # index builder). Finding the sessions with an untrusted stamp reads `main`'s activity index (was a full read
+    # of `sessions` a page: 3-15 ms warm, 12,011 sessions).
+    assert len(cost.every_session) <= 1, cost
     assert cost.steps <= 4_000, cost        # this build ~1,800; every conversation's activity: ~9,800
     assert cost.repeated <= 30, cost
 
@@ -176,6 +204,7 @@ def test_a_deep_sidebar_page_costs_its_own_rows(home: Database) -> None:
         lambda conn: pinned_first(conn, replace(SIDEBAR, after=after))))
     assert len(page) == 50
     assert cost.scans == ()
+    assert cost.every_session == (), cost
     assert cost.steps <= 4_000, cost        # this build ~1,600; the whole-table query: ~12,400 a page
     assert cost.repeated <= 30, cost
 

@@ -149,6 +149,21 @@ export const connectionsRows = (d: () => Driver): Rows => ({
     const missing = await d().invoke<ConnectionsResult>('connections.setPrimary', { id: 'nope' })
     expect(missing).toEqual({ ok: false, message: 'That connection is no longer saved.' })
   },
+  'connections.dial': async () => {
+    // A relay into another machine's backends: bots.e2e.test.ts. This computer's own gateway is never dialed this
+    // way (it is reached as the active connection only, so relaying never starts it), nor a connection not saved.
+    expect(await d().invoke('connections.dial', { id: 'local', profile: 'default' })).toMatchObject({
+      ok: false,
+      failure: {
+        kind: 'start-failed',
+        message: "This computer's gateway is reached as the active connection only.",
+      },
+    })
+    expect(await d().invoke('connections.dial', { id: 'nope', profile: 'default' })).toMatchObject({
+      ok: false,
+      failure: { kind: 'start-failed', message: 'That connection is no longer saved.' },
+    })
+  },
   'connections.test': async () => {
     expect(await d().invoke('connections.test', { id: 'local' })).toEqual({ ok: true })
     expect(await d().invoke('connections.test', { id: 'row-gateway' })).toMatchObject({

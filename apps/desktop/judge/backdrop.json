@@ -9,7 +9,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "23f02eb3eac3a814cdf8876ce0977d1d",
+        "revision": "83056aa0fc641b917eb9e6ea774d051f",
         "fields": [
           {
             "name": "TELEGRAM_BOT_TOKEN",
@@ -57,7 +57,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a678d4e7bb8ce0e5843c0e207b4445a2",
+        "revision": "b4e2730af38c5ff314d5d794842e13e2",
         "fields": [
           {
             "name": "DISCORD_BOT_TOKEN",
@@ -94,7 +94,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "94864fbbbfa9054299f7f2fd3758acce",
+        "revision": "3252b1c8b4a59afe01ef992ddbbd1e9f",
         "fields": [
           {
             "name": "SLACK_BOT_TOKEN",
@@ -142,7 +142,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "5f87a670317af9afb4cbc32980cc6f52",
+        "revision": "4cce2438b468e622b5577f54c7235ed9",
         "fields": [
           {
             "name": "MATTERMOST_URL",
@@ -190,7 +190,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a213d1a210131f314bd4db0e458dc6f1",
+        "revision": "44841501a080fe128db036b0818d576e",
         "fields": [
           {
             "name": "MATRIX_HOMESERVER",
@@ -282,7 +282,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "faed535251f76ca4e8376d8a8342b4eb",
+        "revision": "1be62dda13510e48d51286a53f8223ac",
         "fields": [
           {
             "name": "WHATSAPP_ENABLED",
@@ -473,7 +473,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "02fe5ebf12162e24b9ca4d33d337d31b",
+        "revision": "86b014621a965585af72972778735082",
         "fields": [
           {
             "name": "SIGNAL_HTTP_URL",
@@ -543,7 +543,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "c0806f42b9ca207100f25f1b6cb6b46c",
+        "revision": "d82fb48b39840881334dd03bfe6077fc",
         "fields": [
           {
             "name": "BLUEBUBBLES_SERVER_URL",
@@ -646,7 +646,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "919ffc44a5dc1f1884a0ca084c4a9da9",
+        "revision": "a4ea22ebb655815da759e479505f8d8d",
         "fields": [
           {
             "name": "EMAIL_ADDRESS",
@@ -738,7 +738,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "e8f5228a8367d17e0f650527a4d2e24a",
+        "revision": "67401f29836ac82cb3df1107036d23a5",
         "fields": [
           {
             "name": "TWILIO_ACCOUNT_SID",
@@ -797,7 +797,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "e0b503bd116f54fe088c8e066e4cea5e",
+        "revision": "79ac38ef0bf898a992926d4e13e477a1",
         "fields": [
           {
             "name": "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
@@ -889,7 +889,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "2a627f6cdf937955d96c75f211f3aa5f",
+        "revision": "4c2a9d67ee9d6fbede51e864797b06fd",
         "fields": [
           {
             "name": "WEBHOOK_ENABLED",
@@ -937,7 +937,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "5fff2c14c6cd915f65553255a9c1689c",
+        "revision": "ca9141292dc966563dc0ef79013c515c",
         "fields": [
           {
             "name": "A2A_AGENT_NAME",
@@ -1018,7 +1018,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "d38713aacd07e32b91721d5577d522b9",
+        "revision": "2a910629a1573c6c425ebe4fd14509d0",
         "fields": [
           {
             "name": "BUZZ_RELAY_URL",
@@ -1143,7 +1143,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "87b24d85c85d7543a57e692f020e59d9",
+        "revision": "113b994f70aeab45a2b41510cba6d243",
         "fields": [
           {
             "name": "PHOTON_PROJECT_ID",
@@ -1312,7 +1312,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "50a551f744e4df50856a6a47b78c0686",
+        "revision": "5d706d04e1df2983742fca9d60bb3f3d",
         "fields": [
           {
             "name": "IRC_SERVER",
@@ -1415,7 +1415,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "51ddd53da8420519dfb1db6855025681",
+        "revision": "a68c97c67f7bf018104346a4511c26a6",
         "fields": [
           {
             "name": "LINE_CHANNEL_ACCESS_TOKEN",
@@ -1529,7 +1529,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "54ddc944211270f90edf5fb2b3e29385",
+        "revision": "0fefe09c2a02bcea04438f1c7d3a41ce",
         "fields": [
           {
             "name": "MSGRAPH_WEBHOOK_ENABLED",
@@ -1599,7 +1599,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "c4a1720238acc001453b4bd3ade1c957",
+        "revision": "66dfcee5d60a642efbc88855ade6f707",
         "fields": [
           {
             "name": "TEAMS_CLIENT_ID",
@@ -1702,7 +1702,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "a96f37d2b440dda00fa7ab2ab55b76c3",
+        "revision": "509a41d5b4cd878890a8e160fadf9456",
         "fields": [
           {
             "name": "NTFY_TOPIC",
@@ -1783,7 +1783,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "aa69a8c76130b06f71f6f03bbfff5e4e",
+        "revision": "6b3cb402032f6171222e41df47d3b1de",
         "fields": [
           {
             "name": "RAFT_PROFILE",
@@ -1809,7 +1809,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "988e753d68676687ef74eafe84f14d5c",
+        "revision": "024c1861bbe39e8f766fa10f70975782",
         "fields": [
           {
             "name": "SIMPLEX_WS_URL",
@@ -1868,7 +1868,7 @@
         "ready": false,
         "blocked": null,
         "restart_required": false,
-        "revision": "2368c22fd097dcee255a7e1c6d8909b0",
+        "revision": "6a41502c47b4b6545be8876648078b49",
         "fields": [
           {
             "name": "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
@@ -2010,15 +2010,21 @@
     ],
     "available": [
       {
-        "name": "feishu",
-        "title": "feishu",
-        "summary": "Feishu / Lark messaging platform (DMs, groups and topics over the official lark-oapi SDK in WebSocket or webhook mode, QR scan-to-create onboarding, native images, files, audio and video, interactive approval and clarify cards, DM pairing and group @mention policies, drive document-comment replies, meeting invites, cron home-channel delivery) plus the feishu_doc / feishu_drive toolsets (feishu_doc_read, feishu_drive_list_comments, feishu_drive_list_comment_replies, feishu_drive_reply_comment, feishu_drive_add_comment). It stays idle, with no adapter and no tools offered to the model, until you set a Feishu App ID and App Secret, and then offers its tools on the Feishu platform only. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — messages, media, documents and comment threads travel between Feishu / Lark's servers (open.feishu.cn or open.larksuite.com) and your Hermes gateway using your own app ID and app secret. In webhook mode the gateway listens on a local HTTP port for Feishu's event callbacks. The plugin also downloads image and file URLs that appear in replies (SSRF-checked).",
+        "name": "hermes-mobile-app-connector",
+        "title": "Hermes Mobile",
+        "summary": "Paired mobile device capabilities (Calendar, Reminders, Health, Contacts, location, alarms and timers) and push pairing for the Hermes Agent mobile apps.",
         "badge": "official"
       },
       {
-        "name": "hermes-mobile-app-connector",
-        "title": "Hermes Mobile",
-        "summary": "Connector for the Hermes Agent mobile apps: push notifications through a push relay (APNs and FCM) for finished turns, approvals, questions, cron and webhook deliveries and gateway restarts, with end-to-end encrypted previews and Live Activity snapshots, plus a send-only `push` gateway platform (deliver: push) and the mobile_device toolset that reaches a paired phone's Calendar, Reminders, Health, Contacts, location, alarms and timers (mobile_devices, mobile_request_result, mobile_calendar_events, mobile_calendar_create, mobile_reminders_list, mobile_reminder_create, mobile_reminder_complete, mobile_reminder_update, mobile_health_summary, mobile_health_log, mobile_location, mobile_contacts_search, mobile_alarms_list, mobile_alarm_create, mobile_timer_start, mobile_alarm_cancel). Installed by default on Hermes 0.23.6 and newer; pair from the app's settings over the authenticated dashboard connection. It loads quietly with no phone paired and no relay configured, and every agent starts with no device access. Replaces the separate hermes-mobile-push and hermes-mobile-device-access plugins (it stands aside for a sending hermes-mobile-push plugin and keeps both plugins' data paths, never removing them itself). Installs one Python dependency, cryptography (>=50,<51), for encrypted previews. Disclosure — when paired, notifications, Live Activity snapshots and device wake requests are POSTed to the push relay URL you or the app configure (HERMES_MOBILE_PUSH_RELAY_URL or the pairing), carrying the install key as a bearer token that is never forwarded across redirects; previews are AES-256-GCM encrypted (a content-free alert when that is unavailable, never plaintext) and Live Activity snapshots carry only counts, times and HMAC-keyed ids, never names or text. It adds dashboard routes under /api/plugins/hermes-mobile-app-connector/ for pairing and for the phone to claim requests and post results, stores the pairing (0600), a shared preview key and a per-profile SQLite request queue under plugin-data/, and runs two background threads for push deliveries and Live Activity snapshots. Device results (calendar, health, contacts, location) enter the conversation and go to your model provider; arguments and results are pruned after 24 hours. A device request can schedule one follow-up cron reply in the same profile when its result arrives (and never chains follow-up jobs inside a cron run unless cron.allow_agent_scheduling is enabled). No telemetry, no shell commands, no self-updates.",
+        "name": "homeassistant",
+        "title": "Home Assistant",
+        "summary": "Home Assistant for Hermes Agent: a gateway platform that forwards state-change events from Home Assistant's WebSocket event bus to the agent (with domain/entity filters and per-entity cooldowns) and answers as persistent notifications, plus four tools (ha_list_entities, ha_get_state, ha_list_services, ha_call_service) that query and control devices over the REST API.",
+        "badge": "official"
+      },
+      {
+        "name": "feishu",
+        "title": "feishu",
+        "summary": "Feishu / Lark messaging platform (DMs, groups and topics over the official lark-oapi SDK in WebSocket or webhook mode, QR scan-to-create onboarding, native images, files, audio and video, interactive approval and clarify cards, DM pairing and group @mention policies, drive document-comment replies, meeting invites, cron home-channel delivery) plus the feishu_doc / feishu_drive toolsets (feishu_doc_read, feishu_drive_list_comments, feishu_drive_list_comment_replies, feishu_drive_reply_comment, feishu_drive_add_comment). It stays idle, with no adapter and no tools offered to the model, until you set a Feishu App ID and App Secret, and then offers its tools on the Feishu platform only. Formerly built into Hermes core; existing users are migrated automatically. Disclosure — messages, media, documents and comment threads travel between Feishu / Lark's servers (open.feishu.cn or open.larksuite.com) and your Hermes gateway using your own app ID and app secret. In webhook mode the gateway listens on a local HTTP port for Feishu's event callbacks. The plugin also downloads image and file URLs that appear in replies (SSRF-checked).",
         "badge": "official"
       },
       {
@@ -2633,7 +2639,12 @@
     "credits_remaining": null,
     "cycle_ends_at": null,
     "cancel_at_period_end": null,
-    "tiers": []
+    "tiers": [],
+    "can_change_plan": false,
+    "team": false,
+    "pending_tier_name": "",
+    "pending_at": "",
+    "cancellation_effective_at": ""
   },
   "memory.status": {
     "active": "",

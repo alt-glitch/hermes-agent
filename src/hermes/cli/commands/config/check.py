@@ -47,7 +47,7 @@ def check(ctx: Context) -> int:
     return 0
 
 
-def toolset_warnings(ctx: Context, written: Mapping[str, Any]) -> list[str]:
+def toolset_warnings(ctx: Context[object], written: Mapping[str, Any]) -> list[str]:
     """The saved `platform_toolsets` judged against this build's toolsets, the bundled plugin toolsets and
     the toolsets of the profile's enabled plugins (`hermes.tools.toolsets.saved_warnings`)."""
     toolsets = written.get("platform_toolsets")

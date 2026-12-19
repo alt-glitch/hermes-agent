@@ -18,6 +18,8 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `config`: the config schema as data, `config.yaml` edits by node span, `EnvFile`, the effective
   layers, `ConfigStore` (locked read-modify-write, secret routing) and the migration ladder.
 - `endpoint`: `Endpoint` (one URL identity) and `ProviderId` (one provider alias table).
+- `silence`: a reply that is only a silence marker (`[SILENT]`, `NO_REPLY`, ...), or closes with one: what a
+  delivery door hands on (`delivered`).
 - `text`: `strip_ansi` and the display sanitizers, `split_message` (fence-aware, never over limit).
 - `redact`: `Redactor`, `Redacted` and `cap` (truncation takes only redacted text).
 - `i18n`: the user-facing strings in the user's language (`Strings`, `locales/<lang>.yaml`).
@@ -79,6 +81,7 @@ __all__ = [
     "scalars",
     "scope",
     "secret",
+    "silence",
     "skins",
     "text",
     "tls",

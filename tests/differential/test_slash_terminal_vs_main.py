@@ -613,9 +613,9 @@ USAGE_WORDS = ("main's /curator and /kanban parse with a bare argparse parser (`
                "`hermes kanban` themselves, so it reads in their words, which main's own CLI prints for the same "
                "mistake (`hermes curator bogus`), under main's `⚠ /kanban usage error` heading.")
 INTENDED |= dict.fromkeys(("/curator bogus", "/kanban show", "/kanban bogus"), USAGE_WORDS)
-CLI_CURATOR = ("`hermes curator status` and `pin` print the rewrite's own words, not main's (`curator: ENABLED`, runs, "
-               "intervals, managed-skill counts; main records a pin for a skill it does not know): a gap in the CLI's "
-               "curator (src/hermes/cli/commands/curator.py), which /curator runs; reported in plans/slash.md.")
+CLI_CURATOR = ("`hermes curator status` and `pin`, which /curator runs, compared word for word (no board masking): "
+               "`curator: ENABLED`, runs, intervals, managed-skill counts, and a pin for a skill main does not know "
+               "(cli-v1's curator parity, tests/differential/test_cli_curator_vs_main.py).")
 WAITING |= dict.fromkeys(("/curator", "/curator status", "/curator pin no-such-skill"), CLI_CURATOR)
 
 
@@ -646,7 +646,6 @@ def test_curator_and_kanban_usage_errors_are_marked_as_in_main(subcommands: Any,
     assert "is not a `hermes" in ours or "the following arguments are required: task_id" in ours
 
 
-@pytest.mark.xfail(reason=CLI_CURATOR, strict=True)
 @pytest.mark.parametrize("line", [line for line in SUBCOMMAND_LINES if line in WAITING])
 def test_curator_reads_as_mains(subcommands: Any, line: str) -> None:
     theirs, ours = subcommands[line]

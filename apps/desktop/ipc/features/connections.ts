@@ -8,7 +8,7 @@
 
 import * as s from '../schema.ts'
 import { id, invoke, out, profileId, push } from '../define.ts'
-import type { BackendFailure } from '../types.ts'
+import type { BackendFailure, ConnectResult } from '../types.ts'
 
 export type ConnectionKind = 'local' | 'remote' | 'cloud' | 'ssh'
 
@@ -173,6 +173,12 @@ const draft = s.object({
 export const connectionsChannels = {
   'connections.authentication': invoke(s.string({ max: 2048 }), out<GatewayAuthentication | null>()),
   'connections.list': invoke(s.none, out<ConnectionsView>()),
+  /**
+   * Dial `profile` on a saved connection other than the active one, for Bot Mode's relay between machines
+   * (main's `host.requestProfile` on a registry route). This computer's own gateway is refused: it is reached
+   * as the active connection only, so relaying never starts it.
+   */
+  'connections.dial': invoke(s.object({ id, profile: profileId }), out<ConnectResult>()),
   /** User-requested keychain retry for legacy imports only. No renderer-provided secrets. */
   'connections.recover': invoke(s.none, out<ConnectionsResult>()),
   /** Creates (no `id`) or edits a connection; fields left out of an edit keep their value. */

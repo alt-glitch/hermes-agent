@@ -35,7 +35,9 @@ def test_curator_declared_management_and_recovery(tmp_path: Path) -> None:
     assert "1 archived" in run("run", "--dry-run")
     assert not state.exists() and (source / "SKILL.md").read_text() == text
     run("lock", "notes")
-    assert "locked" in run("archive", "notes", code=1)
+    # A lock stops the agent and the curator, not the person: main archives and restores a locked skill by hand.
+    assert "archived to" in run("archive", "notes")
+    assert "restored to" in run("restore", "notes")
     run("unlock", "notes")
     run("pin", "notes")
     assert "pinned" in run("archive", "notes", code=1)
@@ -49,8 +51,8 @@ def test_curator_declared_management_and_recovery(tmp_path: Path) -> None:
     assert (source / "SKILL.md").read_text() == text
     assert json.loads(usage.read_text())["notes"]["state"] == "active"
     ledger = [json.loads(line) for line in (root / ".curator_ledger.jsonl").read_text().splitlines()]
-    assert [(entry["action"], entry["actor"]) for entry in ledger] == [("archive", "user"), ("restore", "user")]
+    assert [(entry["action"], entry["actor"]) for entry in ledger] == [("archive", "user"), ("restore", "user")] * 2
     run("pause")
-    assert "paused" in run("status")
+    assert run("status").startswith("curator: PAUSED\n")
     run("resume")
-    assert "active" in run("status")
+    assert run("status").startswith("curator: ENABLED\n")

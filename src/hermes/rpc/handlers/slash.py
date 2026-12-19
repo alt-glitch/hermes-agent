@@ -28,6 +28,7 @@ from hermes.agent import (
     SessionOptions,
 )
 from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
+from hermes.agent.compaction.partial import Preview, preview
 from hermes.agent.notices import skills_reloaded
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
@@ -265,15 +266,21 @@ class ServerHost:
             raise ValueError(failure.message) from None
         return taken, rewound.text, len(rewound.removed)
 
-    def compress(self, focus: str | None) -> CompactionReport:
+    def compress(self, focus: str | None, keep: int | None = None) -> CompactionReport:
         """`sessions.compress` without its client's review check (the user typed the command just now)."""
         key = self._session
         if key is None or not self._stored():
             raise ValueError("no active session for /compress")
         try:
-            return compact_now(self._services, key, focus)
+            return compact_now(self._services, key, focus, keep=keep)
         except Fail as failure:
             raise ValueError(failure.message) from None
+
+    def compress_preview(self, keep: int | None, *, spoken: bool) -> Preview:
+        key = self._session
+        if key is None or not self._stored():
+            return preview((), 0, keep)
+        return self._services.engine.compaction_preview(key, keep, spoken=spoken)
 
     def goals(self) -> GoalManager | None:
         """The conversation's standing goal, in this profile's state.db (`goals.max_turns` its budget)."""

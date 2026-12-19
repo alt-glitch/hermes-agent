@@ -6,27 +6,27 @@ Gallery `/home/dev/workspaces/_refs/tmp/panels/gallery/` (each finished screen b
 Judge: `_refs/tmp/panels/bin/judge.sh NAME [scenario...]` (logs `_refs/tmp/panels/judge/NAME.log`).
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes from this file plus `git log rw/panels`.
 
-## Progress board (updated each slice; 2026-12-15 02:55 UTC)
-- Merge points     MP1-MP3 + MP6 landed. MP7 (Execution backend + MCP sign-in sessions) and the billing slice are one
-                   candidate now: rw/panels 5f3b38239f. Evidence so far below ("Merge points"); waiting on
-                   bin/s6-chain.sh (mpwt at 326c76bf41: E2E sb2 billing-keep-going/billing/settings, then full7)
-                   and bin/s7-e2e.sh (live tree: E2E sb3 mcp-signin, judge s7 settings/routes portal).
-- Routes fidelity  [#######---] connections, messaging equal; capabilities 0.18% px (Radio row, catalogue error);
-                               left: Skills tab on main's catalogue, desktop plugins as Market cards, design-system.
-- Onboarding       [######----] splash cover + newcomer landing done; left: onboarding chat run + setup guide (no RPC).
-- MCP              [########--] 13/17 (key, status, health toasts, bearer, login session poll/cancel); left: oauth
-                               callback relay (remote gateway), servers.test cached tools, reload, status pills.
+## Progress board (updated each slice; 2026-12-19 10:45 UTC)
+- Merge points     MP1-MP3 + MP6 landed. MP10 RECORDED at 547372c127 (supersedes MP9 e0d0afb803, MP8, MP7): land
+                   MP10 (+ 55ce299857, 51be3283b1 after it, for the next MP). Full suite pending: full8 re-queued
+                   10:37 at 547372c127 (bin/full8.sh -> tmp/panels/full8.out). Post-merge E2E pending
+                   (post-merge-e2e.out). Integration batch run is the evidence otherwise (LEAD-1215 1).
+- Routes fidelity  [#######---] connections, messaging equal; capabilities 0.18% px; Market shows left-out plugins'
+                               sentence (51be3283b1). Left: Skills tab on main's catalogue, desktop plugins as Market
+                               cards, design-system (a component gallery route; low value).
+- Onboarding       [######----] splash cover + newcomer landing done; onboarding run + setup guide SIZED (see task list).
+- MCP              [#########-] live-first test + refresh, OAuth-without-token, oauth relay backend (547372c127);
+                               desktop relay half waits on desktop-host's receiver (asked desktop-host.md 10:55).
 - Vault            [#######---] 8/12; manager fill/unlock_prompt/code/save_login are tools'.
-- Billing          [#########-] 11/11 backend + desktop plans view (3c5617f952);: state, charge, charge_status, auto_reload, keep_going, step_up
-                               (providers.login step_up), subscription.preview/change/resume/upgrade; desktop Keep
-                               going switch with in-row approval. Left: desktop plans view (main plans-view.tsx +
-                               use-subscription-change: needs tier ids/order/pending change on billing.state),
-                               monthly-cap headroom (payload.remainingUsd), the terminal UI's billing screens.
-- Pets             [########--] wire count is an artefact; left: pet.thumb url, info revision.
-- Voice            [####------] 7/17.
-- Toolsets         [######----] terminal picker + Settings Execution backend done; left: computer use, toolset config panel.
+- Billing          [##########] backend 11/11; desktop Plans view, bview=plans, Keep going, monthly cap row; keepGoing
+                               {enabled} fix. Left: the terminal UI's billing screens (not panels'); coverage+shuffle due.
+- Pets             [#########-] pets.thumb + gallery frames (queued 3 at a time); left: info revision (reproduce first).
+- Voice            [########--] audited: the 7/17 is a wire artefact; ElevenLabs account voices built (0ee1b59072).
+                               Left: stt/tts warm-up leases (asked tools-speech.md 10:30).
+- Toolsets         [######----] terminal picker + Execution backend done; left: computer use, toolset config panel.
 - Memory settings  [##########] done (MP1).
-- SSH Update all   [----------]; Telemetry check [----------].
+- SSH Update all   [#---------] sized (needs desktop-v1 main process + shipping's local apply + a remote update RPC).
+- Telemetry        owned by desktop-v1-telem; nothing left for panels beyond the ledger reader (8d362cd707).
 
 ## Resume 2026-12-19 08:40 (session 6, after the weekly usage limit + reboot; LEAD-1219)
 - Worktree clean at 5f3b38239f; integration still d2b7a2f0f0 (already merged).
@@ -55,6 +55,33 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
 - rows7 (full7's failing rows alone, load 80): agent_patterns 2/0, core_optional_native 3/0; cli_profile_vs_main
   ERROR at teardown "left processes" = main's own python children on its home at load 80 (cli's file, not this
   slice); compaction/vault/setup still running.
+- 5bea207654 lint (slop hermes.rpc ruff 11>9 from my long lines, back to 9). 87d50069ab pets.thumb (main pet.thumb:
+  idle frame data URI, pets/.thumbs cache, Petdex-only fetch) + gallery cards draw it; py test_rpc_pets +2.
+- mp8.sh (detached, mp8.out): checks-s16 at de68b3ff29 clean but slop (fixed 5bea207654) + casts (desktop-v1's);
+  desktop 670/0; py area suites running.
+- 0ee1b59072 voice.elevenlabs_voices (main /api/audio/elevenlabs/voices) + the ElevenLabs voice ID combobox lists
+  the account's voices. py test_rpc_voice +1 (stand-in), E2E voice-voices vv1 pass. NOTE: vv1 ran while another
+  worker's Electron was up (7 processes): check `pgrep -f electron/dist/electron` is 0 BEFORE each E2E batch.
+- After MP10 (review): 55ce299857 pets thumbs queued 3 at a time + refused folder answers no thumb + list
+  assertion after a cached thumb; 51be3283b1 Market card shows plugins-v1's `unavailable` sentence and no install
+  (plugins.e2e moved its review step off accent-picker, which is now left out). PENDING evidence: post-merge E2E
+  batch (bin/post-merge-e2e.sh, detached, waits for no Electron: pm1 plugins capabilities deep-links
+  desktop-plugins built-in-features billing-plans mcp mcp-signin pets settings; pm2 flows) -> post-merge-e2e.out,
+  e2e/pm1.log, pm2.log; cli_profile_vs_main whole file -> rows9.log (full7's "delete, the root's state.db" rows
+  were never rerun). Until pm1 passes, MP10 has NO Electron E2E after the 25c222ef28 merge.
+  DUE: per subsystem (billing, pets): branch coverage against 75% and three shuffled single-process runs.
+- NEXT (in order, 2026-12-19 10:40): (1) Skills tab on main's catalogue: main skills-tab.tsx 555 + catalog/
+  skill-catalog.tsx 388 over catalog-browser (installed + official + hub feed; bulk "Disable unused" menu; detail
+  pane with the editor; lock indicator). Reuse market/catalog-toolbar + catalog-card (generalise CatalogCard's entry
+  to the fields it reads). 8 E2E in capabilities.e2e/deep-links/plugins select [data-skill]/[data-offer] .cap-open:
+  keep those attributes on the new cards or move the selectors in the same commit. (2) The desktop half of the MCP
+  relay once desktop-host names its receiver channel (desktop-host.md "From panels" 10:55): mcp.tsx passes
+  client_redirect_uri when the backend is remote, relays the query via mcp.login.callback. (3) Desktop plugins as
+  Market cards (main mergePluginPackages: a package's desktop half joins its agent plugin; standalone ones keep a
+  row with an on/off and remove). (4) Onboarding sessionless guide (sized above). (5) SSH Update all (sized above;
+  needs desktop-v1 + shipping). (6) STT/TTS leases (waiting on tools-speech). (7) toolset config panel, computer use.
+  Telemetry consent/settings: owned and inventoried by desktop-v1-telem (plans/desktop-v1-telem.md); nothing left for
+  panels beyond the ledger reader (8d362cd707).
 - TODO for MP7: checks-s15, just desktop test, E2E first-splash/introduction/usage-stats/built-in-features/settings,
   judge s7 per-capture, rerun full7's non-ENV rows alone, full8 (setsid) at the MP7 head.
 
@@ -144,7 +171,61 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
 
 ## Merge points (newest first)
 
-- MP7 RECORDED 2026-12-19 (full suite pending), head 4314615774 on integration d2b7a2f0f0 (merged; integration has not
+- MP10 RECORDED 2026-12-19 10:37 (full suite pending), head 547372c127 = MP9 + 547372c127 MCP OAuth relay for remote
+  backends (mcp.login client_redirect_uri + mcp.login.callback; one acceptance rule for the backend listener and
+  the relay). SUPERSEDES MP9/MP8/MP7: land MP10. Integration unchanged since the MP9 merge (25c222ef28).
+  Evidence at 547372c127: checks.sh s20 ALL CLEAN except `just types` renderer casts 45>42 (desktop-v1's);
+  contract/tern --check 0; MCP area py 88 passed 0 failed with main set (signin incl. relay, keys/status, rpc,
+  manage, cli, cli oauth, tools mcp, key differential). Everything else as MP9 (no desktop/renderer change since
+  c0b01c3f33: the desktop does not send client_redirect_uri yet). NO Electron E2E has run after the 25c222ef28
+  merge yet (m9/bp5 were before it): post-merge batch pending (see the review note above NEXT); the
+  cli_profile_vs_main base claim rests on full15 failing other rows of that file, rows9 reruns it whole. full8 re-queued 10:37 at 547372c127.
+  Say when landing: MP9's (1)-(12), plus (13) the desktop half of the relay waits on desktop-host (asked in
+  desktop-host.md 10:55).
+
+- MP9 (SUPERSEDED by MP10) RECORDED 2026-12-19 10:40 (full suite pending), head e0d0afb803 = MP8 + 0ee1b59072 ElevenLabs account voices +
+  c0b01c3f33 MCP dialog (live tools on open when a chat holds the server; Test sends refresh: true = main's explicit
+  refresh) + merge of rewrite/first-principles 25c222ef28 (14a3c29b9f; only contract.ts/tern bundle conflicted:
+  regenerated, --check 0) + d4cfee63ed (boundaries + any_map from the voices read, back to baseline) + e0d0afb803
+  (pets.thumb on the read lane: the plugin pool is 2). SUPERSEDES MP8 and MP7: land MP9.
+  Evidence: checks.sh s19 at e0d0afb803 ALL CLEAN except `just types` renderer casts 45>42 (desktop-v1's, LEAD-1219 3);
+  contract/tern --check 0; just desktop test 670/0 + renderer 669-670/0-1 (settings.test.ts concurrency timeout at
+  load 73 once, 3/3 alone; 670/0 at 14a3c29b9f); tern tests 25/0; just tui test 210/1 = "/verbose focus" (the
+  terminal UI's; integration's own tui-b20.log at 10:00 has the same failure: base); area py 112 passed 0 failed
+  with main set at 14a3c29b9f (billing + differential, mcp x6 + key differential, pets + studio, voice, memory
+  status, terminal backends; py-s18.log), voice/tts + pets re-run green after d4cfee63ed/e0d0afb803; judge s10 at
+  14a3c29b9f: settings 14/24 + routes 11/15 structure-equal (= s9; billing equal), first-launch/no-provider differ
+  only by main's Classic switch; E2E m9 at c0b01c3f33: mcp (incl. live-tools test) + mcp-signin + pets + pet-studio
+  + settings + voice + voice-voices 63/1, the 1 = flows.e2e "resume after the app restarts" (desktop-v1's file,
+  pulled in by voice.e2e's import; "timed out waiting for the first window" at load ~80); bp5 billing 4/0.
+  setup differential alone: exactly the 3 known ENV rows (existing-quick, first-blank-finish, first-blank-walk);
+  cli_profile_vs_main rows are in integration's own full15 (base). full8 re-queued at e0d0afb803.
+  Say when landing: MP8's (1)-(10), plus (11) Hub.live in tools/mcp/hub.py, tts/voices.py + handlers/voice.py,
+  tools/media/petdex.py are outside my ownership list (additive; notes in deps-mcp.md, tools-speech.md);
+  (12) the Portal stand-in's keepGoingOnCredits shape changed (told core-v1.md, slash.md).
+
+- MP8 (SUPERSEDED by MP9) RECORDED 2026-12-19 09:52 (full suite pending), head 87d50069ab on integration d2b7a2f0f0 (unchanged since). =
+  MP7 + 1038aa88be billing overview fixes (keepGoingOnCredits {enabled}, grandfathered tier, org_id) + 3c5617f952 /
+  602d8a802e desktop Plans view (Choose / in-app downgrade with quote / Undo / Verify-to-continue step-up /
+  bview=plans) + 52d7d0fad1 mcp.probe live-first + OAuth-without-token + de68b3ff29 monthly cap row +
+  5bea207654 lint + 87d50069ab pets.thumb. SUPERSEDES MP7 (land this one).
+  Evidence at 87d50069ab: checks.sh s17 ALL CLEAN except `just types` renderer casts 45>42 (desktop-v1's, LEAD-1219 3)
+  (checks-s17.log); contract/tern --check 0; just desktop test host 670/0, renderer 669/1 = settings.test.ts
+  "concurrent settings changes" 5 s timeout at load 73 (not touched here; 3/3 alone); renderer property incl.
+  billing-plans 10, telemetry/first-splash/landing; area py 99 passed 0 failed with main set (py-s16/s17: billing
+  writes + differential vs main, mcp keys/status/signin/rpc/manage/cli + key differential, pets + pet studio);
+  E2E bp5 billing-plans + billing + billing-keep-going 4/0; s15 (first-splash, introduction, usage-stats,
+  built-in-features, settings, plugins) 20/0 at 8d362cd707; replays red: 5 plan rules, keep-going bare bool, MCP
+  live path dropped, token check dropped. Full suite: full8 re-queued at 87d50069ab (09:56), no slot yet;
+  integration's batch run is the evidence (LEAD-1215 1). full7 rows alone: agent_patterns, core_optional_native,
+  compaction pass; vault + setup = known ENV rows; cli_profile_vs_main teardown "left processes" = main's own
+  python children at load 80 (cli's file).
+  Say when landing: as MP7 (1)-(6), plus (7) RefusalLine now offers "Verify to continue" for insufficient_scope
+  anywhere it is used; (8) the Plans view keeps its back arrow on direct entry (main hides it for a breadcrumb we
+  do not have); (9) mcp.probe compares url/command/args before trusting a live connection (stricter than main);
+  (10) the gallery pet thumbnail has no Electron E2E (online gallery needs petdex.dev).
+
+- MP7 (SUPERSEDED by MP8) RECORDED 2026-12-19 (full suite pending), head 4314615774 on integration d2b7a2f0f0 (merged; integration has not
   moved). = c12ea46913 (Execution backend row, MCP sign-in sessions) + billing (nous_portal client, billing writes,
   step-up, subscription routes, overview plan fields, Keep going switch) + 5f3b38239f e2e fix + 8d362cd707 TS type rows
   back to baseline (LEAD-1219 item 3) + 4314615774 judge backdrop billing.state re-recorded.
@@ -328,6 +409,14 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
     first-launch: our bell shows "1", main none).
   - [ ] Main's onboarding chat run (onboarding.start / first-task card) and setup guide: absent in the rewrite
     (no RPC). Size it; the splash should then wait for it (existing-user.ts setupRunning).
+  - Sized 2026-12-19: main tui_gateway/methods_onboarding.py (386 lines: onboarding.state/set_run/start/skip/ended;
+    run flag + first-chat flag in the ROOT profile's config.yaml whatever profile the backend runs; `eligible` = the
+    desktop's local backend with something to carry the first chat; main is mid-migration from the conversational
+    run to a sessionless setup guide: _retire_conversational_runs, guide_progress) + hermes_cli/onboarding_run.py,
+    install_state.py, onboarding_due + desktop components/onboarding/* (4.4k lines) + first-run/* (711: kickoff,
+    intro, assembly with window.size from desktop-host 909f8b9d7a). Touches core sessions (the opening turn),
+    services-setup (provider), desktop-v1 (composer/chat). A slice of its own (several sessions); start with the
+    sessionless guide state (onboarding.state {run, eligible, guide progress} + set_run) as main is heading there.
 - [ ] settings captures that differ and are mine: config-memory (equal since MP1), config-voice (only the gpt-live
       voice combobox name: main's is its placeholder "Not set", ours the setting's label; kept, accessibility),
       vault (above), plugins (bundled security-guidance declares settings). about (trailing period) and system
@@ -404,6 +493,14 @@ Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-14). A fresh agent resumes
       main ("Built-in only" + runnable providers + the saved one). py tests/integration/test_rpc_memory_status.py 9
       pass; e2e memory-settings.e2e (written, to run); judge config-memory structure differs -> equal.
 - [ ] SSH host install and update (desktop-v1 built 52826820d9 + 225ea295ce; left: Update all fan-out, recovery journal)
+  - Sized 2026-12-19: main's Update all (connections-registry.tsx updateAll -> ipc hermes:connections:update-all ->
+    electron/update-order.ts updateAllConnections) confirms naming every machine by kind, then runs remotes before
+    the local handoff: ssh -> managed SSH update (ours: connections.updateManaged exists), remote gateway -> POST
+    /api/hermes/update on that backend (no rewrite equivalent found), local -> applyUpdates (app self-update:
+    shipping's), cloud skipped (platform updates it); onlyTargets binds each listed id to its endpoint (a row since
+    pointed elsewhere = skipped 'target-changed'); one toast per row. Needs a main-process channel (desktop-v1's
+    main/connections) + a remote-gateway update RPC + shipping's local apply: not renderer-only. Next owner talk:
+    desktop-v1 + shipping.
 - [ ] telemetry consent and settings as main (desktop-v1 merged e9fd6ec026): verify against main, close gaps
 ### 3. Proof per merge point
 - checks.sh, just typecheck/lint/fmt-check, desktop property/integration, my E2E files, judge, Python targeted suites.

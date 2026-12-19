@@ -7,7 +7,6 @@ and credentials go to `.env`; a literal credential at a config path is saved to 
 before anything is written.
 """
 
-import os
 import shutil
 import subprocess
 import sys
@@ -31,6 +30,7 @@ from hermes.cli.context import NotBuilt
 from hermes.core.config.secret_refs import other_endpoint_reads
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import FileLock
+from hermes.services.setup.files import seed_config
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -299,12 +299,7 @@ def _unset(p: Profile, key: str) -> None:
 def edit(ctx: Context) -> int:
     config = ctx.home.path / "config.yaml"
     if not config.exists():
-        config.parent.mkdir(parents=True, exist_ok=True)
-        template = install_root() / "cli-config.yaml.example"
-        if not template.exists():
-            raise NotBuilt("hermes config edit (without cli-config.yaml.example beside the install)")
-        shutil.copy2(template, config)
-        os.chmod(config, 0o600)
+        seed_config(config, install_root() / "cli-config.yaml.example")
         print(f"Created {config}")
     candidates = (
         ["notepad", "code", "vim", "vi", "nano"]

@@ -1,11 +1,12 @@
 """`hermes kanban`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import SUPPRESS, A, C, S, T, handlers
+from hermes.cli.spec import SUPPRESS, A, C, S, T, group_help, handlers
 
 _kanban = handlers('hermes.services.kanban')
 
 NODES = (
     C(('kanban',),
+      handler=group_help('main'),
       help='Multi-profile collaboration board (tasks, links, comments)',
       description='Durable SQLite-backed task board shared across Hermes profiles. Tasks are claimed atomically, can depend on other tasks, and are executed by a named profile in an isolated workspace. See https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban.',
       arguments=(
@@ -16,6 +17,7 @@ NODES = (
       handler=_kanban('init_command'),
       help='Create kanban.db if missing (idempotent)'),
     C(('kanban', 'boards'),
+      handler=_kanban('boards_list_command'),
       help='Manage kanban boards (one board per project / workstream)',
       description="Boards let you separate unrelated streams of work (projects, repos, domains) into isolated queues. Each board has its own DB, workspaces directory, and dispatcher loop — tasks on one board cannot collide with tasks on another. The first board is 'default' and always exists.",
       arguments=(
