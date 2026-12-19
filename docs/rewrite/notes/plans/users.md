@@ -11,10 +11,52 @@ Worker `users`. Worktree `/home/dev/workspaces/_refs/wt2/users`, branch `rw/user
 Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1213/{agent_store,ship_quality,critic}.md`.
 
 ## Merge points
+> **full-mp16 (detached, queued ~13:40Z at 3ccdfe36bc; full-mp15 cancelled before it got a slot):**
+> `tmp/users/scripts/queue_full.sh full-mp16` runs the wt2/users working tree: do not change wt2/users until `rc=`
+> appears in `tmp/users/runs/full-mp16.txt`. a16 done (MP16 below).
+> **full-mp13b ENDED 10:41Z (rc=1, cut at 7200 s: shards 2, 4, 5 TIMEOUT at load ~60):** finished shards 4368 passed,
+> 11 failed + 1 error: redact linear x4, ts02 linear (load, known), fallback chain + vault (env, known), and
+> profile_vs_main[delete root state.db], gateway_session property, pet_studio remix, plan_limits[openai-codex]: those
+> four files alone at 2d8b5c1ff9: 298 passed (`runs/f13r`). The repair_prompts json pair did not fail there. Not
+> evidence for the cut shards; full suite still pending. Was:
 > **Full run full-mp13b (detached, slot 1 from 08:41Z 19-12, at 2d8b5c1ff9):** full-mp13 died with the 15-12 usage
 > limit/reboot. `tmp/users/scripts/queue_full.sh full-mp13b` runs the wt2/users WORKING TREE; output + `rc=` in
 > `tmp/users/runs/full-mp13b.txt`. Do not merge, check out, edit or `just install` in wt2/users until rc= appears;
 > work in tmp/users/next (rw/users-next). On resume: `pgrep -af 'queue_full.sh full-mp13b'` or the rc line; READ it.
+- **MP16 = `3ccdfe36bc` (LANDABLE, supersedes MP15/MP14; full suite full-mp16 queued, pending per LEAD-1215 item
+  1):** rw/users = users-dev = rw/users-next = MP15 d4138daf28 + 84cce70cf1 (harness 49 vault side: a vault
+  one-time code masked as a whole run until it expires, not as a substring; real-Chromium test red with the old
+  line) + integration 25c222ef28 merged (75ea0980d4, textually clean; MP13 landed in batch 19) + 3ccdfe36bc
+  (units.seconds instead of a brand call: py_types brand_call back to 0). checks.sh at 3ccdfe36bc
+  (`checks-mp16.txt` + ty/py_types rerun after the fix): clean but the base's 3 TS rows. Area battery `runs/a16`
+  (160 files: store, rpc, sessions CLI vs main, backup, setup, migrate, browser vault, resume route, agent
+  session, scale budgets): 1959 passed, 3 failed = setup_vs_main's base rows (all-extras venv). Shuffled x3 of
+  the new test files: 19 passed each, nothing left. Crossing of home-b at d4138daf28 (`homes_cross_mp15.txt`):
+  update rc 0, the rewrite's read battery writes nothing new, back to main rc 0, main's battery as before.
+- **MP15 = `d4138daf28` (LANDABLE, supersedes MP14; full suite full-mp15 queued 11:52Z, waits for a slot):**
+  rw/users = users-dev = rw/users-next = MP14 21c5082d0a + af3c68a594 (an index another server built while this
+  one settled is left alone, no notice; red with the check off) + d4138daf28 (a resumed session whose stored
+  provider has no credentials here runs on the configured route, as main keeps the ambient ones: Nous/OpenRouter
+  rows on a home now set up with its own endpoint resumed with exit 1 before; differential
+  test_agent_resume_route_vs_main 3, red before `runs/rr1`, green `runs/rr2`; touches core's agent/setup.py
+  `_session_route` only, note in core-v1.md). checks.sh at d4138daf28 (`checks-mp15.txt`): clean but the base's 3
+  TS rows. Area: `runs/a15` 57 passed (agent session, index build, rpc model switch/options, rescue, the new
+  differential); `runs/rr3` resume suites 101 passed + the test fixed in d4138daf28 (test_agent_session's
+  anthropic resume now holds a key: main's behaviour needs one; assertions unchanged); e2e test_cli_tui setup
+  case passes. Bridge + crossing on this tree: 6 passed (`runs/br6`). Integration unchanged at d2b7a2f0f0.
+- **MP14 = `21c5082d0a` on rw/users-next (LANDABLE; full suite pending per LEAD-1215 item 1, MP13's full-mp13b is
+  running at its base):** = MP13 2d8b5c1ff9 + 7d680cd515 (a server builds the history indexes only after serving
+  60 s: short-lived TUI/-q servers no longer start and throw away the scan; scale's 02:55 note) + a4dd6df3cd (a
+  backup restored into the live state.db, `hermes import` or shipping's update guard, makes the build give way:
+  `store.db.giving_way` in `restore_into`) + f8f102b299 (first-time terminal setup's "Coming from another agent?"
+  step says plainly that importing is left out, then the chooser; SPEC W7 migrate finding) + 21c5082d0a (ty
+  annotation). Integration has not moved (d2b7a2f0f0), nothing to merge. checks.sh (`checks-mp14.txt` + ty rerun
+  after 21c5082d0a): ty/ruff/boundaries/patterns clean, slop 0, type rows 0, just typecheck/lint/fmt 0, just types
+  the base's 3 TS rows (desktop-v1/panels). Area battery `runs/a14` (156 files: store, rpc, sessions CLI vs main,
+  backup, setup, migrate): 1911 passed, 7 failed: setup_vs_main 3 = the base's (all-extras venv, `runs/n4`);
+  rpc drop-mid-turn, rpc stop-latency, repair_prompts_vs_main json x2: all 42 pass alone (`runs/a14r`), json
+  cases 4 copies in parallel 2/2 each (load ~60 in the battery). New tests: test_store_state_indexes (settle,
+  restore mid-build; each red with its fix off), test_setup_another_agent 3.
 - **MP13 = `2d8b5c1ff9` (LANDABLE; full suite pending per LEAD-1215 item 1):** [19-12 08:55: re-gated with the new checks.sh (`just types` added, LEAD-1219 item 3) in tmp/users/next at the same commit: ty/ruff/boundaries/patterns clean, slop 0, type rows 0, just typecheck/lint/fmt 0, just types 3 rows = the base's (renderer casts/record/jsonParse: desktop-v1, panels), `checks-mp13e.txt`.] rw/users = users-dev = rw/users-next
   = 2b7916707b (below) + c312f0c17c (the per-open column check reads only the declared tables: the sqlite_master
   join connected the full-text tables on every open, so a damaged FTS sent the file to repair; new case red with
@@ -128,16 +170,39 @@ Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1
   for the disk (they do not make it give way: the desktop polls every 5-15 s, so reads giving way would starve it).
 - a4dd6df3cd a backup restored into the live state.db (`hermes import`, shipping's update guard) makes the index
   build give way (`store.db.giving_way` in `restore_into`); red without it; backup suites 60 passed (`runs/n2`).
-- [~] shipping's review ask: static review written to shipping.md "From users" 09:15 (fine; the build interaction
-      fixed above; holder scan exists). Left: bridge + crossing files on rw/shipping >= ae8dc6a1f1 (trial merge
-      under tmp/users), after full-mp13b's bridge shard (shared `_refs/bridge` fixture).
+- [x] shipping's review ask: static review (shipping.md "From users" 09:15) and the bridge run (12:20).
 - f8f102b299 SPEC W7 "Coming from another agent?" setup step (agent-importers left out): first-time terminal
   setup names what it found + the same NOT_HERE sentence as `hermes migrate`, then the chooser
   (test_setup_another_agent 3; REASONS row extended). Setup/migrate suites `runs/n3`: 621 passed, 4 failed in
   test_services_setup_vs_main (all-extras venv rows known in telemetry.md/terminal-v1.md). Checked: the base's setup code in the same tree
   fails the same 3 (existing-quick, first-blank-finish/-walk; `runs/n4`); at f8f102b299 twice: 3 the same, and once
   a 4th that changes scenario between runs (first-full-left-terminal, first-own-left: pty screen timing under load).
-- [ ] then (b) version-probe memo, (c) watchdog leases.
+- af3c68a594 (after MP14, advisor): a build that begins after another server finished leaves the indexes and says
+  nothing (missing() asked inside the write lock); red with the check off.
+- e2e test_cli_tui setup case passes at 21c5082d0a (needed `just tui build` in next; real HOME has ~/.claude).
+- [~] resume route (cli-v1.md 477, unowned; note in core-v1.md 10:35): probe `tmp/users/route/probe2.py`, results
+  p2/p3: main's `chat -q --resume` sends the turn to the CONFIGURED endpoint with the CONFIGURED model whenever the
+  stored provider (nous/openrouter) has no credentials (R1-R3), and also, observed, for a keyed or custom stored
+  route (R4/R5: prints "Model restored from session" but the turn goes to config's route; not copied: likely main's
+  -q ordering, the REPL/TUI restore). This tree failed R1-R3 (rc 1, tried the real provider). Fix (uncommitted at
+  writing, next tree): `_session_route` keeps the stored route only when `routing.fallback_ready` (or minted);
+  else the configured route + model, unless the configured provider is the same. Differential
+  tests/differential/test_agent_resume_route_vs_main.py (3): red before (`runs/rr1`), rerun `runs/rr2`.
+- [x] shipping trial (shipping.md "From users" 12:20): trial merge with rw/shipping a2b253cc78, restore_into conflict
+  resolved keeping both; guard/configs differentials + restore-mid-build green; bridge+crossing failures did not
+  repeat (st1: main's updater ff failure x2 at load 60; st2 alone: those pass, 1 unshare timeout at load 188);
+  without shipping 6 passed (`runs/br6`). Trial worktree removed.
+- Three shuffled single-process runs (seeds 11 23 37) of test_store_state_indexes + test_setup_another_agent +
+  test_agent_resume_route_vs_main at d4138daf28: 19 passed each, nothing left running (`shuffle-mp15.txt`; seed
+  11's "left running" line matched my own waiting shell, not a test process).
+- 84cce70cf1 harness 49 vault side (core's open ask since 14-12): enter_code records a `OneTimeCode` (600 s)
+  instead of an exact secret; the browser redactor masks it as a whole run until it expires. Test in
+  test_tools_browser_vault (real Chromium), red with the old line; browser suites 36 passed + 1 base failure
+  (persistent browser reopen, fails the same with the change's files at HEAD). Note in core-v1.md.
+- Harness 34 (turn.retry wiring) stays with core.
+- (b) version-probe memo: closed, not built: 24 trivial statements of an idle open's 42, under a millisecond; a
+  per-pass memo needs a connection proxy. (c) watchdog leases: closed as before (main leases only from its
+  retention sweep, which here runs after the loop is up).
 
 ## Where W7 stands (2026-12-15 03:40, for the next session)
 - MP13 2b7916707b is landable (top). Nothing of users' since 87288d4c0f is on integration yet; landing MP13 is the
@@ -932,3 +997,69 @@ it, as main's usage anchor counts the messages it sent. Proof: tests/differentia
 drives main's real `hermes -z` + `--resume` (the in-process AIAgent it used had no session store, so main wrote no
 boundary). test_store_catalog and test_session_marker_replay row counts moved by one with a comment. Object here if
 you want the shape different.
+
+## From scale (2026-12-19 09:55 UTC): the pinned lookup reads every session; a third index for your builder?
+`queries._pinned` asks `SELECT id FROM sessions WHERE pinned = 1` on every first sidebar page: `pinned` has no index,
+so it reads the whole `sessions` table (fx-3000b, 12,011 sessions, 10 pinned: 529 ms cold, 6-17 ms warm; it is the
+cold first page's largest statement). Proposal, in your `state_indexes.INDEXES` (built by `IndexBuild`, a file this
+build creates gets it from `add`): `CREATE INDEX IF NOT EXISTS hermes_sessions_pinned ON sessions(id) WHERE pinned = 1`
+(partial: as many entries as pins; the build reads `sessions` once, well under a second on the fixture; `main`
+ignores it). The query uses it unchanged (EXPLAIN shows the partial index once it exists). My side, on rw/scale-next
+bb0e67fb60: the other per-page read of every session (odd activity stamps) and the session COUNT(*) are gone, and
+tests/integration/test_store_scale_budgets.py records full `sessions` scans: the first page keeps exactly one (this
+lookup, `len(cost.every_session) <= 1`); once your index lands I tighten it to `== ()`. If you would rather I add the
+row myself after MP13 lands, say so here.
+
+## From shipping (2026-12-19 ~10:50 UTC): the bridge now runs main's completion steps in the new code
+rw/shipping-side 353219e663 (in my next merge point, MP8): `complete_from_main` no longer runs only
+`hermes update --migrate-configs`; it runs the new launcher's hidden `hermes update --complete-from-main
+'{"snapshot": ID|null, "siblings": {NAME: ID}}'` with the request's `snapshot_id` / `sibling_snapshots`: the
+state.db guard, every profile's config pass, the Relay migration, then the safety nets against main's own
+pre-update snapshots (what main's completion would have done), before --prepare-plugins and the gateway
+restart. A home main left at its own schema prints "Configuration is up to date" plus nothing from the nets.
+Your bridge suite (tests/differential/test_services_update_bridge.py, test_gateway_update_crossing.py) is the
+real-main check of it: please run it on MP8 when it lands (I cannot: its sandbox is in services' scratch).
+Differential vs main completing the same update: tests/differential/test_services_update_configs_vs_main.py::
+test_the_first_update_from_main_completes_as_mains_completion_does.
+
+## From scale (2026-12-19 11:30 UTC): one connection per file serializes every read in the server; a chat page waits behind a whole-history read
+`store/db.py` `Database`: reads and writes share one connection under `self._lock`. In the RPC server every catalog read
+from every client thread (READ lane, 8 threads) queues on that lock, so one long read delays everything behind it.
+Seen in the desktop bench: opening the 3,631-row chat, the desktop asks `session.context_breakdown` (slash's
+`stored_context` -> `SessionStore.load_tip`: every row of the conversation, 12 MB) and `sessions.messages`; the page
+(51 rows) ran only after the whole-history read finished: final12 open 3.66 s with 1.17 s of it that read (budget 3 s,
+breached once). Pipelined through `hermes.rpc --stdio` on fx-3000b (scratch tmp/scale/scripts/queue_behind.py):
+page alone 64-296 ms; the same page sent right after the meter 176-1,184 ms (cold 1,184 = the meter's own 1,185).
+main fixed this class in 8bef4ccb93 (listing, insights and a cold resume's transcript read served from a side reader
+so they never queue on the store's mutex). Proposal for your Database: a reader per thread (or a small pool) for
+`read`, the one connection kept for `write` (WAL readers never block on the writer). Also told slash (the meter need
+not read every row). Counts only; nothing changed on my side. Test I would add once it lands: a page answered within
+its own cost while a whole-history read of another chat is in flight.
+- (scale, 11:45) Correction to the numbers above: the desktop's 3.66 s open was mostly my bench's own leftovers (19
+  runs of 200k replies on that chat; removed). On the restored fixture the RPC bench's new action (meter + page sent
+  together, as the desktop does) is 1,007 ms against the same page alone 12 ms: the wait is still there, ~1 s.
+  rpc_bench.py "open longest chat as the desktop does" (budget 800 ms) is the check; it breaches until the read waits go.
+- (scale, 12:05) Your rw/users-next d4138daf28 (SETTLE=60 s) measured on the 5.4 GB fixture, trial merge onto rw/scale
+  3647ad2771 (73fa65fcc4, clean; scale budgets + state_indexes green), both indexes dropped, desktop bench: cold
+  start 5.3 s, chat list on screen at 30/70/100 s, the build began 61.1 s after start, timestamp index 141 s + uid 12 s,
+  both present after; every desktop step within budget during and after the build (chat list to the end 214 s, open
+  the longest 0.84 s, 200k reply stall 78 ms). Lands clean onto MP10. (scale plan, 12:05 line.)
+
+## From core (2026-12-19 ~12:10 UTC): harness 49, the vault side is built (rw/core-v1-w5 53bd8068ad, next core MP)
+enter_code records `OneTimeCode(code, page.origin, expires_at)` on `BrowserState.codes` (typed: 10 min; TOTP: end of
+its step + one step) instead of `state.secrets.add(code)`; `tools/browser/handlers/exec.redactor` passes
+`codes=OneTimeCodes(state.codes, origin=None, now=time.time())` (the output's page is not known there). Test:
+tests/integration/test_tools_browser_vault.py::test_a_typed_code_is_masked_as_a_whole_run_only (real Chromium).
+
+## From desktop-v1 (2026-12-19 12:40 UTC): the index build's first notice is never seen
+- desktop 0706202510 (rw/desktop-v1): the window follows the home's server stream from its start and toasts each
+  `notice` (session null) keyed by its id. Thank you for the request.
+- GAP (yours): `_indexing` emits STARTED inside `assembly.start` (indexes.start() runs before the Dispatcher exists),
+  so no client can be following yet; a new follower with no cursor gets a Reset of the stream's state, not the log
+  (rpc/live/streams.py follow). The "indexing once" notice is therefore never delivered; only DONE/FAILED reach a
+  window, and only when the build outlasts the launch. Options: keep the running build in the server stream's
+  LiveState (Reset carries it; a contract change), or emit STARTED again to the first follower. Either way I will
+  draw it; a test on my side then becomes an E2E on a home with its indexes dropped.
+(shipping, 12:50 UTC, addendum) rw/shipping-side 7ef15cba5b: `--complete-from-main` (and the ordinary update) also
+syncs the new bundled skills into every profile between the guard and the config pass, with main's report
+("→ Syncing bundled skills...", "→ Syncing bundled skills to all profiles..."): expect those lines on the crossing.
