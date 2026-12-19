@@ -28,6 +28,7 @@ platform is configured, so a gateway with no platform imports no adapter.
 import enum
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from hermes_plugin.ids import UserId
@@ -142,7 +143,7 @@ class VoiceChannels(Protocol):
 
     def voice_info(self, chat: ChatRef) -> VoiceInfo | None: ...
 
-    async def speak(self, chat: ChatRef, path: str) -> bool:
+    async def speak(self, chat: ChatRef, path: Path) -> bool:
         """Play the audio file *path* in the voice channel bound to *chat*; False when there is none or it
         could not be played (the reply's audio then goes as a file)."""
         ...

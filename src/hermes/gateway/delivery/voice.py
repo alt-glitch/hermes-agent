@@ -171,7 +171,7 @@ class ChatVoice:
                     await asyncio.gather(render, return_exceptions=True)
                     raise
                 for index, path in enumerate(files):
-                    if channel is not None and await channel.speak(target.chat, str(path)):
+                    if channel is not None and await channel.speak(target.chat, path):
                         continue   # played in the voice channel bound to this chat (`main`'s `play_tts`)
                     out = Outbound(target, key=f"voice:{turn}:{index}", file=OutFile(str(path), kind))
                     result = await lane.write(lambda out=out: lane.adapter.send(out), target.chat)

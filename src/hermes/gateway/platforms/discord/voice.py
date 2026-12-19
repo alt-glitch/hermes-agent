@@ -140,7 +140,7 @@ class Voice:
         channel = found[1].client.channel
         return VoiceInfo(channel.name, tuple(m.display_name for m in channel.members if not m.bot))
 
-    async def play(self, chat: ChatRef, path: str) -> bool:
+    async def play(self, chat: ChatRef, path: Path) -> bool:
         """Play *path* in the voice channel bound to *chat* and wait until it ends (`main`'s
         `play_in_voice_channel`: the idle timer is held while it plays)."""
         found = self._for(chat)
@@ -151,7 +151,7 @@ class Voice:
         if bound.idle is not None:
             bound.idle.cancel()
             bound.idle = None
-        length = await asyncio.to_thread(audio_length.seconds, Path(path))
+        length = await asyncio.to_thread(audio_length.seconds, path)
         limit = max(self.playback_floor, (length or 0.0) + PLAYBACK_PADDING)
         done = asyncio.Event()
         loop = asyncio.get_running_loop()
@@ -170,7 +170,7 @@ class Voice:
             if bound.client.is_playing():
                 log.warning("discord: the previous voice clip still plays after %.0f s; stopped", limit)
                 bound.client.stop()
-            bound.client.play(discord.FFmpegOpusAudio(path, executable=ffmpeg, options=lead), after=after)
+            bound.client.play(discord.FFmpegOpusAudio(str(path), executable=ffmpeg, options=lead), after=after)
             try:
                 await asyncio.wait_for(done.wait(), timeout=limit)
             except TimeoutError:

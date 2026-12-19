@@ -30,6 +30,7 @@ import hashlib
 import logging
 import re
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.i18n import Strings
@@ -165,7 +166,7 @@ class DiscordAdapter:
     def voice_info(self, chat: ChatRef) -> VoiceInfo | None:
         return self.voice.info(chat)
 
-    async def speak(self, chat: ChatRef, path: str) -> bool:
+    async def speak(self, chat: ChatRef, path: Path) -> bool:
         return await self.voice.play(chat, path)
 
     def on_idle(self, listener: VoiceIdle) -> None:
