@@ -91,6 +91,14 @@ class GatewayHost(ServerHost):
         else:
             super().later_produced(answer)
 
+    def platform_key(self) -> str:
+        """This chat's platform as `display.platforms` names it (`main`'s `_platform_config_key`)."""
+        return self.inbound.chat.platform if self.inbound is not None else self.side_source
+
+    def tool_progress(self) -> str:
+        """The tool progress this chat's platform shows now, config.yaml as it is (`Runtime.display`)."""
+        return self._runtime.display(self.inbound.chat).tool_progress if self.inbound is not None else "all"
+
     def send_document(self, path: Path, caption: str) -> bool:
         """`main`'s `/save` document: *path*, alone in a folder of its own, goes to this chat with *caption*, ahead of
         the command's reply, and the folder is removed once it is sent; False when this chat cannot be sent one."""
@@ -186,7 +194,7 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_DEBUG, groups.CHAT_UPDATE, groups.CHAT_YOLO,
-                                groups.CHAT_SAVE,
+                                groups.CHAT_SAVE, groups.CHAT_VERBOSE,
                                 groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
                                 elsewhere=CHAT)

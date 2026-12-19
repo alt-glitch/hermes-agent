@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from intended import as_intended
 from main_home import Gateway as MainGateway
 from main_home import TelegramStandIn, ensure_sites, main_python
@@ -951,3 +952,28 @@ def test_bg_in_a_chat_sends_the_files_its_answer_names_as_mains_gateway(chats: C
         photos[main] = len(chat.standin.sent("sendPhoto"))
     assert shown[True] == '✅ Background task complete\nPrompt: "draw the chart"\n\nHere is the chart.'
     assert shown[False] == shown[True] and photos[False] == photos[True] == 1
+
+
+VERBOSE = ("/verbose", "/verbose", "/verbose loud", "/verbose off", "/verbose")
+
+
+def test_verbose_in_a_chat_answers_as_mains_gateway(tmp_path: Path) -> None:
+    """Chat `/verbose`: refused until the profile opts in (`display.tool_progress_command`); then it cycles from the
+    mode in force, refuses a mode it does not know with the list, sets one by name, and saves it for this platform
+    (`display.platforms.telegram.tool_progress`), as main does."""
+    shown: dict[bool, list[str]] = {}
+    saved: dict[bool, object] = {}
+    for main in (True, False):
+        with started(tmp_path / ("closed-main" if main else "closed-new")) as start:
+            shown[main] = [start(main).say("/verbose")[0]]
+        with started(tmp_path / ("open-main" if main else "open-new")) as start:
+            chat = start(main, config={"display": {"tool_progress_command": True}})
+            shown[main] += [chat.say(line)[0] for line in VERBOSE]
+            written = yaml.safe_load((chat.home / "config.yaml").read_text())
+            saved[main] = written["display"]["platforms"]["telegram"]["tool_progress"]
+    assert shown[True][0].startswith("The /verbose command is not enabled for messaging platforms.")
+    assert [text.split(" — ")[0] for text in shown[True][1:]] == [
+        "⚙️ Tool progress: NEW", "⚙️ Tool progress: ALL",
+        "Usage: /verbose cycles tool progress; /verbose off|new|all|verbose|log sets it.", "⚙️ Tool progress: OFF",
+        "⚙️ Tool progress: NEW"]
+    assert shown[False] == shown[True] and saved[False] == saved[True] == "new"

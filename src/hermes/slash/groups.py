@@ -14,6 +14,7 @@ from hermes.slash import (
     cron_command,
     debug_command,
     diff,
+    display_command,
     estop,
     goal_command,
     info,
@@ -118,6 +119,7 @@ APP_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_app})
 CHAT_BACKGROUND = Group[session.Backgrounds]({"bg": session.bg_chat})
 APP_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_app})
 APP_SAVE = Group[save_command.Saves]({"save": save_command.save_app})
+CHAT_VERBOSE = Group[display_command.ChatDisplay]({"verbose": display_command.verbose_chat})
 CHAT_SAVE = Group[save_command.ChatSaves]({"save": save_command.save_chat})
 APP_WORKTREE = Group[worktree_command.Worktrees]({"worktree": worktree_command.worktree_app})
 CHAT_RELOAD = Group[reload.ReloadsSkills]({"reload": reload.reload_chat})
