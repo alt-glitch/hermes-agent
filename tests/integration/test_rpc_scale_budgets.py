@@ -42,6 +42,7 @@ class Calls:
     repeated: int                    # the most any one statement shape ran
     scans: tuple[str, ...]           # full scans of messages or a full-text table
     result: Any
+    every_session: tuple[str, ...] = ()   # full scans of `sessions`
 
 
 class Traced:
@@ -95,7 +96,7 @@ def _shape(sql: str) -> str:
     return re.sub(r"\(\s*\?(\s*,\s*\?)+\s*\)", "(?…)", " ".join(sql.split()))
 
 
-def _scans(db: Path, events: list[dict[str, Any]]) -> tuple[str, ...]:
+def _scans(db: Path, events: list[dict[str, Any]], table: str = r"messages|messages_fts\w*") -> tuple[str, ...]:
     found = []
     with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
         for event in events:
@@ -105,7 +106,7 @@ def _scans(db: Path, events: list[dict[str, Any]]) -> tuple[str, ...]:
             if isinstance(args, list) and any(isinstance(a, str) and a.endswith("…") for a in args):
                 continue  # the tracer kept only the start of a long argument
             for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}", args):
-                if re.match(r"SCAN (messages|messages_fts\w*)\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
+                if re.match(rf"SCAN ({table})\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
                     found.append(f"{row[3]}: {sql[:120]}")
     return tuple(found)
 
@@ -149,7 +150,8 @@ def calls(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[Calls]]:
         mine = [e for e in events if start <= e["mono"] <= end and e["db"] == "state.db"]
         shapes = Counter(_shape(e["sql"]) for e in mine)
         costs.setdefault(name, []).append(Calls(len(mine), max(shapes.values(), default=0),
-                                                _scans(home / "state.db", mine), result))
+                                                _scans(home / "state.db", mine), result,
+                                                _scans(home / "state.db", mine, "sessions")))
     return costs
 
 
@@ -158,20 +160,21 @@ def test_the_sidebars_first_page_costs_its_pins_and_its_page(calls: dict[str, li
     sessions = cost.result["sessions"]
     assert {row["id"] for row in sessions[:len(PINNED)]} == set(PINNED) and len(sessions) == len(PINNED) + 50
     assert cost.scans == ()
+    assert len(cost.every_session) <= 1, cost   # the pinned lookup (`pinned = 1`, no index yet: plans/users.md)
     assert cost.statements <= 24 and cost.repeated <= 4, cost   # this build 12, at most 2 of one shape
 
 
 def test_a_deep_sidebar_page_costs_its_own_rows(calls: dict[str, list[Calls]]) -> None:
     [cost] = calls["a deep sidebar page"]
     assert len(cost.result["sessions"]) == 50
-    assert cost.scans == ()
+    assert cost.scans == () and cost.every_session == (), cost
     assert cost.statements <= 20 and cost.repeated <= 3, cost   # this build 9, none repeated twice
 
 
 def test_a_search_keystroke_costs_its_page(calls: dict[str, list[Calls]]) -> None:
     [cost] = calls["a search keystroke"]
     assert len(cost.result["rows"]) == 50
-    assert cost.scans == ()
+    assert cost.scans == () and cost.every_session == (), cost
     # One snippet per row shown (50) and a few statements per chunk of matches: this build 70, 50 of one shape.
     assert cost.statements <= 50 + 40 and cost.repeated <= 50, cost
 
@@ -179,7 +182,7 @@ def test_a_search_keystroke_costs_its_page(calls: dict[str, list[Calls]]) -> Non
 def test_a_message_search_costs_its_page(calls: dict[str, list[Calls]]) -> None:
     [cost] = calls["message search"]
     assert len(cost.result["hits"]) == 20    # the verb's default page
-    assert cost.scans == ()
+    assert cost.scans == () and cost.every_session == (), cost
     # One snippet per hit (20): this build 26, 20 of one shape.
     assert cost.statements <= 20 + 20 and cost.repeated <= 20, cost
 
@@ -187,12 +190,12 @@ def test_a_message_search_costs_its_page(calls: dict[str, list[Calls]]) -> None:
 def test_a_long_chat_opens_and_pages_back_at_a_pages_cost(calls: dict[str, list[Calls]]) -> None:
     [opened] = calls["open a long chat"]
     assert len(opened.result["messages"]) == 50 and opened.result["more"]
-    assert opened.scans == ()
+    assert opened.scans == () and opened.every_session == (), opened
     assert opened.statements <= 18 and opened.repeated <= 4, opened   # this build 9, at most 3 of one shape
     pages = calls["a page back"]
     assert sum(len(p.result["messages"]) for p in pages) == 20 * 50 < LONG
     for cost in pages:
-        assert cost.scans == ()
+        assert cost.scans == () and cost.every_session == (), cost
         assert cost.statements <= 18 and cost.repeated <= 4, cost   # this build 9 a page, at most 2 of one shape
 
 
@@ -200,5 +203,5 @@ def test_clicking_around_costs_each_chat_its_newest_page(calls: dict[str, list[C
     clicks = calls["click a chat"]
     assert len(clicks) == 10
     for cost in clicks:
-        assert cost.scans == ()
+        assert cost.scans == () and cost.every_session == (), cost
         assert cost.statements <= 20 and cost.repeated <= 4, cost   # this build 10, at most 3 of one shape
