@@ -24,21 +24,32 @@ inbound's chat; `main`'s processing hooks against the rewrite's `react` calls.
 
 Kept out (`PENDING`, compared and different, or no common action): see the notes there.
 
-Different on purpose, and asserted: a picture the reply links is downloaded and uploaded on both sides;
-`main` names it `image_<n>.<ext>` (its place in the reply's batch), the rewrite by the URL's file name
-(`main`'s Matrix and Mattermost rule). `received` reads `main`'s batch name on a `linked` case as the
-URL's file name.
+A reply's pictures (`pictures`) are shared ten to a message on both sides, the message's comment every caption
+joined by a newline, a linked picture downloaded and named `image_<n>.<ext>` (its place among the message's
+files), a file by its name.
 """
 
 import asyncio
 import contextlib
-import re
 from pathlib import Path
 from typing import Any
 
 from tests.integration.slack_standin import TEAM, StandIn
 
-from capabilities.harness import DELETE, EDIT, FILES, REACT, Rig, Step, approval, digest, file, inbound, linked
+from capabilities.harness import (
+    DELETE,
+    EDIT,
+    FILES,
+    REACT,
+    Rig,
+    Step,
+    approval,
+    digest,
+    file,
+    inbound,
+    linked,
+    pictures,
+)
 from hermes.core.home import Home
 from hermes.core.secret import Secret
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
@@ -58,6 +69,8 @@ _FIELDS = ("channel", "channel_id", "thread_ts", "ts", "text", "blocks", "name",
 CASES = {
     "outbound:image": file("image", "photo.png"),
     "linked:image": linked("photo.png", "a photo"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
+    "outbound:pictures:twelve": pictures(*[("photo.png", f"chart {n}") for n in range(12)]),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
@@ -181,8 +194,6 @@ def received(standin: StandIn, step: Step) -> dict[str, Any]:
         uploads = {key: digest(data) for key, data in standin.uploads.items()}
         downloads = [path for path, _token in standin.downloads]
     seen = [_call(method, args) for method, args in calls if method in CAPABILITY_METHODS]
-    if step.op == "linked":
-        seen = [_batch_named(call, step.args["name"]) for call in seen]
     if step.op == "approval":
         seen = [_decided(call) for call in seen]
     return {"calls": seen, "uploads": uploads, "downloads": downloads}
@@ -204,22 +215,6 @@ def _decided(call: dict[str, Any]) -> dict[str, Any]:
     blocks = [block | {"elements": [button(e) for e in block["elements"]]} if block.get("type") == "actions"
               else block for block in call.get("blocks", ())]
     return call | {"blocks": blocks} if blocks else call
-
-
-_BATCH_NAME = re.compile(r"image_\d+\.(?:png|jpg|gif|webp)")
-
-
-def _batch_named(call: dict[str, Any], name: str) -> dict[str, Any]:
-    def named(value: Any) -> Any:
-        if isinstance(value, str) and _BATCH_NAME.fullmatch(value):
-            return name
-        if isinstance(value, dict):
-            return {k: named(v) for k, v in value.items()}
-        if isinstance(value, list):
-            return [named(v) for v in value]
-        return value
-
-    return named(call)
 
 
 def ours(standin: StandIn) -> SlackAdapter:
