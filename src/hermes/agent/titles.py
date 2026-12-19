@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from hermes.agent.conversation.legacy import user_typed
+from hermes.model.think import visible
 
 type Source = Literal["derived", "llm"]
 
@@ -152,7 +153,7 @@ def _extracted(content: str) -> str:
         return title
     if raw.startswith(('{"', '["', "[{")) or (raw.startswith("```") and raw.count("```") % 2 == 1):
         return ""  # structured output cut off by the token cap: no title, never a fragment
-    raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+    raw = visible(raw).strip()   # `main`'s strip_think_blocks: every reasoning tag, unclosed blocks, tool-call XML
     return _without_prefix(_first_line(raw)).strip("\"'").strip()
 
 

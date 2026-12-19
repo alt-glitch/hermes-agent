@@ -84,6 +84,8 @@ def _case(draw: st.DrawFn) -> dict[str, str]:
                                       "a" * 90, "")))
     wrap = draw(st.sampled_from(('{"title": "%s"}', '```json\n{"title": "%s"}\n```', "Title: %s", '"%s"',
                                  "<think>let me think</think>\n%s", '{"title": "%s', "%s.", "prose\n%s",
+                                 "<thinking>planning</thinking>\n%s", "<reasoning>x</reasoning>%s",
+                                 "<THINK>shout</THINK>\n%s", "<think>never closed\n%s",
                                  '{"other": 1, "title": "%s"}', "")))
     content = wrap.replace("%s", title.replace('"', '\\"'))
     reasoning = draw(st.sampled_from(("", '{"title": "%s"}'.replace("%s", title), "thinking about it")))
