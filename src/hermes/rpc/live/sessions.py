@@ -128,6 +128,7 @@ class Job:
     redirect: Redirect = field(default_factory=Redirect)
     notice: bool = False
     desktop: DesktopRequests | None = None  # per socket, never part of the admission payload
+    client: str = ""                   # the sending connection's kind ("" when Hermes started the turn)
     widget: WidgetOrigin | None = None
     instructions: str = ""
     guidance: str = ""                 # rides on the model's copy of the message (`Kind.GUIDANCE`)
@@ -268,6 +269,7 @@ class Entry:
     create: NewSession | None = None
     notice: bool = False
     desktop: DesktopRequests | None = None  # per socket, never part of the admission payload
+    client: str = ""                   # the sending connection's kind (`presence.kind_of`); likewise per socket
     widget: WidgetOrigin | None = None
     instructions: str = ""
     guidance: str = ""                 # rides on the model's copy of the message (`Kind.GUIDANCE`)
@@ -422,8 +424,9 @@ class Live:
             return (live.claim.turn, live.claim.job.request) if live.claim else None
 
     def send(self, params: Send, exists: Callable[[SessionId], bool], *,
-             desktop: DesktopRequests | None = None, skill_revision: str = "", skill_replay: str | None = None,
-             resolve_skill: Callable[[], str] | None = None, pausable: bool = False) -> Receipt:
+             desktop: DesktopRequests | None = None, client: str = "", skill_revision: str = "",
+             skill_replay: str | None = None, resolve_skill: Callable[[], str] | None = None,
+             pausable: bool = False) -> Receipt:
         from hermes.store.admissions import Intent, Status
 
         live = self.session(params.session)
@@ -433,7 +436,7 @@ class Live:
                 return duplicate
             if self.closed:
                 raise _Closing("the server is shutting down")
-            entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
+            entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop, client=client,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
                           guidance=params.guidance,
@@ -954,7 +957,7 @@ class Live:
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
                   widget=entry.widget, instructions=entry.instructions, guidance=entry.guidance, skill=entry.skill,
-                  desktop=entry.desktop,
+                  desktop=entry.desktop, client=entry.client,
                   skill_revision=entry.skill_revision, skill_replay=entry.skill_replay,
                   queued_revision=entry.queued_revision, context_paths=entry.context_paths,
                   unattended=entry.unattended, completion=entry.completion)

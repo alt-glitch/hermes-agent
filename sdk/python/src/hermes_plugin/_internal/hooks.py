@@ -64,13 +64,35 @@ class TurnStart:
 
 
 @dataclass(frozen=True, slots=True)
+class Client:
+    """(1.6) A client connected to this Hermes (a Desktop, the terminal UI), as `TurnEnd.present` lists it. `kind`:
+    `desktop`, `webapp`, `tui`, or "" for one that named no kind Hermes knows. `idle_seconds`: since the person's last
+    input there (what the client reported of its device or window, or the last message, answer or Stop Hermes saw
+    on it), None when none was seen. `can_alert`: whether the client said it can get the person's attention itself;
+    None when it never said. Labels and reports the client chose: never grant anything on them."""
+
+    kind: str
+    idle_seconds: float | None = None
+    can_alert: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TurnEnd:
-    """`reason`: `answered`, `interrupted`, `failed`, `limit`."""
+    """`reason`: `answered`, `interrupted`, `failed`, `limit`. (1.6) `client`: the kind of client connection that sent
+    the turn (`desktop`, `webapp`, `tui`; "" when Hermes started it itself or the sender named no known kind);
+    `present`: every client connected when the turn ended, None where this Hermes cannot tell (a turn that did not
+    come through a client connection's server, such as the terminal's own REPL or a one-shot run); `origin`: what
+    Hermes started the turn for, where it knows (`delegation_result`: a background delegation's result came back;
+    `process_notification`: a background process finished, matched a watch or sent a liveness tick; "" for every
+    other turn). Compare against the values you handle: new ones may be added."""
 
     session_id: str
     turn: int
     reply: str
     reason: str
+    client: str = ""
+    present: tuple[Client, ...] | None = None
+    origin: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +211,10 @@ class QuestionOpen:
     asked together), `secret` (a value for the variable `name`, never handed to a plugin). `prompt` is what the
     person reads first: the command, the first question, the secret's description. `question_id` names it in
     `question.close` (and is the `request_id` of an approval). Text is as the person sees it: a plugin that sends
-    it anywhere redacts it (`plugin.redact`)."""
+    it anywhere redacts it (`plugin.redact`). A `secret`'s `purpose` says what it asks for: `credential` (a
+    variable a tool or skill needs), `one_time_code` (a site's verification code), `save_login` (the sign-in name
+    of a login the browser saves) or `save_login_password` (that login's password, asked right after); `site` is the
+    host a browser prompt is for. Both are "" for the other kinds."""
 
     session_id: str
     question_id: str
@@ -197,6 +222,8 @@ class QuestionOpen:
     prompt: str
     questions: tuple[Asked, ...] = ()
     name: str = ""
+    purpose: str = ""
+    site: str = ""
 
 
 @dataclass(frozen=True, slots=True)
