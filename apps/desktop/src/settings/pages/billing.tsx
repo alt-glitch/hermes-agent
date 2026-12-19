@@ -7,12 +7,52 @@ import { Button, Card, Section } from '../blocks'
 import { useProviderAccounts } from '../provider-accounts'
 import { SignIn } from '../provider-login'
 import { SettingRow } from '../row'
+import { useOpenSettings } from '../scope'
 import { KeepGoingRow } from './billing-keep-going'
+import { formatMoney, planAction, planTiers } from './billing-plans'
+import { CurrentPlanRow, PlansView } from './billing-plans-view'
+import type { PageViewProps } from './views'
 
 const dollars = (value: string | null): string =>
   value === null
     ? '—'
     : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value))
+
+/** main's monthly_cap usage row: what was spent of the cap this month, red from nine tenths. */
+const MonthlyCapRow = ({ data }: { readonly data: BillingState }) => {
+  const { t } = useServices()
+  const limit = Number(data.monthly_cap_usd)
+  const spent = Number(data.monthly_spent_usd ?? 0)
+  const used = Number.isFinite(limit) && limit > 0 && Number.isFinite(spent) ? spent / limit : null
+  const cap = 'settings.billing.state.usage.monthlyCap'
+  return (
+    <SettingRow
+      label={t.t(`${cap}.title`)}
+      description={t.t(data.monthly_cap_default ? `${cap}.captionDefault` : `${cap}.captionSpending`)}
+      control={
+        <span className="s-billing-actions">
+          {used !== null && (
+            <meter
+              aria-label={t.t(`${cap}.barLabel`)}
+              className="s-billing-meter"
+              min={0}
+              max={1}
+              high={0.9}
+              optimum={0}
+              value={Math.min(1, Math.max(0, used))}
+            />
+          )}
+          <span className="s-value">
+            {t.t(`${cap}.valueUsed`, {
+              spent: formatMoney(data.monthly_spent_usd ?? '0'),
+              limit: formatMoney(data.monthly_cap_usd),
+            })}
+          </span>
+        </span>
+      }
+    />
+  )
+}
 
 const Connect = ({ guest, reload }: { readonly guest: boolean; readonly reload: () => void }) => {
   const { backends, t } = useServices()
@@ -56,10 +96,12 @@ const Plan = ({
   data,
   reload,
   hold,
+  onViewPlans,
 }: {
   readonly data: BillingState
   readonly reload: () => void
   readonly hold: (held: boolean) => void
+  readonly onViewPlans: () => void
 }) => {
   const { t, bridge } = useServices()
   const [failed, setFailed] = useState<string | null>(null)
@@ -74,18 +116,6 @@ const Plan = ({
     if (topup) url.searchParams.set('topup', 'open')
     void bridge.invoke('shell.openExternal', { url: url.href }).catch(error => setFailed(String(error)))
   }
-  const date = data.cycle_ends_at && new Date(data.cycle_ends_at)
-  const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : null
-  const caption =
-    data.subscribed === false
-      ? t.t('settings.billing.state.planCard.noSubscriptionCaption')
-      : data.subscribed === null
-        ? t.t('settings.billing.state.planCard.unavailableCaption')
-        : when
-          ? data.cancel_at_period_end
-            ? t.t('settings.billing.state.planCard.cancellationCaption', { when })
-            : t.t('settings.billing.state.planCard.renewsCaption', { date: when })
-          : undefined
   const toggle = (enabled: boolean) =>
     t.t(
       enabled ? 'settings.billing.state.autoRefill.enabledPill' : 'settings.billing.state.autoRefill.offPill',
@@ -101,11 +131,7 @@ const Plan = ({
         }
       >
         <Card>
-          <SettingRow
-            label={t.t('settings.billing.plan.current')}
-            description={caption}
-            control={data.plan ?? '—'}
-          />
+          <CurrentPlanRow data={data} onViewPlans={onViewPlans} reload={reload} hold={hold} />
           {data.credits_remaining !== null && data.monthly_credits !== null && (
             <SettingRow
               label={t.t('settings.billing.state.usage.subscriptionCredits.title')}
@@ -124,12 +150,7 @@ const Plan = ({
               </Button>
             }
           />
-          {data.monthly_cap_usd !== null && (
-            <SettingRow
-              label={t.t('settings.billing.state.usage.monthlyCap.title')}
-              control={dollars(data.monthly_cap_usd)}
-            />
-          )}
+          {data.monthly_cap_usd !== null && <MonthlyCapRow data={data} />}
           {data.auto_refill !== null && (
             <SettingRow
               label={t.t('settings.billing.state.autoRefill.title')}
@@ -149,39 +170,19 @@ const Plan = ({
         </Card>
         {failed && <p role="alert">{failed}</p>}
       </Section>
-      {data.tiers.length > 0 && (
-        <Section title={t.t('settings.billing.plan.title')}>
-          <Card>
-            {data.tiers.map(tier => (
-              <SettingRow
-                key={tier.name}
-                label={tier.name}
-                description={
-                  tier.monthly_credits
-                    ? t.t('settings.billing.creditsPerMonth', { amount: tier.monthly_credits })
-                    : undefined
-                }
-                control={
-                  <>
-                    {tier.price_usd !== null &&
-                      t.t('settings.billing.perMonth', { amount: dollars(tier.price_usd) })}
-                    {tier.current && <span className="s-pill">{t.t('settings.billing.plan.current')}</span>}
-                  </>
-                }
-              />
-            ))}
-          </Card>
-        </Section>
-      )}
     </>
   )
 }
 
-export const BillingPage = () => {
+export const BillingPage = ({ page }: PageViewProps) => {
   const { t, backends } = useServices()
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<BillingState | null>(null)
   const [revision, setRevision] = useState(0)
+  const openSettings = useOpenSettings()
+  // main's `bview=plans`: the Plans view has its own place, so a link (or Back) lands on it.
+  const plans = page === 'plans'
+  const setPlans = (open: boolean) => openSettings('billing', open ? 'plans' : undefined)
   const reload = () => setRevision(previous => previous + 1)
   // While a Remote Spending approval is in flight the login is about to be swapped: a background read on the old
   // one can be refused and collapse the page, the row that started the approval included (main's $stepUpInFlight).
@@ -232,6 +233,21 @@ export const BillingPage = () => {
           ),
   }
   if (loading) return <p>{t.t('common.loading')}</p>
+  // The Plans view only for an account the plan row offers it to (main gates its deep link the same way).
+  if (plans && ready && planAction(data, planTiers(data)).kind === 'plans')
+    return (
+      <div className="s-stack" data-billing-status="plans">
+        <PlansView
+          data={data}
+          onBack={() => setPlans(false)}
+          onScheduled={() => {
+            setPlans(false)
+            reload()
+          }}
+          hold={hold}
+        />
+      </div>
+    )
   const summary = (
     <Section title={t.t('features.settingsPages.account.planCredits')}>
       <Card>
@@ -256,7 +272,7 @@ export const BillingPage = () => {
         <Connect guest={guest} reload={reload} />
       ) : null}
       {summary}
-      {ready && <Plan data={data} reload={reload} hold={hold} />}
+      {ready && <Plan data={data} reload={reload} hold={hold} onViewPlans={() => setPlans(true)} />}
     </div>
   )
 }
