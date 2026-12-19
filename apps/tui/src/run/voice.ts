@@ -23,10 +23,28 @@ export interface RecordKey {
 
 export const DEFAULT_RECORD_KEY: RecordKey = { ctrl: true, alt: false, name: 'b', label: 'Ctrl+B' }
 
+/** Named keys a record key may use, with the aliases main accepts (`ret` is Enter, `spc` Space). */
+const NAMED: Record<string, { readonly name: string; readonly label: string }> = {
+  backspace: { name: 'backspace', label: 'Backspace' },
+  bs: { name: 'backspace', label: 'Backspace' },
+  del: { name: 'delete', label: 'Delete' },
+  delete: { name: 'delete', label: 'Delete' },
+  enter: { name: 'enter', label: 'Enter' },
+  ret: { name: 'enter', label: 'Enter' },
+  return: { name: 'enter', label: 'Enter' },
+  esc: { name: 'escape', label: 'Esc' },
+  escape: { name: 'escape', label: 'Esc' },
+  space: { name: 'space', label: 'Space' },
+  spc: { name: 'space', label: 'Space' },
+  tab: { name: 'tab', label: 'Tab' },
+}
+
 /**
- * `voice.record_key` as main reads it (`ui-tui/src/lib/platform.ts` parseVoiceRecordKey, the REPL's `binding`):
- * one modifier (ctrl/control or alt/opt/option) and one letter or `space`; anything else, a chord the terminal
- * already owns (Ctrl+C, Ctrl+D, Ctrl+L) included, is the default Ctrl+B.
+ * `voice.record_key` as main reads it (`ui-tui/src/lib/platform.ts` parseVoiceRecordKey): exactly one modifier
+ * (ctrl/control or alt/opt/option) and one key, a single character or a named one (`space`/`spc`,
+ * `enter`/`return`/`ret`, `tab`, `escape`/`esc`, `backspace`/`bs`, `delete`/`del`); anything else (no modifier,
+ * two, a modifier this terminal cannot see such as super, a typo, or a chord the terminal already owns: Ctrl+C,
+ * Ctrl+D, Ctrl+L) is the default Ctrl+B, so a typo never disables the shortcut.
  */
 export function recordKey(raw: unknown): RecordKey {
   if (typeof raw !== 'string') return DEFAULT_RECORD_KEY
@@ -35,19 +53,22 @@ export function recordKey(raw: unknown): RecordKey {
     .toLowerCase()
     .split('+')
     .map(p => p.trim())
+    .filter(Boolean)
   if (parts.length !== 2) return DEFAULT_RECORD_KEY
   const [modifier = '', key = ''] = parts
   const alt = ['alt', 'opt', 'option'].includes(modifier)
   if (!alt && !['ctrl', 'control'].includes(modifier)) return DEFAULT_RECORD_KEY
-  if (key !== 'space' && !/^[a-z]$/.test(key)) return DEFAULT_RECORD_KEY
+  const named = NAMED[key]
+  if (named === undefined && [...key].length !== 1) return DEFAULT_RECORD_KEY
   if (!alt && ['c', 'd', 'l'].includes(key)) return DEFAULT_RECORD_KEY
-  const shown = key === 'space' ? 'Space' : key.toUpperCase()
-  return { ctrl: !alt, alt, name: key, label: `${alt ? 'Alt' : 'Ctrl'}+${shown}` }
+  const name = named?.name ?? key
+  return { ctrl: !alt, alt, name, label: `${alt ? 'Alt' : 'Ctrl'}+${named?.label ?? key.toUpperCase()}` }
 }
 
 export function pressed(k: Key, key: RecordKey): boolean {
-  const name = key.name === 'space' ? ' ' : key.name
-  return k.ctrl === key.ctrl && k.alt === key.alt && (k.name === key.name || k.text === name)
+  if (k.ctrl !== key.ctrl || k.alt !== key.alt) return false
+  if (key.name === 'enter') return k.name === 'enter' || k.name === 'return'
+  return k.name === key.name || k.text === (key.name === 'space' ? ' ' : key.name)
 }
 
 /** The `voice` settings a take and a reply follow (`config.get`). */
