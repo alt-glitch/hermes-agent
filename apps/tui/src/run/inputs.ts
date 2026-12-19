@@ -70,10 +70,11 @@ export class ChatInputs {
     }
   }
 
+  /** What waits unsent, with Alt+K to send it; above it, when `hermes pause` held a send, main's words why. */
   get reminder(): string | null {
-    if (this.held !== null) return this.held
     const input = this.pending.values().next().value
-    return input ? UNCONFIRMED_PREFIX + input.display : null
+    const unsent = input ? UNCONFIRMED_PREFIX + input.display : null
+    return this.held !== null && unsent !== null ? `${this.held}\n${unsent}` : (this.held ?? unsent)
   }
 
   reload(chat: SessionState): void {

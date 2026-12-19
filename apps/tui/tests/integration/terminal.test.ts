@@ -1073,6 +1073,7 @@ test('a message not typed (`hermes -q`) that `hermes pause` holds stays pending;
     screen.replace(/\s+/g, ' ').includes('run `hermes resume` to pick things back up.'),
   )
   expect(await text(pty)).not.toMatch(/^❯ deploy it/m) // not put in the composer: it waits as an unsent message
+  await waitFor(pty, '[unconfirmed · Alt+K retry] deploy it') // and says so, with the key that sends it
   rmSync(estop)
   pty.write('\x1bk') // Alt+K: send the unsent message
   await waitFor(pty, 'Sent after resume.')
