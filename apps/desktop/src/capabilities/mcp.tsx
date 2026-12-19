@@ -160,25 +160,50 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
   const said = runtimeCopy(runtime)
   const [result, setResult] = useState<McpProbe | null>(null)
   const [pending, setPending] = useState(false)
-  const [waiting, setWaiting] = useState(false)
-  // main polls its sign-in flow (mcp.servers.oauth.poll) until the browser comes back: read the listing every
-  // two seconds while the person signs in, for at most five minutes; Refresh stays for a slower sign-in. The
-  // listing's refresh is a new function each render, so the poll reads the latest through a ref.
-  const latest = useRef(refresh)
-  latest.current = refresh
-  useEffect(() => {
-    if (!waiting || server.signed_in) return
-    let polls = 0
-    const timer = setInterval(() => {
-      polls += 1
-      if (polls > 150) clearInterval(timer)
-      else void latest.current()
-    }, 2000)
-    return () => clearInterval(timer)
-  }, [waiting, server.signed_in])
+  // The sign-in in progress, polled by id until the browser comes back (main's mcp.servers.oauth.poll, every second).
+  const [signIn, setSignIn] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [removing, setRemoving] = useState(false)
   const { name, transport, target, problem, oauth, signed_in, enabled } = server
+  const latest = useRef(refresh)
+  latest.current = refresh
+  useEffect(() => {
+    if (signIn === null) return
+    let finished = false
+    let failures = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settle = (message: string) => {
+      finished = true
+      setSignIn(null)
+      setError(message)
+      void latest.current()
+    }
+    const poll = async () => {
+      try {
+        const outcome = await (
+          await backends.client(profile)
+        ).call('mcp.login.poll', { name, session: signIn })
+        failures = 0
+        if (outcome.status !== 'pending') return settle(outcome.error)
+      } catch (reason) {
+        // A few lost polls are tolerated (main's maxPollFailures); then the person is told.
+        if (++failures >= 5) return settle(reason instanceof Error ? reason.message : String(reason))
+      }
+      if (!finished) timer = setTimeout(() => void poll(), 1000)
+    }
+    timer = setTimeout(() => void poll(), 1000)
+    return () => {
+      clearTimeout(timer)
+      // Closing the dialog (or a new sign-in) ends one still waiting: its listener closes (main cancels in finally).
+      if (!finished) {
+        finished = true
+        void backends
+          .client(profile)
+          .then(client => client.call('mcp.login.cancel', { name, session: signIn }))
+          .catch(() => undefined) // best effort: the backend forgets it after 15 minutes anyway
+      }
+    }
+  }, [signIn, backends, profile, name])
   const ref = { name, revision }
   const connect = async (action: 'probe' | 'login') => {
     setError('')
@@ -188,10 +213,12 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
       const client = await backends.client(profile)
       if (action === 'probe') setResult(await client.call('mcp.probe', ref))
       else {
-        const { url } = await client.call('mcp.login', ref)
-        if (!(await bridge.invoke('shell.openExternal', { url })))
+        const { url, session } = await client.call('mcp.login', ref)
+        if (!(await bridge.invoke('shell.openExternal', { url }))) {
+          await client.call('mcp.login.cancel', { name, session })
           throw new Error(t.t('connectors.connectError'))
-        setWaiting(true)
+        }
+        setSignIn(session)
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -249,11 +276,11 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
           {error}
         </p>
       )}
-      {waiting && !signed_in && (
-        <div className="flex items-center gap-2 text-xs" role="status">
+      {signIn !== null && (
+        <div className="flex items-center gap-2 text-xs" data-mcp-signin="waiting" role="status">
           {t.t('connectorsPage.card.reason.finishSignIn')}
-          <Button variant="outline" disabled={busy} onClick={() => void refresh()}>
-            {t.t('connectors.refresh')}
+          <Button variant="outline" disabled={disabled} onClick={() => setSignIn(null)}>
+            {t.t('common.cancel')}
           </Button>
         </div>
       )}
@@ -267,7 +294,11 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
           {t.t(pending ? 'settings.mcp.statusConnecting' : 'settings.mcp.test')}
         </Button>
         {oauth && !signed_in && (
-          <Button variant="outline" disabled={busy || !!problem} onClick={() => void connect('login')}>
+          <Button
+            variant="outline"
+            disabled={busy || !!problem || signIn !== null}
+            onClick={() => void connect('login')}
+          >
             {t.t('settings.mcp.authenticate')}
           </Button>
         )}

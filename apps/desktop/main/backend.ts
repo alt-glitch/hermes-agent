@@ -266,6 +266,8 @@ export interface BackendDeps {
   readonly onStatus: (status: BackendStatus) => void
   /** A ready backend stopped answering (`main`'s "Backend stopped" toast). */
   readonly onExit: (profile: ProfileId) => void
+  /** false: no `/health` probe while ready (a peer for Bot Mode's relay, which redials on its next use). */
+  readonly probe?: boolean
 }
 
 /** A ready backend is probed this often; this many misses in a row mean it stopped. */
@@ -369,7 +371,7 @@ export class ProfileBackend {
     if (this.#retired) return { ok: false, failure: startFailed('The active gateway has changed.') }
     this.#endpoint = endpoint
     this.#set({ state: 'ready', profile: this.profile, target: this.#deps.target.kind })
-    this.#watchLiveness(endpoint)
+    if (this.#deps.probe !== false) this.#watchLiveness(endpoint)
     const { wsUrl, httpOrigin, token } = endpoint
     const { gateway, generation } = this.#deps.target
     const connection: Connection = {

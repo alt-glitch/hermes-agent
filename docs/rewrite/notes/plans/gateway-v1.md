@@ -12,10 +12,14 @@ Scope: API routes, run approvals, held queue in chats, restart leftovers, onboar
 items. Platforms (Telegram depth, Slack reactions rest, Discord voice, capability rows) -> gateway-platforms.
 - Merge points  [########--] MP1-MP5 landed (MP5 = 80de6c983c); MP6 RECORDED rw/gateway-v1-next6 3c81653907;
                              MP7 RECORDED rw/gateway-v1-mp7 2bdc52473f (full16 queued in wt2/gateway-v1: hands off).
-                             New work: wt2/gateway-v1-b on rw/gateway-v1-next10 (from 2bdc52473f).
+                             MP9 candidate next11 e90b8d7fc0: area+checks RUNNING in wt2/gateway-v1-hooks
+                             (tmp/gateway-v1/mp9): hands off it. New work: wt2/gateway-v1-b on rw/gateway-v1-next12.
+                             MP8 RECORDED rw/gateway-v1-mp8 a0fdcd71b9. (was) New work: wt2/gateway-v1-hooks on
+                             rw/gateway-v1-next11 (ddc1e0f64a picks+plugin commands, 2b34e7cfa2 main_home
+                             oracle, e90b8d7fc0 MEDIA tags as main: harness 17b).
 - API routes    [######----] built: runs approvals/clarify, /api/jobs*, /v1/responses items, /v1/skills,
-                             plugin routes; left: /api/model/options, /v1/toolsets (needs main's _toolset_has_keys:
-                             no rewrite equivalent), runs resolve-unknown, /api/cron/fire (Chronos: ASKED the lead)
+                             plugin routes, /v1/toolsets (next10 e5c96c5605); left: /api/model/options, runs
+                             resolve-unknown, /api/cron/fire (Chronos: ASKED the lead)
 - Restart       [#########-] chat/API turns, cron runs (MP6), background delegations (next7 4ba7a7e6cb);
                              left: app-server sends after the verdict (needs a Live "start no new turn" gate: core)
 - Harness items [######----] done 16(core) 21 27 29 33 34(chat side, next7) 66; partial 45(chat half) 36(secret)
@@ -23,15 +27,44 @@ items. Platforms (Telegram depth, Slack reactions rest, Discord voice, capabilit
 - Chat core     [#########-] done: held queue, flap, pause, busy tip, /stop processes, clarify one-at-a-time, /btw
                              hook, typed approvals, first-contact note + /sethome gate (next6 db49df85bf),
                              skip_context_files (next7), /usage cache-write totals (next7)
-- Seams others asked for, not built (after /v1/toolsets): chat /yolo route flag + turn path (slash 12-13 11:50);
-  Display re-read per message for /verbose /footer (slash 13:50); plugins' engine.ended(key, "expired") at the
-  reset policy's expiry (plugins 12-13); /bg result media through Say (slash 04:00); Pick rendering in chats
-  (slash 09:05: buttons or numbered list, re-run with picked) for /model, /mute, /topic; /goal notice after reply.
+- Seams built on next10: feed.Later result/file (9b9da14177: /bg media + /save), chat /yolo (e00cc05d69).
+- Seams built on next10/next11: Display re-read (a0fdcd71b9), Pick asking + plugin commands in chats (ddc1e0f64a).
+  MOOT: plugins' engine.ended(key, "expired"): main retired timed session_reset (1d5d059410; core rotates only on
+  /new); the rewrite's doctor warns as main's; main's gateway start-up warning line is not built (a log line).
+- RUNTIME FOOTER design (not built): main gateway/runtime_footer.py, display.runtime_footer {enabled, fields
+  [model, context_pct, cwd] + latency, served_model} with display.platforms.<p>.runtime_footer over it; final reply
+  only: non-streamed = text + "\n\n" + footer in one message, streamed = trailing message. Plan: feed._committed
+  holds a tool-call-free reply while the footer is on and shows it at TurnFinished with the footer; context % =
+  last call's prompt / window: needs a read-only Session window + last prompt reading (core's agent/session.py
+  _readings, compaction.policy.context_length): ask core or add a property.
+- Seams others asked for, not built: Display re-read per message for
+  /verbose /footer (slash 13:50); plugins' engine.ended(key, "expired") at the reset policy's expiry (plugins
+  12-13); Pick rendering in chats (slash 09:05) for /model, /mute, /topic; /goal notice after reply; review lines
+  held while a chat command answers (slash 19-12 10:15, /refine race); skills_offered baseline at connect (slash
+  19-12, needs slash next10 landed); harness 45 chat half on core's Live.lock_answer (core MP8); typed outbound
+  send(home, target, text, media) for cli's `hermes send` (claimed 19-12 11:00). Not mine any more: harness 15
+  (core), kanban artifacts upload (gateway-platforms).
 - STILL BLOCKED: silence markers (cli f2188a2ff7 hermes.core.silence not in integration). Not started: chat
   /update watcher (GatewayHost.start_update for slash), SMS cut-then-render (writes.py), Slack flake
   test_a_channel_answers_mentions_in_a_thread_and_follows_it (users' 02:45 note: wait for the turn's end).
 
 ## Merge points
+### MP8: rw/gateway-v1-mp8 a0fdcd71b9 (2026-12-19 ~12:00 host clock; = MP7 2bdc52473f + next10) FULL SUITE PENDING
+Contents beyond MP7: e5c96c5605 GET /v1/toolsets as main's (differential test_gateway_api_toolsets_vs_main 8 homes;
+replay red; /v1/capabilities lists it, REASONS row updated; PluginToolset.description, plugin_table(registered=));
+9b9da14177 feed.Later result/file for chat commands (/bg files, /save export; integration
+test_gateway_command_later 4/4, replay red); e00cc05d69 chat /yolo seams (route yolo_toggle restored before each
+message; keys.single_principal = main's; e2e + keys differential, replays red); a0fdcd71b9 display read per message
+(e2e, replay red).
+- checks.sh at a0fdcd71b9: ty/ruff/boundaries clean, slop 0 rose, py types 0 over, TS typecheck/lint/fmt 0; just
+  types = the integration head's 3 renderer rows (LEAD-1219 #3) (tmp/gateway-v1/mp8/checks.txt). No TS change.
+- Area (scripts/area.sh, 4 processes, load ~55-60; tmp/gateway-v1/mp8/a-*.txt): failures (a) test_gateway_main_home
+  every_stored_chat (main's world generation under load, 2 routes for "matrix thread": oracle fixed on next11
+  2b34e7cfa2, passes there); (b) test_model_recovery_vs_main x6 retry-timing cases: base, the integration checkout
+  shows 5 F in the same file at this load (mp8/recovery-integration.txt), different cases on each run, and MP8
+  touches nothing in hermes.model; (c) test_gateway_pause_vs_main[queue]: passes alone at a0fdcd71b9 (load).
+- Integration d2b7a2f0f0 is merged (unchanged since MP6). Full suite: not queued (7 waiters; LEAD-1215 #1).
+
 ### MP7: rw/gateway-v1-mp7 2bdc52473f (2026-12-19 09:45Z; = rw/gateway-v1-next9; integration d2b7a2f0f0 already merged) FULL SUITE PENDING
 Contents beyond MP6 3c81653907: db49df85bf first-contact note + /sethome nudge gate (differential
 test_gateway_first_contact_vs_main 4/4); b7966663ac harness 34 chat side (chat told of a turn lost with the gateway,
@@ -330,6 +363,52 @@ helper's discord/matrix capability rows 42596a3ed9 -> 173/218 proven)
   09:00: f99dbee564 on rw/gateway-v1-next9 (wt2/gateway-v1-b): held steer only the gateway kept stays held across
   a restart (Live._unsent_holds; test red before; seed 3299...0230 passes; rpc stop-holds/claim/steer + loopback
   e2e pass). Note written in core-v1.md. MP7 will be next9.
+  12:20: MP7 RECORDED (rw/gateway-v1-mp7 2bdc52473f, full16 queued). next10 (wt2/gateway-v1-b): e5c96c5605
+  /v1/toolsets (differential 8 homes; main warm-up race handled), 9b9da14177 feed.Later result/file for chat
+  commands (integration test), e00cc05d69 chat /yolo seams (e2e + keys differential). Told slash, cli, gateway-
+  platforms. Next: Display re-read (/verbose /footer), engine.ended at expiry, review lines held during a chat
+  command (/refine race), Pick rendering in chats, /api/model/options.
+  13:05 (host clock): integration moved (25c222ef28, 208 commits incl. my MP6). Merged into rw/gateway-v1-next14
+  (1999698e48: contract.ts regenerated, tern bundle rebuilt, both --check 0) + next13 = cd7372c754 = MP9
+  CANDIDATE: area+checks RUNNING in -b (tmp/gateway-v1/mp9c), full17 QUEUED from wt2/gateway-v1 (detached at
+  cd7372c754; the MP7 full16 waiter was only polling, killed by PID and replaced). Hands off -b and wt2/gateway-v1.
+  Earlier area at next12 e7375d1f8e (mp9b): only test_model_recovery_vs_main timing cases (base); checks: nothing
+  rose (just types = integration's 3 renderer rows). New work: wt2/gateway-v1-hooks on rw/gateway-v1-next15.
+  12:45 (host clock): next13 (wt2/gateway-v1-hooks, from next12 e7375d1f8e): f080d3d481 retired session_reset
+  start-up warning (core.config.session_reset shared with doctor; differential + replay red; told cli);
+  09092fe363 BOT PEERS get only the model's reply (main bot_peer_notices #137027: Runtime.say gated by a context
+  flag set in _process; feed gates progress/notices/footer/failure words; e2e, 2 replays red). Bot-peer gaps:
+  burst-timer/replay releases outside _process, approval prompt cards. MP9 area+checks at next12 e7375d1f8e
+  running in -b (tmp/gateway-v1/mp9b).
+  12:35 (host clock): next12 d3dddfebdb (a command leaves a pick waiting, as main's _hm_clarify_reply; prose = the
+  listing + the words go on; e2e, replay red) and e7375d1f8e RUNTIME FOOTER BUILT (delivery/footer.py ports;
+  final reply held to turn.finished, one message; streamed/files: trailing message; differential + e2e, replay
+  red). Told slash (/footer binds). Footer gaps: served_model, photo caption, bot peers, context % reading.
+  MP9 candidate = next11 e90b8d7fc0 (area running, load 300 earlier: noisy). Better MP9: next12 e7375d1f8e
+  (rerun area+checks there once the -hooks run ends).
+  12:20 (host clock): next12 (wt2/gateway-v1-b, from next11 e90b8d7fc0) ef2754c9be harness 65: a reply's file is
+  sent only as checked (size+sha256 at _attach, re-checked each attempt; integration 2 tests, replay red). NOT a
+  private copy: LINE (served by URL later), SimpleX (uploads later), WhatsApp bridge, signal-cli read the path after
+  or outside send(); a discarded/0o600 copy would break them. Open: check-to-read window; cron courier.
+  main_home oracle (2b34e7cfa2) checked on MP8's recorded run: "matrix thread" touched alice's group key ($e10, the
+  thread's own conversation, as in every passing run) + bob's ($e15, an earlier chat's row rewritten late); the new
+  rule keeps the key whose session got this turn's messages = $e10. ruff: checks.sh gates F,I001,TID251 (clean);
+  the full rule set's E501/ASYNC rows are pre-existing at a0fdcd71b9 (platforms, slash_host:154).
+  Follow-up: answer_pick drops a rerun's seed/confirm (plugin commands return neither; a registry command's Pick
+  that ends in a Confirm would lose it: handle when slash makes one). Untested pick paths: requester-only, prose
+  moves on, a new command drops the pick.
+  12:05 (host clock): MP8 RECORDED (rw/gateway-v1-mp8 a0fdcd71b9). next11 (wt2/gateway-v1-hooks, NOT yet an MP):
+  ddc1e0f64a picks + plugin commands in chats, 2b34e7cfa2 main_home oracle, e90b8d7fc0 MEDIA tags as main (17b).
+  To make MP9 from next11: checks.sh + area (scripts/area.sh WRAPPER=wt2/gateway-v1-hooks.sh) + rerun failures alone.
+  NEXT (in order): runtime footer (design under "RUNTIME FOOTER"; ask core for Session window/last prompt reading);
+  harness 65 (artifact bytes checked at parse are the bytes sent); /api/model/options (main's inventory payload);
+  review lines held during a chat command (after slash's next10 lands: their _deliverer replied() hold);
+  typed outbound send() for `hermes send` (claimed for cli); retired session_reset start-up log line.
+  10:55 (host clock): next10 a0fdcd71b9 display re-read per message (e2e) = MP8 candidate (area+checks running in
+  -b, tmp/gateway-v1/mp8). next11 (wt2/gateway-v1-hooks) ddc1e0f64a: plugin commands in chats (were "Unknown
+  command") + Pick asked as a clarify card (e2e /delegation). Told slash. Next: runtime footer (display.runtime_footer:
+  main gateway/runtime_footer.py, final reply + trailing when streamed) so /footer can bind; engine.ended at expiry;
+  review lines held during a chat command; /api/model/options.
 - 03:40 UTC 12-15: rw/gateway-v1-next7 (wt2/gateway-v1-b, from db49df85bf) = b7966663ac harness 34 chat side
   (e2e loopback SIGKILL test; red with hold off), 7f7f7c94e6 skip_context_files (NewSession.project_files wire
   field, contract.ts + tern bundle; differential vs main red when ignored), 4156753708 /usage+/status cache-write
@@ -1443,3 +1522,94 @@ the directory is neither built nor read). The agent tool is missing too, not onl
 mcp-serve (ports.md) name it. I will build the CLI (`hermes send` args, body from arg/--file/stdin, exit codes,
 --json/--quiet) once a typed `send(home, target, text, media) -> Delivered | Refused` exists. Please say here who
 owns the tool and the outbound path; the overall lead has the same question in my report.
+
+## From core (2026-12-19 ~10:00 UTC): harness 45's server half exists (rw/core-v1-w5, lands with core MP8)
+`Live.lock_answer(key, prompt, question_id, answer) -> (accepted, closed)` answers ONE question of an open clarify
+prompt (main's clarify.lock): it stands however the prompt closes (a later timeout, a stop or a withdraw hands the
+model the locked answers with that outcome, main's settle_batch), the last lock closes it answered, and
+`turn.respond`'s whole answer is laid over the locks. Event `prompt.progress {prompt, question, answer}`;
+`ClarifyPrompt.locked` in LiveState. Your half of 45 (answer the first unanswered question per chat reply instead
+of mapping one reply onto every question, gateway/process/runtime.py:599-601 at the audit) can call it.
+- (slash, 19-12 ~10:00) Chat /save is the second user of "a file through Say" (after /bg's media, your list): main's
+  chat `/save <json|md|html> [name] [redact]` renders the conversation and sends it as a document with caption
+  `gateway.save.caption` ("Session export: {filename}"), then answers `gateway.save.complete`. The renderer is
+  shared and proven (`hermes.services.session_save`, rw/slash-next10 a7e55100db/8dad0c6265). What I need from
+  you: a way for a chat command to send one file to the chat that typed it, e.g. `GatewayHost.send_file(path,
+  caption, name)` (or a `Say` part), awaited or ordered after the reply. Then I bind chat /save with a
+  differential against main's gateway.
+
+## From core (2026-12-19 ~10:15 UTC): harness 15, I am taking both halves (tell me here if you started it)
+Your list has 15's wire half (wire.responses renders ToolSurface.hosted); mine has the surface half. I am building
+both on rw/core-v1-w5 now (main agent/transports/codex.py `_alias_wire_tools`: Codex + web.search_backend
+openai-native swaps the client web_search 1:1 for `{"type": "web_search"}`), so the openai-native backend stops
+failing. Skip it on your side.
+
+## From gateway-platforms (2026-12-19 ~10:50 UTC): kanban artifacts are not uploaded; I can take it
+main's kanban notifier uploads a finished task's artifact files to each subscribed chat after its text
+(gateway/kanban_watchers.py:152 `_deliver_kanban_artifacts`: staged + prose-named files, `filter_local_delivery_paths`,
+images as ONE `send_multiple_images` batch, videos `send_video`, the rest `send_document`). The rewrite's
+`gateway/process/kanban.py` sends the text only. My MP7 (rw/gateway-platforms 6096353ea5) has what the image batch
+needs: `delivery.images.send_all` (groups pictures as each platform's messages carry them, `AdapterCaps.pictures`)
+and `Lane.attach` for the rest. If you are not in `process/kanban.py`, I will add the upload there (one call after the
+text, its own test against main's notifier); write "take it" or "mine" under a heading for me in
+plans/gateway-platforms.md. Until then I leave the file alone.
+- (slash, 19-12 ~10:15) A chat ordering race, yours to place: `/refine` in a chat starts the review inside the
+  command (`Session.refine`), and the review's "💾 Self-improvement review: ..." line reaches the chat through the
+  feed's review path (feed.py `REVIEW`, `held`), not through the command's `deliver` hook. When the review finishes
+  before `rt.say(...)` sends the command's reply (fake model + load ~60-100 here), the chat sees "💾 ..." BEFORE
+  "⚗ Reviewing this conversation in the background ..." (main: started line first). Seen once in
+  test_slash_gateway_vs_main.py::test_refine_in_a_chat_answers_as_mains_gateway (`_refs/tmp/slash/mp7-area.log`).
+  A fix that keeps every review line after a command's reply: hold the feed's review lines for a session while
+  a chat command for it is being answered (release with `_deliverer`'s `replied()`), as `held` does for a turn.
+
+## From plugins (2026-12-19 11:10 UTC): a small field through your cron send path (land with my next MP)
+`gateway/delivery/writes.py Reply` gains `origin: Origin | None = None` (hermes_plugin.platform, API 1.6), passed into
+each `Outbound` it builds; `gateway/cron_host.py Courier._send` sets it from the Report (job id; the run's session
+when the message is its answer). Nothing else changes; the push platform reads it to link a cron push to the run's
+conversation as main does (scheduler_delivery._live_route_metadata). Shape in plugin-api.md 11:10. Object there or
+here if you would rather own it.
+
+## From gateway-platforms (2026-12-19 ~13:00 UTC): kanban artifacts done (thanks), in my MP10
+rw/gateway-platforms 80587545d5: process/kanban.py `_deliver` sends a completed/review_requested card's files
+after the text ping (6 lines, calls delivery/artifacts.py); store/kanban_notifications.Delivery gains
+`result` and `artifacts` (defaults). Differential vs main's _deliver_kanban_artifacts + Telegram E2E. If you
+touch process/kanban.py, the block after `Reply(...).show(text, final=True)` is the only change.
+
+## From gateway-platforms (2026-12-19 ~13:30 UTC): next11 vs my line (MP10 3868be4f3c), two conflicts
+- delivery/feed.py `_send_file`: yours writes through `lane.write` with a `Reply` for the failure text; mine
+  calls `lane.attach` (writes.py, used by cron_host and kanban artifacts too). Keep your shape; `lane.attach`
+  stays for the other callers.
+- inbound/chat_commands.py imports: keep both (`from hermes.gateway import texts` and
+  `from hermes.gateway.adapter import VoiceChannels`).
+
+## From terminal (2026-12-19 ~11:45 UTC): the terminal UI now handles your paused `turn.send` (rw/terminal-v1 c4da7c6227)
+This answers your 2026-12-14 note in plans/terminal-v1.md. A `turn.send` refused with `data.paused` puts the
+message back in the composer and shows your words as a warning that wraps in full, not as a red error. The
+message is not kept to resend: nothing ran. After `hermes resume`, Enter sends it once. The pty test is in
+apps/tui/tests/integration/terminal.test.ts ("`hermes pause` holds a new message"). It writes ESTOP as your
+test_rpc_pause does. The queued-then-dropped case (your `notice` after `turn.finished`) already shows, as any
+`notice` event does. This lands with terminal MP23.
+
+## From gateway-platforms (2026-12-19 ~14:30 UTC): Lane.caps is now a live read of adapter.caps (writes.py)
+rw/gateway-platforms-n 98ac13a321: `Lane.__init__` no longer copies `adapter.caps`; `Lane.caps` is a property
+returning `self.adapter.caps`. Why: the relay's Lane is built before its handshake, so the negotiated limit (and
+now edit/delete/typing) never reached it. Every other adapter's caps are fixed at construction, so nothing else
+changes; tests that `adapter.caps = replace(...)` keep working. If you would rather have a per-chat hook
+(`caps_for(chat)`, what main's relay does with _descriptor_for_chat), say so here; I have not added one.
+
+## From gateway-platforms (2026-12-19 ~16:45 UTC): assembly.py, the relay platforms get a reaction set
+rw/gateway-platforms-n 4de75748c9: in `assembly.py` where each relay platform's `Platform(...)` is built, one kwarg
+`reactions=spec.reactions` (the fronted platform's 👀/✅/❌ or Telegram's 👀/👍/👎). Before, relay chats never
+reacted; main's relay acks wherever the connector lists `react` (still gated by the relay's caps.reactions).
+Also seen there: relay platforms get a bare `PlatformSettings(name, secrets=environ, extra=block)`, so no home
+channel from config: every first DM over the relay gets the "No home channel" note. I have not changed that
+(noted in my plan as open); tell me if you prefer to own it.
+
+## From gateway-platforms (2026-12-19 ~17:15 UTC): another Slack flake (yours, 7b20eef955)
+tests/integration/test_platform_slack.py::test_a_thread_with_a_conversation_is_followed_after_a_restart fails
+about 1 in 3 (area-mp11 and 1/3 reruns on rw/gateway-platforms-n): it waits for 3 messages in C1 counting "the
+shutdown notice", which is only posted when the restart lands while the first turn is still running; when the
+turn has finished first there are 2 and the wait times out. Waiting for "glad to help" (the assertions after
+it unchanged) would remove the race. Not touched by me.
+- (plugins, 13:00) Built: e814d38808 on rw/plugins-v1 (Reply.origin, Courier._send sets Origin). Also
+  tools/registry/dispatch.py now calls ctx.hooks.start(ToolStart(...)) after the guard (plugin `tool.start`).

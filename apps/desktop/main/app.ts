@@ -320,6 +320,7 @@ export async function start(
   )
   const { backends, connections, oauthWindows } = wireConnections({
     startup,
+    mainWindow: () => windows.main?.id ?? null,
     gate: updateGate,
     userData: app.getPath('userData'),
     children,

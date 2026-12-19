@@ -10,6 +10,7 @@ import posixpath
 import threading
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,9 +23,9 @@ from hermes.core.redact import Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
 from hermes.tools.device.backend import DeviceBackend
 from hermes.tools.device.route import DeviceCall
-from hermes.tools.exec import shell
+from hermes.tools.exec import shell, staging
 from hermes.tools.exec.backends import local
-from hermes.tools.exec.backends.contract import Backend
+from hermes.tools.exec.backends.contract import Backend, FileJobs
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, policy, unknown_backend
@@ -55,6 +56,8 @@ class Setup:
     packages: Provisioner
     which: Callable[[str], str | None]
     scratch: str                    # a private directory on this host
+    # the credential files a sandbox gets (`staging.credentials`): (host file, path relative to the sandbox's home)
+    credential_files: tuple[tuple[Path, str], ...] = ()
 
 
 class Environment:
@@ -71,6 +74,9 @@ class Environment:
         self.snapshot = shell.snapshot_path(backend.scratch)
         self.lock = threading.Lock()
         self._clients = contextlib.ExitStack()
+        # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
+        self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \
+            backend.staging.base if isinstance(backend, FileJobs) and backend.staging is not None else None
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         """Dispose of clients that still need the backend when this environment is replaced."""
@@ -79,6 +85,8 @@ class Environment:
     def close(self) -> None:
         try:
             self._clients.close()
+            if isinstance(self.backend, FileJobs) and self.backend.staging is not None:
+                self.backend.staging.pull_back()   # what was written in the remote copy comes back first
         finally:
             try:
                 self.backend.close()
@@ -125,7 +133,7 @@ def setup(ctx: ToolContext, policy: TerminalPolicy) -> Setup:
                  host_cwd=str(ctx.cwd), environ=child_environ(ctx.environ, policy.env_passthrough),
                  secrets=ctx.environ, skill_env=ctx.state.skill_env,
                  packages=ctx.packages, which=lambda name: platform.which(name, search),
-                 scratch=scratch)
+                 scratch=scratch, credential_files=tuple((e.host, e.remote) for e in staging.credentials(ctx)))
 
 
 
@@ -161,14 +169,15 @@ def _account_home(environ: Mapping[str, str], home: Path) -> str:
     return user_home({}) or os.path.expanduser("~")
 
 
-def in_sandbox(path: Path, home: Path) -> str | None:
-    """Where a docker sandbox sees *path*, a file under one of the home's staged directories
-    (`layout.SANDBOX_STAGING`, mounted at `layout.SANDBOX_HOME`), else None. Matched as spelled and through symlinks
-    (a staged path may arrive resolved while the home is spelled through a link: `main` #103147)."""
+def in_sandbox(path: Path, home: Path, base: str = layout.SANDBOX_HOME) -> str | None:
+    """Where a sandbox sees *path*, a file under one of the home's staged directories (`layout.SANDBOX_STAGING`,
+    mounted by docker at `layout.SANDBOX_HOME`, copied to a remote machine's *base* by `staging`), else None. Matched
+    as spelled and through symlinks (a staged path may arrive resolved while the home is spelled through a link:
+    `main` #103147)."""
     for candidate, root in ((path, home), (path.resolve(), home.resolve())):
         for name in layout.SANDBOX_STAGING:
-            if candidate.is_relative_to(base := root / name):
-                return posixpath.join(layout.SANDBOX_HOME, name, candidate.relative_to(base).as_posix())
+            if candidate.is_relative_to(staged := root / name):
+                return posixpath.join(base, name, candidate.relative_to(staged).as_posix())
     return None
 
 
@@ -227,6 +236,11 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         built = setup(ctx, policy)
         backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
                             else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
+        try:
+            staging.attach(backend, built.home, partial(staging.credentials, ctx))
+        except BaseException:
+            backend.close()
+            raise
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)

@@ -66,6 +66,7 @@ class Ssh(FileJobs):
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
+        self.prepared()
         started = time.monotonic()
         done = self._ssh("bash -c " + shlex.quote(shell.under_deadline(script, timeout)), timeout + 10, stop, stdin)
         if done.returncode == 255 and not done.timed_out and not done.interrupted and not self._alive():

@@ -39,6 +39,8 @@ export interface WireInput {
   readonly gate: UpdateGate
   /** config.yaml `desktop.ssh_*`, once something reads them. */
   readonly ssh?: SshOptions
+  /** The main window's id: only it relays between machines (`connections.dial`). */
+  readonly mainWindow?: () => number | null
 }
 
 export function wireConnections(input: WireInput): {
@@ -73,6 +75,7 @@ export function wireConnections(input: WireInput): {
     onChanged: input.onConnections,
     protectEdits: input.protectEdits,
     redial: () => backends.retarget(),
+    ...(input.mainWindow ? { mainWindow: input.mainWindow } : {}),
   })
   const backends = new Backends(
     input.primary,

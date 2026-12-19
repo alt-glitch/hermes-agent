@@ -29,7 +29,6 @@ pytestmark = [requires_main, pytest.mark.platforms("posix")]
 
 NOTICE = "⏸️ Hermes is paused (maintenance). New work is on hold; run hermes resume to pick things back up."  # as shown
 SEEN = {"onboarding": {"seen": {"busy_input_prompt": True, "profile_build_offered": True}}}
-NOTE = "\n\n[System note: This is the user's very first message ever."   # main's first-contact note (not built)
 
 Shown = list[tuple[str, list[str]]]
 
@@ -131,7 +130,7 @@ def test_the_model_is_asked_only_for_running_work_and_after_resume(
         sides: dict[bool, tuple[Shown, list[str]]]) -> None:
     """As many turns reach the model as in `main`, none for a message the pause held, and the last for the
     message after `hermes resume`. (What each turn's prompt carries besides the user's words differs for
-    reasons of their own: `main`'s first-contact note and its redirect and steer wrappers.)"""
+    reasons of their own: `main`'s redirect and steer wrappers.)"""
     theirs, ours = sides[True][1], sides[False][1]
     assert len(ours) == len(theirs)
     for asked in (theirs, ours):

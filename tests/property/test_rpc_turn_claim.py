@@ -158,6 +158,9 @@ class TurnClaims(RuleBasedStateMachine):
     def late_stop(self, which: int) -> None:
         """A Stop that names a turn which already ended (the client saw it running; the reply raced the end), or
         one this process never ran, touches nothing: not the turn running now, not the queue (harness 24)."""
+        # The snapshot below must hold still: a turn already stopping (an interrupting send whose input was then taken
+        # back) would end between the read and the check. Other rules keep racing a stopping turn (T9's window).
+        self._wait_idle_or_parked_after_stop()
         live = self.live.session(SESSION)
         claim = live.claim
         stale = [t for t in self.ended if claim is None or t != claim.turn] + [TurnId("t-never-ran")]

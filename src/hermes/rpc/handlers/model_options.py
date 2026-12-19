@@ -1,7 +1,6 @@
 """Edits to fallback routes and named MoA presets preserve provider-specific fields without echoing private data."""
 
 import hashlib
-import ipaddress
 import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
@@ -132,15 +131,7 @@ def _local_pin(url: str) -> bool:
         endpoint = Endpoint.parse(url)
     except ValueError:
         return False
-    host = endpoint.host
-    if is_local(endpoint) or host.endswith((".docker.internal", ".containers.internal", ".lima.internal")):
-        return True
-    if "." not in host and ":" not in host:
-        return True
-    try:
-        return ipaddress.ip_address(host) in ipaddress.ip_network("100.64.0.0/10")
-    except ValueError:
-        return False
+    return is_local(endpoint)
 
 
 def auxiliary_pins(config: Mapping[str, object]) -> dict[str, str]:
