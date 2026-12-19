@@ -26,17 +26,22 @@ from typing import TYPE_CHECKING, Any, Final
 
 from hermes.core import ids
 from hermes.core.config.store import ConfigStore
+from hermes.core.config.views import ModelSection
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
 from hermes.gateway.api.jobs import Jobs
 from hermes.gateway.api.responses import Items
 from hermes.gateway.inbound.ledger import KEEP_DAYS
 from hermes.gateway.listener.server import Request, Response, Stream
+from hermes.plugins import plugin_table
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import Message, RequestId, SessionId, ToolResultPart, TurnId, Usage
 from hermes.tools.knowledge.skills.tools import skills_list
-from hermes.tools.registry.types import ConversationState, ToolContext
+from hermes.tools.registry import load
+from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
+from hermes.tools.specs.vision import aux_vision_available
+from hermes.tools.toolsets import Facts, platform_toolsets, rows
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -150,6 +155,8 @@ class Api:
                 return _json(200, self._capabilities())
             case "GET", "/v1/skills":
                 return await asyncio.to_thread(self._skills)
+            case "GET", "/v1/toolsets":
+                return await asyncio.to_thread(self._toolsets)
             case "POST", "/v1/runs":
                 return await self._limited(self.runs.create, request)
             case "GET", _ if path.startswith("/v1/runs/") and path.endswith("/events"):
@@ -206,6 +213,40 @@ class Api:
             log.error("GET /v1/skills failed: %s", listed.get("error"))
             return _json(500, _error("Failed to enumerate skills", "server_error", None))
         return _json(200, {"object": "list", "data": listed["skills"]})
+
+    def _toolsets(self) -> Response:
+        """`main`'s `GET /v1/toolsets` (`api_server._handle_toolsets`): each toolset of the `hermes tools` checklist
+        (the built-in rows, then the plugins' toolsets), whether the API server's agent has it on, whether it is
+        configured, and the tools it expands to.
+
+        "configured" is `main`'s `_toolset_has_keys`. Every checklist category of `main` carries a provider row that
+        needs no key (Edge TTS, local Whisper, the managed Nous rows, the local browser, xAI sign-in, cua-driver), and
+        the rows outside a category need nothing, so every toolset reads as configured but `vision`, which is
+        configured when the auxiliary vision route can resolve: the gate `vision_analyze` itself is offered by.
+        Not carried over: a Nous pool-only account, for which `main` hides the managed video row."""
+        try:
+            home, environ = self.runtime.home, self.runtime.environ
+            config = ConfigStore(home.path).load(lookup=environ.get)
+            model = config.view(ModelSection)
+            table = plugin_table(home, environ, registered=[(spec.toolset, name) for name, spec in load().items()])
+            enabled = platform_toolsets(table, config.data, "api_server", Facts.read(home.path, environ),
+                                        include_default_mcp=False)
+            vision = aux_vision_available(SurfaceContext(
+                platform="api_server", model=model.default or "", provider=model.provider or "", oneshot=False,
+                config=config, environ={**environ, "HERMES_HOME": str(home.path)}))
+            plugins = {p.key: p.description or ", ".join(sorted(p.tools)) for p in table.plugins
+                       if p.key not in table.configurable_keys}
+            data: list[JsonValue] = []
+            for name, label, description in rows(table):
+                row: JsonObject = {
+                    "name": name, "label": f"🔌 {name.replace('_', ' ').title()}" if name in plugins else label,
+                    "description": plugins.get(name, description), "enabled": name in enabled,
+                    "configured": vision if name == "vision" else True, "tools": list[JsonValue](sorted(table.resolve(name)))}
+                data.append(row)
+        except (OSError, ValueError, KeyError) as error:
+            log.error("GET /v1/toolsets failed: %s", error)
+            return _json(500, _error("Failed to enumerate toolsets", "server_error", None))
+        return _json(200, {"object": "list", "platform": "api_server", "data": data})
 
     def _detailed(self) -> JsonObject:
         """`main`'s `/health/detailed` record: readiness checks, the gateway state file's facts, this
@@ -598,7 +639,7 @@ ENDPOINTS: Final = (
     ("run_steer", "POST", "/v1/runs/{run_id}/steer", "run_steer"),
     ("run_unknown_resolution", "POST", "/v1/runs/{run_id}/resolve-unknown", "run_unknown_resolution"),
     ("run_stop", "POST", "/v1/runs/{run_id}/stop", None), ("skills", "GET", "/v1/skills", "skills_api"),
-    ("toolsets", "GET", "/v1/toolsets", "toolsets"), ("sessions", "GET", "/api/sessions", None),
+    ("toolsets", "GET", "/v1/toolsets", None), ("sessions", "GET", "/api/sessions", None),
     ("session_create", "POST", "/api/sessions", None), ("session", "GET", "/api/sessions/{session_id}", None),
     ("session_update", "PATCH", "/api/sessions/{session_id}", None),
     ("session_delete", "DELETE", "/api/sessions/{session_id}", None),
