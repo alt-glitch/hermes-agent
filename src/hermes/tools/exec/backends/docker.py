@@ -202,6 +202,8 @@ def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tu
     for name in layout.SANDBOX_STAGING:   # what the agent is handed opens inside too (`environment.in_sandbox`)
         (staged := setup.home / name).mkdir(parents=True, exist_ok=True)
         argv += ["-v", f"{staged}:{layout.SANDBOX_HOME}/{name}:ro"]
+    for host, rel in setup.credential_files:   # `terminal.credential_files` and the loaded skills' (`staging`)
+        argv += ["-v", f"{host}:{layout.SANDBOX_HOME}/{rel}:ro"]
     argv += [*egress.volumes, *egress.hosts]
     argv += [a for name in container_env for a in ("-e", name)]
     return [*argv, *policy.docker_extra_args, policy.docker_image, "sleep", "infinity"]

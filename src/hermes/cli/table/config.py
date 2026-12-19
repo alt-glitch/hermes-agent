@@ -24,6 +24,8 @@ class ConfigUnset(Args):
 _config = handlers('hermes.cli.commands.config')
 _write = handlers('hermes.cli.commands.config.write')
 
+_locations = handlers('hermes.cli.commands.config.locations')
+
 NODES = (
     C(('config',),
       config_free=True,
@@ -55,11 +57,11 @@ NODES = (
       arguments=ConfigUnset),
     C(('config', 'path'),
       config_free=True,
-      handler='hermes.cli.commands.config.locations:config_path',
+      handler=_locations('config_path'),
       help='Print config file path'),
     C(('config', 'env-path'),
       config_free=True,
-      handler='hermes.cli.commands.config.locations:env_path',
+      handler=_locations('env_path'),
       help='Print .env file path'),
     C(('config', 'check'),
       config_free=True,

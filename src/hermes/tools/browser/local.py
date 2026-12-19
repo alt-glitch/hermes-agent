@@ -6,6 +6,7 @@ spawn primitive, so `stop()` ends the whole process tree (TS13); their output go
 beside the profile, never to a pipe nobody reads.
 """
 
+import dataclasses
 import hashlib
 import os
 import shutil
@@ -20,6 +21,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.core import units
 from hermes.core.proc import ProcessId
 from hermes.tools import runtime
 from hermes.tools.browser.settings import Settings
@@ -233,6 +235,20 @@ def launch_chromium(ctx: ToolContext, settings: Settings, key: str, *, own_binar
         browser.endpoint = _wait_for_chromium(ctx, settings, child, profile, log)
         cleanup.pop_all()
         return browser
+
+
+def launch_check(ctx: ToolContext, settings: Settings, timeout: units.Seconds) -> bool:
+    """Launch the Chromium browser_exec would launch, with a throwaway profile, wait for its DevTools endpoint and
+    stop it (`hermes doctor --live`). False when no Chromium is installed; `LaunchError` when one does not start
+    (a pinned path that is no browser included)."""
+    try:
+        if not runtime.chromium(ctx.home.path, ctx.environ, settings.executable):
+            return False
+    except runtime.Missing as error:
+        raise LaunchError(str(error)) from error
+    once = dataclasses.replace(settings, user_data_dir="", launch_timeout=timeout)
+    launch_chromium(ctx, once, "doctor-live-probe").stop()
+    return True
 
 
 def _wait_for_chromium(ctx: ToolContext, settings: Settings, child: Child, profile: Path,

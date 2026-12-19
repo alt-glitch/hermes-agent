@@ -66,12 +66,13 @@ class Peer:
     def _name(self, raw: str) -> str:
         if denied := paths.nt_namespace_error(raw, "Access"):
             raise ValueError(denied)
-        if self.env.policy.backend == "docker":
-            local = Path(raw)
-            if local.is_absolute() and (staged := in_sandbox(local, Path(os.fspath(self.ctx.home)))) is not None:
-                return staged
-            if self.env.policy.docker_mount_cwd_to_workspace and local.is_relative_to(self.ctx.cwd):
-                return posixpath.join("/workspace", *local.relative_to(self.ctx.cwd).parts)
+        local = Path(raw)
+        if self.env.staged_at is not None and local.is_absolute() \
+                and (staged := in_sandbox(local, Path(os.fspath(self.ctx.home)), self.env.staged_at)) is not None:
+            return staged
+        if self.env.policy.backend == "docker" and self.env.policy.docker_mount_cwd_to_workspace \
+                and local.is_relative_to(self.ctx.cwd):
+            return posixpath.join("/workspace", *local.relative_to(self.ctx.cwd).parts)
         return raw
 
     def _guard(self) -> dict[str, object]:

@@ -945,6 +945,9 @@ class NewSession:
     ignore_user_config: bool = False
     max_turns: int | None = None
     """Model calls per turn. Null uses agent.max_turns, zero or negative means unlimited."""
+    project_files: bool = True
+    """False: no project context files (AGENTS.md, .cursorrules, ...) and no subdirectory hints; SOUL.md stays (a
+    messaging platform's `gateway.platforms.<platform>.skip_context_files`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1790,6 +1793,12 @@ GROUPS_UPLOAD = Method("groups.upload", gt.UploadGroupFile, GroupAttachment,
                        "Keep a composer file for the next message.", Lane.WRITE)
 GROUPS_APPROVE = Method("groups.approve", gt.ApproveGroupTurn, Ok,
                         "Allow once or deny a member's pending tool call.", Lane.WRITE)
+GROUPS_ROOM_LINK = Method("groups.roomLink", Empty, gt.RoomLinkState,
+                          "Whether a group on another install can seat this profile's agent.")
+GROUPS_PEER_INVITE = Method("groups.peer.invite", gt.InviteRoomMember, gt.RoomMemberGrant,
+                            "Seat this profile's agent in a group hosted on another install.", Lane.WRITE)
+GROUPS_PEER_REVOKE = Method("groups.peer.revoke", gt.RevokeRoomMember, Ok,
+                            "Take back a seat this gateway granted.", Lane.WRITE)
 
 
 # Agent Screen.
@@ -2730,9 +2739,10 @@ class CommandPick:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CommandEffect:
     """What only the client can do after a command. `value`: the text for `draft`, the setting's
-    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes."""
+    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes; `commands`: the
+    commands offered changed (`/reload skills`), so the client lists them again (`commands.list`)."""
 
-    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]
+    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft", "commands"]
     value: str = ""
 
 
@@ -3084,7 +3094,8 @@ METHODS: tuple[Method, ...] = (
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,
     BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
     GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,
-    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
+    GROUPS_UPLOAD, GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND, GROUPS_ROOM_LINK, GROUPS_PEER_INVITE,
+    GROUPS_PEER_REVOKE,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
     PROFILES_EXPORT, PROFILES_IMPORT,

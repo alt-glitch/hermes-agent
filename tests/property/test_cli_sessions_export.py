@@ -19,7 +19,8 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.cli.commands.sessions.jsonl_export import record, render
+from hermes.cli.commands.sessions.jsonl_export import render
+from hermes.store.session_export import record
 from hermes.store.sessions import SessionReader, open_state, open_state_reader
 
 TEXTS = st.text(st.characters(exclude_categories=("Cs",)), max_size=12)

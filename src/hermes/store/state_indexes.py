@@ -16,6 +16,13 @@ starts again once the file and the server have been quiet for a moment. A turn a
 admission). One process builds a file at a time (the build lock is never waited for: another server already
 building it is left to it). A Hermes that does not know these locks (`main`) waits for the build within its own
 busy budget, as for any writer.
+
+A build begins only once its server has served for `SETTLE`. SQLite keeps nothing of an index build it rolls back, so
+a server that stops mid-build throws the whole scan away, and every terminal UI start (and each `-q` run) is its own
+short-lived server: on the scale fixture such a server began the 5.4 GB scan 2.7 s after hello, slowed its own first
+sidebar pages to 4.7 s and all 180 to 45.7 s (indexed: 0.4 s and 24 s) by competing for the disk, and left the file
+with neither index at exit, so the next start scanned from zero again. After `SETTLE` the start's burst of reads is
+over, and a one-shot run never begins a scan.
 """
 
 import enum
@@ -54,6 +61,7 @@ LEDGER_STEP = "hermes.indexes"   # the ledger row an index build writes (as the 
 
 TICK_OPS = 100_000               # SQLite VM instructions between two looks at the server (about 10 ms of a build)
 REPORT_EVERY = Seconds(10.0)     # how often a running build says how long it has run
+SETTLE = Seconds(60.0)           # how long a server serves before its build begins (see the module's last paragraph)
 IDLE_LOOK = Seconds(1.0)         # how long the server must be quiet before a build (again)
 QUIET_MOST = Seconds(60.0)       # the longest quiet asked for after giving way (it doubles each time: a burst of
                                  # writes does not restart the scan once per write)
@@ -97,10 +105,12 @@ class IndexBuild:
     (the build is interrupted and joined).
 
     *busy*: whether the server has work a build would hold up (a turn running or waiting). *report*: each phase,
-    from the build's thread."""
+    from the build's thread. *settle*: how long after `start` the build begins (a server: `SETTLE`)."""
 
-    def __init__(self, path: Path, *, busy: Callable[[], bool], report: Callable[[IndexProgress], None]) -> None:
+    def __init__(self, path: Path, *, busy: Callable[[], bool], report: Callable[[IndexProgress], None],
+                 settle: Seconds) -> None:
         self.path = path
+        self._settle = settle
         self._busy = busy
         self._report = report
         self._jobs = Background("state-indexes")
@@ -113,8 +123,9 @@ class IndexBuild:
         self._current = ("", 0, 0)
 
     def start(self) -> bool:
-        """Begin building when the file lacks an index; False (nothing started) when it has both, is not a file,
-        or another process holds its build."""
+        """Begin building, once the server has served for *settle*, when the file lacks an index; False (nothing
+        started) when it has both, is not a file, or is not in WAL mode. Another process already building it is
+        found once the build begins (it is left to that process)."""
         pending = self._pending()
         if not pending:
             return False
@@ -148,6 +159,8 @@ class IndexBuild:
 
     def _run(self, stop: Stop, pending: tuple[str, ...]) -> None:
         self._stop = stop
+        if stop.wait(self._settle):
+            return    # the server stopped before it settled: nothing read, nothing to throw away
         try:
             with FileLock(build_lock(self.path), timeout=0):
                 self._build(pending)
