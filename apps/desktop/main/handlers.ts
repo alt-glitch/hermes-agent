@@ -33,6 +33,7 @@ import { Downloads } from './downloads.ts'
 import { saveWebImage } from './web-image.ts'
 import { readClipboardPng, runProgram } from './clipboard-image.ts'
 import type { Windows } from './windows.ts'
+import { controlWindow, windowState } from './windows/control.ts'
 
 export interface HandlerContext {
   readonly platform: NodeJS.Platform
@@ -133,14 +134,11 @@ function coreHandlers(
 
     'window.control': ({ action }, caller) => {
       const window = windowOf(caller)
-      if (action === 'minimize') window.minimize()
-      else if (action === 'maximize') window.maximize()
-      else if (action === 'unmaximize') window.unmaximize()
-      else if (action === 'close') window.close()
-      else if (action === 'fullscreen') window.setFullScreen(!window.isFullScreen())
+      if (action !== 'devtools') controlWindow(window, action)
       else if (window.webContents.isDevToolsOpened()) window.webContents.closeDevTools()
       else window.webContents.openDevTools({ mode: 'detach' })
     },
+    'window.state': (_params, caller) => windowState(windowOf(caller)),
     'window.openSession': ({ sessionId, profile, target }, caller) => {
       checkWindow(caller)
       ctx.windows.openSession(sessionId, profileOf(profile), ctx.backends.windowTarget(target))

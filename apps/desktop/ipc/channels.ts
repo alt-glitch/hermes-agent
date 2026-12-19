@@ -98,9 +98,22 @@ export const coreChannels = {
   'app.command': push(out<AppCommand>()),
 
   // The window the call comes from, and other windows.
+  /** `toggleMaximize` is the maximize/restore button: it restores a maximized window. */
   'window.control': send(
-    s.object({ action: s.literal('minimize', 'maximize', 'unmaximize', 'close', 'fullscreen', 'devtools') }),
+    s.object({
+      action: s.literal(
+        'minimize',
+        'maximize',
+        'unmaximize',
+        'toggleMaximize',
+        'close',
+        'fullscreen',
+        'devtools',
+      ),
+    }),
   ),
+  /** The window's state now, for a page that draws the buttons before any `window.changed`. */
+  'window.state': invoke(s.none, out<WindowState>()),
   'window.openSession': invoke(
     s.object({
       sessionId: s.string({ min: 1, max: 200 }),

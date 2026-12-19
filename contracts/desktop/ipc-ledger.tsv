@@ -292,8 +292,8 @@ hermes:wake-indicator:set	kept	ipc:wake.set	read:main electron/main.ts:13567	Sam
 hermes:wake-indicator:state	kept	ipc:wake.state	read:main electron/wake-indicator-window.ts:61	Same.
 hermes:watchDirectory	merged	ipc:watch.start	read:main electron/main.ts:15698	File watches are one channel.
 hermes:watchPreviewFile	merged	ipc:watch.start	read:main electron/main.ts:15696	File watches are one channel.
-hermes:window-control	kept	ipc:window.control	read:main electron/window-controls.ts:78	Same.
-hermes:window-state-changed	kept	ipc:window.changed	read:main electron/main.ts:6180	Same.
+hermes:window-control	kept	ipc:window.control	test:apps/desktop/tests/differential/window-control.test.ts	Differential (19-12 18:05Z) against main's performWindowControl/windowControlState over generated presses: same calls on the window in the same order. It found the maximize button could not restore a maximized window (the page sent maximize only; main toggles) and the keyboard focus was not taken back after maximize/restore (main 8ffc2f0369, WSLg); both fixed (window.control toggleMaximize, main/windows/control.ts); 2 replays red. Also here: fullscreen and devtools actions.
+hermes:window-state-changed	kept	ipc:window.changed	read:main electron/main.ts:6180	Read side by side (19-12 18:05Z): focused/maximized/fullscreen pushed on each change, as main's sendWindowStateChanged; main also baked the state into its first connection answer, here the page asks window.state (E2E row) and draws the restore glyph and hides the buttons in full screen as main's WindowControls.
 hermes:window:openBrowser	kept	ipc:window.openBrowser	read:main electron/main.ts:13480	Same.
 hermes:window:openInTerminal	kept	ipc:window.openInTerminal	test:apps/desktop/tests/property/session-terminal.test.ts	Same.
 hermes:window:openInstance	kept	ipc:window.openInstance	read:main electron/main.ts:13474	Same.

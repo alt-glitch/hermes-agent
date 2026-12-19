@@ -35,6 +35,7 @@ import { KINDS, windowOptions } from './windows/kinds.ts'
 import { WindowRegistry } from './windows/registry.ts'
 import { WindowSizing } from './windows/sizing.ts'
 import type { SizeMode } from './windows/sizing.ts'
+import { windowState } from './windows/control.ts'
 
 /** Where the renderer comes from: a dev server URL, or the built `index.html`. */
 export type RendererSource =
@@ -433,12 +434,7 @@ export class Windows {
     const contents = window.webContents
     const { platform, settings } = this.#deps
     const policy = KINDS[role.kind]
-    const state = (): void =>
-      push(contents, 'window.changed', {
-        focused: window.isFocused(),
-        maximized: window.isMaximized(),
-        fullscreen: window.isFullScreen(),
-      })
+    const state = (): void => push(contents, 'window.changed', windowState(window))
     // One call per event: Electron types `on` as one overload per event name.
     window.on('focus', state)
     window.on('blur', state)

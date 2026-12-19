@@ -177,6 +177,26 @@ describe('the app', () => {
       )
       await send('window.control', { action: 'fullscreen' })
     },
+    'window.state': async () => {
+      // What the page draws its maximize/restore button from before any push.
+      expect(await invoke('window.state')).toEqual({
+        focused: expect.any(Boolean),
+        maximized: false,
+        fullscreen: false,
+      })
+      await send('window.control', { action: 'fullscreen' })
+      await until(
+        async () => ((await invoke('window.state')) as { fullscreen: boolean }).fullscreen || null,
+        5000,
+        'full screen in the state',
+      )
+      await send('window.control', { action: 'fullscreen' })
+      await until(
+        async () => !((await invoke('window.state')) as { fullscreen: boolean }).fullscreen || null,
+        5000,
+        'back from full screen',
+      )
+    },
     'window.changed': async () => {
       expect((await pushes('window.changed')).length).toBeGreaterThan(0)
     },
