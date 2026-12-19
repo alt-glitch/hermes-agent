@@ -54,7 +54,7 @@ from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.queue import Waiting
 from hermes.slash.reply import Choice, SkillLine
 from hermes.slash.reports import Facts
-from hermes.slash.session import SideAnswer, Stopped
+from hermes.slash.session import Produced, SideAnswer, Stopped
 from hermes.slash.skills import offered_view
 from hermes.store import lineage
 from hermes.store.session_export import Record, TooLarge, record
@@ -327,6 +327,11 @@ class ServerHost:
         if (key := self._session) is not None:
             self._services.streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
+    def later_produced(self, answer: Produced) -> None:
+        """An answer the agent produced, after the command was answered: here one line (`later`); a chat sends its
+        files too (`GatewayHost`)."""
+        self.later(answer.line())
+
     def refine(self, focus: str) -> Refined | None:
         """`/refine [focus]`: the stored conversation reviewed now (`Session.refine`), opened when this server has
         not run it since it started (main cb97982de7: a reattached conversation refines from what is stored). What
@@ -408,7 +413,7 @@ class ServerHost:
         except SessionBusy:
             raise ValueError("A turn is running: wait for it to finish, then /rollback.") from None
 
-    def background(self, prompt: str, words: Callable[[SideAnswer], str]) -> str | None:
+    def background(self, prompt: str, words: Callable[[SideAnswer], str | Produced]) -> str | None:
         """`/bg`: *prompt* as the first message of a conversation of its own (id `bg_<hex>`, stored like any
         other, on this conversation's route and in its directory, as `side_source`), run on a thread this server
         owns beside this conversation's turns; *words* makes the line `later` sends when it ends. The task's id;
@@ -431,7 +436,11 @@ class ServerHost:
                 said = SideAnswer(task, result.text or result.notice or "", result.error or "")
             except (ModelError, RouteError, KeyError, OSError, ValueError) as error:
                 said = SideAnswer(task, error=str(error), raised=True)
-            self.later(words(said))
+            answer = words(said)
+            if isinstance(answer, Produced):
+                self.later_produced(answer)
+            else:
+                self.later(answer)
 
         services.live.aside(key, run)
         return task

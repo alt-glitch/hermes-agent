@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
     from hermes.gateway.types import Inbound
     from hermes.slash.reply import Confirm, Pick, Reply
+    from hermes.slash.session import Produced
     from hermes.slash.skills import ChatSkill
 
 _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
@@ -81,6 +82,14 @@ class GatewayHost(ServerHost):
             return False
         chat = self.inbound.chat
         return chat.chat_type.value == "dm" and bool(chat.chat_id) and chat.platform not in LOGIN_BLOCKED
+
+    def later_produced(self, answer: Produced) -> None:
+        """`main`'s background delivery (run_background.py): the text without its `MEDIA:` lines, then each file as
+        its kind; header + *empty* when there is neither (`feed.Later.result`)."""
+        if self.deliver_result is not None:
+            self.deliver_result(answer.header, answer.text, answer.empty)
+        else:
+            super().later_produced(answer)
 
     def send_document(self, path: Path, caption: str) -> bool:
         """`main`'s `/save` document: *path*, alone in a folder of its own, goes to this chat with *caption*, ahead of

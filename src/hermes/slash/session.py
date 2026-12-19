@@ -712,6 +712,20 @@ class SideAnswer:
     raised: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class Produced:
+    """An answer the agent produced, for the surface to deliver with what it carries (`main`'s background delivery:
+    the `MEDIA:` files named in *text* go after it as files; no text and no file: *header* + *empty*)."""
+
+    header: str
+    text: str
+    empty: str
+
+    def line(self) -> str:
+        """The same as one line, where a surface sends no files."""
+        return self.header + (self.text or self.empty)
+
+
 class Asides(Host, Protocol):
     def ask_aside(self, question: str, words: Callable[[SideAnswer], str]) -> str | None:
         """Start answering *question* from a snapshot of the conversation, beside its turns (tools denied, nothing
@@ -754,9 +768,10 @@ def btw_chat(call: Call[Asides]) -> Reply:
 
 
 class Backgrounds(Host, Protocol):
-    def background(self, prompt: str, words: Callable[[SideAnswer], str]) -> str | None:
-        """Start *prompt* as a conversation of its own beside this one; once it ends, the line *words* makes of it
-        goes where this surface shows a later line. The task's id, None without a conversation."""
+    def background(self, prompt: str, words: Callable[[SideAnswer], str | Produced]) -> str | None:
+        """Start *prompt* as a conversation of its own beside this one; once it ends, what *words* makes of it goes
+        where this surface shows a later line (a `Produced` answer with its files, where the surface sends files).
+        The task's id, None without a conversation."""
         ...
 
 
@@ -786,15 +801,13 @@ def bg_chat(call: Call[Backgrounds]) -> Reply:
         return Reply.say(t("gateway.background.usage"))
     shown = _preview(prompt)
 
-    def words(said: SideAnswer) -> str:
+    def words(said: SideAnswer) -> str | Produced:
         if said.raised:
             return t("gateway.background.failed", preview=_one_line(prompt))
         header = t("gateway.background.complete_header", preview=shown)
-        if said.text:
-            return header + said.text
-        if said.error:
+        if said.error and not said.text:
             return header + t("gateway.shared.error_prefix", error=said.error)
-        return header + t("gateway.background.no_response")
+        return Produced(header, said.text, t("gateway.background.no_response"))
 
     task = call.host.background(prompt, words)
     if task is None:   # a chat always has its conversation's id; kept for the type (main has no such case)

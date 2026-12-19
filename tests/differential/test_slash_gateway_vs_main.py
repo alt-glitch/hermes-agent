@@ -935,3 +935,19 @@ def test_save_in_a_chat_sends_the_export_as_mains_gateway(chats: Callable[..., C
     assert [name for name, _ in named[True]] == ["notes.md", "hermes_session_ID.json", "hermes_session_ID.html"]
     assert named[False] == named[True]
     assert all(b"Hello there, friend." in body for main in (True, False) for _, _, body in sent[main])
+
+
+def test_bg_in_a_chat_sends_the_files_its_answer_names_as_mains_gateway(chats: Callable[..., Chat],
+                                                                        tmp_path: Path) -> None:
+    """A background answer that names a file (`MEDIA:<path>`) comes as its words under the header, then the file as
+    its kind (a picture: a photo), as main's background delivery sends it (run_background.py)."""
+    chart = tmp_path / "chart.png"
+    chart.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
+    shown, photos = {}, {}
+    for main in (True, False):
+        chat = chats(main, [{"text": f"Here is the chart.\nMEDIA:{chart}"}])
+        shown[main] = chat.say("/bg draw the chart", answers=2)[1]
+        until(lambda c=chat: c.standin.sent("sendPhoto"), why="the chart as a photo")
+        photos[main] = len(chat.standin.sent("sendPhoto"))
+    assert shown[True] == '✅ Background task complete\nPrompt: "draw the chart"\n\nHere is the chart.'
+    assert shown[False] == shown[True] and photos[False] == photos[True] == 1
