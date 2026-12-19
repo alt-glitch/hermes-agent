@@ -902,7 +902,8 @@ def test_yolo_in_a_chat_answers_as_mains_gateway(tmp_path: Path) -> None:
     assert shown[False] == shown[True]
 
 
-SAVES = ("/save", "/save yaml", "/save md ../../elsewhere/notes.md", "/save json", "/save html redact")
+SAVES = ("/save", "/save yaml", "/save md ../../elsewhere/notes.md", "/save json", "/save html redact", "/save md .",
+         "/save md ..")
 
 
 def _documents(chat: Chat) -> list[tuple[str, str, bytes]]:
@@ -921,15 +922,17 @@ def test_save_in_a_chat_sends_the_export_as_mains_gateway(chats: Callable[..., C
         chat = chats(main, environ={"TMPDIR": str(scratch)})
         chat.say("hello")
         chat.idle()
-        shown[main] = [chat.say(line)[0] for line in SAVES]
+        shown[main] = [re.sub(r"'[^']*hermes_save_[^']*'", "'$TMP'", chat.say(line)[0]) for line in SAVES]
         until(lambda c=chat: len(_documents(c)) == 3, why="three documents")
         sent[main] = _documents(chat)
         order = [name for name, _ in chat.standin.calls if name in ("sendDocument", "sendMessage")]
-        assert order[-2:] == ["sendDocument", "sendMessage"]   # the last export, then its "Export complete."
-        assert list(scratch.iterdir()) == []
+        assert order[-4:-2] == ["sendDocument", "sendMessage"]   # the last export, then its "Export complete."
+        if not main:   # main leaves the folder of a ".." it could not write; the rewrite removes both
+            assert list(scratch.iterdir()) == []
     assert shown[True][0].startswith("/save — export the current session to a file\nUsage: /save <format>")
     assert shown[True][1].startswith("Unknown format 'yaml' — expected one of: json, md, html\n\n/save — export")
-    assert shown[True][2:] == ["Export complete."] * 3
+    assert shown[True][2:5] == ["Export complete."] * 3
+    assert shown[True][5:] == ["Error exporting session: [Errno 21] Is a directory: '$TMP'"] * 2
     assert shown[False] == shown[True]
     named = {main: [tuple(re.sub(r"hermes_session_\w+\.", "hermes_session_ID.", text) for text in (name, caption))
                     for name, caption, _ in sent[main]] for main in (True, False)}

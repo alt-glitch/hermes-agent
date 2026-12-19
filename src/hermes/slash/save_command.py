@@ -10,6 +10,7 @@ export goes to the chat as a document named as typed (its folders dropped: a cha
 ahead of "Export complete.", from a copy of its own that is removed once sent.
 """
 
+import contextlib
 import os
 import tempfile
 from pathlib import Path
@@ -91,7 +92,9 @@ def save_chat(call: Call[ChatSaves]) -> Reply:
         sent, failed = False, t("gateway.save.failed", error=error)
     else:
         failed = None if sent else t("gateway.save.no_adapter")
-    if not sent:
-        path.unlink(missing_ok=True)
-        folder.rmdir()
+    if not sent:   # the copy and its folder go; a typed "." or ".." names the folder itself (main: is a directory)
+        with contextlib.suppress(OSError):
+            if filename not in (".", ".."):
+                path.unlink(missing_ok=True)
+            folder.rmdir()
     return Reply.say(failed or t("gateway.save.complete"))

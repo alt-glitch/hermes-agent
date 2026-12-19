@@ -179,15 +179,9 @@ class Commands:
             case "restart":
                 await rt.say(session, target, rt.labels("gateway.restart.restarting"))
                 rt.request_restart(inbound.chat)
-            case _ if command is None and registry().replacement(typed) is None and (plugin := await asyncio.to_thread(
-                    slash_host.run_plugin, rt, inbound, session, f"/{typed} {rest}".rstrip(), running=running,
-                    admin=self._admin(served, inbound), deliver=self._deliverer(session, target), picked=())):
-                answer, _seed, _asked, pick = plugin   # an enabled plugin's command (main runs them in chats)
-                if pick is not None:
-                    await self._offer(session, target, Asking(f"/{typed} {rest}".rstrip(), pick, inbound.sender,
-                                                              inbound.chat))
-                elif answer:
-                    await rt.say(session, target, answer)
+            case _ if command is None and registry().replacement(typed) is None and await self._plugin(
+                    served, inbound, target, session, f"/{typed} {rest}".rstrip(), running=running):
+                pass   # an enabled plugin's command (main runs them in chats), answered
             case _ if command is None and registry().replacement(typed) is None:
                 skill = await asyncio.to_thread(slash_host.skill_check, rt, inbound.chat.platform, session, typed, rest)
                 if skill is None:
@@ -375,6 +369,25 @@ class Commands:
         finally:
             deliver.replied()
         return Answered.MOVED_ON if isinstance(read, answers.Prose) else Answered.YES
+
+    async def _plugin(self, served: Platform, inbound: Inbound, target: ReplyTarget, session: SessionId, line: str,
+                      *, running: bool) -> bool:
+        """An enabled plugin's `/command`: run and answered (its question asked); False when no plugin owns it."""
+        deliver = self._deliverer(session, target)
+        try:
+            plugin = await asyncio.to_thread(slash_host.run_plugin, self.runtime, inbound, session, line,
+                                             running=running, admin=self._admin(served, inbound), deliver=deliver,
+                                             picked=())
+            if plugin is None:
+                return False
+            answer, _seed, _asked, pick = plugin
+            if pick is not None:
+                await self._offer(session, target, Asking(line, pick, inbound.sender, inbound.chat))
+            elif answer:
+                await self.runtime.say(session, target, answer)
+            return True
+        finally:
+            deliver.replied()
 
     def _deliverer(self, session: SessionId, target: ReplyTarget) -> Later:
         """What the command sends the chat that sent it, later and from any thread (`feed.Later`). Its lines and
