@@ -6,10 +6,13 @@ expires, by a timer at the deadline (plus a backoff), for a phone that never ans
 `hermes-mobile-device-access-<request id>`, runs once in a minute, delivers by push with only the device tools and
 asks the agent to answer the person's original request; a reply is scheduled once, also when a previous attempt
 created the job and stopped before marking it (the name is looked up first); a refused schedule is retried by the
-next attempt; closing the activation stops its timers.
+next attempt; closing the activation stops its timers. A device tool promises a follow-up only where one can come:
+push set up, and inside a cron run only when cron runs may schedule jobs (`cron.allow_agent_scheduling`), since the
+follow-up carries the device tools and could chain the next (main's can_defer_in_current_run fails closed).
 """
 
 import importlib
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,6 +24,7 @@ PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "hermes-mobile-app-co
 LOADED = testing.load(PLUGIN)
 bridge: Any = importlib.import_module(f"{LOADED.package}.bridge")
 continuation: Any = importlib.import_module(f"{LOADED.package}.continuation")
+push: Any = importlib.import_module(f"{LOADED.package}.push")
 TOKEN = "t" * 40
 
 
@@ -105,3 +109,24 @@ def test_a_refused_schedule_is_tried_again_and_closing_stops_the_timers(world) -
     assert timers[1].cancelled
     followups.at_deadline(store, request_id)
     assert len(timers) == 3 and not timers[2].started
+
+
+@pytest.mark.parametrize(("platform", "allowed", "relay", "promised"), [
+    ("cli", False, True, True), ("telegram", False, True, True), ("cli", False, False, False),
+    ("cron", False, True, False), ("cron", True, True, True)])
+def test_a_follow_up_is_promised_only_where_one_can_come(tmp_path: Path, platform: str, allowed: bool, relay: bool,
+                                                          promised: bool) -> None:
+    # A relay nothing listens on: the wake fails at once, the settings still say push is set up.
+    secrets = {"HERMES_MOBILE_PUSH_RELAY_URL": "http://127.0.0.1:9", "HERMES_MOBILE_PUSH_INSTALL_KEY": "I" * 43}
+    secrets = secrets if relay else {}
+    plugin = testing.FakePlugin(id="hermes-mobile-app-connector", root=PLUGIN, data_dir=tmp_path / "data",
+                                home=tmp_path, secrets=secrets, cron=testing.FakeCron(allowed=allowed))
+    plugin.state = followups = push.setup(plugin)
+    bridge.open_store(tmp_path, "default").register("phone-1", "Ada's phone", ["location.read"], TOKEN,
+                                                     {"calendar_ids": [], "health_metrics": []}, [])
+    answer = LOADED.tool("mobile_location", {"wait_seconds": 0}, plugin, platform=platform, session_id="s-1")
+    followups.close()
+    assert ("followup" in answer) is promised
+    store = bridge.open_store(tmp_path, "default")
+    request_id = json.loads(answer)["id"]
+    assert (store.reply_due(request_id) is not None) is promised

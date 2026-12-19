@@ -133,6 +133,7 @@ class FakePlugin:
     events: Sequence[str] = ()
     sessions: FakeSessions = field(default_factory=FakeSessions)
     cron: FakeCron = field(default_factory=FakeCron)
+    state: object = None   # what the plugin's `setup` returned, when the test ran it
     completer: Callable[[str, str, str, bool], Completion] | None = None
     emitted: list[tuple[str, str, Mapping[str, Any]]] = field(default_factory=list)
     auth: dict[str, Mapping[str, Any]] = field(default_factory=dict)
