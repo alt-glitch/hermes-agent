@@ -174,3 +174,20 @@ def test_review_starts_a_background_reviewer_briefed_with_the_conversation(tmp_p
     assert "[USER]\nPlease fix the parser.\n\n[PRIMARY AGENT]\nI rewrote parse.py to handle empty input." in briefed
     assert "Additional review instructions from the user:\nthe empty-input case" in briefed
     assert "Verdict: correct; add a test for whitespace." in frame
+
+
+def test_review_runs_on_the_auxiliary_review_model_when_one_is_set(tmp_path: Path) -> None:
+    """`auxiliary.review` names the reviewer's model (main's review_engine `_load_review_credentials_cfg`, passed to
+    the delegation as its credentials); `provider: auto` alone leaves the reviewer on the conversation's route."""
+    queues = {"": [{"text": "Done."}], "Review recent work": [{"text": "Looks right."}]}
+    config = "auxiliary:\n  review:\n    provider: auto\n    model: reviewer-model\n"
+    with provider(tmp_path, queues, config) as (home, environ, work, log):
+        ready = threading.Event()
+        with Session.open(home, environ=environ, cwd=work) as session:
+            session.on_completion(lambda _event: ready.set())
+            session.run_turn("Please fix the parser.")
+            session.review()
+            wait_for(ready)
+        bodies = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+    models = {b["model"] for b in bodies if b.get("tools") and "Review recent work" in str(b["messages"])}
+    assert models == {"reviewer-model"}

@@ -74,6 +74,7 @@ from hermes.core import ids, units
 from hermes.core.background import Process
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
+from hermes.core.config.views import AuxiliaryReviewSection
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
@@ -1107,7 +1108,8 @@ class Session:
         if not excerpt:
             raise ValueError(review.NOTHING)
         goal, context = review.briefing(excerpt, prompt, review.loaded_skills(self._setup.skills.text, messages))
-        result = self._delegations.start(goal, context, self.tool_state)
+        result = self._delegations.start(goal, context, self.tool_state,
+                                         review.pin(self._setup.config.view(AuxiliaryReviewSection)))
         if result.get("error"):
             raise ValueError(str(result["error"]))
         return result

@@ -6,6 +6,8 @@ conversation as any background child's does."""
 import json
 from collections.abc import Mapping, Sequence
 
+from hermes.core.config.views import AuxiliaryReviewSection
+
 CONTEXT_MESSAGES = 10      # the messages the reviewer is briefed with
 MESSAGE_CAP = 12_000       # characters of one message
 SKILLS_CAP = 8             # skills the reviewer is told to load
@@ -76,6 +78,17 @@ def loaded_skills(preloaded: str, messages: Sequence[Mapping[str, object]], limi
         if name and name not in names:
             names.append(name)
     return names[:limit]
+
+
+def pin(section: AuxiliaryReviewSection) -> dict[str, str] | None:
+    """`auxiliary.review` as the reviewer's route pin (main's `_load_review_credentials_cfg`): None when it names
+    no provider (`auto` is none), model or endpoint, so the reviewer runs on the delegation route."""
+    fields = {"provider": section.provider.strip(), "model": section.model.strip(),
+              "base_url": section.base_url.strip(), "api_key": section.api_key.reveal().strip(),
+              "api_mode": section.api_mode.strip()}
+    if fields["provider"].lower() == "auto":
+        fields["provider"] = ""
+    return fields if fields["provider"] or fields["model"] or fields["base_url"] else None
 
 
 def _preloaded(note: str) -> list[str]:

@@ -17,10 +17,10 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent.delegation import control, entries, frames
-from hermes.agent.delegation.backends import TaskRoute, route_tasks
+from hermes.agent.delegation.backends import DEFAULT, TaskRoute, route_tasks
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
-from hermes.agent.delegation.routing import section
+from hermes.agent.delegation.routing import Unroutable, child_route, section
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.tree import Tree, queued, relay
@@ -134,12 +134,23 @@ class Delegations:
                           refused=[route.refused_entry(task.index) for task, route in zip(tasks, routes, strict=True)
                                    if route.error], every=tasks, call=ctx.call_id, asker=ctx.ask)
 
-    def start(self, goal: str, context: str, state: ConversationState | None = None) -> JsonObject:
-        """One child started from outside a turn (`/review`): routed as a `delegate_task` call is, dispatched in the
+    def start(self, goal: str, context: str, state: ConversationState | None = None,
+              pin: Mapping[str, str] | None = None) -> JsonObject:
+        """One child started from outside a turn (`/review`): routed as a `delegate_task` call is, or on *pin*
+        (provider/model/base_url/api_key, as `delegation.*` names them) for the default backend; dispatched in the
         background where this conversation takes background results (waited for otherwise, `main`'s synchronous
         fallback). The parsed result; `{"error": ...}` when it cannot run."""
         tasks = [Task(0, goal, context)]
-        routes, refusal = route_tasks(self.family, self.family.backend(), tasks, self.family.plugins)
+        backend, family = self.family.backend(), self.family
+        if pin is not None and backend == DEFAULT:
+            try:
+                routes = [TaskRoute(DEFAULT, child_route(pin, family.route, family.config.data, family.environ,
+                                                         family.home, family.providers))]
+            except Unroutable as refusal:
+                return {"error": str(refusal)}
+            refusal = None
+        else:
+            routes, refusal = route_tasks(family, backend, tasks, family.plugins)
         if refusal is not None or routes[0].error:
             return {"error": refusal or routes[0].error}
         started = json.loads(self.spawn(tasks, Cancel(), context=context, routes={0: routes[0]}, state=state))
