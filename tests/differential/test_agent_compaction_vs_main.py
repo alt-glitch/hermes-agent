@@ -91,7 +91,11 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
                                           # run; one long `Session` would review after turn 10 on its own thread,
                                           # racing the next turn for the scripted provider
                                           + "auxiliary:\n  background_review:\n    enabled: false\n")
-        picture = root / "red.png"
+        # As long as the name `main` gives a kept picture (`upload_` + 8 random characters + `.png`), which the
+        # rewrite does not rename: the turn quoting its path then has the same length on both sides, and the
+        # summarizer's focus hint cuts it at 260 characters at the same place (with a 19-character temp dir the
+        # cut fell inside main's longer name and after ours).
+        picture = root / "upload_redpixel.png"
         if picture_at and not picture.exists():
             from PIL import Image
 
