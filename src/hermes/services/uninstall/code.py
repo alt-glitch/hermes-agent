@@ -1,8 +1,9 @@
 """`hermes uninstall` (keep data, the default) and `--full`: remove an installed git checkout and what the
 installers put around it (`main`'s `_perform_uninstall`), in `main`'s order:
 
-    stop and unregister the gateway -> PATH lines the old installer wrote (Windows: the user PATH and the
-    HERMES_HOME / HERMES_GIT_BASH_PATH variables) -> the `hermes` command -> node links into the home ->
+    stop and unregister the gateway (macOS: every gateway LaunchAgent) -> PATH lines the old installer
+    wrote (Windows: the user PATH and the HERMES_HOME / HERMES_GIT_BASH_PATH variables) -> the `hermes`
+    command -> node links into the home ->
     the desktop app's footprint -> caches outside the home -> the checkout -> (Windows) `main`'s
     PortableGit, Node and gateway-service copies -> runtime trees an old install left in the home ->
     (full) named profiles if asked, then the home
@@ -39,6 +40,10 @@ _MAIN_PATH_DIRS = ("hermes-agent", "git", "node", "venv")
 #: `main`'s Windows installer tooling in the home: not data, so it goes in either mode (`main`
 #: `remove_portable_tooling_windows`, ~200 MB).
 _MAIN_TOOLING = ("git", "node", "gateway-service")
+#: Every gateway LaunchAgent, under both label schemes `main` installed (`ai.hermes.gateway*`, and the older
+#: builds' `io.nousresearch.hermes-agent.gateway*`): each runs this checkout's code, so none survives it (a stale
+#: agent kept respawning a gateway after the code was gone, `main` #62209).
+_LAUNCH_AGENTS = ("ai.hermes.gateway*.plist", "io.nousresearch.hermes-agent.gateway*.plist")
 #: User variables `main`'s install.ps1 set.
 _MAIN_VARIABLES = ("HERMES_HOME", "HERMES_GIT_BASH_PATH")
 _RC_FILES = (".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile")
@@ -106,7 +111,12 @@ def perform(install: Install, say: Say, *, full: bool, profiles: Sequence[Profil
     the home a full uninstall promised to remove survives (`main` 3b62a68d95: never reported as complete).
     *registry*: the user environment a Windows install edits (`user_environment()`)."""
     say("→ Checking for running gateway...")
-    if not stop_gateways(install, None, say) | any([stop_gateways(install, p.name, say) for p in profiles]):
+    stopped = stop_gateways(install, None, say) | any([stop_gateways(install, p.name, say) for p in profiles])
+    if install.platform == "darwin":
+        for plist in remove_launch_agents(install):
+            say(f"✓ Removed macOS gateway service ({plist})")
+            stopped = True
+    if not stopped:
         say("→ No gateway service or processes found")
     _step(say, "Removing PATH entries from shell configs...", lambda: strip_rc_paths(install.account),
           "Updated {}", "No PATH entries found to remove in shell rc files")
@@ -192,6 +202,31 @@ def stop_gateways(install: Install, profile: str | None, say: Say) -> bool:
             say(f"{line} ({profile})" if profile else line)
         acted |= done.returncode == 0 and bool(said)
     return acted
+
+
+def remove_launch_agents(install: Install) -> list[Path]:
+    """macOS: every gateway LaunchAgent of the account booted out (the Aqua and the per-user domain, whichever holds
+    the job, then the legacy `unload`) before its plist goes, so launchd never respawns a job whose plist is gone
+    (`main` `_remove_launchd_gateway`). Unverified on this host (no macOS)."""
+    agents = install.account / "Library" / "LaunchAgents"
+    try:
+        found = sorted({plist for pattern in _LAUNCH_AGENTS for plist in agents.glob(pattern)})
+    except OSError:
+        return []
+    removed: list[Path] = []
+    for plist in found:
+        uid = os.getuid()
+        for args in (("bootout", f"gui/{uid}/{plist.stem}"), ("bootout", f"user/{uid}/{plist.stem}"),
+                     ("unload", str(plist))):
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                subprocess.run(["launchctl", *args], env=dict(install.environ), capture_output=True, timeout=30,
+                               stdin=subprocess.DEVNULL, check=False)
+        try:
+            plist.unlink()
+        except OSError:
+            continue
+        removed.append(plist)
+    return removed
 
 
 def strip_rc_paths(account: Path) -> list[Path]:

@@ -137,7 +137,7 @@ def complete_from_main(request_path: Path, result_path: Path, environ: Mapping[s
         # migration, the safety nets against main's own snapshots), by the new code before it reads the enabled
         # plugins and the gateway restarts (a home main left at its own schema has no config step due).
         tree.complete_from_main(request.home, request.snapshots, environ, say)
-        prepared = tree.prepare_plugins(request.home, environ, say)   # main's enabled plugins, before its gateway restarts
+        prepared = tree.prepare_plugins(request.home, environ, say)  # main's enabled plugins, before the restart
         if not prepared.ok:
             say(f"  ⚠ {prepared.detail}")
         # A chat `/update` (gateway_mode): `main`'s gateway is the caller and restarts itself afterwards.
