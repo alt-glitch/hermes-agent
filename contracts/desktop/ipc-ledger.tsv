@@ -301,7 +301,7 @@ hermes:window:openSession	kept	ipc:window.openSession	read:main electron/main.ts
 hermes:window:readBelow	missing		-	main reads what is below a window (for the HUD); not traced yet.
 hermes:window:relay	kept	ipc:window.relay;ipc:window.relayed	read:main electron/main.ts:13496	Same.
 hermes:window:size	kept	ipc:window.size	test:apps/desktop/tests/property/window-size.test.ts	Same: onboarding's setup chat size, then normal puts back the bounds before onboarding; app-chosen bounds are not saved (main window-growth.ts).
-hermes:workspace:sanitize	missing		-	main sanitises a workspace cwd; not traced yet.
+hermes:workspace:sanitize	merged	file:src/hermes/gateway/config.py;file:src/hermes/rpc/handlers/projects.py	read:main electron/main.ts:4656	main replaces a chat folder that is empty, inside the packaged install (a cwd inherited from the app bundle, #37536) or missing with its resolved default (project-dir.json, HERMES_DESKTOP_CWD, home). Here the page never holds an inherited folder: a new chat without one is placed by the backend (gateway/config.py chat_cwd: terminal.cwd, MESSAGING_CWD, else the account home, never the process cwd), the desktop's default is settings.projectDir, and a folder that is gone is refused by name (rpc/handlers/projects.py directory: 'Choose an existing absolute directory.') instead of silently swapped.
 hermes:writeClipboard	kept	ipc:clipboard.writeText	read:main electron/clipboard-ipc.ts:10	Same.
 hermes:zoom:changed	merged	ipc:settings.changed	read:main electron/zoom.ts:46	zoomLevel is a desktop setting.
 hermes:zoom:get	merged	ipc:settings.get	read:main electron/main.ts:13576	As zoom:changed.

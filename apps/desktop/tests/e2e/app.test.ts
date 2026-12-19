@@ -506,6 +506,35 @@ describe('the app', () => {
   })
 })
 
+describe('deep links at a cold start', () => {
+  test("a link in the first launch's argv waits for the main window to say ready, then arrives once", async () => {
+    const cold = await App.launch({ args: ['hermes://open/settings?tab=general'] })
+    try {
+      const coldPage = await cold.firstPage()
+      const driver = new Driver(cold, coldPage)
+      // Held: a page that has not subscribed yet would lose it (main's pendingDeepLink).
+      expect(await driver.pushes('app.deepLink')).toEqual([])
+      await driver.send('app.deepLinkReady')
+      await until(
+        async () => ((await driver.pushes('app.deepLink')).length > 0 ? true : null),
+        10_000,
+        'the deep link',
+      )
+      // Saying ready again delivers nothing more.
+      await driver.send('app.deepLinkReady')
+      expect(await driver.invoke('backend.status')).toBeDefined()
+      expect(await driver.pushes('app.deepLink')).toEqual([
+        { kind: 'open', name: 'settings', params: { tab: 'general' } },
+      ])
+      await driver.quit()
+      expect(await cold.exited).toBe(0)
+    } finally {
+      await cold.kill()
+      stopStandins(cold.dir)
+    }
+  }, 60_000)
+})
+
 describe('updates', () => {
   test('a check against the update feed reports the newer version, and applying downloads it', async () => {
     const yml = [
