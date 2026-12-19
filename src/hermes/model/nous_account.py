@@ -19,10 +19,11 @@ import httpx
 from hermes.core import tls
 from hermes.core.json import JsonObject
 from hermes.model import nous_portal
-from hermes.model.credentials import AuthStore
+from hermes.model.credentials import AuthStore, Pool, PoolRow
 from hermes.model.credentials.login import nous
 from hermes.model.credentials.oauth import jwt_claims
 from hermes.model.credentials.singletons import is_guest
+from hermes.model.credentials.store import epoch
 
 # The free tool pool's categories, as the Portal mints them into `tool_access.coverage` (`main`'s
 # TOOL_COVERAGE_CATEGORIES); `fal-video` is never funded by the pool.
@@ -151,23 +152,34 @@ def _fetched(token: str, portal: str, environ: Mapping[str, str]) -> JsonObject:
     return payload if isinstance(payload, dict) else {}
 
 
+def pool_login(store: AuthStore, environ: Mapping[str, str]) -> PoolRow | None:
+    """The Nous pool row `main` reads when no login is stored (`_select_nous_pool_entry`): the one whose agent key,
+    then access token, expires last, then the lowest priority; None for an empty pool."""
+    rows = [r for r in Pool(store, "nous", environ).rows if r.secret or r.raw.get("access_token")]
+    return max(rows, default=None, key=lambda r: (
+        epoch(r.raw.get("agent_key_expires_at")) or 0.0, epoch(r.raw.get("expires_at")) or 0.0, -r.priority))
+
+
+def portal_oauth(row: PoolRow) -> bool:
+    """A Portal OAuth row (an access token from a sign-in), not a pasted inference key."""
+    return bool(row.raw.get("access_token")) and (row.auth_type.lower().startswith("oauth") or bool(row.refresh_token))
+
+
 def _from_pool(store: AuthStore, portal: str, environ: Mapping[str, str], now: float) -> Account:
-    rows = store.read().rows("nous")
-    oauth = [r for r in rows if r.raw.get("access_token") and (r.is_oauth or r.refresh_token)]
-    if oauth:
-        row = oauth[0]
-        token = str(row.raw["access_token"])
-        own = _text(row.raw.get("portal_base_url")) or portal
-        local = _from_claims(token, row.raw, own, now)
-        if local is not None:
-            return local
-        try:
-            return _from_payload(_fetched(token, own, environ), row.raw, own)
-        except (httpx.HTTPError, OSError, ValueError) as error:
-            return Account(True, Source.ERROR, own, error=str(error) or type(error).__name__)
-    if any(r.secret for r in rows):
+    row = pool_login(store, environ)
+    if row is None:
+        return Account(False, Source.NONE, portal)
+    if not portal_oauth(row):
         return Account(False, Source.INFERENCE_KEY, portal, error="portal_oauth_missing")
-    return Account(False, Source.NONE, portal)
+    token = str(row.raw["access_token"])
+    own = _text(row.raw.get("portal_base_url")) or portal
+    local = _from_claims(token, row.raw, own, now)
+    if local is not None:
+        return local
+    try:
+        return _from_payload(_fetched(token, own, environ), row.raw, own)
+    except (httpx.HTTPError, OSError, ValueError) as error:
+        return Account(True, Source.ERROR, own, error=str(error) or type(error).__name__)
 
 
 def account(home: Path, environ: Mapping[str, str], *, now: float | None = None) -> Account:
@@ -194,4 +206,5 @@ def account(home: Path, environ: Mapping[str, str], *, now: float | None = None)
     return _from_payload(payload, state, portal)
 
 
-__all__ = ["ACCOUNT_ROUTE", "COVERAGE", "Account", "Source", "ToolAccess", "account", "held_token"]
+__all__ = ["ACCOUNT_ROUTE", "COVERAGE", "Account", "Source", "ToolAccess", "account", "held_token", "pool_login",
+           "portal_oauth"]

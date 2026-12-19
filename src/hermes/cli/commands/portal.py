@@ -10,6 +10,7 @@ entitlement (`hermes.model.nous_account`) and the profile's tool settings (`herm
 import time
 import webbrowser
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hermes.agent.census import recorder
@@ -81,18 +82,35 @@ def _heading(title: str, paint: Paint) -> None:
     print(paint("  " + "─" * len(title), MAGENTA))
 
 
-def _local_login(state: Mapping[str, object] | None) -> tuple[bool, bool]:
-    """(logged in, free tier) from the stored login alone (`main`'s `get_nous_auth_status_local`): a usable
-    inference token, or a refresh token not quarantined for good. A guest without the free tier is no login."""
+@dataclass(frozen=True, slots=True)
+class _Login:
+    logged_in: bool = False
+    free_tier: bool = False
+    portal: str = ""
+    inference: str = ""
+
+
+def _local_login(store: AuthStore, environ: Mapping[str, str]) -> _Login:
+    """The login as stored, never refreshed (`main`'s `get_nous_auth_status_local`): a usable inference token, or a
+    refresh token not quarantined for good. A guest without the free tier is no login; with no login stored, the
+    Nous pool's row is read (`_snapshot_nous_pool_status`): logged in when it is a Portal OAuth row."""
+    state = store.read().provider_state("nous")
     if not state or (is_guest(state) and state.get("welcome_claim") is not True):
-        return False, False
+        row = nous_account.pool_login(store, environ)
+        if row is None or row.raw.get("auth_method") == "anonymous":
+            return _Login()
+        oauth = nous_account.portal_oauth(row)
+        inference = row.raw.get("inference_base_url") or row.base_url
+        return _Login(oauth, False, str(row.raw.get("portal_base_url") or nous.PORTAL) if oauth else "",
+                      str(inference or ""))
     now = units.epoch_seconds(time.time())
     access = str(state.get("access_token") or "")
     last = state.get("last_auth_error")
     quarantined = (isinstance(last, Mapping) and bool(last.get("relogin_required"))
                    and not (state.get("access_token") or state.get("refresh_token")))
     usable = bool(access) and nous.invoke_problem(access, state, now) is None
-    return usable or (bool(state.get("refresh_token")) and not quarantined), is_guest(state)
+    return _Login(usable or (bool(state.get("refresh_token")) and not quarantined), is_guest(state),
+                  str(state.get("portal_base_url") or nous.PORTAL), str(state.get("inference_base_url") or ""))
 
 
 def _features(ctx: Context[object], config: Mapping[str, object], environ: Mapping[str, str]) -> tool_gateway.Features:
@@ -113,20 +131,19 @@ def info(ctx: Context[object]) -> int:
     paint = painter(ctx.environ)
     environ = effective.secrets(ctx)
     config = effective.config(ctx, "hermes portal info", environ).data
-    state = AuthStore.at(ctx.home.path).read().provider_state("nous")
-    logged_in, free_tier = _local_login(state)
-    stored = state or {}
+    login = _local_login(AuthStore.at(ctx.home.path), environ)
+    logged_in = login.logged_in
     _heading("Nous Portal", paint)
-    if free_tier:
+    if login.free_tier:
         print(f"  Auth:    {paint(FREE_TIER[0], GREEN)}")
         print(f"           {FREE_TIER[1]}")
-        if stored.get("inference_base_url"):
-            print(f"  API:     {stored['inference_base_url']}")
+        if login.inference:
+            print(f"  API:     {login.inference}")
     elif logged_in:
         print(f"  Auth:    {paint('✓ logged in', GREEN)}")
-        print(f"  Portal:  {stored.get('portal_base_url') or nous.PORTAL}")
-        if stored.get("inference_base_url"):
-            print(f"  API:     {stored['inference_base_url']}")
+        print(f"  Portal:  {login.portal}")
+        if login.inference:
+            print(f"  API:     {login.inference}")
     else:
         print(f"  Auth:    {paint('not logged in', YELLOW)}")
         print(f"  Sign up: {SUBSCRIPTION_URL}")

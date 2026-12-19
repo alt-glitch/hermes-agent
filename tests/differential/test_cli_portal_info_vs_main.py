@@ -45,6 +45,22 @@ def home(auth: dict[str, Any] | None, config: str = "", env: str = "", browser: 
     return files
 
 
+def pooled(*rows: dict[str, Any]) -> dict[str, Any]:
+    """Nous pool rows and no login (`hermes auth add nous` with a key, or a login kept only in the pool)."""
+    return {"version": 1, "providers": {}, "credential_pool": {"nous": list(rows)}}
+
+
+def pool_oauth(row_id: str, priority: int, claims: dict[str, Any]) -> dict[str, Any]:
+    now = time.time()
+    token = jwt({"exp": int(now + 7200), "iat": int(now), "scope": INVOKE, **claims})
+    return {"id": row_id, "label": f"login-{row_id}", "auth_type": "oauth", "source": "manual:device_code",
+            "priority": priority, "access_token": token, "refresh_token": f"rt-{row_id}",
+            "base_url": "https://inference-api.nousresearch.com/v1",
+            "expires_at": datetime.fromtimestamp(now + 7200, UTC).isoformat()}
+
+
+KEY_ROW = {"id": "key001", "label": "key", "auth_type": "api_key", "source": "manual", "priority": 0,
+           "access_token": "nous-key-" + "1" * 8, "base_url": "https://inference-api.nousresearch.com/v1"}
 POOL = {"enabled": True, "coverage": {"firecrawl": True, "fal": True, "fal-video": False, "openai-audio": False,
                                       "browser-use": False, "modal": False}}
 CASES: dict[str, dict[str, Any]] = {
@@ -74,6 +90,9 @@ CASES: dict[str, dict[str, Any]] = {
                                               "image_gen:\n  model: openai/gpt-image-2-mini\n"),
     # main 5ebef93797: a guest kept for connectors is no login; with the free tier it reads as the free tier.
     "a guest kept for connectors": home(login({"paid_access": True}, auth_method="anonymous")),
+    "a login kept only in the pool": home(pooled(pool_oauth("aaa001", 0, {"paid_access": True}))),
+    "an inference key in the pool": home(pooled(KEY_ROW)),
+    "a key and a login in the pool": home(pooled(KEY_ROW, pool_oauth("aaa002", 1, {"paid_access": True}))),
     "the free tier": home(login({"paid_access": False, "account_tier": "anonymous"}, auth_method="anonymous",
                                 welcome_claim=True)),
 }
