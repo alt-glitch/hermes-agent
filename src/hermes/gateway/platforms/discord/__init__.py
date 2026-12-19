@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.i18n import Strings
+from hermes.core.units import Millis, millis
 from hermes.gateway.adapter import Command, Fatal, Sink, VoiceIdle, VoiceInfo, VoiceJoin
 from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.discord import commands as _commands
@@ -103,7 +104,7 @@ ORANGE = 0xE67E22              # discord.Color.orange()
 class DiscordAdapter:
     def __init__(self, rest: Rest, socket: Socket, chats: Chats, joined: Joined, policy: Policy, *,
                  voice_idle: float = voice.IDLE, playback_floor: float = voice.PLAYBACK_FLOOR,
-                 lead_silence_ms: int = voice.LEAD_SILENCE_MS) -> None:
+                 lead_silence_ms: Millis = voice.LEAD_SILENCE_MS) -> None:
         self.rest = rest
         self.socket = socket
         self.chats = chats
@@ -598,7 +599,7 @@ def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
                           Joined(home.path / "discord_threads.json"), policy,
                           voice_idle=_whole(extra.get("voice_channel_inactivity_timeout_seconds"), voice.IDLE, 0),
                           playback_floor=_whole(extra.get("voice_playback_timeout_seconds"), voice.PLAYBACK_FLOOR, 1),
-                          lead_silence_ms=int(_whole(fx.get("lead_silence_ms") if isinstance(fx, Mapping) else None,
+                          lead_silence_ms=millis(_whole(fx.get("lead_silence_ms") if isinstance(fx, Mapping) else None,
                                                      voice.LEAD_SILENCE_MS, 0)))
 
 

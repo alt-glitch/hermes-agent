@@ -279,30 +279,35 @@ class TelegramAdapter:
         """Telegram's pushes, each answered 200 once the sink admitted it (anything else: Telegram retries)."""
         secret = hook.secret.reveal().encode()
 
-        async def handle(request: Request) -> Response:
-            if not hook.serves(request.path):
-                return Response(404)
-            if request.method != "POST":
-                return Response(405)
-            if not hmac.compare_digest(request.headers.get(SECRET_HEADER, "").encode(), secret):
-                log.warning("telegram: refused a webhook request without the secret token from %s", request.peer)
-                return Response(403)
-            try:
-                update = Update.de_json(json.loads(request.body), self.bot)
-            except (ValueError, TypeError, KeyError):
-                return Response(400)
-            if update is None:
-                return Response(400)
-            inbound = await self._inbound(update)
-            key = _album_key(update, inbound)
-            if key is not None and inbound is not None:
-                self._hold(albums, key, inbound, update.update_id, sink, group)
-            elif inbound is not None:
-                await sink(inbound)
-            return Response(200)
-
         albums: dict[tuple[str, str], Album] = {}
         async with asyncio.TaskGroup() as group:   # the albums being held; a sink that fails ends the server
+            async def handle(request: Request) -> Response:
+                if not hook.serves(request.path):
+                    return Response(404)
+                if request.method != "POST":
+                    return Response(405)
+                if not hmac.compare_digest(request.headers.get(SECRET_HEADER, "").encode(), secret):
+                    log.warning("telegram: refused a webhook request without the secret token from %s", request.peer)
+                    return Response(403)
+                try:
+                    update = Update.de_json(json.loads(request.body), self.bot)
+                except (ValueError, TypeError, KeyError):
+                    return Response(400)
+                if update is None:
+                    return Response(400)
+                inbound = await self._inbound(update)
+                key = _album_key(update, inbound)
+                if key is not None and inbound is not None and key in albums:
+                    albums[key].add(inbound, update.update_id)
+                elif key is not None and inbound is not None:
+                    # Held, and this push answered at once: Telegram pushes the album's next item only after
+                    # this answer, so holding the answer until the album is given would split it.
+                    albums[key] = Album.start(key, inbound, update.update_id)
+                    group.create_task(self._give_when_due(albums, key, sink))
+                elif inbound is not None:
+                    await sink(inbound)
+                return Response(200)
+
             server = await serve_on(self.listener, handle, hook.host, hook.port)
             log.info("telegram: webhook server listening on %s:%d%s",
                      hook.host or "* (all interfaces, IPv4+IPv6)", hook.port, hook.path)
@@ -310,16 +315,6 @@ class TelegramAdapter:
                 await self._closed.wait()
             finally:
                 server.close()
-
-    def _hold(self, albums: dict[tuple[str, str], Album], key: tuple[str, str], inbound: Inbound, update: int,
-              sink: Sink, group: asyncio.TaskGroup) -> None:
-        """One pushed album item, held with its siblings. Its push is answered at once: Telegram may push the
-        next item only after this one's answer, so an answer held until the album is given would split it."""
-        if key in albums:
-            albums[key].add(inbound, update)
-            return
-        albums[key] = Album.start(key, inbound, update)
-        group.create_task(self._give_when_due(albums, key, sink))
 
     async def _give_when_due(self, albums: dict[tuple[str, str], Album], key: tuple[str, str], sink: Sink) -> None:
         album = albums[key]

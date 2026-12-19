@@ -22,6 +22,7 @@ from pathlib import Path
 import discord
 
 from hermes.core.platform import which
+from hermes.core.units import Millis, millis
 from hermes.gateway.adapter import Joined as JoinedVoice
 from hermes.gateway.adapter import JoinFailed, JoinRefusal, VoiceIdle, VoiceInfo, VoiceJoin
 from hermes.gateway.platforms import audio_length
@@ -34,7 +35,7 @@ log = logging.getLogger("hermes.gateway.platforms.discord")
 IDLE = 300.0               # `main`'s VOICE_TIMEOUT
 PLAYBACK_FLOOR = 120.0     # `main`'s PLAYBACK_TIMEOUT: the least a clip is waited for
 PLAYBACK_PADDING = 30.0    # `main`'s PLAYBACK_TIMEOUT_PADDING over the clip's own length
-LEAD_SILENCE_MS = 200      # `main`'s voice_fx.lead_silence_ms
+LEAD_SILENCE_MS = millis(200)   # `main`'s voice_fx.lead_silence_ms
 
 type Notify = Callable[[str, str], Awaitable[None]]
 """Posts a text (the second argument) in a text channel (the first): the inactivity notice."""
@@ -51,7 +52,7 @@ class Voice:
     """The adapter's voice connections, one per server, each bound to the text chat that asked for it."""
 
     def __init__(self, bot: Bot, chats: Chats, notify: Notify, *, idle: float = IDLE,
-                 playback_floor: float = PLAYBACK_FLOOR, lead_silence_ms: int = LEAD_SILENCE_MS,
+                 playback_floor: float = PLAYBACK_FLOOR, lead_silence_ms: Millis = LEAD_SILENCE_MS,
                  left_notice: str = "") -> None:
         self.bot = bot
         self.chats = chats
