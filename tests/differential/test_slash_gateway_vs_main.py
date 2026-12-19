@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from intended import as_intended
 from main_home import Gateway as MainGateway
 from main_home import TelegramStandIn, ensure_sites, main_python
 from main_tree import launcher, requires_main
@@ -72,12 +73,14 @@ class Chat:
         return self.shown()[before:before + answers]
 
 
-def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None) -> str:
+def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None,
+            block: dict[str, Any] | None = None) -> str:
+    """The side's config.yaml; *block* goes into its Telegram block (`main`'s `platforms.telegram.extra`)."""
     port = provider.server_address[1]
     model = {"provider": "custom", "default": "fake-model", "base_url": f"http://127.0.0.1:{port}/v1"}
     telegram = ({"platforms": {"telegram": {"enabled": True, "extra": {
-        "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot"}}}} if main
-        else {"telegram": {"base_url": standin.url}})
+        "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot", **(block or {})}}}} if main
+        else {"telegram": {"base_url": standin.url, **(block or {})}})
     return json.dumps({"model": model, **telegram, **(extra or {})}, indent=2) + "\n"   # JSON is YAML
 
 
@@ -88,7 +91,8 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
     closers: list[Callable[[], None]] = []
 
     def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: dict[str, Any] | None = None,
-              environ: dict[str, str] | None = None) -> Chat:
+              environ: dict[str, str] | None = None, *, block: dict[str, Any] | None = None,
+              home_channel: bool = True, soul: str | None = None, files: dict[str, str] | None = None) -> Chat:
         base = tmp_path / ("main" if main else "new")
         home = base / "home"
         home.mkdir(parents=True)
@@ -96,10 +100,15 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
         closers.append(standin.close)
         provider = fake_provider.serve([dict(step) for step in script], base / "requests.jsonl")
         closers.append(lambda: (provider.shutdown(), provider.server_close()))
-        (home / "config.yaml").write_text(_config(provider, standin, main, config))
+        (home / "config.yaml").write_text(_config(provider, standin, main, config, block))
+        if soul is not None:
+            (home / "SOUL.md").write_text(soul + "\n", encoding="utf-8")
+        for name, text in (files or {}).items():   # left in the home before the gateway starts
+            (home / name).write_text(text, encoding="utf-8")
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
                                    f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_REQUIRE_MENTION=false\n"
-                                   f"TELEGRAM_HOME_CHANNEL={USER}\nHERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
+                                   + (f"TELEGRAM_HOME_CHANNEL={USER}\n" if home_channel else "")
+                                   + "HERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
         if main:
             ensure_sites()
             gateway = MainGateway(base, home, environ or {})
@@ -189,9 +198,9 @@ def test_approvals_and_plan_answer_as_mains_gateway(chats: Callable[..., Chat]) 
     assert shown[True][2] == ["Approval mode: off (persistent profile setting)."]
     assert shown[True][5] == ["Planning: add tests", "Second answer."]
     assert shown[False] == shown[True]
-    # The first turn differs on purpose here: main appends its first-message onboarding note
-    # (agent/onboarding.py), which the rewrite does not have yet (reported to the gateway workstream).
-    assert asked[False][-1] == asked[True][-1] and asked[True][-1].startswith("[/plan — plan mode]")
+    # Every turn, the first with main's first-message onboarding note (agent/onboarding.py) in the intended envelope.
+    assert asked[False] == [as_intended(text) for text in asked[True]]
+    assert asked[True][-1].startswith("[/plan — plan mode]")
 
 
 LONG = "words to fold " * 300   # long turns, so a summary is smaller than what it replaces (as main_home.py does)
@@ -334,6 +343,28 @@ def test_usage_and_context_answer_as_mains_gateway(reports: dict[bool, list[list
         [[_estimates_masked(text) for text in theirs[n]] for n in reads]
 
 
+@pytest.fixture(scope="module")
+def cached(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
+    """One turn whose provider reports cache reads and writes (an Anthropic-like prompt cache), then `/usage`."""
+    root = tmp_path_factory.mktemp("slash-gateway-cached")
+    shown: dict[bool, list[str]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, [{"text": "Hello there, friend.", "cached": 3, "cache_write": 5}])
+            chat.say("hello")
+            chat.idle()
+            shown[main] = chat.say("/usage")
+    return shown
+
+
+def test_usage_counts_the_whole_prompt_with_cache_writes_as_main(cached: dict[bool, list[str]]) -> None:
+    """The prompt total and the session total hold the cache's reads and writes (`main`'s session_prompt_tokens);
+    the uncached input alone is the input row."""
+    theirs, ours = cached[True], cached[False]
+    assert "\nInput tokens: 2\nOutput tokens: 5\nTotal: 15\n" in theirs[0]   # 10 prompt (3 read, 5 written) + 5
+    assert [_estimates_masked(text) for text in ours] == [_estimates_masked(text) for text in theirs]
+
+
 @pytest.mark.xfail(reason="WAITING (agent): the context estimates, files and skills listed above", strict=True)
 def test_usage_and_context_estimates_match_mains_gateway(reports: dict[bool, list[list[str]]]) -> None:
     assert reports[False][:6] == reports[True][:6]
@@ -465,25 +496,18 @@ def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
     assert f"generate an AGENTS.md project-instructions file for the project at: {work}\n" in asked[0]
     assert ours[0] == said[0]
     assert [prompt.replace(str(ours_work), "$DIR") for prompt in ours_asked] == \
-        [_first_contact_cut(prompt).replace(str(work), "$DIR") for prompt in asked]
+        [as_intended(prompt).replace(str(work), "$DIR") for prompt in asked]
 
 
 # main appends its first-contact note to a chat's very first message (gateway/run_turn_prepare.py
-# `_hmwa_first_contact_notes`, agent/onboarding.py); the rewrite's gateway has none yet (plans/gateway-v1.md,
-# "First-contact onboarding note"): the /init row compares the prompt without it, the row below with it.
+# `_hmwa_first_contact_notes`, agent/onboarding.py); the rewrite carries it in the notice envelope (`intended`).
 FIRST_CONTACT = "\n\n[System note: This is the user's very first message ever."
 
 
-def _first_contact_cut(prompt: str) -> str:
-    return prompt.split(FIRST_CONTACT, 1)[0]
-
-
-@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'First-contact onboarding note'): main's note on "
-                          "a chat's first message", strict=True)
 def test_init_as_a_chats_first_message_carries_mains_first_contact_note(initialised: Any) -> None:
     (_, asked, _), (_, ours_asked, _) = initialised[True], initialised[False]
     assert FIRST_CONTACT in asked[0]
-    assert FIRST_CONTACT in ours_asked[0]
+    assert '<hermes-notice kind="first-contact"' in ours_asked[0]
 
 
 @pytest.fixture(scope="module")

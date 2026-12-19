@@ -54,6 +54,9 @@ _VISIBLE = "\n\nVisible response before the interruption:\n\n"
 _ADDITIONAL = "\n\n[Additional user correction]\n"
 # `main`'s cron hint and run-time line, wherever they sit in the job's message (after the skill blocks
 # when it has skills); the notice rides in front of the message instead (`hermes.cron.prompt`).
+# `main`'s first-contact note, joined after the person's words (agent/onboarding.py: the plain intro or, once, the
+# profile-build offer); the note rides after the words in the envelope instead.
+_FIRST_CONTACT = re.compile(r"\[System note: (?P<note>This is the user's very first message ever\. [^\]]*)\]")
 _CRON = re.compile(r"\[IMPORTANT: (?P<note>You are running as a scheduled cron job\. .*?)\]\n\n"
                    r"\[CURRENT RUN TIME: (?P<time>[^\]\n]*)\]\n\n", re.DOTALL)
 
@@ -106,6 +109,7 @@ def translate(text: str) -> str:
         return render(Notice(Kind.CONTINUATION, match["rest"]))
     text = text.replace(_STEER_NOTE, NOTICE_NOTE)
     text = _RECALL.sub(lambda m: render(Notice(Kind.MEMORY, f"{m['note']}\n\n{m['body']}")), text)
+    text = _FIRST_CONTACT.sub(lambda m: render(Notice(Kind.FIRST_CONTACT, m["note"])), text)
     text = _STEER.sub(lambda m: render(Notice(Kind.STEER, f"{STEER_LEAD}\n{m['words']}")), text)
     return _BUDGET.sub(lambda m: render(Notice(Kind.BUDGET, m["rest"])), text)
 

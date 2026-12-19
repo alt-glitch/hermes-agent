@@ -8,6 +8,7 @@ work outlasts its wait, the gateway starts its own successor once idle. Each cas
 gateway run` on a temp home, its API server taking a chat turn the fake model holds open.
 """
 
+import contextlib
 import http.client
 import json
 import os
@@ -16,7 +17,7 @@ import socket
 import sqlite3
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -49,12 +50,12 @@ class World:
         except (OSError, ValueError):
             return {}
 
-    def chat(self) -> threading.Thread:
+    def chat(self, text: str = "first") -> threading.Thread:
         """A chat completion on another thread: its turn runs until `release`."""
 
         def call() -> None:
             conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=120)
-            body = {"model": "hermes-agent", "messages": [{"role": "user", "content": "first"}]}
+            body = {"model": "hermes-agent", "messages": [{"role": "user", "content": text}]}
             conn.request("POST", "/v1/chat/completions", json.dumps(body),
                          {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})
             response = conn.getresponse()
@@ -75,10 +76,18 @@ class World:
 
 @pytest.fixture
 def world(tmp_path: Path) -> Iterator[World]:
+    with _world(tmp_path, lambda release: [{"text": "First answer.", "until": release}, {"text": "Later answer."}]) \
+            as made:
+        yield made
+
+
+@contextlib.contextmanager
+def _world(tmp_path: Path, script: Callable[[threading.Event], list[dict[str, Any]]]) -> Iterator[World]:
+    """A home whose API server's model answers *script* (given the event that releases a held reply)."""
     home, log = tmp_path / "home", tmp_path / "requests.jsonl"
     home.mkdir()
     release = threading.Event()
-    provider = fake_provider.serve([{"text": "First answer.", "until": release}, {"text": "Later answer."}], log)
+    provider = fake_provider.serve(script(release), log)
     port = _free_port()
     (home / "config.yaml").write_text(
         "model:\n  provider: custom\n  default: fake-model\n"
@@ -193,6 +202,34 @@ def test_a_restart_waits_for_a_running_cron_job(world: World) -> None:
     assert gateway.finish(60)[0] == 75
     with sqlite3.connect(world.home / "cron" / "executions.db") as db:
         assert db.execute("SELECT status FROM executions").fetchall() == [("completed",)]
+
+
+def test_a_restart_waits_for_a_background_delegation(tmp_path: Path) -> None:
+    """`main` counts each live background delegation as work a restart waits for (`delegation_units`; proofs'
+    formal/gateway_restart): the parent's turn has ended, but its child still runs in this process, and a restart
+    then would cut it off. SIGUSR1 while the child waits on the model: the gateway drains, and exits only once the
+    child is done."""
+    def script(release: threading.Event) -> list[dict[str, Any]]:
+        return [{"when": "Survey the notes", "tool_calls": [{"name": "delegate_task",
+                                                             "arguments": {"goal": "Count the lines of notes.txt"}}]},
+                {"when": "Survey the notes", "text": "One subagent is on it."},
+                {"when": "Count the lines", "text": "notes.txt has 3 lines.", "until": release},
+                {"when": "Survey the notes", "text": "The subagent counted 3 lines."}]
+
+    with _world(tmp_path, script) as world:
+        gateway = Gateway(world.home)
+        gateway.ready()
+        turn = world.chat("Survey the notes.")
+        assert world.answered(turn) == "One subagent is on it."
+        until(lambda: world.asked() >= 3, timeout=60, why="the child never reached the model")
+        gateway.proc.send_signal(signal.SIGUSR1)
+        until(lambda: world.state().get("gateway_state") == "draining", timeout=30,
+              why="the gateway did not wait for the running delegation")
+        assert gateway.proc.poll() is None
+        world.release.set()
+        assert gateway.finish(90)[0] == 75
+        with sqlite3.connect(world.home / "state.db") as db:
+            assert db.execute("SELECT state FROM async_delegations").fetchall() == [("completed",)]
 
 
 def test_a_restart_does_not_wait_for_a_cron_run_wedged_past_its_allowance(world: World) -> None:

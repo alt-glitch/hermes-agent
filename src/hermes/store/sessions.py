@@ -180,7 +180,9 @@ class _PricedPrefix:
         digest.update(b"]")
         return json.dumps({"base_count": self.count, "base_prefix_fp": digest.hexdigest(),
                            "base_last_role": self.role, "base_last_fp": self.last,
-                           "prompt_tokens": usage.input_tokens, "completion_tokens": usage.output_tokens,
+                           # the whole prompt, as `main`'s anchor (`usage.prompt_tokens`): the cache's part included
+                           "prompt_tokens": usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens,
+                           "completion_tokens": usage.output_tokens,
                            "answer_fp": answer})
 
 

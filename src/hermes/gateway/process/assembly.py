@@ -43,6 +43,7 @@ from hermes.gateway.delivery.voice import ChatVoice, speech
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.hooks import Hooks
 from hermes.gateway.inbound.access import Access
+from hermes.gateway.inbound.first_contact import FirstContacts
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Heard
 from hermes.gateway.inbound.routing import Router
@@ -51,6 +52,7 @@ from hermes.gateway.messaging import Messaging
 from hermes.gateway.pairing import PairingStore
 from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_menu
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
+from hermes.gateway.process.updates import Updates
 from hermes.gateway.relay_chat import RelayChat
 from hermes.gateway.types import Identity, Inbound
 from hermes.store.routes import Routes
@@ -170,6 +172,8 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     running.start_task("groups", drive(groups, str(account_home(environ))))
     running.start_task("bot-deliveries", watch(runtime.app, peer, account_home(environ), delivered))
     running.start_task("recover", runtime.recover())
+    runtime.updates = Updates(home.path, runtime.shown, runtime.labels)
+    running.start_task("updates", runtime.updates.run())
     running.start_task("cron", scheduler.run(runtime))
     return running
 
@@ -216,8 +220,11 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
 
     settings = GatewaySettings.parse(tree, environ)
     forward = Forward(asyncio.get_running_loop())
+    first_contacts = FirstContacts(home)
     app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of,
-                                  recover=False, environ=environ, bot_door=bot_door)
+                                  recover=False, environ=environ, bot_door=bot_door, first_contact=first_contacts.note,
+                                  hold_behind_lost=True)
+    first_contacts.bind(app.services.state)
     sessions = (home.path / "sessions").resolve()
     scope = routing.scope or str(sessions)
     router = Router(Routes(routing.db or app.services.state, sessions=app.services.state), scope, home.profile.name,
@@ -227,7 +234,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                       labels=Strings.for_profile(home.path, tree, environ),
                       tree=tree, environ=environ, transcribe=_transcriber(home, environ),
                       speaker=partial(speech, home, environ), hooks=await Hooks.load(home.path),
-                      cwd=chat_cwd(tree, environ))
+                      cwd=chat_cwd(tree, environ), first_contacts=first_contacts)
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
     messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited,

@@ -168,14 +168,17 @@ class App:
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
           platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
           environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None,
-          first_contact: Callable[[SessionId], str | None] | None = None) -> App:
+          first_contact: Callable[[SessionId], str | None] | None = None,
+          hold_behind_lost: bool | None = None) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
     host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
     a session's inputs run in arrival order whichever of the two stores kept them. *first_contact* (an in-process
-    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`)."""
+    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`).
+    *hold_behind_lost*: hold what a person queued behind a turn a dead process lost (`Live.hold_behind_lost`; None:
+    only without *platform_of*)."""
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import local_models, table
     from hermes.rpc.handlers.attachments import Attachments
@@ -239,7 +242,9 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
-    live.hold_behind_lost = platform_of is None   # the messaging gateway has no words for it in a chat yet
+    # What a person queued behind their lost turn waits for them (harness 34); by default only where no in-process
+    # messaging host speaks for the chats, unless it says it tells them (*hold_behind_lost*, the gateway does).
+    live.hold_behind_lost = platform_of is None if hold_behind_lost is None else hold_behind_lost
     live.orphans()
     if recover:
         live.recover()

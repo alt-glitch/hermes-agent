@@ -944,6 +944,9 @@ class NewSession:
     ignore_user_config: bool = False
     max_turns: int | None = None
     """Model calls per turn. Null uses agent.max_turns, zero or negative means unlimited."""
+    project_files: bool = True
+    """False: no project context files (AGENTS.md, .cursorrules, ...) and no subdirectory hints; SOUL.md stays (a
+    messaging platform's `gateway.platforms.<platform>.skip_context_files`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
