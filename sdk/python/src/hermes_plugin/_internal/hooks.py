@@ -64,13 +64,31 @@ class TurnStart:
 
 
 @dataclass(frozen=True, slots=True)
+class Client:
+    """(1.6) A client connected to this Hermes (a Desktop, the terminal UI), as `TurnEnd.present` lists it. `kind`:
+    `desktop`, `webapp`, `tui`, or "" for one that named no kind Hermes knows. `idle_seconds`: since the person's last
+    input there (what the client reported of its device or window, or the last message, answer or Stop Hermes saw
+    on it), None when none was seen. `can_alert`: whether the client said it can get the person's attention itself;
+    None when it never said. Labels and reports the client chose: never grant anything on them."""
+
+    kind: str
+    idle_seconds: float | None = None
+    can_alert: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TurnEnd:
-    """`reason`: `answered`, `interrupted`, `failed`, `limit`."""
+    """`reason`: `answered`, `interrupted`, `failed`, `limit`. (1.6) `client`: the kind of client connection that sent
+    the turn (`desktop`, `webapp`, `tui`; "" when Hermes started it itself or the sender named no known kind);
+    `present`: every client connected when the turn ended, None where this Hermes cannot tell (a turn that did not
+    come through a client connection's server, such as the terminal's own REPL or a one-shot run)."""
 
     session_id: str
     turn: int
     reply: str
     reason: str
+    client: str = ""
+    present: tuple[Client, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)

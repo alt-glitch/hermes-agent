@@ -16,6 +16,7 @@ from hermes_plugin.hooks import (
     ApprovalRequest,
     ApprovalResponse,
     Asked,
+    Client,
     ModelRequest,
     ModelResponse,
     QuestionClose,
@@ -35,6 +36,17 @@ if TYPE_CHECKING:
 
 _EVENTS = ("model.request", "model.response", "subagent.start", "subagent.end", "approval.request",
            "approval.response", "question.open", "question.close", "stream.start")
+
+
+@dataclass(frozen=True, slots=True)
+class Attendance:
+    """Who sent a turn and who sits at a client, as the server that took the turn knows them (`main`'s
+    `turn_client()` / `active_clients()`): *client* is the sending connection's kind ("" when Hermes started the
+    turn itself), *present* reads every client connected now. The RPC engine gives one to each turn it runs; a turn
+    without one tells a plugin's `turn.end` that this host cannot say."""
+
+    client: str
+    present: Callable[[], tuple[Client, ...]]
 
 
 @dataclass(frozen=True, slots=True)

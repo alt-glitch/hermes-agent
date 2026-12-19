@@ -196,6 +196,30 @@ DEVICE_DECLARE = Method(
 PING = Method("ping", Empty, Ok, "Liveness check; answered without touching any state.", Lane.CONTROL)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClientActivity:
+    """How long ago the person last touched this client (`main`'s `client.activity`): a notification plugin keeps a
+    phone quiet while someone sits at a computer. The report replaces this connection's last one."""
+
+    sessions: tuple[SessionId, ...]
+    """The conversations this client shows (at most 16 ids of at most 256 characters). Empty withdraws the report,
+    unless `can_alert` is true (a client active on a view with no chat)."""
+    idle_seconds: float
+    """Seconds since the person's last input, 0 or more."""
+    basis: Literal["system", "page"]
+    """`system`: the device's idle clock; `page`: input inside the Hermes window."""
+    can_alert: bool | None = None
+    """Whether this client can get the person's attention itself; left out means it can."""
+    away: bool = False
+    """The screen locked or the machine is suspending: nobody is at this client (clears it)."""
+
+
+CLIENT_ACTIVITY = Method(
+    "client.activity", ClientActivity, Ok,
+    "Report how long ago the person last touched this client and which conversations it shows (`main`'s "
+    "presence report, read by notification plugins).", Lane.CONTROL)
+
+
 # Stored sessions.
 
 
@@ -3032,7 +3056,7 @@ LOCAL_MODELS_SIDELOAD = Method("local_models.sideload", lm.LocalSideload, lm.Loc
 
 
 METHODS: tuple[Method, ...] = (
-    HELLO, PING, DEVICE_DECLARE,
+    HELLO, PING, DEVICE_DECLARE, CLIENT_ACTIVITY,
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,

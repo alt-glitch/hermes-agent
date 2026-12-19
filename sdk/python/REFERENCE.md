@@ -235,7 +235,7 @@ uncompressed transcript. An empty summary string is valid after a successful sav
 | `session.end` | `SessionEnd(session_id, reason)`: once, when the conversation ends: `closed` (the terminal or a one-shot exits, a cron run, kanban task or subagent finishes, the server stops: for each open conversation that has a message), `reset` (`/new`), `deleted`. Never when Hermes only puts an idle conversation away from memory (`session.start` comes again, as in `main`, when it is opened for its next turn) | notify |
 | `curator.end` | `CuratorEnd(run_dir, run_json_path, report_md_path, dry_run)` | notify |
 | `turn.start` | `TurnStart(session_id, turn, message, platform, sender)` | contribute: return text |
-| `turn.end` | `TurnEnd(session_id, turn, reply, reason)` | notify |
+| `turn.end` | `TurnEnd(session_id, turn, reply, reason, client, present)`: (1.6) `client` the kind of client connection that sent the turn (`desktop`, `webapp`, `tui`, "" when Hermes started it); `present` every connected client as `Client(kind, idle_seconds, can_alert)` (the person's idle time there; whether it can alert them itself), None where Hermes cannot tell (the REPL, a one-shot run) | notify |
 | `model.request` | `ModelRequest(session_id, request_id, provider, model, purpose, messages, tools)` | notify |
 | `model.response` | `ModelResponse(..., text, tool_calls, usage: Usage, duration_ms, error)` | notify |
 | `tool.before` | `ToolBefore(session_id, call_id, name, args)` | gate: return `Block(reason)` or `Rewrite(args)` |

@@ -58,7 +58,7 @@ from hermes.agent.notices import (
     coalesce,
     notice_ref,
 )
-from hermes.agent.plugin_hooks import Fired
+from hermes.agent.plugin_hooks import Attendance, Fired
 from hermes.agent.prompt import personality
 from hermes.agent.prompt import stored as prompt_stored
 from hermes.agent.prompt.environment import toolchain_line
@@ -430,7 +430,8 @@ class Session:
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
                  behind: Sequence[Notice] = (),
                  cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None,
-                 device: DeviceRoute | None = None, unattended: bool = False) -> TurnResult:
+                 device: DeviceRoute | None = None, unattended: bool = False,
+                 attendance: Attendance | None = None) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -445,7 +446,8 @@ class Session:
         requested. *device*: the user's own
         computer a Desktop declared for this conversation (its tools gain `device`, the request names it).
         *unattended*: nobody can answer a question during this turn (an HTTP request/response client), so
-        its tools ask no one and the approval policy's unattended rules decide at once."""
+        its tools ask no one and the approval policy's unattended rules decide at once. *attendance*: who sent the
+        turn and who sits at a client, for plugin `turn.end` (the RPC engine's; None: this host cannot say)."""
         require_local(self._setup.owner)
         if self._scheduled:
             strings = Strings.for_profile(self._setup.home.path, self._setup.config.data, self._setup.environ)
@@ -553,7 +555,7 @@ class Session:
             self._memory.turn_answered(typed, result.text)
         result = replace(result, text=fence_reply(result.text))
         emit(TurnEnded(result, context))
-        self._hook_turn(typed, result)
+        self._hook_turn(typed, result, attendance)
         return result
 
     def _recalled(self, message: UserMessage, text: str) -> UserMessage:
@@ -666,8 +668,9 @@ class Session:
         notice = failures.closed("", acted)
         self.transcript.record_only({"role": "assistant", "content": notice}, RowMeta(display_kind=FAILED_TURN))
 
-    def _hook_turn(self, text: str, result: TurnResult) -> None:
-        """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications."""
+    def _hook_turn(self, text: str, result: TurnResult, attendance: Attendance | None) -> None:
+        """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications; who is at a
+        client is read here, as the turn ends (`main` reads it in the turn's finalizer)."""
         plugins = self._setup.plugins
         if plugins is None or not plugins.any_hooks:
             return
@@ -677,7 +680,10 @@ class Session:
         if self._turns == 1:
             hooks.fire("session.start", SessionStart(self.id, self._setup.options.platform, self.route.model,
                                                      str(self.cwd)))
-        hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value))
+        if not hooks.wants("turn.end"):
+            return
+        client, present = (attendance.client, attendance.present()) if attendance is not None else ("", None)
+        hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value, client, present))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None, *,
                 cancel: Cancel | None = None, keep: int | None = None) -> CompactionReport:

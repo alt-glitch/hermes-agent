@@ -13,18 +13,20 @@ ended in a silence marker.
 
 import json
 import logging
+import math
 import queue
 import re
 import threading
 import urllib.error
 import urllib.request
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hermes_plugin import Plugin
 from hermes_plugin.hooks import (
     ApprovalRequest,
+    Client,
     ModelRequest,
     QuestionClose,
     QuestionOpen,
@@ -52,6 +54,10 @@ WEBHOOK_SURFACES = frozenset({"webhook", "msgraph_webhook"})
 SURFACE_NAMES = {"whatsapp": "WhatsApp", "imessage": "iMessage", "bluebubbles": "iMessage", "ios": "iOS"}
 SILENCE_MARKERS = frozenset({"[SILENT]", "SILENT", "NO_REPLY", "NO REPLY"})
 PROSE_KINDS = frozenset({"reply", "delivery"})
+# Clients a person reads at a computer (main's _COMPUTER_CLIENT_KINDS), and how recently their input counts as
+# someone being there unless `platforms.push` sets `active_seconds`.
+COMPUTER_KINDS = frozenset({"desktop", "webapp"})
+DEFAULT_ACTIVE_SECONDS = 300.0
 
 _MD_FENCE = re.compile(r"^\s*(```|~~~)")
 _MD_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
@@ -184,6 +190,7 @@ class Activation:
 
     followups: continuation.Followups
     tracker: activity.Tracker
+    warned: threading.Event = field(default_factory=threading.Event)   # an unusable `active_seconds`, said once
 
 
 def setup(plugin: Plugin) -> Activation:
@@ -321,9 +328,57 @@ def turn_ended(event: TurnEnd, plugin: Plugin) -> None:
     surface = surface_label(platform)
     hermes = {**origin(plugin, event.session_id, platform), "kind": "agent_end", "session_id": event.session_id,
               "platform": platform, "turn_id": str(event.turn)}
+    if event.client in COMPUTER_KINDS:
+        hermes["source"] = "desktop"   # main labels a reply by the client that sent its turn first
+    if event.present is not None and hermes.get("source") == "desktop":
+        # The relay reads it on a Desktop reply only; a host that cannot say who is where adds nothing.
+        settings = Profile(plugin).push_config()
+        seconds = _active_seconds(settings, plugin)
+        hermes["desktop_active"] = event.client in COMPUTER_KINDS and any(
+            _at_computer(client, seconds) for client in event.present)
+        if hermes["desktop_active"] and _quiet_while_active(settings):
+            return   # the person is at the computer: the reply is not pushed at all
     DELIVERIES.put(Profile(plugin), {
         "title": "Hermes", **({"subtitle": surface} if surface else {}), "body": body[:MAX_MESSAGE_LENGTH],
         "kind": "reply", "thread_id": event.session_id, "hermes": hermes})
+
+
+def _at_computer(client: Client, active_seconds: float) -> bool:
+    """main's _active_at_computer: a Desktop or Webapp whose person gave input less than *active_seconds* ago and
+    that can get their attention itself (or never said it cannot)."""
+    idle = client.idle_seconds
+    return (client.kind in COMPUTER_KINDS and idle is not None and 0 <= idle < active_seconds
+            and client.can_alert is not False)
+
+
+def _active_seconds(settings: dict, plugin: Plugin) -> float:
+    """`platforms.push` `active_seconds`: a positive number of seconds, else 300 (an unusable value is said once per
+    profile, never the value itself: whatever was typed there could be anything)."""
+    value = settings.get("active_seconds")
+    if value is None:
+        return DEFAULT_ACTIVE_SECONDS
+    seconds = None
+    if not isinstance(value, bool):
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if seconds is not None and math.isfinite(seconds) and seconds > 0:
+        return seconds
+    state = activation(plugin)
+    if state is not None and not state.warned.is_set():
+        state.warned.set()
+        plugin.log.warning("The push platform's active_seconds for Hermes home %s is not a positive number of "
+                           "seconds; using %d", plugin.home, DEFAULT_ACTIVE_SECONDS)
+    return DEFAULT_ACTIVE_SECONDS
+
+
+def _quiet_while_active(settings: dict) -> bool:
+    """`platforms.push` `quiet_while_active`: a reply the person is at the computer to see is not pushed at all."""
+    value = settings.get("quiet_while_active")
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "yes", "on", "1"}
+    return value is True or (type(value) is int and value == 1)
 
 
 def _excerpt(value: str, limit: int) -> str:
