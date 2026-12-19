@@ -1,10 +1,11 @@
 """A stand-in for the `sounddevice` package (PortAudio), for end-to-end tests of a server in another process: put
 this directory first on that process's PYTHONPATH. A microphone stream, once started, plays a script from
 `FAKE_MICROPHONE`: `speech` (a second of voice, then silence), `silence`, or `forever` (voice until the stream
-stops), or from the file `FAKE_MICROPHONE_SCRIPT` names, read at every block. `FAKE_MICROPHONE_OPENED`, when set,
-names a file written as a stream opens (a test can wait for the take to be recording). Speakers swallow what
-they are given, at once, or as fast as a real one plays it with `FAKE_SPEAKER=realtime`; `FAKE_SPEAKER_OPENED`
-names a file written as an output stream opens (a test can wait for a reply to be playing).
+stops), or from the file `FAKE_MICROPHONE_SCRIPT` names (one word, read at every block; or one line per stream,
+`after:N` among them). `FAKE_MICROPHONE_OPENED`, when set, names a file written as a stream opens (a test can
+wait for the take to be recording). Speakers swallow what they are given, at once, or as fast as a real one
+plays it with `FAKE_SPEAKER=realtime`; `FAKE_SPEAKER_OPENED` names a file written as an output stream opens (a
+test can wait for a reply to be playing).
 """
 
 import os
@@ -25,16 +26,41 @@ def check_input_settings(**_: Any) -> None:
 
 
 def _script() -> str:
-    """`FAKE_MICROPHONE`, or the word in the file `FAKE_MICROPHONE_SCRIPT` names, read at every block (a test
-    changes what the microphone hears while a stream is open)."""
+    """`FAKE_MICROPHONE`, or the first word in the file `FAKE_MICROPHONE_SCRIPT` names, read at every block (a
+    test changes what the microphone hears while a stream is open)."""
     path = os.environ.get("FAKE_MICROPHONE_SCRIPT")
     if path:
         try:
             with open(path) as script:
-                return script.read().strip()
+                return (script.read().split() or ["silence"])[0]
         except OSError:
             return "silence"
     return os.environ.get("FAKE_MICROPHONE", "speech")
+
+
+def _next_script() -> str | None:
+    """A `FAKE_MICROPHONE_SCRIPT` file of several lines gives each stream that opens its first line, which it takes
+    off (the last line stays): one script per take, in order. None for one line (read at every block)."""
+    path = os.environ.get("FAKE_MICROPHONE_SCRIPT")
+    try:
+        with open(path or "") as script:
+            lines = script.read().split()
+    except OSError:
+        return None
+    if len(lines) < 2:
+        return None
+    with open(path or "", "w") as script:
+        script.write("\n".join(lines[1:]) + "\n")
+    return lines[0]
+
+
+def _loud(script: str, played: int) -> bool:
+    """`forever`: voice throughout; `speech`: ten blocks of voice first; `after:N`: N quiet blocks, then ten of
+    voice (a person who starts talking a moment later); anything else is silence."""
+    if script.startswith("after:"):
+        wait = int(script.removeprefix("after:"))
+        return wait <= played < wait + 10
+    return script == "forever" or (script == "speech" and played < 10)
 
 
 class RawInputStream:
@@ -42,18 +68,19 @@ class RawInputStream:
         self._block, self._callback = blocksize, callback
         self._running = threading.Event()
         self._thread = threading.Thread(target=self._play, daemon=True)
+        self._fixed: str | None = None
 
     def _play(self) -> None:
         voice, quiet = b"\x00\x20" * self._block, b"\x00\x00" * self._block
         played = 0
         while self._running.is_set():
-            script = _script()
-            loud = script == "forever" or (script == "speech" and played < 10)
+            loud = _loud(self._fixed or _script(), played)
             self._callback(voice if loud else quiet, self._block, None, None)
             played += 1
             time.sleep(0.02)
 
     def __enter__(self) -> RawInputStream:
+        self._fixed = _next_script()
         self._running.set()
         self._thread.start()
         if opened := os.environ.get("FAKE_MICROPHONE_OPENED"):

@@ -23,7 +23,7 @@ export interface Settings {
   readonly theme: 'auto' | 'light' | 'dark'
   /** `voice.record_key`: what starts and ends a take in voice mode. */
   readonly recordKey: RecordKey
-  /** `voice.auto_tts`, `auto_tts_mode`, `submit_mode`, `stop_phrases`: what a take and a reply do. */
+  /** `voice.auto_tts`, `auto_tts_mode`, `submit_mode`, `stop_phrases`, `barge_in`: what a take and a reply do. */
   readonly voice: VoiceSettings
   /** `wake_word.enabled` for a terminal surface (`wake_word.surface` auto, cli or tui): arm at start. */
   readonly wake: boolean
@@ -74,6 +74,7 @@ const KEYS = [
   'voice.auto_tts_mode',
   'voice.submit_mode',
   'voice.stop_phrases',
+  'voice.barge_in',
   'wake_word.enabled',
   'wake_word.surface',
   'display.busy_input_mode',
@@ -106,6 +107,7 @@ export async function readSettings(client: WireClient): Promise<Settings> {
       read.values['voice.auto_tts_mode'],
       read.values['voice.submit_mode'],
       read.values['voice.stop_phrases'],
+      read.values['voice.barge_in'],
     ),
     busyMode: busyMode(
       read.explicit.includes('display.busy_input_mode') ? read.values['display.busy_input_mode'] : null,

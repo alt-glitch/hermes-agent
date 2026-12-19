@@ -60,6 +60,8 @@ export interface VoiceSettings {
   readonly submitMode: string
   /** `voice.stop_phrases`, lowercased (empty: the feature is off); the first is the hint's. */
   readonly stopPhrases: readonly string[]
+  /** `voice.barge_in`: while a spoken message is answered (and read aloud), talking interrupts it. */
+  readonly bargeIn: boolean
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -67,6 +69,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   autoTtsMode: 'all',
   submitMode: 'send',
   stopPhrases: ['stop'],
+  bargeIn: true,
 }
 
 export function voiceSettings(
@@ -74,6 +77,7 @@ export function voiceSettings(
   mode: unknown,
   submit: unknown,
   stops: unknown,
+  barge: unknown = true,
 ): VoiceSettings {
   // main's `_load_voice_stop_phrases`: one string is one phrase, a list its strings and numbers, else `stop`
   const phrases: readonly unknown[] =
@@ -86,6 +90,7 @@ export function voiceSettings(
       .filter(p => typeof p === 'string' || typeof p === 'number')
       .map(p => String(p).trim().toLowerCase())
       .filter(p => p !== ''),
+    bargeIn: barge !== false,
   }
 }
 
@@ -120,6 +125,8 @@ export interface VoiceHost {
   ready(): boolean
   /** A take is about to open the microphone (the wake word listener lets it go). */
   taking(): Promise<void>
+  /** The person talked over the answer: the turn that runs stops (as Esc stops it). */
+  interrupt(): void
   render(): void
 }
 
@@ -135,6 +142,12 @@ export class Voice {
   private continuous = false
   /** A spoken message waits for its answer. */
   private awaiting = false
+  /** The take that listens while a spoken message is answered and its reply read (`voice.barge_in`). */
+  private barging: Promise<void> | null = null
+  /** That take heard the person start talking: the answer was cut and what they say is the next message. */
+  private interjected = false
+  /** Counts barge takes; one Esc or Ctrl+C ended no longer counts. */
+  private barges = 0
   /** Takes in a row that heard nothing. */
   private silent = 0
   /** A take ended here (Ctrl+C): its words are dropped when it answers. */
@@ -146,6 +159,11 @@ export class Voice {
    * take will start by itself. The wake word listener waits for it to end. */
   get engaged(): boolean {
     return this.phase !== 'idle' || this.awaiting || this.continuous
+  }
+
+  /** A take runs whose phase and words the screen's clock asks for (`peek`). */
+  get watching(): boolean {
+    return this.phase === 'recording' || this.phase === 'transcribing' || this.barging !== null
   }
 
   /** The status line's voice segment (main's appChrome: `● REC`, `◉ STT`, `voice on [tts]`, `voice off`). */
@@ -201,7 +219,7 @@ export class Voice {
         .catch(() => null)
       return
     }
-    if (this.phase === 'transcribing') return
+    if (this.phase === 'transcribing' || this.interjected) return
     this.continuous = this.host.settings().submitMode !== 'draft'
     this.silent = 0
     void this.take()
@@ -218,7 +236,7 @@ export class Voice {
   async answered(reply: string | null, answered: boolean): Promise<void> {
     const spoken = this.awaiting
     this.awaiting = false
-    if (!this.on) return
+    if (!this.on || this.interjected) return // the person talked over it: their words come next
     const read = this.host.settings().autoTtsMode !== 'voice_only' || spoken
     if (this.tts && answered && reply !== null && read) {
       this.phase = 'speaking'
@@ -231,26 +249,46 @@ export class Voice {
       if (played.outcome === 'failed') this.host.note('error', `voice: ${played.reason}`)
       if (played.outcome === 'stopped' && this.phase !== 'idle') return // the person cut in with a take
     }
+    await this.unbarge()
+    if (this.interjected) return
     if (spoken && this.continuous && this.on && this.phase === 'idle' && this.host.ready()) void this.take()
     this.host.render()
   }
 
-  /** While a take records: its phase and the words heard so far (the screen's clock asks). */
+  /** While a take runs: its phase and the words heard so far (the screen's clock asks). A barge take that starts
+   * recording is the person talking over the answer: the turn stops and the reply being read went silent. */
   async peek(): Promise<void> {
-    if (this.phase !== 'recording' && this.phase !== 'transcribing') return
+    if (!this.watching) return
     const live = await this.host
       .client()
       .call('voice.record', { action: 'peek' })
       .catch(() => null)
-    if (live === null || live.outcome.kind !== 'live' || live.outcome.phase === 'idle') return
-    if (this.phase !== 'recording' && this.phase !== 'transcribing') return
-    this.phase = live.outcome.phase
+    if (live === null || live.outcome.kind !== 'live' || !this.watching) return
+    const phase = live.outcome.phase
+    if (phase === 'idle' || phase === 'listening') return
+    if (this.barging !== null && !this.interjected) {
+      this.interjected = true
+      this.awaiting = false
+      this.host.interrupt()
+      this.host.note('info', this.host.strings().t('own.interjection'))
+    }
+    this.phase = phase
     this.partial = live.outcome.partial
   }
 
   private end(): void {
     this.continuous = false
     this.awaiting = false
+    if (this.barging !== null) {
+      // Ctrl+C or Esc: nothing the barge take heard is sent either
+      this.interjected = false
+      this.barging = null
+      this.barges++
+      void this.host
+        .client()
+        .call('voice.record', { action: 'stop' })
+        .catch(() => null)
+    }
     if (this.phase === 'recording' || this.phase === 'transcribing') {
       this.dropped = true
       void this.host
@@ -270,11 +308,54 @@ export class Voice {
       .catch(() => null)
   }
 
+  /** After a spoken send: listen for the person talking over the answer, until it has been read. */
+  private async barge(): Promise<void> {
+    const mine = ++this.barges
+    this.interjected = false
+    const taken = await this.host
+      .client()
+      .call('voice.record', { action: 'start', barge: true })
+      .catch(() => null)
+    if (mine !== this.barges) return // ended with Esc or Ctrl+C
+    this.barging = null
+    // the person started talking after the last peek and the take was stopped: what it heard is still theirs
+    const outcome = taken?.outcome
+    const spoke = outcome?.kind === 'heard' || outcome?.kind === 'stop_phrase'
+    if (!this.interjected && !(spoke && this.on && this.continuous && this.phase === 'idle')) return
+    this.interjected = false
+    if (this.phase === 'recording' || this.phase === 'transcribing') this.phase = 'idle'
+    this.partial = ''
+    if (taken !== null) await this.heard(taken.outcome)
+    this.host.render()
+  }
+
+  /** The barge take ends, if nobody spoke into it (a take needs the microphone, or the answer is in); one the
+   * person is talking into goes on, and what they say is the next message. */
+  private async unbarge(): Promise<void> {
+    const running = this.barging
+    if (running === null || this.interjected) return
+    const live = await this.host
+      .client()
+      .call('voice.record', { action: 'peek' })
+      .catch(() => null)
+    const phase = live?.outcome.kind === 'live' ? live.outcome.phase : 'idle'
+    if (phase === 'recording' || phase === 'transcribing') {
+      this.interjected = true
+      return
+    }
+    await this.host
+      .client()
+      .call('voice.record', { action: 'stop' })
+      .catch(() => null)
+    await running
+  }
+
   private async take(): Promise<void> {
     this.phase = 'recording'
     this.partial = ''
     this.dropped = false
     this.host.render()
+    await this.unbarge()
     await this.host.taking()
     const taken = await this.host
       .client()
@@ -295,7 +376,10 @@ export class Voice {
         this.silent = 0
         if (this.host.settings().submitMode === 'draft') return this.host.draft(outcome.text)
         this.awaiting = true
-        return this.host.send(outcome.text)
+        await this.host.send(outcome.text)
+        if (this.continuous && this.host.settings().bargeIn && this.barging === null)
+          this.barging = this.barge()
+        return
       }
       case 'silent': {
         this.silent++

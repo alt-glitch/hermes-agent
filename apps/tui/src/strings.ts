@@ -158,6 +158,8 @@ const OWN = {
   'own.voiceFirst': 'enable voice mode first: /voice on',
   'own.recording': 'recording · {0} to stop',
   'own.noSpeech': 'voice: no speech heard',
+  // main's classic prompt (cli.voice.interjection): the person talked over the answer
+  'own.interjection': '🎤 Voice interjection — interrupting…',
   'own.voiceFailed': 'voice: {0}',
 } as const
 

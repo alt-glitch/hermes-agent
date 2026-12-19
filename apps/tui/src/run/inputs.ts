@@ -19,6 +19,11 @@ import { UNCONFIRMED_PREFIX } from '../model/queue'
 import type { SessionState } from '../state/session'
 import type { Seed } from '../launch'
 
+/** A resent message the server had and died while answering (`Receipt` `unknown`); after main's TUI's "Hermes
+ * stopped unexpectedly … (the reply in progress was lost)". */
+const LOST =
+  'Hermes stopped while answering this · it was not run again · ↑ then enter sends it as a new message'
+
 // History supplies a server attachment token, filename and media type, but no byte count.
 type DraftFile = Pick<Attachment, 'id' | 'name' | 'mime'> & { readonly size?: number }
 
@@ -240,6 +245,7 @@ export class ChatInputs {
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null
+    let lost = false
     try {
       await deliver(this.journal, this.journal.home, item, {
         clear: () => {
@@ -259,9 +265,13 @@ export class ChatInputs {
             ...(item.guidance ? { guidance: item.guidance } : {}),
           })
           if (receipt.request !== item.request) throw new Error('Receipt belongs to another submission')
+          lost = receipt.status === 'unknown'
         },
         confirmed: () => {
           this.pending.delete(item.request)
+          // the server had it, and died while it ran: it is not run again (what it did is unknown), so the person
+          // decides whether to send it again, as a new message (harness 34; main fences such a turn `unknown`)
+          if (lost) this.error = LOST
         },
         failed: error => {
           this.pending.set(item.request, item)
