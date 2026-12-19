@@ -31,6 +31,7 @@ from hermes.core.home import (
 )
 from hermes.core.profiles import archive, clone, names
 from hermes.core.units import Seconds
+from hermes.plugins import providers
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import avatars, config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
@@ -566,7 +567,7 @@ def describe(call: Call[Services], params: m.ProfileRef) -> Profile:
     home = call.services.home
     target = live_profile(home.store, params.name)
     try:
-        descriptions.describe(home, target, config_files.environ(), overwrite=True)
+        descriptions.describe(home, target, config_files.environ(), overwrite=True, ask=providers.ask)
     except (OSError, Unreadable, ValueError) as error:
         raise Fail("conflict", str(error)) from None
     return _profile(target.store, target.profile, _active(target.store))

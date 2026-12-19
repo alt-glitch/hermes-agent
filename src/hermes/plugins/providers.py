@@ -21,20 +21,23 @@ from typing import TYPE_CHECKING, Any
 from hermes.core import units
 from hermes.core.endpoint import Endpoint
 from hermes.core.json import JsonObject, parse_json, to_json
-from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason
+from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason, auxiliary
 from hermes.model.provider_table import WIRES
 from hermes.plugins import signin
 from hermes.plugins.runtime import discover
 from hermes.plugins.runtime.call import MAX_STUCK, Failed, call, call_in_worker, describe
-from hermes.plugins.runtime.host import Lists, State, state_of
+from hermes.plugins.runtime.host import Lists, Plugins, State, state_of
 from hermes.plugins.runtime.load import Activation, Unavailable, package_name
 
 if TYPE_CHECKING:
     from hermes_plugin import ModelProvider
     from hermes_plugin.provider import Credential, ProviderCall
 
+    from hermes.core.config.store import Config
+    from hermes.core.home import Home
+    from hermes.core.units import Seconds
     from hermes.model import Cancel, Catalog, ChatRequest, Route
-    from hermes.plugins.runtime.host import Entry, Plugins
+    from hermes.plugins.runtime.host import Entry
 
 # A transport provider has no HTTP endpoint; its route carries a host under the reserved `.invalid` top-level
 # domain (RFC 2606), so no HTTP client can ever reach anything with it.
@@ -62,6 +65,22 @@ def catalog(plugins: Plugins | None, base: Catalog | None = None) -> tuple[Catal
     rows = provider_rows(plugins)
     names = {declared.id: declared.names for _, declared in plugins.each_enabled(lambda m: m.providers)}
     return table.with_rows(rows, names) if rows else (table, ())
+
+
+def for_home(home: Home, environ: Mapping[str, str]) -> Catalog | None:
+    """The provider table a session of *home* resolves against: the shipped one with the profile's plugin
+    providers (manifests only), as `hermes.agent.setup` builds it; None when the profile has no plugin."""
+    if not discover.has_any(home):
+        return None
+    return catalog(Plugins.open(home, environ))[0]
+
+
+def ask(home: Home, env: Mapping[str, str], config: Config, *, slot: str, system: str, user: str,
+        max_tokens: int, timeout: Seconds) -> str:
+    """`hermes.model.auxiliary.ask` against *home*'s provider table: a side task (kanban triage, a group's
+    router, a profile's description) on a plugin provider reaches it as a conversation's would."""
+    return auxiliary.ask(home, env, config, slot=slot, system=system, user=user, max_tokens=max_tokens,
+                         timeout=timeout, table=for_home(home, env))
 
 
 def _row(plugins: Plugins, entry: Entry, declared: ModelProvider) -> Provider:

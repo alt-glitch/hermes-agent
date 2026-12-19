@@ -1,7 +1,7 @@
 """Describe the work a profile can take on from its installed skills and model names."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from hermes.core import fs
 from hermes.core.config import yaml
@@ -9,7 +9,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import ModelSection
 from hermes.core.home import Home, ProfileId, ProfileState
 from hermes.core.units import seconds
-from hermes.model.auxiliary import ask
+from hermes.model import auxiliary
 from hermes.tools.knowledge.skills.catalog import is_excluded_path
 
 _SYSTEM = """Write a capability description for routing work to this Hermes profile.
@@ -67,8 +67,10 @@ def _description(reply: str) -> str:
     return description.strip()[:280]
 
 
-def describe(home: Home, target: Home, environ: Mapping[str, str], *, overwrite: bool) -> str:
-    """Use the active profile's auxiliary route. Never send skill bodies or the target's credentials."""
+def describe(home: Home, target: Home, environ: Mapping[str, str], *, overwrite: bool,
+             ask: Callable[..., str] = auxiliary.ask) -> str:
+    """Use the active profile's auxiliary route (*ask*: the surface's, which knows the profile's plugin
+    providers). Never send skill bodies or the target's credentials."""
     if target.store.state(target.profile) is not ProfileState.LIVE:
         raise ValueError("profile not found")
     identity = target.path.stat()

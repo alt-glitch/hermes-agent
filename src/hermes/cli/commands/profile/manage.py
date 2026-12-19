@@ -20,6 +20,7 @@ from hermes.core import home as homes
 from hermes.core.config import yaml
 from hermes.core.config.store import Unreadable
 from hermes.core.profiles import names
+from hermes.plugins import providers
 from hermes.tools.knowledge import profiles as descriptions
 
 if TYPE_CHECKING:
@@ -440,7 +441,8 @@ def describe_profile(ctx: Context) -> int:
         done = False
         for target in targets:
             try:
-                description = descriptions.describe(ctx.home, target, ctx.environ, overwrite=args.overwrite)
+                description = descriptions.describe(ctx.home, target, ctx.environ, overwrite=args.overwrite,
+                                                     ask=providers.ask)
             except (OSError, ValueError, Unreadable) as error:
                 print(f"profile describe {target.profile.name}: {error}", file=sys.stderr)
                 continue

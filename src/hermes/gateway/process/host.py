@@ -336,7 +336,7 @@ class Host:
                 running.start_task("kanban-notify", notify(running.runtime, environ, legacy=owner))
                 if owner:
                     from hermes.kanban.runner import serve as serve_kanban
-                    from hermes.model.auxiliary import ask
+                    from hermes.plugins.providers import ask
 
                     running.start_task("kanban", serve_kanban(home, environ, ask=ask))
             if self.restart is not None:

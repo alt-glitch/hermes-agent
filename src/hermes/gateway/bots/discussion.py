@@ -18,7 +18,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import bind
 from hermes.core.units import seconds
 from hermes.gateway.bots.rooms import MemberRun
-from hermes.model.auxiliary import ask
+from hermes.plugins.providers import ask
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.host import BusyElsewhere
 from hermes.rpc.methods import NewSession, Send

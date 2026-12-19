@@ -113,6 +113,22 @@ def call_reply(name: str, arguments: dict[str, Any], *, call_id: str = "fc-1",
     ]
 
 
+def unary_interaction(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """The Interactions API's answer to a request without `stream: true` (main's side tasks): the interaction the
+    stream *events* would have built (its steps with their text, the completed status and usage)."""
+    steps: dict[int, dict[str, Any]] = {}
+    done: dict[str, Any] = {}
+    for event in events:
+        kind, index = event.get("event_type"), event.get("index", 0)
+        if kind == "step.start":
+            steps[index] = json.loads(json.dumps(event["step"]))
+        elif kind == "step.delta" and event["delta"].get("type") == "text":
+            steps[index].setdefault("content", []).append({"type": "text", "text": event["delta"]["text"]})
+        elif kind == "interaction.completed":
+            done = event["interaction"]
+    return {**done, "steps": [steps[i] for i in sorted(steps)]}
+
+
 def content_call_reply(name: str, arguments: dict[str, Any], *, call_id: str = "fc-1",
                        signature: str = "sig-call") -> list[dict[str, Any]]:
     """generateContent's streamed answer with a thought, some text and one signed function call."""
@@ -302,6 +318,9 @@ class StandIn:
                     self._json(reply[0], reply[1], reply[2] if len(reply) > 2 else {})
                     return
                 path = self.path.split("?", 1)[0]
+                if path.endswith("/interactions") and body.get("stream") is not True:
+                    self._json(200, unary_interaction(reply or text_reply("Hello from Gemini.")))
+                    return
                 if path.endswith(":generateContent"):
                     extra = {"x-ratelimit-limit-requests-per-day": standin.tier_limit} if standin.tier_limit else {}
                     self._json(200, reply or content_reply("Hello from Gemini.", stream=False), extra)

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from hermes.kanban.boards import BoardError, Boards
 from hermes.kanban.triage import Outcome, Triage
-from hermes.model.auxiliary import ask
+from hermes.plugins.providers import ask
 from hermes.services.kanban.verbs import _err
 from hermes.store import StoreError
 

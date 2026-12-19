@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from tests.differential.test_plugins_google_ai_ultra_vs_main import google as google
 from tests.differential.test_plugins_google_ai_ultra_vs_main import mains_home, run
-from tests.integration.google_standin import StandIn, call_reply, content_call_reply
+from tests.integration.google_standin import StandIn, call_reply, content_call_reply, text_reply
 
 GOOGLE_KEY = "AIzaSyGOOGLEgoogleGOOGLEgoogleGOOGLE5678"
 GEMINI_KEY = "AIzaSyGEMINIgeminiGEMINIgeminiGEMINI1234"
@@ -165,3 +165,19 @@ def test_vision_analyze_on_gemini_sends_what_main_sends(tmp_path: Path, google: 
                       for r in google.requests[before:]]
     assert seen["ours"] == seen["main"]
     assert seen["main"] == [("/v1beta/interactions", GEMINI_KEY, "gemini-3.6-flash")]
+
+
+def test_a_profile_description_on_gemini_sends_what_main_sends(tmp_path: Path, google: StandIn) -> None:
+    """`hermes profile describe default --auto` on a profile whose model is gemini: the side task reaches Google
+    through the plugin as main's did (it was refused here: the side task resolved against the shipped table)."""
+    google.api_keys = {GEMINI_KEY}
+    seen = {}
+    for side in ("main", "ours"):
+        home = home_for(tmp_path / side, "gemini-3.8-flash", env=f"GEMINI_API_KEY={GEMINI_KEY}\n")
+        google.replies = [text_reply('{"description": "Routes general coding work."}')]
+        before = len(google.requests)
+        done = run(side, home, google, "profile", "describe", "default", "--auto")
+        seen[side] = (done.returncode, done.stdout, [(r["path"].split("?")[0], r["headers"].get("x-goog-api-key"),
+                                                      r["body"].get("model")) for r in google.requests[before:]])
+    assert seen["ours"] == seen["main"]
+    assert seen["main"][2] and seen["main"][2][0][2] == "gemini-3.8-flash"

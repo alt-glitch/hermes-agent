@@ -65,3 +65,7 @@ per account; the file lock covers other processes.
   the plugin's sign-in (the protocol carries no CLI flags), so a repeat sign-in never forces Google's consent page.
 - **Desktop card.** The Accounts card shows Sign in, signed-in state and Disconnect (revoke) through the plugin;
   main's split "Sign out on this device" button is `hermes auth logout google-ai-ultra` here.
+- **Gemini side tasks stream.** main's side tasks (titles, image descriptions, kanban triage, profile descriptions)
+  asked Google with one unary request (no `"stream": true`); a plugin provider has one entry point, `stream(call)`,
+  so here every request streams. Same API, model, key, input and answer (tests/differential:
+  `test_a_profile_description_on_gemini_sends_what_main_sends` and the two vision cases).

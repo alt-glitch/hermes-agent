@@ -23,7 +23,7 @@ from hermes.kanban.boards import Board, BoardError, Boards, MissingBoard, requir
 from hermes.kanban.moves import MoveFailed, MoveRequest, move_task
 from hermes.kanban.triage import Triage
 from hermes.kanban.workers import terminate
-from hermes.model.auxiliary import ask
+from hermes.plugins.providers import ask
 from hermes.rpc import kanban_types as kt
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files, kanban_views

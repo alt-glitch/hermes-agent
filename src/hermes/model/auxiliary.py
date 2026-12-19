@@ -7,6 +7,7 @@ from hermes.core.home import Home
 from hermes.core.units import Seconds, seconds
 from hermes.model import (
     AuthStore,
+    Catalog,
     ChatRequest,
     ModelError,
     RouteError,
@@ -19,8 +20,10 @@ from hermes.model import (
 
 def ask(
     home: Home, env: Mapping[str, str], config: Config, *, slot: str, system: str, user: str,
-    max_tokens: int, timeout: Seconds,
+    max_tokens: int, timeout: Seconds, table: Catalog | None = None,
 ) -> str:
+    """*table*: the provider table the route resolves against (a profile's plugin providers included,
+    `hermes.plugins.providers.ask`); the shipped one when None."""
     main = turn_request(config.data)
     extra = config.get(f"auxiliary.{slot}.extra_body")
     configured = config.get(f"auxiliary.{slot}.timeout")
@@ -31,7 +34,8 @@ def ask(
         extra_body=extra if isinstance(extra, Mapping) else None,
     )
     try:
-        route = resolve(auxiliary_request(config.data, slot, main), env, auth=AuthStore.at(home.path).read())
+        route = resolve(auxiliary_request(config.data, slot, main, table=table), env,
+                        auth=AuthStore.at(home.path).read(), table=table)
         return (complete(route, request, env).text or "").strip()
     except (RouteError, ModelError) as error:
         raise ValueError(f"LLM error: {type(error).__name__}") from None
