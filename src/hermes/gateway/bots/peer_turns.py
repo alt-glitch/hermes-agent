@@ -280,20 +280,15 @@ def _read(book: RoomBook, run: PeerRun) -> Outcome | Closed | str:
 
 
 def _missing(run: PeerRun) -> Outcome | Closed:
-    """The member's gateway holds no run under this receipt. Asked by the attempt's key (never replaying it): a key
-    it still maps to that run means it restarted during the turn and lost it, which ends the turn (main's member
-    reports such a run `unknown` and the home settles it interrupted); a key it closes now never ran (main
-    `_close_missing_peer_run`); anything else holds the turn."""
+    """The member's gateway holds no run under this receipt (main: its admission was refused after a Discard found
+    the reservation). Asked by the attempt's key, never replaying it (main `_close_missing_peer_run`): a key it
+    closes now never ran, which ends the turn as discarded; anything else holds the turn."""
     try:
         closed = run.client.close_admission(run.grant, run.receipt)
     except PeerError as error:
-        log.info("Group turn %s held: its lost run cannot be looked up (%s)", run.task, error)
+        log.info("Group turn %s held: its missing run cannot be looked up (%s)", run.task, error)
         return None
-    if closed.get("closed") is True:
-        return CLOSED
-    if str(closed.get("run_id") or "") == run.receipt.run_id:
-        return "", RESTARTED
-    return None
+    return CLOSED if closed.get("closed") is True else None
 
 
 async def answer(book: RoomBook, turn: Discussion | Routing, member: GroupMember, prompt: str,
