@@ -281,7 +281,7 @@ def delete(ctx: Context[SessionsDelete]) -> int:
     return _with_store(ctx, "delete", act)
 
 
-def remove(ctx: Context[object], profile: ProfileOwner, store: SessionStore, sid: str,
+def remove(ctx: Context[object], profile: ProfileOwner, store: SessionStore, sid: SessionId,
            targets: tuple[SessionId, ...]) -> bool:
     """Delete *sid* with the delegate sessions *targets* named when asked (`DeleteRefused` when they changed since),
     their transcript files, and tell the profile's plugins the conversation ended (`session.end`, `deleted`: the
@@ -289,7 +289,7 @@ def remove(ctx: Context[object], profile: ProfileOwner, store: SessionStore, sid
     if not store.delete(sid, time.time(), expected=targets):
         return False
     remove_transcripts(profile, store, set(targets))
-    notify_session_end(ctx.home, ctx.environ, SessionId(sid), "deleted")
+    notify_session_end(ctx.home, ctx.environ, sid, "deleted")
     return True
 
 

@@ -213,6 +213,13 @@ class Choice:
         return int(raw) - 1 if raw.isdigit() and 1 <= int(raw) <= len(self.labels) else CANCEL
 
 
+def read_key(screen: Any) -> int:
+    """`getch` for a picker that acts on raw curses key codes: a raw arrow sequence comes back as its arrow, a lone
+    ESC as ESC, any other ESC sequence as -1 (ignored) (`main`'s `curses_ui.read_key`)."""
+    key = screen.getch()
+    return _escape(screen) if key == _ESC else key
+
+
 def _escape(screen: Any) -> int:
     """After an ESC: the arrow key a raw `ESC [ X` / `ESC O X` sequence names (a terminal whose
     keypad mode curses did not decode), another key's -1 (ignored), or ESC itself when alone."""
