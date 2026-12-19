@@ -389,6 +389,31 @@ def test_an_environment_idle_past_terminal_lifetime_seconds_is_closed_by_its_own
         ctx.state.close()
 
 
+def test_the_reaper_keeps_watching_after_a_job_outlived_its_first_look(ctx: ToolContext) -> None:
+    """A job still running when the timer fires puts the next look 60 s later (main's pass); that look finds the
+    environment idle for only 60 s, and must arm the look that closes it once the lifetime has passed."""
+    from hermes.tools.exec import environment
+
+    gate = ctx.cwd / "gate"
+    os.mkfifo(gate)
+    try:
+        job = run(ctx, command=f"read -r _ < {gate}", background=True)["session_id"]
+        env = environment.active(ctx.state)
+        assert env is not None
+        start = time.monotonic()
+        assert not environment.reap(ctx.state, start + 301)   # the job runs: looked at again in 60 s
+        with gate.open("w") as writer:
+            writer.write("go\n")
+        assert manage(ctx, action="wait", session_id=job, timeout=10)["status"] == "exited"
+        armed = env.idle
+        assert not environment.reap(ctx.state, start + 361)   # idle 60 s of 300: not yet
+        assert env.idle is not armed and env.idle is not None and env.idle.is_alive()
+        assert environment.reap(ctx.state, start + 301 + 301)
+        assert environment.active(ctx.state) is None
+    finally:
+        ctx.state.close()
+
+
 def test_the_idle_reaper_never_takes_an_environment_a_call_holds_or_a_running_job_needs(ctx: ToolContext) -> None:
     """main's reaper skips a key with a call in flight (lifecycle `_call_in_flight`) and refreshes one whose
     background processes still run (`has_running_in_env`); the idle time counts from the end of the last call."""

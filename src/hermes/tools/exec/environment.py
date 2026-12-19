@@ -260,7 +260,7 @@ def release(ctx: ToolContext, env: Environment) -> None:
     with _lock(ctx.state):
         env.calls -= 1
         env.used = time.monotonic()
-        if not env.calls:
+        if not env.calls and ctx.state.extra.get(_ENV) is env:   # not one evicted or replaced meanwhile
             _arm(env, ctx.state, units.seconds(env.policy.lifetime_seconds + 1))
 
 
@@ -331,7 +331,10 @@ def reap(state: ConversationState, now: float) -> bool:
     """Close the conversation's environment if it has been idle past its lifetime at monotonic time *now*."""
     with _lock(state):
         env: Environment | None = state.extra.get(_ENV)
-        if env is None or env.calls or now - env.used <= env.policy.lifetime_seconds:
+        if env is None or env.calls:   # gone, or a call holds it and arms a timer when it ends
+            return False
+        if (idle := now - env.used) <= env.policy.lifetime_seconds:
+            _arm(env, state, units.seconds(env.policy.lifetime_seconds - idle + 1))   # not due yet: look again then
             return False
         procs: Processes | None = state.extra.get(_PROCS)
         if procs is not None and any(p.running and p.backend == env.backend.name for p in procs.all()):
