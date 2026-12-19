@@ -241,7 +241,7 @@ describe('the in-app browser', () => {
         clickCount: 1,
         ...point,
       })
-    await main.invoke('clipboard.writeText', { text: 'before' })
+    await main.send('clipboard.writeText', { text: 'before' })
     await main.send('browser.guestEdit', { guest: guestId, action: 'copyImage' })
     const png = await until(
       async () => (await main.invoke<Record<string, number> | null>('clipboard.readImage')) ?? null,
