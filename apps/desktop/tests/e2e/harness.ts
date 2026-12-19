@@ -81,7 +81,10 @@ export async function until<T>(
 export class Page {
   readonly url: string
   readonly #socket: WebSocket
-  readonly #pending = new Map<number, (message: Record<string, unknown>) => void>()
+  readonly #pending = new Map<
+    number,
+    { resolve: (message: Record<string, unknown>) => void; reject: (error: Error) => void; what: string }
+  >()
   #next = 1
 
   private constructor(url: string, socket: WebSocket) {
@@ -90,7 +93,14 @@ export class Page {
     socket.addEventListener('message', event => {
       const message = JSON.parse(String(event.data)) as Record<string, unknown>
       const id = message['id']
-      if (typeof id === 'number') this.#pending.get(id)?.(message)
+      if (typeof id === 'number') this.#pending.get(id)?.resolve(message)
+    })
+    // A page that goes away (its window closed, the app quit) answers nothing more: say so now
+    // rather than after the reply timeout.
+    socket.addEventListener('close', () => {
+      for (const { reject, what } of this.#pending.values())
+        reject(new Error(`the page closed before replying to ${what}`))
+      this.#pending.clear()
     })
   }
 
@@ -105,11 +115,11 @@ export class Page {
 
   /** Evaluates `expression` in the page (awaiting a promise) and returns its JSON value. */
   async eval<T = unknown>(expression: string): Promise<T> {
-    const message = await this.call('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    })
+    const message = await this.call(
+      'Runtime.evaluate',
+      { expression, awaitPromise: true, returnByValue: true },
+      `Runtime.evaluate of ${expression.length > 80 ? `${expression.slice(0, 80)}...` : expression}`,
+    )
     const result = message['result'] as {
       result?: { value?: unknown }
       exceptionDetails?: { exception?: { description?: string } }
@@ -121,11 +131,18 @@ export class Page {
   }
 
   /** One DevTools protocol call on this target. */
-  async call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async call(
+    method: string,
+    params: Record<string, unknown>,
+    what = method,
+  ): Promise<Record<string, unknown>> {
     const id = this.#next++
     const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
-      this.#pending.set(id, resolve)
-      setTimeout(() => reject(new Error(`no reply to ${method}`)), 10_000).unref()
+      this.#pending.set(id, { resolve, reject, what })
+      setTimeout(
+        () => reject(new Error(`no reply to ${what} (DevTools socket state ${this.#socket.readyState})`)),
+        10_000,
+      ).unref()
     })
     this.#socket.send(JSON.stringify({ id, method, params }))
     try {
