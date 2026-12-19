@@ -26,7 +26,6 @@ from main_home import Gateway as MainGateway
 from main_home import TelegramStandIn, ensure_sites, main_python
 from main_tree import launcher, requires_main
 from telegram_parse import Rejected, render
-from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -838,7 +837,7 @@ def test_a_reload_before_the_chats_first_message_reaches_the_model(chats: Callab
         shown[main].append(chat.say("/reload skills"))
         chat.say("hello")
         chat.idle()
-        asked[main] = _first_contact_cut(chat.asked()[-1])   # compared by the first-contact strict xfail
+        asked[main] = chat.asked()[-1]   # main's first-contact note rides on it too (intended.py)
     assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nAdded Skills:\n    - tea-brewer: ")
     assert shown[False] == shown[True]
     assert asked[False] == as_intended(asked[True])
