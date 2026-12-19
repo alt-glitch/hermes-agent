@@ -233,8 +233,7 @@ export const ERROR_CODE_KEYS = [
 
 export type ErrorCodeKey = (typeof ERROR_CODE_KEYS)[number]
 
-const isCodeKey = (code: string): code is ErrorCodeKey =>
-  (ERROR_CODE_KEYS as readonly string[]).includes(code)
+const isCodeKey = (code: string): code is ErrorCodeKey => ERROR_CODE_KEYS.some(key => key === code)
 
 export type CardKey = { readonly code: ErrorCodeKey } | { readonly layer: FailureLayer | 'generic' }
 
