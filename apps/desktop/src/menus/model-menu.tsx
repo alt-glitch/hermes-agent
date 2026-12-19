@@ -7,6 +7,7 @@ import { pick } from '../settings/store'
 import { runAction } from './session-actions'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { createStore, type Store } from '../core/store'
 import { effortKey, effortOf } from '../model/effort'
 import { effortShort, modelParts } from '../model/labels'
 import { Button } from '../ui/button'
@@ -66,6 +67,8 @@ interface MenuProps {
   /** The Portal composer's pills are ghost Buttons named by test id (main model-pill.tsx); the HUD
    * keeps its plain button. */
   readonly testId?: string
+  /** Opened from elsewhere too (a failed turn's "Choose a model"); its own trigger otherwise. */
+  readonly open?: Store<boolean>
 }
 
 /** The menu's trigger: a plain button, or main's ghost Button when a test id names the pill. */
@@ -158,10 +161,13 @@ const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: (
   )
 }
 
-export const ModelMenu = ({ picker, label, className, children, tour, testId }: MenuProps) => {
+export const ModelMenu = ({ picker, label, className, children, tour, testId, open }: MenuProps) => {
   const search = useRef<HTMLInputElement>(null)
+  const [own] = useState(() => createStore(false))
+  const shown = open ?? own
+  const isOpen = useStore(shown)
   return (
-    <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Root modal={false} onOpenChange={next => shown.set(next)} open={isOpen}>
       <Trigger className={className} label={label} testId={testId} tour={tour ? 'model-pill' : undefined}>
         {children}
       </Trigger>

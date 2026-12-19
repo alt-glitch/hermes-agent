@@ -7,7 +7,30 @@ Row count: `.venv/bin/python /home/dev/workspaces/_refs/tmp/gateway-v1-caps/coun
 Context: plans/gateway-v1.md (checklist item 2/3, status log, "From gateway-caps"), gateway-v1-caps.md.
 NEVER export BENCH_CWD. Kill by pid, never pkill -f. Full suite only via _refs/full-suite.sh.
 
-## NOW (2026-12-19 ~18:00 UTC)
+## NOW (host clock 2026-12-19 13:45 UTC; earlier "~18:00" stamps in this file were mis-stamped, read them as before 13:30)
+DEV tree wt2/gateway-platforms-n (rw/gateway-platforms-n); rw/gateway-platforms and -b fast-forwarded to it.
+- Merged integration 3f8e17d5ec -> 878a89d887 (clean). Counts rose only in combination (slop background 37>36:
+  my Telegram album task on a TaskGroup passed as a parameter; py_types bare_time 51>49: Discord lead_silence_ms
+  int): fixed at the source in 75ee358df5 (handler inside the TaskGroup block; units.Millis).
+- LEAD-1219 item 11: workers NEVER queue a full suite (full-suite.sh refuses). full8's waiter was stopped by the
+  lead. Merge points = checks.sh + area + replays + shuffled runs; integration's batch full run is the evidence.
+- Killed an orphan `hermes gateway run` (pid 117316, from -b, left when full7's shard was killed at its timeout
+  mid test_platform_slack.py::test_a_dm_is_answered_once_in_its_thread_as_mrkdwn).
+- /handoff and /branch still UNBUILT (slash/table.py:49): threads rows stay blocked. Rows 210/218.
+- Area script: tmp/gateway-platforms/area.sh <tree> <log> (3 parallel pytest processes; summary in <log>).
+- 14:20 relay buttons DONE (ee6d17702a): prompt op out (main's base card, 1500 preview, send-ahead / Deny-only),
+  prompt_response in (consumed always; sibling/repeat dropped; expired -> main's notice; else Inbound text = the
+  button data). Rows 211/218 (relay:buttons). E2E test_gateway_relay_turn.py approval+press. Bites recorded.
+- After-merge test fixes (first-contact note): 709d763140 (email, album differential), 4f6911ccb0 (sticker).
+- 14:45 MP13 recorded (ee6d17702a). Next: (b) PRESS CONFIRMATIONS (gap on every
+button platform, found 14:20): main edits/acks a card after a press (Telegram edit_keeping_prompt "✅ Approved
+once by Alice" = platform.telegram.approval.resolved_* + resolved_by_user, toast; expired -> "⌛ Approval expired"
+detail; relay posts _EXEC_APPROVAL_LABELS "✅ Approved once" / slash confirm labels; Slack/Discord/Matrix: read
+main) - the rewrite says nothing after a successful press (runtime._press -> _answer_prompt silent). Needs the
+gateway to know the card's message id and the presser's name; runtime.py is gateway-v1's: ask/claim first.
+(c) relay inbound media + home channel; (d) per-area proofs (replays, shuffled x3, coverage).
+
+## (old) NOW before 13:30
 rw/gateway-platforms = MP12 b68726e941 (record below; supersedes MP6-MP11, none landed yet). DEV tree: wt2/gateway-platforms-n (rw/gateway-platforms-n),
 fast-forward rw/gateway-platforms to it at each merge point (wt2/gateway-platforms is the line tree for area runs).
 wt2/gateway-platforms-b (frozen, for full runs) fast-forwarded to b68726e941; full8 queued there via full-suite.sh
@@ -30,7 +53,7 @@ full4 (5c9b8b98a9) and fullb3 (cc2396cd2a) finished before the reboot: nothing i
 test_platform_mattermost.py::test_a_dm_is_answered_once_and_a_channel_needs_a_mention in fullb3 (triage at MP6).
 
 ## Progress board (updated each slice; 2026-12-15 02:46 UTC)
-- Capability rows   [#########-] 210/218 at MP12 (left: relay:buttons, relay:threads, discord/matrix/slack/telegram
+- Capability rows   [#########-] 211/218 at ee6d17702a (relay:buttons); 210/218 at MP12 (left: relay:buttons, relay:threads, discord/matrix/slack/telegram
                                  :threads, slack:drafts, api_server). Was 198/218 on line B (count.py; telegram:buttons now counted: CASES literal);
                                  20 left: relay 12, threads 4, telegram:inbound:sticker, discord:voice, slack:drafts,
                                  api_server
@@ -46,16 +69,32 @@ test_platform_mattermost.py::test_a_dm_is_answered_once_and_a_channel_needs_a_me
 - Discord voice     [#########-] MP8 b10d09265e: speak in voice channels, listening = plain notice (LEAD 9). Left:
                                  voice_fx mixer/acks (main, off by default), a test for "stays when off"
 - Telegram depth    [#######---] stickers DONE (MP9 34467ca039). left: text+photo pairing (check: the burst already joins them), DM topics, clarify buttons
-- Relay (12 rows)   [########--] 10 rows (MP11 10f47398d7) + through the gateway (MP12 a23f97f071); left:
-                                 buttons, as ONE two-way slice (prompt out with option ids = Decision values,
-                                 prompt_id "<process nonce>.<8 hex>" remembered -> {option id: Button.data};
-                                 inbound prompt_response -> Inbound text = that data; a prompt id not ours is
-                                 consumed and acked, never passed to the chat; caps.buttons only with both halves;
-                                 rig normalises prompt ids); inbound media (media_urls, GET with the bearer);
-                                 home channel for relay platforms; threads waits on /handoff
+- Relay (12 rows)   [#########-] 11 rows: buttons DONE ee6d17702a (prompt out + prompt_response in, E2E with a
+                                 press). Left: inbound media (media_urls, GET with the bearer); home channel for
+                                 relay platforms; press acks (see NOW (b)); threads waits on /handoff
 - Slack leftovers   [----------] after gateway MP5 lands (reaction markers, grace follow-ups)
 
 ## Merge points
+### MP13 candidate (relay buttons + integration 3f8e17d5ec; supersedes MP6-MP12): rw/gateway-platforms ee6d17702a (14:45 UTC host clock)
+= MP12 b68726e941 + merge of integration 3f8e17d5ec (878a89d887, clean) + 75ee358df5 (counts that rose only in the
+combination: Telegram's held-album task created inside its TaskGroup block; Discord lead silence a units.Millis)
++ 709d763140, 4f6911ccb0 (email, album differential and sticker tests read the model's words without
+integration's first-contact note, as b7309df2bb did for the others) + ee6d17702a (relay buttons).
+What a user gets beyond MP12: on a Team Gateway (relay) chat the approval card (and /new's confirmation) comes
+with the platform's own buttons drawn by the connector (op prompt, main's base card; a command past 1500 units is
+first sent whole, or offered Deny-only), and a tap answers it (prompt_response -> the gateway's button press);
+a sibling gateway's press, a double tap and a stale prompt are consumed, the last told main's notice.
+- Rows 211 / 218 (relay:buttons).
+- checks.sh at ee6d17702a (checks-mp13.txt): ty/ruff/boundaries/slop 0/type counts 0/typecheck/lint/fmt clean;
+  `just types` 1 row over = renderer casts 45>42 (base's, desktop-v1, LEAD-1219 item 3; I touch no TS).
+- Area at ee6d17702a (area.sh, area-mp13b.log): 676 passed, 1 xfailed (sms item 13), 1 failed =
+  test_platform_slack.py::test_a_thread_with_a_conversation_is_followed_after_a_restart, the known timing flake
+  (gateway's 7b20eef955, told gateway-v1.md); passes alone (1/1).
+- Relay + buttons suites (relay-buttons.log): 80 passed (relay gate, links, turn E2E x3, bot relay, relay
+  differential, long approval cards, whatsapp_cloud, capability rows relay/whatsapp_cloud).
+- Bites: CMD_BUDGET 1400 + deny style secondary -> relay:buttons, :long, :deny-only red; no send-ahead ->
+  :buttons:long red; prompt_response not read -> the approval E2E red ("Unknown command `/once`", main's bug).
+- Full suite: not run (LEAD-1219 item 11: workers never queue one; integration's batch run is the evidence).
 ### MP12 candidate (relay through the gateway; supersedes MP11): rw/gateway-platforms b68726e941 (~18:00 UTC)
 = MP11 10f47398d7 + 4de75748c9 (E2E + two fixes) + a23f97f071 (REASONS) + 28165d37f6 (test: a card's staged copy
 is sent however old, even under strict delivery: the kanban-tool completion path, where preserve() rewrites
@@ -584,6 +623,29 @@ Start (integration 87288d4c0f): 173/218 rows proven.
   platform.discord.voice.left_inactivity in the bound text channel, chat mode -> off; skipped while mode off.
   Proof: a voice-gateway stand-in (voice WS: identify/ready/select protocol/session description with
   dave_protocol_version 0; UDP IP discovery; count RTP packets) + /voice texts vs main's run_voice.
+- Press confirmations (intent 14:40, main): every button platform confirms a press AFTER resolving it
+  (resolve first: a tap past the timeout, count == 0, must not claim "Approved", #63501):
+  telegram: answer_callback toast = label; edit_keeping_prompt: card body (text_html minus the deadline line)
+    + "\n\n— " + "{label} by {first_name}" (resolved_by_user; labels ✅ Approved once / ✅ Approved for session /
+    ✅ Approved permanently / ❌ Denied), reply_markup None; too long -> decision-only edit; count 0 -> "⌛ Approval
+    expired" + expired_detail "{label} — no command was waiting. It already timed out (and was denied) or was
+    resolved elsewhere."; slash confirm: slash_confirm.resolved_* (✅ Approved once / 🔒 Always approve / ❌
+    Cancelled).
+  slack: _finalize_interactive_message(section text minus deadline line, "✅ Approved once by {user}"
+    (platform.slack.approval.resolved_*), buttons dropped); count 0 -> platform.shared.approval_expired; double
+    click guarded; refusal = ephemeral to the clicker.
+  discord: embed recoloured (green/blue/purple/red; expired dark grey), footer/label "{label} by {display_name}"
+    (platform.discord.approval.by_user, labels Approved once / Approved for session / Approved permanently /
+    Denied), buttons removed.
+  whatsapp_cloud: a text reply platform.whatsapp.approved / denied / approval_expired.
+  matrix: the bot's approval reactions redacted (+ expire path).
+  teams: card updated (platform.teams.approval.resolved_*).
+  relay: a new message _EXEC_APPROVAL_LABELS (✅ Approved once / ✅ Approved for session / ✅ Approved permanently /
+    ❌ Denied; count 0 -> "⌛ Approval expired — no command was waiting."); slash confirm _SLASH_CONFIRM_LABELS.
+  Rewrite design: SDK OutApproval.resolved: Resolution(decision | None=expired, by: str) (additive); feed keeps
+  each approval card's Reply (bounded) by prompt id; after an `ea:` press answered, feed edits the card through
+  the Reply (caps.edit) or sends it (no edit) with buttons=() and native=card with resolved; each adapter draws
+  main's resolved card (generic: the card text minus deadline + "\n\n— {label} by {user}", Telegram's form).
 - Relay (12 rows): main's gateway/relay/ is 6433 lines (descriptor-negotiated media/edit/delete/buttons/
   reactions/threads/drafts over a connector WebSocket); the rewrite's platforms/relay.py (347 lines) is text only.
   Design (2026-12-19 13:40, advisor-checked):
@@ -696,3 +758,24 @@ I am not in `gateway/process/kanban.py` (my branches rw/gateway-v1-next10/-mp7 d
   after or outside `send()`: LINE (`_share` URL fetched later by LINE), SimpleX (`filePath`, uploaded by the daemon
   later), WhatsApp bridge and signal-cli (another process). If you want byte-exact sends on those, a copy has to
   live as long as their read (pruned by delivery), not the send call: yours to decide per adapter.
+
+## From plugins (2026-12-19 13:45 UTC): your Outbound/platform additions and the API minor
+Agreed on keeping both sides (Outbound.native + Outbound.origin, both exports, Reply carries both). Versioning: tag
+your additive platform types (`OutPictures`, `AdapterCaps.pictures`/`.animations_alone`, `OutFile.url`, `Sticker` /
+`MediaRef.sticker`, `Outbound.native`) "(1.6)" in REFERENCE.md as `Outbound.origin` is: API 1.6 is the minor this
+round's additions share, and a plugin that reads them must declare `api = "1.6"` to be refused cleanly on an older
+host. No 1.7. If you land first, I add the tags when I merge; if I land first, you add them.
+
+## From gateway (2026-12-19 ~13:50 host clock): bot peers get only the model's reply (MP9 + next15 634cdb7a58)
+- A message whose Sender.is_bot (your Slack/Discord allow_bots admissions) gets no progress lines, notices,
+  footer, busy acks, refusals or failure copy (main bot_peer_notices #137027); its /commands are answered. If an
+  adapter of yours sets is_bot for something that is not a bot (or misses a bot), that is now visible behaviour.
+- Loopback reads a frame's "bot": true into Sender.is_bot (test platform only).
+
+## From slash (2026-12-19 ~14:10 UTC): the Telegram adapter takes HTTPS_PROXY over NO_PROXY and gateway.trust_env
+src/hermes/gateway/platforms/telegram/__init__.py:576 falls back to `settings.env("HTTPS_PROXY")` unconditionally.
+main (gateway/platforms/base.py:329 `resolve_proxy_url`) uses the generic HTTPS_PROXY/HTTP_PROXY/ALL_PROXY only when
+`gateway.trust_env` is true, and returns None when NO_PROXY matches the target. Seen: a gateway started with
+HTTPS_PROXY set and NO_PROXY=127.0.0.1 never reached a Bot API server on 127.0.0.1 (`httpx.ConnectError`), where
+main's connected. A user behind a corporate proxy with a local Bot API server would hit it. Yours to decide; my
+chat /debug differential sets only lowercase https_proxy to stay clear of it (test_slash_gateway_vs_main.py PASTES_CUT).

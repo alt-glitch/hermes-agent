@@ -183,11 +183,21 @@ class OutFile:
 
 
 @dataclass(frozen=True, slots=True)
+class Origin:
+    """(1.6) What produced a message the gateway sends on its own: a scheduled job's run. `session_id` is the run's
+    own conversation when the message is its answer, "" for a notice about it (a failure)."""
+
+    job_id: str
+    session_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Outbound:
     """One platform message to send or edit into. `text` is Markdown as the model wrote it,
     already cut to fit (`AdapterCaps.max_len` after the adapter's rendering); the adapter renders
     it for its platform. `key` identifies this write for adapters that can resolve an unknown
-    outcome (`AdapterCaps.resolves`)."""
+    outcome (`AdapterCaps.resolves`). `origin` (1.6): set on a scheduled job's delivery, None for
+    a reply in a conversation."""
 
     target: ReplyTarget
     text: str = ""
@@ -195,6 +205,7 @@ class Outbound:
     buttons: Buttons = ()
     file: OutFile | None = None
     silent: bool = False
+    origin: Origin | None = None
 
 
 class Outcome(enum.StrEnum):

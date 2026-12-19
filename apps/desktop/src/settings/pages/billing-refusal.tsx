@@ -10,6 +10,7 @@ import type { MessageArgs } from '../../i18n/format'
 import type { Translator } from '../../i18n/load'
 import type { MessageKey } from '../../i18n/types'
 import { Button } from '../blocks'
+import { StepUpAction } from './billing-step-up'
 
 export type RefusalAction = 'portal' | 'step_up' | 'retry' | 'none'
 
@@ -80,8 +81,15 @@ export const refusalView = (refusal: BillingRefusal, t: Translator): RefusalView
   }
 }
 
-/** One line under the control that was refused, with the Portal link when the refusal names one. */
-export const RefusalLine = ({ refusal }: { readonly refusal: BillingRefusal }) => {
+/** One line under the control that was refused, with its next step: the Portal page the refusal names, or
+ *  allowing Remote Spending (`hold` pauses the page's background reads while the login is swapped). */
+export const RefusalLine = ({
+  refusal,
+  hold,
+}: {
+  readonly refusal: BillingRefusal
+  readonly hold?: (held: boolean) => void
+}) => {
   const { t, bridge } = useServices()
   const view = refusalView(refusal, t)
   const portal = view.action === 'portal' ? refusal.portal_url : null
@@ -90,6 +98,7 @@ export const RefusalLine = ({ refusal }: { readonly refusal: BillingRefusal }) =
       <span>
         <strong>{view.title}:</strong> {view.message}
       </span>
+      {view.action === 'step_up' && <StepUpAction hold={hold} />}
       {portal && (
         <Button size="sm" onClick={() => void bridge.invoke('shell.openExternal', { url: portal })}>
           {t.t('settings.billing.buyCredits.openPortal')}

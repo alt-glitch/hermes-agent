@@ -51,8 +51,9 @@ export const McpTools = ({ server, revision, result, disabled, save }: Props) =>
   return (
     <div className="grid gap-3 text-xs">
       <strong>
-        {t.t('connectorsPage.card.state.connected')} · {t.t('connectorsPage.tools.summaryCount', { count })} ·{' '}
-        {Math.round(result.seconds * 1000)} ms
+        {t.t('connectorsPage.card.state.connected')} · {t.t('connectorsPage.tools.summaryCount', { count })}
+        {/* A read from an open conversation's live connection took no connect: no time to show. */}
+        {result.seconds > 0 && ` · ${Math.round(result.seconds * 1000)} ms`}
       </strong>
       {patterns && (
         <label className="grid gap-1">

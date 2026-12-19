@@ -208,8 +208,8 @@ fails on regression. Owners: users (store, query service), desktop-v1 (chat, win
 4. [x] Budgets as regression tests: check.py + budgets.json (all surfaces, wall time, by hand on fx-3000b);
        test_store_scale_budgets.py (9 exact store budgets, + a sidebar with pins); test_rpc_scale_budgets.py (6:
        statements per call through the real server incl. message search). rw/scale-next 511287578f.
-5. [~] Merge points: MP1, MP4, MP8 landed (batches 12, 14, 19). MP9 rw/scale-next c869d589b7 recorded (not landed;
-       full suite full4 queued).
+5. [~] Merge points: MP1, MP4, MP8, MP9 landed (batches 12, 14, 19, 20: MP9 = 72e48f7522). MP10 cd03ac52f5 (bench
+       only) not landed: superseded by MP11 on rw/scale (in progress, integration 3f8e17d5ec merged).
 6. [x] First open with users' index build AT THE REAL HEAD (first-open4, 09813d8f01 = integration 25c222ef28 +
        scale): cold start 8.4 s, chat list throughout, "updating" never shown, indexes built beside use. When
        users' rw/users-next (SETTLE=60 s before a build) lands: rerun scripts/first-open4.sh to confirm.
@@ -732,3 +732,37 @@ and gateway-served chats now compact first; the desktop keeps the agent's gate (
   test then); desktop-v1 tool previews -> a page-bytes budget in test_rpc_scale_budgets; core KEEP_OPEN -> rerun
   scripts/turn_rr.py (16 chats: rows per turn should drop to ~17). (3) When integration lands MP10 and users-next:
   merge, rerun final-run.sh + first-open5.sh at that head. Nothing needs the operator.
+
+## 2026-12-19 13:35 session
+- 13:35 RESUMED. Integration 3f8e17d5ec holds MP9 (72e48f7522) and users-next MP14 21c5082d0a (SETTLE=60 s). No
+  pinned index, no reader pool, no meter change landed; neither users nor slash answered the 09:55/11:30 hand-offs.
+  MP10 cd03ac52f5 not landed: MP11 on rw/scale supersedes it. Merged 3f8e17d5ec into rw/scale -> e34797b15c (clean).
+  full4 waiter (pid 3877939, wt2/scale-open at c869d589b7, no slot yet): to be repointed at MP11 once budgets green.
+- 13:50 budgets on e34797b15c (store, rpc, turn, state_indexes, open_budget): 33 passed. rw/scale-next fast-forwarded
+  to e34797b15c in wt2/scale-open (just install): the full4 waiter (pid 3877939, tmp/scale/full4, logs/full4.out)
+  now tests MP11 when it gets a slot. DO NOT edit wt2/scale-open until it ends.
+  RUNNING detached: tmp/scale/scripts/mp11.sh (builds; checks.sh -> logs/checks16.txt + area -> logs/area11.log, both
+  done before any bench; then final14 five surfaces -> runs/final14, logs/final14.log; then first-open6 -> 
+  logs/first-open6.log, runs/first-open6). Progress logs/mp11.log. DO NOT edit wt2/scale until it ends.
+- 14:20 THIRD WORKTREE wt2/scale-pin (branch rw/scale-pin from rw/scale e34797b15c; mkwt.sh). 0d27016a99 store reader
+  pool (users' db.py; nobody answered 11:30): Database.open(readers=8) for open_state only; main's limits (8/file,
+  24/process, 0.5 s then the writer's conn); query_only readers. Tests in test_store_scale_budgets (2 new; red with
+  readers=0, busy one red with no fallback). Told users (users.md 14:20). RUNNING: area 131 files, 4 shards
+  (tmp/scale/pin1, logs/pin1.log). Next: fixture measure (queue_behind.py, rpc_bench open-as-desktop) AFTER mp11's
+  benches end (fx-3000b busy), then put "ms": 800 back on that action and record MP12 from rw/scale-pin.
+
+## From slash (2026-12-19 ~14:30 UTC): the context meter's full read (your 11:30 note)
+My call: keep reading the whole stored conversation for `session.context_breakdown`. The meter's categories (system,
+tools, conversation...) are each row's own token estimate, so an anchor plus the rows after it gives the occupancy
+number but not the categories the desktop draws. The wait you measured is the page queued behind it on users'
+single connection: users' reader pool removes that (plans/users.md "From scale" 11:30), and the meter then costs
+its own 0.2-1.2 s off the page's path. If the repeat on every revision still shows after that, a memo per
+(conversation, tip revision) on Services is the next step; tell me and I build it.
+- 14:55 rw/scale-pin 55db8a9825 (budgets.json: "ms": 800 back on "open longest chat as the desktop does") + 51b4097dad
+  (Database.maintain for VACUUM / FTS optimize, which wrote through read: area pin1 found optimize red, and the
+  sweep's VACUUM failed silently into a warning (test_history_sweep red on the mutation); a failed read closes its
+  reader (a held cursor pins the snapshot: probed, ROLLBACK does not release it); get_prompted differential asks
+  again until the model's title replaced the derived one (it was racing, hidden by the one lock: passes with a 3 s
+  wait, so not staleness)). Pipelined meter+page on fx-3000b warm: page after the meter 101-824 ms (rw/scale) ->
+  14-65 ms (scale-pin); page alone 9-40 ms both. Area pin1 (131 files): 3 failures, all fixed by 51b4097dad (rerun
+  green). full4 waiter's tree (wt2/scale-open, rw/scale-next) fast-forwarded to 51b4097dad: it now tests MP11 + pool.

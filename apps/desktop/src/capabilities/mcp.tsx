@@ -205,13 +205,29 @@ const Details = ({ profile, server, revision, disabled, write, toggle, refresh }
     }
   }, [signIn, backends, profile, name])
   const ref = { name, revision }
+  // A server an open conversation holds live: its tools come from that connection, opening nothing new (main's
+  // cached probe when the page opens). Nothing is read for any other state: inspecting never connects.
+  const connected = runtime?.status === 'connected'
+  useEffect(() => {
+    if (!connected) return
+    let live = true
+    void backends
+      .client(profile)
+      .then(client => client.call('mcp.probe', { name, revision }))
+      .then(found => live && found.ok && setResult(previous => previous ?? found))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [connected, backends, profile, name, revision])
   const connect = async (action: 'probe' | 'login') => {
     setError('')
     setPending(true)
     setResult(null)
     try {
       const client = await backends.client(profile)
-      if (action === 'probe') setResult(await client.call('mcp.probe', ref))
+      // An explicit test connects even while a conversation holds the server (main's refresh).
+      if (action === 'probe') setResult(await client.call('mcp.probe', { ...ref, refresh: true }))
       else {
         const { url, session } = await client.call('mcp.login', ref)
         if (!(await bridge.invoke('shell.openExternal', { url }))) {

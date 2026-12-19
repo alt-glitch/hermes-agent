@@ -31,7 +31,7 @@ import { openChatTab, runAction } from '../menus/session-actions'
 import { InlineDelivery } from '../artifacts/inline-delivery'
 import { ThreadGallery } from '../artifacts/gallery'
 import { AssistantMessage } from '../artifacts/card'
-import { derive } from '../core/store'
+import { createStore, derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import type { Row } from '../transcript/types'
@@ -42,9 +42,12 @@ import { ReadAloud } from '../voice/read-aloud'
 import { Markdown, withDeliveries } from './markdown'
 import { ThreadSession } from './thread-session'
 import { useReaderTakeover } from './reader-takeover'
+import { useThreadPaging } from './thread-paging'
+import { CommandQuestionCard } from './command-question'
 import { JumpToBottom, Timeline, useHistoryNavigation } from './timeline'
 import { PromptCard } from './prompt-card'
-import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
+import { EditAsk, PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
+import { FailureCard } from './failure-card'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolLineTitle } from './tool-title'
 import { ChangedFiles } from './changed-files'
@@ -406,12 +409,15 @@ const usePinState = (density: ThreadDensity): PinState | null => {
 
 const BlockView = ({
   block,
+  prompt,
   target,
   timings,
   onStop,
   pin,
 }: {
   readonly block: Block
+  /** Its turn's prompt: what a failed turn's Retry or Edit acts on. */
+  readonly prompt: PromptBlock | null
   readonly target: MessageId | null
   readonly timings: Timings
   readonly onStop: () => void
@@ -434,7 +440,11 @@ const BlockView = ({
     case 'response':
       return <ResponseView block={block} timings={timings} target={target} />
     case 'turn-end':
-      return <TurnEndView error={block.error} outcome={block.outcome} />
+      return block.outcome === 'failed' || block.outcome === 'truncated' ? (
+        <FailureCard block={block} prompt={prompt} />
+      ) : (
+        <TurnEndView error={block.error} outcome={block.outcome} />
+      )
     case 'notice': {
       if (block.command !== null) return <CommandOutput command={block.command} output={block.text} />
       const review = reviewOf(block.text)
@@ -466,7 +476,15 @@ const TurnView = memo(
     readonly pin: PinState | null
   }) =>
     turn.blocks.map(block => (
-      <BlockView block={block} key={block.key} onStop={onStop} pin={pin} target={target} timings={timings} />
+      <BlockView
+        block={block}
+        key={block.key}
+        onStop={onStop}
+        pin={pin}
+        prompt={turn.blocks.find((b): b is PromptBlock => b.kind === 'prompt') ?? null}
+        target={target}
+        timings={timings}
+      />
     )),
 )
 
@@ -701,8 +719,10 @@ export const Thread = ({
     return partial && (target === null || !turnHolds(first, target)) ? turns.slice(1) : turns
   }, [turns, more, target])
   const disclosures = useMemo(() => new Map<string, boolean>(), [live])
+  const editAsk = useMemo(() => createStore<string | null>(null), [live])
   const { stopScroll } = scroll
   useReaderTakeover(scroller, stopScroll)
+  useThreadPaging(tab.page, scroller, stopScroll, history.page)
   const inPage = useCallback(
     (element: HTMLElement) => {
       stopScroll()
@@ -731,25 +751,27 @@ export const Thread = ({
           {history.button}
           <BranchFrom value={branch}>
             <RerunContext value={rerun}>
-              <ThreadSession value={live}>
-                <ThreadGallery live={live}>
-                  <AskedCalls value={asked}>
-                    <Disclosures value={disclosures}>
-                      <InPageScroll value={inPage}>
-                        <TurnList
-                          bridge={bridge}
-                          onStop={stop}
-                          pin={pin}
-                          scroller={scroller}
-                          target={history.target}
-                          timings={timings}
-                          turns={shown}
-                        />
-                      </InPageScroll>
-                    </Disclosures>
-                  </AskedCalls>
-                </ThreadGallery>
-              </ThreadSession>
+              <EditAsk value={editAsk}>
+                <ThreadSession value={live}>
+                  <ThreadGallery live={live}>
+                    <AskedCalls value={asked}>
+                      <Disclosures value={disclosures}>
+                        <InPageScroll value={inPage}>
+                          <TurnList
+                            bridge={bridge}
+                            onStop={stop}
+                            pin={pin}
+                            scroller={scroller}
+                            target={history.target}
+                            timings={timings}
+                            turns={shown}
+                          />
+                        </InPageScroll>
+                      </Disclosures>
+                    </AskedCalls>
+                  </ThreadGallery>
+                </ThreadSession>
+              </EditAsk>
             </RerunContext>
           </BranchFrom>
           {awaiting && (
@@ -763,6 +785,7 @@ export const Thread = ({
             {questions.map((question: Prompt) => (
               <PromptCard key={question.id} live={live} prompt={question} />
             ))}
+            <CommandQuestionCard live={live} />
           </section>
           <div className="thread-tail" />
         </div>
