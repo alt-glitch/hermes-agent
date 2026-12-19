@@ -288,6 +288,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     notice: (profile, notice) =>
       void toasts.show({ id: `notice:${profile}:${notice.id}`, kind: notice.level, message: notice.text }),
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
+    observed: (session, observed) => services.desktopPlugins.observed(session, observed),
   })
 
   const choice = profileChoice(window.bridge, backends.terminal)

@@ -51,6 +51,8 @@ export type Instruction =
   | { kind: 'gateway'; state: 'open' | 'closed' }
   | { kind: 'rpc'; call: number; ok: true; result: string }
   | { kind: 'rpc'; call: number; ok: false; error: string }
+  /** `ctx.onEvent`: an event of the plugin's own (`runtime.eventFor`) in conversation *session*; JSON text. */
+  | { kind: 'event'; type: string; session: string; payload: string }
 
 export interface Load {
   readonly id: string

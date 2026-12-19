@@ -162,3 +162,35 @@ def test_a_profile_another_backend_maintains_is_left_to_it(tmp_path: Path) -> No
     done = run(home, NO_INDEX, "update", "--prepare-plugins")
     assert done.returncode == 0 and "Installed default plugin" not in done.stdout, done.stdout + done.stderr
     assert CONNECTOR not in config(home)
+
+
+def test_the_updates_step_names_the_catalog_installs_the_new_catalog_moved_past(tmp_path: Path) -> None:
+    """`main`'s update named, per profile, the catalog installs whose pin the new catalog moved (`plugins_auto_update.
+    report_catalog_updates_after_hermes_update`): one at the new pin, or held on a commit of the user's (`--ref`), is
+    not named. Nothing is fetched or changed: `hermes plugins update` applies them."""
+    from hermes.plugins.installation import catalog, records
+
+    entry = catalog.find("0bull")
+    assert entry is not None and entry.sha
+    home = home_at(tmp_path)
+    made = run(home, NO_INDEX, "profile", "create", "work")
+    assert made.returncode == 0, made.stdout + made.stderr
+    work = home / "profiles" / "work"
+
+    def row(name: str, sha: str, *, pinned: bool = False, pin: str | None = None) -> dict:
+        return {"source": entry.repo, "revision": sha, "pinned": pinned, "catalog": {
+            "name": "0bull", "repo": entry.repo, "tier": entry.tier, "pin": sha if pin is None else pin, "sha": sha}}
+
+    old = "1" * 40
+    for profile, rows in ((home, {"phones": row("phones", old), "current": row("current", entry.sha)}),
+                          (work, {"held": row("held", old, pinned=True, pin=""), "behind": row("behind", old)})):
+        (profile / "plugins").mkdir(parents=True, exist_ok=True)
+        records.path(profile / "plugins").write_text(json.dumps(rows))
+    before = {p: records.path(p / "plugins").read_text() for p in (home, work)}
+    done = run(home, NO_INDEX, "update", "--prepare-plugins")
+    assert done.returncode == 0, done.stdout + done.stderr
+    told = [line for line in done.stdout.splitlines() if "new catalog" in line or "apply:" in line]
+    apply = "  apply: hermes plugins update"
+    assert told == ["→ 1 plugin update(s) from the new catalog in this profile: phones", apply,
+                    "→ 1 plugin update(s) from the new catalog in work: behind", apply]
+    assert {p: records.path(p / "plugins").read_text() for p in (home, work)} == before
