@@ -288,7 +288,7 @@ export class TerminalApp {
     this.timer = setInterval(() => {
       if (this.voice.watching) void this.voice.peek().then(() => this.render())
       if (this.connection.s === 'ready')
-        void Promise.all([this.wake.tick(), this.battery.tick(), this.files.tick()])
+        void Promise.all([this.wake.tick(), this.battery.tick(), this.files.tick(), this.overlays.tick()])
       if (this.session.turn.kind === 'running' || this.overlays.current?.kind === 'work') return this.render()
       // Background work alone moves at 1 Hz, not the spinner's pace: no redraw 4x a second while you read (SPEC §0.4).
       const second = Math.floor(Date.now() / 1000)

@@ -189,8 +189,8 @@ describe('the new terminal UI against the real backend', () => {
       db.close()
     }
     pty.write('\x18')
-    // The frame opens at once; wait for the rows to arrive into it.
-    await waitFor(pty, /Sessions[\s\S]*TODAY/)
+    // The frame opens at once on the rows last listed (before these were written); wait for the new listing.
+    await waitFor(pty, /Sessions[\s\S]*TODAY[\s\S]*Other draft 251/)
     // The ordinary list also continues at its lower edge.
     pty.write('\x1b[A')
     await waitFor(pty, /▌.*Other draft 53\s/, 5000)
