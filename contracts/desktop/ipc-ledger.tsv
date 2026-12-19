@@ -5,7 +5,7 @@ hermes:ambient:claim	kept	ipc:ambient.claim	test:apps/desktop/tests/property/amb
 hermes:api	merged	file:packages/wire/src/contract.ts	guess	main proxied the dashboard REST API through main; the rewrite renderer speaks the typed wire to the backend directly (backend.connect gives the socket).
 hermes:app:relaunch	kept	ipc:app.relaunch	read:main electron/main.ts:16439	Relaunch the app (main 16439: the About page's Restart); here unsaved edits are reviewed first.
 hermes:backend-exit	kept	ipc:backend.exited	read:main electron/main.ts:5958	The backend stopped (main 5958 sends its exit to the renderer).
-hermes:backend:recycle	kept	ipc:backend.recycle	guess	Same: Restart Hermes.
+hermes:backend:recycle	kept	ipc:backend.recycle	test:apps/desktop/tests/e2e/real-backend.test.ts	Same: Restart Hermes.
 hermes:boot-progress	merged	ipc:backend.changed;ipc:runtime.changed	guess	Boot steps travel in BackendStatus.step and the installer's status.
 hermes:boot-progress:get	merged	ipc:backend.status;ipc:runtime.status	guess	The current boot step is read with the backend's status.
 hermes:bootstrap:cancel	kept	ipc:runtime.cancel	read:main electron/main.ts:13725	Cancel the first-run install (main 13725).
@@ -60,9 +60,9 @@ hermes:data-url-read-max:get	merged	ipc:settings.get	test:apps/desktop/tests/pro
 hermes:data-url-read-max:set	merged	ipc:settings.set	test:apps/desktop/tests/property/settings.test.ts	As data-url-read-max:get (main 15464 persistDataUrlReadMaxMb).
 hermes:deep-link	kept	ipc:app.deepLink	test:apps/desktop/tests/e2e/app.test.ts	A parsed link to the main window after it is shown (main 16878); a second launch hands it over (app.test.ts).
 hermes:deep-link-ready	kept	ipc:app.deepLinkReady	read:main electron/main.ts:16889	The main window's page is listening: the link held during boot is delivered once (main 16889).
-hermes:desktop-metrics:crash:ack	kept	ipc:telemetry.crash.ack	guess	Same.
-hermes:desktop-metrics:crash:take	kept	ipc:telemetry.crash.take	guess	Same.
-hermes:desktop-metrics:set-enabled	kept	ipc:telemetry.setEnabled	guess	Same.
+hermes:desktop-metrics:crash:ack	kept	ipc:telemetry.crash.ack	read:main electron/renderer-crash-metrics.ts:197	Same.
+hermes:desktop-metrics:crash:take	kept	ipc:telemetry.crash.take	read:main electron/renderer-crash-metrics.ts:194	Same.
+hermes:desktop-metrics:set-enabled	kept	ipc:telemetry.setEnabled	read:main electron/renderer-crash-metrics.ts:191	Same.
 hermes:devtools:disable-f12	merged	ipc:settings.set	read:main electron/main.ts:6360	disableF12 is a desktop setting; with it F12 is stopped (main: block), unless a page claimed it.
 hermes:embed-host:origin	merged	file:apps/desktop/ipc/media-embed.ts	guess	The media origin is a shared constant (MEDIA_ORIGIN), not a question to main.
 hermes:external-open-failed	merged	ipc:shell.openExternal	read:main electron/main.ts:2321	main broadcast an open failure to every window; here shell.openExternal answers false to the asking page, which shows main's externalOpenFailed text (src/app/open-link.ts).
@@ -172,14 +172,14 @@ hermes:pluginFiles:grants	missing		-	As pluginFiles:changed.
 hermes:pluginFiles:op	missing		-	As pluginFiles:changed.
 hermes:pluginFiles:request	missing		-	As pluginFiles:changed.
 hermes:pluginFiles:revoke	missing		-	As pluginFiles:changed.
-hermes:power-battery	merged	ipc:power.changed	guess	Battery is part of the power state.
-hermes:power-battery:get	merged	ipc:power.state	guess	As power-battery.
-hermes:power-resume	kept	ipc:power.resumed	guess	Same.
+hermes:power-battery	merged	ipc:power.changed	read:main electron/main.ts:6069	Battery is part of the power state.
+hermes:power-battery:get	merged	ipc:power.state	read:main electron/main.ts:6070	As power-battery.
+hermes:power-resume	kept	ipc:power.resumed	read:main electron/main.ts:6058	Same.
 hermes:prepared-submissions:compare-and-set	missing		-	main's prepared submissions store (prepared-submissions.ts); not traced yet.
 hermes:prepared-submissions:read	missing		-	As prepared-submissions:compare-and-set.
 hermes:prepared-submissions:update	missing		-	As prepared-submissions:compare-and-set.
-hermes:presence	merged	ipc:power.changed	guess	Idle seconds and lock state are part of the power state.
-hermes:presence:get	merged	ipc:power.state	guess	As presence.
+hermes:presence	merged	ipc:power.changed	read:main electron/presence.ts:156	Idle seconds and lock state are part of the power state.
+hermes:presence:get	merged	ipc:power.state	read:main electron/presence.ts:215	As presence.
 hermes:preview-file-changed	merged	ipc:watch.changed	guess	File watches are one channel.
 hermes:preview-guest-activity:begin	missing		-	main lets the agent drive the preview guest page (preview-guest-ipc.ts); not traced yet.
 hermes:preview-guest-activity:end	missing		-	As preview-guest-activity:begin.
@@ -211,19 +211,19 @@ hermes:quick-entry:settings:set	kept	ipc:quickEntry.configure	test:apps/desktop/
 hermes:quick-entry:shown	kept	ipc:quickEntry.shown	test:apps/desktop/src/tests/property/quick-entry.prop.test.ts	Same: re-summoned by the chord, a fresh capture unless a submit is unresolved (main store/quick-entry.ts:281).
 hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	guess	Main keeps the latest state and replays it.
 hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	test:apps/desktop/tests/e2e/windows.test.ts	Invoke from the quick-entry window, push to the main window.
-hermes:readClipboard	kept	ipc:clipboard.readText	guess	Same.
-hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	guess	Same.
-hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	guess	One read with the Settings limit.
-hermes:readFileText	kept	ipc:fs.readText	guess	Same.
+hermes:readClipboard	kept	ipc:clipboard.readText	read:main electron/clipboard-ipc.ts:20	Same.
+hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	read:main electron/main.ts:15474	Same.
+hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	read:main electron/main.ts:15498	One read with the Settings limit.
+hermes:readFileText	kept	ipc:fs.readText	read:main electron/main.ts:15516	Same.
 hermes:readPluginSource	missing		-	main reads a plugin's source file for the plugin view; not traced yet.
-hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	guess	Same.
+hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	read:main electron/main.ts:14772	Same.
 hermes:resolveFavicon	missing		-	main resolves a site's favicon; not traced yet.
 hermes:saveClipboardImage	kept	ipc:clipboard.readImage	read:main electron/main.ts:15669	The clipboard's PNG (Windows' under WSL, da5484b61f); main wrote it to a temp file, here the composer uploads the bytes like any pasted file.
 hermes:saveGatewayFile	kept	ipc:file.save	guess	Same: save a file the gateway delivered.
 hermes:saveImageBuffer	merged	wire:attachments.put	read:main src/app/chat/hooks/use-composer-actions.ts:643	main wrote a pasted or dropped image's bytes to a temp file to attach its path; the composer uploads the bytes to the backend (attachments.put), local or remote.
-hermes:saveImageFromUrl	kept	ipc:image.save	guess	Same.
+hermes:saveImageFromUrl	kept	ipc:image.save	read:main electron/main.ts:15623	Same.
 hermes:savePastedText	missing		-	main attaches a plain-text paste over 3,000 characters as pasted_content_<stamp>_<hex>.txt (large-paste.ts, composer-paste.ts); the composer inserts every paste inline. Asked of desktop-v1 (composer); the upload is wire:attachments.put.
-hermes:saveTextFileAs	merged	ipc:dialog.save;ipc:file.write	guess	Choose the place, then write.
+hermes:saveTextFileAs	merged	ipc:dialog.save;ipc:file.write	read:main electron/save-text-file.ts:120	Choose the place, then write.
 hermes:screenshot:capture	missing		-	main's macOS command-screenshot gesture (command-screenshot.ts); audit row 44.
 hermes:screenshot:permission	missing		-	As screenshot:capture.
 hermes:screenshot:settings:get	missing		-	As screenshot:capture.
@@ -232,16 +232,16 @@ hermes:screenshot:status	missing		-	As screenshot:capture.
 hermes:screenshot:subscribe	missing		-	As screenshot:capture.
 hermes:secret-storage:get	missing		-	main's keychain encryption setting for stored secrets; audit row 44.
 hermes:secret-storage:set	missing		-	As secret-storage:get.
-hermes:selectPaths	kept	ipc:dialog.open	guess	Same.
-hermes:selectSavePath	kept	ipc:dialog.save	guess	Same.
-hermes:setting:defaultProjectDir:get	merged	ipc:settings.get	guess	projectDir is a desktop setting.
-hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open;ipc:settings.set	guess	Pick a folder, then store it.
-hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	guess	As defaultProjectDir:get.
+hermes:selectPaths	kept	ipc:dialog.open	read:main electron/main.ts:15578	Same.
+hermes:selectSavePath	kept	ipc:dialog.save	read:main electron/save-text-file.ts:119	Same.
+hermes:setting:defaultProjectDir:get	merged	ipc:settings.get	read:main electron/main.ts:16159	projectDir is a desktop setting.
+hermes:setting:defaultProjectDir:pick	merged	ipc:dialog.open;ipc:settings.set	read:main electron/main.ts:16183	Pick a folder, then store it.
+hermes:setting:defaultProjectDir:set	merged	ipc:settings.set	test:apps/desktop/tests/e2e/app.test.ts	As defaultProjectDir:get.
 hermes:skin:local	missing		-	main reads the profile's display.skin and skins/<name>.yaml from HERMES_HOME before the first paint (local-skin.ts), so a window whose remote primary is offline still paints the user's skin; the rewrite takes the skin from the backend's config only.
 hermes:spellcheck:dictionary	merged	ipc:edit.spell	read:main electron/spellcheck-dictionary-ipc.ts:66	Add or remove one word in the caller's own session dictionary (learn/forget, same word pattern). main's plugin SDK door host.spellcheck has no counterpart in the rewrite's plugin SDK yet.
 hermes:ssh-config:hosts	kept	ipc:connections.sshHosts	guess	Same.
 hermes:ssh-config:resolve	kept	ipc:connections.sshResolve	guess	Same.
-hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	guess	Same.
+hermes:startup-latency:claim	kept	ipc:telemetry.startup.claim	read:main electron/startup-latency-ipc.ts:24	Same.
 hermes:stop-find-in-page	kept	ipc:window.stopFind	guess	Same.
 hermes:stopPreviewFileWatch	merged	ipc:watch.stop	guess	File watches are one channel.
 hermes:stream-work-ready	missing		-	The wake's answer to the window (main stream-work-clock.ts); see stream-work-wake.
