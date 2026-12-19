@@ -152,18 +152,25 @@ _OUR_DOWNLOAD = re.compile(r".*/linked-cache/link_[0-9a-f]{12}/(?P<name>[^/]+)")
 
 
 def downloaded(value: Any, step: Step) -> Any:
-    """*value* (a recorded call) with each side's downloaded-picture path read as `<downloaded>/<name>`."""
-    if isinstance(value, str):
-        if _MAIN_CACHE.fullmatch(value):
-            return f"<downloaded>/{step.args['name']}"
-        if (ours := _OUR_DOWNLOAD.fullmatch(value)) is not None:
-            return f"<downloaded>/{ours['name']}"
+    """*value* (a recorded call) with each side's downloaded-picture path read as `<downloaded>/<name>`:
+    `main`'s cache paths, in the order they appear, as the step's linked pictures in order."""
+    names = iter([i["name"] for i in step.args["items"] if i["linked"]] if step.op == "pictures"
+                 else [step.args["name"]] * 64)
+
+    def read(value: Any) -> Any:
+        if isinstance(value, str):
+            if _MAIN_CACHE.fullmatch(value):
+                return f"<downloaded>/{next(names)}"
+            if (ours := _OUR_DOWNLOAD.fullmatch(value)) is not None:
+                return f"<downloaded>/{ours['name']}"
+            return value
+        if isinstance(value, dict):
+            return {k: read(v) for k, v in value.items()}
+        if isinstance(value, list | tuple):
+            return type(value)(read(v) for v in value)
         return value
-    if isinstance(value, dict):
-        return {k: downloaded(v, step) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return type(value)(downloaded(v, step) for v in value)
-    return value
+
+    return read(value)
 
 
 async def send_linked(adapter: Adapter, target: ReplyTarget, step: Step, files: Path) -> dict[str, Any]:

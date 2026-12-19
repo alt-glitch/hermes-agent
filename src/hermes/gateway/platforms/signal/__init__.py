@@ -46,6 +46,8 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -62,9 +64,10 @@ MAX_LEN = 8000
 STALL = 120.0
 RATE_LIMITED = -5          # signal-cli's JSON-RPC code for Signal's rate limit
 DEFAULT_WAIT = Wait(4.0)   # one attachment token, when signal-cli names no wait
+PICTURES = 32   # attachments one message carries (Signal's clients; `main`'s chunk)
 CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.UTF16, typing=True, typing_every=2.0, reactions=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.VIDEO,
-                                    MediaKind.DOCUMENT}), image_links=ImageLinks.FILE)
+                                    MediaKind.DOCUMENT}), image_links=ImageLinks.FILE, pictures=PICTURES)
 _RETRY_AFTER = re.compile(r"Retry after (\d+(?:\.\d+)?)\s*second", re.IGNORECASE)
 _GONE = ("unregistered user", "not a member", "group not found", "invalid group id")
 
@@ -200,7 +203,9 @@ class SignalAdapter:
         chat = out.target.chat
         await self._stop_typing(chat)
         if out.file is not None:
-            return await self._send_file(out)
+            return await self._send_file(out, (out.file,))
+        if isinstance(out.native, OutPictures):
+            return await self._send_file(out, tuple(i for i in out.native.items if isinstance(i, OutFile)))
         text, styles = to_signal(out.text)
         if not text.strip():
             return SendResult.ok(None)
@@ -211,17 +216,26 @@ class SignalAdapter:
             params["textStyles"] = styles
         return await self._send(params, timeout=30.0)
 
-    async def _send_file(self, out: Outbound) -> SendResult:
-        assert out.file is not None
-        try:
-            size = os.path.getsize(out.file.path)
-        except OSError:
-            return SendResult.refused(f"File not found: {out.file.path}")
-        if size > MAX_FILE:
-            return SendResult.refused(f"File too large ({size} bytes)")
-        params = await self._target(out.target.chat, {"account": self.account, "message": out.file.caption or "",
-                                                      "attachments": [os.path.abspath(out.file.path)]})
-        return await self._send(params, timeout=60.0)   # signal-cli uploads inside the call
+    async def _send_file(self, out: Outbound, files: tuple[OutFile, ...]) -> SendResult:
+        """*files* as one message (signal-cli's `attachments`), its text every caption. A file that is gone
+        or too large is left out of a group, as `main` skipped it; a lone one is refused."""
+        paths: list[str] = []
+        for file in files:
+            try:
+                size = os.path.getsize(file.path)
+            except OSError:
+                log.warning("signal: %s is gone", file.path)
+                continue
+            if size > MAX_FILE:
+                log.warning("signal: %s is too large (%d bytes)", file.path, size)
+                continue
+            paths.append(os.path.abspath(file.path))
+        if not paths:
+            return SendResult.refused("File not found or too large: " + ", ".join(f.path for f in files))
+        caption = "\n".join(file.caption for file in files if file.caption)
+        params = await self._target(out.target.chat, {"account": self.account, "message": caption,
+                                                      "attachments": paths})
+        return await self._send(params, timeout=max(60.0, 5.0 * len(paths)))   # signal-cli uploads in the call
 
     async def _stop_typing(self, chat: ChatRef) -> None:
         """Clear the indicator now rather than when the recipient's client times it out."""
