@@ -62,7 +62,9 @@ def test_an_empty_reply_after_tool_results_is_asked_to_go_on_from_them(stdio: An
 def test_a_streak_of_empties_the_provider_counted_as_nothing_ends_as_empty(stdio: Any) -> None:
     """Two empties with no output tokens look deterministic: one paid retry, then `(empty)` and why."""
     peer, log = stdio([{"text": "", "output": 0}, {"text": "", "output": 0}, {"text": "never asked"}])
-    assert _run(peer, "hello")["outcome"] == "answered"
+    finished = _run(peer, "hello")
+    assert finished["outcome"] == "answered"
+    assert "didn't produce a reply this time, even after retries" in (finished["error"] or "")
     assert len(_turns(log)) == 2
     assert _stored(log) == [("user", "hello"), ("assistant", empty_reply.SENTINEL)]
     assert "empty_response" in json.dumps([e for e in peer.events if e["event"]["kind"] == "notice"])

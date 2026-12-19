@@ -66,6 +66,7 @@ from hermes.agent import (
     Upload,
     UsageReported,
     UserMessage,
+    failures,
     local_chat,
     titles,
 )
@@ -145,8 +146,11 @@ def _unavailable(what: Literal["attachment", "skill", "context"], words: str) ->
 
 def _words(result: TurnResult) -> str | None:
     """`turn.finished.error`: what the user is told beside the turn's end; none after an error of the agent's own,
-    whose words are its reply (already stored)."""
-    return None if result.reason is EndReason.ERROR else result.notice or result.error or None
+    whose words are its reply (already stored). A reply that is only `main`'s explainer line (a turn that ended with
+    nothing to say: `(empty)` stored) is said here, as `main`'s clients show it as the reply."""
+    if result.reason is EndReason.ERROR:
+        return None
+    return result.notice or result.error or (result.text if failures.only_explainer(result.text) else None)
 
 
 def _model_failed(result: TurnResult) -> ev.ModelFailed | None:
