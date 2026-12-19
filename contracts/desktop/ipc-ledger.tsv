@@ -17,11 +17,11 @@ hermes:bootstrap:reset	merged	ipc:backend.retry	read:main electron/main.ts:13631
 hermes:browser-popout:closed	kept	ipc:window.browserClosed	test:apps/desktop/tests/e2e/app.test.ts	A browser pop-out closed: every window hears the tab id (main 11646 broadcasts to all), the tab docks again.
 hermes:capturePreview	kept	ipc:browser.capture	test:apps/desktop/tests/e2e/browser.test.ts	A guest of the caller's window to PNG, whole or a rect (main 15653 capturePreviewContents); another window's guest refused.
 hermes:close-preview-requested	merged	ipc:app.command	read:main electron/main.ts:5972	Cmd/Ctrl+W caught in main (main.ts:6404) asks the page to close its tab or preview; here the same chord is app.command 'close-tab' (main/shortcuts.ts), and a focused guest's is browser.navigate 'close'.
-hermes:cloud-signin:done	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:16	The Nous sign-in runs in main (it owns the OAuth flow), so any window starts it; no main-window relay is needed.
-hermes:cloud-signin:request	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:13	As cloud-signin:done.
-hermes:cloud-signin:signed-in	merged	ipc:connections.changed	read:main electron/cloud-signin-window.ts:17	Every window hears the signed-in state through the connections view.
-hermes:cloud-signin:start	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:14	As cloud-signin:done.
-hermes:cloud-signin:take	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:15	As cloud-signin:done.
+hermes:cloud-signin:done	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:16	As cloud-signin:request.
+hermes:cloud-signin:request	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:13	Read side by side (19-12, session 6): main ran the Nous sign-in in the main window only (it alone mounted onboarding), so a pop-out queued a request, main showed the main window and poked it, the page took the request once, and a success told every window to retire its prompts and redial a parked Cloud row (cloud-signin-window.ts). Here main itself opens the sign-in window for whichever window asks (cloud.signIn, main/connections/service.ts #cloudSignIn), and the result reaches every window as connections.changed; no queue is needed.
+hermes:cloud-signin:signed-in	merged	ipc:connections.changed	read:main electron/cloud-signin-window.ts:17	As cloud-signin:request.
+hermes:cloud-signin:start	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:14	As cloud-signin:request.
+hermes:cloud-signin:take	merged	ipc:cloud.signIn	read:main electron/cloud-signin-window.ts:15	As cloud-signin:request.
 hermes:cloud:agent-sign-in	merged	ipc:connections.signIn	read:main electron/hermes-cloud-runtime.ts:220	Signing in to one cloud machine is a connection sign-in.
 hermes:cloud:discover	kept	ipc:cloud.discover	read:main electron/hermes-cloud-runtime.ts:219	Same.
 hermes:cloud:login	kept	ipc:cloud.signIn	read:main electron/hermes-cloud-runtime.ts:200	Same: sign in to Hermes Cloud.
