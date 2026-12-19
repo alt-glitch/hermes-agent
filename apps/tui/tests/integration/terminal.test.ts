@@ -740,6 +740,8 @@ test('{!command} in a message is replaced by what it printed; one that cannot ru
 test('voice mode: the record key takes one take on the microphone and what was heard is sent', async () => {
   const words = mkdtempSync(join(tmpdir(), 'tui-voice-'))
   writeFileSync(join(words, 'words'), 'turn on the lights')
+  // the take speaks; the microphone is quiet after (while it is answered, a barge take listens)
+  writeFileSync(join(words, 'mic'), 'speech\nsilence\n')
   const config =
     'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
     `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: cat '${join(words, 'words')}'\n`
@@ -747,12 +749,14 @@ test('voice mode: the record key takes one take on the microphone and what was h
   const { pty, world } = await start(
     'voice',
     [{ text: 'Lights are on.' }],
-    { PYTHONPATH: fake, FAKE_MICROPHONE: 'speech' },
+    { PYTHONPATH: fake, FAKE_MICROPHONE_SCRIPT: join(words, 'mic') },
     [100, 30],
     config,
   )
   await waitFor(pty, '● fake-model') // the model is named once the profile (its record key) is read
-  await type(pty, '/voice\r')
+  await type(pty, '/voice\r') // bare: the status, as main's
+  await waitFor(pty, /Mode: +OFF/)
+  await type(pty, '/voice on\r')
   await waitFor(pty, /Voice mode enabled[\s\S]*Ctrl\+R to start\/stop recording/)
   pty.write('\x12') // Ctrl+R, the configured record key: in voice mode it talks instead of searching history
   await waitFor(pty, 'Lights are on.', 30_000)
@@ -765,6 +769,170 @@ test('voice mode: the record key takes one take on the microphone and what was h
   await waitFor(pty, 'history')
   rmSync(words, { recursive: true, force: true })
 }, 60_000)
+
+test('voice chat: a spoken message is answered aloud, the next take starts itself, a stop phrase ends it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tui-voice-'))
+  const heard = join(dir, 'heard')
+  const said = join(dir, 'said')
+  writeFileSync(heard, 'turn on the lights\nThat will do.\n')
+  // one script per take: the message, quiet while it is answered and read (the barge take), the stop phrase
+  const mic = join(dir, 'mic')
+  writeFileSync(mic, 'speech\nsilence\nspeech\n')
+  const clip = join(REPO, 'tests', 'e2e', 'fake_audio', 'clip.wav')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
+    '  auto_tts: true\n  stop_phrases: [that will do]\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: head -n 1 '${heard}' && sed -i 1d '${heard}'\n` +
+    'tts:\n  provider: scripted\n  providers:\n    scripted:\n      type: command\n      format: wav\n' +
+    `      command: cat {input_path} >> '${said}' && cp '${clip}' {output_path}\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'voice-chat',
+    [{ text: 'Lights are on.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE_SCRIPT: mic },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, '/voice on\r')
+  await waitFor(pty, /Voice mode enabled \(TTS enabled\)[\s\S]*Say "that will do" to end the voice chat\./)
+  expect(await text(pty)).toContain('voice on [tts]')
+  pty.write('\x12')
+  await waitFor(pty, 'Lights are on.', 30_000)
+  const sent = readFileSync(world.requests, 'utf8')
+  expect(sent).toContain('turn on the lights')
+  expect(sent).toContain('Voice input. Respond conversationally') // the spoken turn's note to the model
+  await waitFor(pty, 'voice: stop phrase — voice chat ended', 30_000) // the next take heard the stop phrase
+  expect(readFileSync(said, 'utf8')).toBe('Lights are on.')
+  expect(readFileSync(world.requests, 'utf8')).not.toContain('That will do')
+  await type(pty, '/voice status\r')
+  await waitFor(pty, /Mode: +OFF[\s\S]*TTS: +OFF/)
+  rmSync(dir, { recursive: true, force: true })
+}, 90_000)
+
+test('voice chat: talking over the answer interrupts it and what was said is the next message', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tui-voice-'))
+  const heard = join(dir, 'heard')
+  writeFileSync(heard, 'begin\nA correction\nThat will do.\n')
+  // one script per take: the spoken message, the person talking over the answer a moment later, quiet while the
+  // correction is answered, then the stop phrase
+  const mic = join(dir, 'mic')
+  writeFileSync(mic, 'speech\nafter:40\nsilence\nspeech\n')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
+    '  stop_phrases: [that will do]\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: head -n 1 '${heard}' && sed -i 1d '${heard}'\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'voice-barge',
+    [{ text: 'A long first answer.', delay: 20 }, { text: 'Corrected answer.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE_SCRIPT: mic },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, '/voice on\r')
+  await waitFor(pty, 'Voice mode enabled')
+  pty.write('\x12')
+  await waitFor(pty, '🎤 Voice interjection — interrupting…', 60_000)
+  await waitFor(pty, 'Corrected answer.', 60_000)
+  const sent = readFileSync(world.requests, 'utf8')
+  expect(sent).toContain('begin')
+  expect(sent).toContain('A correction')
+  expect(await text(pty)).not.toContain('A long first answer.')
+  await waitFor(pty, 'voice: stop phrase — voice chat ended', 60_000)
+  rmSync(dir, { recursive: true, force: true })
+}, 120_000)
+
+test('voice chat: in draft mode what was heard joins the typed draft; a typed stop phrase is not sent', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tui-voice-'))
+  writeFileSync(join(dir, 'words'), 'new text')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  record_key: ctrl+r\n' +
+    '  submit_mode: draft\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: cat '${join(dir, 'words')}'\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'voice-draft',
+    [{ text: 'Never asked.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE: 'speech' },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, '/voice on\r')
+  await waitFor(pty, 'Voice mode enabled')
+  await type(pty, 'typed')
+  pty.write('\x12')
+  await waitFor(pty, '❯ typed new text')
+  pty.write('\x15') // Ctrl+U: clear the draft
+  await type(pty, 'Stop.\r')
+  await waitFor(pty, 'voice: stop phrase — voice chat ended')
+  expect(await text(pty)).toContain('voice off')
+  expect(existsSync(world.requests) ? readFileSync(world.requests, 'utf8') : '').not.toContain('Stop.')
+  rmSync(dir, { recursive: true, force: true })
+}, 90_000)
+
+test('wake word: /wake on listens and saves it; the phrase opens a new conversation and a take; /wake off', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tui-wake-'))
+  const heard = join(dir, 'heard')
+  writeFileSync(heard, 'turn on the lights\nThat will do.\n')
+  const mic = join(dir, 'mic')
+  writeFileSync(mic, 'silence')
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 3\n  stop_phrases: [that will do]\n' +
+    'wake_word:\n  provider: openwakeword\n' +
+    `stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: head -n 1 '${heard}' && sed -i 1d '${heard}'\n`
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty, world } = await start(
+    'wake',
+    [{ text: 'Hello there.' }, { text: 'Lights are on.' }],
+    { PYTHONPATH: fake, FAKE_MICROPHONE_SCRIPT: mic },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, 'hello\r')
+  await waitFor(pty, 'Hello there.')
+  await type(pty, '/wake on\r')
+  await waitFor(pty, 'wake: listening for “hey hermes” · openwakeword · enabled in config')
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/wake_word:[\s\S]*enabled: true/)
+  // the stand-in microphone's voice is the phrase: a new conversation, then a take of what follows, quiet while
+  // it is answered (the barge take), then the stop phrase
+  // (the listener, open already, hears the first line; each stream opened after takes one off)
+  writeFileSync(mic, 'speech\nsilence\nspeech\n')
+  await waitFor(pty, 'Lights are on.', 60_000)
+  const screen = await text(pty)
+  expect(screen).not.toContain('Hello there.')
+  expect(readFileSync(world.requests, 'utf8')).toContain('turn on the lights')
+  await waitFor(pty, 'voice: stop phrase — voice chat ended', 60_000)
+  writeFileSync(mic, 'silence')
+  await type(pty, '/wake off\r')
+  await waitFor(pty, /wake: (listener off|nothing to stop — not running) · disabled in config/)
+  expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/wake_word:[\s\S]*enabled: false/)
+  rmSync(dir, { recursive: true, force: true })
+}, 120_000)
+
+test('voice chat: three takes in a row that hear nothing end continuous mode', async () => {
+  const config =
+    'voice:\n  beep_enabled: false\n  silence_duration: 0.3\n  max_recording_seconds: 1\n  record_key: ctrl+r\n' +
+    'stt:\n  provider: scripted\n  providers:\n    scripted:\n      command: echo never-called\n'
+  const fake = join(REPO, 'tests', 'e2e', 'fake_audio')
+  const { pty } = await start(
+    'voice-silent',
+    [],
+    { PYTHONPATH: fake, FAKE_MICROPHONE: 'silence' },
+    [100, 30],
+    config,
+  )
+  await waitFor(pty, '● fake-model')
+  await type(pty, '/voice on\r')
+  await waitFor(pty, 'Voice mode enabled')
+  pty.write('\x12')
+  await waitFor(pty, 'voice: no speech detected 3 times, continuous mode stopped', 60_000)
+  await type(pty, '/voice status\r')
+  await waitFor(pty, /Mode: +OFF/)
+}, 90_000)
 
 test("main's retired names point at /verbose; /verbose density switches compact display and keeps it", async () => {
   const { pty, world } = await start('verbose', [])
@@ -822,6 +990,21 @@ test('/setup hands the terminal to `hermes setup` and comes back to a new conver
   await waitFor(pty, 'setup complete — starting session…')
   expect(readFileSync(join(root, 'ran'), 'utf8')).toBe('setup\nsetup --quick\n')
   rmSync(root, { recursive: true, force: true })
+}, 60_000)
+
+test("display.status_bar.fields from the profile picks the status line's segments (main's key)", async () => {
+  const { pty } = await start(
+    'status-fields',
+    [{ text: 'Counted.' }],
+    {},
+    [120, 30],
+    'display:\n  status_bar:\n    fields: [title]\n',
+  )
+  await waitFor(pty, '● ')
+  await type(pty, 'count me\r')
+  await waitFor(pty, 'Counted.')
+  const status = (await text(pty)).split('\n').findLast(row => row.includes('● ')) ?? ''
+  expect(status).not.toMatch(/\d+%/) // the context gauge is not listed
 }, 60_000)
 
 test('/mouse off is kept for the next launch (main saves display.mouse_tracking)', async () => {

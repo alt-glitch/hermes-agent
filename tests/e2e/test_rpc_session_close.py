@@ -69,3 +69,19 @@ def test_a_desktop_or_unended_reason_leaves_the_row_alone(stdio: Any, tmp_path: 
     peer.call("session.follow", {"session": "desk"})
     peer.call("session.unfollow", {"session": "desk"})                              # leaving without a reason
     assert _ended(tmp_path / "home", sid) == (None, False)
+
+
+def test_a_chat_at_this_terminal_takes_the_prompts_reasons_and_only_those(stdio: Any, tmp_path: Path) -> None:
+    """The terminal UI files its conversations as `main`'s chat at this terminal (`cli`), so it leaves them with
+    that prompt's stamps (`main` hermes_cli: `new_session` at /new, `resumed_other` at /resume, `cli_close` at
+    exit); a `tui` stamp on a `cli` row, or a `cli` stamp on a `tui` row, leaves the row alone."""
+    peer, _log = stdio([{"text": "Hi."}, {"text": "Hello."}])
+    chat = _chat(peer, "local-chat", "cli")
+    peer.call("session.unfollow", {"session": "local-chat", "end_reason": "tui_close"})   # the other kind's
+    assert _ended(tmp_path / "home", chat) == (None, False)
+    peer.call("session.follow", {"session": "local-chat"})
+    peer.call("session.unfollow", {"session": "local-chat", "end_reason": "new_session"})
+    assert _ended(tmp_path / "home", chat) == ("new_session", True)
+    ink = _chat(peer, "ink-chat", "tui")
+    peer.call("session.unfollow", {"session": "ink-chat", "end_reason": "cli_close"})
+    assert _ended(tmp_path / "home", ink) == (None, False)

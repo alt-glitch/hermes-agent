@@ -131,9 +131,17 @@ def test_old_or_malformed_settings_do_not_escape_their_route(tmp_path: Path, raw
         if raw == "broken json":
             assert client.fails("sessions.update", {**ROOT, "reasoning": "high"}) == "conflict"
     with closing(open_state(tmp_path)) as db:
-        current = db.read(lambda conn: conn.execute(
-            "SELECT model_config FROM sessions WHERE id='continued'").fetchone()[0])
-        assert current == raw
+        current, prompt = db.read(lambda conn: conn.execute(
+            "SELECT s.model_config, COALESCE(s.system_prompt, p.prompt) FROM sessions s"
+            " LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash WHERE s.id='continued'").fetchone())
+    if raw == "broken json":
+        assert current == raw   # a value this build cannot read is never rewritten
+        return
+    # The stored setting is kept as it was; opening the chat rebuilt its stale prompt (`main`'s runtime check) and
+    # recorded that prompt's stable head beside it (harness 14d), exactly the keys stable_prompt() gives for it.
+    stored = json.loads(current)
+    assert stored == {**json.loads(raw), **stable_prompt(prompt, stored[STABLE_PROMPT_CHARS])}
+    assert 0 < stored[STABLE_PROMPT_CHARS] < len(prompt)
 
 
 def test_effort_checked_against_the_same_route_that_is_written(tmp_path: Path) -> None:

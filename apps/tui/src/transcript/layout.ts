@@ -271,7 +271,16 @@ export function resultText(content: string): string {
       const q = r['question']
       const a = r['user_response']
       const status = r['status']
-      const answer = typeof a === 'string' && a !== '' ? a : typeof status === 'string' ? status : 'no answer'
+      // A question that took several choices answers with their list: main says them joined (clarifyAnswerText).
+      const many = Array.isArray(a) ? a.filter(x => typeof x === 'string').join(', ') : ''
+      const answer =
+        typeof a === 'string' && a !== ''
+          ? a
+          : many !== ''
+            ? many
+            : typeof status === 'string'
+              ? status
+              : 'no answer'
       return typeof q === 'string' ? [`${q} → ${answer}`] : []
     })
     if (said.length > 0) return said.join('\n')

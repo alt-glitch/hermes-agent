@@ -1,20 +1,15 @@
-"""The crossing from `main` with a live gateway: `main` installed (the services lead's sandbox, see
-`test_services_update_bridge.py`), its gateway running, `hermes update -y` onto this tree, then what
-the bridge tells the user to run. The gateway `main` started keeps `main`'s code until restarted; after
-`hermes gateway restart --detach` the gateway serving the home is this tree's, and `main`'s is gone.
+"""The crossing from `main` with a live gateway: `main` installed (`main_install.py`), its gateway running,
+`hermes update -y` onto this tree, then what the bridge tells the user to run. The gateway `main` started keeps
+`main`'s code until restarted; after `hermes gateway restart --detach` the gateway serving the home is this
+tree's, and `main`'s is gone.
 
-Everything happens inside one sandbox invocation: each `sbx.sh` call is its own PID namespace, whose
+Everything happens inside one sandbox invocation: each `Install.run` is its own PID namespace, whose
 processes end with it.
 """
 
-import os
-import subprocess
 from pathlib import Path
 
-import pytest
-from test_services_update_bridge import SANDBOX, _publish, _reset
-
-pytestmark = pytest.mark.skipif(not (SANDBOX / "s1-pristine").is_dir(), reason="HERMES_BRIDGE_SANDBOX not prepared")
+from main_install import Install, publish
 
 SCRIPT = r"""
 H=$HERMES_HOME
@@ -39,10 +34,17 @@ hermes gateway stop
 
 
 def test_a_gateway_main_started_is_restarted_onto_this_tree_after_the_update(tmp_path: Path) -> None:
-    _publish(tmp_path, break_lock=False)
-    live = _reset()
-    done = subprocess.run([str(SANDBOX / "sbx.sh"), "sh", "-c", SCRIPT], capture_output=True, text=True,
-                          timeout=1800, stdin=subprocess.DEVNULL, env={**os.environ, "S": "s1"})
+    install = Install.fresh(tmp_path)
+    try:
+        _crosses_with_a_live_gateway(install, tmp_path)
+    finally:
+        install.remove()
+
+
+def _crosses_with_a_live_gateway(install: Install, tmp_path: Path) -> None:
+    publish(install, tmp_path, break_lock=False)
+    done = install.run("sh", "-c", SCRIPT, timeout=1800)
+    live = install.root
     out = done.stdout + done.stderr
     (tmp_path / "out.txt").write_text(out)
     lines = dict(part.split("=", 1) for line in out.splitlines() for part in line.split() if "=" in part

@@ -107,3 +107,11 @@ def test_an_old_board_opens_as_main_upgrades_it(tmp_path: Path) -> None:
 def test_the_park_marker_is_read_whole_or_not_at_all(reason: str, expected: datetime.datetime | None) -> None:
     got = park_deadline(reason, datetime.UTC)
     assert got == (None if expected is None else int(expected.timestamp()))
+
+
+@pytest.mark.parametrize("zone", [datetime.timezone(datetime.timedelta(hours=5)),
+                                  datetime.timezone(datetime.timedelta(hours=-7, minutes=-30))])
+def test_a_marker_without_an_offset_is_read_in_the_configured_zone(zone: datetime.tzinfo) -> None:
+    """`main` 64cedef5fa: a naive `SCHEDULED_UNTIL` means the configured Hermes timezone, not the machine's."""
+    expected = datetime.datetime(2027, 1, 4, 9, tzinfo=zone)
+    assert park_deadline("SCHEDULED_UNTIL=2027-01-04T09:00", zone) == int(expected.timestamp())

@@ -135,9 +135,11 @@ def daemon_of(env: Mapping[str, str]) -> Daemon:
     return Daemon(env["BH_RUNTIME_DIR"], env.get("BU_NAME", "default"))
 
 
-def execute(ctx: ToolContext, env: Mapping[str, str], code: str, timeout: float, activate: str) -> Finished:
-    """One run of *code* (fed on stdin, never argv). A deadline or an interrupt kills the run's tree."""
-    return run(screenshot.command(sys.executable, activate), cwd=str(ctx.cwd), env=env, timeout=timeout,
+def execute(ctx: ToolContext, env: Mapping[str, str], code: str, timeout: float, activate: str,
+            journal: Path | None = None) -> Finished:
+    """One run of *code* (fed on stdin, never argv), its page-changing steps written to *journal*. A deadline or an
+    interrupt kills the run's tree."""
+    return run(screenshot.command(sys.executable, activate, journal), cwd=str(ctx.cwd), env=env, timeout=timeout,
                stop=lambda: ctx.cancel.is_set, stdin=code.encode(), merge=False)
 
 

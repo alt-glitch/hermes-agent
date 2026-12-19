@@ -112,7 +112,7 @@ def board(call: Call[Services], params: m.GetBoard) -> m.KanbanBoard:
         path = boards.database(slug, explicit=True)
         cards = ()
         if path.is_file():
-            with closing(open_board(path)) as store:
+            with closing(open_board(path, reconciled=call.services.kanban)) as store:
                 cards = kanban_views.cards(store, call.services.home, archived=params.archived)
         columns = (*COLUMNS, "archived") if params.archived else COLUMNS
         return m.KanbanBoard(board=slug, columns=columns, tasks=cards)
@@ -122,7 +122,7 @@ def move(call: Call[Services], params: m.MoveTask) -> KanbanTask:
     boards = _boards(call)
     with _errors(), boards.lock():
         request = MoveRequest(params.board, params.task, params.status)
-        return _card(move_task(boards, request, home=call.services.home))
+        return _card(move_task(boards, request, home=call.services.home, reconciled=call.services.kanban))
 
 
 @contextmanager
@@ -133,7 +133,7 @@ def _open(call: Call[Services], slug: str, *, create_board: bool = False) -> Gen
         path = boards.database(selected, explicit=True)
         if not create_board and not path.is_file():
             raise Fail("not_found", f"board {slug!r} has no cards yet")
-        with closing(open_board(path)) as store:
+        with closing(open_board(path, reconciled=call.services.kanban)) as store:
             yield boards.board(selected), store
 
 
@@ -497,7 +497,7 @@ def events(call: Call[Services], params: kt.BoardPoll) -> kt.BoardDelta:
         identity = path.stat()
         profile = call.services.home.profile.name
         key = f"{profile}/{slug}/{identity.st_dev}/{identity.st_ino}"
-        with closing(open_board(path)) as store:
+        with closing(open_board(path, reconciled=call.services.kanban)) as store:
             head = store.event_head()
             current = kt.BoardCursor(instance=key, event=head)
             if previous is None or previous.instance != key or not 0 <= previous.event <= head:

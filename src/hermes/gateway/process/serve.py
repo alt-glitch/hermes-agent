@@ -37,6 +37,7 @@ from hermes.core.proc import Lease, ProcessId, pid_alive
 from hermes.core.profiles import ownership
 from hermes.core.units import seconds
 from hermes.gateway.ondemand import RESTART_REQUEST
+from hermes.gateway.process.startup_watchdog import StartupWatchdog
 from hermes.tools import sync_bundled_skills
 
 if TYPE_CHECKING:
@@ -237,8 +238,10 @@ def notify(environ: Mapping[str, str], message: str) -> None:
 
 
 async def serve(process: Process, environ: Mapping[str, str], port: int, *, multiplex: bool,
-                reason: str | None, upgrade: Upgrade | None = None) -> None:
+                reason: str | None, upgrade: Upgrade | None = None, startup: StartupWatchdog | None = None) -> None:
     """Run until stopped; `process.code` says how it ended."""
+    if startup is not None:
+        startup.disarm()   # the event loop runs: start-up is past what the watchdog guards
     from hermes.gateway.process.host import Host
 
     def publish(host: Host) -> None:
@@ -312,11 +315,31 @@ async def _when_idle(process: Process, host: Any, warn_every: float, publish: Ca
     Ctrl+C) ends the wait with that stop's code."""
     loop = asyncio.get_running_loop()
     started = loop.time()
-    next_warn, next_status = started + warn_every, started
     units = host.work()
     if units:
         log.info("Restart requested; waiting for idle while serving normally (warn after %.0fs): %s", warn_every,
                  "; ".join(units))
+    while True:
+        units = await _wait_for(units, process, host, started, warn_every, publish)
+        if units is None:
+            return
+        # Cron claims stop first, then the work is read again: a run claimed while the last read was
+        # taken is waited for, not cut (formal/gateway_restart).
+        await asyncio.to_thread(host.close_cron)
+        units = host.work()
+        if not units:
+            break
+    host.close_admission()
+    log.info("Restart wait complete after %.1fs: gateway idle; restarting", loop.time() - started)
+    process.code, process.reason = EXIT_RESTART, "restart"
+    process.stop.set()
+
+
+async def _wait_for(units: list[str], process: Process, host: Any, started: float, warn_every: float,
+                    publish: Callable[[], None]) -> list[str] | None:
+    """Serve until *units* (re-read each poll) is empty; then []. None when a stop ended the wait."""
+    loop = asyncio.get_running_loop()
+    next_warn, next_status = started + warn_every, loop.time()
     while units:
         now = loop.time()
         if now >= next_warn:
@@ -328,12 +351,9 @@ async def _when_idle(process: Process, host: Any, warn_every: float, publish: Ca
             next_status = now + STATUS_EVERY
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(process.stop.wait(), IDLE_POLL)
-            return
+            return None
         units = host.work()
-    host.close_admission()
-    log.info("Restart wait complete after %.1fs: gateway idle; restarting", loop.time() - started)
-    process.code, process.reason = EXIT_RESTART, "restart"
-    process.stop.set()
+    return units
 
 
 def _warn_every(home: Home, environ: Mapping[str, str]) -> float:
@@ -474,8 +494,9 @@ def _watchdog(environ: Mapping[str, str], process: Process) -> asyncio.Task[None
     return asyncio.create_task(beat(), name="watchdog")
 
 
-def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
-    """The whole process: claim, serve, exit code."""
+def run(home: Home, environ: Mapping[str, str], options: Options, *, startup: StartupWatchdog | None = None) -> int:
+    """The whole process: claim, serve, exit code. *startup* (the start-up watchdog) is disarmed once the event
+    loop runs."""
     from hermes.gateway.process import fleet
     from hermes.gateway.process import host as _host
 
@@ -502,7 +523,7 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
             if fleet.parked(home):
                 sys.stderr.write(f"Profile {home.profile.name!r} is parked. Start it before attaching.\n")
                 return EXIT_CONFIG
-            return run(fleet.root_home(home), environ, options)
+            return run(fleet.root_home(home), environ, options, startup=startup)
         else:
             host = fleet.serving(home)
             if host is not None and home.profile.name in host.served:
@@ -539,7 +560,7 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
         starts.write(f"{time.time()}\n")
     try:
         asyncio.run(serve(process, environ, port, multiplex=reason is None, reason=reason,
-                          upgrade=options.upgrade))
+                          upgrade=options.upgrade, startup=startup))
     except Exception:
         log.exception("the gateway failed")
         process.code = EXIT_FAILED
