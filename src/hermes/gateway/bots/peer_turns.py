@@ -187,13 +187,15 @@ def _admitted(book: RoomBook, turn: Discussion | Routing, member: GroupMember, p
     return PeerRun(client, grant, receipt, time.time())
 
 
-def _read(run: PeerRun) -> Outcome | str:
+def _read(book: RoomBook, run: PeerRun) -> Outcome | str:
     """The run's outcome once it ended, else its status now (a transient failure reads as still running)."""
     try:
         status = run.client.run(run.grant, run.receipt)
     except PeerError as error:
         if error.retryable:
             return "unreachable"
+        if error.code in GRANT_CODES:   # the member's gateway took the seat back: it needs seating again
+            book.route_status(run.receipt.room_id, run.receipt.member_id, "needs_reauthorization")
         log.info("Group turn %s held: its run cannot be read (%s)", run.task, error)
         return None   # the member gateway lost the run (restarted) or no longer accepts the grant
     run.status = status
@@ -225,7 +227,7 @@ async def answer(book: RoomBook, turn: Discussion | Routing, member: GroupMember
     runs[room] = run
     try:
         while True:
-            outcome = await asyncio.to_thread(_read, run)
+            outcome = await asyncio.to_thread(_read, book, run)
             if not isinstance(outcome, str):
                 return outcome
             if not await pending():

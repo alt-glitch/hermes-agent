@@ -28,11 +28,12 @@ from hermes.core.platform import system_tool
 from hermes.gateway.bots import grants, peer_seats, peer_turns
 from hermes.gateway.bots.peer_client import PeerClient
 from hermes.gateway.bots.peer_turns import PeerRun
-from hermes.rpc.group_types import GroupDecision, MemberAnswering, RegisterRoomMember, RoomMemberRegistered
+from hermes.rpc.group_types import GroupDecision, MemberAnswering, PeerRoute, RegisterRoomMember, RoomMemberRegistered
 from hermes.rpc.types import ApprovalAnswer, ApprovalPrompt
 from hermes.store.rooms import (
     MAX_TEXT_BYTES,
     DiscussionLimits,
+    Group,
     GroupMember,
     Refused,
     RoomBook,
@@ -209,6 +210,25 @@ class LocalGroups:
 
     def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered:
         return peer_seats.register(book, params, PeerClient)
+
+    def peer_routes(self, book: RoomBook, group: Group) -> tuple[PeerRoute, ...]:
+        """Each pinned member's route as stored here, and when its grant stops starting turns."""
+        routes = []
+        for member in group.members:
+            if member.peer is None:
+                continue
+            link = book.peer_link(group.room_id, member.member_id)
+            if link is None:
+                routes.append(PeerRoute(member_id=member.member_id, status="missing"))
+                continue
+            match link.status:
+                case "ready" | "needs_reauthorization" as status:
+                    pass
+                case _:
+                    status = "unavailable"
+            routes.append(PeerRoute(member_id=member.member_id, status=status,
+                                    renew_by=grants.dispatch_expiry(link.grant)))
+        return tuple(routes)
 
     def close_held(self, book: RoomBook, room: RoomId, task: str, attempt: int) -> bool:
         """Before a held turn is discarded: a member on another computer must never start it there afterwards. False

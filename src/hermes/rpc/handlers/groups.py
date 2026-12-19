@@ -20,6 +20,7 @@ from hermes.rpc.group_types import (
     MemberAnswering,
     NotThisSeat,
     PeerRefused,
+    PeerRoute,
     PromoteReplica,
     ReadReplicaPage,
     RegisterRoomMember,
@@ -59,6 +60,7 @@ class GroupHost(Protocol):
                 decision: GroupDecision) -> bool: ...
     def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered: ...
     def close_held(self, book: RoomBook, room: RoomId, task: str, attempt: int) -> bool: ...
+    def peer_routes(self, book: RoomBook, group: Group) -> tuple[PeerRoute, ...]: ...
 
 
 class RoomLinkHost(Protocol):
@@ -159,7 +161,7 @@ def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
         if turn is not None:
             activity = GroupActivity.of(turn, host.answering(params.room_id, turn.request, turn.attempt))
         return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group),
-                          activity=activity)
+                          activity=activity, peers=host.peer_routes(book, group))
 
 
 def download(call: Call[Services], params: m.DownloadGroupAttachment) -> ArtifactChunk:

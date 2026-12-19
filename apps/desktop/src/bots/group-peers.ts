@@ -7,7 +7,16 @@
  * passes through this window. If a step fails the member stays in the group, not joined, with the reason.
  */
 
-import { parseId, RpcError, type Group, type GroupMember, type Profile, type RoomLink } from '@hermes/wire'
+import {
+  parseId,
+  RpcError,
+  type Group,
+  type GroupMember,
+  type MemberId,
+  type PeerRoute,
+  type Profile,
+  type RoomLink,
+} from '@hermes/wire'
 
 import type { RelayClient, RelayHost } from './relay'
 
@@ -78,6 +87,50 @@ export interface Unjoined {
   readonly reason: string
 }
 
+/** A seat's grant starts turns for a day and its home may renew it for 30 (main's LIFETIME and HORIZON). */
+const LIFETIME = { ttl_seconds: 86400, status_ttl_seconds: 30 * 86400 }
+
+/** Seat (or seat again) one pinned member through its own gateway. Null when it joined, else why not. */
+export const seatPeer = async (
+  sockets: PeerSockets,
+  home: RelayClient,
+  group: Group,
+  member: GroupMember,
+  candidates: readonly PeerCandidate[],
+): Promise<Unjoined | null> => {
+  const pin = member.peer
+  if (!pin) return null
+  const candidate = candidates.find(
+    c => c.profile === member.profile && c.link.enabled && c.link.installation_id === pin.installation_id,
+  )
+  if (!candidate) return { member, reason: 'peer_connection_missing' }
+  try {
+    const lender = await sockets.client(candidate.connection, candidate.profile)
+    const grant = await lender.call('groups.peer.invite', {
+      room_id: group.room_id,
+      home_install_id: group.authority,
+      authority_gateway_id: group.authority,
+      authority_epoch: group.epoch,
+      member_id: pin.member_id,
+      ...LIFETIME,
+    })
+    // Only the gateway the group pinned may answer for the member (main: peer_gateway_changed).
+    if (grant.installation_id !== pin.installation_id || grant.catalog_digest !== pin.capability_digest)
+      return { member, reason: 'peer_gateway_changed' }
+    await home.call('groups.peer.register', {
+      room_id: group.room_id,
+      member_id: pin.member_id,
+      target_profile: grant.target_profile,
+      grant: grant.grant,
+      target_url: grant.endpoint_url,
+      catalog: grant.catalog,
+    })
+    return null
+  } catch (error) {
+    return { member, reason: reasonOf(error) }
+  }
+}
+
 /** Seat each pinned member of `group` through its own gateway (`candidates` names it). Returns who did not join. */
 export const seatPeers = async (
   sockets: PeerSockets,
@@ -86,41 +139,34 @@ export const seatPeers = async (
   candidates: readonly PeerCandidate[],
 ): Promise<Unjoined[]> => {
   const results = await Promise.all(
-    group.members.map(async member => {
-      const pin = member.peer
-      if (!pin) return null
-      const candidate = candidates.find(
-        c => c.profile === member.profile && c.link.enabled && c.link.installation_id === pin.installation_id,
-      )
-      if (!candidate) return { member, reason: 'peer_connection_missing' }
-      try {
-        const lender = await sockets.client(candidate.connection, candidate.profile)
-        const grant = await lender.call('groups.peer.invite', {
-          room_id: group.room_id,
-          home_install_id: group.authority,
-          authority_gateway_id: group.authority,
-          authority_epoch: group.epoch,
-          member_id: pin.member_id,
-        })
-        // Only the gateway the group pinned may answer for the member (main: peer_gateway_changed).
-        if (grant.installation_id !== pin.installation_id || grant.catalog_digest !== pin.capability_digest)
-          return { member, reason: 'peer_gateway_changed' }
-        await home.call('groups.peer.register', {
-          room_id: group.room_id,
-          member_id: pin.member_id,
-          target_profile: grant.target_profile,
-          grant: grant.grant,
-          target_url: grant.endpoint_url,
-          catalog: grant.catalog,
-        })
-        return null
-      } catch (error) {
-        return { member, reason: reasonOf(error) }
-      }
-    }),
+    group.members.map(member => seatPeer(sockets, home, group, member, candidates)),
   )
   return results.filter((row): row is Unjoined => row !== null)
 }
+
+/** Seat a joined member again this long before its grant stops starting turns (main seats it each 20 h of 24). */
+export const RENEW_BEFORE_S = 4 * 60 * 60
+/** After a renewal that failed, wait this long before the next automatic one (main's RENEW_AGAIN_MS). */
+export const RENEW_AGAIN_S = 5 * 60
+
+/** The members to seat again by themselves now (main's renewPeers): joined ones whose grant ends soon, and ones
+ *  whose access ended. One that never joined or is away keeps its row and its Retry. `tried`: when each member was
+ *  last tried here. */
+export const renewalsDue = (
+  routes: readonly PeerRoute[],
+  now: number,
+  tried: ReadonlyMap<string, number>,
+): MemberId[] =>
+  routes
+    .filter(route =>
+      route.status === 'needs_reauthorization'
+        ? true
+        : route.status === 'ready' &&
+          typeof route.renew_by === 'number' &&
+          route.renew_by - now < RENEW_BEFORE_S,
+    )
+    .filter(route => now - (tried.get(route.member_id) ?? -Infinity) >= RENEW_AGAIN_S)
+    .map(route => route.member_id)
 
 /** A gateway's refusal reason (main's), else the error's text. */
 const reasonOf = (error: unknown): string => {

@@ -551,6 +551,12 @@ def matches_seat(token: str, *, room_id: str, member_id: str, home_install_id: s
     return claims is not None and all(claims.get(k) == v for k, v in expected.items())
 
 
+def dispatch_expiry(token: str) -> float | None:
+    """When a grant stops starting member turns (its `expires_at`), read without the secret; None if unreadable."""
+    claims = _unverified(token)
+    return _seconds(claims.get("expires_at")) if claims is not None else None
+
+
 def needs_refresh(token: str, now: float, leeway: float = 5 * 60) -> bool:
     """Whether a grant can no longer start a turn within *leeway* seconds (an unreadable one: yes)."""
     claims = _unverified(token)

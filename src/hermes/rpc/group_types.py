@@ -243,3 +243,15 @@ class DemoteRoom:
     room_id: RoomId
     observed_gateway_id: str
     observed_epoch: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PeerRoute:
+    """How the group reaches one member on another computer now (main's `groups.state` driver_status.peer_routes):
+    `missing` until its gateway's grant is registered here, `needs_reauthorization` once that gateway no longer
+    accepts it, `unavailable` after a dispatch failed. *renew_by*: when its grant stops starting turns (the desktop
+    seats it again before then, as main's renewPeers does)."""
+
+    member_id: MemberId
+    status: Literal["ready", "needs_reauthorization", "unavailable", "missing"]
+    renew_by: float | None = None

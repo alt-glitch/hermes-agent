@@ -4,6 +4,7 @@ import {
   type GroupActivity,
   type GroupApproval,
   type GroupLog,
+  type GroupMember,
   type ResolveGroupPause,
   type RoomId,
 } from '@hermes/wire'
@@ -23,6 +24,7 @@ import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { assignmentLabel, memberId, readGroup } from './group-history'
 import { useGroupRecovery } from './group-recovery'
+import { usePeerSeats, type PeerSeats } from './group-peer-seats'
 import './group.css'
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -46,6 +48,8 @@ export const GroupPage = ({ query }: PageProps) => {
     </section>
   )
 }
+
+const NO_ROUTES: readonly never[] = []
 
 const behind = (log: GroupLog | null) => log !== null && log.group.latest > (log.events.at(-1)?.seq ?? 0)
 
@@ -104,6 +108,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
 
   const stale = !!readError || behind(log)
   const delivery = useGroupRecovery(room, log, pending || stale)
+  const peers = usePeerSeats(log?.group ?? null, log?.peers ?? NO_ROUTES, reload)
   const { draft, change } = delivery
   const picker = useRef<HTMLInputElement>(null)
   const sendable = !!draft.trim() || delivery.files.length > 0
@@ -334,23 +339,25 @@ const Room = ({ room }: { readonly room: RoomId }) => {
           </header>
           <div className="group-members">
             {group.members.map(m => (
-              <button
-                type="button"
-                key={m.profile}
-                title={m.display_name}
-                disabled={pending || !group.local}
-                onClick={() => {
-                  change(draft + (draft && !draft.endsWith(' ') ? ' ' : '') + '@' + m.handle + ' ')
-                  editor.current?.focus()
-                }}
-              >
-                <AgentOrb className="group-orb" profile={m.profile} />@{m.handle}
-                {group.local &&
-                  group.settings.routing === 'lead' &&
-                  group.settings.lead_member_id === memberId(m) && (
-                    <small className="group-lead">{t.t('plugins.hermesBots.canonical.leadBadge')}</small>
-                  )}
-              </button>
+              <span key={memberId(m)} className="group-member">
+                <button
+                  type="button"
+                  title={m.display_name}
+                  disabled={pending || !group.local}
+                  onClick={() => {
+                    change(draft + (draft && !draft.endsWith(' ') ? ' ' : '') + '@' + m.handle + ' ')
+                    editor.current?.focus()
+                  }}
+                >
+                  <AgentOrb className="group-orb" profile={m.profile} />@{m.handle}
+                  {group.local &&
+                    group.settings.routing === 'lead' &&
+                    group.settings.lead_member_id === memberId(m) && (
+                      <small className="group-lead">{t.t('plugins.hermesBots.canonical.leadBadge')}</small>
+                    )}
+                </button>
+                {m.peer && <PeerState member={m} peers={peers} t={t} />}
+              </span>
             ))}
           </div>
           <History
@@ -737,5 +744,39 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
         )
       })}
     </div>
+  )
+}
+
+/** A member on another computer that has not joined, lost its access, or was away: why, and Retry (main's rows). */
+const PeerState = ({ member, peers, t }: { member: GroupMember; peers: PeerSeats; t: Translator }) => {
+  const id = memberId(member)
+  const status = peers.routes.get(id)?.status ?? 'missing'
+  const reason = peers.failed.get(id)
+  if (status === 'ready' && !reason) return null
+  const name = '@' + member.handle
+  const [badge, text] =
+    status === 'needs_reauthorization'
+      ? (['peerRejoinBadge', 'peerRejoin'] as const)
+      : status === 'unavailable'
+        ? (['peerOfflineBadge', 'peerAway'] as const)
+        : (['peerNotJoinedBadge', 'peerNotJoined'] as const)
+  return (
+    <small className="group-peer-state" role="status">
+      <span className="group-peer-badge">{t.t(`plugins.hermesBots.canonical.${badge}`)}</span>{' '}
+      {reason === 'peer_connection_missing'
+        ? t.t('plugins.hermesBots.canonical.peerJoinConnect', { name })
+        : reason
+          ? t.t('plugins.hermesBots.canonical.peerRetryFailed', { name }) + ` (${reason})`
+          : t.t(`plugins.hermesBots.canonical.${text}`, { name })}{' '}
+      <Button
+        size="xs"
+        variant="secondary"
+        type="button"
+        disabled={peers.seating.has(id)}
+        onClick={() => peers.retry(member)}
+      >
+        {t.t('common.retry')}
+      </Button>
+    </small>
   )
 }

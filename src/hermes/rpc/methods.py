@@ -1714,6 +1714,8 @@ class GroupLog:
     pauses: tuple[GroupPause, ...] = ()
     activity: gt.GroupActivity | None = None
     """The turn the group waits on now."""
+    peers: tuple[gt.PeerRoute, ...] = ()
+    """Its members on other computers, and whether each has joined."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
