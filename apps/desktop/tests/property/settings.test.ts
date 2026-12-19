@@ -77,7 +77,8 @@ describe('settings store', () => {
         await Promise.all(changes.map(c => settings.set(c)))
         const expected = {
           minimizeToTray: false,
-          keepAwake: 'off',
+          // main's default where nobody chose (4bc2efbeb3)
+          keepAwake: 'while-working',
           zoomLevel: 0,
           backgroundPrestage: true,
           disableF12: false,
@@ -154,7 +155,7 @@ describe('settings store', () => {
     expect(first.keepAwakeOffered).toBe(false)
     await first.markKeepAwakeOffered()
     expect(new Settings(other).keepAwakeOffered).toBe(true)
-    expect(new Settings(other).get().keepAwake).toBe('off')
+    expect(new Settings(other).get().keepAwake).toBe('while-working')
   })
 
   test('garbage files read as the defaults instead of failing the start', () => {
@@ -175,7 +176,7 @@ describe('settings store', () => {
     const settings = new Settings(dir)
     expect(settings.get()).toEqual({
       minimizeToTray: false,
-      keepAwake: 'off',
+      keepAwake: 'while-working',
       zoomLevel: 0,
       backgroundPrestage: true,
       disableF12: false,

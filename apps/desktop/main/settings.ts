@@ -5,7 +5,7 @@
  * | file | keys | here |
  * |---|---|---|
  * | `minimize-to-tray.json` | `enabled` | `minimizeToTray` |
- * | `keep-awake.json` | `mode`, `offered` | `keepAwake` |
+ * | `keep-awake.json` | `mode` (or the older `on`), `offered` | `keepAwake` |
  * | `zoom-state.json` | `zoomLevel` | `zoomLevel` |
  * | `updates.json` | `backgroundPrestage` (`branch` kept) | `backgroundPrestage` |
  * | `window-state.json` | `x y width height isMaximized boundsCapturedFullScreen` | `WindowGeometry` |
@@ -40,6 +40,17 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 const ZOOM_LIMIT = 9
 const KEEP_AWAKE = ['off', 'while-working', 'always'] as const satisfies readonly KeepAwake[]
 
+/**
+ * A computer where nobody chose: awake while a turn runs (main 4bc2efbeb3: a laptop that slept
+ * mid-turn froze the turn and, with a local model, the model server; holding the blocker only
+ * while working costs nothing at idle).
+ */
+const DEFAULT_KEEP_AWAKE: KeepAwake = 'while-working'
+
+/** A stored mode; the toggle before modes stored a boolean (`true` meant always). */
+const keepAwakeMode = (value: unknown): KeepAwake | null =>
+  value === true ? 'always' : value === false ? 'off' : s.isOneOf(KEEP_AWAKE, value) ? value : null
+
 interface KeepAwakeFile {
   readonly mode: KeepAwake
   readonly offered: boolean
@@ -70,10 +81,10 @@ export class Settings {
     this.#minimizeToTray = new JsonFile(join(userData, 'minimize-to-tray.json'), flag('enabled', false))
     // `offered`: the one-time keep-awake offer was made on this computer (main writes it too).
     this.#keepAwake = new JsonFile(join(userData, 'keep-awake.json'), {
-      decode: (raw): KeepAwakeFile => {
-        const mode = raw['mode']
-        return { mode: s.isOneOf(KEEP_AWAKE, mode) ? mode : 'off', offered: raw['offered'] === true }
-      },
+      decode: (raw): KeepAwakeFile => ({
+        mode: keepAwakeMode(raw['mode']) ?? keepAwakeMode(raw['on']) ?? DEFAULT_KEEP_AWAKE,
+        offered: raw['offered'] === true,
+      }),
       encode: file => ({ ...file }),
     })
     this.#zoom = new JsonFile(join(userData, 'zoom-state.json'), {
