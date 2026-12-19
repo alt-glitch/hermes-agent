@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -859,3 +860,24 @@ def test_debug_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) ->
         shown[main] = [chat.say(line) for line in DEBUG]
     assert shown[True][-1][0].startswith("✗ Failed to upload debug report: Failed to upload to any paste service:")
     assert shown[False] == shown[True]
+
+
+
+# Only the rewrite's gateway is asked. Asked with HERMES_MANAGED=homebrew, a value both builds ignore (Homebrew's
+# Hermes updates through `hermes update`), main's gateway started `hermes update --gateway` on main's checkout
+# (19-12, stopped at its snapshot, nothing changed; plans/slash.md): a test must never let main reach that step.
+# Two refusals stand between the rewrite's side and an update of this tree: the managed install and a fresh marker
+# of a running update.
+MANAGED = {"HERMES_MANAGED": "nixos"}
+
+
+def test_update_in_a_managed_install_is_refused_in_mains_words(chats: Callable[..., Chat]) -> None:
+    """A package manager's install answers chat `/update` with main's managed refusal (`"✗ " +
+    format_managed_message(t("gateway.update.managed_action"))`), before any marker or process."""
+    chat = chats(False, environ=MANAGED)
+    marker = chat.home / ".update_pending.json"
+    first = json.dumps({"platform": "telegram", "chat_id": "999", "timestamp": datetime.now().isoformat()})
+    marker.write_text(first, encoding="utf-8")
+    assert chat.say("/update") == ["✗ Cannot update Hermes Agent: this Hermes installation is managed by nixos.\n"
+                                   "Use your package manager to upgrade or reinstall Hermes."]
+    assert marker.read_text(encoding="utf-8") == first and not (chat.home / ".update_output.txt").exists()

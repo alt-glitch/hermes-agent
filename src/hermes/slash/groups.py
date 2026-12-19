@@ -28,6 +28,7 @@ from hermes.slash import (
     settings,
     skills,
     subcommands,
+    update_command,
     workflows,
     worktree_command,
     write_approval,
@@ -132,5 +133,7 @@ BACKUP = Group[Host]({"backup": backup_command.backup})
 # `/debug`: consent first; the terminal UI's is `hermes debug share`, a chat's sends only the public summary.
 APP_DEBUG = Group[subcommands.RunsHermes]({"debug": debug_command.debug_app})
 CHAT_DEBUG = Group[Host]({"debug": debug_command.debug_chat})
+# A chat's `/update` (`main`'s gateway); the terminal UI's is the client's.
+CHAT_UPDATE = Group[update_command.ChatUpdates]({"update": update_command.update_chat})
 CHAT_BILLING = Group[billing.NousAccount]({"billing": billing.billing_chat})
 CHAT_LOGIN = Group[login.ChatLogin]({"login": login.login_chat})

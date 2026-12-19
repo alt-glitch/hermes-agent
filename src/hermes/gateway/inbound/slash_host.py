@@ -81,6 +81,12 @@ class GatewayHost(ServerHost):
         updates = self._runtime.updates
         return updates is not None and updates.in_flight()
 
+    def updates_allowed(self) -> bool:
+        """A chat on this platform may ask for `/update` (`main`'s `_UPDATE_ALLOWED_PLATFORMS` and its plugin
+        platforms' `allow_update_command`)."""
+        platform = self._runtime.platforms.get(self.inbound.chat.platform) if self.inbound is not None else None
+        return platform is not None and platform.updates
+
     @property
     def home_path(self) -> Path:
         """The profile home a chat `/update` writes its output and exit status into (`start_update`)."""
@@ -130,7 +136,8 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_PERSONALITY, groups.CHAT_INFO,
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
-                                groups.CHAT_SUBCOMMANDS, groups.CHAT_DEBUG, groups.CHAT_BILLING, groups.CHAT_LOGIN,
+                                groups.CHAT_SUBCOMMANDS, groups.CHAT_DEBUG, groups.CHAT_UPDATE, groups.CHAT_BILLING,
+                                groups.CHAT_LOGIN,
                                 groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
                                 elsewhere=CHAT)
 

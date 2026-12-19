@@ -134,6 +134,9 @@ class PlatformSpec:
     """(working, done, failed): the reactions the gateway sets on the message a turn answers, where
     the adapter shows reactions (`caps.reactions`) and `<PREFIX>_REACTIONS`/`reactions` is not off.
     An empty working emoji sets none at the start."""
+    updates: bool = True
+    """A chat on it may ask for `/update` (`main`'s `allow_update_command`: off where no person writes, the
+    webhooks and agent-to-agent peers, and on WhatsApp Business Cloud)."""
     requires: tuple[str, ...] = ()
     """Variables that must all be set for the credentials to switch the platform on (`main`'s
     `EnvCred`: email's address, password and both hosts); empty: any of `env` does."""

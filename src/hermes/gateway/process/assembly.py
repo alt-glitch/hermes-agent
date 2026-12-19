@@ -355,7 +355,7 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, sett
                     stranger=_stranger_policy(settings, configured, spec, access), home_env=spec.home_env,
                     label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
                     reactions=spec.reactions if _reactions_on(configured) else None,
-                    thread_follows=spec.thread_follows,
+                    thread_follows=spec.thread_follows, updates=spec.updates,
                     display=display.resolve(user, spec.name, spec.tier, spec.display, configured.secrets))
 
 
@@ -423,7 +423,8 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
         access = dataclasses.replace(access, gateway_allow_all=not access.any_list)
         runtime.platforms[name] = Platform(
             settings, relay, Lane(relay, link=link), access, stranger="ignore", label=spec.label, link=link,
-            owns_relay_chat=relay.owns, display=display.resolve(runtime.tree, name, spec.tier, spec.display))
+            owns_relay_chat=relay.owns, updates=False,   # `main`'s relay platform does not take /update
+            display=display.resolve(runtime.tree, name, spec.tier, spec.display))
         report(name, PlatformState(LinkState.CONNECTING))
 
     def connected(_identity: Identity) -> None:

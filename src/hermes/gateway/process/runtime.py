@@ -109,6 +109,7 @@ class Platform:
     lock_env: str | None = None
     reactions: tuple[str, str, str] | None = None   # (working, done, failed), when this platform shows them
     thread_follows: bool = False   # an unaddressed reply in a thread with a conversation is addressed
+    updates: bool = True   # a chat here may ask for `/update` (`PlatformSpec.updates`)
     voice: ChatVoice | None = None
     link: Link = field(default_factory=Link)   # the connection as the supervisor knows it
 
