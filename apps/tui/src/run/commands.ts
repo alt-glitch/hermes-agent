@@ -5,7 +5,7 @@
  */
 
 import type { Command, Json } from '@hermes/wire'
-import { dailyNumber, fortune, type Strings } from '../strings'
+import { dailyNumber, fortune, type StringKey, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { BatteryWatch } from './battery'
 import { configure, configureDetected, IDES, setupHint, type Where } from './terminal-setup'
@@ -79,6 +79,8 @@ interface ClientCommand {
   readonly args: string
   readonly aliases: readonly string[]
   readonly run: (host: ClientHost, args: string) => void | Promise<void>
+  /** In the palette and completion; a retired or not-built name answers when typed but is never offered (main). */
+  readonly offered: boolean
 }
 
 const command = (
@@ -86,7 +88,8 @@ const command = (
   run: ClientCommand['run'],
   args = '',
   aliases: readonly string[] = [],
-): ClientCommand => ({ description, run, args, aliases })
+  offered = true,
+): ClientCommand => ({ description, run, args, aliases, offered })
 
 /** main's detail words (`hidden|collapsed|expanded`) and this terminal's (`none|some|all`), to a level. */
 const DETAILS = new Map<string, 'some' | 'all' | 'none'>([
@@ -105,6 +108,19 @@ function retired(old: string, next: string, aliases: readonly string[] = []): Cl
     host => host.note('info', host.strings().t('slash.retired', old, next)),
     '',
     aliases,
+    false,
+  )
+}
+
+/** A command main's Ink TUI draws that this version of the terminal does not: one plain sentence, what to use
+ * instead, and nothing runs (SPEC-v1 section 6's rule for what is left out; contracts/intended/REASONS.md). */
+function notBuilt(name: string, instead: StringKey): ClientCommand {
+  return command(
+    'not in this version',
+    host => host.note('info', host.strings().t('own.notBuilt', name, host.strings().t(instead))),
+    '',
+    [],
+    false,
   )
 }
 
@@ -248,6 +264,10 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
     '[off|new|all|verbose] | density|details [args]',
   ),
   density: retired('density', 'verbose density'),
+  connectors: notBuilt('connectors', 'own.insteadConnectors'),
+  replay: notBuilt('replay', 'own.insteadReplay'),
+  'replay-diff': notBuilt('replay-diff', 'own.insteadReplay'),
+  'widgets-reload': notBuilt('widgets-reload', 'own.insteadWidgets'),
   details: retired('details', 'verbose details', ['detail']),
   fortune: command(
     'local fortune',
@@ -445,11 +465,6 @@ async function theme(host: ClientHost, word: string): Promise<void> {
 }
 
 /**
- * `/new [title]` and `/clear`, as main's Ink TUI runs them (ui-tui slash/commands/core.ts `clear`): `/new` while a
- * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
- * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
- */
-/**
  * `/setup [args]` (main Ink's setupHandoff): `hermes setup` runs in this terminal with the UI suspended; when it
  * exits 0 the profile is read again and a new conversation starts with what it configured.
  */
@@ -466,6 +481,11 @@ async function setup(host: ClientHost, args: string): Promise<void> {
   host.note('info', s.t('slashCmd.setup.setup.done'))
 }
 
+/**
+ * `/new [title]` and `/clear`, as main's Ink TUI runs them (ui-tui slash/commands/core.ts `clear`): `/new` while a
+ * turn runs leaves it running in the background and starts at once; `/clear` then asks to interrupt first;
+ * otherwise both ask before the transcript goes, unless `approvals.destructive_slash_confirm` is off.
+ */
 function startNew(host: ClientHost, kind: 'new' | 'clear', title: string): Promise<void> | void {
   const s = host.strings()
   if (host.busy()) {
@@ -507,7 +527,7 @@ export function clientCommand(host: ClientHost, line: string): (() => void | Pro
 export function palette(server: readonly Command[]): Command[] {
   const known = new Set(server.flatMap(c => [c.name, ...c.aliases]))
   const own = Object.entries(CLIENT)
-    .filter(([name]) => !known.has(name))
+    .filter(([name, c]) => c.offered && !known.has(name))
     .map(([name, c]) => ({
       name,
       description: c.description,

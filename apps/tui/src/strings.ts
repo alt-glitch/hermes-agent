@@ -185,6 +185,12 @@ const OWN = {
   // main's classic prompt (cli.voice.interjection): the person talked over the answer
   'own.interjection': '🎤 Voice interjection — interrupting…',
   'own.voiceFailed': 'voice: {0}',
+  // main's Ink-only commands this version of the terminal leaves out (contracts/intended/REASONS.md)
+  'own.notBuilt': '`/{0}` is not in this version of the terminal. {1}',
+  'own.insteadConnectors':
+    'Connector accounts: `hermes connectors` (accounts, connect, rename, disconnect) or the desktop.',
+  'own.insteadReplay': "This session's subagents, running and finished: /agents.",
+  'own.insteadWidgets': 'Widget apps are not loaded here; nothing in tui-widgets was changed.',
 } as const
 
 const ALL = { ...EN, ...OWN }

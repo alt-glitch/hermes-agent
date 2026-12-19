@@ -205,8 +205,8 @@ export function PromptCard(props: { readonly frame: CardFrame }) {
       if (q !== undefined && q.choices.length === 0)
         return ` type an answer · enter on empty skips${tab} · esc cancel `
       return q?.multi_select === true
-        ? ` ↑↓ choose · space ticks · enter sends the ticked · or type one more${tab} · esc skip `
-        : ` ↑↓ choose · enter pick · or type an answer${tab} · esc skip `
+        ? ` ↑↓ choose · space ticks · enter sends the ticked · or type one more${tab} · esc cancel `
+        : ` ↑↓ choose · enter pick · or type an answer${tab} · esc cancel `
     }
     return ' type it below · enter sends · esc declines '
   }

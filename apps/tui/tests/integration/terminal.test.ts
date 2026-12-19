@@ -933,8 +933,11 @@ test('wake word: /wake on listens and saves it; the phrase opens a new conversat
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/wake_word:[\s\S]*enabled: true/)
   // the stand-in microphone's voice is the phrase: a new conversation, then a take of what follows, quiet while
   // it is answered (the barge take), then the stop phrase
-  // (the listener, open already, hears the first line; each stream opened after takes one off)
-  writeFileSync(mic, 'speech\nsilence\nspeech\n')
+  // (the listener, open already, hears the first line; each stream opened after takes one off). The first line is
+  // `forever`, not `speech`: the listener's stream opened at /wake on, and `speech` is voice only in a stream's first
+  // ten blocks (0.2 s), so a host slower than that between /wake on and this write never heard the phrase. The
+  // take that pops it then runs to max_recording_seconds (3 s) instead of ending at silence.
+  writeFileSync(mic, 'forever\nsilence\nspeech\n')
   await waitFor(pty, 'Lights are on.', 60_000)
   const screen = await text(pty)
   expect(screen).not.toContain('Hello there.')
@@ -1028,6 +1031,32 @@ test("in VS Code's terminal: main's hint at start, and /terminal-setup writes th
   expect(written.map(b => b.key)).toEqual(['shift+enter', 'ctrl+enter', 'cmd+enter', 'cmd+z', 'shift+cmd+z'])
   await type(pty, '/terminal-setup vscode\r')
   await waitFor(pty, 'VS Code terminal keybindings already configured.')
+}, 60_000)
+
+test("main's Ink-only commands left out: each says so plainly, and nothing runs or is written", async () => {
+  const { pty, world } = await start('left-out', [])
+  await waitFor(pty, '● ')
+  const cases: [string, string][] = [
+    [
+      '/connectors',
+      '`/connectors` is not in this version of the terminal. Connector accounts: `hermes connectors`',
+    ],
+    [
+      '/replay list',
+      "`/replay` is not in this version of the terminal. This session's subagents, running and finished: /agents.",
+    ],
+    ['/replay-diff 1 2', '`/replay-diff` is not in this version of the terminal.'],
+    [
+      '/widgets-reload',
+      '`/widgets-reload` is not in this version of the terminal. Widget apps are not loaded here',
+    ],
+  ]
+  for (const [line, said] of cases) {
+    await type(pty, `${line}\r`)
+    await waitFor(pty, screen => screen.replace(/\s+/g, ' ').includes(said))
+  }
+  for (const untouched of ['spawn-trees', 'tui-widgets'])
+    expect(existsSync(join(world.home, untouched))).toBe(false)
 }, 60_000)
 
 test('/mouse turns mouse tracking off and on (main: a terminal keeps its own selection with it off)', async () => {
