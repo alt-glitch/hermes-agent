@@ -11,6 +11,7 @@ import { useEffect } from 'react'
 
 import { APP_CLIENT, type Backends } from '../app/backends'
 import { useServices } from '../app/services'
+import { useStore } from '../core/react'
 import { BotRelay, type RelayHost } from './relay'
 import { relayConnections, type RelayRoute } from './relay-rules'
 
@@ -102,11 +103,14 @@ export const windowRelayHost = (bridge: Bridge, backends: Backends): RelayHost &
 
 /** Runs the relay while the main window is open. */
 export const BotRelayRunner = () => {
-  const { bridge, backends } = useServices()
+  const { bridge, backends, features } = useServices()
+  // main 7bde1dfe20: with Agents (Bot Mode, `hermes-bots`) switched off in the Market, no relay loop runs.
+  const on = useStore(features.state, state => state['hermes-bots'])
   useEffect(() => {
+    if (!on) return
     const relay = new BotRelay(windowRelayHost(bridge, backends))
     relay.start()
     return () => relay.stop()
-  }, [bridge, backends])
+  }, [on, bridge, backends])
   return null
 }

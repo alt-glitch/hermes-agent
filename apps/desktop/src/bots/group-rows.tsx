@@ -37,6 +37,9 @@ export const useGroupRows = (filter: string) => {
 
 export const GroupRows = ({ current, rows, retry }: ReturnType<typeof useGroupRows>) => {
   const { bots } = useCommands()
+  const { features } = useServices()
+  // Group chats are part of Agents (Bot Mode, `hermes-bots`): switched off in the Market, the list is not shown.
+  if (!useStore(features.state, state => state['hermes-bots'])) return null
   return (
     <>
       {retry && (

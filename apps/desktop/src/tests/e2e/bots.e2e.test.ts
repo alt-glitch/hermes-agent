@@ -977,6 +977,36 @@ test('portal: a group starts again without an agent whose machine went away', as
   })
 }, 300_000)
 
+test('portal: with Agents switched off in the Market, group chats leave the sidebar', async () => {
+  // main 7bde1dfe20 and its plugin switch: Bot Mode off hides its surfaces and stops its relay loop.
+  const w = await World.create([{ text: 'unused' }])
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-switch', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Kept')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await app.waitFor(
+      "[...document.querySelectorAll('.group-row span')].some(n => n.textContent === 'Kept')",
+      'the group row',
+    )
+    await app.eval('location.hash="#/capabilities"')
+    await app.waitFor(
+      '!!document.querySelector(\'[data-catalog-card][data-entry-id="hermes-bots"] [role=switch][aria-checked=true]\')',
+      'Agents on',
+    )
+    await app.click('[data-catalog-card][data-entry-id="hermes-bots"] [role=switch]')
+    await app.eval('location.hash="#/"')
+    await app.waitFor(
+      "!document.querySelector('.group-row') && !document.querySelector('.group-create')",
+      'no group chats while Agents is off',
+    )
+  })
+}, 120_000)
+
 test("portal: an agent's role is edited from its page and the roster names it so", async () => {
   // main's Edit Profile (plugins/hermes-bots/edit-profile-dialog.tsx): the title is the agent's role and name in Bot
   // Mode (profile.yaml ui_meta.hermes-bots.title); the description is `hermes profile describe`'s.

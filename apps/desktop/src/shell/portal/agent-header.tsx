@@ -13,14 +13,17 @@ export const AgentHeader = ({
   readonly searching: boolean
   readonly count: number
 }) => {
-  const { profiles, backends, t } = useServices()
+  const { profiles, backends, t, features } = useServices()
   const { bots } = useCommands()
   const roster = useStore(profiles.state)
+  // New group chat belongs to Agents (Bot Mode): hidden while the Market's switch has it off.
+  const botMode = useStore(features.state, state => state['hermes-bots'])
   return (
     <>
       <SectionHeader
         action={
           !searching &&
+          botMode &&
           roster.value && (
             <Button
               aria-label={t.t('plugins.hermesBots.group.newTitle')}
