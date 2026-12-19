@@ -158,16 +158,21 @@ const storedRow = (c: Context, id: MessageId): Row | null => {
   // Rows the agent stored for the model only (continuations, the iteration-cap request).
   if (message.display_kind === 'hidden' && !message.widget) return null
   // The notice a turn that got no answer leaves: the failure card, as the live end draws it.
-  if (message.display_kind === 'failed_turn')
+  if (message.display_kind === 'failed_turn') {
+    // The stored row replaces the live end this window drew; that end's typed failure stays with it.
+    const turn = c.t.turnOf.get(message.id)
+    const live = turn === undefined ? undefined : c.t.extras.get(`end:${turn}`)?.row
+    const end = live?.kind === 'turn-end' ? live : null
     return {
       kind: 'turn-end',
       key: message.id,
       turn: null,
-      outcome: 'failed',
+      outcome: end?.outcome ?? 'failed',
       error: textOf(message, 'text'),
-      failure: null,
-      at: message.created_at,
+      failure: end?.failure ?? null,
+      at: end?.at ?? message.created_at,
     }
+  }
   if (message.role === 'user') return userFromMessage(message)
   if (message.role === 'assistant') return assistantFromMessage(c, message)
   return null
@@ -249,11 +254,19 @@ const walk = (t: Transcript): Walked => {
   const placed = placedIds(t.runs)
   const c: Context = { t, placed, results: toolResults(t), live: liveMessages(t) }
   const children = childrenOf(t, placed)
+  // A turn whose end the server stored (a `failed_turn` row) shows that row; the end this window drew
+  // live for it stays only as the anchor what followed it hangs on.
+  const storedEnds = new Set<string>()
+  for (const id of placed)
+    if (t.stored.get(id)?.display_kind === 'failed_turn') {
+      const turn = t.turnOf.get(id)
+      if (turn !== undefined) storedEnds.add(turn)
+    }
   const rows: Row[] = []
   const anchors: RowKey[] = []
   const visit = (key: RowKey | null): void => {
     for (const entry of children.get(key) ?? []) {
-      rows.push(extraRow(c, entry.row))
+      if (entry.row.kind !== 'turn-end' || !storedEnds.has(entry.row.turn)) rows.push(extraRow(c, entry.row))
       anchors.push(entry.row.key)
       visit(entry.row.key)
     }

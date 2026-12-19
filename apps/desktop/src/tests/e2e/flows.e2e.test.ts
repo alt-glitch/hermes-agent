@@ -624,9 +624,11 @@ run(
   async (_w, window) => {
     await sendPrompt(window, 'Try to answer')
     const card = '[data-slot=aui_error-card]'
-    await window.waitFor(`!!document.querySelector('${card}')`, 'the failure', 60_000)
-    // main's card for a provider that rejected its key (agent/error_surface.py + lib/error-surface.ts).
-    expect(await window.text(`${card} .aui-error-card-title`)).toBe('custom rejected your API key')
+    // main's card for a provider that rejected its key (agent/error_surface.py + lib/error-surface.ts),
+    // once the turn's end arrives with its classified failure (the stored failed row can come first).
+    const title = `document.querySelector('${card} .aui-error-card-title')?.innerText`
+    await window.waitFor(`${title} === 'custom rejected your API key'`, 'the failure', 60_000)
+    expect(await window.eval<number>(`document.querySelectorAll('${card}').length`)).toBe(1)
     expect(await window.eval<string>(`document.querySelector('${card}').dataset.severity`)).toBe('blocking')
     const actions = `[...document.querySelectorAll('${card} .aui-error-btn')].map(b => b.dataset.action)`
     expect(await window.eval<string[]>(actions)).toEqual(['update_api_key', 'retry'])
@@ -650,7 +652,11 @@ run(
 run(
   "a reply cut at the output cap reads as main's cut-off card, and Continue sends continue",
   [
-    { tool_calls: [{ name: 'terminal', arguments: { command: 'echo never' } }], finish: 'length' },
+    // main's length continuation asks again three times; a fourth reply cut at the cap ends the turn cut off.
+    { text: 'Part one,', finish: 'length' },
+    { text: ' part two,', finish: 'length' },
+    { text: ' part three,', finish: 'length' },
+    { text: ' part four,', finish: 'length' },
     { text: 'Picking up where I left off.' },
   ],
   async (w, window) => {
