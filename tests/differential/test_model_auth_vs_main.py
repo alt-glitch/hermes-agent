@@ -55,19 +55,27 @@ if _target:
             return url, None
         return _target + parts.path + ("?" + parts.query if parts.query else ""), parts.netloc
 
-    # Both urlopen() and credential clients with an explicit redirect policy use
-    # OpenerDirector. Map each hop separately, including redirects to another host.
-    _open = _ur.OpenerDirector.open
+    import http.client as _hc
 
-    def local_open(self, fullurl, *args, **kwargs):
-        request = _ur.Request(fullurl) if isinstance(fullurl, str) else fullurl
-        moved, host = _move(request.full_url)
-        if host:
-            request.full_url = moved
-            request.add_unredirected_header("X-original-host", host)
-        return _open(self, request, *args, **kwargs)
+    # urllib: each hop keeps its URL (so a client's same-origin check, which drops credentials on a redirect to
+    # another host, sees the host it asked for) and is connected to the stand-in underneath, plain HTTP, its
+    # host named in X-Original-Host. Every such hop ends at the stand-in, so no proxy is consulted.
+    _ur.getproxies = lambda: {}
+    _do_open = _ur.AbstractHTTPHandler.do_open
+    _stand_in = urlsplit(_target)
 
-    _ur.OpenerDirector.open = local_open
+    def do_open(self, http_class, req, **kwargs):
+        moved, host = _move(req.full_url)
+        if not host:
+            return _do_open(self, http_class, req, **kwargs)
+        req.add_unredirected_header("X-original-host", host)
+
+        def connect(_host, timeout=None, **_ignored):
+            return _hc.HTTPConnection(_stand_in.hostname, _stand_in.port, timeout=timeout)
+
+        return _do_open(self, connect, req)
+
+    _ur.AbstractHTTPHandler.do_open = do_open
     try:
         import httpx as _hx
     except ImportError:

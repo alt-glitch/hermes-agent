@@ -16,7 +16,7 @@ import base64
 import json
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from hermes.core.json import as_array, as_object, as_str
 from hermes.model import Cancelled
@@ -91,8 +91,8 @@ def generate_with(args: Mapping[str, Any], ctx: ToolContext, endpoints: Endpoint
     upscale = upscale if isinstance(upscale, bool) else None
     request = Request(str(prompt).strip(), _aspect(args.get("aspect_ratio")), tuple(sources), selection.model,
                       {name: args[name] for name in _CONTROLS if name in args}, upscale)
-    if provider == "openrouter" or (provider == "nous" and selection.model and selection.model not in _krea.MODELS
-                                    and selection.model not in _caps.catalog()["fal_models"]):
+    if provider == "openrouter" or (
+            provider == "nous" and managed_gateway(section if isinstance(section, Mapping) else {}) == "portal"):
         return json.dumps(openrouter.generate(ctx, request, provider, endpoints))  # the Portal: its own ids
     if provider not in (None, "fal", "nous"):
         return _named(ctx, provider, request, endpoints, clock)
@@ -127,6 +127,21 @@ def _named(ctx: ToolContext, provider: str, request: Request, endpoints: Endpoin
     except Exception as error:
         logger.warning("Image gen provider '%s' raised: %s", provider, error)
         return _provider_error(f"Provider '{provider}' error: {error}", "provider_exception")
+
+
+def managed_gateway(section: Mapping[str, Any]) -> Literal["fal", "krea", "portal"] | None:
+    """The gateway a managed request goes to for the stored `image_gen` choice (`main`'s `managed_route`, which both
+    its dispatch and `hermes portal tools` read): None when a named provider owns it; a Krea model id goes to
+    Krea, a Portal model id to the Portal only under the explicit `nous` pick (unset stays on FAL), else FAL."""
+    selection = _caps.Selection.read(section)
+    if selection.provider is not None and selection.provider != "nous":
+        return None
+    model = selection.model
+    if model is None or model in _caps.catalog()["fal_models"]:
+        return "fal"
+    if model in _krea.MODELS:
+        return "krea"
+    return "portal" if selection.provider == "nous" else "fal"
 
 
 def sprite_image(ctx: ToolContext, prompt: str, ref: str, aspect: str) -> str:

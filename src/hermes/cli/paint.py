@@ -4,7 +4,7 @@ import sys
 from collections.abc import Callable, Mapping
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
-RED, GREEN, YELLOW, CYAN = "\033[31m", "\033[32m", "\033[33m", "\033[36m"
+RED, GREEN, YELLOW, MAGENTA, CYAN = "\033[31m", "\033[32m", "\033[33m", "\033[35m", "\033[36m"
 
 type Paint = Callable[..., str]
 

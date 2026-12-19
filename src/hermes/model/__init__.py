@@ -369,6 +369,7 @@ __all__ += [
     "fallback",
     "local",
     "metadata",
+    "nous_account",
     "nous_portal",
     "pictures",
     "profile_seed",

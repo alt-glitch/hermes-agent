@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 from hermes.cli.commands.doctor.facts import Facts
@@ -38,9 +39,8 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (with a serve or dashboard service installed)")
     plugins = f.section("plugins")
     enabled, disabled = plugins.get("enabled"), plugins.get("disabled")
-    if plugins.get("disabled_by_update") or (isinstance(enabled, list) and isinstance(disabled, list)
-                                             and set(map(str, enabled)) & set(map(str, disabled))):
-        raise NotBuilt("hermes doctor (with plugins turned off: the plugin loader's rows)")
+    if isinstance(enabled, list) and isinstance(disabled, list) and set(map(str, enabled)) & set(map(str, disabled)):
+        raise NotBuilt("hermes doctor (with a plugin in both plugins.enabled and plugins.disabled: the loader's rows)")
 
 
 def selector(f: Facts) -> str:
@@ -290,6 +290,26 @@ def _gh_signed_in(f: Facts) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return done.returncode == 0
+
+
+def plugins_turned_off(r: Report, f: Facts) -> None:
+    """`main`'s `_check_plugins_disabled_by_update`: the plugins an update turned off (config.yaml's
+    `plugins.disabled_by_update` record, for the names still in `plugins.disabled`); every later update retries
+    them. Read from the file as written, as `main`'s `read_home_selection` reads it."""
+    plugins = f.written.get("plugins")
+    plugins = plugins if isinstance(plugins, Mapping) else {}
+    record, disabled = plugins.get("disabled_by_update"), plugins.get("disabled")
+    off = set(map(str, disabled)) if isinstance(disabled, list) else set()
+    entries = {str(name): entry for name, entry in record.items() if str(name) in off} \
+        if isinstance(record, Mapping) else {}
+    if not entries:
+        return
+    r.section("Plugins Turned Off by an Update")
+    for name, entry in entries.items():
+        reason = str(entry.get("reason") or "") if isinstance(entry, Mapping) else ""
+        r.warn(f"{name} is off", f"({reason})" if reason else "")
+        r.manual.append(f"Plugin '{name}' was turned off by an update; a later update retries it, "
+                        f"or run: hermes plugins enable {name}")
 
 
 def memory_provider(r: Report, f: Facts) -> None:

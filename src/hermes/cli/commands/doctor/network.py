@@ -12,6 +12,7 @@ import concurrent.futures
 import errno
 import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from functools import partial
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import Kind, Line, Probed, Report
 from hermes.cli.context import NotBuilt
+from hermes.model.wire import anthropic
 
 OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
 GITHUB_PROBE = "https://api.github.com/rate_limit"
@@ -96,6 +98,7 @@ OPENROUTER_STATUS = {
 class Answer:
     status: int | None = None  # the HTTP status, None when the request failed
     error: str = ""
+    body: str = ""             # an HTTP error's body (its start)
 
 
 def refuse_unbuilt(f: Facts) -> None:
@@ -106,17 +109,13 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (with Azure Entra ID sign-in: its probe)")
     anthropic_base = f.env_value("ANTHROPIC_BASE_URL") or (
         str(model.get("base_url") or "") if str(model.get("provider") or "").strip().lower() == "anthropic" else "")
-    if any(f.env_value(name) for name in ANTHROPIC_KEYS) or anthropic_base.strip():
-        key = next((f.env_value(n) for n in ANTHROPIC_KEYS if f.env_value(n)), "")
-        if anthropic_base.strip() or not key.startswith("sk-ant-api"):
-            raise NotBuilt("hermes doctor (with an Anthropic gateway or sign-in token: its probe)")
+    if anthropic_base.strip():
+        raise NotBuilt("hermes doctor (with an Anthropic gateway: its probe)")
     for _label, names, _url, base_env, _models in KEYED:
         base = f.env_value(base_env) if base_env else ""
         if any(f.env_value(n) for n in names) and ("googleapis.com" in base or base.rstrip("/").endswith("/anthropic")
                                                    or (base_env == "AZURE_FOUNDRY_BASE_URL")):
             raise NotBuilt("hermes doctor (a provider probe on an Anthropic, Azure or Google surface)")
-        if any(f.env_value(n).startswith("sk-kimi-") for n in names) or "api.kimi.com" in base:
-            raise NotBuilt("hermes doctor (with a Kimi Code key: its probe)")
 
 
 def connectivity(r: Report, f: Facts) -> None:
@@ -159,7 +158,11 @@ class Http:
             with self.opener.open(request, timeout=10) as response:
                 return Answer(response.status)
         except urllib.error.HTTPError as error:
-            return Answer(error.code)
+            try:
+                body = error.read(4096).decode("utf-8", "replace")
+            except OSError:
+                body = ""
+            return Answer(error.code, body=body)
         except urllib.error.URLError as error:
             return Answer(None, str(error.reason))
         except (OSError, ValueError) as error:
@@ -227,7 +230,15 @@ def _anthropic(f: Facts, http: Http) -> Probed:
     key = next((f.env_value(n) for n in ANTHROPIC_KEYS if f.env_value(n)), "")
     if not key:
         return _skipped()
-    answer = http.get("https://api.anthropic.com/v1/models", {"anthropic-version": "2023-06-01", "x-api-key": key})
+    token = anthropic.oauth_key(key)
+    headers = ({"anthropic-version": "2023-06-01", "Authorization": f"Bearer {key}",
+                "anthropic-beta": ",".join((*anthropic.BETAS, *anthropic.OAUTH_BETAS))}
+               if token else {"anthropic-version": "2023-06-01", "x-api-key": key})
+    answer = http.get("https://api.anthropic.com/v1/models", headers)
+    if token and answer.status == 400 and "long context beta" in answer.body.lower() \
+            and "not yet available" in answer.body.lower():
+        # main asks once more without the 1M-context beta, which its list for this probe never holds
+        answer = http.get("https://api.anthropic.com/v1/models", headers)
     if answer.status is None:
         return _row(Kind.WARN, name, f"({answer.error})")
     if answer.status == 200:
@@ -246,8 +257,13 @@ def _keyed(f: Facts, http: Http, name: str, names: tuple[str, ...], default: str
     if not has_models:
         return Probed((Line(Kind.OK, label, "(key configured)"),))
     base = f.env_value(base_env) if base_env else ""
+    if not base and key.startswith("sk-kimi-"):
+        base = KIMI_CODE   # a Kimi Code key is asked on its own OpenAI-compatible surface (main's _apikey_request)
+    kimi = _host_is(base, "api.kimi.com")
+    if kimi and base.rstrip("/").endswith("/coding"):
+        base = base.rstrip("/") + "/v1"   # /coding alone has no /models
     url = base.rstrip("/") + "/models" if base else default
-    headers = {"Authorization": f"Bearer {key}"}
+    headers = {"Authorization": f"Bearer {key}", **({"User-Agent": "claude-code/0.1.0"} if kimi else {})}
     answer = http.get(url or "", headers)
     if name == "Alibaba/DashScope" and not base and answer.status == 401:
         answer = http.get("https://dashscope.aliyuncs.com/compatible-mode/v1/models", headers)
@@ -258,6 +274,15 @@ def _keyed(f: Facts, http: Http, name: str, names: tuple[str, ...], default: str
     if answer.status == 200:
         return Probed((Line(Kind.OK, label),))
     return Probed((Line(Kind.WARN, label, f"(HTTP {answer.status})"),))
+
+
+KIMI_CODE = "https://api.kimi.com/coding/v1"
+
+
+def _host_is(url: str, domain: str) -> bool:
+    """main's base_url_host_matches: the URL's host is *domain* or under it."""
+    host = (urllib.parse.urlsplit(url if "://" in url else f"//{url}").hostname or "").rstrip(".")
+    return bool(host) and (host == domain or host.endswith("." + domain))
 
 
 def _github(f: Facts, http: Http) -> Probed:

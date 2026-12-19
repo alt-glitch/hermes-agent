@@ -75,3 +75,19 @@ def test_webapp_says_it_is_left_out(tmp_path: Path, argv: tuple[str, ...]) -> No
                            "Desktop or `hermes --tui`. Nothing was changed; the webapp settings in config.yaml are "
                            "kept.\n")
     assert files(tmp_path) == before
+
+
+@pytest.mark.parametrize("flags", [("--probe",), ("--serve",), ("--serve", "--json")])
+def test_gateway_tickets_says_it_is_left_out(tmp_path: Path, flags: tuple[str, ...]) -> None:
+    """`hermes gateway tickets` (main's ticket channel for its desktop's HTTP calls over SSH): one sentence on
+    stderr naming `gateway attach`, nothing on stdout for a client reading JSON lines, exit 1, no gateway
+    started and nothing written; a bare call is still argparse's usage error (exit 2)."""
+    (tmp_path / "h").mkdir()
+    before = files(tmp_path)
+    done = run(tmp_path, "gateway", "tickets", *flags)
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr == ("`hermes gateway tickets` is not part of this build of Hermes: Hermes Desktop takes its "
+                           "single-use ticket from `hermes gateway attach`, on this machine and over SSH. No gateway "
+                           "was started and no ticket was minted.\n")
+    assert files(tmp_path) == before
+    assert run(tmp_path, "gateway", "tickets").returncode == 2

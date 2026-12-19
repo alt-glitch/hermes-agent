@@ -4,8 +4,10 @@ not main's: the package rows are this build's own dependencies, the TLS rows its
 """
 
 import os
+import shutil
 import sqlite3
 import ssl
+import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,9 +17,16 @@ from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
+from hermes.core.config.store import Config
+from hermes.core.paths import expand_user
+from hermes.core.platform import container_in, is_termux
+from hermes.gateway import commands as gateway
 from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
+from hermes.services.install import NIX_METHODS, executing_root, install_method, method_update_command
 from hermes.store.maintenance import SHARED_FS, fstype, wal_reset_vulnerable
 from hermes.tools.exec import BACKENDS
+from hermes.tools.exec.policy import policy
+from hermes.tools.registry.types import ConversationState, ToolContext
 from pm import InstallError, Layout, ensure_tool, find_tool
 
 if TYPE_CHECKING:
@@ -56,6 +65,8 @@ ADVISORY = Advisory(
 DATABASES = ("state.db", "cron/executions.db", "gateway/discord_message_recovery.db", "projects.db",
              "response_store.db", "memory_store.db", "verification_evidence.db", "kanban.db")
 REPAIR = "Run `hermes pm repair`, then restart Hermes"
+# Installs whose `hermes` command the packaging owns (`main`'s nix methods, the image, Termux's APT).
+PACKAGED = NIX_METHODS | {"docker", "apt"}
 
 
 def refuse_unbuilt(f: Facts) -> None:
@@ -65,18 +76,11 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (on Windows: the gateway autostart rows)")
     if wal_reset_vulnerable(sqlite3.sqlite_version_info):
         raise NotBuilt("hermes doctor (with a SQLite that has the WAL-reset bug: its repair hint)")
-    from hermes.core.platform import is_container
-
-    if is_container():
-        raise NotBuilt("hermes doctor (in a container: the image's install rows)")
-    backend = terminal_backend(f)
-    if backend not in ("local", "docker", "modal", "managed_modal") and not _serves_terminal(f):
+    backend = checked_backend(f)
+    if backend not in ("local", "docker", "modal", "managed_modal", "ssh") and not _serves_terminal(f):
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
-    if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
-        raise NotBuilt("hermes doctor (with browser.engine: lightpanda: its engine rows)")
-    units = _unit_dir(f) / "hermes-gateway.service"
-    if units.exists() or any(_unit_dir(f).glob("hermes-gateway-*.service")) or _s6():
-        raise NotBuilt("hermes doctor (with a gateway service installed: its linger check)")
+    if _s6():
+        raise NotBuilt("hermes doctor (under s6: its supervision rows)")
 
 
 def terminal_backend(f: Facts) -> str:
@@ -87,9 +91,16 @@ def terminal_backend(f: Facts) -> str:
     return str(chosen or f.env_value("TERMINAL_ENV") or f.section("terminal").get("backend") or "").strip() or "local"
 
 
+def checked_backend(f: Facts) -> str:
+    """The backend whose rows doctor shows: inside a container anything but docker is taken as local (`main`'s
+    `_check_terminal_backend`: docker-in-docker is not set up by default)."""
+    backend = terminal_backend(f)
+    return "local" if backend != "docker" and container_in(f.environ) else backend
+
+
 def _plugin_terminal_rows(r: Report, f: Facts) -> None:
     """main's `_check_plugin_backend`: the selected plugin backend's own doctor rows."""
-    if terminal_backend(f) in BACKENDS or terminal_backend(f) == "managed_modal":
+    if checked_backend(f) in BACKENDS or checked_backend(f) == "managed_modal":
         return
     plugins = Plugins.open(f.home, f.env)
     try:
@@ -112,6 +123,53 @@ def _serves_terminal(f: Facts) -> bool:
         return plugin_terminals(plugins).get(terminal_backend(f)) is not None
     finally:
         plugins.close()
+
+
+def gateway_service(r: Report, f: Facts) -> None:
+    """`main`'s `_check_gateway_service_linger`: on Linux, with this profile's or the host gateway's systemd user
+    unit installed, whether the account lingers (a user unit stops at logout without it)."""
+    if sys.platform != "linux" or not gateway.unit_installed(f.home, f.environ):
+        return
+    r.section("Gateway Service")
+    lingers, detail = _linger(f)
+    if lingers is None:
+        r.warn("Could not verify systemd linger", f"({detail})")
+        return
+    if not r.check(lingers, ("Systemd linger enabled", "(gateway service survives logout)"),
+                   ("Systemd linger disabled", "(gateway may stop after logout)")):
+        r.info("Run: sudo loginctl enable-linger $USER")
+        r.issues.append("Enable linger for the gateway user service: sudo loginctl enable-linger $USER")
+
+
+def _linger(f: Facts) -> tuple[bool | None, str]:
+    """`main`'s `get_systemd_linger_status`: `loginctl show-user <user> --property=Linger --value`."""
+    if is_termux(f.environ):
+        return None, "not supported in Termux"
+    loginctl = shutil.which("loginctl", path=f.environ.get("PATH"))
+    if loginctl is None:
+        return None, "loginctl not found"
+    user = f.environ.get("USER") or f.environ.get("LOGNAME") or ""
+    if not user:
+        try:
+            import pwd  # POSIX only: this check runs on Linux
+
+            user = pwd.getpwuid(os.getuid()).pw_name
+        except (ImportError, KeyError):
+            return None, "could not determine current user"
+    try:
+        done = subprocess.run([loginctl, "show-user", user, "--property=Linger", "--value"], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=10, check=False,
+                              stdin=subprocess.DEVNULL, env=dict(f.environ))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, str(error)
+    if done.returncode != 0:
+        return None, (done.stderr or done.stdout or f"exit {done.returncode}").strip() or "loginctl query failed"
+    value = done.stdout.strip().lower()
+    if value in ("yes", "true", "1"):
+        return True, ""
+    if value in ("no", "false", "0"):
+        return False, ""
+    return None, f"unexpected loginctl output: {value or '<empty>'}"
 
 
 def _unit_dir(f: Facts) -> Path:
@@ -242,7 +300,7 @@ def certificates(r: Report, f: Facts) -> None:
         ssl.create_default_context()
     except Exception as error:
         r.fail("TLS default SSL context cannot be constructed", str(error),
-               manual=REPAIR + "; if TLS still fails, repair Python through the installation owner.")
+               manual=repair_hint(f) + "; if TLS still fails, repair Python through the installation owner.")
         return
     if platform_store:
         r.ok("TLS platform trust store configured; default SSL context available")
@@ -269,12 +327,39 @@ def required_packages(r: Report, f: Facts) -> None:
             r.ok(name)
         except PackageNotFoundError:
             if not marker.strip():  # a platform-gated one may simply not apply here
-                r.fail(name, "(missing)", issue=f"Repair {name}: {REPAIR}")
+                r.fail(name, "(missing)", issue=f"Repair {name}: {repair_hint(f)}")
     r.warn("Dashboard web surface", "(optional web extra not installed)")
+
+
+def install_kind(f: Facts) -> str:
+    """How this Hermes was installed (`main`'s `detect_install_method` for the running code)."""
+    return install_method(executing_root(), f.home, f.environ)
+
+
+def repair_hint(f: Facts) -> str:
+    """`main`'s `_python_repair_hint`: what repairs this install's Python environment."""
+    method = install_kind(f)
+    if method in NIX_METHODS:
+        return method_update_command(method)
+    if method in ("docker", "apt"):
+        return f"Run `{method_update_command(method)}`" + (", then recreate the Hermes container"
+                                                            if method == "docker" else "")
+    return REPAIR
 
 
 def command_installation(r: Report, f: Facts) -> None:
     r.section("Command Installation")
+    if (method := install_kind(f)) in PACKAGED:
+        # The packaging publishes `hermes` (the image, Nix, Termux): no launcher of ours to check or relink.
+        from hermes.core.platform import Search, which
+
+        command = which("hermes", Search.parse(f.environ.get("PATH", ""), f.environ.get("PATHEXT")))
+        if command:
+            r.ok(f"Hermes command managed by {method} ({command})")
+        else:
+            r.warn(f"Hermes command not on PATH ({method}-managed)")
+            r.manual.append(repair_hint(f))
+        return
     entry = Path(sys.executable).parent / "hermes"
     if not entry.is_file():
         r.warn("Hermes entry point not found", f"({entry})")
@@ -404,6 +489,7 @@ def external_tools(r: Report, f: Facts) -> None:
         installer = "pkg" if _termux(f) else "sudo apt"
         r.info(f"Install for faster search: {installer} install ripgrep")
     _docker(r, f, search)
+    _ssh(r, f, search)
     _plugin_terminal_rows(r, f)
     if _pm_tool(f, "node"):
         r.ok("Node.js")
@@ -412,6 +498,38 @@ def external_tools(r: Report, f: Facts) -> None:
     else:
         r.warn("Node.js not found", "(optional; run: hermes pm install node)")
     _chromium(r, f, search)
+    _lightpanda(r, f)
+
+
+# A cloud provider's name as main's provider plugins label it.
+_CLOUD_LABELS = {"browser-use": "Browser Use", "browserbase": "Browserbase", "firecrawl": "Firecrawl"}
+
+
+def _lightpanda(r: Report, f: Facts) -> None:
+    """`main`'s `_check_lightpanda`: with `browser.engine: lightpanda`, what shadows it (in the order a browser
+    session is made: a CDP override, the real-profile consent, a cloud provider), else whether the binary is
+    found. Config-only: nothing is launched or asked."""
+    from hermes.tools import browser, runtime
+
+    tools = ToolContext(f.home, f.path, f.env, Config(f.config, f.written), "doctor", "cli", ConversationState())
+    settings = browser.read_settings(tools)
+    if settings.engine != "lightpanda":
+        return
+    reason = ""
+    if settings.cdp_override:
+        reason = "a CDP override is active (/browser connect or browser.cdp_url)"
+    elif settings.real_profile:
+        reason = "browser.use_real_profile is on (Lightpanda cannot load a Chromium profile)"
+    elif settings.cloud is not None:
+        reason = (f"cloud provider {_CLOUD_LABELS.get(settings.cloud.name, settings.cloud.name)} is selected "
+                  "(browser.cloud_provider, or auto-detected from credentials)")
+    if reason:
+        r.warn("browser.engine=lightpanda is shadowed", f"({reason})")
+        r.info("Fix: pick Lightpanda in `hermes tools` → Browser Automation, or set browser.engine: auto")
+    elif not r.check(runtime.lightpanda(f.path, f.env),
+                     ("Lightpanda", "(Hermes spawns `lightpanda serve` per browser session)"),
+                     ("Lightpanda selected but binary not found", "(browser tools will fail until it is installed)")):
+        r.info(browser.LIGHTPANDA_INSTALL)
 
 
 def _docker(r: Report, f: Facts, search: Search) -> None:
@@ -423,12 +541,17 @@ def _docker(r: Report, f: Facts, search: Search) -> None:
 
     binary = docker_binary(f.env, lambda name: which(name, search))
     runtime = "Podman" if binary and "podman" in os.path.basename(binary).lower() else "Docker"
+    contained = container_in(f.environ)
+    if contained and terminal_backend(f) != "docker":
+        # main: no docker-in-docker by default, so the local backend is meant (an explicit docker one is checked)
+        r.info("Running inside a container — using local terminal backend (docker-in-docker is not configured "
+               "by default)")
     if terminal_backend(f) != "docker":
         if binary:
             r.ok(runtime, "(optional)")
         elif _termux(f):
             r.info("Docker backend is not available inside Termux (expected on Android)")
-        else:
+        elif not contained:   # the line above already says why there is none
             r.warn("Docker/Podman not found", "(optional)")
         return
     if not binary:
@@ -442,6 +565,35 @@ def _docker(r: Report, f: Facts, search: Search) -> None:
     r.fail(f"{runtime} daemon not running" if runtime == "Docker" else f"{runtime} not reachable",
            "(needed for the 'docker' terminal backend)",
            issue=f"{start}, or run `hermes setup terminal` to switch backend.")
+
+
+def _ssh(r: Report, f: Facts, search: Search) -> None:
+    """`main`'s `_check_ssh_backend`: with the ssh backend chosen, the host is configured and a batch-mode
+    `ssh <user>@<host> echo ok` (5 s to connect) answers within 15 s."""
+    from hermes.core.platform import which
+
+    if checked_backend(f) != "ssh":
+        return
+    settings = policy(Config(f.config, f.written), f.env)
+    if not settings.ssh_host:
+        r.fail("SSH host not configured", "(needed for the 'ssh' terminal backend)",
+               issue="run `hermes setup terminal` and enter the SSH host and user.")
+        return
+    command = [which("ssh", search) or "ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes"]
+    if settings.ssh_port != 22:
+        command += ["-p", str(settings.ssh_port)]
+    if settings.ssh_key:
+        command += ["-i", expand_user(settings.ssh_key, f.environ)]
+    command += [f"{settings.ssh_user}@{settings.ssh_host}" if settings.ssh_user else settings.ssh_host, "echo ok"]
+    try:
+        answered = subprocess.run(command, env=dict(f.env), stdin=subprocess.DEVNULL, capture_output=True,
+                                  timeout=15, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        answered = False
+    if answered:
+        r.ok(f"SSH connection to {settings.ssh_host}")
+    else:
+        r.fail(f"SSH connection to {settings.ssh_host}", issue=f"Check SSH configuration for {settings.ssh_host}")
 
 
 def _answers(binary: str, env: Mapping[str, str]) -> bool:
@@ -502,6 +654,8 @@ def _chromium(r: Report, f: Facts, search: Search) -> None:
     provider = str(browser.get("cloud_provider") or "").strip().lower()
     if f.env_value("BROWSER_CDP_URL") or browser.get("cdp_url"):
         reason = "a CDP override is set"
+    elif str(browser.get("engine") or "").strip().lower() == "lightpanda":
+        reason = "browser.engine is lightpanda"   # its own engine (main's _chromium_not_needed_reason order)
     else:
         reason = f"cloud provider {provider} is selected" if provider not in ("", "local") else ""
     if reason:

@@ -226,6 +226,29 @@ def test_nous_refresh(tmp_path: Path) -> None:
     assert [r[2] for r in sent[1]] == ["/api/oauth/token"]
 
 
+@pytest.mark.parametrize("active", ["nous", "openrouter", None])
+def test_nous_refresh_refused(tmp_path: Path, active: str | None) -> None:
+    """The Portal refuses the refresh token: `auth refresh` says the sign-in cannot be renewed, and the store
+    records the refusal as the pool's own path does (`credential_pool_refresh_failure`), the login made the
+    active provider as `main`'s pool writes it."""
+    stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": "inference:invoke"})
+    login = {
+        "access_token": stale,
+        "refresh_token": "nous-rt-0",
+        "client_id": "hermes-cli",
+        "portal_base_url": "https://portal.nousresearch.com",
+        "scope": "inference:invoke",
+        "inference_base_url": "https://inference-api.nousresearch.com/v1",
+        "token_type": "Bearer",
+        "obtained_at": "2026-12-10T00:00:00+00:00",
+        "expires_at": "2026-12-10T01:00:00+00:00",
+    }
+    prepare(tmp_path, {"home/auth.json": {"version": 1, "active_provider": active, "providers": {"nous": login}}})
+    refused = ok({"error": "invalid_grant", "error_description": "Refresh token has been revoked"}, 400)
+    # `at` is the refusal's wall-clock stamp.
+    both(tmp_path, ["auth", "refresh", "nous"], nous_stand_in([refused]), ignored=frozenset({"at"}))
+
+
 # Codex ----------------------------------------------------------------------------------------
 
 CODEX_TOKEN = jwt(

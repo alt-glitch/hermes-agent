@@ -25,6 +25,7 @@
 import json
 import os
 import re
+import signal
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -34,6 +35,8 @@ from hermes.core import fs
 from hermes.core.platform import managed_system as managed_system
 
 if TYPE_CHECKING:
+    import subprocess
+
     from hermes.core.home import Home
 
 RELEASE_DATE = "2026.9.24"  # hermes_cli.__release_date__; the release script bumps both
@@ -227,25 +230,45 @@ class _Git:
         return self.run_program("git", *args, timeout=timeout)
 
     def run_program(self, *argv: str, timeout: float) -> tuple[int, str]:
+        """*argv* in a process group of its own; at the deadline the whole group ends. `git ls-remote` forks
+        `git remote-http(s)`, which a timeout that killed only `git` left running (`main` 605037755a)."""
         import subprocess
 
         try:
-            done = subprocess.run(
+            child = subprocess.Popen(
                 argv,
                 cwd=self.cwd,
                 env=self.env,
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=timeout,
-                check=False,
+                start_new_session=True,
             )
-        except OSError, subprocess.SubprocessError:
+        except OSError:
             self.lost = True
             return -1, ""
-        return done.returncode, (done.stdout or "").strip()
+        try:
+            out, _ = child.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self._end(child)
+            self.lost = True
+            return -1, ""
+        except BaseException:
+            # Ctrl+C or an exit mid-probe: the group no longer gets the terminal's SIGINT (its own session).
+            self._end(child)
+            raise
+        return child.returncode, (out or "").strip()
+
+    @staticmethod
+    def _end(child: subprocess.Popen[str]) -> None:
+        if os.name == "nt":
+            child.kill()
+        else:
+            os.killpg(child.pid, signal.SIGKILL)  # its own group (start_new_session), never ours
+        child.communicate()
 
     def __call__(self, *args: str) -> str | None:
         code, out = self.run(*args)
@@ -473,6 +496,15 @@ def install_method(root: str, home: Home, environ: Mapping[str, str]) -> str:
     if os.path.realpath(root).startswith("/nix/store/"):
         return "nix"
     return "git" if _git_dirs(root) else "unknown"
+
+
+NIX_METHODS = frozenset({"nix", "nixos", "home-manager"})
+
+
+def method_update_command(method: str) -> str:
+    """`main`'s `recommended_update_command_for_method`: Nix's guidance, the image's or Termux's own command,
+    else `hermes update`."""
+    return NIX_UPDATE_MESSAGE if method in NIX_METHODS else _UPDATE_COMMANDS.get(method, "hermes update")
 
 
 def update_command(install: Install, home: Home, environ: Mapping[str, str]) -> str:

@@ -306,7 +306,7 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
         assert isinstance(stored, dict)
         _compare_model_reset(stored, sent[0]["at"])
     return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps,
-            "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"], r["client"]) for r in sent],
+            "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["client"], r["status"]) for r in sent],
             "tokens": [(r["host"], r["path"], r["grant"], r["refresh_token"], r["status"])
                        for r in logged if r.get("token")],
             "auth": stored}

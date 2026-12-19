@@ -5,12 +5,16 @@
 - `gateway_attach`: `hermes [-p P] gateway attach [--json] [--start|--recover] [--timeout S]`: the
   verdict plus one single-use ticket and the subprotocols to dial `url` with. The desktop app runs
   `attach --start --json` once per connect.
+- `gateway_tickets`: `hermes gateway tickets --probe|--serve`: `main`'s ticket channel for its desktop's HTTP
+  calls over SSH. Not part of this build (this desktop takes its one ticket from `attach`, over SSH too):
+  one sentence on stderr, nothing on stdout (a client reading JSON lines reads none), exit 1.
 
 Exit codes as `main`'s: 0 ready, 2 invalid invocation, 5 deadline, 7 inaccessible.
 """
 
 import json
 import math
+import sys
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -48,6 +52,16 @@ def gateway_attach(ctx: Invocation) -> int:
     start = bool(getattr(ctx.args, "start", False) or getattr(ctx.args, "recover", False))
     verdict = attach(ctx.home, start=start, timeout=timeout)
     return _emit(verdict, EXIT_CODES[verdict["state"]])
+
+
+TICKETS_LEFT_OUT = ("`hermes gateway tickets` is not part of this build of Hermes: Hermes Desktop takes its single-use "
+                    "ticket from `hermes gateway attach`, on this machine and over SSH. No gateway was started and "
+                    "no ticket was minted.")
+
+
+def gateway_tickets(ctx: Invocation) -> int:
+    print(TICKETS_LEFT_OUT, file=sys.stderr)
+    return 1
 
 
 def _timeout(args: Any) -> float | None:

@@ -9,6 +9,7 @@ case is skipped with its reason.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -341,3 +342,264 @@ def test_status_for_an_unmarked_sibling_still_reads_its_keys(tmp_path: Path) -> 
     old = run(["status"], root, new=False)
     assert new[2] == old[2] == 0
     assert "Telegram" in new[0] and new[0] == old[0]
+
+
+LOGINCTL = {
+    "lingers": "echo yes",
+    "does-not-linger": "echo no",
+    "odd-answer": "echo maybe",
+    "refuses": "echo 'Failed to get user: No such user' >&2; exit 1",
+}  # (no "loginctl missing" case: main's launcher puts the system's own directories back on PATH)
+
+
+@pytest.mark.parametrize("unit", ["hermes-gateway.service", "hermes-gateway-other.service"])
+@pytest.mark.parametrize("answer", list(LOGINCTL))
+def test_doctor_gateway_service_linger_matches_main(answer: str, unit: str, tmp_path: Path) -> None:
+    """With the host gateway's systemd user unit installed, the "Gateway Service" section reads `loginctl`'s
+    Linger as main's does (a stand-in `loginctl` on PATH); another profile's unit alone adds no section."""
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    (tmp_path / "bin" / "loginctl").write_text(f"#!/bin/sh\n{LOGINCTL[answer]}\n")
+    (tmp_path / "bin" / "loginctl").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin"), "USER": "someone"}
+    seeded = prepare(tmp_path / "seeded", {})
+    units = seeded / "u" / ".config" / "systemd" / "user"
+    units.mkdir(parents=True)
+    (units / unit).write_text("[Unit]\nDescription=stand-in\n")
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    assert ("Gateway Service" in dict(mine)) == (unit == "hermes-gateway.service")
+
+
+PLUGINS_OFF = {
+    "reasons": "plugins:\n  disabled: [foo, bar]\n  disabled_by_update:\n    foo:\n      reason: needs numpy 3\n"
+               "    bar: {}\n    baz:\n      reason: no longer disabled\n",
+    "not-disabled": "plugins:\n  disabled_by_update:\n    foo:\n      reason: x\n",
+}
+
+
+@pytest.mark.parametrize("name", list(PLUGINS_OFF))
+def test_doctor_plugins_turned_off_by_an_update_matches_main(name: str, tmp_path: Path) -> None:
+    """config.yaml's `plugins.disabled_by_update` record: a section of the plugins still disabled, each with its
+    reason, and the summary's manual step to turn it back on; a record of plugins no longer disabled says
+    nothing."""
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    path = {"PATH": str(tmp_path / "bin")}
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": PLUGINS_OFF[name]})
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    step = "Plugin 'foo' was turned off by an update; a later update retries it, or run: hermes plugins enable foo"
+    assert (step in new[0], "Plugins Turned Off by an Update" in dict(mine)) == (step in old[0], name == "reasons")
+
+
+SSH_HOMES = {
+    "answers": ("terminal:\n  backend: ssh\n  ssh_host: box.example.test\n  ssh_user: me\n", "exit 0"),
+    "refuses": ("terminal:\n  backend: ssh\n  ssh_host: box.example.test\n  ssh_user: me\n  ssh_port: 2222\n",
+                "exit 255"),
+    "no-host": ("terminal:\n  backend: ssh\n", "exit 0"),
+}
+
+
+@pytest.mark.parametrize("name", list(SSH_HOMES))
+def test_doctor_ssh_backend_matches_main(name: str, tmp_path: Path) -> None:
+    """With the ssh terminal backend chosen: the host named, a batch-mode `ssh ... echo ok` through a stand-in
+    `ssh` on PATH (it records its words), and the same rows as main; an unconfigured host fails with main's
+    setup step."""
+    config, answer = SSH_HOMES[name]
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    (tmp_path / "bin" / "ssh").write_text(f'#!/bin/sh\necho "$@" >> "$HOME/ssh-calls"\n{answer}\n')
+    (tmp_path / "bin" / "ssh").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin")}
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": config})
+    run(["doctor"], seeded, False, path)
+    (seeded / "u" / "ssh-calls").unlink(missing_ok=True)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    # The summary numbers every issue; the install's own (packages, tools) differ between the builds.
+    rows = [[re.sub(r"^  \d+\. ", "  N. ", line) for line in out.splitlines() if "SSH" in line]
+            for out in (new[0], old[0])]
+    assert rows[0] == rows[1] and rows[0]
+    calls = [(root / "u" / "ssh-calls").read_text() if (root / "u" / "ssh-calls").exists() else ""
+             for root in (ours, theirs)]
+    assert calls[0] == calls[1]
+
+
+CONTAINER_HOMES = {
+    "local": "",
+    "ssh": "terminal:\n  backend: ssh\n  ssh_host: box.example.test\n",
+    "docker": "terminal:\n  backend: docker\n",
+}
+
+
+@pytest.mark.parametrize("name", list(CONTAINER_HOMES))
+def test_doctor_in_a_container_matches_main(name: str, tmp_path: Path) -> None:
+    """Inside a container (here: KUBERNETES_SERVICE_HOST, which both builds read as one): any backend but docker
+    is taken as local, with main's one-line explanation; an explicit docker backend is checked. A stand-in
+    `docker` on PATH answers `version` (main's launcher would otherwise find the host's own)."""
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    (tmp_path / "bin" / "docker").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "bin" / "docker").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin"), "KUBERNETES_SERVICE_HOST": "10.0.0.1"}
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": CONTAINER_HOMES[name]} if CONTAINER_HOMES[name] else {})
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    assert new[2] != 69, new[1]
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    rows = [[re.sub(r"^  \d+\. ", "  N. ", line) for line in out.replace(str(root), "<ROOT>").splitlines()
+             if any(word in line for word in ("container", "Docker", "Podman", "SSH"))]
+            for out, root in ((new[0], ours), (old[0], theirs))]
+    assert rows[0] == rows[1], "\n".join((new[0].split("─" * 60)[-1], "----- main:", old[0].split("─" * 60)[-1]))
+
+
+PACKAGED_INSTALLS = {   # the home's .install_method stamp; docker counts only inside a container; hermes on PATH
+    "docker image": ("docker", {"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, True),
+    "docker image, no command": ("docker", {"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, False),
+    "termux apt": ("apt", {}, True),
+    "docker stamp on the host": ("docker", {}, True),
+}
+
+
+@pytest.mark.parametrize("name", list(PACKAGED_INSTALLS))
+def test_doctor_command_installation_of_a_packaged_install_matches_main(name: str, tmp_path: Path) -> None:
+    """An install the packaging owns (the image, Termux's APT): main's "Hermes command managed by <method>" row
+    (or its not-on-PATH warning and the method's own repair step) instead of the launcher and symlink rows."""
+    method, extra, on_path = PACKAGED_INSTALLS[name]
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    if on_path:
+        (tmp_path / "bin" / "hermes").write_text("#!/bin/sh\nexit 0\n")
+        (tmp_path / "bin" / "hermes").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin"), **extra}
+    seeded = prepare(tmp_path / "seeded", {".install_method": f"{method}\n"})
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    assert new[2] != 69, new[1]
+
+    def install_rows(out: str, root: Path) -> list[str]:
+        # The builds' own launchers live in different trees (outside the test's control); the per-package
+        # "Repair <dist>" steps follow the venv's installed extras, which differ between the two venvs.
+        text = re.sub(r"(Hermes entry point exists \().*?(\))", r"\1<BUILD>\2",
+                      out.replace(str(root), "<ROOT>").replace(str(tmp_path), "<TMP>"))
+        section = text.split("Command Installation", 1)[1].split("\n\n◆", 1)[0].split("\n◆", 1)[0]
+        steps = [re.sub(r"^  \d+\. ", "  N. ", line) for line in text.splitlines()
+                 if any(word in line for word in ("managed", "symlink", "recreate", "pkg upgrade", "on PATH"))
+                 and not re.match(r"^  \d+\. Repair ", line)]
+        return [*section.splitlines(), "--", *steps]
+
+    assert install_rows(new[0], ours) == install_rows(old[0], theirs), new[0]
+
+
+LIGHTPANDA = "browser:\n  engine: lightpanda\n"
+LIGHTPANDA_HOMES = {   # (config.yaml, .env, a lightpanda on PATH)
+    "found": (LIGHTPANDA, "", True),
+    "missing": (LIGHTPANDA, "", False),
+    "cdp url": (LIGHTPANDA + "  cdp_url: http://127.0.0.1:9/\n", "", True),
+    "real profile": (LIGHTPANDA + "  use_real_profile: true\n", "", True),
+    "browserbase": (LIGHTPANDA + "  cloud_provider: browserbase\n", "BROWSERBASE_API_KEY=bb-key\n", True),
+    "browser use key": (LIGHTPANDA, "BROWSER_USE_API_KEY=bu-key\n", True),
+    "written local": (LIGHTPANDA + "  cloud_provider: local\n", "BROWSER_USE_API_KEY=bu-key\n", False),
+}
+
+
+@pytest.mark.parametrize("name", list(LIGHTPANDA_HOMES))
+def test_doctor_lightpanda_engine_matches_main(name: str, tmp_path: Path) -> None:
+    """`browser.engine: lightpanda`: what shadows it (a CDP override, the real-profile consent, a cloud provider),
+    else whether the binary is found, with main's words and hints. Chromium is pinned to a stand-in on both sides:
+    main otherwise looks in its own runtime directory's pm store, which this test does not control."""
+    config, dotenv, on_path = LIGHTPANDA_HOMES[name]
+    (tmp_path / "chromium").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "chromium").chmod(0o755)
+    config = config.replace("browser:\n", f"browser:\n  executable_path: {tmp_path / 'chromium'}\n", 1)
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    if on_path:
+        (tmp_path / "bin" / "lightpanda").write_text("#!/bin/sh\nexit 0\n")
+        (tmp_path / "bin" / "lightpanda").chmod(0o755)
+    files = {"config.yaml": config, **({".env": dotenv} if dotenv else {})}
+    seeded = prepare(tmp_path / "seeded", files)
+    path = {"PATH": str(tmp_path / "bin")}
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    assert new[2] != 69, new[1]
+
+    def rows(out: str) -> list[str]:
+        lines = out.replace(str(tmp_path), "<TMP>").splitlines()
+        return [line for i, line in enumerate(lines)
+                if "ightpanda" in line or (i and "ightpanda" in lines[i - 1] and line.startswith("    →"))]
+
+    assert rows(new[0]) == rows(old[0]), new[0]
+    assert rows(old[0]), old[0]
+    chromium = [[line for line in out.splitlines() if re.match(r"^ +[✓⚠✗→] Chromium", line)]
+                for out in (new[0], old[0])]
+    assert chromium[0] == chromium[1] == [f"  ✓ Chromium ({tmp_path / 'chromium'})"]
+
+
+RESET_HOMES = {
+    "idle at the top": "session_reset:\n  mode: idle\n  idle_minutes: 30\n",
+    "daily under gateway": "gateway:\n  session_reset:\n    mode: daily\n    at_hour: 4\n",
+    "both": "session_reset:\n  mode: both\n",
+    "none mode": "session_reset:\n  mode: none\n",
+    "plugin named, not installed": ("session_reset:\n  mode: idle\n"
+                                    "plugins:\n  enabled:\n  - hermes-session-reset-policy\n"),
+}
+
+
+@pytest.mark.parametrize("name", list(RESET_HOMES))
+def test_doctor_retired_session_reset_matches_main(name: str, tmp_path: Path) -> None:
+    """The retired idle/daily policy: main's notice and step, and no "applied" claim for a plugin that is only
+    named in plugins.enabled (main asks whether it is installed and on)."""
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": RESET_HOMES[name]})
+    run(["doctor"], seeded, False)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True)
+    old = run(["doctor"], theirs, False)
+    assert new[2] != 69, new[1]
+
+    def rows(out: str) -> list[str]:
+        section = dict(doctor_sections(out)).get("Session Reset (timers removed Sep 7, 2026)")
+        steps = [re.sub(r"^  \d+\. ", "  N. ", line) for line in out.splitlines() if "session_reset" in line
+                 and re.match(r"^  \d+\. ", line)]
+        return [*(section or ["<no section>"]), "--", *steps]
+
+    assert rows(new[0]) == rows(old[0]), new[0]

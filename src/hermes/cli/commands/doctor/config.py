@@ -28,6 +28,7 @@ from hermes.core.fs import write_secret
 from hermes.model import CredentialState, RouteError, RouteRequest, auxiliary_request, providers, resolve
 from hermes.model.custom_endpoints import aliases, find, slug
 from hermes.model.routing import NO_KEY
+from hermes.plugins import Plugins, State
 from hermes.services import config_upgrade
 from hermes.services.install import install_id
 from hermes.services.setup.files import seed_config
@@ -799,15 +800,28 @@ def session_reset(r: Report, f: Facts) -> None:
     if found is None:
         r.ok("No idle/daily session_reset policy configured")
         return
-    enabled = f.section("plugins").get("enabled")
-    if isinstance(enabled, list) and RESET_PLUGIN in enabled:
-        raise NotBuilt("hermes doctor (with the session reset plugin enabled)")
+    if _reset_plugin_on(f):
+        raise NotBuilt("hermes doctor (with the session reset plugin installed and enabled)")
     path, mode = found
     move = "" if path == "session_reset" else " (move the block to top-level session_reset first)"
     notice = (f"{path}.mode: {mode} is no longer applied: gateway conversations reset only on /new or /reset. "
               f"To keep idle/daily resets, run `hermes plugins install {RESET_PLUGIN}`{move}.")
     r.warn(notice)
     r.manual.append(notice)
+
+
+def _reset_plugin_on(f: Facts) -> bool:
+    """`main`'s `reset_plugin_enabled`: the restoring plugin is installed and on, not merely named in
+    `plugins.enabled` (a name with nothing installed leaves the policy unapplied, and doctor says so)."""
+    enabled = f.section("plugins").get("enabled")
+    if not (isinstance(enabled, list) and RESET_PLUGIN in enabled):
+        return False
+    plugins = Plugins.open(f.home, f.env)
+    try:
+        entry = plugins.entry(RESET_PLUGIN)
+    finally:
+        plugins.close()
+    return entry is not None and entry.state is State.ENABLED
 
 
 def dashboard_sign_in(r: Report, f: Facts) -> None:

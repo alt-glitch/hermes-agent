@@ -15,7 +15,7 @@ sends it.
 import json
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urljoin, urlparse
@@ -115,8 +115,7 @@ class Portal:
                 idempotency_key: str | None = None, timeout: Seconds = TIMEOUT) -> JsonObject:
         """One authenticated call -> its JSON object (`{}` for an empty body). Raises `Refused`."""
         ref = GrantRef("nous")
-        # Account calls use the portal grant's lifetime, independent of its inference entitlement.
-        spec = replace(nous.SPEC, expires=None, expiry="expires_at")
+        spec = nous.ACCESS_SPEC   # the grant's own lifetime; no inference key named (main's resolve_nous_access_token)
         headers = {"Accept": "application/json"}
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
