@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,8 @@ class CatalogEntry:
     image: str = ""                     # the card art the Market draws (https only)
     docs_url: str = ""
     screenshots: tuple[str, ...] = ()
+    default: bool = False               # every home gets it once (`default: true`, or a `">=X"` spec that holds here)
+    platforms: tuple[str, ...] = ()     # `linux`, `macos`, `windows`; empty: every OS
 
     def source(self) -> Source:
         return Source("git", self.repo, revision=self.sha, subdir=self.subdir, catalog=self.name)
@@ -64,10 +67,52 @@ def parse_entry(raw: Any) -> CatalogEntry | None:
     tools = tuple(t for t in caps.get("provides_tools") or () if isinstance(t, str))
     tier = raw.get("tier") if raw.get("tier") in TIERS else "community"
     shots = raw.get("screenshots") if isinstance(raw.get("screenshots"), list) else []
+    systems = raw.get("platforms") if isinstance(raw.get("platforms"), list) else []
     return CatalogEntry(name, repo, sha, _text(raw.get("description")), _text(raw.get("maintainer")), tier,
                         _text(raw.get("category")), _text(raw.get("version")), subdir, tools, _text(raw.get("title")),
                         _https(raw.get("image")), _https(raw.get("docs_url")),
-                        tuple(url for url in map(_https, shots) if url))
+                        tuple(url for url in map(_https, shots) if url), _default_here(raw.get("default")),
+                        tuple(s for s in systems if isinstance(s, str)))
+
+
+# One clause of a `default: ">=X"` spec (`main`'s comparator: a typo is no default).
+_SPEC_CLAUSE = re.compile(r"\s*(>=|<=|==|!=|>|<)\s*(\d+(?:\.\d+)*)\s*")
+
+
+def _default_here(raw: object) -> bool:
+    """`default: true`, or `default: ">=X"` (a default from Hermes X on: `main` uses it so a plugin replacing a
+    platform an older core still bundles is a default only on the release that dropped it), judged against this
+    build's version as `main` judges `requires_hermes`: a build with no release version passes."""
+    if raw is True:
+        return True
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    clauses = [_SPEC_CLAUSE.fullmatch(clause) for clause in raw.split(",")]
+    if not all(clauses):
+        return False
+    running = _running_version()
+    return running is None or all(_holds(running, m[1], _numbers(m[2])) for m in clauses if m)
+
+
+def _numbers(text: str) -> tuple[int, ...]:
+    parts = tuple(int(p) for p in text.split("."))
+    return parts + (0,) * (3 - len(parts))
+
+
+def _running_version() -> tuple[int, ...] | None:
+    """This build's release version, or None for a build that has none (a checkout's `0.0.0`, as `main`'s
+    checkouts report `unknown`)."""
+    try:
+        found = re.match(r"\d+(?:\.\d+)*", metadata.version("hermes-agent"))
+    except metadata.PackageNotFoundError:
+        return None
+    version = _numbers(found[0]) if found else None
+    return None if version is None or not any(version) else version
+
+
+def _holds(running: tuple[int, ...], op: str, target: tuple[int, ...]) -> bool:
+    return {">=": running >= target, "<=": running <= target, "==": running == target, "!=": running != target,
+            ">": running > target, "<": running < target}[op]
 
 
 def _https(value: Any) -> str:

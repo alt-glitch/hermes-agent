@@ -293,3 +293,38 @@ test('desktop plugin uninstall retires commands and requires a fresh review afte
     expect(await app.eval(`!!document.querySelector('iframe[title=trail]')`)).toBe(false)
   })
 }, 120_000)
+
+/** main's published desktop half of an agent plugin (hermes-official-plugins@b108680 elevenlabs-sound-effects
+ * `desktop/plugin.js`, MIT, built against main's SDK) in an upgraded home's desktop-plugins folder. It named-imports
+ * TRANSCRIPT_DIRECTIVE_AREA, Button, Codicon and DropdownMenu* and calls ctx.onEvent: before this SDK had them the
+ * module failed to link and the row showed as failed. Now it loads; its palette commands run and degrade the way
+ * main's code does on a Desktop without the workspace and tool-media seams (a warning toast; the settings
+ * command opens Settings). */
+test(`portal: main's published elevenlabs-sound-effects desktop half loads and its commands run`, async () => {
+  const w = await World.create([])
+  world = w
+  const folder = join(w.home, 'desktop-plugins', 'elevenlabs-sound-effects')
+  mkdirSync(folder, { recursive: true })
+  copyFileSync(
+    join(import.meta.dir, 'fixture', 'elevenlabs-sound-effects.plugin.js.txt'),
+    join(folder, 'plugin.js'),
+  )
+  const target = '[data-desktop-plugin="elevenlabs-sound-effects"]'
+  const app = await w.launch()
+  await guard(w, app, 'desktop-plugin-main-half', async () => {
+    await inventory(app, target)
+    await action(app, 'Review code')
+    await action(app, 'Enable this version')
+    await app.waitFor(
+      `!!document.querySelector('iframe[title="elevenlabs-sound-effects"]') && !document.querySelector('${target}').innerText.includes('failed')`,
+      'main plugin active',
+    )
+    await palette(app, 'ElevenLabs: open sound library')
+    await app.waitFor(
+      `document.body.innerText.includes('Update Hermes Desktop to open the sound library.')`,
+      'degraded like an older Desktop',
+    )
+    await palette(app, 'ElevenLabs Sound Effects: settings')
+    await app.waitFor(`location.hash.startsWith('#/settings')`, 'settings opened')
+  })
+})

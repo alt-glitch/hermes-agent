@@ -37,6 +37,7 @@ from hermes.core.fs import FileLock, LockTimeout, read_json, write_json
 from hermes.core.home import Home, ProfileId
 from hermes.core.profiles.ownership import marker
 from hermes.plugins import requirements
+from hermes.plugins.installation import defaults
 from hermes.plugins.runtime.host import Plugins
 from pm import InstallError
 
@@ -201,13 +202,17 @@ def prepare_at_start(home: Home, environ: Mapping[str, str], *, server: bool = F
 
 def prepare_every_profile(home: Home, environ: Mapping[str, str], say: Say) -> int:
     """`hermes update --prepare-plugins` (what an update runs with the new build): every profile of the
-    data root, one line per problem; 0 even when a plugin could not be prepared (an update never fails for a
-    plugin, `main`'s rule)."""
+    data root gets the catalog's default plugins it never had (`installation.defaults`, a line for each, in
+    `main`'s words), then its enabled plugins' packages, one line per problem; 0 even when a plugin could not be
+    prepared (an update never fails for a plugin, `main`'s rule)."""
     store = home.store
     for profile in (ProfileId.DEFAULT, *store.profiles()):
         target = store.home(profile)
+        each = {**environ, "HERMES_HOME": str(target.path)}
         try:
-            prepare_enabled(target, {**environ, "HERMES_HOME": str(target.path)}, say)
+            for name in defaults.enable_defaults(target, each):
+                say(f"✓ Installed default plugin '{name}' for profile '{profile}'")
+            prepare_enabled(target, each, say)
         except Unreadable as error:
             say(f"⚠ Plugins of profile {profile} not prepared: its config.yaml cannot be read ({error}).")
         except (OSError, LockTimeout) as error:

@@ -17,6 +17,7 @@ from hermes.cli.commands.auth.pool import Exit
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.model.credentials import providers as known
 from hermes.model.credentials.store import PoolRow
+from hermes.plugins import signin
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 NOT_SIGNED_IN = (
@@ -88,6 +89,14 @@ def status(auth: pool.Auth, args: pool.Args) -> None:
         raise Exit("Provider is required. Example: `hermes auth status nous`.")
     if moved := moved_auth_hint("status", provider):
         raise Exit(moved)
+    if (found := pool.plugin_provider(auth, provider)) is not None and found.declared.status is not None:
+        try:
+            shown = signin.status(found, signin.credentials(row.raw for row in pool.load(auth, found.declared.id)))
+        except signin.SignInError as error:
+            raise Exit(str(error)) from None
+        for line in shown.lines if shown is not None else ():
+            print(line)
+        return
     if provider in SINGLE_USE:
         pool.load(auth, provider)
     report = _auth_logins.status_of(auth, provider)
@@ -203,10 +212,32 @@ def logout(auth: pool.Auth, provider: str | None) -> None:
         print("Run `hermes model` or configure an API key to use Hermes.")
 
 
+def plugin_sign_out(auth: pool.Auth, args: pool.Args, provider: str, *, revoke: bool) -> bool:
+    """`hermes auth logout|disconnect` for a plugin provider that words its own sign-out (`main`'s provider
+    `auth_handler`): the plugin removes what it keeps, Hermes removes the pool rows it names. False when
+    *provider* is no such plugin provider."""
+    found = pool.plugin_provider(auth, provider)
+    if found is None or found.declared.sign_out is None:
+        return False
+    account = str(getattr(args, "sub", None) or "").strip()
+    try:
+        done = signin.sign_out(found, signin.credentials(row.raw for row in pool.load(auth, found.declared.id)),
+                               revoke=revoke, account=account)
+    except signin.SignInError as error:
+        raise Exit(str(error)) from None
+    for row_id in done.removed if done is not None else ():
+        pool.remove_row(auth, found.declared.id, row_id)
+    if done is not None and done.message:
+        print(done.message)
+    return True
+
+
 def auth_logout(auth: pool.Auth, args: pool.Args) -> None:
     provider = pool.typed(auth, getattr(args, "provider", None) or "") or None
     if moved := moved_auth_hint("logout", provider or ""):
         raise Exit(moved)
+    if provider and plugin_sign_out(auth, args, provider, revoke=False):
+        return
     if sub := str(getattr(args, "sub", None) or "").strip():
         raise Exit(
             f"Provider '{provider}' does not support targeted logout with --sub {sub!r}; nothing was changed. "
@@ -221,6 +252,8 @@ def disconnect(auth: pool.Auth, args: pool.Args) -> None:
     provider = pool.typed(auth, raw or "")
     if moved := moved_auth_hint("disconnect", provider):
         raise Exit(moved)
+    if provider and plugin_sign_out(auth, args, provider, revoke=True):
+        return
     name = provider or raw
     raise Exit(
         f"Provider '{name}' does not support remote account disconnection via `hermes auth disconnect`. "
