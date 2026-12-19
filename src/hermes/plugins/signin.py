@@ -217,7 +217,7 @@ def flow(found: Found) -> SignInFlow:
     (polled, answered and cancelled like a built-in sign-in). `row_fields` words the row it is stored as."""
     from hermes.model import plugin_flow
 
-    return plugin_flow(lambda ui: row_fields(found, sign_in(found, ui), ""))
+    return plugin_flow(lambda ui: row_fields(found, sign_in(found, ui), ""), account=found.declared.account)
 
 
 def row_fields(found: Found, credential: Credential, label: str) -> dict[str, Any]:

@@ -254,13 +254,18 @@ class Context:
 # Storing ----------------------------------------------------------------------------------------
 
 
-def add_row(store: AuthStore, provider: str, fields: Mapping[str, object]) -> tuple[PoolRow, int]:
+def add_row(store: AuthStore, provider: str, fields: Mapping[str, object], *, account: str = "") -> tuple[PoolRow, int]:
     """Append a self-contained row to *provider*'s pool, after every row there; returns it and the
-    pool's size. A row the file does not hold after the write raises `NotSaved`."""
+    pool's size. *account*: the field naming the account signed in to; the pool's rows with the same value
+    are removed in the same write (a new sign-in to an account replaces its row). A row the file does not
+    hold after the write raises `NotSaved`."""
     row_id = secrets.token_hex(3)
+    same = fields.get(account) if account else None
 
     def change(document: dict[str, Any]) -> None:
         rows = pool_rows(document, provider)
+        if same not in (None, ""):
+            rows[:] = [r for r in rows if not (isinstance(r, dict) and r.get(account) == same)]
         rows.sort(key=lambda r: r.get("priority", 0) if isinstance(r, dict) else 0)
         priority = max((r.get("priority", 0) for r in rows if isinstance(r, dict)), default=-1) + 1
         row = {"id": row_id, **{k: v for k, v in fields.items() if k != "id"}, "priority": priority}
@@ -575,10 +580,11 @@ def _callback(pasted: str) -> dict[str, str]:
 Flow = Callable[["Context", list[PoolRow]], SignedIn]
 
 
-def plugin_flow(function: Callable[[SignInUI], Mapping[str, object]]) -> Flow:
+def plugin_flow(function: Callable[[SignInUI], Mapping[str, object]], *, account: str = "") -> Flow:
     """A plugin's sign-in as a flow `sign_in`/`begin` run. *function* runs the plugin's `sign_in(ui)` and
     returns the pool row its credential is stored as (`access_token` the secret, `label`, `auth_type`,
-    `source`, ...: `hermes.plugins` words it), appended to the plugin provider's pool like every login."""
+    `source`, ...: `hermes.plugins` words it), appended to the plugin provider's pool like every login;
+    *account*: the row field naming the account, whose earlier rows the new one replaces."""
 
     def flow(ctx: Context, before: list[PoolRow]) -> SignedIn:
         fields = dict(function(SignInUI(ctx.console, open_browser=ctx.options.open_browser)))
@@ -591,7 +597,8 @@ def plugin_flow(function: Callable[[SignInUI], Mapping[str, object]]) -> Flow:
         named = str(fields.pop("label", "") or "")
         label = ctx.options.label.strip() or named or ctx.provider
         ctx.check_cancelled()
-        added, size = add_row(ctx.store, ctx.provider, {"label": label, "access_token": token, **fields})
+        added, size = add_row(ctx.store, ctx.provider, {"label": label, "access_token": token, **fields},
+                              account=account)
         shown = str(added.raw.get("label"))
         ctx.console.say(f'Added {ctx.provider} credential #{size}: "{shown}"')
         return SignedIn(ctx.provider, shown, added.id, added.source)
