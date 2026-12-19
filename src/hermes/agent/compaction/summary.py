@@ -33,8 +33,8 @@ from hermes.agent.compaction.skills import MAX_MARKERS, as_typed, loaded_by_scaf
 from hermes.agent.compaction.stubs import is_demoted, summarize_result, view_failed
 from hermes.agent.compaction.summary_input import bound, sample
 from hermes.agent.conversation.parts import Output, ToolResult
+from hermes.model.think import visible
 
-_THINK = re.compile(r"<(think|thinking|reasoning|thought|REASONING_SCRATCHPAD)>.*?</\1>\s*", re.DOTALL | re.IGNORECASE)
 _MEDIA = re.compile(r"MEDIA:\S+")
 _CALLS = "\n[Tool calls:\n"
 _PATHS = re.compile(r"(?:/|~/?|[A-Za-z]:\\)[^\s`'\")\]}<>]+")
@@ -65,7 +65,8 @@ class Source:
 
 
 def strip_think(text: str) -> str:
-    return _THINK.sub("", text)
+    """`main`'s strip_think_blocks (context_compressor.py, both for the rows sent and the summary kept)."""
+    return visible(text)
 
 
 def _prefixes() -> tuple[str, ...]:

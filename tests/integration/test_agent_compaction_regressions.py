@@ -197,3 +197,19 @@ def test_a_compacted_conversation_counts_the_messages_it_now_holds(tmp_path: Pat
                             " WHERE session_id = ? AND active = 1", (session_id,)).fetchone()
         written = db.execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)).fetchone()[0]
     assert counted == active and written > active[0]
+
+
+def test_reasoning_an_old_reply_wrote_inline_never_reaches_the_summarizer(tmp_path: Path) -> None:
+    """main strips an assistant row with strip_think_blocks before the summarizer reads it (context_compressor.py):
+    any reasoning tag in any case, a block left open at the end, one whose opening tag has attributes (main drops
+    the reply's rest with it). The rewrite's own pattern took closed pairs of bare tags only."""
+    thought = ["<thinking budget='low'>SECRET-A</thinking>Answer A.", "<THINK>SECRET-B</THINK>Answer B.",
+               "Answer C.\n<think>SECRET-C never closed"]
+    rows = [*turn(0, 200), *({"role": role, "content": text} for said in thought
+                             for role, text in (("user", "Next."), ("assistant", said))),
+            *(row for i in range(1, 13) for row in turn(i, 8_000))]
+    sent: list[list[dict]] = []
+    assert compacted(tmp_path, read(rows), sent).outcome is Outcome.COMPACTED
+    request = json.dumps(sent)
+    assert "Answer B." in request and "Answer C." in request
+    assert not [secret for secret in ("SECRET-A", "SECRET-B", "SECRET-C") if secret in request]
