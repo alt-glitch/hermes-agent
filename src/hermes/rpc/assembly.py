@@ -21,6 +21,7 @@ from hermes.core.estop import Estop, paused_reply
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.program import Program
+from hermes.core.units import Seconds
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.device import DeviceRoutes
@@ -31,7 +32,7 @@ from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
 from hermes.store.kanban import Reconciled
-from hermes.store.state_indexes import IndexBuild, IndexProgress, Phase
+from hermes.store.state_indexes import SETTLE, IndexBuild, IndexProgress, Phase
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
@@ -167,14 +168,15 @@ class App:
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
           platform_of: Callable[[str], str | None] | None = None, recover: bool = True,
           environ: Mapping[str, str] | None = None, bot_door: Callable[[SessionId], BotDoor] | None = None,
-          first_contact: Callable[[SessionId], str | None] | None = None) -> App:
+          first_contact: Callable[[SessionId], str | None] | None = None, index_settle: Seconds = SETTLE) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
     a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
     host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
     a session's inputs run in arrival order whichever of the two stores kept them. *first_contact* (an in-process
-    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`)."""
+    host) gives the one-shot note for a conversation's first message, or None (`AgentEngine.first_contact`).
+    *index_settle*: how long the server serves before it builds the store's missing indexes (`state_indexes.SETTLE`)."""
     from hermes.agent import checkpoints
     from hermes.rpc.handlers import local_models, table
     from hermes.rpc.handlers.attachments import Attachments
@@ -222,7 +224,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path), describe=describe)
-    indexes = IndexBuild(state.path, busy=lambda: bool(live.working()), report=partial(_indexing, streams))
+    indexes = IndexBuild(state.path, busy=lambda: bool(live.working()), report=partial(_indexing, streams),
+                         settle=index_settle)
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics, indexes=indexes,
