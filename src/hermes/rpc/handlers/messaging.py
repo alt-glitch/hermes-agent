@@ -3,7 +3,7 @@
 from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from hermes.plugins import management
+from hermes.plugins import CatalogEntry, catalog_entry, management
 from hermes.rpc import messaging as msg
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
@@ -69,17 +69,32 @@ _BADGES: dict[str, Literal["official", "verified"]] = {"included": "official", "
                                                        "verified": "verified"}
 
 
+def _first_sentence(text: str) -> str:
+    """main's plugin_catalog_presence.first_sentence: the description up to its first ". "."""
+    head, dot, _rest = " ".join(text.split()).partition(". ")
+    return f"{head}." if dot else head
+
+
+def _platform(row: CatalogEntry) -> msg.CatalogPlatform:
+    """One row as main's list reads the catalogue: its title (else its name) and its description's first
+    sentence. A port this release includes reads as the catalogue lists it, not as its manifest does."""
+    listed = catalog_entry(row.name) or row
+    return msg.CatalogPlatform(name=row.name, title=listed.title or listed.name,
+                               summary=_first_sentence(listed.description), badge=_BADGES[row.tier])
+
+
 def _available(call: Call[Services], listing: msg.MessagingChannels) -> tuple[msg.CatalogPlatform, ...]:
-    """main's "Available to install": the catalogue's official and verified messaging platforms that are
-    neither installed for the profile nor one of the platforms listed above. A plugin left out of this
-    version stays in the list; installing it says so (the plugin host's refusal)."""
+    """main's "Available to install" (catalog_platform_listing.available_catalog_platforms): the catalogue's
+    official and verified messaging platforms that are neither installed for the profile nor one of the platforms
+    listed above, each summed up in its first sentence, sorted by title. A plugin left out of this version stays
+    in the list; installing it says so (the plugin host's refusal)."""
     shown = {channel.platform for channel in listing.channels}
     installed = {row.id for row in management.installed(call.services.home)}
-    return tuple(msg.CatalogPlatform(name=row.name, title=row.title or row.name, summary=row.description,
-                                     badge=_BADGES[row.tier])
-                 for row in management.offers("", "all")
-                 if row.category == "platform" and row.tier in _BADGES
-                 and row.name not in installed and row.name not in shown)
+    rows = (_platform(row)
+            for row in management.offers("", "all")
+            if row.category == "platform" and row.tier in _BADGES
+            and row.name not in installed and row.name not in shown)
+    return tuple(sorted(rows, key=lambda row: row.title.lower()))
 
 
 def update(call: Call[Services], params: msg.UpdateChannel) -> msg.MessagingChannel:
