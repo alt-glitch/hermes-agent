@@ -12,6 +12,7 @@ const edit = (key: string, path: string, host_path = true, status: ToolState = '
     name: 'patch',
     arguments: '{}',
     result: '',
+    cut: null,
     status,
     end: null,
     progress: '',

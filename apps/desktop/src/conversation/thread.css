@@ -288,6 +288,38 @@
   overflow: auto;
 }
 
+/* main's ToolOutputPreviewBar: flex wrap, items center, justify between, gap 2, a top hairline, pt 1.5,
+   0.7rem meta text in the tertiary tone; the summary truncates, a failed read reads destructive. */
+.work-tool-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-stroke-tertiary);
+  font-size: calc(0.7rem * var(--conversation-meta-scale, 1));
+  color: var(--ui-text-tertiary);
+}
+
+.work-tool-preview-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-tool-preview-summary[data-failed='true'] {
+  color: var(--destructive);
+}
+
+.work-tool-preview-bar [data-slot='button'] {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 0.7rem;
+}
+
 .response-loading {
   display: flex;
   align-items: center;
