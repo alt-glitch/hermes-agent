@@ -21,7 +21,7 @@ import pytest
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.model import ChatRequest, Reasoning, RouteRequest, build_request, resolve
-from hermes.model.wire.gemini import SIGNATURE
+from hermes.model.wire.gemini import SIGNATURE, SKIP_SIGNATURE
 
 MAIN = (
     "import json, sys\n"
@@ -145,3 +145,81 @@ def test_every_request_is_one_the_api_takes() -> None:
 def test_the_v1_parameters_subset_takes_what_v1_refuses(schema: dict[str, Any]) -> None:
     refused = [r for r in judged(40, 7, [schema]) if r[2] == "v1"]
     assert not refused, refused[0][0]
+
+
+def _stream(rng: random.Random, step: int, gemini3: bool) -> tuple[list[dict[str, Any]], set[str]]:
+    """One reply as Gemini streams it: thought and text split over events, calls (Google signs the first call of
+    a step, or the text when there is none), a 2.x call sometimes sent again in a later event, then the finish."""
+    issued: set[str] = set()
+    events: list[dict[str, Any]] = []
+
+    def event(parts: list[dict[str, Any]], **extra: Any) -> None:
+        events.append({"candidates": [{"content": {"role": "model", "parts": parts}, **extra}]})
+
+    for piece in rng.sample(["weigh ", "it"], rng.randint(0, 2)):
+        event([{"text": piece, "thought": True}])
+    for piece in rng.choice([[], ["Look"], ["Lo", "ok", "ing é"]]):
+        event([{"text": piece}])
+    calls = []
+    for n in range(rng.randint(0, 3)):
+        call: dict[str, Any] = {"name": rng.choice(NAMES), "args": rng.choice([{}, {"command": "ls"}, {"n": [1]}])}
+        if gemini3:
+            call["id"] = f"fc{step}-{n}"
+        part: dict[str, Any] = {"functionCall": call}
+        if n == 0:
+            part["thoughtSignature"] = f"s{step}"
+            issued.add(f"s{step}")
+        calls.append(part)
+    if calls:
+        event(calls)
+        if not gemini3 and rng.random() < 0.3:
+            event(calls[-1:])   # a resend of the last call: the same arguments again
+    elif rng.random() < 0.7:
+        event([{"text": "", "thoughtSignature": f"t{step}"}])
+        issued.add(f"t{step}")
+    events.append({"candidates": [{"content": {"role": "model", "parts": []}, "finishReason": "STOP"}],
+                   "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "totalTokenCount": 13}})
+    return events, issued
+
+
+@requires_baseline
+def test_a_streamed_turn_replays_as_the_api_takes_it() -> None:
+    """Gemini's stream folded by `Accumulator`, kept by the agent's `Transcript`, sent again by `build_request`:
+    Gemini 3 takes the replay only if each step's first call carries the signature Google issued for it."""
+    from hermes.agent import Transcript, UserMessage
+    from hermes.model.wire.gemini import Accumulator
+    from hermes.tools import Status, ToolOutcome
+
+    rng = random.Random(1219)
+    cases = []
+    for _ in range(400):
+        model, version = rng.choice(ROUTES)
+        gemini3 = model.startswith("gemini-3")
+        route = resolve(RouteRequest(provider="gemini", model=model, api_key="AIza-k", base_url=f"{HOST}/{version}"),
+                        {})
+        transcript = Transcript("sys")
+        issued: set[str] = set()
+        for turn in range(rng.randint(1, 3)):
+            transcript.append_user(UserMessage.typed(rng.choice(TEXTS[1:])))
+            for step in range(rng.randint(1, 3)):   # each request: after the user's words, then after results
+                body = dict(build_request(route, ChatRequest(transcript.wire(), (), session_id="s")).body)
+                cases.append({"body": body, "version": version, "model": model, "issued": sorted(issued)})
+                sent = {part["thoughtSignature"] for content in body["contents"] for part in content["parts"]
+                        if "thoughtSignature" in part}
+                # every call Google signed goes back with its own signature; nothing is invented
+                assert {sig for sig in issued if sig.startswith("s")} <= sent <= issued | {SKIP_SIGNATURE}, (sent,
+                                                                                                          issued)
+                events, signed = _stream(rng, turn * 10 + step, gemini3)
+                issued |= signed
+                folding = Accumulator()
+                for event in events:
+                    folding.feed(event)
+                calls = transcript.append_assistant(folding.finish_turn())
+                for call in calls:
+                    transcript.start(call.id)
+                    transcript.add_result(call.id, ToolOutcome(rng.choice(TEXTS[1:]), Status.OK))
+                if not calls:
+                    break   # the reply ended the turn
+    verdicts = run_baseline(MAIN, cases)
+    refused = [(v, c["model"], c["body"]["contents"]) for v, c in zip(verdicts, cases, strict=True) if v]
+    assert not refused, f"{len(refused)} of {len(cases)} refused; first: {json.dumps(refused[:1])[:3000]}"
