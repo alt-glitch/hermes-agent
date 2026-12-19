@@ -56,7 +56,7 @@ from hermes.slash.reports import Facts
 from hermes.slash.session import SideAnswer, Stopped
 from hermes.slash.skills import offered_view
 from hermes.store import lineage
-from hermes.store.session_export import record
+from hermes.store.session_export import TooLarge, record
 from hermes.store.sessions import SessionReader, SessionStore
 
 if TYPE_CHECKING:
@@ -345,11 +345,15 @@ class ServerHost:
         if self._session is not None and (reloaded.added or reloaded.removed):
             self._services.engine.note_next(self._session, skills_reloaded(reloaded.added, reloaded.removed))
 
-    def session_record(self) -> dict[str, Any] | None:
-        """`/save`: the conversation's export record as stored (`hermes sessions export`'s, for one session)."""
+    def session_record(self, limit: int = 0) -> dict[str, Any] | None:
+        """`/save`: the conversation's export record as stored (`hermes sessions export`'s, for one session);
+        `TooLarge` past *limit* stored rows (0: none), counted before anything is built."""
         if self._session is None:
             return None
-        dump = SessionReader(self._services.catalog.db).dump(stored_session_id(self._session))
+        reader, stored = SessionReader(self._services.catalog.db), stored_session_id(self._session)
+        if limit and reader.message_rows(stored, limit + 1) > limit:
+            raise TooLarge(stored, limit)
+        dump = reader.dump(stored)
         return None if dump is None else record(dump, stored_tools=False)
 
     def workdir(self) -> Path:

@@ -7,17 +7,20 @@ it): a `sessions.export` for the client to write is not built. A chat's `/save` 
 not built (`Say` carries no file yet).
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
 from hermes.core.paths import expand_user
 from hermes.services.session_save import Refused, default_name, parse, redacted, render, saved
 from hermes.slash.reply import Call, Host, Reply, Tone
+from hermes.store.session_export import TooLarge, export_limit
 
 
 class Saves(Host, Protocol):
-    def session_record(self) -> dict[str, Any] | None:
-        """The conversation's export record (`hermes.store.session_export.record`), None when nothing is stored."""
+    def session_record(self, limit: int = 0) -> dict[str, Any] | None:
+        """The conversation's export record (`hermes.store.session_export.record`), None when nothing is stored;
+        `TooLarge` past *limit* stored messages (0: no limit)."""
         ...
 
     def workdir(self) -> Path:
@@ -30,7 +33,14 @@ def save_app(call: Call[Saves]) -> Reply:
     found = parse(call.args, default_format="json")
     if isinstance(found, Refused):
         return Reply.say(f"failed to save: {found.reason}", tone=Tone.ERROR)
-    record = host.session_record()
+    # A JSON snapshot carries every stored row and is built in memory: capped as `hermes sessions export` is
+    # (`main`'s `load_save_snapshot`); a transcript is not.
+    sessions = host.config.get("sessions")
+    limit = export_limit(sessions.get("max_export_messages") if isinstance(sessions, Mapping) else None)
+    try:
+        record = host.session_record(limit if found.format == "json" else 0)
+    except TooLarge as error:
+        return Reply.say(f"failed to save: {error}", tone=Tone.ERROR)
     if record is None or not record["messages"]:
         return Reply.say("no conversation yet")
     record = saved(record)

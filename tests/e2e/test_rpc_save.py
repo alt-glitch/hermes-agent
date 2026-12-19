@@ -47,3 +47,17 @@ def test_save_writes_the_conversation_where_mains_terminal_ui_does(stdio: Any, t
 
     assert _said(peer, "/save yaml", "tea") == ("failed to save: Unknown format 'yaml' — expected one of: json, md, "
                                                 "html")
+
+
+def test_a_json_save_past_the_export_cap_is_refused_as_main_refuses_it(stdio: Any, tmp_path: Path) -> None:
+    """`sessions.max_export_messages` caps a JSON snapshot (built in memory) as it caps `hermes sessions export`;
+    a transcript is not capped (`main`'s `load_save_snapshot`)."""
+    peer, _log = stdio([{"text": "Noted."}])
+    with (tmp_path / "home" / "config.yaml").open("a") as config:
+        config.write("sessions:\n  max_export_messages: 1\n")
+    peer.call("session.follow", {"session": "tea"})
+    peer.call("turn.send", {"session": "tea", "request": "t-1", "text": "hello", "create": {"source": "tui"}})
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
+    said = _said(peer, "/save json", "tea")
+    assert said.startswith("failed to save: Session '") and "has more than 1 exportable messages" in said
+    assert _said(peer, "/save md", "tea").startswith("conversation saved to: ")

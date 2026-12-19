@@ -13,6 +13,30 @@ from typing import Any
 
 from hermes.store.session_dump import SessionDump
 
+DEFAULT_MAX_MESSAGES = 20_000   # `sessions.max_export_messages` when unset: a JSON record is built in memory
+
+
+class TooLarge(ValueError):
+    """A JSON export refused: the session has more stored messages than `sessions.max_export_messages`
+    (`main`'s `ExportTooLarge`, its words)."""
+
+    def __init__(self, session_id: str, limit: int) -> None:
+        super().__init__(f"Session '{session_id}' has more than {limit:,} exportable messages; the JSON/JSONL backup is"
+                         " built in memory and capped per session. Use the dashboard Sessions page's streaming Export"
+                         " action, or set sessions.max_export_messages: 0 in config.yaml to disable the guard.")
+
+
+def export_limit(value: object) -> int:
+    """`sessions.max_export_messages` as set (0 turns the guard off); the default when unset, unreadable or
+    negative."""
+    if value is None:
+        return DEFAULT_MAX_MESSAGES
+    try:
+        limit = int(value)  # ty: ignore[invalid-argument-type]
+    except (TypeError, ValueError, OverflowError):
+        return DEFAULT_MAX_MESSAGES
+    return limit if limit >= 0 else DEFAULT_MAX_MESSAGES
+
 # The `sessions` columns a backup carries, in table order (the lineage columns are derived).
 COLUMNS = (
     "id", "runtime_revision", "runtime_generation", "source", "created_source", "user_id", "session_key", "chat_id",

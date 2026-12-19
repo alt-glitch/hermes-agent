@@ -10,7 +10,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
-from hermes.store.session_export import record
+from hermes.store.session_export import DEFAULT_MAX_MESSAGES, TooLarge, export_limit, record
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from hermes.store.session_dump import SessionMatch
     from hermes.store.sessions import SessionReader
 
-DEFAULT_MAX_MESSAGES = 20_000
 BARE_LIMIT = 100_000
 
 
@@ -89,9 +88,7 @@ def _choose(ctx: Context[SessionsExport], reader: SessionReader, match: SessionM
     ids = reader.recent_ids(BARE_LIMIT) if ids is None else ids
     for sid in ids if cap else ():
         if reader.message_rows(sid, cap + 1) > cap:  # each record is built in memory
-            print(f"Error: Session '{sid}' has more than {cap:,} exportable messages; the JSON/JSONL backup is"
-                  " built in memory and capped per session. Use the dashboard Sessions page's streaming Export"
-                  " action, or set sessions.max_export_messages: 0 in config.yaml to disable the guard.")
+            print(f"Error: {TooLarge(sid, cap)}")
             return 1
     return ids
 
@@ -114,10 +111,9 @@ def max_messages(ctx: Context[SessionsExport]) -> int:
 
     try:
         value = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get).get("sessions.max_export_messages")
-        limit = DEFAULT_MAX_MESSAGES if value is None else int(value)
     except Exception:  # any unreadable setting means the default guard
         return DEFAULT_MAX_MESSAGES
-    return limit if limit >= 0 else DEFAULT_MAX_MESSAGES
+    return export_limit(value)
 
 
 def default_name(session_id: object) -> str:
