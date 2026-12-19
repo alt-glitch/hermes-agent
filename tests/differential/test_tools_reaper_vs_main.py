@@ -33,10 +33,11 @@ def run(c, **kw):
 first = run("mkdir -p sub && cd sub && export X=1 && echo started")
 bg = run("echo from-bg-job", background=True)
 waited = json.loads(_handle_process({"action": "wait", "session_id": bg["session_id"], "timeout": 10}, task_id=T))
+kept = run("echo X=$X")["output"]
 _cleanup_inactive_envs(0)
 after = run("pwd; echo X=$X")
 log = json.loads(_handle_process({"action": "log", "session_id": bg["session_id"]}, task_id=T))
-print(json.dumps({"first": first["output"], "after": after["output"].replace(d, "<dir>"),
+print(json.dumps({"first": first["output"], "kept": kept, "after": after["output"].replace(d, "<dir>"),
                   "after_keys": sorted(after), "waited": waited["status"], "log": log["output"]}))
 """
 
@@ -51,12 +52,13 @@ def _ours(ctx: ToolContext) -> dict[str, object]:
     first = run("mkdir -p sub && cd sub && export X=1 && echo started")
     bg = run("echo from-bg-job", background=True)
     waited = manage(action="wait", session_id=bg["session_id"], timeout=10)
+    kept = run("echo X=$X")["output"]
     before = environment.active(ctx.state)
     assert environment.reap(ctx.state, time.monotonic() + 301), "the idle environment was not closed"
     assert before is not None and environment.active(ctx.state) is None
     after = run("pwd; echo X=$X")
     log = manage(action="log", session_id=bg["session_id"])
-    return {"first": first["output"], "after": after["output"].replace(str(ctx.cwd), "<dir>"),
+    return {"first": first["output"], "kept": kept, "after": after["output"].replace(str(ctx.cwd), "<dir>"),
             "after_keys": sorted(after), "waited": waited["status"], "log": log["output"]}
 
 
@@ -71,4 +73,4 @@ def test_an_idle_environment_is_closed_and_the_next_command_finds_what_mains_fin
     theirs_dir.mkdir()
     theirs = run_baseline(MAIN, {"dir": str(theirs_dir)})
     assert ours == theirs
-    assert ours["after"] == "<dir>/sub\nX="
+    assert ours["kept"] == "X=1" and ours["after"] == "<dir>/sub\nX="   # the export went with the reap

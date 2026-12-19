@@ -89,27 +89,23 @@ def test_directory_and_exports_carry_inside_the_container(throwaway: ToolContext
     assert run(throwaway, command="echo next")["output"] == "next"
 
 
-def test_the_idle_reaper_keeps_the_conversations_files_in_docker_as_main_does(tmp_path: Path) -> None:
-    """main's reaper with docker (probed through b.sh): the container is left running and the next command finds
-    the directory the conversation was in, files and all, and a finished job's log. Here a persistent container is
-    reaped the same way (closed, kept running, found again: a fresh shell); a throwaway one, which `close` removes,
-    is not reaped at all, so its files stay too."""
+def test_the_idle_reaper_leaves_docker_environments_and_their_files(tmp_path: Path) -> None:
+    """Only the local terminal is reaped for now: a docker environment, kept or throwaway, stays as it was (its
+    shell, its directory, its files), so the readers that never make an environment still find it. main keeps the
+    container and its files too (probed through b.sh, both container_persistent settings)."""
     from hermes.tools.exec import environment
 
     profile = _profile("reap", tmp_path)
     kept = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
     throwaway = _context(tmp_path / "t", "  container_persistent: false\n  docker_network: false\n")
     try:
-        for ctx, reaped in ((kept, True), (throwaway, False)):
+        for ctx in (kept, throwaway):
             made = run(ctx, command="mkdir -p /root/proj && cd /root/proj && export K=v && echo made")
             assert made["cwd"] == "/root/proj"
-            sid = run(ctx, command="echo from-bg-job", background=True)["session_id"]
-            waited = json.loads(process_manage({"action": "wait", "session_id": sid, "timeout": 30}, ctx))
-            assert waited["status"] == "exited"
-            assert environment.reap(ctx.state, time.monotonic() + 301) is reaped
+            assert not environment.reap(ctx.state, time.monotonic() + 301)
+            assert environment.active(ctx.state) is not None
             assert run(ctx, command='pwd; ls -d /root/proj 2>&1; echo "K=$K"') == {
-                "output": f"/root/proj\n/root/proj\nK={'' if reaped else 'v'}", "exit_code": 0, "error": None}
-            assert json.loads(process_manage({"action": "log", "session_id": sid}, ctx))["output"] == "from-bg-job"
+                "output": "/root/proj\n/root/proj\nK=v", "exit_code": 0, "error": None}
     finally:
         kept.state.close()
         throwaway.state.close()

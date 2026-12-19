@@ -310,28 +310,27 @@ def _conversations(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
 # environment unused for longer than `terminal.lifetime_seconds` is closed and made again on its next use. What
 # `main` shows then, probed through b.sh: the next command runs where the conversation was (the directory is the
 # conversation's, `ConversationState.workdir`), in a fresh shell (exports gone), with no note; finished jobs still
-# read. A persistent docker container stays running (its `close` keeps it, as `main`'s cleanup does); an
-# environment whose files would go with it is left (`_files_outlive_close`). Never while a call holds it (`held`)
-# or a job of its own still runs. Each
+# read. Only the local terminal for now (`_reapable`). Never while a call holds it (`held`) or a job of its own
+# still runs. Each
 # environment arms its own timer when its last call ends (as the browser's idle timer), not one sweep for all.
 
 # A conversation whose jobs still run is looked at again this often (`main`'s reaper pass).
 _RECHECK = units.seconds(60)
 
 
-def _files_outlive_close(policy: TerminalPolicy) -> bool:
-    """Whether what the conversation made in the environment is still there after `close`: on this computer and
-    an ssh host, yes; a docker container is kept running when it persists (`Docker.close` keeps it, as `main`'s
-    cleanup does with `docker_persist_across_processes`, its default, whatever `container_persistent` says: `main`
-    reattaches to it and its files are there, probed). A throwaway container here, a cloud sandbox or a plugin's
-    backend would take the conversation's files with it, which `main`'s reaper does not do by default: not reaped."""
-    return policy.backend in ("local", "ssh") or (
-        policy.backend == "docker" and policy.container_persistent and policy.docker_persist_across_processes)
+def _reapable(policy: TerminalPolicy) -> bool:
+    """Only this computer's terminal is closed when idle for now. Elsewhere the readers that never make an
+    environment (path completion, `_attached`; the desktop's file references, `terminal_source`) would find none
+    after a reap and refuse until the next command, and a file listed before it would no longer resolve; a
+    throwaway container, a cloud sandbox or a plugin's backend would also take the conversation's files, which
+    `main`'s reaper does not (it keeps docker containers running and reattaches, probed). Those wait for readers
+    that make the environment again (plan, Next)."""
+    return policy.backend == "local"
 
 
 def _arm(env: Environment, state: ConversationState, delay: units.Seconds) -> None:
     """Under the conversation's lock: `reap` it after *delay*, in place of any earlier timer."""
-    if not _files_outlive_close(env.policy):
+    if not _reapable(env.policy):
         return
     if env.idle is not None:
         env.idle.cancel()
@@ -344,7 +343,7 @@ def reap(state: ConversationState, now: float) -> bool:
     """Close the conversation's environment if it has been idle past its lifetime at monotonic time *now*."""
     with _lock(state):
         env: Environment | None = state.extra.get(_ENV)
-        if env is None or env.calls or not _files_outlive_close(env.policy):   # a call holding it arms a timer
+        if env is None or env.calls or not _reapable(env.policy):   # a call holding it arms a timer
             return False
         if (idle := now - env.used) <= env.policy.lifetime_seconds:
             _arm(env, state, units.seconds(env.policy.lifetime_seconds - idle + 1))   # not due yet: look again then
@@ -354,7 +353,8 @@ def reap(state: ConversationState, now: float) -> bool:
             env.used = now   # its jobs would die with it: `main` counts them as activity
             _arm(env, state, _RECHECK)
             return False
-        del state.extra[_ENV]
+        if state.extra.pop(_ENV, None) is not env:   # the conversation's close took it first (it does not lock)
+            return False
     try:
         env.close()
     except (BackendError, OSError) as exc:
