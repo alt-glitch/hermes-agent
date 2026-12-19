@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
     from hermes.gateway.listener.server import Handler
+    from hermes.gateway.send_rules import Chat, Unclaimed
 
 __all__ = ["Adapter", "Command", "Factory", "Fatal", "ObservesReactions", "PlatformSpec", "ReactionObserver",
            "SendsAlone", "Sink"]
@@ -156,6 +157,18 @@ class PlatformSpec:
     home: str | None = None
     """The home channel when neither `home_env`, config.yaml nor `home_default` sets one (`main`'s mobile push
     seeds `device`)."""
+
+    # What a one-off send needs (`hermes.gateway.outbound`, `hermes.gateway.send_rules`)
+    targets: Callable[[str], "Chat | Unclaimed | None"] | None = field(default=None, compare=False, repr=False)
+    """The platform's own target syntax (`main`'s `target_ref_syntax_fn`); None: the generic id shapes only."""
+    phone_targets: bool = False
+    """An E.164 number (`+15551234567`) is a chat (`main`'s `_PHONE_PLATFORMS`)."""
+    caption_chars: int | None = None
+    """How many characters a file's caption holds, when fewer than a message (Telegram's 1024)."""
+    quiet: Callable[[Mapping[str, object], Mapping[str, str]], bool] | None = field(default=None, compare=False,
+                                                                                 repr=False)
+    """Whether a one-off send goes without a notification, from (config tree, environment) (`main`'s Telegram
+    `important` push mode); None: it rings."""
 
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""

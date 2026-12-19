@@ -30,19 +30,14 @@ from hermes.gateway.delivery import files
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.inbound import media
 from hermes.gateway.process.serve import load_config, profile_environ
+from hermes.gateway.send_rules import Chat, Unclaimed
 from hermes.gateway.types import ChatRef, ChatType, MediaKind, Outcome, ReplyTarget, ids
 from hermes.plugins import Plugins, has_any, platform_specs
 
 log = logging.getLogger("hermes.gateway.outbound")
 
-# `main`'s targets.py and the official platforms' `target_ref_syntax_fn`
-_PHONE_PLATFORMS = frozenset({"photon", "signal", "sms", "whatsapp"})
+# `main`'s targets.py
 _E164 = re.compile(r"^\s*\+(\d{7,15})\s*$")
-_TELEGRAM = re.compile(r"^\s*(-?\d+)(?::(\d+))?\s*$")
-_TELEGRAM_USERNAME = re.compile(r"@[A-Za-z0-9_]{4,32}")
-_EMAIL = re.compile(r"^\s*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\s*$")
-_WHATSAPP_JID = re.compile(r"^\s*[\w-]+@(?:g\.us|s\.whatsapp\.net|lid|broadcast|newsletter)\s*$", re.IGNORECASE)
-_PHOTON_DM = re.compile(r"^any;-;\+\d{6,}$")
 _HOME_ENV_OVERRIDES = {"email": "EMAIL_HOME_ADDRESS"}
 
 
@@ -77,38 +72,20 @@ class Refused:
         return self.delivery == "none"
 
 
-class _Unresolved(Exception):
-    pass
-
-
-def explicit(platform: str, ref: str) -> tuple[str, str | None] | None:
-    """(chat, thread) when *ref* has *platform*'s own id shape (`main`'s `_parse_target_ref` with the official
-    platforms' target syntax first); None when it would need the channel directory. A Signal `group:` with no id
-    is no target at all (`_Unresolved`)."""
-    match platform:
-        case "telegram":
-            if found := _TELEGRAM.fullmatch(ref):
-                return found.group(1), found.group(2)
-            value = ref.strip()
-            if _TELEGRAM_USERNAME.fullmatch(value):
-                return value, None
-        case "email" if _EMAIL.fullmatch(ref):
-            return ref.strip(), None
-        case "whatsapp" if _WHATSAPP_JID.fullmatch(ref):
-            return ref.strip(), None
-        case "photon" if _PHOTON_DM.fullmatch(ref):
-            return ref.strip(), None
-        case "ntfy" if ref.strip():
-            return ref.strip(), None
-        case "signal" if ref.strip().startswith("group:"):
-            group = ref.strip()[len("group:"):].strip()
-            if not group:
-                raise _Unresolved
-            return f"group:{group}", None
-    if platform in _PHONE_PLATFORMS and _E164.fullmatch(ref):
+def explicit(spec: PlatformSpec, ref: str) -> Chat | None:
+    """(chat, thread) when *ref* has *spec*'s own id shape (`main`'s `_parse_target_ref`: the platform's target
+    syntax first, then E.164 numbers on the phone platforms, bare numeric ids, Matrix `!room`/`@user`, XMPP JIDs);
+    None when it would need the channel directory."""
+    if spec.targets is not None:
+        claimed = spec.targets(ref)
+        if isinstance(claimed, Unclaimed):
+            return None
+        if claimed is not None:
+            return claimed
+    if spec.phone_targets and _E164.fullmatch(ref):
         return ref.strip(), None
-    if (ref.lstrip("-").isdigit() or (platform == "matrix" and ref.startswith(("!", "@")))
-            or (platform == "xmpp" and "@" in ref)):
+    if (ref.lstrip("-").isdigit() or (spec.name == "matrix" and ref.startswith(("!", "@")))
+            or (spec.name == "xmpp" and "@" in ref)):
         return ref, None
     return None
 
@@ -120,17 +97,22 @@ async def send(home: Home, environ: Mapping[str, str], target: str, message: str
         return Refused("Both 'target' and 'message' are required")
     name, _, ref = target.partition(":")
     name, ref = name.strip().lower(), ref.strip()
-    spec = _spec(home, environ, name)
-    if isinstance(spec, Refused):
-        return spec
-    chat: tuple[str, str | None] | None = None
+    with contextlib.ExitStack() as held:   # a plugin's platform stays loaded while its adapter sends
+        spec = _spec(home, environ, name, held)
+        if isinstance(spec, Refused):
+            return spec
+        return await _send(home, environ, spec, name, ref, message)
+
+
+async def _send(home: Home, environ: Mapping[str, str], spec: PlatformSpec, name: str, ref: str,
+                message: str) -> Delivered | Refused:
+    chat: Chat | None = None
     if ref:
-        try:
-            chat = explicit(name, ref)
-        except _Unresolved:
-            chat = None
+        chat = explicit(spec, ref)
         if chat is None:
-            return Refused(f"Could not resolve '{ref}' on {name}. Run `hermes send --list` to see available targets.")
+            hint = ("The plugin parser did not recognize it and no channel-directory entry matched."
+                    if name not in platforms.BY_NAME else "Run `hermes send --list` to see available targets.")
+            return Refused(f"Could not resolve '{ref}' on {name}. {hint}")
     own = profile_environ(home, environ)
     tree, user = load_config(home, own, quiet=True)
     configured = platform_settings(tree, user, own, spec.name, spec.env, spec.env_prefix, home_env=spec.home_env,
@@ -149,37 +131,23 @@ async def send(home: Home, environ: Mapping[str, str], target: str, message: str
                 str(configured.home_channel.thread_id) if configured.home_channel.thread_id is not None else None)
     settings = GatewaySettings.parse(tree, own)
     found, text = media.directives(message, home=home, policy=settings.media)
-    return await _deliver(home, spec, configured, chat, text, found, used_home, silent=_silent(name, tree, own))
+    quiet = spec.quiet is not None and spec.quiet(tree, own)
+    return await _deliver(home, spec, configured, chat, text, found, used_home, silent=quiet)
 
 
-def _silent(name: str, tree: Mapping[str, object], environ: Mapping[str, str]) -> bool:
-    """`main`'s Telegram push mode for a send nobody asked to ring: `HERMES_TELEGRAM_NOTIFICATIONS`, else
-    `display.platforms.telegram.notifications`; `important` (the default, and any unknown value) sends it silently,
-    `all` rings (`telegram_outbound.resolve_notifications_mode`, `notification_kwargs`)."""
-    if name != "telegram":
-        return False
-    mode = environ.get("HERMES_TELEGRAM_NOTIFICATIONS", "").strip().lower()
-    if not mode:
-        display = tree.get("display")
-        per = display.get("platforms") if isinstance(display, Mapping) else None
-        own = per.get("telegram") if isinstance(per, Mapping) else None
-        raw = own.get("notifications") if isinstance(own, Mapping) else None
-        mode = "" if raw is None else str(raw).strip().lower()
-    return mode != "all"
-
-
-def _spec(home: Home, environ: Mapping[str, str], name: str) -> PlatformSpec | Refused:
+def _spec(home: Home, environ: Mapping[str, str], name: str, held: contextlib.ExitStack) -> PlatformSpec | Refused:
+    """The platform named *name*: a built-in one, else an enabled plugin's (its plugins stay open on *held*)."""
     if (spec := platforms.BY_NAME.get(name)) is not None:
         return spec
     for slot in platforms.LEFT_OUT:
         if slot.name == name:
             return Refused(slot.notice())
     if has_any(home):
-        with contextlib.closing(Plugins.open(home, environ)) as plugins:
-            specs, _clashes = platform_specs(plugins, frozenset(platforms.BY_NAME))
-            for spec in specs:
-                if spec.name == name:
-                    return spec
+        plugins = held.enter_context(contextlib.closing(Plugins.open(home, environ)))
+        specs, _clashes = platform_specs(plugins, frozenset(platforms.BY_NAME))
+        for spec in specs:
+            if spec.name == name:
+                return spec
     return Refused(f"Unknown or unregistered plugin platform: {name}")
 
 
@@ -221,16 +189,15 @@ def _secret_sources(user: Mapping[str, object]) -> str:
 
 _CAPTIONABLE = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".mov", ".avi", ".mkv", ".webm",
                           ".3gp", ".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xlsx", ".zip"})
-_CAPTION_CHARS = {"telegram": 1024}   # Telegram's caption limit; elsewhere the platform's message limit
 
 
-def _caption(text: str, found: list[media.Directive], platform: str, lane: Lane) -> str | None:
+def _caption(text: str, found: list[media.Directive], spec: PlatformSpec, lane: Lane) -> str | None:
     """The words as the caption of the one file they come with, when that file takes one and they fit; None when
     they go as their own message (more than one file, a voice or audio note, too long, no words)."""
     words = text.strip()
     if (not words or len(found) != 1 or found[0].kind in (MediaKind.VOICE, MediaKind.AUDIO)
             or found[0].path.suffix.lower() not in _CAPTIONABLE
-            or len(words) > _CAPTION_CHARS.get(platform, lane.caps.max_len)):
+            or len(words) > (spec.caption_chars or lane.caps.max_len)):
         return None
     return words
 
@@ -244,7 +211,7 @@ def _refused(spec: PlatformSpec, reply: Reply) -> Refused:
                    delivery, landed)
 
 
-async def _deliver(home: Home, spec: PlatformSpec, configured: PlatformSettings, chat: tuple[str, str | None],
+async def _deliver(home: Home, spec: PlatformSpec, configured: PlatformSettings, chat: Chat,
                    text: str, found: list[media.Directive], used_home: bool, *, silent: bool) -> Delivered | Refused:
     try:
         adapter = spec.load()(configured, home)
@@ -265,7 +232,7 @@ async def _deliver(home: Home, spec: PlatformSpec, configured: PlatformSettings,
         target = ReplyTarget(ChatRef(spec.name, ids.chat_id(chat_id), ChatType.DM,
                                      thread_id=ids.thread_id(thread_id) if thread_id is not None else None))
         message_id: str | None = None
-        caption = _caption(text, found, spec.name, lane)
+        caption = _caption(text, found, spec, lane)
         if caption is not None:   # the words ride on the one file (`main`'s `_media_caption_split`)
             text = ""
         if text.strip():

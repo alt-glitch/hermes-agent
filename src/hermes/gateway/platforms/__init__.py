@@ -7,13 +7,15 @@ speaks the Bot API over HTTPS with the standard library.
 
 from dataclasses import dataclass
 
+from hermes.gateway import send_rules
 from hermes.gateway.adapter import PlatformSpec
 
 SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="telegram", label="Telegram", factory="hermes.gateway.platforms.telegram:create",
                  env_prefix="TELEGRAM", env=("TELEGRAM_BOT_TOKEN",), allowlist_silences_pairing=True,
                  reactions=("👀", "👍", "👎"), extra="telegram",
-                 display={"tool_progress": "off", "busy_ack_detail": False}),
+                 display={"tool_progress": "off", "busy_ack_detail": False},
+                 targets=send_rules.telegram, caption_chars=1024, quiet=send_rules.telegram_quiet),
     PlatformSpec(name="slack", label="Slack", factory="hermes.gateway.platforms.slack:create", env_prefix="SLACK",
                  env=("SLACK_BOT_TOKEN",), allowlist_silences_pairing=True, tier="medium", lock_env="SLACK_APP_TOKEN",
                  thread_follows=True,
@@ -24,11 +26,12 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="email", label="Email", factory="hermes.gateway.platforms.email:create", env_prefix="EMAIL",
                  env=("EMAIL_ADDRESS",), tier="minimal", home_env="EMAIL_HOME_ADDRESS",
                  allowlist_silences_pairing=True, stranger="ignore", fold_ids=True,
-                 requires=("EMAIL_ADDRESS", "EMAIL_PASSWORD", "EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST")),
+                 requires=("EMAIL_ADDRESS", "EMAIL_PASSWORD", "EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST"),
+                 targets=send_rules.email),
     PlatformSpec(name="sms", label="SMS (Twilio)", factory="hermes.gateway.platforms.sms:create", env_prefix="SMS",
-                 env=("TWILIO_ACCOUNT_SID",), tier="minimal", allowlist_silences_pairing=True),
+                 env=("TWILIO_ACCOUNT_SID",), tier="minimal", allowlist_silences_pairing=True, phone_targets=True),
     PlatformSpec(name="ntfy", label="ntfy", factory="hermes.gateway.platforms.ntfy:create", env_prefix="NTFY",
-                 env=("NTFY_TOPIC",), tier="", home_default="NTFY_TOPIC"),
+                 env=("NTFY_TOPIC",), tier="", home_default="NTFY_TOPIC", targets=send_rules.ntfy),
     PlatformSpec(name="irc", label="IRC", factory="hermes.gateway.platforms.irc:create", env_prefix="IRC",
                  env=("IRC_SERVER",), tier="", home_default="IRC_CHANNEL", fold_ids=True, lock="identity"),
     PlatformSpec(name="discord", label="Discord", factory="hermes.gateway.platforms.discord:create",
@@ -36,7 +39,7 @@ SPECS: tuple[PlatformSpec, ...] = (
                  reactions=("👀", "✅", "❌"), display={"reasoning_style": "subtext"}),
     PlatformSpec(name="whatsapp", label="WhatsApp", factory="hermes.gateway.platforms.whatsapp:create",
                  env_prefix="WHATSAPP", env=("WHATSAPP_ENABLED",), tier="medium", allowlist_silences_pairing=True,
-                 lock="identity"),
+                 lock="identity", targets=send_rules.whatsapp, phone_targets=True),
     PlatformSpec(name="whatsapp_cloud", label="WhatsApp Business (Cloud)",
                  factory="hermes.gateway.platforms.whatsapp_cloud:create", env_prefix="WHATSAPP_CLOUD",
                  env=("WHATSAPP_CLOUD_PHONE_NUMBER_ID", "WHATSAPP_CLOUD_ACCESS_TOKEN"), tier="low",
@@ -47,7 +50,7 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="signal", label="Signal", factory="hermes.gateway.platforms.signal:create", env_prefix="SIGNAL",
                  env=("SIGNAL_HTTP_URL",), tier="low", allowlist_silences_pairing=True, lock="identity",
                  requires=("SIGNAL_HTTP_URL", "SIGNAL_ACCOUNT"),
-                 reactions=("👀", "✅", "❌")),
+                 reactions=("👀", "✅", "❌"), targets=send_rules.signal, phone_targets=True),
     PlatformSpec(name="bluebubbles", label="BlueBubbles (iMessage)",
                  factory="hermes.gateway.platforms.bluebubbles:create", env_prefix="BLUEBUBBLES",
                  env=("BLUEBUBBLES_SERVER_URL", "BLUEBUBBLES_PASSWORD"), tier="low", allowlist_silences_pairing=True,
@@ -74,7 +77,7 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env_prefix="SIMPLEX", env=("SIMPLEX_WS_URL",), tier="", lock="identity"),
     PlatformSpec(name="photon", label="iMessage via Photon", factory="hermes.gateway.platforms.photon:create",
                  env_prefix="PHOTON", env=("PHOTON_PROJECT_ID", "PHOTON_PROJECT_SECRET"), tier="low",
-                 reactions=("👀", "👍", "👎")),
+                 reactions=("👀", "👍", "👎"), targets=send_rules.photon, phone_targets=True),
     PlatformSpec(name="buzz", label="Buzz", factory="hermes.gateway.platforms.buzz:create", env_prefix="BUZZ",
                  env=("BUZZ_RELAY_URL",), tier="medium", lock="identity"),
     PlatformSpec(name="a2a", label="A2A", factory="hermes.gateway.platforms.a2a:create", env_prefix="A2A",

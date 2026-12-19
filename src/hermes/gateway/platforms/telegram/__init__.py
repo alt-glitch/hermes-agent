@@ -357,8 +357,8 @@ class TelegramAdapter:
         except OSError as error:
             return SendResult.refused(f"cannot read {path}: {error}")
         chat, thread = _where(out.target.chat)
-        caption, mode = _caption(out.file.caption or "")
-        upload = _Upload(chat, data, path.name, caption, mode, out.silent, thread, _reply_to(out.target))
+        caption, html = _caption(out.file.caption or "")
+        upload = _Upload(chat, data, path.name, caption, html, out.silent, thread, _reply_to(out.target))
         result = await self._one(lambda: upload.send(self.bot, out.file.kind if out.file else MediaKind.DOCUMENT))
         if out.file.kind is MediaKind.IMAGE and result.outcome.value == "refused" and result.retry_after is None \
                 and not result.gone:
@@ -464,7 +464,7 @@ class _Upload:
     data: bytes
     name: str
     caption: str   # "" for none
-    parse_mode: str | None
+    html: bool     # the caption is Telegram HTML (else plain text)
     silent: bool
     thread: int | None
     reply: ReplyParameters | None
@@ -473,38 +473,38 @@ class _Upload:
         match kind:
             case MediaKind.IMAGE:
                 return await bot.send_photo(self.chat, self.data, caption=self.caption or None,
-                                            parse_mode=self.parse_mode, filename=self.name,
+                                            parse_mode="HTML" if self.html else None, filename=self.name,
                                             disable_notification=self.silent, message_thread_id=self.thread,
                                             reply_parameters=self.reply)
             case MediaKind.VOICE:
                 return await bot.send_voice(self.chat, self.data, caption=self.caption or None,
-                                            parse_mode=self.parse_mode, filename=self.name,
+                                            parse_mode="HTML" if self.html else None, filename=self.name,
                                             disable_notification=self.silent, message_thread_id=self.thread,
                                             reply_parameters=self.reply)
             case MediaKind.AUDIO:
                 return await bot.send_audio(self.chat, self.data, caption=self.caption or None,
-                                            parse_mode=self.parse_mode, filename=self.name,
+                                            parse_mode="HTML" if self.html else None, filename=self.name,
                                             disable_notification=self.silent, message_thread_id=self.thread,
                                             reply_parameters=self.reply)
             case MediaKind.VIDEO:
                 return await bot.send_video(self.chat, self.data, caption=self.caption or None,
-                                            parse_mode=self.parse_mode, filename=self.name,
+                                            parse_mode="HTML" if self.html else None, filename=self.name,
                                             disable_notification=self.silent, message_thread_id=self.thread,
                                             reply_parameters=self.reply)
             case _:
                 return await bot.send_document(self.chat, self.data, caption=self.caption or None,
-                                               parse_mode=self.parse_mode, filename=self.name,
+                                               parse_mode="HTML" if self.html else None, filename=self.name,
                                                disable_notification=self.silent, message_thread_id=self.thread,
                                                reply_parameters=self.reply)
 
 
-def _caption(markdown: str) -> tuple[str, str | None]:
+def _caption(markdown: str) -> tuple[str, bool]:
     """A file's caption as a reply is shown (the model's Markdown as Telegram HTML, as `main`'s standalone sender
     formats it), or as plain text cut to Telegram's limit when the words alone do not fit it."""
     plain = to_plain(markdown)
     if not markdown.strip() or len(plain) > CAPTION_CHARS:
-        return plain[:CAPTION_CHARS], None
-    return to_html(markdown), "HTML"
+        return plain[:CAPTION_CHARS], False
+    return to_html(markdown), True
 
 
 def _sent(result: Message | bool) -> SendResult:
