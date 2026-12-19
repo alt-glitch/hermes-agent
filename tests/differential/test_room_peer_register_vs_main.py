@@ -117,3 +117,69 @@ def test_the_home_refuses_what_main_s_gateway_does_not_answer_for(member: Any, t
     with closing(db), pytest.raises(PeerRefused) as refused:
         peer_seats.register(book, _params(invitation), PeerClient)
     assert refused.value.reason == reason
+
+
+def test_a_member_main_serves_answers_a_turn_and_its_approval_through_this_home(tmp_path: Path) -> None:
+    """This tree's real gateway as the group's home and `main`'s as the member's: the home admits the turn at
+    `main`'s `/v1/runs` under the grant `main` minted, shows the approval `main`'s run waits on, answers it there
+    once, and publishes `main`'s reply as the member's message (main tui_gateway/hosted_room_peer_transport.py)."""
+    from tests.e2e import fake_provider
+    from tests.e2e.test_bot_relay_gateway import _rpc
+    from tests.e2e.test_room_member_grants_gateway import RM, _until
+
+    model = fake_provider.serve([RM, {"text": "Scout: nothing to remove, all clear."}], tmp_path / "requests.jsonl")
+    procs = []
+    try:
+        member_port, home_port = _free_port(), _free_port()
+        member_root, home_root = tmp_path / "member", tmp_path / "home-side"
+        _seed(member_root / "home", model.server_address[1], member_port)
+        with (member_root / "home" / "config.yaml").open("a") as config:
+            config.write("approvals:\n  mode: manual\n  timeout: 120\n"
+                         f"gateway:\n  room_link_url: http://127.0.0.1:{member_port}\n")
+        procs.append(start("main", member_root / "home", member_root, member_port))
+        home = home_root / "home"
+        _seed(home, 9, home_port)
+        with (home / "config.yaml").open("a") as config:
+            config.write("approvals:\n  mode: manual\n")
+        (home / "install_id").write_text(HOME_INSTALL + "\n")   # main's identity file, as a group's first write makes
+        procs.append(start("rewrite", home, home_root, home_port))
+        authority = AUTHORITY
+
+        url = f"http://127.0.0.1:{member_port}"
+        invitation = _mint(url, _seat(home_install_id=authority, authority_gateway_id=authority), tmp_path)
+        catalog = invitation["catalog"]
+        scout = {"profile": "default", "handle": "scout", "display_name": "Scout",
+                 "peer": {"member_id": "scout", "installation_id": catalog["installation_id"],
+                          "capability_digest": catalog["catalog_digest"]}}
+        group = _rpc(home, "groups.create", room_id=ROOM, name="Across computers",
+                     members=[{"profile": "default", "handle": "hermes", "display_name": "Hermes"}, scout])["result"]
+        registered = _rpc(home, "groups.peer.register", room_id=ROOM, member_id="scout",
+                          target_profile=invitation["target_profile"], grant=invitation["grant"],
+                          target_url=catalog["endpoint"]["url"],
+                          catalog=grants.canonical(catalog).decode("ascii"))["result"]
+        assert registered["registered"] is True
+        _rpc(home, "groups.send", room_id=ROOM, epoch=group["epoch"], revision=group["revision"], request="ask-scout",
+             text="@scout please tidy the temp folder")
+
+        def log() -> dict[str, Any]:
+            return _rpc(home, "groups.log", room_id=ROOM)["result"]
+
+        activity = _until(lambda: (lambda a: a if (a.get("answering") or {}).get("approvals") else None)(
+            log()["activity"] or {}), timeout=120)
+        (asked,) = activity["answering"]["approvals"]
+        assert "rm -rf /tmp/hermes-room-peer-nothing-here" in asked["detail"]
+        assert _rpc(home, "groups.approve", room_id=ROOM, task=activity["task"], attempt=1, prompt=asked["prompt"],
+                    decision="once")["result"] == {"ok": True}
+        done = _until(lambda: (lambda page: page if not page["pending"] else None)(log()), timeout=120)
+        assert [(e["kind"], e["text"]) for e in done["events"]] == [
+            ("message.user", "@scout please tidy the temp folder"),
+            ("message.member", "Scout: nothing to remove, all clear."), ("turn.settled", "")]
+        # main ran it in its hidden room conversation, once: the model saw the group's prompt in one run.
+        asked_model = [r for r in fake_provider.requests(tmp_path / "requests.jsonl") if r["body"].get("tools")]
+        assert len(asked_model) == 2
+        assert "please tidy the temp folder" in json.dumps(asked_model[0]["body"]["messages"])
+    finally:
+        for proc in procs:
+            stop(proc)
+        model.shutdown()
+        model.server_close()
