@@ -232,7 +232,7 @@ async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Wri
     path = await fetcher.fetch(image) if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files else None
     if path is not None:
         file = OutFile(str(path), MediaKind.IMAGE, caption, url=image.url)
-        sent = await write(Outbound(target, key=f"image:{image.url}", file=file))
+        sent = await write(Outbound(target, key=f"image:{image.url}", native=file))
         if not _plainly_refused(sent):
             return _fate(sent)
         log.warning("%s: sending the linked image failed: %s", target.chat.platform, sent.error)
@@ -317,7 +317,7 @@ async def _one(picture: Picture, target: ReplyTarget, caps: AdapterCaps, write: 
         file = picture
     else:
         return await send(picture, target, caps, write, fetcher)
-    sent = await write(Outbound(target, key=f"image:{file.url}" if file.url else f"file:{file.path}", file=file))
+    sent = await write(Outbound(target, key=f"image:{file.url}" if file.url else f"file:{file.path}", native=file))
     if not _plainly_refused(sent):
         return _fate(sent)
     log.warning("%s: sending the picture failed: %s", target.chat.platform, sent.error)

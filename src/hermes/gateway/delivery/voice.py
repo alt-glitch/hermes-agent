@@ -173,7 +173,7 @@ class ChatVoice:
                 for index, path in enumerate(files):
                     if channel is not None and await channel.speak(target.chat, path):
                         continue   # played in the voice channel bound to this chat (`main`'s `play_tts`)
-                    out = Outbound(target, key=f"voice:{turn}:{index}", file=OutFile(str(path), kind))
+                    out = Outbound(target, key=f"voice:{turn}:{index}", native=OutFile(str(path), kind))
                     result = await lane.write(lambda out=out: lane.adapter.send(out), target.chat)
                     if result.outcome is not Outcome.OK:
                         log.warning("%s: sending a voice reply failed", platform)

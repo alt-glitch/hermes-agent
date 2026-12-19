@@ -172,7 +172,7 @@ class Lane:
         kind = kind if kind in self.caps.files else MediaKind.DOCUMENT
         if kind not in self.caps.files:
             return None
-        out = Outbound(target, key=key or f"file:{path}", file=OutFile(path, kind, caption), origin=origin)
+        out = Outbound(target, key=key or f"file:{path}", native=OutFile(path, kind, caption), origin=origin)
         return await self.write(lambda: self.adapter.send(out), target.chat)
 
 

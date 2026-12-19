@@ -204,7 +204,7 @@ async def step_ours(adapter: Any, connector: Connector, step: Step, files: Path)
                 result = {"ok": sent.outcome is Outcome.OK}
             case "relay_file":
                 file = OutFile(str(files / args["name"]), MediaKind(args["kind"]))
-                result = {"ok": (await adapter.send(Outbound(target, file=file))).outcome is Outcome.OK}
+                result = {"ok": (await adapter.send(Outbound(target, native=file))).outcome is Outcome.OK}
             case _:
                 raise AssertionError(step.op)
         await adapter.close()

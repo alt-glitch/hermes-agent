@@ -259,6 +259,10 @@ home_channel, extra, secrets)` with `env(name)`. The rules an adapter keeps are 
 conversation); `session_id` is the run's own conversation when the message is its answer, "" for a notice about the
 run (a failure). An adapter that keeps its own record of deliveries can link the run instead.
 
+`Outbound.native` is what a message is when it is more than text, one of `OutFile` (a file: build it as
+`Outbound(target, native=OutFile(...))`; read it as `out.file`), `OutImage`, `OutPictures` or `OutApproval`; a
+message is never two of them at once.
+
 ## `hermes_plugin.browser` (1.6)
 
 `PageBackend` (`has_page(session_id) -> bool`, `evaluate(session_id, expression, *, secret)`), `PageSessionId`.

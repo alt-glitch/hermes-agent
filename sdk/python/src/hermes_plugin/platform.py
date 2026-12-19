@@ -292,20 +292,24 @@ class Outbound:
     """One platform message to send or edit into. `text` is Markdown as the model wrote it,
     already cut to fit (`AdapterCaps.max_len` after the adapter's rendering); the adapter renders
     it for its platform. `key` identifies this write for adapters that can resolve an unknown
-    outcome (`AdapterCaps.resolves`). `native`: what this message is, for an adapter that draws it in its
-    platform's own way: a picture the reply links (`ImageLinks.NATIVE`, sent with no text), several pictures
-    as one message (`OutPictures`, no text), or an approval card (`text` holds the same card as Markdown for
-    every other adapter). `origin` (1.6): set on a scheduled job's delivery, None for a reply in a
-    conversation."""
+    outcome (`AdapterCaps.resolves`). `native`: what this message is when it is more than text: a file
+    (`OutFile`, read as `file`), a picture the reply links (`ImageLinks.NATIVE`, sent with no text), several
+    pictures as one message (`OutPictures`, no text), or an approval card (`text` holds the same card as
+    Markdown for every other adapter). `origin` (1.6): set on a scheduled job's delivery, None for a reply in
+    a conversation."""
 
     target: ReplyTarget
     text: str = ""
     key: str = ""
     buttons: Buttons = ()
-    file: OutFile | None = None
     silent: bool = False
-    native: OutImage | OutPictures | OutApproval | None = None
+    native: OutFile | OutImage | OutPictures | OutApproval | None = None
     origin: Origin | None = None
+
+    @property
+    def file(self) -> OutFile | None:
+        """The file this message sends, if it is one (`native` an `OutFile`)."""
+        return self.native if isinstance(self.native, OutFile) else None
 
 
 class Outcome(enum.StrEnum):

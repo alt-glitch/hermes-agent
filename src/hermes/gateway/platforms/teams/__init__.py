@@ -79,6 +79,8 @@ CAPS = AdapterCaps(max_len=4096, typing=True, buttons=True, image_links=ImageLin
 # `_on_card_action`); the invoke is answered when the press arrives, before the gateway settles it (REASONS)
 RESOLVED = {"once": "✅ Allowed (once)", "session": "✅ Allowed (session)", "always": "✅ Always allowed",
             "deny": "❌ Denied"}
+EXPIRED = ("⌛ Approval expired — the command was not run (it already timed out or was resolved "
+           "elsewhere).")   # platform.shared.approval_expired
 PATH = sdk.PATH
 DEFAULT_SERVICE = "https://smba.trafficmanager.net/teams/"
 CONNECTOR_HOSTS = frozenset({"smba.trafficmanager.net", "smba.infra.gov.teams.microsoft.us"})
@@ -262,7 +264,9 @@ class TeamsAdapter:
 
     async def send(self, out: Outbound) -> SendResult:
         if isinstance(out.native, OutApproval) and out.native.resolved is not None:
-            return SendResult.ok(None)   # the press's own answer already redrew the card (`_on_press`)
+            if out.native.resolved.decision is not None:
+                return SendResult.ok(None)   # the press's own answer already redrew the card (`_on_press`)
+            out = Outbound(out.target, EXPIRED)   # a late press: the card shows its choice, so the chat is told
         try:
             data = await asyncio.to_thread(Path(out.file.path).read_bytes) if out.file is not None else b""
         except OSError as error:

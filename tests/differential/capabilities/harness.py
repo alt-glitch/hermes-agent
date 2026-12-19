@@ -257,7 +257,7 @@ async def drive_ours(rig: Rig, adapter: Adapter, standin: Any, step: Step, files
             case "file":
                 kind = MediaKind(args["kind"])
                 path = str(files / args["name"])
-                return {"ok": _ok(await adapter.send(Outbound(target, file=OutFile(path, kind))))}
+                return {"ok": _ok(await adapter.send(Outbound(target, native=OutFile(path, kind))))}
             case "edit":
                 sent = await adapter.send(Outbound(target, args["text"]))
                 assert sent.message_id is not None, sent

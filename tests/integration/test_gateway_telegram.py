@@ -604,3 +604,28 @@ def test_a_pressed_approval_card_shows_who_answered_and_loses_its_buttons(world,
     assert edit["text"] == card["text"].removesuffix(deadline) + "\n\n— ✅ Approved once by Alice"
     assert int(edit["message_id"]) == sent_id and "reply_markup" not in edit
     assert not target.exists()
+
+
+def test_a_card_pressed_after_its_approval_timed_out_says_so(world, tmp_path: Path) -> None:
+    """`main`'s Telegram on a tap after the wait timed out (#63501: resolve first, so a late tap never claims
+    "Approved"): nothing runs and the card reads "— ⌛ Approval expired — no command was waiting. ..."."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin, home, _log = world([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+                                 {"text": "Not removed."}], config="approvals:\n  timeout: 2\n")
+    _connected(home)
+    standin.user_says("delete it")
+    standin.wait(lambda: any(m["text"] == "Not removed." for m in standin.sent()), timeout=60)   # it timed out
+    card = next(m for m in standin.sent() if "reply_markup" in m)
+    once = next(b["callback_data"] for row in card["reply_markup"]["inline_keyboard"] for b in row
+                if b["callback_data"].startswith("ea:once:"))
+    sent_id = next(mid for (_chat, mid), params in standin.messages.items() if params == card)
+    standin.user_presses(sent_id, once)
+    standin.wait(lambda: standin.sent("editMessageText"), timeout=30)
+    [edit] = standin.sent("editMessageText")
+    deadline = "\n\n" + html.escape("If you don't answer within 2 seconds it will NOT run.")
+    assert card["text"].endswith(deadline)
+    assert edit["text"] == card["text"].removesuffix(deadline) + (
+        "\n\n— ⌛ Approval expired — no command was waiting. It already timed out (and was denied) or was resolved "
+        "elsewhere.")
+    assert "reply_markup" not in edit and target.exists()

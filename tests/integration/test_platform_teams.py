@@ -191,6 +191,30 @@ def test_a_pressed_approval_card_is_answered_with_its_words_and_the_choice(world
     assert not [a for _c, a in standin.sent() if "Approved" in str(a.get("text", ""))]   # answered once, there
 
 
+def test_a_press_after_the_approval_timed_out_is_told_so_in_the_chat(world: tuple[World, StandIn],
+                                                                      tmp_path: Path) -> None:
+    """The invoke is answered when the press arrives (REASONS), so a late press reads as its choice on the card;
+    nothing runs, and the chat is told the approval expired (`main`'s platform.shared.approval_expired)."""
+    gateway, standin = world
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    home, _log, port = _start(gateway, standin, [
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+        {"text": "Not removed."}], extra="approvals:\n  timeout: 2\n")
+    log_says(home, "Webhook server listening")
+    assert deliver(port, activity("delete it", message_id="1700000000500", service_url=standin.url),
+                   standin.bearer())[0] == 200
+    _wait(lambda: [a for _c, a in standin.sent() if a.get("text") == "Not removed."], timeout=60)
+    card = next(a for _c, a in standin.sent() if a.get("attachments"))["attachments"][0]
+    once = next(a for a in card["content"]["actions"] if a["data"]["hermes_data"].startswith("ea:once:"))
+    pressed = activity("", message_id="f:press-3", service_url=standin.url, type="invoke", name="adaptiveCard/action",
+                       value={"action": {"type": "Action.Execute", "verb": "hermes_approve", "data": once["data"]}})
+    assert deliver(port, pressed, standin.bearer())[0] == 200
+    expired = "⌛ Approval expired — the command was not run (it already timed out or was resolved elsewhere)."
+    _wait(lambda: [a for _c, a in standin.sent() if a.get("text") == expired], timeout=30)
+    assert target.exists()
+
+
 def test_pictures_in_and_files_out(world: tuple[World, StandIn], tmp_path: Path) -> None:
     gateway, standin = world
     chart = tmp_path / "chart.png"

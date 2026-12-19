@@ -45,7 +45,7 @@ def test_a_photo_telegram_will_not_take_as_a_photo_goes_as_a_document(tmp_path: 
         photo = tmp_path / "wide.png"
         photo.write_bytes(PHOTO)
         standin.refuse("sendPhoto", 400, "Bad Request: PHOTO_INVALID_DIMENSIONS")
-        result = _send(standin, tmp_path, Outbound(DM, file=OutFile(str(photo), MediaKind.IMAGE, "a wide one")))
+        result = _send(standin, tmp_path, Outbound(DM, native=OutFile(str(photo), MediaKind.IMAGE, "a wide one")))
         assert result.outcome is Outcome.OK
         [document] = standin.sent("sendDocument")
         assert document["document"][0] == "wide.png" and document["caption"] == "a wide one"

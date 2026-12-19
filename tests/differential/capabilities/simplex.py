@@ -172,7 +172,7 @@ async def send_listening(adapter: Any, standin: FolderStandIn, step: Step, files
             await adapter.close()
         return result
     assert step.op == "listening_file"
-    out = Outbound(ReplyTarget(CHAT), file=OutFile(str(files / step.args["name"]), MediaKind(step.args["kind"])))
+    out = Outbound(ReplyTarget(CHAT), native=OutFile(str(files / step.args["name"]), MediaKind(step.args["kind"])))
     async with asyncio.TaskGroup() as group:
         group.create_task(adapter.listen(sink))
         sent = await adapter.send(out)

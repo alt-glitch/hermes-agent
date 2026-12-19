@@ -105,6 +105,7 @@ ORANGE = 0xE67E22              # discord.Color.orange()
 RESOLVED_COLORS = {Decision.ONCE: 0x2ECC71, Decision.SESSION: 0x3498DB, Decision.ALWAYS: 0x9B59B6,
                    Decision.DENY: 0xE74C3C}
 DARK_GREY = 0x607D8B
+BUTTONED = 256   # messages sent with buttons, remembered so an edit without them takes them away
 _ENGLISH = Strings()   # a pressed card's footer (`main` worded it in the display language)
 
 
@@ -132,6 +133,7 @@ class DiscordAdapter:
         self._opening = asyncio.Lock()
         self._reacted: dict[str, str] = {}
         self.strings = Strings()
+        self._buttoned: dict[str, bool] = {}   # messages sent with buttons, oldest first (`BUTTONED`)
         self.voice = voice.Voice(socket.bot, chats, self._notify, idle=voice_idle, playback_floor=playback_floor,
                                  lead_silence_ms=lead_silence_ms,
                                  left_notice=self.strings("platform.discord.voice.left_inactivity"))
@@ -363,6 +365,10 @@ class DiscordAdapter:
             result = await self._post(channel_id, base | {"content": render(out.text)})
         if result.outcome.value == "ok" and out.target.chat.chat_type is ChatType.THREAD:
             await self.joined.mark(channel_id)
+        if result.outcome.value == "ok" and result.message_id and out.buttons:
+            self._buttoned[result.message_id] = True
+            while len(self._buttoned) > BUTTONED:
+                self._buttoned.pop(next(iter(self._buttoned)))
         return result
 
     def _base(self, out: Outbound, channel_id: str) -> dict[str, Any]:
@@ -438,11 +444,12 @@ class DiscordAdapter:
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         body: dict[str, Any] = {"content": render(out.text), "allowed_mentions": self.policy.mentions.payload()}
-        if out.buttons:
-            body["components"] = components(out.buttons)
+        if out.buttons or self._buttoned.pop(message_id, False):   # a PATCH without `components` leaves a
+            body["components"] = components(out.buttons)          # message's buttons live
         if isinstance(out.native, OutApproval) and out.native.resolved is not None:
-            body = resolved_message(out.native, out.native.resolved) | {
-                "allowed_mentions": self.policy.mentions.payload()}
+            drawn = resolved_message(out.native, out.native.resolved)
+            if len(drawn["content"]) <= MAX_LEN:   # else it went as the gateway's own card: redrawn as that
+                body = drawn | {"allowed_mentions": self.policy.mentions.payload()}
         answer = await write(self.rest.call("PATCH", f"/channels/{out.target.chat.chat_id}/messages/{message_id}",
                                             body=body))
         result = _result(answer)

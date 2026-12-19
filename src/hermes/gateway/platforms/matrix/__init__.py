@@ -474,8 +474,8 @@ class MatrixAdapter:
         results: list[SendResult] = []
         for at, file in enumerate(files, start=1):
             caption = f"{file.caption} ({at}/{len(files)})" if file.caption and len(files) > 1 else file.caption
-            one = dataclasses.replace(out, native=None, key=f"{out.key}:{at}" if out.key else "",
-                                      file=dataclasses.replace(file, caption=caption))
+            one = dataclasses.replace(out, native=dataclasses.replace(file, caption=caption),
+                                      key=f"{out.key}:{at}" if out.key else "")
             results.append(result := await self._send_file(one))
             if result.outcome.value != "ok":
                 log.warning("matrix: picture %d/%d was not sent: %s", at, len(files), result.error)
