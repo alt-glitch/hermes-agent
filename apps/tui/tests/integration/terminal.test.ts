@@ -1059,6 +1059,29 @@ test("main's Ink-only commands left out: each says so plainly, and nothing runs 
     expect(existsSync(join(world.home, untouched))).toBe(false)
 }, 60_000)
 
+test('a message not typed (`hermes -q`) that `hermes pause` holds stays pending; Alt+K sends it after resume', async () => {
+  const { pty, world } = await start('paused-seed', [{ text: 'Sent after resume.' }], {
+    HERMES_TUI_QUERY: 'deploy it',
+  })
+  // paused before the UI is up, so its launch message meets the hold
+  const estop = join(world.home, 'ESTOP')
+  writeFileSync(
+    estop,
+    JSON.stringify({ engaged_at: '2026-12-13T00:00:00+00:00', reason: 'maintenance window' }),
+  )
+  await waitFor(pty, screen =>
+    screen.replace(/\s+/g, ' ').includes('run `hermes resume` to pick things back up.'),
+  )
+  expect(await text(pty)).not.toMatch(/^❯ deploy it/m) // not put in the composer: it waits as an unsent message
+  rmSync(estop)
+  pty.write('\x1bk') // Alt+K: send the unsent message
+  await waitFor(pty, 'Sent after resume.')
+  const users = new Database(join(world.home, 'state.db'), { readonly: true })
+    .query("SELECT content FROM messages WHERE role = 'user'")
+    .all()
+  expect(users).toEqual([{ content: 'deploy it' }])
+}, 60_000)
+
 test("`hermes pause` holds a new message: main's words say so, the message is back in the composer, nothing ran", async () => {
   const { pty, world } = await start('paused', [{ text: 'After resume.' }])
   await waitFor(pty, '● ')

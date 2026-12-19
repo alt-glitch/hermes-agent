@@ -283,21 +283,22 @@ export class ChatInputs {
           if (lost) this.error = LOST
         },
         failed: error => {
-          // `hermes pause` holds new work: the server refused it outright (nothing ran), so it is not kept to
-          // resend; it goes back in the composer, and main's words say why and what to run (GW-1, #134889).
+          // `hermes pause` holds new work: the server refused it outright (nothing ran; main GW-1, #134889).
           const paused = heldByPause(error)
-          if (paused !== null) {
+          // Typed and the composer still empty: the words go back there and nothing is kept to resend. Anything
+          // else (a retry, a spoken or launch message, or the person typing again meanwhile) stays pending as
+          // any unsent message does, so no words are lost; main's words say why either way.
+          if (paused !== null && !retry && literal === undefined && this.draft.empty) {
             this.journal.remove(item.request)
             this.pending.delete(item.request)
-            if (!retry && literal === undefined && this.draft.empty) {
-              this.draft.set(item.text)
-              this.attached = files
-            }
+            this.draft.set(item.text)
+            this.attached = files
             this.held = paused
             return
           }
           this.pending.set(item.request, item)
-          this.error = errorMessage(error)
+          if (paused !== null) this.held = paused
+          else this.error = errorMessage(error)
         },
       })
     } catch (error) {
