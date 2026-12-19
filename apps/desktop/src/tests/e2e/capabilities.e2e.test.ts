@@ -49,7 +49,8 @@ const installedSkills = async (app: AppWindow) => {
 
 /** An item of the Skills tab's bulk menu (main ListStripMenu: All, Disable unused). */
 const bulk = async (app: AppWindow, label: string) => {
-  await app.click('[data-skills-bulk-menu]')
+  await app.eval(`document.querySelector('[data-skills-bulk-menu]').focus()`)
+  await app.press('Enter')
   const item = `[...document.querySelectorAll('[role=menuitem]')].find(i=>i.innerText.trim()===${JSON.stringify(label)})`
   await app.waitFor(`!!(${item}) && (${item}).getAttribute('aria-disabled')!=='true'`, label)
   await app.eval(`(${item}).click()`)
@@ -247,6 +248,8 @@ test(`portal: optional skill preview covers scripts, rejects changes and survive
     await next.eval(
       `[...document.querySelectorAll('[data-catalog-toolbar] [data-slot="segmented-control"] button')].find(b=>b.innerText.trim()==='All').click()`,
     )
+    await next.eval(`document.querySelector('${SEARCH}').focus()`)
+    await next.type('river')
     await next.waitFor(
       `!!document.querySelector('${offer}') && !document.querySelector('${skillCard('river-walk')}')`,
       'offer restored',
