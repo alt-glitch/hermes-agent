@@ -121,12 +121,16 @@ class TurnClaims(RuleBasedStateMachine):
         self._settle()
 
     def _settle(self) -> None:
-        """Wait until every turn the registry started is parked at its gate (or none runs)."""
+        """Wait until every turn the registry started is parked at its gate, or none runs and none is about to: an
+        input that waits unheld with no turn running is being started on another thread (a recovery after a restart,
+        the next input after an end), and a rule that reads the claim must not race that start."""
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            claim = self.live.session(SESSION).claim
+            live = self.live.session(SESSION)
+            with live.lock:
+                claim, starting = live.claim, any(not entry.held for entry in live.inbox)
             with self.world.lock:
-                parked = claim is None or claim.job.request in self.world.waiting
+                parked = claim.job.request in self.world.waiting if claim is not None else not starting
             if parked:
                 return
             time.sleep(0.002)
