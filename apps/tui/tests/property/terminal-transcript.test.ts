@@ -319,6 +319,7 @@ test('a call waiting behind an earlier one of its step is queued, and an interru
       error: null,
       failure: null,
       stopped_by: 'user',
+      withheld: false,
       usage,
     },
     4,

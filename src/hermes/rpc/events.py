@@ -260,6 +260,9 @@ class TurnFinished:
     stopped_by: StoppedBy = "nobody"
     """Who stopped an `interrupted` turn, so a surface never reports a shutdown or a watchdog as the person's Stop;
     `nobody` for every other outcome."""
+    withheld: bool = False
+    """A plugin's policy refused the message before the model saw it: the reply is the policy's words, so a surface
+    neither speaks it nor listens again for an answer to it (`main`'s chat: a veto never reaches speech)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

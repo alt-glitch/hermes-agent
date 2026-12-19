@@ -77,6 +77,7 @@ const history = async (malformed = false) => {
         prompts: [],
         queue: [],
         held: false,
+        lost: [],
         last_message: 'tail',
       }
       const params = { session: live.id, epoch: 'epoch', seq: 1, event: { kind: 'reset', state } }

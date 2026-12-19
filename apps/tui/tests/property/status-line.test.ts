@@ -75,6 +75,7 @@ function state(total: Usage, turns: readonly Usage[]): SessionState {
         usage: turn,
         failure: null,
         stopped_by: 'nobody',
+        withheld: false,
       },
       2,
     )

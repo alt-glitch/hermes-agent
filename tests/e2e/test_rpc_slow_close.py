@@ -1,8 +1,9 @@
 """A slow close of a conversation the server lets go never holds back another conversation's turn (harness 36 gap 3).
 The server keeps idle conversations open (`agent.agent_cache.max_size`, 8 here) and closes the least recently used
 when a turn ends; that close runs on the server's closer, so the turn whose end let it go still finishes at once,
-and the close ends by itself later. A memory plugin whose shutdown waits on a FIFO the test opens stands for a slow close (a provider's
-last flush, an MCP server slow to exit). Through `python -m hermes.rpc --stdio` and `tests/e2e/fake_provider.py`."""
+and the close ends by itself later. A memory plugin whose shutdown waits on a FIFO the test opens stands for a slow
+close (a provider's last flush, an MCP server slow to exit). Through `python -m hermes.rpc --stdio` and
+`tests/e2e/fake_provider.py`."""
 
 import errno
 import os

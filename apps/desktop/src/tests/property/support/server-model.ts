@@ -503,6 +503,7 @@ class TurnRun {
       usage,
       failure: null,
       stopped_by: outcome === 'interrupted' ? 'user' : 'nobody',
+      withheld: false,
     })
     if (outcome !== 'answered')
       server.drafts.push({

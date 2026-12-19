@@ -68,6 +68,7 @@ function replay(session: string): void {
       error: null,
       failure: null,
       stopped_by: 'nobody',
+      withheld: false,
       usage: USAGE,
     },
   ]

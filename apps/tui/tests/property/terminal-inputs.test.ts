@@ -339,7 +339,7 @@ test('an attachment reply cannot land in a newly opened chat', async () => {
 test('an outstanding withdrawal cannot insert its text in a newly opened chat', async () => {
   const t = await start()
   const old = { request: newRequestId(), text: 'old words', mode: 'queue', attachments: [], held: false }
-  t.emit({ kind: 'queue.changed', held: false, queue: [old] })
+  t.emit({ kind: 'queue.changed', held: false, lost: [], queue: [old] })
   t.key('up')
   t.send('/new')
   await tick()
@@ -357,7 +357,7 @@ test('a withdrawal restores attachment ownership along with text', async () => {
     attachments: [attachment],
     held: false,
   }
-  t.emit({ kind: 'queue.changed', held: false, queue: [old] })
+  t.emit({ kind: 'queue.changed', held: false, lost: [], queue: [old] })
   t.key('up')
   await t.reply({ removed: true })
   expect(t.frame()).toContain('take this back')
@@ -494,6 +494,7 @@ test('after rapid navigation a delayed subscription cannot show a private prompt
   t.emit({
     kind: 'queue.changed',
     held: false,
+    lost: [],
     queue: [{ request: newRequestId(), text: 'current queue', mode: 'queue', attachments: [], held: false }],
   })
   expect(t.frame()).toContain('current queue')
@@ -832,6 +833,7 @@ test('a stop names the turn on screen, so a late one cannot stop the queued turn
     error: null,
     failure: null,
     stopped_by: 'nobody',
+    withheld: false,
     usage,
   })
   await tick()
@@ -888,6 +890,7 @@ test('a stop is said once: the end row, with no notice repeating it; another sto
       error,
       failure: null,
       stopped_by: 'user',
+      withheld: false,
       usage,
     })
     await tick()
@@ -926,6 +929,7 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
     kind: 'queue.changed',
     queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [], held: false }],
     held: false,
+    lost: [],
   })
   await tick()
   expect(t.frame()).toContain('queued and then deploy it')
@@ -941,12 +945,14 @@ test("after a person's stop the queue is on hold, says so, and Enter on an empty
     error: 'interrupted',
     failure: null,
     stopped_by: 'user',
+    withheld: false,
     usage,
   })
   t.emit({
     kind: 'queue.changed',
     queue: [{ request: queued, text: 'and then deploy it', mode: 'queue', attachments: [], held: true }],
     held: true,
+    lost: [],
   })
   await tick()
   expect(t.frame()).toContain('on hold and then deploy it')

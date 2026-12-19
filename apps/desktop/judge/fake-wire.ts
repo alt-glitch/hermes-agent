@@ -776,7 +776,7 @@ export class FakeBackend {
     const state =
       key === SERVER_STREAM
         ? null
-        : { session: key, turn: null, queue: [], held: false, prompts: [], last_message: last }
+        : { session: key, turn: null, queue: [], held: false, lost: [], prompts: [], last_message: last }
     const frame = {
       session: key === SERVER_STREAM ? null : key,
       epoch: EPOCH,
@@ -1073,6 +1073,7 @@ export class FakeBackend {
           usage: noUsage,
           failure: null,
           stopped_by: push.type === 'turn.completed' ? 'nobody' : 'user',
+          withheld: false,
         })
         return
       }

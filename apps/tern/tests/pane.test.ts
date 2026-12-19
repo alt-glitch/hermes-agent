@@ -577,6 +577,7 @@ test('queue editing retains draft and files, lost races leave the draft untouche
       decode('Event', {
         kind: 'queue.changed',
         held: false,
+        lost: [],
         queue: [{ request, text, attachments, mode: 'queue', held: false }],
       }),
     )

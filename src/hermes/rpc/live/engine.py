@@ -26,7 +26,7 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -202,7 +202,6 @@ class AgentEngine:
     (`main`'s gateway: a DM on an install with no sessions at all, and the profile-build offer latched in config,
     agent/onboarding.first_contact_turn_note)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
-    _bounds: tuple[int, float] | None = None   # `_cache_bounds`
     _ahead: dict[SessionId, list[Notice]] = field(default_factory=dict)   # for the next message (`model_switched`)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -330,7 +329,8 @@ class AgentEngine:
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
-        return Ended(outcome, _words(result), _model_failed(result), _stopped(opened.session.last_stop))
+        return Ended(outcome, _words(result), _model_failed(result), _stopped(opened.session.last_stop),
+                     withheld=result.withheld)
 
     def _deliver(self, job: Job, host: Host) -> Ended:
         """The oldest notification waiting for the conversation, run as a turn of its own (its row is the
@@ -697,7 +697,7 @@ class AgentEngine:
         """Close the conversations `main`'s agent cache would let go (`agent.agent_cache`, gateway/run_agent_cache.py):
         the least recently used idle ones past `max_size`, and every one idle longer than `idle_ttl_secs`; never one
         a turn holds or whose background work still runs (closing it would stop its processes and children)."""
-        size, ttl = self._cache_bounds()
+        size, ttl = self._cache_bounds
         now = time.monotonic()
         with self._lock:
             idle = [key for key, opened in self._open.items()
@@ -707,15 +707,14 @@ class AgentEngine:
         for key, opened in closing:
             self._close_later(key, opened)
 
+    @cached_property
     def _cache_bounds(self) -> tuple[int, float]:
         """`agent.agent_cache.max_size` and `idle_ttl_secs` as configured, read once (`main` resolves them once per
         process); a value that is not a positive number keeps `main`'s default (128 conversations, an hour)."""
-        if self._bounds is None:
-            section = AgentAgentCacheSection.of(config_files.read(self.home).merged)
-            size = section.max_size if _positive(section.max_size) else MAX_OPEN
-            ttl = float(section.idle_ttl_secs) if _positive(section.idle_ttl_secs) else IDLE_TTL_S
-            self._bounds = (size, ttl)
-        return self._bounds
+        section = AgentAgentCacheSection.of(config_files.read(self.home).merged)
+        size = section.max_size if _positive(section.max_size) else MAX_OPEN
+        ttl = float(section.idle_ttl_secs) if _positive(section.idle_ttl_secs) else IDLE_TTL_S
+        return size, ttl
 
     def _close_later(self, key: SessionId, opened: _Open) -> None:
         """Close an evicted conversation on the engine's closer, off the thread of the turn whose end evicted it: a

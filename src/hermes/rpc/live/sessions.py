@@ -151,6 +151,7 @@ class Ended:
     error: str | None = None
     failure: ev.TurnError | None = None
     stopped_by: ev.StoppedBy = "nobody"   # an interrupted turn's cause, as its engine knows it ("nobody": not known)
+    withheld: bool = False                # its reply is a plugin policy's veto, not the model's (`TurnFinished`)
 
 
 class Host(Protocol):
@@ -406,7 +407,7 @@ class Live:
         self._lost: dict[SessionId, RequestId] = {}   # a person's turn a dead process lost, per session (`lost`)
         # Every person's input a dead process lost and nobody acknowledged yet (`lost_inputs`), with its admission.
         self._lost_inputs: dict[SessionId, list[tuple[AdmissionId, LostInput]]] = {}
-        self._lost_open: set[SessionId] = set()   # sessions whose next turn closes the lost one first (`Job.after_lost`)
+        self._lost_open: set[SessionId] = set()   # whose next turn closes the lost one first (`Job.after_lost`)
         self.closed = False
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
         # when the turn started (the standing goal's judge, `goal_loop`).
@@ -1165,7 +1166,8 @@ class Live:
             if not _silent(claim):
                 self.streams.emit(key, ev.TurnFinished(turn=claim.turn, request=claim.job.request,
                                                        outcome=ended.outcome, error=ended.error, usage=host.total,
-                                                       failure=ended.failure, stopped_by=_stopped_by(ended, claim)))
+                                                       failure=ended.failure, stopped_by=_stopped_by(ended, claim),
+                                                       withheld=ended.withheld))
             for event in notes:
                 self.streams.emit(key, event)
             if self._updated_locked(key) and notes:
