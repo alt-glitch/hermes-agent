@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.media_delivery import Checked
 from hermes.gateway.types import Inbound, MediaKind, MediaRef
 
 if TYPE_CHECKING:
@@ -229,6 +230,7 @@ LONG_REPLY_CAPTION = "📎 Long reply: the full text is attached."
 class Directive:
     path: Path
     kind: MediaKind
+    checked: Checked | None = None   # its bytes when the delivery policy accepted it (None: taken when it is sent)
 
 
 def directives(text: str, *, home: Home, policy: Policy) -> tuple[list[Directive], str]:
@@ -247,10 +249,13 @@ def directives(text: str, *, home: Home, policy: Policy) -> tuple[list[Directive
         raw = match.group("path").strip("`\"'")
         spans.append(match.span())
         path = policy.resolve(raw, home)
-        if path is None:
+        if path is None or any(d.path == path for d in found):
             continue
-        if all(d.path != path for d in found):
-            found.append(Directive(path, _kind(path, voice=voice, document=as_document)))
+        try:   # what the policy accepted is what may go out (harness item 65)
+            checked: Checked | None = Checked.of(path)
+        except OSError:
+            checked = None   # its send says it could not be delivered, as before
+        found.append(Directive(path, _kind(path, voice=voice, document=as_document), checked))
     for start, end in reversed(spans):
         cleaned = cleaned[:start] + cleaned[end:]
     if spans:

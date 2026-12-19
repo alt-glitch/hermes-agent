@@ -77,9 +77,10 @@ def test_a_file_goes_as_a_document_with_its_caption(tmp_path: Path) -> None:
     assert writes[0].file is not None and writes[0].file.caption == "Session export: export.md"
 
 
-def _retried(tmp_path: Path, *, rewrite: bool) -> tuple[list[bytes], list[str]]:
+def _retried(tmp_path: Path, *, rewrite: bool, words: str = "") -> tuple[list[bytes], list[str]]:
     """A reply's `MEDIA:` file whose first send is refused (a platform hiccup), rewritten meanwhile when *rewrite*:
-    the bytes each attempt that reached the platform read, and the chat's texts."""
+    the bytes each attempt that reached the platform read, and the chat's texts. With *words* the reply says them
+    first, and the file is rewritten while they are sent (after the reply was read, before the file goes)."""
     chart = tmp_path / "chart.png"
     received: list[bytes] = []
     said: list[str] = []
@@ -88,6 +89,11 @@ def _retried(tmp_path: Path, *, rewrite: bool) -> tuple[list[bytes], list[str]]:
         async def send(self, out: Outbound) -> SendResult:
             if out.file is None:
                 said.append(out.text)
+                if words and out.text == words:
+                    await asyncio.to_thread(chart.write_bytes, b"\x89PNG\r\n\x1a\n" + b"swapped" * 8)
+                return await super().send(out)
+            if words:
+                received.append(await asyncio.to_thread(Path(out.file.path).read_bytes))
                 return await super().send(out)
             received.append(await asyncio.to_thread(Path(out.file.path).read_bytes))
             if len(received) == 1:
@@ -109,7 +115,7 @@ def _retried(tmp_path: Path, *, rewrite: bool) -> tuple[list[bytes], list[str]]:
             feed = runtime.feed(SessionId("s-later"))
             later = Later(asyncio.get_running_loop(), feed, ReplyTarget(ChatRef("loopback", "c1", ChatType.DM)))
             done = feed.pushed + 1
-            later.result("", f"MEDIA:{chart}", "")
+            later.result("", f"{words}\nMEDIA:{chart}" if words else f"MEDIA:{chart}", "")
             await until_async(lambda: feed.handled >= done, timeout=60)
         finally:
             await stop(running)
@@ -126,6 +132,12 @@ ORIGINAL = b"\x89PNG\r\n\x1a\n" + b"checked" * 8
 
 def test_a_refused_file_is_sent_again_as_it_was_checked(tmp_path: Path) -> None:
     assert _retried(tmp_path, rewrite=False) == ([ORIGINAL, ORIGINAL], [])
+
+
+def test_a_file_rewritten_after_the_reply_named_it_is_not_sent(tmp_path: Path) -> None:
+    """The check is taken when the delivery policy accepts the reply's tag, not when the file's turn to go comes."""
+    assert _retried(tmp_path, rewrite=False, words="Here it is.") == (
+        [], ["Here it is.", "⚠️ Couldn't deliver the image attachment."])
 
 
 def test_a_file_rewritten_after_it_was_checked_is_not_sent(tmp_path: Path) -> None:

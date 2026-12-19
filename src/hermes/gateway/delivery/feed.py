@@ -425,7 +425,7 @@ class Feed:
             await failed.show(texts.MEDIA_FAILED.format(kind=directive.kind.value), final=True)
             return False
         try:
-            checked = await asyncio.to_thread(Checked.of, directive.path)
+            checked = directive.checked or await asyncio.to_thread(Checked.of, directive.path)
         except OSError as error:
             log.warning("%s: reading %s to send it failed: %s", target.chat.platform, directive.path, error)
             await failed.show(texts.MEDIA_FAILED.format(kind=kind.value), final=True)
