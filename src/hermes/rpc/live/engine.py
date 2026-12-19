@@ -2,8 +2,9 @@
 
 One `Session` per conversation stays open between turns, so a turn costs no re-assembly; it is
 resumed again when the store holds rows it did not write (another process ran a turn) or when the
-session's model was changed. At most `KEEP_OPEN` idle ones are kept (each holds a `state.db`
-connection), the least recently used closed first. The agent's events become the host's calls in the wire's terms
+session's model was changed. As `main`'s gateway keeps its agents (`agent.agent_cache`), at most `max_size` (128)
+idle ones are kept, the least recently used closed first, and one idle past `idle_ttl_secs` (an hour) is closed
+when the engine next opens or finishes one. The agent's events become the host's calls in the wire's terms
 (`_Relay`); an interrupt reaches the agent through the job's cancel hook.
 
 Identity: the wire's message id is the stored `messages.message_uid`. The user row is stored under
@@ -73,7 +74,7 @@ from hermes.agent.notices import Kind, Notice, model_switched
 from hermes.core import ids, owner
 from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.config.store import ConfigStore
-from hermes.core.config.views import ModelSection
+from hermes.core.config.views import AgentAgentCacheSection, ModelSection
 from hermes.core.delegation import Delegation
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.program import Program
@@ -130,7 +131,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hermes.rpc.agent")
 
-KEEP_OPEN = 8
+MAX_OPEN = 128          # conversations kept open, idle (`main`'s _AGENT_CACHE_MAX_SIZE)
+IDLE_TTL_S = 3600.0     # how long an idle one stays open (`main`'s _AGENT_CACHE_IDLE_TTL_SECS)
 # An error of the agent's own ends a turn `main` counts as not failed: its words are the turn's reply (stored, shown).
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
                                      "truncated": "truncated", "interrupted": "interrupted", "refused": "failed",
@@ -163,6 +165,7 @@ class _Open:
     cwd: str | None                           # the stored folder. None for a detached desktop chat
     last: int                                  # the newest messages.id when it last ran
     create: NewSession | None = None           # opened ahead of its first send (`session.info`) with this
+    used: float = field(default_factory=time.monotonic)   # when a turn or a reader last took it (`_evict`)
 
 
 @dataclass
@@ -199,6 +202,7 @@ class AgentEngine:
     (`main`'s gateway: a DM on an install with no sessions at all, and the profile-build offer latched in config,
     agent/onboarding.first_contact_turn_note)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
+    _bounds: tuple[int, float] | None = None   # `_cache_bounds`
     _ahead: dict[SessionId, list[Notice]] = field(default_factory=dict)   # for the next message (`model_switched`)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -682,20 +686,36 @@ class AgentEngine:
             opened.session.tool_state.observe_output = lambda chunk: background(key, chunk)
             opened.session.tool_state.observe_delegation = lambda value: background(key, value)
             opened.session.tool_state.observe_program = lambda value: background(key, value)
+        opened.used = time.monotonic()
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)
+        self._evict()
         return opened
 
     def _evict(self) -> None:
-        """Close the least recently used idle conversations past `KEEP_OPEN`; never one whose background work still
-        runs (closing it would stop its processes and children)."""
+        """Close the conversations `main`'s agent cache would let go (`agent.agent_cache`, gateway/run_agent_cache.py):
+        the least recently used idle ones past `max_size`, and every one idle longer than `idle_ttl_secs`; never one
+        a turn holds or whose background work still runs (closing it would stop its processes and children)."""
+        size, ttl = self._cache_bounds()
+        now = time.monotonic()
         with self._lock:
             idle = [key for key, opened in self._open.items()
                     if key not in self._running and not opened.session.working_in_background]
-            closing = [(key, self._open.pop(key)) for key in idle[:max(0, len(idle) - KEEP_OPEN)]]
+            over = set(idle[:max(0, len(idle) - size)])
+            closing = [(key, self._open.pop(key)) for key in idle if key in over or now - self._open[key].used > ttl]
         for key, opened in closing:
             self._close_later(key, opened)
+
+    def _cache_bounds(self) -> tuple[int, float]:
+        """`agent.agent_cache.max_size` and `idle_ttl_secs` as configured, read once (`main` resolves them once per
+        process); a value that is not a positive number keeps `main`'s default (128 conversations, an hour)."""
+        if self._bounds is None:
+            section = AgentAgentCacheSection.of(config_files.read(self.home).merged)
+            size = section.max_size if _positive(section.max_size) else MAX_OPEN
+            ttl = float(section.idle_ttl_secs) if _positive(section.idle_ttl_secs) else IDLE_TTL_S
+            self._bounds = (size, ttl)
+        return self._bounds
 
     def _close_later(self, key: SessionId, opened: _Open) -> None:
         """Close an evicted conversation on the engine's closer, off the thread of the turn whose end evicted it: a
@@ -973,6 +993,11 @@ class SteerFiles:
     uploads: tuple[Upload, ...]
     pictures: tuple[Path, ...]
     context: str
+
+
+def _positive(value: object) -> bool:
+    """A positive number, not a bool (`main`'s agent_cache_pressure `_positive`)."""
+    return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
 
 
 def _window(session: Session) -> int:
