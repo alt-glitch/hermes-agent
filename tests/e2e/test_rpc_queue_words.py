@@ -73,9 +73,12 @@ def test_queue_words_list_remove_and_clear_what_the_server_holds(stdio: Any) -> 
         assert _run(peer, "w", "r-3", "/queue list my files") == ""
         assert _run(peer, "w", "r-4", "/queue rm the logs") == ""
         assert _run(peer, "w", "r-5", "/queue add list") == ""
+        huge = "9" * 5000   # no item number (main's indexToken: not a safe integer): a prompt, never a crash
+        assert _run(peer, "w", "r-5b", f"/queue rm {huge}") == ""
         peer.call("ping", {})
         assert [q["text"] for q in _queue(peer)["queue"]] == ["clear the cache", "list my files", "rm the logs",
-                                                             "list"]
+                                                             "list", f"rm {huge}"]
+        assert _run(peer, "w", "r-5c", "/queue rm 5") == f"Removed queue item 5: rm {'9' * 77}…"
         assert _run(peer, "w", "r-6", "/q ls") == ("Queue (4 pending):\n  1. clear the cache\n  2. list my files\n"
                                                    "  3. rm the logs\n  4. list")
         assert _run(peer, "w", "r-7", "/queue rm 2") == "Removed queue item 2: list my files"

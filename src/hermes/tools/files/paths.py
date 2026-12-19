@@ -12,7 +12,7 @@ from typing import Any
 from hermes.core import layout
 from hermes.core.config.views import SecuritySection
 from hermes.core.home import ProfileState
-from hermes.core.paths import expand_user, is_within, user_home
+from hermes.core.paths import anchored, expand_user, is_within, user_home
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.tools.files.review import Review
 from hermes.tools.registry.types import Mutation, ToolContext
@@ -64,8 +64,22 @@ def expand(raw: str, ctx: ToolContext) -> str:
 
 
 def resolve(raw: str, ctx: ToolContext) -> Path:
-    path = Path(expand(raw, ctx))
-    return (path if path.is_absolute() else ctx.cwd / path).resolve()
+    return anchored(raw, ctx.workdir, ctx.environ)
+
+
+def outside_warning(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
+    """The warning for a relative path that resolved outside the terminal's directory (`../x`, a link out): the edit
+    lands somewhere other than where the terminal works (`main` terminal_backends/workspace_paths.py
+    `_path_resolution_warning`, the worktree-cwd bug)."""
+    if Path(expand(raw, ctx)).is_absolute():
+        return None
+    root = ctx.workdir.resolve()
+    if resolved.is_relative_to(root):
+        return None
+    return (f"Relative path {raw!r} resolved to {str(resolved)!r}, which is OUTSIDE the active workspace "
+            f"({str(root)!r}). The edit will land in a different directory than the terminal's cwd. If this is not "
+            "intended (e.g. a git-worktree session writing into the main checkout), pass an absolute path under the "
+            "workspace instead.")
 
 
 def before_write(tool: str, raw: object, ctx: ToolContext) -> None:
@@ -185,7 +199,7 @@ def write_block_error(raw: str, resolved: Path, ctx: ToolContext, review: Review
     if _store_reason(resolved, homes):
         return f"Write denied: '{raw}' is a protected credential file."
     pending = review if review is not None else Review()
-    pending.inspect(ctx.cwd / expand(raw, ctx), resolved.resolve(), homes, ctx)
+    pending.inspect(ctx.workdir / expand(raw, ctx), resolved.resolve(), homes, ctx)
     if review is None and pending.targets:
         return f"Write denied: '{raw}' is a protected agent-instruction file."
     return None

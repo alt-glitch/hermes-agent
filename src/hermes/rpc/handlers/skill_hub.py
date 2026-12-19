@@ -48,9 +48,11 @@ def _errors() -> Generator[None]:
 def _offers(home: Home, rows: tuple[Offer, ...]) -> tuple[st.SkillOffer, ...]:
     from hermes.tools.knowledge.skills import hub
 
-    installed = {str(row.get("identifier", "")) for row in hub.installed(home.path / "skills").values()}
+    installed = {hub_index.same_skill(str(row.get("identifier", "")), str(row.get("source", "")))
+                 for row in hub.installed(home.path / "skills").values()}
     return tuple(st.SkillOffer(identifier=o.identifier, name=o.name, category=o.category, description=o.description,
-                               installed=o.identifier in installed, upstream=o.upstream, source=o.source) for o in rows)
+                               installed=hub_index.same_skill(o.identifier, o.source) in installed,
+                               upstream=o.upstream, source=o.source) for o in rows)
 
 
 def catalog(call: Call[Services], params: m.Empty) -> st.SkillOffers:
@@ -67,7 +69,8 @@ def search(call: Call[Services], params: st.SearchSkills) -> st.SkillMatches:
     with _errors():
         env = config_files.environ(home)
         policy = UrlPolicy.from_settings(config_files.store(home).load(lookup=env.get), env)
-        result = hub_index.search(home.path / "skills", env, params.query, source=params.source, policy=policy)
+        result = hub_index.search(home.path / "skills", env, params.query, source=params.source, policy=policy,
+                                  each=hub_index.SEARCH if params.query.strip() else hub_index.BROWSE_API)
         end = params.page * params.limit
         matches = _offers(home, result.rows[end - params.limit:end])
         return st.SkillMatches(skills=matches, stale=result.stale, more=len(result.rows) > end)
@@ -75,9 +78,8 @@ def search(call: Call[Services], params: st.SearchSkills) -> st.SkillMatches:
 
 def _fetch(home: Home, identifier: str) -> Package:
     env = config_files.environ(home)
-    config = config_files.store(home).load(lookup=env.get)
-    return hub_sources.fetch(hub_sources.optional_skills_dir(env), identifier, env,
-                             policy=UrlPolicy.from_settings(config, env))
+    policy = UrlPolicy.from_settings(config_files.store(home).load(lookup=env.get), env)
+    return hub_index.fetch(home.path / "skills", env, identifier, policy=policy)
 
 
 def preview(call: Call[Services], params: st.PreviewSkill) -> st.SkillPreview:

@@ -12,9 +12,11 @@ board from before the rebuild, a stamp an outside writer stored as text).
 
 import datetime
 import enum
+import functools
 import json
 import re
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,9 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.units import Millis
-from hermes.store.db import Database, statements
+from hermes.store.db import Database, inspect_database, statements
 from hermes.store.kanban_health import guard
-from hermes.store.migrate import Plan, Step
+from hermes.store.migrate import Plan, Step, upgrade_private
 
 BUSY_MS = Millis(120_000)  # `main`'s board timeout: dispatchers on several profiles share one file
 
@@ -177,6 +179,15 @@ class TaskAttachment:
 
 
 @dataclass(frozen=True, slots=True)
+class Completion:
+    """A completed run as another task's worker context names it."""
+    task_id: str
+    title: str
+    summary: str | None
+    ended_at: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class TaskComment:
     id: int
     task_id: str
@@ -279,16 +290,18 @@ class KanbanStore:
                 for r in self._rows("SELECT * FROM task_comments WHERE task_id = ? AND id > ? ORDER BY created_at, id",
                                     (task_id, after))]
 
-    def _history(self, table: str, task_id: str | None) -> list[sqlite3.Row]:
+    def _history(self, table: str, task_id: str | None, when: str) -> list[sqlite3.Row]:
+        """One task's rows in `main`'s order (by *when*, then id: a row written later may carry an earlier stamp),
+        else every live task's rows by id."""
         if task_id is not None:
-            return self._rows(f"SELECT * FROM {table} WHERE task_id = ? ORDER BY id", (task_id,))
+            return self._rows(f"SELECT * FROM {table} WHERE task_id = ? ORDER BY {when}, id", (task_id,))
         return self._rows(
             f"SELECT * FROM {table} WHERE task_id IN (SELECT id FROM tasks WHERE status != 'archived') ORDER BY id"
         )
 
     def events(self, task_id: str | None) -> list[TaskEvent]:
         return [TaskEvent(r["id"], r["task_id"], _text(r["kind"]), _json(r["payload"]), _epoch(r["created_at"]) or 0,
-                          r["run_id"]) for r in self._history("task_events", task_id)]
+                          r["run_id"]) for r in self._history("task_events", task_id, "created_at")]
 
     def event_head(self) -> int:
         return self._rows("SELECT COALESCE(MAX(id), 0) FROM task_events")[0][0]
@@ -311,7 +324,14 @@ class KanbanStore:
                         r["claim_lock"], _epoch(r["claim_expires"]), r["worker_pid"], r["max_runtime_seconds"],
                         _epoch(r["last_heartbeat_at"]), _epoch(r["started_at"]) or 0, _epoch(r["ended_at"]),
                         _text(r["outcome"]), _text(r["summary"]), _json(r["metadata"]), _text(r["error"]))
-                for r in self._history("task_runs", task_id)]
+                for r in self._history("task_runs", task_id, "started_at")]
+
+    def recent_completions(self, profile: str, other_than: str, limit: int = 5) -> list[Completion]:
+        """*profile*'s newest completed runs on tasks other than *other_than* (`main`'s role history)."""
+        return [Completion(_text(r[0]), _text(r[1]), _text(r[2]), _epoch(r[3])) for r in self._rows(
+            "SELECT t.id, t.title, r.summary, r.ended_at FROM task_runs r JOIN tasks t ON r.task_id = t.id "
+            "WHERE r.profile = ? AND r.task_id != ? AND r.outcome = 'completed' ORDER BY r.ended_at DESC LIMIT ?",
+            (profile, other_than, limit))]
 
     def ended_workers(self, before: int) -> list[EndedWorker]:
         return [EndedWorker(*row) for row in self._rows(
@@ -324,12 +344,84 @@ class KanbanStore:
                 for r in self._rows("SELECT parent_id, child_id FROM task_links ORDER BY parent_id, child_id")]
 
 
-def open_board(path: Path, *, zone: datetime.tzinfo | None = None) -> KanbanStore:
+class Reconciled:
+    """The boards one long-lived owner (the gateway's notifier, a dispatcher) has opened up to date: its later
+    opens of the same file skip the upgrade plan's checks (about 50 statements per open), as `main` runs its init
+    pass once per file per process (`kanban_db_connect._INITIALIZED_FILES`). A file is named by (st_dev, st_ino,
+    PRAGMA schema_version): a board restored at the same path is another inode, and another process's DDL moves
+    the schema cookie, so either is checked again (`main` 1be2525104)."""
+
+    def __init__(self) -> None:
+        self._files: dict[Path, tuple[int, int, int]] = {}
+        self._lock = threading.Lock()
+
+    def seen(self, path: Path, conn: sqlite3.Connection) -> bool:
+        identity = _identity(path, conn)
+        with self._lock:
+            return identity is not None and self._files.get(path.resolve()) == identity
+
+    def note(self, path: Path, conn: sqlite3.Connection) -> None:
+        identity = _identity(path, conn)
+        with self._lock:
+            if identity is None:
+                self._files.pop(path.resolve(), None)
+            else:
+                self._files[path.resolve()] = identity
+
+
+def _identity(path: Path, conn: sqlite3.Connection) -> tuple[int, int, int] | None:
+    try:
+        info = path.stat()
+        (cookie,) = conn.execute("PRAGMA schema_version").fetchone()
+    except OSError, sqlite3.DatabaseError:
+        return None
+    return info.st_dev, info.st_ino, cookie
+
+
+def open_board(path: Path, *, zone: datetime.tzinfo | None = None, reconciled: Reconciled | None = None,
+               ) -> KanbanStore:
     """The board at *path* (created on `main`'s schema when missing). *zone* reads a park marker
-    stated without an offset (the configured Hermes timezone; None: this machine's)."""
+    stated without an offset (the configured Hermes timezone; None: this machine's). *reconciled*:
+    the caller's memory of boards it already opened up to date (a long-lived owner passes one)."""
     guard(path)
-    return KanbanStore(Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
-                                     backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS))
+    if reconciled is None:
+        return KanbanStore(Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
+                                         backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS))
+    db = Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
+                       backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS,
+                       known=lambda conn: reconciled.seen(path, conn))
+    db.read(lambda conn: reconciled.note(path, conn))
+    return KanbanStore(db)
+
+
+def snapshot_board(path: Path, *, zone: datetime.tzinfo | None = None) -> KanbanStore:
+    """The board at *path* for a command that only looks: a private copy in memory, brought up to
+    date when an older `main` wrote it, and an empty board when there is none. The command may
+    change the copy (`kanban list` settles it as `main`'s does) but nothing reaches the home: no
+    upgrade, backup, journal or new board is written there. A damaged board is quarantined as every
+    open does (`guard`): that copy protects the user's tasks."""
+    conn = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        if path.exists():
+            try:
+                with inspect_database(path) as source:
+                    source.backup(conn)
+                damaged = conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
+            except sqlite3.DatabaseError as error:
+                if isinstance(error, sqlite3.OperationalError):
+                    raise  # busy or unreadable is not damage
+                damaged = True
+            if damaged:
+                guard(path)
+            upgrade_private(path, conn, plan(zone))
+        else:
+            for statement in statements((Path(__file__).parent / "schema" / "kanban.sql").read_text("utf-8")):
+                conn.execute(statement)
+    except BaseException:
+        conn.close()
+        raise
+    return KanbanStore(Database(path, conn))
 
 
 # --- the upgrade of a board an older `main` wrote -------------------------------------------------
@@ -367,8 +459,8 @@ def _names(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in _columns(conn, table)}
 
 
+@functools.cache  # the packaged schema, read and split once per process (every open asks it several times)
 def _definitions() -> dict[str, str]:
-
     found = {}
     for statement in statements((Path(__file__).parent / "schema" / "kanban.sql").read_text(encoding="utf-8")):
         match = re.match(r"CREATE (?:TABLE|INDEX) (\w+)", statement)
@@ -388,7 +480,8 @@ def _create_tables(conn: sqlite3.Connection) -> None:
 
 
 def _task_columns_due(conn: sqlite3.Connection) -> bool:
-    return any(name not in _names(conn, "tasks") for name, _ in _TASK_COLUMNS)
+    have = _names(conn, "tasks")  # once: every open of a board asks this
+    return any(name not in have for name, _ in _TASK_COLUMNS)
 
 
 def _add_task_columns(zone: datetime.tzinfo | None) -> Callable[[sqlite3.Connection], None]:

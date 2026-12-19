@@ -22,6 +22,7 @@ from hermes.tools.files.read import read_file
 from hermes.tools.files.search import search_files
 from hermes.tools.files.write import write_file
 from hermes.tools.registry import dispatch
+from hermes.tools.registry.types import Workdir
 
 pytestmark = pytest.mark.platforms("posix")
 
@@ -129,7 +130,7 @@ def test_docker_host_path_mapping_is_lexical_and_honors_current_directory(tmp_pa
     (sandbox / "nested").mkdir()
     _mount(ctx, sandbox)
     env = ctx.state.extra["exec.environment"]
-    env.cwd = str(sandbox / "nested")
+    ctx.state.workdir = Workdir(str(sandbox / "nested"), host=False)   # where the sandbox's last command ended
     assert json.loads(write_file({"path": "a", "content": "nested"}, ctx))["verified"]
     assert (sandbox / "nested/a").read_bytes() == b"nested"
     from hermes.tools.files.remote import Peer

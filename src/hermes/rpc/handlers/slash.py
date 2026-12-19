@@ -29,6 +29,7 @@ from hermes.agent import (
 from hermes.agent.checkpoints import CheckpointPolicy, CheckpointStore
 from hermes.core.config.store import Config
 from hermes.core.config.views import AgentSection, ModelSection
+from hermes.core.delegation import ChildRunning
 from hermes.core.ids import stored_session_id
 from hermes.core.json import JsonMapping
 from hermes.core.units import epoch_seconds, seconds
@@ -44,6 +45,7 @@ from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_con
 from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, RequestId, SessionId
 from hermes.slash import Effect, Surface, answer, bind, dispatch, groups, live, registry, subcommands
+from hermes.slash.agents import Activity, Delegated, Helper, Running, Started
 from hermes.slash.goals import GoalManager, goal_budget
 from hermes.slash.queue import Waiting
 from hermes.slash.reply import Choice, SkillLine
@@ -142,6 +144,29 @@ class ServerHost:
         turn = now is not None and services.live.interrupt(key, now, hold=True) is not None
         ended = [services.engine.stop_process(key, process) for process in running]
         return Stopped(turn, len(running), sum(1 for value in ended if value is not None and value.finished))
+
+    def activity(self) -> Activity:
+        """`/agents`: the conversations of this server with a turn running (starting: claimed, not yet announced;
+        the row names the conversation by its id, where `main` prints the chat's route key), the background processes
+        and delegations of the conversations it holds open, and its running side jobs (`/btw`, `/bg`)."""
+        services, now = self._services, time.time()
+        running = []
+        for key in services.live.working():
+            if services.live.running(key) is None:
+                continue   # only inputs waiting (a queue a person's Stop holds, say): no agent at work
+            turn = services.live.streams.state(key).turn
+            opened = services.engine.peek(key)
+            running.append(Running(str(key), seconds(now - turn.started_at if turn else 0), "",
+                                   opened.route.model if opened else "", turn is None, key == self._session))
+        processes, delegations = [], []
+        for key in services.engine.open_keys():
+            processes += [Started(str(row.id), seconds(now - row.started_at), row.command)
+                          for row in services.engine.processes(key) if not row.finished]
+            delegations += [Delegated(row.id, "running", " / ".join(child.goal for child in row.children),
+                                      tuple(Helper(child.state.tools, child.state.activity) for child in row.children
+                                            if isinstance(child.state, ChildRunning)))
+                            for row in services.engine.delegations(key) if row.mode == "background" and not row.settled]
+        return Activity(tuple(running), tuple(processes), services.live.side_jobs(), tuple(delegations))
 
     def waiting(self) -> tuple[Waiting, ...]:
         """The conversation's queue as its stream shows it (`queue.changed`), in the order it will run."""

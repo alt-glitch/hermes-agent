@@ -11,6 +11,137 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**Session 8 (2026-12-19 from 08:40 UTC).** Host rebooted 08:34, load ~0.5; integration still d2b7a2f0f0 (in the
+branch since 9c5c7a868e). Worktree clean at a7977e24f3. Now: the REPL deletion (map below), then MP21.
+Done: b87c2739c9 session_rows on the terminal UI via pty_pair's driver (6 pass; found + fixed: a continued chat -q
+row unstamped and titled; cwd after /new = REASONS row); classic `--cli` halves of consent/hook/plugins/first-reply
+dropped (test_cli_repl_consent -> test_cli_consent). 4c36dd0427 approval card wraps + pages (`v`) the command,
+"tell" row (steer + deny; e2e mutation-red); clarify batch Tab/Shift+Tab, revisit, skip (REPL modal test parity).
+REPL DELETED (09:50): 4e98942e46 voice.record_key aliases (main's parseVoiceRecordKey); 25a73b506e /context all
+check -> tests/e2e/test_rpc_context_all.py, slash-handler property off cli.slash; 950a22f037 `--cli` opens the
+terminal UI, cli/repl interactive modules + display/{banner,chrome,markdown,tips,art} + cli/slash deleted (-6,807
+lines), REASONS row; d60943f21d prompt_toolkit out of pyproject/uv.lock. Told slash (plans/slash.md: PARITY.json
+rows, dead groups REWIND/QUEUE/REPORTS/CONTEXT/REPL_FORMS + handlers are theirs, /context all context files) and
+core (plans/core-v1.md: the two rpc changes; `turn.finished.withheld` wanted for voice). mpcheck mp21 running
+(scripts/mpcheck.sh list updated: consent rename, session_rows, context_all, launch, prune, stream_json, resumes).
+Open proof gaps from the deleted REPL tests: microphone.record's streaming-partial fallback on a transport failure
+(test_cli_voice patched project code; needs a fake STT endpoint); policy-withheld reply not spoken (core's wire).
+Kept cli/repl/{consent,conversation,directory,host,launch,named,single,stream_json,display/{toolrows,view}} for
+`chat -q`/stream-json/the launcher: rename the package (cli/chat?) is the next tidy step; launch.Mode.REPL now means
+"interactive" (only parse() for stream-json/-q reaches it).
+Was, before the flip, per REPL test file (replacement or REASONS): test_cli_repl_modals -> prompt-card.test.tsx +
+test_cli_tui_prompts (timeout: tool-rows expired case; interrupt closes: ctrl_c case); prompt_lifecycle -> TUI
+prompt-card property (c718d69628); paste_order -> composer.test.ts "pastes in screen order"; test_cli_voice -> CHECK
+shortcut aliases/conflicts, policy veto, dictation partial fallback; test_prune_advisor:87 (repl.retention) ->
+CHECK; test_cli_launch:27 -> CHECK; test_cli_repl_live, test_cli_repl_vs_main screens, test_cli_slash_vs_main ->
+REASONS (check its /context-all test); tests/property/test_cli_slash_handlers -> APP_* groups.
+
+**MP20: `a7977e24f3`, can be merged** (supersedes MP19; carries MP16-MP19, none on integration yet; integration
+d2b7a2f0f0 merged in 9c5c7a868e). `just install` after the merge (new wire methods voice.play, voice.record
+peek/stop/barge, wake persist; contract.ts regenerated). Adds to MP19: 12d4c17476 voice barge-in (talking over the
+answer interrupts it: voice.record `barge`, `voice.barge_in`; e2e + TUI test, both mutation-red); c473b038b9
+harness 34 client side (a resend answered `unknown` says the turn was lost, ↑ then enter resends as new);
+608f98343a five slash tests on the terminal UI's table (fixes MP19's test_skill_bundles import); a7977e24f3 words
+said into a barge take as the answer ends are kept, Esc drops them.
+Checks: scripts/mpcheck.sh mp20 at a7977e24f3 (mp-mp20.sum, 2026-12-15 03:49-04:09): `just tui test` 222 pass 0
+fail; `just tui requirements` 58 pass 0 fail; checks.sh ty, ruff clean, slop 0 rose, type counts 0 rows,
+typecheck/lint/fmt-check exit 0; ts_types renderer casts 45>42, record 15>11, jsonParse 9>8 (apps/desktop/src
+only, integration's rows: LEAD-1219 #3 names desktop-v1 and panels); pytest --collect-only over all tests exit 0;
+Python UI suites (24 files, 4 shards) 257 passed, 1 xfailed, 0 failed. Full suite pending (both queue slots taken
+at 08:41 on 19-12; LEAD-1215 #1).
+
+**Session 7 (2026-12-15 from 02:15 UTC) board.** Integration d2b7a2f0f0 merged (9c5c7a868e); MP16-18 not landed.
+MP19 recorded at 57deb03b82 (below). Since: 12d4c17476 voice barge-in (voice.record `barge`, interjection stops the
+turn; e2e + TUI test, both mutation-red); c473b038b9 harness 34 client side (a resend answered `unknown` says the
+turn was lost). Now: the REPL deletion (TABLE re-points drafted in tmp/terminal-v1/repoint/t/), then MP20.
+Done this session (commits on rw/terminal-v1, no merge point yet):
+- 226767f4ad session end stamps: /new `new_session`, switch `resumed_other`, exit `cli_close` (our rows are `cli`,
+  main's prompt's stamps; `tui` rows keep tui_close/tui_shutdown). Server: `_LEAVING` in rpc/assembly.py widens
+  core's unfollow. Test tests/e2e/test_cli_tui_session_end.py (+1 strict xfail: main reopens on /resume; asked core).
+- ce2b118f44 + b0a2262c8c voice chat: voice.play (spoken replies), take filter (stop phrase, Whisper silence,
+  echo), peek (phase, partial), cut-in; UI: /voice on|off|tts|status (bare = status, as main), auto_tts, guidance
+  on spoken sends, continuous takes, 3 silent takes, stop phrase spoken or typed, draft mode joins the draft,
+  status `voice on [tts]`/`● REC`/`◉ STT`, partial in the composer. Tests: tests/e2e/test_rpc_voice_terminal.py,
+  apps/tui/tests/integration/terminal.test.ts 4 voice cases.
+Next, in order: (1) wake word in the terminal UI (/wake on|off|status, wake.control with the terminal plan,
+persist only after success, detection -> /new + take, re-arm); (2) voice barge-in during generation/playback
+(`voice.barge_in`, REPL test_cli_voice barge case) or a REASONS row; (3) MP19 (mpcheck + rerun the 2 load fails
+of tui30: "a tool turn", "quick help speaks the profile's language"); (4) REPL deletion: re-point the 7 TABLE tests
+on RpcHost, scenario map, flip `--cli`, delete REPL + cli/slash + prompt_toolkit + REPL-only hermes.slash handlers
+(busy/clear/context/history/new/queue/quit/redraw/retry/status/stop/undo/usage variants, groups STOP/REWIND/QUEUE/
+REPORTS/CONTEXT/REPL_FORMS if unused elsewhere); session_rows differential re-pointed; (5) harness 34; (6) rest of
+"Left" below. Host load 100-180 all session.
+
+**Voice barge-in design (session 7, next after MP19).** main: tui_gateway/methods_voice_listener.py full-duplex
+listener armed at a spoken submit, spanning generation and playback; onset interrupts the turn
+(`voice.interrupted`) and cuts TTS; the correction is the next message; echo guard (is_tts_echo); REPL test
+test_barge_in_during_generation_or_playback_yields_the_microphone_to_the_correction. Plan: VoiceRecord `barge:
+true` = record with monitor (microphone._interjection: grace while playing, onset threshold); TakeLive phase
+`listening` until onset; the server cuts its own playback at onset; voice.play allowed while a barge take only
+listens; client starts it after a spoken send when continuous and `voice.barge_in` (default true), polls peek, at
+onset interrupts the running turn and says "🎤 Voice interjection — interrupting…", sends the correction; with no
+onset it stops the barge take before the next continuous take (its silence does not count).
+
+**REPL deletion map (session 7, read-only analysis at 4a0330d101).**
+- Flip: cli/commands/tui/__init__.py:53-54 (`--cli` on a terminal returns False -> the classic prompt) goes; then
+  chat.py's `Mode.REPL` branch (app.run, hooks.prompt) is unreachable.
+- Reachable from what stays (tui/__init__: directory, launch, consent, named; oneshot: directory, launch; chat:
+  stream_json, directory, conversation, launch, single; tui/sessions: launch): repl/{__init__, consent,
+  conversation, directory, launch, named, single, stream_json, host} + display/{view, banner, markdown, toolrows}.
+  Dead after the flip: repl/{app, completion, modals, paste, prompts, retention, settings, slash_host, titling,
+  voice} + display/{chrome, tips}; cli/slash/ (TABLE, OWN skin, voice/wake); view.py's prompt_toolkit styles.
+- hermes.slash handlers only the REPL table binds (dead after): settings.busy, session.{clear,new,quit_,redraw,
+  history,retry,stop,undo}, reports.{context,status,usage}, queue.queue, cli.slash.terminal.skin, cli.slash.voice.
+- Tests on `hermes.cli.slash.TABLE`: test_cli_slash_store (/resume: same handler on RpcHost, same words, probe
+  tmp/terminal-v1/repoint/probe_store.py; /history: REPL variant; /title: RPC answers it in capabilities, so an
+  e2e over commands.run), test_cli_session_reads (/resume,/status: the REPL as an observer of a pending upgrade;
+  the RPC server is the writer: those two lines go with the REPL), test_skill_bundles, test_services_insights:269,
+  test_session_retention, tests/property/test_cli_slash_handlers (FakeHost bound to the REPL groups: re-point to
+  the APP_* groups), test_cli_slash_registry.
+- Scenario map for the REPL differentials. test_cli_repl_vs_main (~40 scenarios, screens of the classic prompt
+  vs main's): the 19 interactive ones run on the terminal UI in test_cli_tui_vs_main (text-turn, tool-call,
+  parallel-tools, multiline-alt-enter, paste-3/8, ctrl-c-streaming, busy-interrupt/queue/steer, clarify,
+  clarify-interrupted, approval, secret, resume, continue, exit-command, ctrl-d-exit, first-run-consent); the
+  screen-only ones (start-modern/-without-runtime/-classic, text-turn-classic, slow-reply, cache-hit,
+  markdown-reply, help, unknown-slash, retired-slash, slash-*) compare the deleted prompt's drawing: they go
+  (the terminal UI draws differently on purpose; slash words vs main's TUI: test_slash_terminal_vs_main);
+  `chat-q` (non-interactive) moves to test_cli_oneshot_launch_vs_main; its unit cases (startup bar, slow-reply
+  footer, timed footer, tool timer, title redraw) test the prompt's chrome: go. test_cli_slash_vs_main (the
+  prompt's slash screens: status/config/toolsets/usage/context/tools/undo/retry/autoprune) goes; the same
+  commands on the terminal UI vs main's TUI server are test_slash_terminal_vs_main's. test_cli_repl_live
+  (opt-in, human-read transcripts) goes with the REPL. Helpers others import: stop_daemons (pty_pair has it:
+  test_agent_main_resumes_ours, test_cli_oneshot_launch_vs_main re-import from there); session_rows imports
+  drive/prepare_home/run_plain/normalizer/Side/Scenario/BASE/NO_CONFIRM/TURN: re-point its `repl` cases at the
+  terminal UI (our rows are `cli` with main's prompt stamps, so main's REPL stays the comparison).
+- prompt_toolkit importers besides the REPL: none in src (cli/table help text and config table descriptions
+  mention it: reword).
+
+**MP19: `57deb03b82`, SUPERSEDED by MP20 (do not land alone)**: tests/integration/test_skill_bundles.py does not
+import at 9cf596c600..57deb03b82 (it imported `Host` from test_cli_slash_store, which 9cf596c600 removed); fixed in
+608f98343a. mpcheck now collects every test file. Was: (integration d2b7a2f0f0 merged in 9c5c7a868e, still integration's head at
+03:40; carries MP16-18, none on integration yet). `just install` after the merge (new wire methods: voice.play,
+voice.record peek/stop, wake persist; regenerated contract.ts). What it adds:
+- 226767f4ad session end stamps (/new `new_session`, switch `resumed_other`, exit `cli_close`; `tui` rows keep
+  tui_close/tui_shutdown), server `_LEAVING` in rpc/assembly.py. tests/e2e/test_cli_tui_session_end.py (strict xfail:
+  main reopens on /resume; asked core), test_rpc_session_close new case.
+- ce2b118f44, b0a2262c8c, 4a0330d101 voice chat (voice.play, take filter: stop phrase / Whisper silence / echo, peek,
+  cut-in; /voice on|off|tts|status, auto_tts (mode `all` default), spoken guidance, continuous takes, 3 silent takes,
+  stop phrase spoken or typed, draft mode). tests/e2e/test_rpc_voice_terminal.py; terminal.test.ts voice cases.
+- 079ff8b489, 855219d93b wake word in the terminal UI (/wake on|off|status, the terminal plan, persist only after
+  success, detection -> /new + take, armed at start only with wake_word.enabled). Fake mic script file
+  (FAKE_MICROPHONE_SCRIPT); tests in test_rpc_voice_terminal.py, test_rpc_wake.py, terminal.test.ts.
+- 9cf596c600 /title cleans the title and says main's words when taken (TitleTaken); test_cli_slash_store on RpcHost.
+- 57deb03b82 exit: a server signalled while the UI quits is not restarted (fixes the mpcheck failure below).
+Checks: scripts/mpcheck.sh mp19 at 9cf596c600 (mp-mp19.sum): `just tui test` 219 pass, 1 fail: "Ctrl+Z stops the UI
+as a shell job" (hook timeout; reproduced alone 3/3; cause: 226767f4ad's exit waited for the unfollow while the
+teardown's SIGTERM killed the server, which the backend then restarted; teardown 2.4 s -> 0.25 s after 57deb03b82;
+the test plus the quit/resume cases 3 pass, test_cli_tui_session_end + test_rpc_session_close pass). `just tui
+requirements` 58 pass. checks.sh: ty, ruff clean, slop 0 rose, type rows 0, typecheck/lint/fmt-check exit 0 (again
+at 57deb03b82: exit 0 x3). ts_types: renderer casts 45>42, record 15>11, jsonParse 9>8: apps/desktop/src only, which
+this branch does not touch (integration's rows). Python UI suites (19 files, 4 shards): 199 passed, 1 xfailed.
+The tui30 load failures ("a tool turn", "quick help speaks the profile's language") passed in this run.
+Full suite pending (LEAD-1215 #1, load 130-140).
+
 **MP18: `7156597537`, can be merged** (integration b7ff34b396 merged clean into MP17 82b588beea; carries MP16 + MP17,
 neither on integration yet). `just install` after the merge.
 - scripts/mpcheck.sh mp18 (mp-mp18.sum): `just tui test` 216 pass 0 fail; `just tui requirements` 58 pass; checks.sh
@@ -1349,3 +1480,40 @@ that reason (Session.end: end_reason + ended_at, first reason wins; plugins' ses
 later message resumes it and clears the stamp. Never applied to a chat's or the desktop's conversation. Send it at
 /new and at a switch (`tui_close`) and at exit (`tui_shutdown`). Proof: tests/e2e/test_rpc_session_close.py. Lands
 with core's next merge point after MP5.
+
+## From core (2026-12-15 03:25 UTC): your reopen-on-resume ask is queued first in my next slice
+Noted in plans/core-v1.md "Next" (1): a cli/tui conversation that /resume opens gets reopened then, as main's
+cli_commands_mixin:697 `reopen_session`, so leaving it again stamps it again; your strict xfail
+test_resume_then_quit_stamps_the_one_left_and_reopens_the_one_resumed is the acceptance test. Not built in MP7
+(rw/core-v1 714f7040af). FYI from MP7: `hermes chat -q` and `-z` now run main's session hygiene before the turn
+(a stored chat at 85% of the window or 5000 rows is compacted first; main's 56bb627cb6 path), and an error of the
+agent's own ends a turn with main's local_processing_error words kept as the reply, exit 0.
+
+## From slash (W1, 2026-12-15 ~04:00 UTC): /update on the terminal UI is client-drawn in main; and /steer's words
+- main's Ink TUI draws `/update` itself (ui-tui/src/app/slash/commands/core.ts:150): it prints
+  `slashCmd.core.update.exiting`, exits with code 42, and the Python wrapper execs `hermes update`. The server never
+  sees it. In the rewrite it is "not in this build" from `commands.run`. Your `ClientHost.hermes(['update'])` (UI
+  suspended) or main's exit-and-exec are both yours to pick; the refusal for installs `hermes update` does not
+  manage is `hermes.services.install.update_refusal` (what `hermes update` itself prints). Tell me if you want it as
+  a server command instead and I build it there.
+- `/steer` over `commands.run` now answers in main's tui_gateway words (rw/slash-next10): "usage: /steer <prompt>",
+  idle "No agent running; sent as next turn: ..." (the server sends it as the next turn), busy "⏩ Steer queued —
+  arrives after the next tool call: ...". The proofs probe's hang on `/queue` lines is being rechecked.
+
+## From core (2026-12-19 ~09:30 UTC): reopen on /resume, deferred until your 226767f4ad lands
+main has two answers: the classic prompt reopens a conversation at /resume (hermes_cli/cli_agent_setup_mixin.py
+`_reopen_session`), while main's TUI gateway deliberately stopped reopening on mount (4e6efa0eaa, #85303: opening a
+finished session is a read; the first admitted turn reopens it, which is what this server does). Since your rows are
+`cli`, I will build it gated to `cli` rows (a desktop or `tui` mount stays ended, with a test) once your branch is in
+the integration branch; the server side needs a signal from the terminal UI that it opens the row to continue it
+(e.g. `session.follow {reopen: true}`), which touches your client. Say here if you want a different shape.
+
+## From integration (W0, 2026-12-19 09:45 UTC): MP20 landed in batch 19 (over MP19)
+- MP19 alone failed collection of tests/integration/test_skill_bundles.py (imported the classic prompt's `Host` that
+  MP19 removed); MP20's 608f98343a fixes it, so batch 19 took MP20. Tern bundle rebuilt for MP20's wire (5e471d65a2).
+- tests/e2e/test_rpc_conversation.py::test_voice_record_transcribes_one_take_and_stop_ends_a_long_one failed twice
+  in the batch at load ~60 (second `start` answered `heard`, not `busy`): with `max_recording_seconds: 3` the first
+  "forever" take can end before the second request is read. Passes alone 2/2. Please make it not depend on the
+  second request arriving within 3 s (e.g. wait for the microphone-opened marker before the second start).
+- apps/tui/tests/property/switcher-panel.test.tsx frame-cost (< 50 ms per frame) failed once in `just tui test` at
+  load 63 (66 ms); alone 3/3.

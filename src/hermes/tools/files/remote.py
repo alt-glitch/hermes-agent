@@ -20,7 +20,7 @@ from typing import Any
 from hermes.core import layout
 from hermes.tools.device.backend import not_run
 from hermes.tools.device.route import NOT_RUN_EXIT
-from hermes.tools.exec.environment import Environment
+from hermes.tools.exec.environment import Environment, in_sandbox, where
 from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
 from hermes.tools.files.instruction_match import Instruction
 from hermes.tools.files.review import Review, patterns
@@ -66,9 +66,11 @@ class Peer:
     def _name(self, raw: str) -> str:
         if denied := paths.nt_namespace_error(raw, "Access"):
             raise ValueError(denied)
-        if self.env.policy.backend == "docker" and self.env.policy.docker_mount_cwd_to_workspace:
+        if self.env.policy.backend == "docker":
             local = Path(raw)
-            if local.is_relative_to(self.ctx.cwd):
+            if local.is_absolute() and (staged := in_sandbox(local, Path(os.fspath(self.ctx.home)))) is not None:
+                return staged
+            if self.env.policy.docker_mount_cwd_to_workspace and local.is_relative_to(self.ctx.cwd):
                 return posixpath.join("/workspace", *local.relative_to(self.ctx.cwd).parts)
         return raw
 
@@ -86,7 +88,7 @@ class Peer:
     def request(self, action: str, raw: str, **params: object) -> dict[str, Any]:
         ctx = self.ctx
         ctx.cancel.check()
-        cwd = self.env.cwd or self.env.default_cwd
+        cwd = where(self.env, ctx.state)
         body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
         done = self.env.backend.run(_program(), cwd="/", timeout=3 if action == "complete" else 60,
                                     stop=lambda: ctx.cancel.is_set,

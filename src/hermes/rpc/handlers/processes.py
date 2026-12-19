@@ -134,8 +134,8 @@ def rollback_restore(call: Call[Services], params: m.RollbackRestoreRequest) -> 
     except CheckpointError as error:
         return m.RollbackRestored(success=False, error=str(error))
     except (Busy, BusyElsewhere, SessionBusy):
-        raise Fail("busy", "session busy: a whole-folder restore waits for the turn to end; /rollback <N> <file> "
-                   "puts one file back now") from None
+        raise Fail("busy", "session busy: a whole-folder restore waits for the turn to end; one file can be "
+                   "restored now") from None
     done = rolled.restored
     return m.RollbackRestored(
         success=True, restored_to=done.restored_to, reason=done.reason, file=done.file or "",

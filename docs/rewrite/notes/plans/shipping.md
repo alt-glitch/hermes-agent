@@ -6,36 +6,140 @@ Worker `shipping`. Worktree `/home/dev/workspaces/_refs/wt2/shipping`, branch `r
 `tmp/audit-1213/ship_quality.md`. Deferred by the operator: release pipeline (channels, feeds, GitHub releases),
 docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
 
-## Progress (20:25 UTC): artifacts 5/6 | update parity 3/3 | Setup 1/2 | safety nets 1/2 | MP6 recorded
-- Running detached (setsid), survive this session: full7 (MP6's full suite, queued: logs/full7.log, results
-  full7/); artifacts-e2e waiter (tmp/shipping/bin/artifacts-e2e-when-free.sh: waits for no `dist/electron` on
-  the host, then `just desktop artifacts-e2e` on the AppImage/deb built at 87288d4c0f; logs/artifacts-e2e-6.log).
-  Next session first: check both (`pgrep -af "full-suite.sh --wrapper .*wt2/shipping.sh"`, `pgrep -af
-  artifacts-e2e-when-free`), triage full7 against W0's newest full run (read the assertion of anything named
-  update/uninstall/backup/packaging/setup), add both results to MP6.
-- Side branch rw/shipping-side 60903c9377 (worktree tmp/shipping/wt-setup; = MP6 + acc6da23b2 + 60903c9377):
-  main's snapshot safety nets (cron jobs count, cron prompt fields, protected model settings incl. api_key; home
-  then siblings in main's order). Differential 6/6 vs main; replays red (logs/replay-restore.log: nets off 3/5,
-  old order 1/1); update() case: install empties the jobs, all come back; update run file 39 pass. To land:
-  after full7 ends, `git -C wt2/shipping merge --ff-only rw/shipping-side` (MP6 is its base), checks.sh, area
-  files shuffled x3, then MP7.
+## Progress (2026-12-19 09:15 UTC): see "Session 2026-12-19" first. Older:
+## Progress (2026-12-15 03:30 UTC): artifacts 6/6 at MP7 (artifacts-e2e queued) | update parity 3/3 | Setup 2/2 | safety nets 2/2 | config migration in update 1/1 | state.db guard 1/1 | MP7 recorded
+- Running detached: full8 (MP7's full suite at the worktree's head, queued 03:03Z via full-suite.sh: logs/full8.log, results full8/);
+  artifacts-e2e waiter (bin/artifacts-e2e-when-free.sh -> logs/artifacts-e2e-7.log, AppImage/deb built at
+  e0495cff2a). Next session first: `pgrep -af "full-suite.sh --wrapper .*wt2/shipping.sh"`, `pgrep -af
+  artifacts-e2e-when-free`; add both results to MP7. If full8 has no slot by 03:50Z, MP7's full suite is
+  "pending" (LEAD-1215 item 1): the integration's batch run is the evidence.
+  Do not edit tracked files in wt2/shipping while full8 waits or runs (it runs the working tree): next slice
+  (fork sync with `upstream`) goes in the side worktree tmp/shipping/wt-setup (rw/shipping-side = MP7), merged
+  with --ff-only once full8 ends.
+- Next work: see "Session 2026-12-15" open items below.
+
+## Session 2026-12-19 08:40 UTC (restart after the weekly limit; head a2b253cc78, tree clean; integration d2b7a2f0f0, merged)
+- Found committed after MP7, not yet recorded: 91da417179 state.db guard = main's store verifier (busy/locked is
+  deferred, never restored over; no file swap under a holder; restore_into bounded 10 s); ae8dc6a1f1 the bridge
+  (first update from main) runs Tree.migrate_configs before plugins and the restart; a2b253cc78 two config
+  differential cases (ladder then nets; wrong-typed sibling first). MP7 29888b5e43 was staged in batch 19, NOT landed.
+- Died on 15-12: full8, artifacts-e2e-7 waiter. Rerun at this head -> MP8.
+- [x] b934b0d44c restore_into's bound = BUSY_SECONDS (checks.sh at a2b253cc78 showed type row hermes.services
+      bare_time 10 > 9 from 91da417179's unused `busy_seconds: float`); py_types --check 0 rows after.
+- MP8 evidence so far (MP8 = b934b0d44c, contains the unlanded MP7 29888b5e43):
+  - checks.sh at a2b253cc78: CLEAN except that bare_time row (fixed); just types 3 rows = the base's known 3
+    (desktop/panels rows, LEAD-1219 item 3). checks.sh at b934b0d44c: TO RUN after full9 (logs/checks-mp8b.log).
+  - area shuffled seeds 81/82/83 at a2b253cc78 (17 files incl. differentials, HERMES_MAIN via bin/t.sh): rc 0 x3
+    (logs/shuffle-mp8-*.log).
+  - image hermes-agent:shipping-mp8 built at b934b0d44c (logs/image-build-13.log), E2E 11/11 (logs/image-e2e-15.log).
+  - Nix at b934b0d44c: flake check --all-systems passed, build + --version (logs/nix-6.log).
+  - AppImage + deb built at a2b253cc78 (logs/artifacts-8.log). artifacts-e2e-8: deb 1/1; clean-install FAILED
+    at the post-install wireRoundTrip ("no reply to Runtime.evaluate", 10 s CDP budget covering the fresh
+    backend's first start; install itself done in 214 s; load ~65); the recipe stopped there (set -eu), so
+    packaged + real-backend/workspace -t packaged did not run. Quiet rerun queued: bin/clean-install-when-free.sh
+    -> logs/clean-install-9.log (waits for no Electron on the host). If it fails at the same spot: read the
+    installed home's logs (user-facing bug); if slow: start the connect then poll (do not raise 10 s).
+  - full9: queued 08:41Z, slot 2 at once, stamped a2b253cc78; the tree moved to b934b0d44c mid-run (4-line
+    sqlite.py diff, same behaviour). Do not edit tracked files in wt2/shipping until it ends.
+  - bin/t.sh = shipping.sh + HERMES_MAIN* (as shards.py --main); bin/shuffle.py now uses it.
+- [ ] next slices (side worktree tmp/shipping/wt-setup = rw/shipping-side while the full suite runs the tree):
+      fork sync with `upstream` (below); _verify_head_after_pull reachability; state_guard coverage
+
+### Fork sync (main update_cmd_git.py:320-495, update_cmd.py:1134-1160, 1450-1480, 1752): intent
+- 6b0022bb7b first version; 6f2a2f157f/e366df6889 (#73108): a fork whose origin matches HEAD but trails
+  upstream printed "Already up to date!" and skipped deps + gateway restart (mixed runtime). HEAD moving IS an update.
+- b33fa127d2: --yes or a non-tty run must not block on the prompt, add a remote, or write the decline marker.
+- be284cf5c0: completion says "Up to date with your fork (official repo not checked)." only when upstream was
+  not actually checked (no remote + skip, fetch failed, compare failed).
+- f03358537f: one resolved refs/remotes/upstream/main^{commit} serves both counts and the merge (a local
+  branch named upstream/main shadowed the short name).
+- cc1b5e2add (#97052): push origin main --force-with-lease only after the update is validated; only when
+  HEAD == upstream/main, != origin/main, origin/main an ancestor; push failure is a notice.
+- a0c51c6dc8: broken upstream target refused before the move (here: install + verify + rollback covers it).
+- Only when is_fork and branch == "main" and not a release. origin_ahead > 0 -> "Your fork has N commit(s)
+  not on upstream ... git pull upstream main", checked. Decline -> marker `.skip_upstream_prompt`.
+- Design: decided in target resolution (before the CURRENT branch), so a sync that moves HEAD runs the whole
+  move/install/verify/complete/restart path by construction; push after VERIFY.
+
+## Session 2026-12-15 02:15 UTC (head f92f8f185e; no wip commit)
+- [x] MP7 recorded at 29888b5e43 (see Merge points)
+- [x] in-update config migration b7b6e3bb2b (+ lint 821071d584). `hermes update --migrate-configs` (hidden) run
+      by the NEW launcher after it answers, then relay + nets, then plugins, then restart; on a current
+      checkout too. Verify runs `hermes --ignore-user-config config path` (no silent migration first); the
+      `update` row has migrate_config=False. Differential vs main 9/9 (screen + every profile's config/.env:
+      old stamps, unstamped, unreadable home/sibling, below floor, newer, stamp-independent step 46).
+      Replays red (logs/replay-config-{a,b,c}.log): nets before the pass; no pass on a current checkout;
+      verify migrating silently. Bridge (main -> rewrite) left as is, my choice: main's homes are at its own
+      schema already, the bridge says "Your home is unchanged", configs migrate at the next start (the
+      restarted gateway's on_start); revisit with `users` if the lead wants main's nets on the crossing.
+- [x] Setup "Open logs" 877b6a0bc9 (tauri-plugin-opener, Cargo.lock additive). Built at 877b6a0bc9 into setup-out5
+      (logs/setup-build-8.log): cargo test --release 19/19, binary 11.6 MB, deb 3.4 MB, AppImage 82 MB.
+      WebDriver E2E running (logs/setup-e2e-11.log).
+- [x] state.db guard dfbb3f07c3 (services/update/state_guard.py; built in wt-setup, ff'd): after-snapshot verdict +
+      post-update check/restore per profile from this update's snapshot. Differential vs main 7/7; replays red
+      (logs/replay-guard-{a,b,c}.log: no refusal on an unreadable schema 2 red; no keep-aside 2 red; snapshot
+      not verified 1 red). Not carried: runtime-ownership reservation (no such lease here).
+- Shuffled area x3 (seeds 11/22/33, 234 items, 16 files incl. the config differential) pass at 821071d584
+  (logs/shuffle-mp7-*.log); seed 44 + checks.sh rerunning at dfbb3f07c3.
+- [ ] (was) in-update config migration notes (LEAD-1215 item 2, main update_cmd_config.py:170-279 inside
+      update_cmd_maint.py:1300 `owed_step("config_migration", ...)`). Findings before building:
+      - The rewrite's VERIFY step (`Tree.answers` = new launcher `config path`) runs entry's on_start for the
+        ACTIVE profile with stderr captured and dropped: today the active profile is migrated silently, before
+        the nets; siblings only at their next start (after the gateway restart). `update --prepare-plugins`
+        migrates the active profile again (no-op). Every spec row migrates by default (spec.py:157).
+      - main runs the whole completion (config migration + nets) on "Already up to date" too (update_cmd.py
+        :1725-1757, #91360), so the CURRENT path gets it as well.
+      - main's "configure new options?" prompt: REQUIRED_ENV_VARS = {} (config.py:629) and
+        get_missing_config_fields walks load_config() (defaults merged), so only a format bump is reachable.
+      - A stopped/failed migration is a receipt follow-up (`config_migration`), never a failed update.
+      - The bridge (main -> rewrite): main's own completion (and its nets) is replaced by the bridge; the
+        configs migrate at next start. Decide after the run.py slice.
+- [x] damaged checkout (main 41655ba60f #146032, _print_fetch_failure): 1a8dece298 (MP7 addendum): refuse before
+      the lock when git resolves the checkout to an enclosing repository; installer repair text on a fetch git
+      rejects. Replays red (logs/replay-damaged-{a,b}.log).
+- [x] coverage: package 85.7% (logs/cov-mp7.log); configs 88.7% once the differential's child is measured;
+      state_guard 66.9% (fault-injection paths), with its verdicts now differential vs main (12).
 - Not done, with pointers:
-  - placement gap: main migrates every profile's config INSIDE the update before its nets (update_cmd_config.py
-    :230-279); the rewrite migrates at next start (services/config_upgrade on_start, after the gateway restart),
-    so the nets cannot catch a migration that drops jobs or model keys. Product decision or a port of the
-    in-update migration (lead).
-  - state.db integrity guard + auto-restore from this update's snapshot (main update_cmd_maint.py:582-676:
-    runtime-ownership reservation, kept copy `.replaced-<stamp>`, re-verify; #97994 #147938 #68474).
-  - receipt step `sibling_profile_snapshots` (main records name=id; the rewrite's Run.snapshot returns one id).
-  - `--check` canary label (`canary canary.<stamp>-vX.Y.Z (sha)`) unverified against main's channel manifest
-    version; the check strings are transcribed from main's source (no writable main install to diff against).
-  - main's upstream-remote preference for `main` and its damaged-checkout repair text on a failed fetch.
-  - Setup "Open logs" (main bootstrap-installer failure.tsx:53, paths.rs:252 open_log_dir via
-    tauri-plugin-opener): needs the opener crate, a capability, a fake xdg-open in the E2E container.
-  - network install test (HERMES_TEST_NETWORK=1, the real python-deps stage on the changed uv.lock): NOT run at
-    87288d4c0f; run once at the MP7 head.
+  - fork sync with `upstream` (main update_cmd_git.py:333-470 `_sync_with_upstream_if_needed`,
+    `_offer_upstream_remote`, `.skip_upstream_prompt`, push origin --force-with-lease, upstream syntax check):
+    the rewrite says "Updating from fork" and checks origin only ("official repo not checked"). Next slice.
+  - main's post-pull checks `_verify_head_after_pull` (update_cmd.py:1629-1672: "Code did not move" on a
+    detached pin, "not claiming success" off-branch): check whether run.py's detached/parked handling already
+    makes them unreachable before porting.
+  - receipt step `sibling_profile_snapshots` (main records name=id): not carried for now; Run.snapshot returns
+    one id and 6 test call sites build it; the snapshot screen already names the siblings. Low value.
+  - `--check` canary label unverified against main's channel manifest version (strings transcribed).
+  - bridge (main -> rewrite) runs neither the config pass nor the nets: my choice, see above; `users` asked.
+  - macOS/Windows: unverifiable here (list below unchanged).
 
 ## Merge points
+- MP7 29888b5e43 (rw/shipping; integration d2b7a2f0f0 merged at f92f8f185e), for the lead (c58cf50964 + the
+  addendum at the end of this entry):
+  acc6da23b2 + 60903c9377 main's snapshot safety nets (cron jobs, agent prompts, protected model keys; home then
+  siblings); b7b6e3bb2b in-update config migration (LEAD-1215 item 2: the NEW launcher's `hermes update
+  --migrate-configs` for every profile, before the nets and the gateway restart, also on "Already up to date";
+  verify no longer migrates silently); dfbb3f07c3 main's state.db guard (after the snapshot and after the update,
+  restore from this update's snapshot); 877b6a0bc9 Setup "Open logs"; 0a238d4a09 Setup E2E marker fixture fix;
+  lint/type follow-ups 1d0ac20859 821071d584 e0495cff2a; tests 0f5251ad9a (network: a sibling migrated by the
+  real update) 077bfc5ef4 (coverage reaches the config child) c58cf50964 (guard verdicts vs main).
+  checks.sh CLEAN at c58cf50964 (logs/checks-mp7d.log). Area files shuffled x4 (seeds 11/22/33 at 821071d584,
+  234 items; seed 55 at c58cf50964, 242 items incl. the guard differential): all pass, nothing left running.
+  Differentials vs main: config pass 9/9, state guard 7/7 + verdicts 12/12, safety nets 6/6, backup screens 22.
+  Replays red: config (logs/replay-config-{a,b,c}.log), guard (logs/replay-guard-{a,b,c}.log), nets
+  (logs/replay-restore.log). Network install tests 2/2 (logs/network-mp7.log: the real installed `hermes update`
+  migrates a v40 sibling). Update branch coverage 85.7% package (logs/cov-mp7.log): every file >= 75% except
+  state_guard 66.9% (fault paths: stat/read errors, keep-aside failure, part-way publish, a restore SQLite
+  rejects; reaching them needs fault injection).
+  Artifacts at the head: image hermes-agent:shipping-mp7 (built at dfbb3f07c3) E2E 11/11 (logs/image-e2e-14.log;
+  run 12/13 hit 120 s docker timeouts at load 172-186, passed unchanged at load 129); Nix flake check
+  --all-systems all passed + build + `--version` (logs/nix-5.log, at c58cf50964); Setup built at 877b6a0bc9
+  (setup-out5): cargo 19/19, WebDriver E2E 15/15 (13 in logs/setup-e2e-11.log + the 2 fixed cases and Open logs
+  rerun after 0a238d4a09); AppImage + deb built at e0495cff2a (logs/artifacts-6.log), artifacts-e2e queued.
+  Full suite: full8 queued (see Progress); "pending" per LEAD-1215 item 1 if no slot.
+  Addendum 1a8dece298 + 29888b5e43: a damaged checkout inside another repository is refused before the lock
+  (main 41655ba60f #146032); a fetch git rejects names the installer repair. checks.sh CLEAN at 29888b5e43
+  (logs/checks-mp7e.log); area shuffled seed 66, 244 items, pass (logs/shuffle-mp7-66.log); replays red
+  (logs/replay-damaged-{a,b}.log). Image/Nix/Setup above predate the addendum (Python update code only).
 - MP6 e7eee62211 (rw/shipping; integration 87288d4c0f merged, fast-forward), for the lead:
   6ae3b73065 pre-update backup screen and modes = main's (alias table, sibling names, snapshot failure detail,
   "Backup skipped", ~/ display path; differential 22 cases vs main, old code red on 12);
@@ -539,3 +643,22 @@ MP6, scale MP4; tern bundle rebuilt after slash's wire). Merge it before your ne
 rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
 (D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
 / test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+
+## From users (2026-12-19 09:15 UTC): store-side review of the update's state.db guard (rw/shipping a2b253cc78)
+Read `services/update/state_guard.py` and the `restore_into` bound against the store. Fine as built:
+- the check opens read-only (`mode=ro`); on a cleanly closed WAL file SQLite leaves an empty `-wal`/`-shm` with the
+  database's own mode (0600 stays 0600; measured), as main's ro check does. No upgrade, no create.
+- the restore writes pages under SQLite's lock, so no stale sidecar can replay onto the restored pages; the kept
+  copies are 0600; a linked state.db is followed to its target as proofs' owner-only rule does for the operator's
+  own link. heal_on_open (store/repair.py) also writes in place under an EXCLUSIVE lock: no inode swap on either
+  side, so the two cannot split the file; a guard restore meeting a running repair waits, then fails closed.
+- One interaction was mine to fix: a gateway's history-index build holds the write lock for the whole scan (82 s
+  on the 5.4 GB fixture), and `restore_into` did not make it give way, so with your 10 s bound the guard (and
+  `hermes import`) would give up while a build runs. Fixed on rw/users-next a4dd6df3cd: `hermes.store.db.giving_way`
+  around the backup step in `restore_into` (test in tests/integration/test_store_state_indexes.py). When both land
+  there is a one-line conflict at `source.backup(target...)`: keep both, i.e.
+  `with giving_way(live):` / `    source.backup(target, progress=progress)`.
+- FYI, your docstring says this tree has no holder scan: `hermes.store.holders.holder(path)` / `refusal(path,
+  command)` exist (main's holder scan, used by `sessions repair`); the guard could name the holder as main does.
+- The bridge + crossing files on rw/shipping >= ae8dc6a1f1: I run them once my full suite's bridge shard is done
+  (shared `_refs/bridge` fixture); result here.

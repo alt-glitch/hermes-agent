@@ -39,7 +39,7 @@ def resolve(tree: Tree, channel: str, branch: str) -> Target:
     """Fetch from origin what *channel* needs and place the checkout relative to its target."""
     if channel in ("stable", "canary"):
         fetched = tree.git("fetch", "--quiet", "--tags", "--force", "origin", timeout=300)
-        _fetched_or_raise(fetched.returncode, fetched.stderr)
+        _fetched_or_raise(tree, fetched.returncode, fetched.stderr)
         tags = tree.git("tag", "--list").stdout.split()
         ref = _newest(tags, channel)
         if ref is None:
@@ -47,7 +47,7 @@ def resolve(tree: Tree, channel: str, branch: str) -> Target:
         sha = _sha(tree, f"refs/tags/{ref}^{{commit}}")
     else:
         fetched = tree.git("fetch", "--quiet", "origin", branch, timeout=300)
-        _fetched_or_raise(fetched.returncode, fetched.stderr)
+        _fetched_or_raise(tree, fetched.returncode, fetched.stderr)
         ref, sha = f"origin/{branch}", _sha(tree, "FETCH_HEAD")
     return place(tree, Target(channel, ref, sha, Relation.CURRENT, 0))
 
@@ -98,12 +98,14 @@ _FETCH_FAILURES: tuple[tuple[Callable[[str], bool], str], ...] = (
 )
 
 
-def _fetched_or_raise(code: int, stderr: str) -> None:
-    """`main`'s `_print_fetch_failure`: the cause, then git's own words (15 lines at most)."""
+def _fetched_or_raise(tree: Tree, code: int, stderr: str) -> None:
+    """`main`'s `_print_fetch_failure`: the cause (for a checkout git rejects, the installer's repair), then git's
+    own words (15 lines at most)."""
     if code == 0:
         return
     stderr = stderr.strip()
-    cause = next((text for matches, text in _FETCH_FAILURES if matches(stderr)), "Failed to fetch updates from origin.")
+    cause = tree.damaged() if tree.rejected_by_git(stderr) else next(
+        (text for matches, text in _FETCH_FAILURES if matches(stderr)), "Failed to fetch updates from origin.")
     lines = stderr.splitlines()
     shown = [f"  {line}" for line in lines[:15]]
     if len(lines) > 15:
