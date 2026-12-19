@@ -484,8 +484,9 @@ def _requests(log: Path) -> list[dict[str, Any]]:
 
 
 def _user_text(body: dict[str, Any]) -> str:
+    """The newest user message the model got, without the first-contact note."""
     content = [m for m in body["messages"] if m["role"] == "user"][-1]["content"]
-    return content if isinstance(content, str) else " ".join(p.get("text", "") for p in content)
+    return fake_provider.words(content if isinstance(content, str) else " ".join(p.get("text", "") for p in content))
 
 
 def test_a_sticker_is_described_once_and_read_as_mains_line(world) -> None:
