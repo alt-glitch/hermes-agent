@@ -59,6 +59,7 @@ class GatewayHost(ServerHost):
         self.side_source = platform
         self.deliver_result: Callable[[str, str, str], None] | None = None
         self.send_file: Callable[[Path, str], None] | None = None
+        self.outbox: Later | None = None   # what `deliver`, `deliver_result` and `send_file` go through
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
@@ -80,6 +81,14 @@ class GatewayHost(ServerHost):
             return False
         chat = self.inbound.chat
         return chat.chat_type.value == "dm" and bool(chat.chat_id) and chat.platform not in LOGIN_BLOCKED
+
+    def send_document(self, path: Path, caption: str) -> bool:
+        """`main`'s `/save` document: *path*, alone in a folder of its own, goes to this chat with *caption*, ahead of
+        the command's reply, and the folder is removed once it is sent; False when this chat cannot be sent one."""
+        if self.outbox is None:
+            return False
+        self.outbox.file(path, caption, scratch=True)
+        return True
 
     def update_in_flight(self) -> bool:
         """An earlier chat `/update` of this profile has not finished (`main`'s `already_running` check)."""
@@ -168,6 +177,7 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_DEBUG, groups.CHAT_UPDATE, groups.CHAT_YOLO,
+                                groups.CHAT_SAVE,
                                 groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
                                 elsewhere=CHAT)
@@ -216,6 +226,7 @@ def _host(runtime: Runtime, inbound: Inbound, session: SessionId, *, running: bo
     host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin, inbound=inbound)
     if deliver is not None:
         host.deliver, host.deliver_result, host.send_file = deliver.line, deliver.result, deliver.file
+        host.outbox = deliver
     host.environ = {
         **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
         "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",

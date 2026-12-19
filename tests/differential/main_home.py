@@ -253,7 +253,9 @@ class TelegramStandIn(telegram_standin.StandIn):
                             params[name] = json.loads(value)
                         except ValueError:
                             params[name] = value
-                elif not kind.startswith("multipart/") and raw:
+                elif kind.startswith("multipart/"):   # an upload (sendDocument): its fields and `(name, bytes)` parts
+                    params = telegram_standin._params(kind, raw)
+                elif raw:
                     params = json.loads(raw)
                 self._answer(200, standin._api(self.path[len(prefix):], params))
 

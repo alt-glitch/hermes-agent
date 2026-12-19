@@ -899,3 +899,39 @@ def test_yolo_in_a_chat_answers_as_mains_gateway(tmp_path: Path) -> None:
                                "⚠️ YOLO mode OFF for this session — dangerous commands will require approval."]
     assert shown[True][-1] == "Only gateway admins can turn on YOLO mode."
     assert shown[False] == shown[True]
+
+
+SAVES = ("/save", "/save yaml", "/save md ../../elsewhere/notes.md", "/save json", "/save html redact")
+
+
+def _documents(chat: Chat) -> list[tuple[str, str, bytes]]:
+    return [(str(params["document"][0]), str(params.get("caption")), params["document"][1])
+            for params in chat.standin.sent("sendDocument")]
+
+
+def test_save_in_a_chat_sends_the_export_as_mains_gateway(chats: Callable[..., Chat], tmp_path: Path) -> None:
+    """Chat `/save`: bare is the usage; an unknown format says so above it; each export comes as a document named as
+    typed (folders dropped) or `hermes_session_<id>.<format>`, captioned, before "Export complete."; the copy it was
+    sent from is gone afterwards."""
+    shown, sent = {}, {}
+    for main in (True, False):
+        scratch = tmp_path / f"tmp-{'main' if main else 'new'}"
+        scratch.mkdir()
+        chat = chats(main, environ={"TMPDIR": str(scratch)})
+        chat.say("hello")
+        chat.idle()
+        shown[main] = [chat.say(line)[0] for line in SAVES]
+        until(lambda c=chat: len(_documents(c)) == 3, why="three documents")
+        sent[main] = _documents(chat)
+        order = [name for name, _ in chat.standin.calls if name in ("sendDocument", "sendMessage")]
+        assert order[-2:] == ["sendDocument", "sendMessage"]   # the last export, then its "Export complete."
+        assert list(scratch.iterdir()) == []
+    assert shown[True][0].startswith("/save — export the current session to a file\nUsage: /save <format>")
+    assert shown[True][1].startswith("Unknown format 'yaml' — expected one of: json, md, html\n\n/save — export")
+    assert shown[True][2:] == ["Export complete."] * 3
+    assert shown[False] == shown[True]
+    named = {main: [tuple(re.sub(r"hermes_session_\w+\.", "hermes_session_ID.", text) for text in (name, caption))
+                    for name, caption, _ in sent[main]] for main in (True, False)}
+    assert [name for name, _ in named[True]] == ["notes.md", "hermes_session_ID.json", "hermes_session_ID.html"]
+    assert named[False] == named[True]
+    assert all(b"Hello there, friend." in body for main in (True, False) for _, _, body in sent[main])

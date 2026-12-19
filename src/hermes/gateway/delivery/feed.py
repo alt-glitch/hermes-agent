@@ -96,6 +96,7 @@ class File:
     target: ReplyTarget
     path: Path
     caption: str
+    scratch: bool = False   # the command's own copy, alone in its folder: both are removed once sent (main's /save)
 
 
 @dataclass(slots=True)
@@ -131,9 +132,9 @@ class Later:
         else:
             self.held.append(item)
 
-    def file(self, path: Path, caption: str) -> None:
-        """One file as a document with *caption* (`File`)."""
-        self.loop.call_soon_threadsafe(self.feed.push, File(self.target, path, caption))
+    def file(self, path: Path, caption: str, *, scratch: bool = False) -> None:
+        """One file as a document with *caption* (`File`); *scratch*: removed with its folder once sent."""
+        self.loop.call_soon_threadsafe(self.feed.push, File(self.target, path, caption, scratch))
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,10 +290,16 @@ class Feed:
                     await Reply(lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text, final=True)
             case Result(target, header, text, empty):
                 await self._result(target, header, text, empty)
-            case File(target, path, caption):
+            case File(target, path, caption, scratch):
                 lane = self.runtime.lane(target.chat)
-                if lane is not None:
-                    await self._attach(lane, target, media.Directive(path, MediaKind.DOCUMENT), caption)
+                try:
+                    if lane is not None:
+                        await self._attach(lane, target, media.Directive(path, MediaKind.DOCUMENT), caption)
+                finally:
+                    if scratch:   # sent or not, the copy goes (main removes its temporary export either way)
+                        with contextlib.suppress(OSError):
+                            path.unlink(missing_ok=True)
+                            path.parent.rmdir()   # only once empty: never a folder with anything else in it
             case ev.TurnStarted(turn=turn, request=request):
                 self._turn_started(turn, request)
             case ev.MessageStarted(turn=turn, message=message):
