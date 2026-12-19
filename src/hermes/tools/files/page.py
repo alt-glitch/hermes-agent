@@ -5,7 +5,7 @@ always seen (None and empty-list fields left out)."""
 import difflib
 import os
 import stat
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, NamedTuple
 
 _BOM = "\ufeff"
 _MAGIC = (
@@ -93,21 +93,30 @@ def read_page(path: str, offset: int, limit: int, max_len: int) -> dict[str, Any
     with open(path, "rb") as fh:
         sample = fh.read(1000)
         if looks_binary(sample):
-            return binary(sample, st.st_size)
+            return assemble(Found(st.st_size, sample, [], 0, b""), offset, limit, max_len)
         fh.seek(0)
         lines, newlines, last = _scan(fh, offset, offset + limit - 1, 4 * max_len + 1)
-    return assemble(st.st_size, lines, newlines, last, offset, limit, max_len)
+    return assemble(Found(st.st_size, sample, lines, newlines, last), offset, limit, max_len)
 
 
-def binary(sample: bytes, size: int) -> dict[str, Any]:
-    return result(is_binary=True, file_size=size, error=describe_binary(sample, size))
+class Found(NamedTuple):
+    """What one read of a regular file found: its size, its first 1000 bytes, its lines from the page's offset on
+    (each cut at `4 * max_len + 1` bytes and ended by a newline, as `sed -n 'a,bp' | cut -b1-N` prints them), its
+    newline count and its last byte."""
+
+    size: int
+    sample: bytes
+    lines: list[bytes]
+    newlines: int
+    last: bytes
 
 
-def assemble(size: int, lines: list[bytes], newlines: int, last: bytes, offset: int, limit: int,
-             max_len: int) -> dict[str, Any]:
-    """The page from what a read of the file found: its *size*, its *lines* from *offset* on (each cut at
-    `4 * max_len + 1` bytes and ended by a newline, as `sed -n 'a,bp' | cut -b1-N` prints them), its newline count
-    and its *last* byte. One answer for every way the file is read (here, or by shell commands where it lives)."""
+def assemble(found: Found, offset: int, limit: int, max_len: int) -> dict[str, Any]:
+    """The page from what a read of the file *found*: one answer for every way the file is read (here, or by shell
+    commands where it lives)."""
+    size, lines, newlines, last = found.size, found.lines, found.newlines, found.last
+    if looks_binary(found.sample):
+        return result(is_binary=True, file_size=size, error=describe_binary(found.sample, size))
     end = offset + limit - 1
     text = b"".join(lines).decode("utf-8", errors="replace")
     total = newlines

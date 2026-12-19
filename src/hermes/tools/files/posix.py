@@ -19,12 +19,11 @@ import shlex
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
-from typing import Any
 
 from hermes.tools.files import page
 from hermes.tools.files.completion import completion_plan, pick
 from hermes.tools.files.instruction_match import instruction
-from hermes.tools.files.worker import Guard
+from hermes.tools.files.worker import Expected, Guard, PeerReply, PeerRequest
 
 # A script and its stdin, run there -> its stdout (raises ValueError when it could not run).
 type Run = Callable[[str, bytes | None], bytes]
@@ -116,7 +115,7 @@ class _Resolved:
         return Path(posixpath.normpath(str(pure)))
 
 
-def _guard(request: Mapping[str, Any], run: Run) -> tuple[Guard, str, str]:
+def _guard(request: PeerRequest, run: Run) -> tuple[Guard, str, str]:
     """The first exchange: what `worker.Guard.here` reads there, gathered by the shell, and what the request's path
     resolves to there (`d` directory, `f` regular file, `m` missing, `l` dangling link, `o` anything else)."""
     settings, marker = request["guard"], f"__HERMES_{uuid.uuid4().hex}"
@@ -154,7 +153,7 @@ def _guard(request: Mapping[str, Any], run: Run) -> tuple[Guard, str, str]:
     return guard, kind.decode("ascii", "replace").strip(), profile.decode("utf-8", "surrogateescape")
 
 
-def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[str, Any]:
+def _read(path: Path, request: PeerRequest, kind: str, run: Run) -> PeerReply:
     marker, q = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
     if kind == "d":
         names = _sections(_run(run, _script(*_emit(marker, f"__hl {q}"))), marker)[0].decode("utf-8", "surrogateescape")
@@ -175,7 +174,8 @@ def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[s
         raise ValueError(f"Expected a regular file: {path}")
     if path.suffix.lower() in request["binary"]:
         raise ValueError(f"Cannot read binary file '{path}' ({path.suffix.lower()}).")
-    offset, limit, length, tail = request["offset"], request["limit"], request["length"], int(request["tail"] or 0)
+    offset, limit, length = request.get("offset") or 1, request["limit"], request["length"]
+    tail = request.get("tail") or 0
     clamp = 4 * length + 1
     lines = [
         f"__f={q}",
@@ -193,13 +193,13 @@ def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[s
     before, start, sample, body, newlines, last, digest, after = _sections(_run(run, _script(*lines)), marker)
     version = _version(before)
     if page.looks_binary(sample):
-        return {"page": page.binary(sample, version[2])}
+        return {"page": page.assemble(page.Found(version[2], sample, [], 0, b""), offset, limit, length)}
     start_line = int(start.strip() or offset)
     rows = [line + b"\n" for line in body.split(b"\n")]
     if rows and rows[-1] == b"\n" and body.endswith(b"\n"):
         rows.pop()
-    found = page.assemble(version[2], rows if body else [], int(newlines.strip() or 0), last, start_line, limit,
-                          length)
+    found = page.assemble(page.Found(version[2], sample, rows if body else [], int(newlines.strip() or 0), last),
+                          start_line, limit, length)
     if found.get("error"):
         return {"page": found}
     if _version(after) != version:
@@ -210,7 +210,7 @@ def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[s
     return {"page": found, "offset": start_line, "version": version, "sha": sha}
 
 
-def _snapshot(path: Path, limit: int, run: Run) -> dict[str, Any]:
+def _snapshot(path: Path, limit: int, run: Run) -> PeerReply:
     """`worker._snapshot`: a link's target, absent, the identity of a file over *limit*, else its bytes."""
     marker, q = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
     lines = [
@@ -257,7 +257,7 @@ __hfail() { echo "$__M"; printf 'E%s' "$1" | base64; echo "$__M"; echo "$__M"; e
 """
 
 
-def _expectation(expected: Mapping[str, Any]) -> tuple[str, str]:
+def _expectation(expected: Expected) -> tuple[str, str]:
     if expected.get("absent"):
         return "absent", ""
     if "link" in expected:
@@ -268,7 +268,7 @@ def _expectation(expected: Mapping[str, Any]) -> tuple[str, str]:
     return "sha", str(expected["sha"])
 
 
-def _apply(path: Path, request: Mapping[str, Any], guard: Guard, run: Run) -> dict[str, Any]:
+def _apply(path: Path, request: PeerRequest, guard: Guard, run: Run) -> PeerReply:
     """`worker._apply`: publish new bytes (a staging file in the same folder, then a link for a new file or a rename
     over the old one, so a reader never sees half a file and a file made meanwhile is never overwritten), move, or
     delete, each only while the entry is still what the caller saw."""
@@ -322,7 +322,7 @@ def _apply(path: Path, request: Mapping[str, Any], guard: Guard, run: Run) -> di
     return {"success": True, "version": _version(version) if "data" in request or destination else None}
 
 
-def _preview(path: Path, request: Mapping[str, Any], guard: Guard, run: Run) -> dict[str, Any]:
+def _preview(path: Path, request: PeerRequest, guard: Guard, run: Run) -> PeerReply:
     """`worker`'s preview: a file of the workspace itself (no link on the way, no hard link, not under a Hermes
     home), whole up to *limit* or *length* bytes from *offset*."""
     root = guard.resolve(guard.cwd)
@@ -367,15 +367,17 @@ def _preview(path: Path, request: Mapping[str, Any], guard: Guard, run: Run) -> 
         raise ValueError("Invalid file range.")
     if (offset is None and len(data) > limit) or _version(after) != version:
         raise ValueError("File changed during read. Read it again.")
-    result = {"data": base64.b64encode(data).decode("ascii")}
-    return result if offset is None else {**result, "version": version}
+    result: PeerReply = {"data": base64.b64encode(data).decode("ascii")}
+    if offset is not None:
+        result["version"] = version
+    return result
 
 
 def _expanded(raw: str, home: Path) -> Path:
     return home if raw == "~" else home / raw[2:] if raw.startswith("~/") else Path(raw)
 
 
-def _complete(path: Path, request: Mapping[str, Any], guard: Guard, profile: str, run: Run) -> dict[str, Any]:
+def _complete(path: Path, request: PeerRequest, guard: Guard, profile: str, run: Run) -> PeerReply:
     """`worker`'s completion: one listing of the directory the prefix names (links and anything but folders and
     regular files left out, the profiles folder never shown)."""
     exclude = Path(profile) / "profiles"
@@ -406,7 +408,7 @@ def _complete(path: Path, request: Mapping[str, Any], guard: Guard, profile: str
 _SEARCH_BYTES = 4 * 1024 * 1024
 
 
-def _search(path: Path, request: Mapping[str, Any], guard: Guard, kind: str, run: Run) -> dict[str, Any]:
+def _search(path: Path, request: PeerRequest, guard: Guard, kind: str, run: Run) -> PeerReply:
     """`worker`'s search: ripgrep there with the caller's words when it is there, else `main`'s fallback (`find`
     pruning hidden folders, `grep -nHE` on what it finds: tools/file_operations_search.py `_search_with_grep_pruned`);
     rows whose file the guard protects are left out and counted."""
@@ -416,7 +418,7 @@ def _search(path: Path, request: Mapping[str, Any], guard: Guard, kind: str, run
     words, query = request["words"], request["query"]
     hidden = f"\\( -name '.*' ! -path {root} \\) -prune"
     if request["listing"] and query["target"] == "files":
-        fallback = f"find -H {root} {hidden} -o -type f -name {shlex.quote(query['glob'])} -print"
+        fallback = f"find -H {root} {hidden} -o -type f -name {shlex.quote(query['glob'] or '*')} -print"
     else:
         if query["multiline"]:
             fallback = "echo 'Multiline search needs ripgrep (rg) in the terminal environment.' >&2; exit 2"
@@ -473,13 +475,13 @@ _ROW = re.compile(r"^((.*?)[:-](\d+)[:-])")
 _MATCHED = re.compile(r"^\d+(?::|$)")   # a match row's line number, or a count
 
 
-def respond(request: Mapping[str, Any], run: Run) -> dict[str, Any]:
+def respond(request: PeerRequest, run: Run) -> PeerReply:
     """`worker.respond` for *request*, through shell commands *run* there."""
     action = request["action"]
-    settings = request["guard"]
+    ask: PeerRequest = {**request}
     if action == "apply":
-        settings = {**settings, "approved": request.get("approved") or []}
-    guard, kind, profile = _guard({**request, "guard": settings}, run)
+        ask["guard"] = {**request["guard"], "approved": request.get("approved") or []}
+    guard, kind, profile = _guard(ask, run)
     path = guard.path(request["path"], write=action in ("snapshot", "apply"), entry=request.get("entry", False))
     if action == "read":
         result = _read(path, request, kind, run)

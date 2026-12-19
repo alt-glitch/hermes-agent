@@ -14,9 +14,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from pathlib import Path
-from typing import Any
+from typing import Unpack
 
-from hermes.core import layout
+from hermes.core import layout, units
 from hermes.tools.device.backend import not_run
 from hermes.tools.device.route import NOT_RUN_EXIT
 from hermes.tools.exec.backends.contract import Finished
@@ -25,6 +25,7 @@ from hermes.tools.files import batch, ledger, lint, patch, paths, posix, read, s
 from hermes.tools.files.instruction_match import Instruction
 from hermes.tools.files.review import Review, patterns
 from hermes.tools.files.v4a import Kind, Operation, parse
+from hermes.tools.files.worker import Expected, GuardSettings, PeerParams, PeerReply, PeerRequest
 from hermes.tools.registry.types import ToolContext
 
 # The interpreter the peer runs with there: `python3`, else `python` when it is Python 3 (main's
@@ -61,18 +62,21 @@ def _sha(file: batch.File) -> str:
     return hashlib.sha256(file.data).hexdigest()
 
 
-def _expected(file: batch.File | None) -> dict[str, object]:
+def _expected(file: batch.File | None) -> Expected:
     if file is None:
         return {"absent": True}
     if file.link:
         return {"link": file.link}
     if file.oversized:
-        return {"oversized": file.oversized}
+        return {"oversized": list(file.oversized)}
     return {"sha": _sha(file)}
 
 
-def _version(result: dict[str, Any], digest: str) -> ledger.Version:
-    dev, ino, size, mtime, ctime = result["version"]
+def _version(result: PeerReply, digest: str) -> ledger.Version:
+    version = result.get("version")
+    if not isinstance(version, list) or len(version) != 5:
+        raise ValueError("The terminal backend returned no file identity.")
+    dev, ino, size, mtime, ctime = version
     return dev, ino, size, mtime, ctime, bytes.fromhex(digest)
 
 
@@ -96,7 +100,7 @@ class Peer:
             return posixpath.join("/workspace", *local.relative_to(self.ctx.cwd).parts)
         return raw
 
-    def _guard(self) -> dict[str, object]:
+    def _guard(self) -> GuardSettings:
         roots = self.ctx.environ.get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep)
         return {
             "env": sorted(layout.PROJECT_ENV_NAMES), "files": layout.CREDENTIAL_FILES,
@@ -107,12 +111,12 @@ class Peer:
             "sockets": sorted(paths._SENSITIVE_EXACT), "roots": [self._name(root) for root in roots if root],
         }
 
-    def request(self, action: str, raw: str, **params: object) -> dict[str, Any]:
+    def request(self, action: str, raw: str, **params: Unpack[PeerParams]) -> PeerReply:
         ctx = self.ctx
         ctx.cancel.check()
         cwd = where(self.env, ctx.state)
-        body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
-        timeout = 3 if action == "complete" else 60
+        body: PeerRequest = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
+        timeout = units.seconds(3 if action == "complete" else 60)
         if self.env.python_peer and action != "search":   # a search runs ripgrep or grep there: shell commands
             done = self._run(_LAUNCH, timeout, _source() + json.dumps(body).encode("ascii"))
             if done.returncode == 127 and done.output.strip().endswith(_NO_PYTHON):
@@ -127,7 +131,7 @@ class Peer:
             raise ValueError("The terminal backend did not resolve the file path.")
         return result
 
-    def _run(self, script: str, timeout: int, stdin: bytes | None) -> Finished:
+    def _run(self, script: str, timeout: units.Seconds, stdin: bytes | None) -> Finished:
         ctx = self.ctx
         done = self.env.backend.run(script, cwd="/", timeout=timeout, stop=lambda: ctx.cancel.is_set, stdin=stdin)
         ctx.cancel.check()
@@ -137,7 +141,7 @@ class Peer:
             raise ValueError(text.strip())
         return done
 
-    def _answer(self, done: Finished) -> dict[str, Any]:
+    def _answer(self, done: Finished) -> PeerReply:
         """The Python peer's reply."""
         if done.returncode:
             raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}.")
@@ -149,7 +153,7 @@ class Peer:
             raise ValueError("The terminal backend returned an invalid file response.")
         return result
 
-    def _shell(self, timeout: int, script: str, stdin: bytes | None) -> bytes:
+    def _shell(self, timeout: units.Seconds, script: str, stdin: bytes | None) -> bytes:
         """Run one of `posix`'s scripts there; its stdout."""
         done = self._run(script, timeout, stdin)
         if done.returncode:
@@ -229,13 +233,14 @@ class Peer:
     def _publish(self, change: batch.Change, approved: Review) -> dict[str, str] | None:
         target, before, after = change.target, change.before, change.after
         op = target.op
-        params: dict[str, object] = {"entry": op.kind != Kind.UPDATE, "resolved": str(target.path),
-                                   "expected": _expected(before)}
+        params: PeerParams = {"entry": op.kind != Kind.UPDATE, "resolved": str(target.path),
+                              "expected": _expected(before), "approved": approved.targets}
         if after is not None:
             params["data"] = base64.b64encode(after.data).decode("ascii")
-        elif target.destination is not None:
-            params.update(destination=self._name(op.destination), resolved_destination=str(target.destination))
-        result = self.request("apply", op.path, approved=approved.targets, **params)
+        elif target.destination is not None and op.destination is not None:
+            params["destination"] = self._name(op.destination)
+            params["resolved_destination"] = str(target.destination)
+        result = self.request("apply", op.path, **params)
         if target.destination is None:
             write.record_edit(self.ctx, target.path, before.text if before else "", after.text if after else "",
                               host=False)

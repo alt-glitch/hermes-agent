@@ -828,7 +828,8 @@ def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall], limit: u
     for cancel, end in zip(own, ended, strict=True):
         if isinstance(end, Raised):
             if isinstance(end.error, Cancelled) and cancel.stop is not None:
-                turn.cancel.set(cancel.stop)   # stopped from inside the call (its profile moved): the turn stops, why kept
+                # stopped from inside the call (its profile moved): the turn stops for the same reason
+                turn.cancel.set(cancel.stop)
             raise end.error
     return runs
 

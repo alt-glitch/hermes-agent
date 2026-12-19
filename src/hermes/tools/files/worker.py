@@ -12,10 +12,10 @@ import json
 import os
 import stat
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 if TYPE_CHECKING:
     from hermes.tools.files.completion import directory_items
@@ -23,6 +23,95 @@ if TYPE_CHECKING:
     from hermes.tools.files.page import read_page
 
 Request = dict[str, Any]
+
+
+class GuardSettings(TypedDict, total=False):
+    """The path policy the controller sends with every request (`remote.Peer._guard`)."""
+
+    env: Sequence[str]                      # project env file names, any folder
+    files: Sequence[str]                    # credential files in a Hermes home
+    dirs: Sequence[str]                     # folders of a Hermes home never read
+    instructions: Sequence[str] | None     # instruction-file patterns a write must have approved (None: no review)
+    user_files: Sequence[str]               # credential files in the user's home, never written
+    user_dirs: Sequence[str]
+    system: Sequence[str]                   # path prefixes never written
+    sockets: Sequence[str]
+    roots: Sequence[str]                    # HERMES_WRITE_SAFE_ROOT
+    approved: list[Instruction]         # the reviewed instruction writes an apply carries
+
+
+class Expected(TypedDict, total=False):
+    """What the caller saw of an entry it is about to replace: one of these."""
+
+    absent: bool
+    link: str
+    oversized: list[int]                # dev, ino, size, mtime_ns
+    sha: str
+
+
+class SearchQuery(TypedDict):
+    """A search's own arguments, for a fallback that is not ripgrep."""
+
+    target: str
+    pattern: str
+    mode: str
+    context: int
+    file_glob: str | None
+    glob: str | None
+    multiline: bool
+
+
+class PeerParams(TypedDict, total=False):
+    """An action's own arguments; which keys it reads is in its function."""
+
+    offset: int | None
+    limit: int
+    tail: int | None
+    budget: int
+    length: int
+    binary: list[str]
+    entry: bool
+    resolved: str
+    expected: Expected
+    data: str
+    destination: str
+    resolved_destination: str
+    approved: list[Instruction]
+    prefix: str
+    kind: str | None
+    words: list[str]
+    fetch: int
+    listing: bool
+    query: SearchQuery
+
+
+class PeerRequest(PeerParams, total=False):
+    """One request to the file peer."""
+
+    action: str
+    cwd: str
+    path: str
+    guard: GuardSettings
+
+
+class PeerReply(TypedDict, total=False):
+    """The peer's answer: the resolved path and what the action found (or an error)."""
+
+    path: str
+    error: str
+    page: dict[str, Any]
+    offset: int
+    version: list[int] | None
+    sha: str
+    data: str
+    link: str
+    absent: bool
+    oversized: list[int]
+    review: list[Instruction]
+    success: bool
+    items: list[str]
+    lines: list[str]
+    omitted: int
 
 
 def expand(raw: str, home: Path) -> Path:
@@ -34,7 +123,7 @@ class Guard:
     """Which paths the file tools may read and write where the files are. The decision is made on resolved paths:
     *resolve* resolves one there, *cwd* is where relative paths start, *homes* the Hermes homes there."""
 
-    def __init__(self, settings: Request, home: Path, homes: tuple[Path, ...], cwd: Path,
+    def __init__(self, settings: GuardSettings, home: Path, homes: tuple[Path, ...], cwd: Path,
                  resolve: Callable[[Path], Path],
                  judge: Callable[[Path, Path, tuple[Path, ...], tuple[str, ...]], Instruction | None]) -> None:
         self.control, self.cwd, self.resolve, self.judge = settings, cwd, resolve, judge
@@ -48,7 +137,7 @@ class Guard:
         self.review: list[Instruction] = []
 
     @classmethod
-    def here(cls, settings: Request, profile: Path,
+    def here(cls, settings: GuardSettings, profile: Path,
              judge: Callable[[Path, Path, tuple[Path, ...], tuple[str, ...]], Instruction | None]) -> Guard:
         """The guard of the computer this runs on (the Python peer, running where the files are)."""
         home = Path.home()
