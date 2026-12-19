@@ -80,7 +80,12 @@ def skill_commands(host: Host, cwd: Path | None = None) -> dict[str, SkillComman
 def offered_view(host: Host, cwd: Path) -> tuple[Scope, dict[str, str]]:
     """(the scope `Offered` keeps it under, {name: description} of the skill commands *host* offers in *cwd*)."""
     platform = (host.environ.get("HERMES_SESSION_PLATFORM", "gateway") if host.surface is Surface.GATEWAY else "cli")
-    settings = _settings(host, cwd)
+    return view(_settings(host, cwd), platform)
+
+
+def view(settings: SkillSettings, platform: str) -> tuple[Scope, dict[str, str]]:
+    """(the scope `Offered` keeps it under, {name: description} of the skill commands *settings* give
+    *platform*): what a surface records when it offers its commands (a menu, `commands.list`)."""
     return scope(settings, platform), described(command_entries(settings, load_catalog(settings), platform))
 
 

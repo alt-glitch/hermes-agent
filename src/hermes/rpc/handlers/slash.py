@@ -547,7 +547,7 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
 
 
 # The effects only a client can apply, by the name the wire gives them.
-_CLIENT_EFFECTS: dict[Effect, Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]] = {
+_CLIENT_EFFECTS: dict[Effect, Literal["exit", "new_session", "clear", "redraw", "setting", "draft", "commands"]] = {
     Effect.EXIT: "exit", Effect.NEW_SESSION: "new_session", Effect.CLEAR: "clear", Effect.REDRAW: "redraw",
     Effect.SETTING: "setting", Effect.DRAFT: "draft", Effect.COMMANDS: "commands"}
 

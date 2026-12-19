@@ -770,3 +770,20 @@ def test_a_first_reload_finds_a_skill_added_since_the_gateway_started(chats: Cal
     assert shown[True] == ["🔄 Skills Reloaded\n\n\u2795 Added Skills:\n    - tea-brewer: Brew green tea at the right "
                            "heat.\n\n📚 40 skill(s) available"]
     assert shown[False] == shown[True]
+
+
+def test_a_reload_before_the_chats_first_message_reaches_the_model(chats: Callable[..., Chat]) -> None:
+    """`/reload skills` before the chat has said anything: the note still rides on its first message (main keeps
+    it by the chat, not by a conversation)."""
+    shown, asked = {}, {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}])
+        shown[main] = [chat.say("/reload skills")]
+        _skill(chat.home, "tea-brewer", "Brew green tea at the right heat.")
+        shown[main].append(chat.say("/reload skills"))
+        chat.say("hello")
+        chat.idle()
+        asked[main] = _first_contact_cut(chat.asked()[-1])   # compared by the first-contact strict xfail
+    assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nAdded Skills:\n    - tea-brewer: ")
+    assert shown[False] == shown[True]
+    assert asked[False] == as_intended(asked[True])
