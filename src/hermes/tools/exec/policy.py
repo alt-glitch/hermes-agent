@@ -65,6 +65,7 @@ class TerminalPolicy:
     docker_snap_compat: bool = False
     docker_shared_container_key: str = ""           # trusted profiles sharing one container (`main` #84671)
     docker_persist_across_processes: bool = True    # False: a conversation never reuses an earlier one's container
+    sync_back_max_bytes: int = 2147483648           # the largest archive a remote sandbox's copy brings back
     ssh_host: str = ""
     ssh_user: str = ""
     ssh_port: int = 22

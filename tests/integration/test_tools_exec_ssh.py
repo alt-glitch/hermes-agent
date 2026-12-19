@@ -299,3 +299,29 @@ def test_staged_caches_written_inside_the_remote_come_back_when_it_closes(server
     assert (documents / "cred.txt").read_text() == "secret v1\n"
     assert not (home / "cache" / "images").exists()
     assert not (documents / "link").exists()
+
+
+def test_caches_over_the_sync_back_cap_stay_behind_and_skills_still_come_back(server: tuple[Path, int],
+                                                                               tmp_path: Path) -> None:
+    """`terminal.sync_back_max_bytes` (`main` file_sync.py: an archive larger than it is not extracted): staged caches
+    whose archive is over it are left in the sandbox, with a warning, and the skills, read back on their own, still
+    come back."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  sync_back_max_bytes: 16384\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))
+    skill = home / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nfirst\n")
+    documents = home / "cache" / "documents"
+    documents.mkdir(parents=True)
+    (documents / "seed.bin").write_bytes(b"seed")
+    try:
+        done = run(ctx, command="printf 'edited\\n' >> ~/.hermes/skills/demo/SKILL.md && "
+                                "head -c 65536 /dev/urandom > ~/.hermes/cache/documents/big.bin && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (skill / "SKILL.md").read_text() == "---\nname: demo\n---\nfirst\nedited\n"
+    assert not (documents / "big.bin").exists()

@@ -237,7 +237,7 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
                             else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
         try:
-            staging.attach(backend, built.home, partial(staging.credentials, ctx))
+            staging.attach(backend, built.home, partial(staging.credentials, ctx), cap=policy.sync_back_max_bytes)
         except BaseException:
             backend.close()
             raise

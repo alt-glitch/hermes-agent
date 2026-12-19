@@ -17,7 +17,8 @@ was sent (or that is new) is written to the same place in the home when it lies 
 discovery skips) or in a staged directory that a file was sent into (`main`'s `mapped_dirs`: a cache directory
 nothing was sent into gets nothing back), never through a link out of that directory, and never over a credential
 file (those only go). A file changed on both sides takes the sandbox's version, with a warning (last write wins, as
-in `main`). The archive read back is capped (`PULL_CAP`); a larger one is left where it is, with a warning.
+in `main`). The skills and the staged directories come back as two archives, each built and measured inside
+the sandbox first: one over `terminal.sync_back_max_bytes` is left where it is, with a warning.
 
 Credential files go too (`main` terminal_backends/credential_files.py): the ones `terminal.credential_files` lists
 and the ones a skill the conversation loaded declares (`required_credential_files`), each HERMES_HOME-relative.
@@ -57,8 +58,8 @@ INTERVAL: Final = 5.0                  # seconds between two rounds unless one i
 GENERATED_AGE: Final = 24 * 3600.0     # how old a `cache/generated` file may be and still go
 _GENERATED: Final = "cache/generated"
 REMOTE: Final = frozenset({"ssh", "modal", "daytona", "vercel_sandbox"})   # backends that get a copy
-PULL_CAP: Final = 256 * 1024 * 1024     # base64 characters of the archive read back when a sandbox closes
-_BEGIN, _END = "<<hermes-pull>>", "<<end-hermes-pull>>"
+PULL_CAP: Final = 2 * 1024 * 1024 * 1024   # bytes of archive read back (`main`'s terminal.sync_back_max_bytes)
+_BEGIN, _END, _BIG = "<<hermes-pull>>", "<<end-hermes-pull>>", "<<hermes-pull-too-big>>"
 _SKILLS: Final = "skills"
 
 
@@ -194,9 +195,9 @@ type Signature = tuple[int, int]   # (size, mtime_ns)
 class Staging:
     """The copy of one home kept in one remote sandbox."""
 
-    def __init__(self, home: Path, backend: Backend, more: Callable[[], list[Entry]] = list, *,
+    def __init__(self, home: Path, backend: Backend, more: Callable[[], list[Entry]] = list, *, cap: int = PULL_CAP,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time) -> None:
-        self.home, self.backend, self.base, self._more = home, backend, base_for(backend), more
+        self.home, self.backend, self.base, self._more, self.cap = home, backend, base_for(backend), more, cap
         self._clock, self._wall = clock, wall
         self._sent: dict[str, Signature] = {}    # remote path -> the signature of the copy that landed
         self._pushed: dict[str, str] = {}        # remote path -> sha256 of the bytes that landed
@@ -266,43 +267,52 @@ class Staging:
         return sorted(d for d in dirs if d and not any(d.startswith(other + "/") for other in dirs))
 
     def pull_back(self) -> int:
-        """Bring back what was written inside the sandbox; how many files were written here."""
+        """Bring back what was written inside the sandbox; how many files were written here. The skills come in one
+        archive and the staged directories in another, so caches over the cap never keep the skills behind."""
         with self._lock:
             mapped = self._mapped()
-            skip = " ".join(f"--exclude={shlex.quote(pattern)}" for name in sorted(EXCLUDED_DIRS)
-                            for pattern in (f"{_SKILLS}/{name}", f"{_SKILLS}/*/{name}"))
-            roots = " ".join(shlex.quote(d) for d in [_SKILLS, *mapped])
-            script = (f"cd {_shell(self.base)} 2>/dev/null || exit 0; set --; for d in {roots}; do "
-                      f"[ -d \"$d\" ] && set -- \"$@\" \"$d\"; done; [ $# -gt 0 ] || exit 0; "
-                      f"printf '%s\\n' {shlex.quote(_BEGIN)}; "
-                      f"tar -czf - {skip} \"$@\" 2>/dev/null | base64 | tr -d '\\n'; "
-                      f"printf '\\n%s\\n' {shlex.quote(_END)}")
-            try:
-                done = self.backend.run(script, cwd="/", timeout=120, stop=lambda: False)
-            except (BackendError, OSError) as error:
-                logger.warning("staging: reading the home's copy back from the %s sandbox failed (%s)",
-                               self.backend.name, error)
-                return 0
-            text = done.output.decode("ascii", "replace")
-            start, end = text.find(_BEGIN + "\n"), text.rfind("\n" + _END)
-            if done.returncode != 0 or start < 0 or end < start:
-                return 0
-            encoded = text[start + len(_BEGIN) + 1:end]
-            if len(encoded) > PULL_CAP:
-                logger.warning("staging: the %s sandbox's copy is %d bytes of archive (cap %d); not brought back",
-                               self.backend.name, len(encoded), PULL_CAP)
-                return 0
-            written = 0
-            try:
-                with tarfile.open(fileobj=io.BytesIO(base64.b64decode(encoded, validate=True)), mode="r:gz") as tar:
-                    for member in tar:
-                        if member.isreg() and (body := tar.extractfile(member)) is not None:
-                            written += self._take_back(member.name, body.read(), mapped)
-            except (ValueError, EOFError, OSError, tarfile.TarError) as error:
-                logger.warning("staging: the archive from the %s sandbox is unreadable (%s)", self.backend.name, error)
+            skip = [f"--exclude={shlex.quote(pattern)}" for name in sorted(EXCLUDED_DIRS)
+                    for pattern in (f"{_SKILLS}/{name}", f"{_SKILLS}/*/{name}")]
+            written = self._pull([_SKILLS], skip, mapped) + (self._pull(mapped, [], mapped) if mapped else 0)
             if written:
                 logger.info("staging: brought back %d file(s) from the %s sandbox", written, self.backend.name)
             return written
+
+    def _pull(self, roots: list[str], skip: list[str], mapped: list[str]) -> int:
+        """Read *roots* (those that exist under the copy) back as one archive, built and measured inside the sandbox
+        first: one over the cap (`terminal.sync_back_max_bytes`) is left there, as `main` leaves it."""
+        names = " ".join(shlex.quote(d) for d in roots)
+        script = (f"cd {_shell(self.base)} 2>/dev/null || exit 0; set --; for d in {names}; do "
+                  f"[ -d \"$d\" ] && set -- \"$@\" \"$d\"; done; [ $# -gt 0 ] || exit 0; "
+                  f"t=$(mktemp) || exit 1; tar -czf \"$t\" {' '.join(skip)} \"$@\" 2>/dev/null; "
+                  f"s=$(wc -c < \"$t\"); if [ \"$s\" -gt {self.cap} ]; then printf '%s %s\\n' {_BIG} \"$s\"; "
+                  f"else printf '%s\\n' {shlex.quote(_BEGIN)}; base64 < \"$t\" | tr -d '\\n'; "
+                  f"printf '\\n%s\\n' {shlex.quote(_END)}; fi; rm -f \"$t\"")
+        try:
+            done = self.backend.run(script, cwd="/", timeout=120, stop=lambda: False)
+        except (BackendError, OSError) as error:
+            logger.warning("staging: reading the home's copy back from the %s sandbox failed (%s)",
+                           self.backend.name, error)
+            return 0
+        text = done.output.decode("ascii", "replace")
+        if (big := text.find(_BIG + " ")) >= 0:
+            logger.warning("staging: %s in the %s sandbox are %s bytes of archive (terminal.sync_back_max_bytes is "
+                           "%d); not brought back", ", ".join(roots), self.backend.name,
+                           text[big + len(_BIG) + 1:].split()[0], self.cap)
+            return 0
+        start, end = text.find(_BEGIN + "\n"), text.rfind("\n" + _END)
+        if done.returncode != 0 or start < 0 or end < start:
+            return 0
+        written = 0
+        try:
+            archive = base64.b64decode(text[start + len(_BEGIN) + 1:end], validate=True)
+            with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+                for member in tar:
+                    if member.isreg() and (body := tar.extractfile(member)) is not None:
+                        written += self._take_back(member.name, body.read(), mapped)
+        except (ValueError, EOFError, OSError, tarfile.TarError) as error:
+            logger.warning("staging: the archive from the %s sandbox is unreadable (%s)", self.backend.name, error)
+        return written
 
     def _root(self, rel: PurePosixPath, mapped: list[str]) -> Path | None:
         """The directory of the home *rel* (read back from the sandbox) may be written into, else None."""
@@ -349,10 +359,10 @@ class Staging:
             raise BackendError(f"the {what} ended with exit code {done.returncode}: {text}")
 
 
-def attach(backend: Backend, home: Path, more: Callable[[], list[Entry]] = list) -> None:
+def attach(backend: Backend, home: Path, more: Callable[[], list[Entry]] = list, *, cap: int = PULL_CAP) -> None:
     """Keep *backend* supplied with *home*'s files (and *more*: the credential files) when it runs on another machine
-    (`REMOTE`); the first copy is made now."""
+    (`REMOTE`); the first copy is made now. *cap*: the largest archive brought back when it closes."""
     if backend.name in REMOTE and isinstance(backend, FileJobs):
-        staging = Staging(home, backend, more)
+        staging = Staging(home, backend, more, cap=cap)
         staging.sync(force=True)
         backend.staging = staging
