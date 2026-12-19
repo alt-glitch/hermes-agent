@@ -79,9 +79,12 @@ def breakdown(snapshot: PromptSnapshot, surface: ToolSurface, rows: Sequence[Map
     tokens = categories(snapshot.tier("stable"), snapshot.tier("context"), snapshot.tier("volatile"), memory,
                         surface.tools, rows)
     current = occupancy(readings, rows, uids, window)
+    # As `main`: skills are listed from the index in the stable tier; a prompt without one lists none.
+    stable = snapshot.tier("stable")
+    indexed = "<available_skills>" in stable and "</available_skills>" in stable
     return _report(tokens, current, window, model, files=snapshot.files,
                    toolsets=tuple(toolset_sizes(surface)) if expanded else (),
-                   skills=tuple(skill_sizes(snapshot.skill_lines)) if expanded else ())
+                   skills=tuple(skill_sizes(snapshot.skill_lines)) if expanded and indexed else ())
 
 
 def stored(session: StoredSession, window: int) -> ContextBreakdown:
