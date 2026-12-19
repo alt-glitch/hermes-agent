@@ -11,13 +11,11 @@ import hashlib
 import json
 import os
 import stat
-import subprocess
 import sys
-import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.tools.files.completion import directory_items
@@ -259,51 +257,6 @@ def _apply(path: Path, request: Request, guard: Guard) -> Request:
             _version(path) if "data" in request else None}
 
 
-def _names(source: IO[bytes]) -> Iterator[bytes]:
-    """Read ripgrep's NUL-delimited paths in bounded chunks, including names containing newlines."""
-    pending = b""
-    while part := source.read(8192):
-        *names, pending = (pending + part).split(b"\0")
-        yield from names
-
-
-def _search(path: Path, request: Request, guard: Guard) -> Request:
-    lines: list[str] = []
-    omitted = 0
-    if not path.exists():
-        raise FileNotFoundError(f"Path not found: {path}")
-    command = ["rg", "--no-config", "--null", *request["words"], "--", str(path)]
-    with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
-        assert process.stdout is not None
-        rows = _names(process.stdout) if request["listing"] else process.stdout
-        consumed = False
-        try:
-            for row in rows:
-                name, _, rest = row.decode("utf-8", "replace").rstrip("\n").partition("\0")
-                if not name or name == "--":
-                    continue
-                try:
-                    guard.path(name, write=False)
-                except PermissionError:
-                    omitted += 1
-                    continue
-                lines.append(name + (":" + rest if rest else ""))
-                if len(lines) >= request["fetch"]:
-                    break
-            else:
-                consumed = True
-        finally:
-            process.stdout.close()
-            if not consumed and process.poll() is None:
-                process.terminate()
-            status = process.wait()
-        if status == 2 and not lines:
-            errors.seek(0)
-            raise ValueError(errors.read(1024).decode("utf-8", "replace") or "Search failed")
-    return {"lines": lines, "omitted": omitted}
-
-
 def respond(request: Request, profile: Path) -> Request:
     os.chdir(request["cwd"])
     action = request["action"]
@@ -331,8 +284,6 @@ def respond(request: Request, profile: Path) -> Request:
         items = directory_items(path, request["prefix"], request["kind"], request["limit"],
                                 exclude=profile / "profiles")
         result = {"items": items}
-    elif action == "search":
-        result = _search(path, request, guard)
     else:
         raise ValueError("Unknown file operation.")
     return {"path": str(path), **result}

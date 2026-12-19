@@ -100,8 +100,8 @@ def test_an_interpreter_named_python_serves_where_there_is_no_python3(tmp_path: 
 
 
 # What main's shell file operations use there (tools/file_operations.py), and nothing else: no Python, no ripgrep.
-_SHELL_TOOLS = ("base64", "cat", "chmod", "cut", "head", "ln", "mkdir", "mv", "od", "readlink", "rm", "sed",
-                "sha256sum", "stat", "tail", "tr", "wc")
+_SHELL_TOOLS = ("base64", "cat", "chmod", "cut", "find", "grep", "head", "ln", "mkdir", "mktemp", "mv", "od",
+                "readlink", "rm", "sed", "sha256sum", "stat", "tail", "tr", "wc")
 
 
 def _shell_only(tmp_path: Path) -> str:
@@ -235,6 +235,48 @@ def test_an_entry_changed_since_it_was_read_is_never_overwritten(tmp_path: Path,
                          data=base64.b64encode(b"mine").decode(), approved=[])
     assert (sandbox / "made").read_bytes() == b"someone's" and (sandbox / "doc").is_symlink()
     assert ctx.state.extra["exec.environment"].python_peer is python
+
+
+@pytest.mark.parametrize("shell", [False, True])
+def test_search_without_ripgrep_there_answers_with_find_and_grep_as_main_does(tmp_path: Path, shell: bool) -> None:
+    """main searches a sandbox with rg when it is there, else with find and grep -nHE (hidden folders pruned); a
+    protected file's rows are never shown. The same rows with or without ripgrep (and without Python)."""
+    ctx = _context(tmp_path)
+    sandbox = tmp_path / "sandbox"
+    tools = _shell_only(tmp_path)
+    if not shell:
+        (Path(tools) / "rg").symlink_to(shutil.which("rg") or "rg")
+        (Path(tools) / "python3").symlink_to(sys.executable)
+    _mount(ctx, sandbox, path=tools)
+    (sandbox / "src").mkdir()
+    (sandbox / "src" / "a.py").write_text("x = 1\nTODO: one\ny = 2\n")
+    (sandbox / "src" / "b.txt").write_text("nothing\n")
+    (sandbox / "notes.md").write_text("todo later\nTODO: two\n")
+    (sandbox / ".cache").mkdir()
+    (sandbox / ".cache" / "c.py").write_text("TODO: hidden\n")
+    (sandbox / ".hermes").mkdir()
+    (sandbox / ".hermes" / ".env").write_text("TODO=secret\n")
+    (sandbox / ".hermes" / "auth.json").write_text('{"token": "secret"}\n')
+
+    def search(**args: object) -> dict:
+        return json.loads(search_files(args, replace(ctx, state=ctx.state)))
+
+    matches = search(pattern="TODO")["matches"]
+    assert sorted((m["path"], m["line"], m["content"]) for m in matches) == [
+        (str(sandbox / "notes.md"), 2, "TODO: two"), (str(sandbox / "src/a.py"), 2, "TODO: one")]
+    assert sorted(search(pattern="(?i)todo", output_mode="count")["counts"].items()) == [
+        (str(sandbox / "notes.md"), 2), (str(sandbox / "src/a.py"), 1)]
+    assert sorted(search(pattern="TODO", output_mode="files_only")["files"]) == [
+        str(sandbox / "notes.md"), str(sandbox / "src/a.py")]
+    assert search(pattern="TODO", file_glob="*.py")["matches"] == [
+        {"path": str(sandbox / "src/a.py"), "line": 2, "content": "TODO: one"}]
+    assert sorted(search(pattern="*.py", target="files")["files"]) == [str(sandbox / "src/a.py")]
+    context = search(pattern="TODO: one", context=1)["matches"]
+    assert [(m["line"], m["content"]) for m in context] == [(1, "x = 1"), (2, "TODO: one"), (3, "y = 2")]
+    protected = search(pattern="secret", path="~/.hermes")
+    assert "secret" not in json.dumps(protected) and protected["_omitted"] == "1 protected result(s) omitted."
+    assert "secret" not in json.dumps(search(pattern="secret"))
+    assert (shutil.which("rg", path=tools) is None) is shell
 
 
 def test_remote_denials_and_validation_never_land_an_earlier_change(tmp_path: Path) -> None:

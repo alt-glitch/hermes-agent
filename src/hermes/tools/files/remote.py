@@ -113,13 +113,13 @@ class Peer:
         cwd = where(self.env, ctx.state)
         body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
         timeout = 3 if action == "complete" else 60
-        if self.env.python_peer:
+        if self.env.python_peer and action != "search":   # a search runs ripgrep or grep there: shell commands
             done = self._run(_LAUNCH, timeout, _source() + json.dumps(body).encode("ascii"))
             if done.returncode == 127 and done.output.strip().endswith(_NO_PYTHON):
                 self.env.python_peer = False   # none there: shell commands answer from now on (main's way)
             else:
                 result = self._answer(done)
-        if not self.env.python_peer:
+        if action == "search" or not self.env.python_peer:
             result = posix.respond(body, partial(self._shell, timeout))
         if result.get("error"):
             raise ValueError(str(result["error"]))
@@ -187,7 +187,11 @@ class Peer:
             if not q.pattern:
                 return paths.error("search_files is missing required argument(s): pattern.")
             words, fetch, warning = search.content_flags(q)
-        result = self.request("search", raw, words=words, fetch=fetch, listing=q.mode == "files_only")
+        multiline = "--multiline" in words
+        result = self.request("search", raw, words=words, fetch=fetch, listing=q.mode == "files_only",
+                              query={"target": q.target, "pattern": q.pattern, "mode": q.mode, "context": q.context,
+                                     "file_glob": q.glob, "glob": words[2] if q.target == "files" else None,
+                                     "multiline": multiline})
         rows = search._parsed(result["lines"], q, None, warning)
         if "matches" in rows:
             rows["matches"] = [(path, n, paths.redact_file_text(text, path, self.ctx))

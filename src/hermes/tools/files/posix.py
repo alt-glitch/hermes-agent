@@ -14,6 +14,7 @@ Every answer travels as base64 (`LC_ALL=C`, binary-safe through a merged stdout 
 import base64
 import hashlib
 import posixpath
+import re
 import shlex
 import uuid
 from collections.abc import Callable, Mapping
@@ -401,11 +402,80 @@ def _complete(path: Path, request: Mapping[str, Any], guard: Guard, profile: str
     return {"items": list(pick(entries, shown, partial, request["kind"], request["limit"]))}
 
 
+# At most this much of a search's output comes back (the rows a page needs are far fewer; a row is a path and a line).
+_SEARCH_BYTES = 4 * 1024 * 1024
+
+
+def _search(path: Path, request: Mapping[str, Any], guard: Guard, kind: str, run: Run) -> dict[str, Any]:
+    """`worker`'s search: ripgrep there with the caller's words when it is there, else `main`'s fallback (`find`
+    pruning hidden folders, `grep -nHE` on what it finds: tools/file_operations_search.py `_search_with_grep_pruned`);
+    rows whose file the guard protects are left out and counted."""
+    if kind in ("m", "l"):
+        raise FileNotFoundError(f"Path not found: {path}")
+    marker, root = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
+    words, query = request["words"], request["query"]
+    hidden = f"\\( -name '.*' ! -path {root} \\) -prune"
+    if request["listing"] and query["target"] == "files":
+        fallback = f"find -H {root} {hidden} -o -type f -name {shlex.quote(query['glob'])} -print"
+    else:
+        if query["multiline"]:
+            fallback = "echo 'Multiline search needs ripgrep (rg) in the terminal environment.' >&2; exit 2"
+        else:
+            pattern, flags = query["pattern"], ["-nHE"]
+            if pattern.startswith("(?i)"):
+                pattern, flags = pattern.removeprefix("(?i)"), [*flags, "-i"]
+            flags += ["-C", str(query["context"])] if query["context"] > 0 else []
+            flags += [{"files_only": "-l", "count": "-c"}[query["mode"]]] if query["mode"] in ("files_only", "count") \
+                else []
+            name = f" -name {shlex.quote(query['file_glob'])}" if query["file_glob"] else ""
+            fallback = (f"find -H {root} {hidden} -o -type f{name} -exec grep {' '.join(flags)} "
+                        f"-e {shlex.quote(pattern)} -- {{}} +")
+    rg = f"rg --no-config --null {' '.join(shlex.quote(w) for w in words)} -- {root}"
+    lines = [
+        "__herr=$(mktemp 2>/dev/null || echo /tmp/hermes-search-$$)",
+        "if command -v rg >/dev/null 2>&1; then __heng=rg; __hrun() { " + rg + "; }",
+        "else __heng=grep; __hrun() { " + fallback + "; }; fi",
+        f'__hrun 2>"$__herr" | head -c {_SEARCH_BYTES} > "$__herr.out"',
+        *_emit(marker, 'printf %s "$__heng"', 'cat -- "$__herr.out"', 'head -c 1024 -- "$__herr"'),
+        'rm -f -- "$__herr" "$__herr.out"',
+    ]
+    engine, out, err = _sections(_run(run, _script(*lines)), marker)
+    text, listing = out.decode("utf-8", "replace"), request["listing"]
+    rows: list[tuple[str, str]] = []   # (the file, the row as the caller reads it)
+    if engine == b"rg":
+        for row in (text.split("\0") if listing else text.split("\n")):
+            name, _, rest = row.removesuffix("\n").partition("\0")
+            if name and name != "--":   # --null puts NUL where a match row has `:` and a context row `-`
+                rows.append((name, name + ((":" if _MATCHED.match(rest) else "-") + rest if rest else "")))
+    else:
+        for row in text.split("\n"):
+            if not row or row == "--" or (query["mode"] == "count" and row.endswith(":0")):
+                continue   # grep -c names the files without a match too; rg does not
+            rows.append((row if listing else (m.group(2) if (m := _ROW.match(row)) else row), row))
+    if not rows and err:
+        raise ValueError(err.decode("utf-8", "replace").strip() or "Search failed")
+    found: list[str] = []
+    omitted = 0
+    for name, row in rows:
+        try:
+            guard.check(Path(posixpath.normpath(name)), write=False)
+        except PermissionError:
+            omitted += 1
+            continue
+        found.append(row)
+        if len(found) >= request["fetch"]:
+            break
+    return {"lines": found, "omitted": omitted}
+
+
+# A match row (`path:line:text`) or a context row (`path-line-text`) as rg and grep print them.
+_ROW = re.compile(r"^((.*?)[:-](\d+)[:-])")
+_MATCHED = re.compile(r"^\d+(?::|$)")   # a match row's line number, or a count
+
+
 def respond(request: Mapping[str, Any], run: Run) -> dict[str, Any]:
     """`worker.respond` for *request*, through shell commands *run* there."""
     action = request["action"]
-    if action == "search":
-        raise ValueError("This file operation needs Python 3.9 or newer inside the terminal environment.")
     settings = request["guard"]
     if action == "apply":
         settings = {**settings, "approved": request.get("approved") or []}
@@ -421,6 +491,8 @@ def respond(request: Mapping[str, Any], run: Run) -> dict[str, Any]:
         result = _preview(path, request, guard, run)
     elif action == "complete":
         result = _complete(path, request, guard, profile, run)
+    elif action == "search":
+        result = _search(path, request, guard, kind, run)
     else:
         raise ValueError("Unknown file operation.")
     return {"path": str(path), **result}
