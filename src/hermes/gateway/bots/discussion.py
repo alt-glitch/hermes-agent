@@ -12,6 +12,7 @@ discard it.
 
 import asyncio
 import logging
+import sqlite3
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,8 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import bind
 from hermes.core.units import seconds
 from hermes.gateway.bots import peer_turns
+from hermes.gateway.bots.grants import GrantError
+from hermes.gateway.bots.peer_client import PeerError
 from hermes.gateway.bots.rooms import MemberRun
 from hermes.model.auxiliary import ask
 from hermes.rpc.handlers.records import session_ref
@@ -144,7 +147,13 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             async def pending(post: str = turn.post.event_id) -> bool:
                 return post in await asyncio.to_thread(book.pending, room)
 
-            outcome = await peer_turns.answer(book, turn, member, _prompt(turn), host.runs, pending)
+            try:
+                outcome = await peer_turns.answer(book, turn, member, _prompt(turn), host.runs, pending)
+            except (PeerError, GrantError, ValueError, OSError, sqlite3.Error):
+                # What the member's gateway did is unknown once an admission may have been sent: hold the turn for
+                # Retry or Discard, never fail or resend it (main: ambiguous -> deferred).
+                log.exception("Group turn %s held: its peer route failed", turn.run_request)
+                outcome = None
             if isinstance(outcome, peer_turns.Stopped):
                 return
             if outcome is None:
@@ -209,6 +218,7 @@ async def _guarded(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
 async def drive(host: LocalGroups, cwd: str) -> None:
     """At most one consumer per room. The gateway's task group owns shutdown."""
     workers: dict[RoomId, asyncio.Task[None]] = {}
+    paying: asyncio.Task[None] | None = None
     swept = False
     async with asyncio.TaskGroup() as tasks:
         while True:
@@ -220,7 +230,9 @@ async def drive(host: LocalGroups, cwd: str) -> None:
                     await asyncio.to_thread(book.sweep)
                     swept = True
                 # Grants owed back to other computers' gateways: due ones each wake, so a Disband's are paid at once.
-                await asyncio.to_thread(peer_turns.pay_revokes, book)
+                # Its own task: a member computer that does not answer never holds up the rooms.
+                if paying is None or paying.done():
+                    paying = tasks.create_task(asyncio.to_thread(peer_turns.pay_revokes, book))
                 for room in await asyncio.to_thread(book.active):
                     if room not in workers:
                         workers[room] = tasks.create_task(_guarded(host, book, room, cwd))

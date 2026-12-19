@@ -37,7 +37,7 @@ export const AgentGroups = ({ agent, close }: { readonly agent: Profile; readonl
       } else {
         const members = join
           ? [...group.members, groupMember(agent)]
-          : group.members.filter(m => m.profile !== agent.name)
+          : group.members.filter(m => m.peer || m.profile !== agent.name)
         await client.call('groups.members.update', {
           observed: observed(group),
           request: newRequestId(),
@@ -66,7 +66,7 @@ export const AgentGroups = ({ agent, close }: { readonly agent: Profile; readonl
     >
       <fieldset className="agent-memberships" disabled={saving || page.status !== 'ready'}>
         {rooms.map(group => {
-          const checked = group.members.some(member => member.profile === agent.name)
+          const checked = group.members.some(member => !member.peer && member.profile === agent.name)
           const limit = checked ? group.members.length <= 2 : group.members.length >= 6
           return (
             <label key={group.room_id}>

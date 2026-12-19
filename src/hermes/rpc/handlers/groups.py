@@ -199,6 +199,9 @@ def stop(call: Call[Services], params: m.StopGroup) -> m.Ok:
         turn = book.next_turn(params.room_id)
         if turn is None or turn.post.event_id != params.discussion or turn.group.epoch != params.epoch:
             raise Fail("conflict", "The observed discussion has already ended.")
+        if turn.held:
+            # Best effort: Stop always ends the discussion here, even when a member's computer cannot be reached.
+            host.close_held(book, params.room_id, turn.request, turn.attempt)
         if not book.finish(turn, cancelled=True):
             raise Fail("conflict", "The active agent changed. Refresh and try again.")
         host.notify()
@@ -207,6 +210,9 @@ def stop(call: Call[Services], params: m.StopGroup) -> m.Ok:
 
 def retry(call: Call[Services], params: GroupTurn) -> m.Ok:
     with _access(call) as (host, book):
+        # A member on another computer must not run the earlier attempt beside the new one.
+        if not host.close_held(book, params.room_id, params.task, params.attempt):
+            raise Fail("conflict", "The agent's computer did not confirm the earlier attempt stopped. Try again.")
         book.retry(params.room_id, params.task, params.attempt)
         host.notify()
         return m.Ok()

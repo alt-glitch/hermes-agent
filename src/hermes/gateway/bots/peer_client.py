@@ -80,6 +80,8 @@ class PeerClient:
             sent = not isinstance(error, httpx.ConnectError)
             raise PeerError("peer RoomLink endpoint is unreachable", retryable=True,
                             ambiguous=ambiguous and sent) from error
+        except httpx.HTTPError as error:   # a body that cannot be decoded, a protocol error: after the send
+            raise PeerError("peer RoomLink answer is unreadable", retryable=ambiguous, ambiguous=ambiguous) from error
         status = response.status_code
         if not response.is_success:
             code = _code(bytes(data))

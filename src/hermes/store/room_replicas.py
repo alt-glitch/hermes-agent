@@ -277,8 +277,11 @@ def promote(conn: sqlite3.Connection, room: RoomId, *, local: str, owner_key: st
                  (room, claim_seq, *claim[:2], claim[2], epoch, claim[3], now))
     conn.execute("DELETE FROM hosted_room_replica_events WHERE room_id=?", (room,))
     conn.execute("DELETE FROM hosted_room_replicas WHERE room_id=?", (room,))
-    conn.execute("INSERT INTO state_meta (key, value) VALUES (?, ?)"
-                 " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (owner_key, owner))
+    # Never claim a group by its id: an owner key another owner holds refuses the promotion.
+    claimed = conn.execute("INSERT OR IGNORE INTO state_meta (key, value) VALUES (?, ?)", (owner_key, owner))
+    if not claimed.rowcount and conn.execute("SELECT value FROM state_meta WHERE key=?",
+                                             (owner_key,)).fetchone()[0] != owner:
+        raise ReplicaRefused("room_conflict", "this group identifier is reserved by another owner")
     return Promoted(room_id=room, authority_gateway_id=local, authority_epoch=epoch,
                     previous_gateway_id=replica.authority_gateway_id, previous_epoch=replica.authority_epoch,
                     claim_seq=claim_seq)

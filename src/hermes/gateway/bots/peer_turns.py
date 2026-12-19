@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from hermes.core.json import JsonObject
+from hermes.core.units import seconds
 from hermes.gateway.bots import grants
 from hermes.gateway.bots.grants import GrantError
 from hermes.gateway.bots.peer_client import PeerClient, PeerError
@@ -41,6 +42,8 @@ NOT_JOINED = "This agent on another computer has not joined the group yet."
 NOT_COMPLETED = "The agent did not complete its turn."
 RESTARTED = "The agent's computer restarted during its turn."
 POLL_MIN, POLL_MAX = 0.1, 2.0
+REVOKE_TIMEOUT = seconds(10)
+"""An owed revoke is retried later: a member computer that is away is not waited on."""
 
 
 @dataclass(slots=True)
@@ -279,7 +282,7 @@ def pay_revokes(book: RoomBook) -> None:
     not answer is asked again later (main's owed-revoke cycle, 8eb5ea845a)."""
     for owed in book.owed_revokes():
         try:
-            with PeerClient(owed.target_url) as client:
+            with PeerClient(owed.target_url, timeout=REVOKE_TIMEOUT) as client:
                 client.revoke(owed.grant)
             paid = True
         except PeerError as error:
