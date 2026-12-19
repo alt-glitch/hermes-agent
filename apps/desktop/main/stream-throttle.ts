@@ -29,7 +29,6 @@ export interface ThrottledWindow {
   ): void
   readonly webContents: {
     isDestroyed(): boolean
-    getBackgroundThrottling(): boolean
     setBackgroundThrottling(allowed: boolean): void
   }
 }
@@ -149,8 +148,7 @@ export class StreamThrottle {
     try {
       const paints =
         this.#unthrottled && ((window.isVisible() && !window.isMinimized()) || this.#voice.has(window))
-      // Only a change is applied: Electron re-shows a hidden page's widget on every call.
-      if (contents.getBackgroundThrottling() !== !paints) contents.setBackgroundThrottling(!paints)
+      contents.setBackgroundThrottling(!paints)
     } catch {
       // A window mid-teardown can throw: it is leaving the set.
     }
