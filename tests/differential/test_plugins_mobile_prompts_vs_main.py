@@ -173,8 +173,9 @@ def test_a_question_in_hermes_own_session_notifies_as_with_main(tmp_path: Path, 
                          {"kind": "clarify", "answers": {"q0": ["red (Recommended)"], "q1": None}}, expect=True)
     wire = [{"qid": q["id"], "question": q["question"], "choices": q["choices"], "multi_select": q["multi_select"]}
             for q in prompt["questions"]]
-    theirs = _main(tmp_path, relay, "session_prompt", {"kind": "clarify", "prompt_id": _prompt_id(ours),
-                                                       "params": {"questions": wire}, "origin": _origin("chat-q", source)})
+    fields = {"kind": "clarify", "prompt_id": _prompt_id(ours), "params": {"questions": wire},
+              "origin": _origin("chat-q", source)}
+    theirs = _main(tmp_path, relay, "session_prompt", fields)
     assert len(theirs) == 1
     assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
     private = theirs[0]["private"]
