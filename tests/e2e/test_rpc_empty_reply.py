@@ -97,3 +97,12 @@ def test_each_tool_round_re_arms_the_after_tools_reminder(stdio: Any) -> None:
     assert _run(peer, "run it twice")["outcome"] == "answered"
     tails = [t[-1]["content"] for t in _turns(log)]
     assert [tail.endswith(empty_reply.AFTER_TOOLS) for tail in tails] == [False, False, True, False, True]
+
+
+def test_with_the_guard_off_a_deterministic_streak_keeps_its_three_retries(tmp_path: Path) -> None:
+    """`agent.empty_response_guard.enabled: false`: main's legacy fixed three retries, whatever the usage says."""
+    empty = {"text": "", "output": 0}
+    with provider(tmp_path, [empty] * 4, "agent:\n  empty_response_guard:\n    enabled: false\n") \
+            as (home, environ, log), Session.open(home, environ=environ, cwd=tmp_path) as session:
+        result = session.run_turn("hello")
+    assert result.exit_reason == empty_reply.EXHAUSTED and len(_turns(str(log))) == 4

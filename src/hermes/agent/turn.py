@@ -47,6 +47,7 @@ from hermes.agent.questions import Channel
 from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live, checkpoint
 from hermes.agent.transcript import Transcript
 from hermes.core import ids, units
+from hermes.core.config.views import AgentEmptyResponseGuardSection
 from hermes.core.owner import Background, Job, Raised, Returned
 from hermes.core.owner import Stop as Abandoned
 from hermes.model import (
@@ -708,7 +709,8 @@ def _empty(turn: Turn, state: _State, reply: AssistantTurn, text: str, uid: ids.
         state.empties.clear()
     route = turn.caller.route
     state.empties.append(empty_reply.attempt(reply, route.model, route.provider, generated=reasoned))
-    if state.empty_retries < empty_reply.RETRIES and not empty_reply.deterministic(state.empties):
+    guarded = turn.tools.config.view(AgentEmptyResponseGuardSection).enabled   # False: main's fixed 3 retries
+    if state.empty_retries < empty_reply.RETRIES and not (guarded and empty_reply.deterministic(state.empties)):
         state.empty_retries += 1
         delay = empty_reply.wait(state.empty_retries)
         turn.emit(Retrying("empty_response", delay, state.empty_retries))

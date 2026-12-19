@@ -1,24 +1,25 @@
 """`main`'s ladder for a reply with nothing visible in it and no call (agent/turn_empty_response.py): asked again,
 never stored, until the ladder runs out.
 
+- A turn a background notice started (a process or delegation that finished, a relayed note), with no tool run since:
+  an empty reply means "nothing to add". The turn ends at once, quietly, with `QUIET` stored as its reply (the marker
+  a deliberate no-reply leaves, so the next person's message is not merged into the notice).
 - After tool results, once per tool round: the request ends with a reminder to go on from them (`AFTER_TOOLS`).
 - A reply that only reasoned, twice until a tool round lands: the request ends with a reminder to answer
   (`ONLY_REASONING`); a bare retry would send the same bytes (a thinking-only prefill is dropped before sending)
   and get the same reply.
 - Otherwise up to `RETRIES` paid retries after a doubling wait (5 s, capped at 60 s, plus up to half of it), cut short
   when two empties in a row look deterministic (same route and stop, the provider counting no output tokens, or no
-  usage and nothing generated): retrying such a reply only bills the whole prompt again.
-- A turn a background notice started (a process or delegation that finished, a relayed note), with no tool run since:
-  an empty reply means "nothing to add". The turn ends at once, quietly, with `QUIET` stored as its reply (the marker
-  a deliberate no-reply leaves, so the next person's message is not merged into the notice).
+  usage and nothing generated): retrying such a reply only bills the whole prompt again
+  (`agent.empty_response_guard.enabled: false` keeps the three).
 - Then the reply is the `SENTINEL` row (its reasoning kept beside it), so a later "continue" does not replay
   reasoning, and the turn says why (`failures.explained`, `empty_response_exhausted`).
 
 The reminders only decorate the outgoing request's last row: what is stored, and the cache prefix, stay as they were.
 Not built: `main`'s reuse of the words a round of housekeeping tools only was written with as the answer
 (fallback_prior_turn_content: the clients here would show those words twice; the after-tools reminder asks instead),
-the switch to
-a fallback provider after the retries, and the smaller retry budget for a request priced over $0.25.
+the switch to a fallback provider after the retries, and the smaller retry budget for a request priced over
+`agent.empty_response_guard.cost_threshold_usd` ($0.25; accepted, not applied: a REASONS row).
 """
 
 import random
