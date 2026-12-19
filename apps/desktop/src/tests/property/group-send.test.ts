@@ -12,6 +12,7 @@ const group = decode('Group', {
   local: true,
   latest: 0,
   settings: { purpose: '', notes: '', routing: 'everyone', lead_member_id: '' },
+  authority: 'install:home',
 })
 const prior = {
   version: 'v1',

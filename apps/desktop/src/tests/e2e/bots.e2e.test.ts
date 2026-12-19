@@ -15,6 +15,7 @@ import {
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
+import { freePort } from '../../../tests/e2e/harness.ts'
 import { HERMES, World, until, type AppWindow } from './world'
 
 let world: World | null = null
@@ -841,5 +842,80 @@ test('portal: an agent here asks an agent on another saved machine and is woken 
     const asked = lab.requests().filter(r => JSON.stringify(r.body).includes('Title for the spring plan?'))
     expect(asked.length).toBe(1)
     expect(JSON.stringify(asked[0]?.body)).toContain('Chief')
+  })
+}, 300_000)
+
+test('portal: a new group seats an agent on another saved machine, which answers there', async () => {
+  // main's canonical-group-peers.ts: the group is hosted here; the other machine's gateway lends its agent
+  // (groups.roomLink, then groups.peer.invite there and groups.peer.register here) and runs its turns.
+  const w = await World.create([{ text: 'unused' }], { aux: 'Teams' })
+  world = w
+  const lab = await World.create([{ when: 'in a group chat', text: 'Lab agent: Green Shoots.' }], {
+    aux: 'Titles',
+  })
+  machines.push(lab)
+  const api = await freePort()
+  appendFileSync(
+    join(lab.home, 'config.yaml'),
+    `approvals:\n  mode: manual\ngateway:\n  room_link_url: http://127.0.0.1:${api}\n`,
+  )
+  appendFileSync(join(lab.home, '.env'), `API_SERVER_KEY=lab-key-0123456789abcdef\nAPI_SERVER_PORT=${api}\n`)
+  const ensured = spawnSync(HERMES, ['gateway', 'ensure', '--json'], {
+    cwd: lab.dir,
+    env: { ...process.env, HOME: lab.dir, HERMES_HOME: lab.home },
+    timeout: 60_000,
+  })
+  expect(ensured.status).toBe(0)
+  const endpoint = JSON.parse(readFileSync(join(lab.home, 'rpc', 'endpoint.json'), 'utf8')) as {
+    http_origin: string
+    token: string
+  }
+  createPeers(w, ['work'])
+  writeFileSync(
+    join(w.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'local',
+      lastUsed: 'local',
+      launchMode: 'primary',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'lab',
+          kind: 'remote',
+          label: 'Lab',
+          url: endpoint.http_origin,
+          authMode: 'token',
+          token: { encoding: 'plain', value: endpoint.token },
+        },
+      ],
+    }),
+  )
+  const app = await w.launch()
+  await guard(w, app, 'group-peer', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Across')
+    await click(app, '.group-choice input[value=default]')
+    // The lab's agent is offered once its gateway said it can lend it.
+    await app.waitFor(
+      '!!document.querySelector(\'.group-peer input[value="lab/default"]:not([disabled])\')',
+      "the lab's agent, ready to join",
+      60_000,
+    )
+    await click(app, '.group-peer input[value="lab/default"]')
+    await click(app, '.group-editor button[type=submit]')
+    await app.waitFor("!!document.querySelector('.group-compose textarea')", 'the new group', 30_000)
+    await fill(app, '.group-compose textarea', '@hermes a title for the spring plan?')
+    await click(app, '.group-compose button')
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Lab agent: Green Shoots.')",
+      "the lab agent's answer",
+      120_000,
+    )
+    // It ran on the lab, once; nothing ran on this machine's model.
+    expect(
+      lab.requests().filter(r => JSON.stringify(r.body).includes('a title for the spring plan')).length,
+    ).toBe(1)
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(0)
   })
 }, 300_000)

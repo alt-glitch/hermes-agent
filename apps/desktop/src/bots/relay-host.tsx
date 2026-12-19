@@ -16,7 +16,8 @@ import { relayConnections, type RelayRoute } from './relay-rules'
 
 const DEFAULT_PROFILE = 'default'
 
-export const windowRelayHost = (bridge: Bridge, backends: Backends): RelayHost => {
+/** The window's sockets to every saved connection; `close` detaches the ones it dialed. */
+export const windowRelayHost = (bridge: Bridge, backends: Backends): RelayHost & { close(): void } => {
   let saved: readonly SavedConnection[] = []
   let signal: ((route: RelayRoute) => void) | null = null
   let stopped = false
@@ -73,6 +74,18 @@ export const windowRelayHost = (bridge: Bridge, backends: Backends): RelayHost =
     return client
   }
 
+  const close = () => {
+    stopped = true
+    signal = null
+    for (const release of unwatch.splice(0)) release()
+    for (const opened of peers.values())
+      void opened.then(
+        client => client.detach('The relay stopped.'),
+        () => undefined,
+      )
+    peers.clear()
+  }
+
   return {
     connections: async () => {
       saved = (await bridge.invoke('connections.list')).connections
@@ -81,18 +94,9 @@ export const windowRelayHost = (bridge: Bridge, backends: Backends): RelayHost =
     client: clientFor,
     watch: next => {
       signal = next
-      return () => {
-        stopped = true
-        signal = null
-        for (const release of unwatch.splice(0)) release()
-        for (const opened of peers.values())
-          void opened.then(
-            client => client.detach('The relay stopped.'),
-            () => undefined,
-          )
-        peers.clear()
-      }
+      return close
     },
+    close,
   }
 }
 

@@ -22,6 +22,7 @@ const page = (latest: number, rows: readonly number[], epoch = 1, id = room): Gr
     members: [],
     local: true,
     settings: { purpose: '', notes: '', routing: 'everyone', lead_member_id: '' },
+    authority: 'install:home',
   },
   events: rows.map(seq => ({
     seq,

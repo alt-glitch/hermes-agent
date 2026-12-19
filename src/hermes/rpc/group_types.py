@@ -113,6 +113,9 @@ class RoomLinkOn:
     catalog: str
     """What this gateway offers a room, as the canonical JSON its digest seals."""
     endpoint_url: str
+    installation_id: str
+    """The catalog's gateway and digest: what a group pins the lent agent to when it is made."""
+    catalog_digest: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -156,6 +159,9 @@ class RoomMemberGrant:
     catalog: str
     """The catalog the grant was minted under, as the canonical JSON its digest seals: pass it on unchanged."""
     endpoint_url: str
+    installation_id: str
+    """The catalog's gateway and digest: they must be the ones the group pinned (main: peer_gateway_changed)."""
+    catalog_digest: str
     expires_at: float
     status_expires_at: float
 

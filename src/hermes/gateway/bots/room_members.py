@@ -131,7 +131,8 @@ class RoomMembers:
         if endpoint.get("available") is not True or not isinstance(url, str):
             return RoomLinkOff(reason="endpoint_required")
         return RoomLinkOn(profile=self.runtime.home.profile.name,
-                        catalog=grants.canonical(catalog.mapping()).decode("ascii"), endpoint_url=url)
+                          catalog=grants.canonical(catalog.mapping()).decode("ascii"), endpoint_url=url,
+                          installation_id=catalog.installation_id, catalog_digest=catalog.digest)
 
     def invite(self, params: InviteRoomMember) -> RoomMemberGrant:
         """`groups.peer.invite`: the same grant and seat an invitation over HTTP mints."""
@@ -147,6 +148,7 @@ class RoomMembers:
         return RoomMemberGrant(grant=str(minted["grant"]), target_profile=str(minted["target_profile"]),
                                catalog=grants.canonical(catalog.mapping()).decode("ascii"),
                                endpoint_url=url if isinstance(url, str) else "",
+                               installation_id=catalog.installation_id, catalog_digest=catalog.digest,
                                expires_at=_time(minted, "expires_at"),
                                status_expires_at=_time(minted, "status_expires_at"))
 

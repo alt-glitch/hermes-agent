@@ -154,6 +154,9 @@ class Group:
     """This gateway drives every seat (its own profiles, and members pinned to other computers' gateways); False for a
     group stored by a newer gateway with seats of another kind: it reads, but nothing runs or changes it here."""
     settings: GroupSettings
+    authority: str
+    """The gateway that hosts the group now (main's `authority_gateway_id`, `install:<id>`): what a member's gateway on
+    another computer seats the member for."""
 
     @property
     def version(self) -> GroupVersion:
@@ -257,7 +260,7 @@ def _group(row: sqlite3.Row) -> Group:
         "kind": "local", "profile": seat["profile"]})) or member.peer is not None
         for seat, member in zip(seats, members, strict=True))
     return Group(RoomId(row["room_id"]), row["name"], members, row["revision"], row["authority_epoch"],
-                 row["next_seq"] - 1, local, _settings(row["settings"]))
+                 row["next_seq"] - 1, local, _settings(row["settings"]), row["authority_gateway_id"])
 
 
 def _event(row: sqlite3.Row) -> GroupEvent:

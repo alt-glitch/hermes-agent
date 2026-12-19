@@ -6,7 +6,7 @@ import {
   type GroupVersion,
   type Profile,
 } from '@hermes/wire'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
 import { useCommands } from '../commands/commands'
 import { useStore } from '../core/react'
@@ -15,6 +15,9 @@ import { profileLabel } from '../profiles/label'
 import { AgentOrb } from '../ui/agent-orb'
 import { Codicon } from '../ui/icon'
 import { memberId } from './group-history'
+import { peerCandidates, peerMember, seatPeers, type PeerCandidate } from './group-peers'
+import { windowRelayHost } from './relay-host'
+import type { Translator } from '../i18n/load'
 
 export const observed = ({ room_id, epoch, revision, latest }: Group): GroupVersion => ({
   room_id,
@@ -29,6 +32,27 @@ export const groupMember = (agent: Profile): GroupMember => ({
   display_name: profileLabel(agent),
 })
 
+const peerLabel = (candidate: PeerCandidate) => `${candidate.label} (${candidate.connectionLabel})`
+
+/** Why another computer's gateway cannot lend its agent yet, in main's words (canonical-group-locales). */
+const setupText = (t: Translator, candidate: PeerCandidate) => {
+  const reason = candidate.link.enabled ? null : candidate.link.reason
+  const why =
+    reason === 'api_server_required'
+      ? t.t('plugins.hermesBots.canonical.peerSetupApiServer')
+      : reason === 'gateway_roomlink_secret_unavailable'
+        ? t.t('plugins.hermesBots.canonical.peerSetupRoomKey')
+        : reason === 'execution_policy_unsupported'
+          ? t.t('plugins.hermesBots.canonical.peerSetupApprovals')
+          : reason === 'endpoint_required'
+            ? t.t('plugins.hermesBots.canonical.peerSetupAddress')
+            : t.t('plugins.hermesBots.canonical.peerSetupGeneric')
+  return t.t('plugins.hermesBots.canonical.peerTargetSetup', {
+    connection: candidate.connectionLabel,
+    reason: why,
+  })
+}
+
 interface Edit {
   readonly group: Group
   close(): void
@@ -42,7 +66,7 @@ export const GroupEditor = ({
   readonly edit?: Edit
   readonly seed?: Profile | undefined
 }) => {
-  const { profiles, backends, t, route } = useServices()
+  const { profiles, backends, bridge, t, route, toasts } = useServices()
   const { bots } = useCommands()
   const people = useStore(profiles.state, s => s.value?.profiles ?? NONE)
   const [name, setName] = useState(edit?.group.name ?? '')
@@ -53,6 +77,21 @@ export const GroupEditor = ({
   const [saving, setSaving] = useState(false)
   const [request, setRequest] = useState(newRequestId)
   const [room] = useState(() => edit?.group.room_id ?? parseId('RoomId', crypto.randomUUID()))
+  // Agents on the other saved connections: a new group can seat them through their own gateways.
+  const sockets = useMemo(() => windowRelayHost(bridge, backends), [bridge, backends])
+  useEffect(() => () => sockets.close(), [sockets])
+  const [elsewhere, setElsewhere] = useState<readonly PeerCandidate[]>(NONE)
+  useEffect(() => {
+    if (edit) return
+    let live = true
+    void (async () => {
+      const found = await peerCandidates(sockets, backends.connection)
+      if (live) setElsewhere(found)
+    })()
+    return () => {
+      live = false
+    }
+  }, [edit, sockets, backends])
   const save = async () => {
     if (saving || !room) return
     const before = route.get()
@@ -62,7 +101,18 @@ export const GroupEditor = ({
       const client = await backends.client()
       if (edit)
         await client.call('groups.members.update', { observed: observed(edit.group), request, members })
-      else await client.call('groups.create', { room_id: room, name, members })
+      else {
+        const group = await client.call('groups.create', { room_id: room, name, members })
+        // The group exists either way; a member another computer could not seat yet is named, never silent.
+        const unjoined = await seatPeers(sockets, client, group, elsewhere)
+        if (unjoined.length)
+          toasts.show({
+            kind: 'warning',
+            message: t.t('plugins.hermesBots.canonical.createdNotJoined', {
+              names: unjoined.map(({ member, reason }) => `@${member.handle} (${reason})`).join(', '),
+            }),
+          })
+      }
       void bots.groups.load(backends.home())
       if (route.get() === before) {
         if (edit) edit.close()
@@ -164,6 +214,38 @@ export const GroupEditor = ({
               @{m.handle} (unavailable)
             </label>
           ))}
+        {!edit &&
+          elsewhere.map(candidate => {
+            const key = `${candidate.connection}/${candidate.profile}`
+            const chosen = members.find(
+              m =>
+                m.profile === candidate.profile &&
+                candidate.link.enabled &&
+                m.peer?.installation_id === candidate.link.installation_id,
+            )
+            const seat = chosen ?? peerMember(candidate, new Set(members.map(m => m.handle.toLowerCase())))
+            return (
+              <div className="group-choice group-peer" key={key}>
+                <label>
+                  <input
+                    name="peer"
+                    type="checkbox"
+                    value={key}
+                    checked={!!chosen}
+                    disabled={!seat || (!chosen && members.length >= 6)}
+                    onChange={() =>
+                      setMembers(
+                        chosen ? members.filter(m => m !== chosen) : seat ? [...members, seat] : members,
+                      )
+                    }
+                  />
+                  <AgentOrb className="group-orb" profile={candidate.profile} />
+                  {peerLabel(candidate)}
+                </label>
+                {!candidate.link.enabled && <small>{setupText(t, candidate)}</small>}
+              </div>
+            )
+          })}
         {!edit && (
           <button type="button" onClick={bots.startCreation}>
             <Codicon name="add" /> {t.t('plugins.hermesBots.bot.newTitle')}
