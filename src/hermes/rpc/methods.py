@@ -2655,7 +2655,7 @@ KANBAN_IMPORT_BOARD = Method(
 KANBAN_PLAN = Method("kanban.plan", kt.PlanTask, KanbanTask, "Plan a triage task.", Lane.WRITE)
 GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gateway restart.", Lane.WRITE)
 WEBHOOKS_LIST = Method("webhooks.list", Empty, wt.Webhooks,
-                       "The webhook receiver's switch and base URL, and the profile's subscriptions (secrets left out).")
+                       "The webhook receiver's switch and base URL, and the subscriptions (secrets left out).")
 WEBHOOKS_CREATE = Method("webhooks.create", wt.CreateWebhook, wt.CreatedWebhook,
                          "Create or replace a subscription; its secret is answered once.", Lane.WRITE)
 WEBHOOKS_DELETE = Method("webhooks.delete", wt.WebhookRef, Ok, "Remove a subscription.", Lane.WRITE)

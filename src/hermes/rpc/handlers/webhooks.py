@@ -12,7 +12,7 @@ from hermes.rpc import methods as m
 from hermes.rpc import webhook_types as wt
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.services import webhooks
+from hermes.store import webhook_routes
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -55,7 +55,7 @@ def _route(name: str, route: JsonMapping, base: str) -> wt.WebhookRoute:
 
 def listing(call: Call[Services], params: m.Empty) -> wt.Webhooks:
     enabled, base = _receiver(call)
-    routes = webhooks.read(call.services.home.path)
+    routes = webhook_routes.read(call.services.home.path)
     return wt.Webhooks(enabled=enabled, base_url=base, subscriptions=tuple(
         _route(name, route, base) for name, value in routes.items() if (route := as_object(value)) is not None))
 
@@ -81,7 +81,7 @@ def create(call: Call[Services], params: wt.CreateWebhook) -> wt.CreatedWebhook:
         raise Fail("invalid_params", "Direct delivery requires a real target (telegram, discord, …), not 'log'.",
                    path="$.deliver_only")
     home = call.services.home.path
-    snapshot = webhooks.read(home)
+    snapshot = webhook_routes.read(home)
     secret = params.secret or secrets.token_urlsafe(32)
     route: JsonObject = {
         "description": params.description or f"Dashboard-created subscription: {name}",
@@ -100,14 +100,14 @@ def create(call: Call[Services], params: wt.CreateWebhook) -> wt.CreatedWebhook:
     if params.deliver_chat_id:
         route["deliver_extra"] = {"chat_id": params.deliver_chat_id}
     try:
-        webhooks.replace(home, name, route, snapshot)
-    except webhooks.SubscriptionConflict as error:
+        webhook_routes.replace(home, name, route, snapshot)
+    except webhook_routes.SubscriptionConflict as error:
         raise Fail("conflict", str(error)) from None
     return wt.CreatedWebhook(route=_route(name, route, base), secret=secret)
 
 
 def delete(call: Call[Services], params: wt.WebhookRef) -> m.Ok:
-    if not webhooks.remove(call.services.home.path, params.name):
+    if not webhook_routes.remove(call.services.home.path, params.name):
         raise Fail("not_found", f"No subscription named '{params.name.strip().lower()}'")
     return m.Ok()
 
@@ -123,7 +123,7 @@ def set_enabled(call: Call[Services], params: wt.ToggleWebhook) -> m.Ok:
         routes[key] = {**route, "enabled": params.enabled}
 
     try:
-        webhooks.change(call.services.home.path, toggle)
+        webhook_routes.change(call.services.home.path, toggle)
     except KeyError:
         raise Fail("not_found", f"No subscription named '{key}'") from None
     return m.Ok()

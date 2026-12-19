@@ -44,7 +44,7 @@ def test_remove_with_the_platform_off_says_how_to_turn_it_on(tmp_path: Path) -> 
 def test_stale_publish_cannot_undo_removal_or_restore_a_disabled_route(tmp_path: Path) -> None:
     import pytest
 
-    from hermes.services import webhooks
+    from hermes.store import webhook_routes as webhooks
 
     path = tmp_path / webhooks.FILE
     path.write_text(json.dumps(ROUTES))

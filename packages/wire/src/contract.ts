@@ -6468,7 +6468,7 @@ export interface Methods {
   "logs.read": { params: ReadLogs; result: LogLines };
   /** Request a messaging gateway restart. */
   "gateway.restart": { params: Empty; result: Ok };
-  /** The webhook receiver's switch and base URL, and the profile's subscriptions (secrets left out). */
+  /** The webhook receiver's switch and base URL, and the subscriptions (secrets left out). */
   "webhooks.list": { params: Empty; result: Webhooks };
   /** Create or replace a subscription; its secret is answered once. */
   "webhooks.create": { params: CreateWebhook; result: CreatedWebhook };

@@ -112,5 +112,6 @@ __all__ += [
     "titles",
     "tool_preview",
     "usage",
+    "webhook_routes",
     "worktree_pins",
 ]
