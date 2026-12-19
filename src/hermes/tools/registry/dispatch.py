@@ -346,7 +346,7 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     else:
         outcome = _handler_result(spec, args, ctx)
     with ctx.answered.by_call() if ctx.answered is not None else nullcontext(True) as reports:
-        replaced = after_hooks(ctx, spec.name, call_id, args, outcome.content, outcome.status,
+        replaced = after_hooks(ctx, spec.name, args, outcome.content, outcome.status,
                                units.millis((time.monotonic() - started) * 1000)) if reports else None
     if replaced is not None:   # text replaces all
         outcome = ToolOutcome(replaced, outcome.status, denied_by=outcome.denied_by)
@@ -355,17 +355,17 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     return replace(outcome, content=_flag_unknown(outcome.content, spec.name, unknown, valid))
 
 
-def after_hooks(ctx: ToolContext, name: str, call_id: str, args: Mapping[str, object], content: str, status: Status,
+def after_hooks(ctx: ToolContext, name: str, args: Mapping[str, object], content: str, status: Status,
                 took: units.Millis) -> str | None:
-    """Tell the after hooks how a call ended (the authorized commands' `post_tool_call`, then the plugins'
-    `tool.after`); the text a plugin replaces the result with, else None."""
+    """Tell the after hooks how the call *ctx* is for (`ctx.call_id`) ended (the authorized commands'
+    `post_tool_call`, then the plugins' `tool.after`); the text a plugin replaces the result with, else None."""
     if (scripts := ctx.shell_hooks) is not None:
-        fields = shell_hooks.tool_fields(ctx, name, call_id, args)
+        fields = shell_hooks.tool_fields(ctx, name, ctx.call_id, args)
         fields.update(result=content, duration_ms=took)
         scripts.fire("post_tool_call", fields, ctx.cancel)
     if ctx.hooks is None:
         return None
-    return ctx.hooks.after(ctx.session_id or "", call_id, name, args, content, status.value, took)
+    return ctx.hooks.after(ctx.session_id or "", ctx.call_id, name, args, content, status.value, took)
 
 
 def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContext | ToolOutcome:
