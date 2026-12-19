@@ -60,9 +60,24 @@ def state(home: Home, *, paused: bool | None = None) -> dict[str, Any]:
         return data
 
 
+def interval_hours(options: CuratorSection) -> int:
+    """`curator.interval_hours`; below 1 it reads as the default (a run on every idle tick otherwise)."""
+    return options.interval_hours if options.interval_hours > 0 else 168
+
+
+def stale_after_days(options: CuratorSection) -> int:
+    """`curator.stale_after_days`; below 1 it reads as the default."""
+    return options.stale_after_days if options.stale_after_days > 0 else 14
+
+
+def archive_after_days(options: CuratorSection) -> int:
+    """`curator.archive_after_days`; below 1 it reads as the default."""
+    return options.archive_after_days if options.archive_after_days > 0 else 30
+
+
 def _due(options: CuratorSection, data: Mapping[str, Any], now: datetime) -> bool:
     last = library.date(data.get("last_run_at"))
-    hours = options.interval_hours if options.interval_hours > 0 else 168
+    hours = interval_hours(options)
     return bool(options.enabled and not data.get("paused") and last and now - last >= timedelta(hours=hours))
 
 
@@ -113,8 +128,8 @@ def _transition(data: dict[str, Any], *, entry: SkillEntry, options: CuratorSect
         counts["seeded"] += 1
         return
     age = now - (anchor or library.date(row.get("created_at")) or now)
-    stale = age >= timedelta(days=options.stale_after_days if options.stale_after_days > 0 else 14)
-    threshold = options.archive_after_days if options.archive_after_days > 0 else 30
+    stale = age >= timedelta(days=stale_after_days(options))
+    threshold = archive_after_days(options)
     if age >= timedelta(days=threshold) and (stale or usage._count(row.get("use_count"))):
         if changes:
             changes.move(name, contained(changes.settings.local, entry.rel), row, builtin=builtin,

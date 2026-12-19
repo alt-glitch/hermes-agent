@@ -164,7 +164,7 @@ def test_polling_during_a_request_sees_only_complete_calls(tmp_path: Path) -> No
 def last_user(body: dict[str, Any]) -> str:
     users = [m for m in body["messages"] if m["role"] == "user"]
     content = users[-1]["content"]
-    return content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+    return fake_provider.words(content if isinstance(content, str) else "".join(p.get("text", "") for p in content))
 
 
 def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) -> None:
@@ -196,7 +196,7 @@ def test_interrupt_mode_redirects_the_running_turn_to_the_new_message(gateway) -
     assert "↪ Redirected current run. I'll adjust using your correction." in said
     assert "slow answer" not in said
     calls = model_calls(log)
-    users = [m["content"] for m in calls[-1]["messages"] if m["role"] == "user"]
+    users = [fake_provider.words(m["content"]) for m in calls[-1]["messages"] if m["role"] == "user"]
     assert len(calls) == 2 and users[0] == "first" and users[-1].endswith("\n\nactually, this")
 
 
@@ -356,6 +356,32 @@ def test_a_restart_keeps_what_a_stop_held(gateway) -> None:
     back.until(lambda f: f["op"] == "send" and f["text"] == "a2")
     first_held, second_held = (last_user(body) for body in model_calls(log)[1:])
     assert first_held.endswith("first later") and second_held == "second later"   # (after the stopped message)
+
+
+LOST = ("⚠️ Your message “slow one” was interrupted when Hermes stopped. Reply /retry to run it again.\n"
+        "1 message is on hold: /queue runs it, /queue clear drops it. A new message goes first.")
+
+
+def test_a_turn_lost_with_the_gateway_is_said_and_what_was_queued_behind_it_waits(gateway) -> None:
+    """Harness 34: the gateway dies mid-turn. The next process tells the chat once that its message was
+    interrupted, and nothing runs again by itself (what the lost turn did is unknown; `main` pauses the chat's
+    queue behind it): `/retry` runs the message again, and what was queued behind it waits, held, for `/queue`."""
+    chat, log = gateway([{"text": "never shown", "delay": 60}, {"text": "retried answer"},
+                         {"text": "follower answer"}])
+    chat.send("slow one")
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
+    assert _answered(chat, chat.send("/queue follower"))["text"] == "Queued for the next turn."
+    first = gateway.procs[-1]
+    first.kill()
+    first.wait(timeout=30)
+    back = gateway.relaunch()
+    assert back.until(lambda f: f["op"] == "send" and f["text"].startswith("⚠️"))["text"] == LOST
+    assert _answered(back, back.send("/retry", message="retry"))["text"] == "retried answer"
+    assert "slow one" in last_user(model_calls(log)[1])
+    assert _answered(back, back.send("/queue", message="release"))["text"] == "Running the message on hold."
+    back.until(lambda f: f["op"] == "send" and f["text"] == "follower answer")
+    assert [last_user(body) for body in model_calls(log)[2:]] == ["follower"]
+    assert "never shown" not in chat.said() + back.said()
 
 
 def test_a_steer_left_over_at_stop_is_held_and_announced(gateway) -> None:

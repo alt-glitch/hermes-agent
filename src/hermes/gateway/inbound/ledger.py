@@ -50,6 +50,10 @@ from hermes.gateway.types import (
 )
 
 KEEP_DAYS = 14
+ROOM_RUN_PREFIX: Final = "room-run:"
+"""The idempotency keys of member turns a group on another install started here."""
+_CLOSED: Final = "closed"
+"""The digest of a key closed before any request used it: no body hashes to it."""
 HOUR: Final = seconds(3600.0)   # an input whose turn never began is resent for this long, then dropped
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbound (
@@ -145,7 +149,9 @@ class Ledger:
                     self._conn.execute(f"ALTER TABLE inbound ADD COLUMN {column} {kind}")
             cutoff = time.time() - KEEP_DAYS * 86400
             self._conn.execute("DELETE FROM inbound WHERE admitted_at < ?", (cutoff,))
-            self._conn.execute("DELETE FROM api_requests WHERE admitted_at < ?", (time.time() - 86400,))
+            # A room turn's key outlives its grants (30 days): a home may replay or close it as long as it may ask.
+            self._conn.execute("DELETE FROM api_requests WHERE admitted_at < ? AND (key NOT LIKE ? OR admitted_at < ?)",
+                               (time.time() - 86400, ROOM_RUN_PREFIX + "%", time.time() - 30 * 86400))
 
     @classmethod
     def at_home(cls, home_path: Path) -> Ledger:
@@ -286,6 +292,26 @@ class Ledger:
         if row[0] != digest:
             return None
         return row[1] is None, row[1]
+
+    def admit_request(self, key: str, digest: str, result: str) -> tuple[bool, str] | None:
+        """Admit an API request and its result in one write (the run it starts is named before it starts, so a key is
+        never seen without one): (new, the stored result). None: the key was used for another body, or closed."""
+        with self._lock:
+            new = self._conn.execute("INSERT OR IGNORE INTO api_requests (key, digest, result, admitted_at)"
+                                     " VALUES (?, ?, ?, ?)", (key, digest, result, time.time())).rowcount == 1
+            row = self._conn.execute("SELECT digest, result FROM api_requests WHERE key = ?", (key,)).fetchone()
+        if row[0] != digest or row[1] is None:
+            return None
+        return new, row[1]
+
+    def find_or_close(self, key: str) -> str | None:
+        """The result a request admitted under *key* stored, else None after closing the key in the same write, so it
+        never admits a request (main's run idempotency store `find_or_close`)."""
+        with self._lock:
+            self._conn.execute("INSERT OR IGNORE INTO api_requests (key, digest, admitted_at) VALUES (?, ?, ?)",
+                               (key, _CLOSED, time.time()))
+            row = self._conn.execute("SELECT digest, result FROM api_requests WHERE key = ?", (key,)).fetchone()
+        return None if row[0] == _CLOSED else row[1]
 
     def settle_request(self, key: str, result: str) -> None:
         with self._lock:

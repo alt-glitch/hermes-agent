@@ -8,8 +8,10 @@ Run a program under it (the rewrite's or `main`'s interpreter, unchanged code):
 `sqlite3.connect` is wrapped (only in that process) so each connection is a `Traced` one: a statement's
 time is its `execute` plus every fetch of its rows, measured on the thread that ran it. Lines are
 written when the next statement starts on that connection, or at exit:
-`{"t": wall-clock start, "ms": time, "rows": n, "sql": text, "args": first args (short), "db": file name}`.
-The benchmark groups them by the wall-clock window of each action it drove.
+`{"t": wall-clock start, "mono": time.monotonic() at the start, "ms": time, "rows": n, "sql": text,
+"args": first args (short), "db": file name}`.
+The benchmark groups them by the wall-clock window of each action it drove; a test in another process windows
+by "mono" (the wall clock can step backwards, as WSL's did by ~0.9 s in a run).
 
 `analyse(events, db)` adds what each distinct statement does on the file (`EXPLAIN QUERY PLAN`):
 a SCAN of `messages` or a FTS table with no index is a full scan.
@@ -45,16 +47,17 @@ def _short(args: object) -> object:
 
 
 class _Event:
-    __slots__ = ("args", "db", "done", "ms", "rows", "sql", "t")
+    __slots__ = ("args", "db", "done", "mono", "ms", "rows", "sql", "t")
 
     def __init__(self, sql: str, args: object, db: str) -> None:
         self.t, self.ms, self.rows, self.sql, self.args, self.db, self.done = time.time(), 0.0, 0, sql, args, db, False
+        self.mono = time.monotonic()   # what a caller in another process windows by: the wall clock can step
 
     def emit(self) -> None:
         if self.done or _out is None:
             return
         self.done = True
-        line = json.dumps({"t": self.t, "ms": round(self.ms, 3), "rows": self.rows, "sql": self.sql,
+        line = json.dumps({"t": self.t, "mono": self.mono, "ms": round(self.ms, 3), "rows": self.rows, "sql": self.sql,
                            "args": _short(self.args), "db": self.db, "pid": os.getpid()}, default=repr)
         with _lock:
             _out.write(line + "\n")

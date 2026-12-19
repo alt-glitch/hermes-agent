@@ -227,6 +227,9 @@ def mixed(draw) -> str:
 @given(mixed(), st.sampled_from(SOURCES + [Mode(source=Source.SECRET_FILE)]))
 @example("Authorization: Bearer abcdef...2345", Mode())
 @example('{"api_key": "abcDEF...L789"}', Mode())
+# A credential store's value keeps its last 4 characters, here ``one;``; read again, the assignment rule took the value
+# without the trailing ``;`` and masked ``Noneou...one`` once more (a shuffled run, 2026-12-15).
+@example("token=Noneout sk-proj-Qz7x000000000000000000000000000000000000 done;", Mode(source=Source.SECRET_FILE))
 def test_redaction_is_idempotent(text, mode):
     once = R.redact(text, mode)
     assert R.redact(once, mode) == once, (text, once)

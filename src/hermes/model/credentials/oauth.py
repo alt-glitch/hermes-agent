@@ -153,9 +153,12 @@ class Refused:
 
 
 class RefreshError(Exception):
-    def __init__(self, ref: GrantRef, code: str, message: str) -> None:
+    """*detail*: the provider's or this build's own words for the failure, without the advice
+    *message* may add (what `main`'s callers print inside their own sentence)."""
+
+    def __init__(self, ref: GrantRef, code: str, message: str, detail: str = "") -> None:
         super().__init__(message)
-        self.ref, self.code = ref, code
+        self.ref, self.code, self.detail = ref, code, detail or message
 
 
 class SignInRequired(RefreshError):
@@ -406,9 +409,11 @@ def _write_intent(document: dict[str, Any], ref: GrantRef, refresh_token: str, n
 def _mirrors(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, old_access: str) -> list[dict[str, Any]]:
     """Mirror rows, and `manual:<mirror>` rows holding the login's own token (a legacy alias): they
     carry the login's pair for `main`'s readers."""
-    if ref.row_id is not None:
-        return []
-    return [r for r in pool_rows(document, ref.provider) if isinstance(r, dict) and (
+    pool = document.get("credential_pool")
+    rows = pool.get(ref.provider) if isinstance(pool, dict) else None
+    if ref.row_id is not None or not isinstance(rows, list):
+        return []   # read only: a store without the provider's pool keeps none (`main` writes no empty list)
+    return [r for r in rows if isinstance(r, dict) and (
         r.get("source") == spec.mirror
         or (r.get("source") == f"manual:{spec.mirror}" and old_access and r.get("access_token") == old_access))]
 
@@ -433,7 +438,10 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
     if not isinstance(pair, dict) and spec.tokens_key:
         pair = home[spec.tokens_key] = {}
     old_access, old_refresh = _text(pair, "access_token"), _text(pair, "refresh_token")
-    pair.update(tokens.extra, access_token=tokens.access_token, refresh_token=tokens.refresh_token or old_refresh)
+    # A Codex or xAI pool row takes only the new pair (`main`'s `_post_tokens_refresh`); the login's
+    # `tokens` block takes the reply's other fields too.
+    extra = {} if spec.tokens_key and ref.row_id is not None else tokens.extra
+    pair.update(extra, access_token=tokens.access_token, refresh_token=tokens.refresh_token or old_refresh)
     if ref.row_id is None:
         spec.settle(pair, environ)
     if ref.row_id is not None:
@@ -689,4 +697,4 @@ def _declare(store: AuthStore, ref: GrantRef, spec: RefreshSpec, code: str, mess
                    now=now)
     if ref.row_id is None:
         spec.after("dead", {}, places or default_places(store), epoch_seconds(now))
-    raise SignInRequired(ref, code, f"{message} Sign in to {ref.provider} again.") from cause
+    raise SignInRequired(ref, code, f"{message} Sign in to {ref.provider} again.", message) from cause
