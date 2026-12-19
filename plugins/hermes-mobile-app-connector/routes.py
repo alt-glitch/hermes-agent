@@ -17,7 +17,7 @@ from typing import Any
 
 from hermes_plugin.http import HttpError, HttpRequest
 
-from . import bridge, pairing, privacy
+from . import bridge, pairing, privacy, push
 from .profile import Profile
 from .validation import Field, validated
 
@@ -134,7 +134,9 @@ def register(request: HttpRequest) -> dict:
 def pending(request: HttpRequest) -> dict:
     credential = _token(request)
     with _errors():
-        claimed = _store(request).claim(request.params["device_id"], credential)
+        store = _store(request)
+        claimed = store.claim(request.params["device_id"], credential)
+    _follow_up(request, store)
     return {"requests": claimed}
 
 
@@ -142,8 +144,18 @@ def complete(request: HttpRequest) -> Any:
     body = validated(request.body, COMPLETION)   # main's framework checked the body before the header
     credential = _token(request)
     with _errors():
-        return _store(request).complete(request.params["device_id"], credential, request.params["request_id"],
-                                        body["lease"], body["result"])
+        store = _store(request)
+        completed = store.complete(request.params["device_id"], credential, request.params["request_id"],
+                                   body["lease"], body["result"])
+    _follow_up(request, store)
+    return completed
+
+
+def _follow_up(request: HttpRequest, store: bridge.Store) -> None:
+    """A claim or an answer may make a deferred reply ready (main's device_api.follow_up)."""
+    followups = push.followups(request.plugin)
+    if followups is not None:
+        followups.reconcile(store)
 
 
 def result(request: HttpRequest) -> Any:

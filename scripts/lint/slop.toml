@@ -47,6 +47,9 @@ allow = [
     "hermes.core.owner:Background._run_thread",   # a job's outermost frame: every end becomes `Raised`
     "hermes.core.owner:Background.call.work",     # the error is handed to the caller and raised there
     "hermes.core.owner:Background._finish",       # an `on_end` listener's failure must not hide the end
+    "hermes.agent.turn:run_turn",                 # a turn's outermost frame: an error of the agent's own ends the
+                                                  # turn as `EndReason.ERROR` in `main`'s words, the open calls closed
+                                                  # and the conversation usable (harness 4/8; main's turn_loop_errors)
 ]
 
 [background]

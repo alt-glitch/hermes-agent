@@ -9,6 +9,7 @@ import { RemoteFileContent } from '../artifacts/remote-preview'
 import { useStore } from '../core/react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ui/dialog'
 import { Codicon } from '../ui/icon'
+import { isPastedContent, pasteSizeLabel } from './large-paste'
 
 type Upload = { readonly profile: string; readonly file: Attachment }
 
@@ -109,12 +110,16 @@ export const AttachmentTile = (upload: Upload) => {
   const [available, setAvailable] = useState(true)
   const [open, setOpen] = useState(false)
   const image = file.mime.startsWith('image/')
+  const label = isPastedContent(file.name)
+    ? `${t.t('desktop.pastedContent')} (${pasteSizeLabel(file.size)})`
+    : file.name
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button
-          aria-label={t.t('composer.previewLabel', { label: file.name })}
+          aria-label={t.t('composer.previewLabel', { label })}
           className="composer-attachment-tile"
+          title={file.name}
           type="button"
         >
           <span aria-hidden className="composer-attachment-icon">
@@ -124,7 +129,7 @@ export const AttachmentTile = (upload: Upload) => {
               <Codicon name={image ? 'file-media' : file.mime.startsWith('text/') ? 'file-text' : 'file'} />
             )}
           </span>
-          <span className="composer-attachment-label">{file.name}</span>
+          <span className="composer-attachment-label">{label}</span>
         </button>
       </DialogTrigger>
       <DialogContent

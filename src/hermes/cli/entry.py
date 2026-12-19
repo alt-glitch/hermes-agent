@@ -54,13 +54,19 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         from hermes.cli import container
 
         container.route(home, environ, invocation.argv)  # returns only when the home is served here
+    from hermes.cli import file_log
+
     if not invocation.help and invocation.rest in _VERSION_ARGV:
         from types import SimpleNamespace  # argparse is not needed to know this argv
 
         from hermes.cli import table
 
+        file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
         return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
+    # Before the log files exist, as `main` applies the sources while it imports: a source's warning (a failed
+    # helper, a dropped endpoint) reaches the terminal, not only agent.log.
     _report_secret_sources(home, environ)
+    file_log.start(home, environ, invocation.command_word, config_ignored=_ignores_config(invocation, environ))
     if invocation.command_word is not None and not invocation.command_path:
         _trust_the_os_store()
         code = _plugin_command(invocation, home, environ)
@@ -85,6 +91,14 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     if profile := getattr(namespace, "cpu_profile", None):
         return _profiled(profile, invocation, home, environ, spec, namespace)
     return _dispatch(invocation, home, environ, spec, namespace)
+
+
+def _ignores_config(invocation: Invocation, environ: Mapping[str, str]) -> bool:
+    """`--ignore-user-config` or `--safe-mode` anywhere before `--` (the root's or `chat`'s), or the environment's
+    `HERMES_IGNORE_USER_CONFIG=1`: known before argparse runs."""
+    words = invocation.rest[:invocation.rest.index("--")] if "--" in invocation.rest else invocation.rest
+    flags = {"--ignore-user-config", "--safe-mode"}
+    return environ.get("HERMES_IGNORE_USER_CONFIG") == "1" or not flags.isdisjoint(words)
 
 
 def _profiled(profile: str, invocation: Invocation, home: Home, environ: Mapping[str, str],

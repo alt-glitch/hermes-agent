@@ -181,13 +181,17 @@ class Commands:
                 rt.request_restart(inbound.chat)
             case _ if command is None and registry().replacement(typed) is None and (plugin := await asyncio.to_thread(
                     slash_host.run_plugin, rt, inbound, session, f"/{typed} {rest}".rstrip(), running=running,
-                    admin=self._admin(served, inbound), deliver=self._deliverer(session, target), picked=())):
+                    admin=self._admin(served, inbound), deliver=(later := self._deliverer(session, target)),
+                    picked=())):
                 answer, _seed, _asked, pick = plugin   # an enabled plugin's command (main runs them in chats)
-                if pick is not None:
-                    await self._offer(session, target, Asking(f"/{typed} {rest}".rstrip(), pick, inbound.sender,
-                                                              inbound.chat))
-                elif answer:
-                    await rt.say(session, target, answer)
+                try:
+                    if pick is not None:
+                        await self._offer(session, target, Asking(f"/{typed} {rest}".rstrip(), pick, inbound.sender,
+                                                                  inbound.chat))
+                    elif answer:
+                        await rt.say(session, target, answer)
+                finally:
+                    later.replied()
             case _ if command is None and registry().replacement(typed) is None:
                 skill = await asyncio.to_thread(slash_host.skill_check, rt, inbound.chat.platform, session, typed, rest)
                 if skill is None:
@@ -201,19 +205,23 @@ class Commands:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:
                 line = f"/{typed} {rest}".rstrip()
-                answer, seed, asked, pick = await asyncio.to_thread(
-                    slash_host.run, rt, inbound, session, line, running=running, admin=self._admin(served, inbound),
-                    deliver=self._deliverer(session, target), picked=())
-                if pick is not None:
-                    await self._offer(session, target, Asking(line, pick, inbound.sender, inbound.chat))
-                    return
-                if asked is not None:
-                    await self._ask(served, inbound, target, route, Confirm(
-                        secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
-                        asked.detail)
-                    return
-                if answer:
-                    await rt.say(session, target, answer)
+                later = self._deliverer(session, target)
+                try:
+                    answer, seed, asked, pick = await asyncio.to_thread(
+                        slash_host.run, rt, inbound, session, line, running=running,
+                        admin=self._admin(served, inbound), deliver=later, picked=())
+                    if pick is not None:
+                        await self._offer(session, target, Asking(line, pick, inbound.sender, inbound.chat))
+                        return
+                    if asked is not None:
+                        await self._ask(served, inbound, target, route, Confirm(
+                            secrets.token_hex(4), asked.command, "", inbound.sender, inbound.chat, asked.then),
+                            asked.detail)
+                        return
+                    if answer:
+                        await rt.say(session, target, answer)
+                finally:
+                    later.replied()
                 # `main`'s gate passed the command; `/retry` was held above, before it rewound
                 if isinstance(seed, SkillLine):   # a retried skill turn: as first sent, its skill unchanged
                     await rt._send(route, inbound, target, [request], str(seed), "queue", skill=True,
@@ -321,10 +329,13 @@ class Commands:
             await self._reset(inbound, target, route, confirm.title, suffix=suffix)
             return
         running = rt.app.services.live.running(route.live_session) is not None
-        answer, _seed, _asked, _pick = await asyncio.to_thread(
-            slash_host.run, rt, inbound, route.session, confirm.then, running=running,
-            deliver=self._deliverer(route.session, target))
-        await rt.say(route.session, target, answer + suffix)
+        later = self._deliverer(route.session, target)
+        try:
+            answer, _seed, _asked, _pick = await asyncio.to_thread(
+                slash_host.run, rt, inbound, route.session, confirm.then, running=running, deliver=later)
+            await rt.say(route.session, target, answer + suffix)
+        finally:
+            later.replied()
 
     async def _offer(self, session: SessionId, target: ReplyTarget, asking: Asking) -> None:
         self.asking[session] = asking
@@ -353,20 +364,25 @@ class Commands:
         key = keys.get(read.value, "") if isinstance(read, answers.Picked) and isinstance(read.value, str) else ""
         running = rt.app.services.live.running(live_session(session)) is not None
         ran = slash_host.run_plugin if registry().resolve(split(asking.line)[0]) is None else slash_host.run
-        again = await asyncio.to_thread(ran, rt, inbound, session, asking.line, running=running,
-                                        admin=self._admin(served, inbound), deliver=self._deliverer(session, target),
-                                        picked=(*asking.pick.picked, key))
-        if again is None:   # its plugin is gone meanwhile
-            return Answered.MOVED_ON if isinstance(read, answers.Prose) else Answered.YES
-        answer, _seed, _asked, pick = again
-        if pick is not None:
-            await self._offer(session, target, replace(asking, pick=pick))
-        elif answer:
-            await rt.say(session, target, answer)
+        later = self._deliverer(session, target)
+        try:
+            again = await asyncio.to_thread(ran, rt, inbound, session, asking.line, running=running,
+                                            admin=self._admin(served, inbound), deliver=later,
+                                            picked=(*asking.pick.picked, key))
+            if again is None:   # its plugin is gone meanwhile
+                return Answered.MOVED_ON if isinstance(read, answers.Prose) else Answered.YES
+            answer, _seed, _asked, pick = again
+            if pick is not None:
+                await self._offer(session, target, replace(asking, pick=pick))
+            elif answer:
+                await rt.say(session, target, answer)
+        finally:
+            later.replied()
         return Answered.MOVED_ON if isinstance(read, answers.Prose) else Answered.YES
 
     def _deliverer(self, session: SessionId, target: ReplyTarget) -> Later:
-        """What the command sends the chat that sent it, later and from any thread (`feed.Later`)."""
+        """What the command sends the chat that sent it, later and from any thread (`feed.Later`); what comes before
+        the command's reply waits for `Later.replied`."""
         return Later(asyncio.get_running_loop(), self.runtime.feed(session), target)
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,

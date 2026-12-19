@@ -31,6 +31,9 @@ from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
 from hermes.gateway.api.jobs import Jobs
 from hermes.gateway.api.responses import Items
+from hermes.gateway.bots import room_members
+from hermes.gateway.bots.grants import Permission
+from hermes.gateway.bots.room_members import Refused, RoomMembers
 from hermes.gateway.inbound.ledger import KEEP_DAYS
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.plugins import plugin_table
@@ -126,6 +129,7 @@ class Api:
         self.active = 0
         self.runs = Runs(self)
         self.sessions = Sessions(self)
+        self.room_members = RoomMembers(runtime, _json)
         self.jobs = Jobs(runtime)
 
     async def handle(self, request: Request) -> Response | Stream:
@@ -134,6 +138,14 @@ class Api:
             path = "/" + path.split("/", 3)[3] if path.count("/") >= 3 else "/"
         if path in ("/health", "/v1/health") and request.method == "GET":
             return _json(200, {"status": "ok", "platform": "hermes-agent", "version": _version()})
+        if path.startswith(room_members.PREFIX):   # RoomLink: a grant authenticates these, the API key only invitations
+            if request.method == "POST" and path == room_members.PREFIX + "runs/close":
+                return await asyncio.to_thread(self.room_members.close_key, request, self.runtime.ledger.find_or_close)
+            answer = await self.room_members.handle(request, path, keyed=self._authorized(request))
+            if answer is not None:
+                return answer
+        if (path == "/v1/runs" or path.startswith("/v1/runs/")) and RoomMembers.token(request) is not None:
+            return await self._member_run(request, path)
         if not self._authorized(request):
             log.warning("API server rejected invalid API key: remote=%r method=%r path=%r", request.peer,
                         request.method, request.path)
@@ -181,6 +193,41 @@ class Api:
                 if not self.runtime.ledger.drop_response(response_id):
                     return _not_found(response_id)
                 return _json(200, {"id": response_id, "object": "response", "deleted": True})
+            case _:
+                return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
+
+    async def _member_run(self, request: Request, route: str) -> Response | Stream:
+        """The run routes under a room grant (main's `_check_run_auth`): a member turn a group on another install
+        starts here, and its status, events, approvals and stop, each needing its own permission of the grant and
+        seeing only the seat's own runs."""
+        run_id, _, action = route.removeprefix("/v1/runs").strip("/").partition("/")
+        permission: Permission = (
+            "stop" if action in ("stop", "resolve-unknown") else "approve" if action in ("approval", "clarify")
+            else "status" if request.method == "GET" else "dispatch")
+        try:
+            scope = await asyncio.to_thread(self.room_members.run_scope, request, permission)
+            if request.method == "POST" and not run_id:
+                if (refused := self.limited()) is not None:
+                    return refused
+                return await self.runs.create_member(await asyncio.to_thread(self.room_members.admit, request, scope))
+        except Refused as refused:
+            return refused.response
+        match request.method, action:
+            case "GET", "":
+                return self.runs.record(run_id, scope)
+            case "GET", "events":
+                return self.runs.events(run_id, scope)
+            case "POST", "approval":
+                if self.runs.find(run_id, scope) is not None and _choice(request) not in ("once", "deny"):
+                    # a room answers one question, never for the whole session
+                    return _json(400, _error("Room approvals require once or deny", "invalid_request_error", None))
+                return await self.runs.approval(run_id, request, scope)
+            case "POST", "clarify":
+                return await self.runs.clarify(run_id, request, scope)
+            case "POST", "stop":
+                return await self.runs.stop(run_id, scope)
+            case "POST", "steer":
+                return await self.runs.steer(run_id, request, scope)
             case _:
                 return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
 
@@ -482,15 +529,16 @@ class Api:
         self.runtime.app.services.live.cancel_request(turn.session, turn.request)
 
     async def start(self, session: SessionId, text: str, *, instructions: str = "",
-                    unattended: bool = False) -> Turn:
+                    unattended: bool = False, create: NewSession | None = None) -> Turn:
         """*unattended*: the OpenAI-shaped routes, whose request/response client can answer no question
-        (`main`'s API server has no approval notifier there); runs and session chats ask theirs."""
+        (`main`'s API server has no approval notifier there); runs and session chats ask theirs. *create*: how a
+        new conversation opens (default: an API server one in the gateway's directory)."""
         turn = Turn(session=session, request=RequestId(uuid.uuid4().hex))
         turn.unlisten = self.runtime.listen(session, turn.queue.put_nowait)
         self.active += 1
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
         send = Send(session=turn.session, request=turn.request, text=text, mode="queue",
-                    create=NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions,
+                    create=create or NewSession(source="api_server", cwd=self.runtime.cwd), instructions=instructions,
                     unattended=unattended)
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
@@ -583,6 +631,15 @@ def _header_text(text: str) -> str:
     """A turn's error as one header line: `main`'s 200-character cut; a line break (which no header may hold, and
     which made the server drop the whole answer) becomes a space."""
     return " ".join(text.split())[:200]
+
+
+def _choice(request: Request) -> object:
+    """The `choice` an approval's body names, if it is a JSON object."""
+    try:
+        body = request.json()
+    except ValueError:
+        return None
+    return body.get("choice") if isinstance(body, dict) else None
 
 
 def _error(message: str, kind: str, code: str | None) -> JsonObject:

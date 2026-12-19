@@ -126,6 +126,8 @@ class Transcript:
         self._typed: list[Message] = []
         self._round: _Round | None = None
         self._sink = sink
+        # Leading rows each request leaves out, the rows kept as they are (`bound`).
+        self._unsent = 0
 
     @classmethod
     def restore(cls, system: str, rows: Iterable[Mapping[str, Any]], sink: Sink | None = None,
@@ -174,6 +176,12 @@ class Transcript:
             raise IllegalAppend("the compacted rows are not a valid conversation")
         self.system, self._messages = system, checked._messages
         self._uids, self._typed = checked._uids, checked._typed
+        self._unsent = 0
+
+    def bound(self, unsent: int) -> None:
+        """Leave the oldest *unsent* rows out of each request until the next `bound` or `replace`; the rows
+        themselves (and the store) keep them. `main`'s cut of a history its session hygiene could not shrink."""
+        self._unsent = max(0, min(unsent, len(self._messages)))
 
     def _restore_reply(self, row: Mapping[str, Any], uid: str, known: Message | None) -> None:
         calls = tuple(ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""),
@@ -234,8 +242,9 @@ class Transcript:
         system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
         if instructions:
             system = f"{system}\n\n{instructions}".strip()
-        messages = ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
-        typed: tuple[Message | None, ...] = (None, *self._typed)
+        start = self._unsent
+        messages = ({"role": "system", "content": system}, *map(_canonical_calls, self._messages[start:]))
+        typed: tuple[Message | None, ...] = (None, *self._typed[start:])
         return _joined_users(self.rewire(messages, typed) if self.rewire is not None else messages, typed)
 
     def pending(self) -> tuple[str, ...]:

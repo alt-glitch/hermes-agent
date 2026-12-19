@@ -8,4 +8,5 @@
 - `microphone`: this machine's microphone and speakers (push-to-talk takes, wake listening, spoken replies).
 """
 
-__all__ = ["fal_queue", "image", "imagine", "microphone", "petdex", "sprites", "stt", "tts", "video", "vision", "wake"]
+__all__ = ["clipboard", "fal_queue", "image", "imagine", "microphone", "petdex", "sprites", "stt", "tts", "video", "vision",
+           "wake"]

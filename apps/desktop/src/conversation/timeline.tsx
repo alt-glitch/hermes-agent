@@ -70,6 +70,13 @@ export const useHistoryNavigation = (
       cancelJump()
       if (dy < 0 && (scrollRef.current?.scrollTop ?? Infinity) < 64) void earlier(false)
     },
+    /** A PageUp at the top reads the page before, as an upward wheel turn there does; true when it did. */
+    page: (direction: -1 | 1): boolean => {
+      cancelJump()
+      if (direction > 0 || before === null || (scrollRef.current?.scrollTop ?? Infinity) >= 64) return false
+      void earlier(false)
+      return true
+    },
     button: showEarlier && (
       <div className="thread-earlier">
         <button aria-busy={loading} disabled={loading} onClick={showEarlier} type="button">

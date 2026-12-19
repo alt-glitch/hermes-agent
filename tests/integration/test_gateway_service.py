@@ -78,3 +78,46 @@ def test_list_names_each_profile(tmp_path: Path) -> None:
     listed = _hermes(_env(tmp_path), "list")
     assert listed.stdout.startswith("Gateways:\n  ✗ default (current)")
     assert "— not running" in listed.stdout
+
+
+LOGIN_FAKE = """#!/bin/sh
+echo "$@" >> "{log}"
+case "$*" in
+  *is-system-running*) echo running; exit 0 ;;
+  *is-enabled*) {enabled} ;;
+  *is-active*) exit 3 ;;
+esac
+exit 0
+"""
+
+
+def _login_env(tmp_path: Path, enabled: str) -> dict[str, str]:
+    env = _env(tmp_path)
+    (tmp_path / "bin" / "systemctl").write_text(LOGIN_FAKE.format(log=tmp_path / "systemctl.log", enabled=enabled))
+    return env
+
+
+def test_desktop_turns_start_at_login_on(tmp_path: Path) -> None:
+    """The desktop's enable command: the unit is installed and enabled, not started, and the choice `install`
+    is recorded only once start at login is really on."""
+    env = _login_env(tmp_path, "echo enabled; exit 0")
+    done = _hermes(env, "install", "--start-on-login", "--no-start-now")
+    assert done.returncode == 0
+    assert not any(" start " in f" {c} " for c in (tmp_path / "systemctl.log").read_text().splitlines())
+    status = _hermes(env, "service-status", "--json")
+    assert status.returncode == 0
+    assert status.stdout == ('{"available":true,"backend":"systemd","choice":"install","enabled":true,'
+                             '"installed":true,"managed":false,"reason":null}\n')
+
+
+def test_no_choice_is_recorded_when_start_at_login_cannot_be_confirmed(tmp_path: Path) -> None:
+    env = _login_env(tmp_path, "echo 'Failed to connect to bus' >&2; exit 4")
+    done = _hermes(env, "install", "--start-on-login", "--no-start-now")
+    assert done.returncode == 0
+    assert ("⚠ Could not confirm start-at-login state; gateway service choice was not recorded "
+            "(systemctl is-enabled failed: Failed to connect to bus)\n") in done.stdout
+    config = tmp_path / "home" / "config.yaml"
+    assert not config.exists() or "service_install_choice" not in config.read_text()
+    status = _hermes(env, "service-status", "--json")
+    assert status.returncode == 1 and '"reason":"error"' in status.stdout
+    assert status.stderr == "gateway service-status: systemctl is-enabled failed: Failed to connect to bus\n"

@@ -98,25 +98,40 @@ class File:
     caption: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class Later:
     """What a chat command sends its chat after its reply, from any thread (a `/btw` answer, a `/background` result,
-    a `/save` export): through the conversation's feed, in its order, to that chat, whatever turn runs then."""
+    a `/save` export): through the conversation's feed, in its order, to that chat, whatever turn runs then. What
+    comes before the command's own reply is out waits for it (`main` answers the command first and sends the result
+    as a later message): the command's caller calls `replied` once its reply is said, or it failed."""
 
     loop: asyncio.AbstractEventLoop
     feed: Feed
     target: ReplyTarget
+    held: list[Say | Result | File] | None = field(default_factory=list)   # touched on the loop only
 
     def line(self, text: str) -> None:
-        self.loop.call_soon_threadsafe(self.feed.push, Say(self.target, text))
+        self.loop.call_soon_threadsafe(self._push, Say(self.target, text))
 
     def result(self, header: str, text: str, empty: str) -> None:
         """An answer the agent produced: its files after the text (`Result`)."""
-        self.loop.call_soon_threadsafe(self.feed.push, Result(self.target, header, text, empty))
+        self.loop.call_soon_threadsafe(self._push, Result(self.target, header, text, empty))
 
     def file(self, path: Path, caption: str) -> None:
         """One file as a document with *caption* (`File`)."""
-        self.loop.call_soon_threadsafe(self.feed.push, File(self.target, path, caption))
+        self.loop.call_soon_threadsafe(self._push, File(self.target, path, caption))
+
+    def replied(self) -> None:
+        """The command's reply is out (on the loop): what waited for it goes now, and the rest as it comes."""
+        waiting, self.held = self.held or [], None
+        for item in waiting:
+            self.feed.push(item)
+
+    def _push(self, item: Say | Result | File) -> None:
+        if self.held is None:
+            self.feed.push(item)
+        else:
+            self.held.append(item)
 
 
 @dataclass(frozen=True, slots=True)

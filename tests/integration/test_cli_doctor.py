@@ -92,12 +92,6 @@ def test_sections_in_mains_order_and_probes_answer_what_the_endpoint_says(tmp_pa
     assert done.returncode == 1
 
 
-def test_forms_not_built_print_nothing(tmp_path: Path) -> None:
-    done = _doctor(tmp_path, "", "--fix")
-    assert (done.returncode, done.stdout) == (69, "")
-    assert done.stderr.strip() == "`hermes doctor --fix` is not in this build of Hermes yet."
-
-
 def test_doctor_inspects_a_marked_home_without_starting_tools_or_probing_endpoints(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from types import SimpleNamespace
@@ -129,3 +123,22 @@ def test_doctor_inspects_a_marked_home_without_starting_tools_or_probing_endpoin
     assert "runs elsewhere" in output and "test-owner" in output
     assert "Configuration Files" in output and "Directory Structure" in output
     assert "skipped" in output.lower() and "fictional-token" not in output
+
+
+def test_fix_leaves_a_profile_run_elsewhere_as_it_was(tmp_path: Path) -> None:
+    """The backend that runs a marked profile maintains its files (REASONS row on profiles run elsewhere): `--fix`
+    there repairs nothing, not even the folders every start of a local profile seeds."""
+    root = tmp_path / "h"
+    marked = root / "profiles_run_elsewhere/default.json"
+    marked.parent.mkdir(parents=True)
+    marked.write_text('{"plugin": "test-owner"}')
+    (root / "config.yaml").write_text("provider: openrouter\nagent:\n  max_turns: 60\n")
+    (tmp_path / "u").mkdir()
+    before = _tree(tmp_path)
+    keep = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON")) and "PROXY" not in k.upper()}
+    env = {**keep, "HERMES_HOME": str(root), "HOME": str(tmp_path / "u"), "NO_COLOR": "1", "TERM": "dumb"}
+    done = subprocess.run([str(NEW), "doctor", "--fix"], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=120, check=False)
+    assert done.returncode in (0, 1), done.stderr
+    assert "runs elsewhere" in done.stdout
+    assert _tree(tmp_path) == before

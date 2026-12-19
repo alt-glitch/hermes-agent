@@ -155,7 +155,9 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     runtime.app.services.bots = Waits(runtime.app, peer, account_home(environ))
     scheduler.lanes = lanes(home, peer, account_home(environ))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
-    running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)
+    api = Api(runtime, settings) if settings is not None else None
+    runtime.app.services.room_link = api.room_members if api is not None else None   # a room reaches members here
+    running = Running(runtime, scheduler, api)
     if port is not None:
         running.start_task("rpc", _rpc(runtime, home, port, peer if home.profile.is_default else None))
     for name, why in down.items():   # configured, but its adapter could not be built

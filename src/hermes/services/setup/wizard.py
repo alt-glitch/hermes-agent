@@ -15,9 +15,10 @@ from pathlib import Path
 from hermes.agent.census import provider_metric
 from hermes.core.config import layers
 from hermes.core.endpoint import provider_id
-from hermes.core.home import Home
+from hermes.core.home import Home, account_home
 from hermes.core.metrics import NO_THANKS, OFFER_CHOICES, OFFER_TEXT, OFFER_TITLE, REASK_NOTE, Consent, SetupCompleted
 from hermes.plugins import Plugins, terminal_choices
+from hermes.services.migrate.agents import NOT_HERE, detect, importer_installed
 from hermes.services.setup import current, model_setup
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
 from hermes.services.setup.files import Files
@@ -144,6 +145,8 @@ def setup(ctx: Ctx, request: Request, *, interactive: bool = True, reset: bool =
         ctx.info("No existing configuration found — running first-time setup.", None)
     from hermes.services.setup import welcome
 
+    if cli:
+        another_agent(ctx)
     yield from first_time(ctx, files, backup, offer_trial=not cli or welcome.eligible(ctx.home, ctx.environ))
     return Ending()
 
@@ -173,6 +176,24 @@ def _reconfigure(ctx: Ctx, files: Files, request: Request, backup: Path | None) 
              "Tip: jump straight to a section with 'hermes setup model|terminal|",
              "     gateway|tools|agent', or fill only missing items with --quick.")
     yield from full(ctx, files, is_existing=True, backup=backup)
+
+
+def another_agent(ctx: Ctx) -> None:
+    """`main`'s "Coming from another agent?" step of a first-time terminal setup (setup_agent_import.py), before
+    the chooser. The `agent-importers` plugin that imports is left out of this version (operator, 2026-12-13), so
+    a setup that finds another agent's setup says what it found and that it is not imported, and goes on; with a
+    plugin this Hermes can run, it names the command that imports. Nothing of the other agent is read."""
+    account = account_home(ctx.environ)
+    found = detect(account)
+    if not found:
+        return
+    ctx.header("Coming from another agent?", gap=True)
+    ctx.info("Found on this computer: " + ", ".join(
+        f"{source.label} ({str(where).replace(str(account), '~', 1)})" for source, where in found) + ".")
+    if importer_installed(ctx.home):
+        ctx.info("Import it after setup with: " + " or ".join(f"hermes migrate {s.name}" for s, _ in found))
+    else:
+        ctx.info(NOT_HERE)
 
 
 _POWER = (

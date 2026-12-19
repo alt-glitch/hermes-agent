@@ -6,8 +6,10 @@ and turns, stops when it stops, and says what it is doing.
 The home is written through the store's own write path; a file `main` wrote is this file without the two indexes
 (`main`'s schema has neither: `hermes.store.state_indexes`)."""
 
+import os
 import sqlite3
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
@@ -18,21 +20,23 @@ from hermes.core.fs import FileLock
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.proc import probe_held
-from hermes.core.units import seconds
+from hermes.core.units import Seconds, seconds
 from hermes.rpc import assembly
 from hermes.rpc import events as ev
 from hermes.rpc.types import SessionId as WireSessionId
+from hermes.services.backup.sqlite import restore_into
 from hermes.store.catalog import Catalog
 from hermes.store.db import Database, build_lock, wanted_lock
 from hermes.store.queries import SessionQuery, query
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import insert_message, insert_session, inspect_history, open_state, open_state_reader
-from hermes.store.state_indexes import INDEXES, IndexBuild, IndexProgress, Phase, missing
+from hermes.store.state_indexes import INDEXES, SETTLE, IndexBuild, IndexProgress, Phase, missing
 
 ALL = tuple(name for name, _statement in INDEXES)
 SESSIONS = 30
 ROWS = 2000         # per session: 60,000 messages, so a build runs long enough to be asked to give way
 WAIT = seconds(60)
+NOW = seconds(0)    # a build that begins at once (a server waits `SETTLE` first)
 
 
 def _record(ident: str, at: float) -> SessionRecord:
@@ -119,7 +123,7 @@ def test_a_build_beside_an_idle_server_adds_both_and_reads_answer_the_same(home:
     db = open_state(home)
     before = _reads(db)
     said: list[IndexProgress] = []
-    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append, settle=NOW)
     try:
         assert build.start()
         assert build.wait(WAIT)
@@ -132,7 +136,7 @@ def test_a_build_beside_an_idle_server_adds_both_and_reads_answer_the_same(home:
     assert (said[-1].step, said[-1].steps) == (2, 2)
     with closing(sqlite3.connect(home / "state.db")) as conn:
         assert conn.execute("SELECT 1 FROM state_meta WHERE key = 'hermes.upgrade.hermes.indexes'").fetchone()
-    again = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    again = IndexBuild(home / "state.db", busy=lambda: False, report=said.append, settle=NOW)
     assert not again.start()                    # nothing left to build: no thread, nothing said
     again.close()
 
@@ -166,7 +170,7 @@ def test_a_build_gives_way_while_a_writer_waits_and_finishes_when_quiet(home: Pa
             assert not _held_for_writing(path)        # the file is free for that writer
             waiting.release()
 
-    build = IndexBuild(path, busy=lambda: False, report=report)
+    build = IndexBuild(path, busy=lambda: False, report=report, settle=NOW)
     try:
         assert build.start()
         assert build.wait(WAIT)
@@ -191,7 +195,7 @@ def test_a_write_from_a_connection_the_server_does_not_own_lands_mid_build(home:
             wrote.append(threading.Thread(target=write))
             wrote[0].start()
 
-    build = IndexBuild(path, busy=lambda: False, report=report)
+    build = IndexBuild(path, busy=lambda: False, report=report, settle=NOW)
     try:
         assert build.start()
         assert build.wait(WAIT)
@@ -204,6 +208,71 @@ def test_a_write_from_a_connection_the_server_does_not_own_lands_mid_build(home:
     assert _missing(home) == ()
 
 
+def test_a_restore_into_the_live_file_lands_mid_build_and_the_build_finishes_on_its_rows(
+        home: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """`hermes import` and the update's state.db guard write a backup into the live file page by page, outside
+    `Database`. `main` has no build to wait for, so such a restore made while a gateway builds must not wait for the
+    whole build (82 s on the scale fixture) or give up: the build gives way, the restore lands, and the build then
+    runs again on the restored rows."""
+    path = home / "state.db"
+    staged = tmp_path_factory.mktemp("archive") / "state.db"
+    with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(staged)) as copy:
+        source.backup(copy)
+    with closing(sqlite3.connect(staged)) as conn:
+        conn.execute("DELETE FROM messages WHERE session_id = 's001'")
+        conn.commit()
+    said: list[IndexProgress] = []
+    restoring: list[threading.Thread] = []
+
+    def report(progress: IndexProgress) -> None:
+        said.append(progress)
+        if progress.phase is Phase.STARTED and not restoring:
+            restoring.append(threading.Thread(target=restore_into, args=(staged, path)))
+            restoring[0].start()
+            # The build goes on once the restore says it waits: it then gives way mid-statement, whatever the load.
+            deadline = time.monotonic() + WAIT
+            while not probe_held(wanted_lock(path)):
+                assert time.monotonic() < deadline, "the restore never asked the build to give way"
+                os.sched_yield()
+
+    build = IndexBuild(path, busy=lambda: False, report=report, settle=NOW)
+    try:
+        assert build.start()
+        assert build.wait(WAIT)
+        restoring[0].join(WAIT)
+    finally:
+        build.close()
+    assert [p.phase for p in said] == [Phase.STARTED, Phase.PAUSED, Phase.DONE]
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM messages WHERE session_id = 's001'").fetchone() == (0,)
+        assert conn.execute("SELECT COUNT(*) FROM messages").fetchone() == ((SESSIONS - 1) * ROWS,)
+    assert _missing(home) == ()
+
+
+def test_indexes_another_server_built_while_this_one_settled_are_left_and_nothing_is_said(home: Path) -> None:
+    """Two servers on one home (a terminal UI beside the gateway) each look at `start` and build after `SETTLE`;
+    the one that begins after the other finished finds both there, and tells no one it is indexing."""
+    said: list[IndexProgress] = []
+    looked: list[bool] = []
+
+    def busy() -> bool:   # asked as the build begins: the other server has just finished meanwhile
+        if not looked:
+            with closing(sqlite3.connect(home / "state.db", isolation_level=None)) as other:
+                for _name, statement in INDEXES:
+                    other.execute(statement)
+            looked.append(True)
+        return False
+
+    build = IndexBuild(home / "state.db", busy=busy, report=said.append, settle=NOW)
+    try:
+        assert build.start()
+        assert build.wait(WAIT)
+    finally:
+        build.close()
+    assert looked and said == []
+    assert _missing(home) == ()
+
+
 def test_a_busy_server_never_builds_and_closing_stops_the_wait(home: Path) -> None:
     said: list[IndexProgress] = []
     asked = threading.Semaphore(0)
@@ -212,7 +281,7 @@ def test_a_busy_server_never_builds_and_closing_stops_the_wait(home: Path) -> No
         asked.release()
         return True
 
-    build = IndexBuild(home / "state.db", busy=busy, report=said.append)
+    build = IndexBuild(home / "state.db", busy=busy, report=said.append, settle=NOW)
     assert build.start()
     for _ in range(2):    # asked, waited for the server to be quiet, asked again: still busy
         assert asked.acquire(timeout=WAIT)
@@ -228,7 +297,7 @@ def test_a_file_without_wal_is_left_to_the_readers(home: Path) -> None:
     with closing(sqlite3.connect(home / "state.db", isolation_level=None)) as conn:
         conn.execute("PRAGMA journal_mode=delete")
     said: list[IndexProgress] = []
-    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append, settle=NOW)
     assert not build.start()
     build.close()
     assert said == [] and _missing(home) == ALL
@@ -236,7 +305,7 @@ def test_a_file_without_wal_is_left_to_the_readers(home: Path) -> None:
 
 def test_one_process_builds_a_file_at_a_time(home: Path) -> None:
     said: list[IndexProgress] = []
-    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append)
+    build = IndexBuild(home / "state.db", busy=lambda: False, report=said.append, settle=NOW)
     with FileLock(build_lock(home / "state.db"), timeout=0):
         started = build.start()
         assert build.wait(WAIT)
@@ -245,8 +314,7 @@ def test_one_process_builds_a_file_at_a_time(home: Path) -> None:
     assert _missing(home) == ALL
 
 
-@pytest.fixture
-def server(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[assembly.App, list[ev.Event]]]:
+def _start(home: Path, monkeypatch: pytest.MonkeyPatch, settle: Seconds) -> tuple[assembly.App, list[ev.Event]]:
     for key in ("HOME", "USERPROFILE", "HERMES_HOME"):
         monkeypatch.setenv(key, str(home))
     seen: list[ev.Event] = []
@@ -255,7 +323,12 @@ def server(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[assemb
         if key is None:
             seen.append(event)
 
-    app = assembly.start(Home.at(home), observer=observer)
+    return assembly.start(Home.at(home), observer=observer, index_settle=settle), seen
+
+
+@pytest.fixture
+def server(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[assembly.App, list[ev.Event]]]:
+    app, seen = _start(home, monkeypatch, NOW)
     try:
         yield app, seen
     finally:
@@ -271,3 +344,19 @@ def test_a_server_on_such_a_home_answers_at_once_builds_beside_and_says_so(
     notices = [event.text for event in seen if isinstance(event, ev.Notice)]
     assert len(notices) == 2, notices
     assert "chats work" in notices[0].lower() and "done" in notices[1].lower()
+
+
+def test_a_server_that_stops_before_it_settles_never_begins_the_scan(home: Path, monkeypatch: pytest.MonkeyPatch
+                                                                     ) -> None:
+    """Every terminal UI start and every `-q` run is a server of its own, and SQLite keeps nothing of an index build
+    it rolls back: on the scale fixture such a server began the 5.4 GB scan 2.7 s after hello, slowed its own first
+    pages (4.7 s instead of 0.4 s) and left neither index at exit. A server that stops within `SETTLE` (a real one,
+    as a person starts it) has not begun one: no notice and no index, and its close does not wait out the rest."""
+    app, seen = _start(home, monkeypatch, SETTLE)
+    try:
+        for _ in range(3):      # the start's burst of reads, all answered without the indexes
+            assert _reads(app.services.state)[0]
+    finally:
+        app.close()
+    assert [event for event in seen if isinstance(event, ev.Notice)] == []
+    assert _missing(home) == ALL

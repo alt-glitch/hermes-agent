@@ -9,13 +9,18 @@ first one not answered yet, which `run` returns as a `Question` for the surface 
 therefore runs again on each answer; only reads belong there, as in `main`'s commands that ask.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
+
+from hermes.plugins.runtime.discover import has_any
+from hermes.plugins.runtime.shared import shared
 
 if TYPE_CHECKING:
     from hermes_plugin import Choice
 
+    from hermes.core.home import Home
     from hermes.plugins.runtime.host import Plugins
 
 
@@ -40,6 +45,13 @@ def commands(plugins: Plugins, builtin: frozenset[str] = frozenset()) -> tuple[t
         taken.update(names)
         rows.append(SlashRow(entry.id, command.name, command.description, command.args, command.aliases))
     return tuple(rows), clashes
+
+
+def plugin_commands(home: Home, environ: Mapping[str, str], cwd: Path | None,
+                    builtin: frozenset[str]) -> tuple[SlashRow, ...]:
+    """The commands the profile's enabled plugins offer, a name a built-in (*builtin*) or another plugin holds
+    dropped; a profile with no plugin folder costs one listdir."""
+    return commands(shared(home, environ, cwd), builtin)[0] if has_any(home) else ()
 
 
 @dataclass(frozen=True, slots=True)

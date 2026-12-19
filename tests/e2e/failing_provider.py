@@ -39,6 +39,9 @@ from urllib.parse import parse_qs
 
 # The headers that pin a conversation to one backend (Codex, xAI, a quirk's session header), logged per request.
 AFFINITY = ("session_id", "x-client-request-id", "x-grok-conv-id", "x-session-id")
+# The headers xAI's Grok Build proxy requires of its clients, logged per request.
+CLIENT = ("x-xai-token-auth", "x-authenticateresponse", "x-grok-client-mode", "x-grok-client-version",
+          "x-grok-client-identifier")
 
 CREDENTIAL_HEADERS = ("authorization", "x-api-key", "api-key")
 
@@ -124,7 +127,10 @@ class Handler(BaseHTTPRequestHandler):
                             "tail": (body.get("messages") or [None])[-2:],
                             "affinity": {name: self.headers.get(name) for name in AFFINITY if self.headers.get(name)}
                             | ({"prompt_cache_key": body["prompt_cache_key"]} if "prompt_cache_key" in body else {}),
-                            "at": received})
+                            "client": {name: self.headers.get(name) for name in CLIENT if self.headers.get(name)},
+                            # `mono` for intervals: this host's wall clock steps back ~0.9 s every 30 s (WSL time
+                            # sync), so a gap between two wall readings can come out shorter than the wait it spans.
+                            "at": received, "mono": time.monotonic()})
         if "status" in step:
             raw = step.get("body", {"error": {"message": "error"}})
             headers = dict(step.get("headers") or {})
@@ -166,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
                             "refresh_token": fields.get("refresh_token") or self.headers.get("x-nous-refresh-token",
                                                                                              ""),
                             "status": step.get("status", 200),
-                            "at": time.time()})
+                            "at": time.time(), "mono": time.monotonic()})
         body = step.get("body", {})
         data = body if isinstance(body, str) else json.dumps(body)
         # `$ORIGIN` in a reply: this stand-in (a token reply naming the inference host to use next).

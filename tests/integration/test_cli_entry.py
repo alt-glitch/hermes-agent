@@ -97,7 +97,8 @@ def test_output_matches_main(command: str, capture_home: Path) -> None:
 
 def _unbuilt(*, group: bool) -> list[str] | None:
     """The first command path in the table whose handler is the not-built one and that runs with no
-    further words (a leaf without required positionals, or a group's bare form); None when every such
+    further words (a leaf without required positionals, required flags or a required flag group, or a group's
+    bare form); None when every such
     path is built. Chosen from the table so the example moves on as commands get built."""
     from hermes.cli import parser, table
     from hermes.cli.spec import Arg, Sub
@@ -105,8 +106,9 @@ def _unbuilt(*, group: bool) -> list[str] | None:
     for row in table.COMMANDS:
         for path, spec in parser.module_nodes(row.module).items():
             has_sub = any(isinstance(a, Sub) for a in spec.arguments)
-            required = any(isinstance(a, Arg) and not a.flags[0].startswith("-")
-                           and a.options.get("nargs") not in ("?", "*") for a in spec.arguments)
+            required = any(isinstance(a, Arg) and (not a.flags[0].startswith("-") or a.options.get("required"))
+                           and a.options.get("nargs") not in ("?", "*") for a in spec.arguments) \
+                or any(spec.groups)  # a required flag group (`gateway tickets`: --probe or --serve) needs a word
             if spec.handler is None and has_sub == group and not required and path[0] not in {"pm", "dashboard"}:
                 return list(path)
     return None

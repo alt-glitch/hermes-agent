@@ -75,6 +75,8 @@ interface Running {
   readonly page: Page
   readonly folder: string
   invoke<T>(channel: string, payload?: unknown): Promise<T>
+  /** `invoke` for a call that outlasts one DevTools call (10 s): started in the page, its result watched. */
+  settle<T>(channel: string, ms: number): Promise<T>
 }
 
 /** A copy of `source` in a folder of its own, started against `feed` (null: the feed it was built with). */
@@ -135,6 +137,19 @@ async function launch(source: string, feed: string | null): Promise<Running> {
       page.eval<T>(
         `window.hermes.invoke(${[channel, ...(payload === undefined ? [] : [payload])].map(v => JSON.stringify(v)).join(', ')})`,
       ),
+    settle: async <T>(channel: string, ms: number) => {
+      await page.eval(
+        `window.__settled = null; window.hermes.invoke(${JSON.stringify(channel)}).then(` +
+          `value => (window.__settled = { value }), error => (window.__settled = { error: String(error) })); true`,
+      )
+      const settled = await until(
+        async () => await page.eval<{ value?: T; error?: string } | null>('window.__settled'),
+        ms,
+        channel,
+      )
+      if (settled.error !== undefined) throw new Error(settled.error)
+      return settled.value as T
+    },
   }
 }
 
@@ -195,7 +210,8 @@ test.skipIf(!wanted)(
     const before = readdirSync(app.folder)
     const digest = sha512(join(app.folder, before[0] ?? ''))
     expect(await app.invoke<Status>('updates.check', { force: true })).toMatchObject({ state: 'available' })
-    const applied = await app.invoke<Status>('updates.apply')
+    // The whole image is downloaded before its checksum can disagree: longer than one DevTools call under load.
+    const applied = await app.settle<Status>('updates.apply', 180_000)
     expect(applied).toMatchObject({ state: 'failed', code: 'apply-failed' })
     expect(app.child.exitCode).toBeNull()
     expect(readdirSync(app.folder)).toEqual(before)

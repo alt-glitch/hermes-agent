@@ -238,7 +238,10 @@ def parse(text: str, zone: tzinfo, now: Instant) -> Schedule:
             at = datetime.fromisoformat(text)
         except ValueError as error:
             raise ScheduleError(f"Invalid timestamp '{text}': {error}") from None
-        return _once(at if at.tzinfo else wall_instant(at, zone).at(zone))
+        # Offset-less: the wall time typed, read with the offset in force before a clock change, as
+        # `main` stores it (#51021): `02:30` on a spring-forward day stays `02:30-05:00`, one instant
+        # with `03:30-04:00`, and the record and its display keep what the person asked for.
+        return _once(at if at.tzinfo else at.replace(tzinfo=zone, fold=0))
     if lower.startswith("in "):
         span = text[3:].strip()
         try:

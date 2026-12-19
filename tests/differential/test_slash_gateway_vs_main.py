@@ -235,6 +235,39 @@ def test_compress_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
     assert masked(shown[False]) == masked(shown[True])
 
 
+def test_compress_preview_and_here_answer_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/compress --preview` says what would be compressed (counting what was said, as main's gateway counts it)
+    and changes nothing; `/compress here [N]` keeps the last N exchanges verbatim and summarizes the rest."""
+    shown: dict[bool, list[list[str]]] = {}
+    script = [{"text": f"Answer {n}: " + "reply words " * 200} for n in range(14)]
+    for main in (True, False):
+        chat = chats(main, script)
+        shown[main] = []
+        steps = [(f"turn {n} of a talk to compress: {LONG}", 1) for n in range(5)]
+        steps += [("/compress --preview", 1), ("/compress here 2 --dry-run", 1), ("/compress here 99 --preview", 1),
+                  ("/compress --preview --aggressive the deadlines", 1), ("/compress here 2", 1)]
+        steps += [(f"turn {n} of a talk to compress: {LONG}", 1) for n in range(5, 14)]
+        steps += [("/compress here 3", 1), ("/compress --preview", 1)]
+        for text, answers in steps:
+            chat.idle()
+            shown[main].append(chat.say(text, answers))
+    assert shown[True][5] == ["🗜️ Preview — no changes made.\n🗜️ Would compress 10 of 10 message(s) (~8,385 tokens "
+                              "currently in context).\n🗜️ Run the command again without --preview to apply."], \
+        shown[True][5]
+    assert "Boundary: keeping the last 2 exchange(s) (4 message(s)) verbatim." in shown[True][6][0]
+    assert "falling back to full compression" in shown[True][7][0]
+    # `here 2` of five exchanges leaves three rows to summarize: nothing to do; `here 3` of fourteen summarizes eight
+    # exchanges, and this scripted summarizer's reply is longer than them, so both refuse it as growing the chat
+    assert shown[True][9][0].startswith("🗜️ No changes from compression: 10 messages")
+    assert shown[True][-2][0].startswith("🗜️ Compression refused (summary would grow the conversation): 28 messages")
+    sizes = re.compile(r"Approx request size: ~[\d,]+ (→ ~[\d,]+ tokens|tokens \(unchanged\))")  # INTENDED, as above
+
+    def masked(answers: list[list[str]]) -> list[list[str]]:
+        return [[sizes.sub("Approx request size: N", text) for text in step] for step in answers]
+
+    assert masked(shown[False]) == masked(shown[True])
+
+
 def test_personality_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
     """`/personality` lists the built-ins with the active one marked; a name is saved and marked; an unknown
     one lists what exists; `none` clears it. `/whoami` names the platform, scope, id and tier."""
@@ -520,8 +553,6 @@ def test_kanban_usage_errors_in_a_chat_are_marked_as_in_main(boards: Any) -> Non
     assert theirs[3][0].startswith("⚠ /kanban usage error\n") and ours[3][0].startswith("⚠ /kanban usage error\n")
 
 
-@pytest.mark.xfail(reason="WAITING: `hermes curator status` prints the rewrite's words, not main's "
-                          "(tests/differential/test_slash_terminal_vs_main.py CLI_CURATOR)", strict=True)
 def test_curator_in_a_chat_reads_as_mains_gateway(boards: Any) -> None:
     assert boards[False][0][4] == boards[True][0][4]
 
@@ -692,3 +723,123 @@ def test_stop_in_a_chat_ends_its_background_processes_as_main_does(chats: Callab
     assert shown[True] == (["⚡ Stopped. You can continue this session.\nAlso stopped 1 background process(es) this "
                             "chat started."], [])
     assert shown[False] == shown[True]
+
+
+SAVE = {"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [
+    {"action": "add", "content": "Likes green tea."}]}}]}
+
+
+def test_refine_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/refine [focus]` in a chat: before anything is said there is nothing to refine; after a turn the review
+    starts at once, with automatic reviews off (main #87250), and what it saved comes to the chat when done."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, SAVE, {"text": "Saved."}],
+                     {"auxiliary": {"background_review": {"enabled": False}}})
+        shown[main] = [chat.say("/refine")]
+        chat.say("I like green tea.")
+        chat.idle()
+        shown[main].append(chat.say("/refine remember my drinks", answers=2))
+    assert shown[True][1][0] == ("⚗ Reviewing this conversation in the background (focus: remember my drinks) — any "
+                                 "memory/skill updates will be reported when done.")
+    assert shown[True][1][1].startswith("💾 Self-improvement review: ")
+    assert shown[False] == shown[True]
+
+
+def test_btw_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/btw <question>` in a chat: without a question its usage; before anything is said, send it as a message
+    instead; after a turn it is acknowledged at once and answered from a snapshot of the conversation, as a message
+    of its own (`main`'s `_handle_btw_command`)."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, {"text": "It was in main.py."}])
+        shown[main] = [chat.say("/btw"), chat.say("/btw which file was it?")]
+        chat.say("The error is in main.py.")
+        chat.idle()
+        shown[main].append(chat.say("/btw which file was it?", answers=2))
+    assert shown[True][2][0] == ('💬 Side question: "which file was it?"\nAnswering from a snapshot of this '
+                                 "conversation — the current work continues.")
+    assert shown[True][2][1].startswith('💬 /btw: "which file was it?"\n\n')
+    assert shown[False] == shown[True]
+
+
+def test_bg_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/bg <prompt>` (`/background`) in a chat: without a prompt its usage; with one, the task starts at once as a
+    conversation of its own and its answer comes to the chat under main's header (`_handle_background_command`,
+    gateway/run_background.py). The task's id is each side's own."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "The logs are quiet."}])
+        shown[main] = [chat.say("/bg"), chat.say("/bg summarize the logs", answers=2)]
+        shown[main][1][0] = re.sub(r"(?m)^Task ID: bg_\w+$", "Task ID: $TASK", shown[main][1][0])
+    assert shown[True][1] == ['🔄 Background task started: "summarize the logs"\nTask ID: $TASK\nYou can keep '
+                              "chatting — results will appear when done.",
+                              '✅ Background task complete\nPrompt: "summarize the logs"\n\nThe logs are quiet.']
+    assert shown[False] == shown[True]
+
+
+def _skill(home: Path, name: str, about: str) -> None:
+    folder = home / "skills" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {about}\n---\n\n# {name}\n\nDo the thing.\n")
+
+
+def test_reload_skills_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/reload skills` rescans the profile's skills and says what was added or removed since the gateway last
+    looked, and the count; the next message carries main's "[USER INITIATED SKILLS RELOAD: ...]" note to the model
+    (in the notice envelope, words kept). Bare `/reload` lists its subcommands."""
+    shown, asked = {}, {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, {"text": "Again."}])
+        shown[main] = [chat.say("/reload"), chat.say("hello")]
+        chat.idle()
+        shown[main].append(chat.say("/reload skills"))
+        _skill(chat.home, "tea-brewer", "Brew green tea at the right heat.")
+        shown[main].append(chat.say("/reload skills"))
+        shown[main].append(chat.say("/reload skills"))
+        shutil.rmtree(chat.home / "skills" / "tea-brewer")
+        shown[main].append(chat.say("/reload skills"))
+        chat.say("and now?")
+        chat.idle()
+        asked[main] = chat.asked()[-1]
+    assert shown[True][3] == ["🔄 Skills Reloaded\n\n\u2795 Added Skills:\n    - tea-brewer: Brew green tea at the "
+                              "right heat.\n\n📚 40 skill(s) available"]
+    assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nRemoved Skills:\n    - tea-brewer: ")
+    assert shown[False] == shown[True]
+    assert asked[False] == as_intended(asked[True])
+
+
+@pytest.mark.xfail(strict=True, reason="WAITING (gateway, plans/gateway-v1.md 'From slash' 2026-12-19): main's "
+                   "Telegram menu lists the skill commands when the gateway connects (telegram_menu_commands), and "
+                   "that scan is what a first /reload skills compares with; the rewrite's menu lists no skills, so "
+                   "nothing was offered and the first reload finds no change")
+def test_a_first_reload_finds_a_skill_added_since_the_gateway_started(chats: Callable[..., Chat]) -> None:
+    """A skill installed while the gateway runs is found by the first `/reload skills`: it compares with the
+    commands the gateway offered when it started, not with the reload's own scan."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}])
+        chat.say("hello")
+        chat.idle()
+        _skill(chat.home, "tea-brewer", "Brew green tea at the right heat.")
+        shown[main] = chat.say("/reload skills")
+    assert shown[True] == ["🔄 Skills Reloaded\n\n\u2795 Added Skills:\n    - tea-brewer: Brew green tea at the right "
+                           "heat.\n\n📚 40 skill(s) available"]
+    assert shown[False] == shown[True]
+
+
+def test_a_reload_before_the_chats_first_message_reaches_the_model(chats: Callable[..., Chat]) -> None:
+    """`/reload skills` before the chat has said anything: the note still rides on its first message (main keeps
+    it by the chat, not by a conversation)."""
+    shown, asked = {}, {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}])
+        shown[main] = [chat.say("/reload skills")]
+        _skill(chat.home, "tea-brewer", "Brew green tea at the right heat.")
+        shown[main].append(chat.say("/reload skills"))
+        chat.say("hello")
+        chat.idle()
+        asked[main] = chat.asked()[-1]   # main's first-contact note rides on it too (intended.py)
+    assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nAdded Skills:\n    - tea-brewer: ")
+    assert shown[False] == shown[True]
+    assert asked[False] == as_intended(asked[True])

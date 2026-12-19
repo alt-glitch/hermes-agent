@@ -10,7 +10,7 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from hermes.core.config.store import ConfigStore
@@ -19,6 +19,9 @@ from hermes.core.home import Home
 from hermes.core.profiles.ownership import marker
 from hermes.tools.mcp.config import Context, ServerConfig, interpolate, section, server, server_enabled
 from hermes.tools.mcp.screening import problems
+
+if TYPE_CHECKING:
+    from hermes.tools.mcp.client.oauth import Started
 
 
 class NotConfigured(LookupError):
@@ -313,11 +316,12 @@ def login(home: Home, name: str) -> Any:
     return authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))
 
 
-def sign_in(home: Home, cfg: ServerConfig) -> str:
-    """Use the reviewed connection's URL, even if a concurrent edit changes the file."""
+def sign_in(home: Home, cfg: ServerConfig, relay: str = "") -> Started:
+    """Use the reviewed connection's URL, even if a concurrent edit changes the file. `relay`: the client's own
+    loopback redirect, for a backend the browser cannot reach (the client hands the redirect in)."""
     from hermes.tools.mcp.client.oauth import authorize
 
-    return authorize(home.path, cfg.name, cfg.url or "", cfg.oauth_options).url
+    return authorize(home.path, cfg.name, cfg.url or "", cfg.oauth_options, relay=relay)
 
 
 def authenticate(home: Home, cfg: ServerConfig, flow: str, display: Callable[[str, str], None]) -> None:
