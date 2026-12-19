@@ -28,6 +28,7 @@ from hermes.plugins.runtime import discover
 from hermes.plugins.runtime.call import MAX_STUCK, Failed, call, call_in_worker, describe
 from hermes.plugins.runtime.host import Lists, Plugins, State, state_of
 from hermes.plugins.runtime.load import Activation, Unavailable, package_name
+from hermes.plugins.runtime.shared import shared
 
 if TYPE_CHECKING:
     from hermes_plugin import ModelProvider
@@ -78,9 +79,12 @@ def for_home(home: Home, environ: Mapping[str, str]) -> Catalog | None:
 def ask(home: Home, env: Mapping[str, str], config: Config, *, slot: str, system: str, user: str,
         max_tokens: int, timeout: Seconds) -> str:
     """`hermes.model.auxiliary.ask` against *home*'s provider table: a side task (kanban triage, a group's
-    router, a profile's description) on a plugin provider reaches it as a conversation's would."""
+    router, a profile's description) on a plugin provider reaches it as a conversation's would. The plugins are
+    the process's shared set for the home (`runtime.shared`, closed at exit), so a long-lived gateway calling this
+    for every routed message activates a plugin once, as `plugin.call` does."""
+    table = catalog(shared(home, env))[0] if discover.has_any(home) else None
     return auxiliary.ask(home, env, config, slot=slot, system=system, user=user, max_tokens=max_tokens,
-                         timeout=timeout, table=for_home(home, env))
+                         timeout=timeout, table=table)
 
 
 def _row(plugins: Plugins, entry: Entry, declared: ModelProvider) -> Provider:
