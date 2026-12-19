@@ -80,36 +80,36 @@ hermes:fs:logsRoot	merged	ipc:shell.openProfileFolder	read:main electron/fs-ipc.
 hermes:fs:openDir	merged	ipc:shell.openProfileFolder;ipc:shell.reveal	read:main electron/fs-ipc.ts:105	main opened any path it was sent (mkdir -p first); here a profile folder by name (shell.openProfileFolder) or a known file shown in its folder (shell.reveal).
 hermes:fs:readDir	kept	ipc:fs.list	read:main electron/fs-ipc.ts:47	Same.
 hermes:fs:reconcileDesktopPlugins	missing		-	main reconciles installed desktop plugins with the folder; not traced yet.
-hermes:fs:rename	kept	ipc:fs.rename	guess	Same.
+hermes:fs:rename	kept	ipc:fs.rename	test:apps/desktop/tests/integration/workspace-fs.test.ts	Same.
 hermes:fs:reveal	kept	ipc:shell.reveal	guess	Same.
-hermes:fs:trash	kept	ipc:fs.trash	guess	Same.
-hermes:fs:writeText	kept	ipc:fs.writeText	guess	Same.
+hermes:fs:trash	kept	ipc:fs.trash	test:apps/desktop/tests/integration/workspace-fs.test.ts	Same.
+hermes:fs:writeText	kept	ipc:fs.writeText	test:apps/desktop/tests/integration/workspace-fs.test.ts	Same.
 hermes:gateway-service:changed	kept	ipc:gatewayService.changed	read:main electron/gateway-service.ts:137	Same.
 hermes:gateway-service:get	kept	ipc:gatewayService.status	read:main electron/gateway-service.ts:297	Same.
 hermes:gateway-service:set	kept	ipc:gatewayService.set	read:main electron/gateway-service.ts:302	Same.
 hermes:gateway:ws-url-for	merged	ipc:backend.connect	guess	As hermes:connection.
 hermes:get-remote-display-reason	merged	boot:remoteDisplay	test:apps/desktop/tests/differential/remote-display.test.ts	Why the GPU is off for a remote display is a boot fact (main's detectRemoteDisplay, same reasons); the main window says it once per launch (src/notify/remote-display.ts).
-hermes:git:baseBranchList	merged	ipc:git.branches	guess	Branch lists are one call.
-hermes:git:branchList	kept	ipc:git.branches	guess	Same.
-hermes:git:branchSwitch	kept	ipc:git.switch	guess	Same.
-hermes:git:fileDiff	merged	ipc:git.diff	guess	One diff call.
-hermes:git:repoStatus	kept	ipc:git.status	guess	Same.
-hermes:git:review:commit	kept	ipc:git.commit	guess	Same.
-hermes:git:review:commitContext	kept	ipc:git.commitContext	guess	Same.
-hermes:git:review:createPr	kept	ipc:git.createPr	guess	Same.
-hermes:git:review:diff	kept	ipc:git.diff	guess	Same.
-hermes:git:review:list	kept	ipc:git.changes	guess	Same.
-hermes:git:review:prList	kept	ipc:git.prs	guess	Same.
-hermes:git:review:push	kept	ipc:git.push	guess	Same.
-hermes:git:review:revParse	kept	ipc:git.revParse	guess	Same.
-hermes:git:review:revert	kept	ipc:git.revert	guess	Same.
+hermes:git:baseBranchList	merged	ipc:git.branches	test:apps/desktop/tests/integration/workspace-git.test.ts	Branch lists are one call.
+hermes:git:branchList	kept	ipc:git.branches	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:branchSwitch	kept	ipc:git.switch	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:fileDiff	merged	ipc:git.diff	test:apps/desktop/tests/integration/workspace-git.test.ts	One diff call.
+hermes:git:repoStatus	kept	ipc:git.status	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:commit	kept	ipc:git.commit	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:commitContext	kept	ipc:git.commitContext	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:createPr	kept	ipc:git.createPr	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:diff	kept	ipc:git.diff	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:list	kept	ipc:git.changes	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:prList	kept	ipc:git.prs	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:push	kept	ipc:git.push	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:revParse	kept	ipc:git.revParse	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:revert	kept	ipc:git.revert	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
 hermes:git:review:shipInfo	missing		-	main's ship info (upstream, ahead/behind, PR) for the review pane; not traced yet.
-hermes:git:review:stage	kept	ipc:git.stage	guess	Same.
-hermes:git:review:unstage	kept	ipc:git.unstage	guess	Same.
-hermes:git:scanRepos	kept	ipc:git.scan	guess	Same.
-hermes:git:worktreeAdd	kept	ipc:git.worktreeAdd	guess	Same.
-hermes:git:worktreeList	kept	ipc:git.worktrees	guess	Same.
-hermes:git:worktreeRemove	kept	ipc:git.worktreeRemove	guess	Same.
+hermes:git:review:stage	kept	ipc:git.stage	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:review:unstage	kept	ipc:git.unstage	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:scanRepos	kept	ipc:git.scan	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:worktreeAdd	kept	ipc:git.worktreeAdd	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:worktreeList	kept	ipc:git.worktrees	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
+hermes:git:worktreeRemove	kept	ipc:git.worktreeRemove	test:apps/desktop/tests/integration/workspace-git.test.ts	Same.
 hermes:hud-modifier:permission	missing		-	main's HUD modifier key tap (hud-modifier.ts); audit row 44.
 hermes:hud-modifier:settings:get	missing		-	As hud-modifier:permission.
 hermes:hud-modifier:settings:set	missing		-	As hud-modifier:permission.
