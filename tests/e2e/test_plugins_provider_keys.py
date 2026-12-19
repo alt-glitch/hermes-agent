@@ -106,3 +106,30 @@ def test_a_transport_naming_its_endpoint_gets_it_and_the_keys_stored_for_it(tmp_
     assert turn(home) == "stored-key-value@https://api.keyprov.example/v1"
     (home / ".env").write_text("KEYPROV_BASE_URL=https://proxy.example/v1\n")
     assert turn(home) == "none@https://proxy.example/v1"   # the stored key was for the other endpoint
+
+
+REFUSING_CODE = """\
+from hermes_plugin.provider import ProviderError
+
+
+def stream(call):
+    words = "Teapot HTTP 418 (I_AM_A_TEAPOT): " + "short and stout " * 40 + "Fix: use a kettle."
+    raise ProviderError(words, reason="auth", status=418, retryable=False, as_is=call.model == "whole")
+    yield {}
+"""
+
+
+def test_a_transports_own_account_of_a_failure_is_shown_as_written(tmp_path: Path) -> None:
+    """(1.6) `ProviderError(as_is=True)`: the plugin's one-liner already names the status and the fix (main's
+    GeminiAPIError, shown whole up to 1,000 characters by api_error_summary.py:211); without it Hermes shows
+    "HTTP <status>: " and the first 300 characters, as for a built-in provider's body."""
+    home = keyed_home(tmp_path / "home", "FIRST_KEY=first-key-value\n")
+    (home / "plugins" / "keyprov" / "prov.py").write_text(REFUSING_CODE)
+    words = "Teapot HTTP 418 (I_AM_A_TEAPOT): " + "short and stout " * 40 + "Fix: use a kettle."
+    said = {}
+    for model in ("whole", "cut"):
+        (home / "config.yaml").write_text(f"model:\n  provider: keyprov\n  default: {model}\nfallback_providers: []\n")
+        done = run(home, "-z", "Hi.", HERMES_DISABLE_LAZY_INSTALLS="1")
+        said[model] = next(line for line in done.stdout.splitlines() if line.startswith("Provider said: "))
+    assert said["whole"] == f"Provider said: {words}"
+    assert said["cut"] == f"Provider said: HTTP 418: {words[:300]}"

@@ -346,6 +346,9 @@ def _produce(fn: Any, call: ProviderCall, chunks: queue.Queue[Any]) -> None:
         return
 
 
+_SAID = 1000  # characters of a plugin's own account of a failure shown to the user (`main`'s GeminiAPIError cut)
+
+
 def _translate(error: BaseException) -> ModelError:
     from hermes_plugin.provider import ProviderError
 
@@ -357,8 +360,8 @@ def _translate(error: BaseException) -> ModelError:
         wait = None if error.retry_after is None else units.seconds(error.retry_after)
         # Preserve explicit fallback refusal even if the plugin overrides __str__.
         message = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else str(error)
-        return ModelError(Classified(reason, error.status, message, wait,
-                                     fallback=error.fallback is not False))
+        return ModelError(Classified(reason, error.status, message, wait, fallback=error.fallback is not False,
+                                     said=message[:_SAID] if error.as_is is True else ""))
     return _error(Reason.unknown, describe(error))
 
 
