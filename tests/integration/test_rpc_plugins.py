@@ -1,5 +1,6 @@
 """Desktop plugin management through a real profile-bound RPC process."""
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -236,3 +237,49 @@ def test_a_plugin_left_out_of_this_version_is_offered_as_such_and_never_fetched(
         assert not (tmp_path / "plugins" / "feishu").exists()
     finally:
         client.close()
+
+
+PAGED = """
+[plugin]
+id = "paged"
+name = "Paged"
+version = "1.0"
+api = "1.6"
+
+[[page]]
+surface = "desktop"
+entry = "desktop/plugin.js"
+label = "Paged"
+"""
+
+
+def test_an_enabled_plugins_desktop_page_comes_from_the_connected_hermes(tmp_path: Path) -> None:
+    """`plugins.page`: the desktop half of an enabled plugin (`[[page]] surface = "desktop"`), its source and
+    digest, from whichever Hermes the Desktop is connected to (main copied `plugins/<p>/desktop/plugin.js` from the
+    local home only). Disabled, pageless, missing, escaping or non-UTF-8 pages are refused in words."""
+    home = tmp_path / "home"
+    folder = home / "plugins" / "paged"
+    (folder / "desktop").mkdir(parents=True)
+    (folder / "plugin.toml").write_text(PAGED)
+    code = "export default {id: 'paged', name: 'Paged', register() {}} // é\n"
+    (folder / "desktop" / "plugin.js").write_text(code)
+    (home / "config.yaml").write_text("plugins:\n  disabled: [paged]\n")
+    c = Client(home)
+    try:
+        [row] = [r for r in own_plugins(c.ok("plugins.list")["plugins"]) if r["id"] == "paged"]
+        assert row["desktop_page"] == "Paged"
+        assert c.fails("plugins.page", {"plugin": "paged"}) == "invalid_params"   # not enabled
+        c.ok("plugins.enable", {"plugin": "paged", "enabled": True, "revision": row["revision"]})
+        page = c.ok("plugins.page", {"plugin": "paged"})
+        assert page == {"plugin": "paged", "label": "Paged", "source": code,
+                        "sha256": hashlib.sha256(code.encode()).hexdigest()}
+        assert c.fails("plugins.page", {"plugin": "nothing"}) == "invalid_params"
+        assert c.fails("plugins.page", {"plugin": "disk-cleanup"}) == "invalid_params"   # no desktop page
+        (folder / "desktop" / "plugin.js").write_bytes(b"\xff\xfe")
+        assert c.fails("plugins.page", {"plugin": "paged"}) == "invalid_params"
+        (folder / "desktop" / "plugin.js").unlink()
+        (folder / "desktop" / "plugin.js").symlink_to(tmp_path / "outside.js")
+        (tmp_path / "outside.js").write_text(code)
+        assert c.fails("plugins.page", {"plugin": "paged"}) == "invalid_params"
+    finally:
+        c.close()
