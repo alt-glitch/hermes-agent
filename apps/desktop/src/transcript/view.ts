@@ -12,6 +12,7 @@ import type {
   QueuedInput,
   Session,
   ToolCallId,
+  ToolOutputCut,
   ToolResultPart,
   TurnId,
 } from '@hermes/wire'
@@ -70,16 +71,28 @@ const userFromPending = (prompt: PendingPrompt): UserRow => ({
   at: prompt.at,
 })
 
+/** A stored tool result, the `tool` row holding it, and how long it is whole when that row is a preview. */
+interface StoredResult {
+  readonly part: ToolResultPart
+  readonly message: MessageId
+  readonly cut: ToolOutputCut | null
+}
+
+const cutOf = (message: Message | undefined, call: ToolCallId): ToolOutputCut | null =>
+  message?.parts.find((part): part is ToolOutputCut => part.kind === 'output_cut' && part.call === call) ??
+  null
+
 /** Each tool result row answers the newest call with its id before it, within one run. */
-const toolResults = (t: Transcript): ReadonlyMap<string, ToolResultPart> => {
-  const results = new Map<string, ToolResultPart>()
+const toolResults = (t: Transcript): ReadonlyMap<string, StoredResult> => {
+  const results = new Map<string, StoredResult>()
   for (const run of t.runs) {
     const latest = new Map<ToolCallId, string>()
     for (const id of run.ids) {
       for (const part of t.stored.get(id)?.parts ?? []) {
         if (part.kind === 'tool_call') latest.set(part.call, `${id}/${part.call}`)
         const key = part.kind === 'tool_result' ? latest.get(part.call) : undefined
-        if (part.kind === 'tool_result' && key !== undefined && !results.has(key)) results.set(key, part)
+        if (part.kind === 'tool_result' && key !== undefined && !results.has(key))
+          results.set(key, { part, message: id, cut: cutOf(t.stored.get(id), part.call) })
       }
     }
   }
@@ -102,7 +115,7 @@ const liveMessages = (t: Transcript): ReadonlySet<MessageId> => {
 interface Context {
   readonly t: Transcript
   readonly placed: ReadonlySet<MessageId>
-  readonly results: ReadonlyMap<string, ToolResultPart>
+  readonly results: ReadonlyMap<string, StoredResult>
   readonly live: ReadonlySet<MessageId>
 }
 
@@ -114,7 +127,8 @@ const toolsOf = (c: Context, message: MessageId, stored: Message | undefined): T
   for (const tool of liveTools) if (!calls.some(call => call.call === tool.call)) calls.push(tool)
   return calls.map(call => {
     const key = `${message}/${call.call}`
-    const result = c.results.get(key)
+    const held = c.results.get(key)
+    const result = held?.part
     const live = liveTools.findLast(tool => tool.call === call.call)
     const status =
       result !== undefined
@@ -131,6 +145,7 @@ const toolsOf = (c: Context, message: MessageId, stored: Message | undefined): T
       end: result?.end ?? live?.end ?? null,
       progress: status === 'running' ? (live?.progress ?? '') : '',
       result: result?.content ?? null,
+      cut: held?.cut ? { chars: held.cut.chars, bytes: held.cut.bytes, message: held.message } : null,
       edits: result?.edits.length && status === 'done' ? result.edits : undefined,
     }
   })

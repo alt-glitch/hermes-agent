@@ -19,7 +19,7 @@ from hermes.core.redact import mask_secret
 from hermes.core.scalars import parse_int
 from hermes.gateway.config import platform_settings
 from hermes.gateway.platforms import BY_NAME
-from hermes.services import webhooks
+from hermes.store import webhook_routes as webhooks
 from hermes.tools.scheduling.jobs import AmbiguousReference, Store, StoreError
 
 if TYPE_CHECKING:

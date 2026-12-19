@@ -720,7 +720,7 @@ export const simulate = (spec: ConversationSpec): Simulation => {
       rewindTo(server, ids.request(rewind.to % (after + 1)))
   })
   const expected = server.drafts.map((d): Row =>
-    d.kind === 'assistant' ? { ...d.row, tools: d.tools.map(t => ({ ...t, progress: '' })) } : d,
+    d.kind === 'assistant' ? { ...d.row, tools: d.tools.map(t => ({ ...t, progress: '', cut: null })) } : d,
   )
   const { frames, states, logs, finals, lastSession } = server
   return {

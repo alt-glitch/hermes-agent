@@ -31,6 +31,7 @@ import {
   type CommandResult,
   type NewSession,
   type PromptId,
+  type Message,
   type MessageId,
   type Receipt,
   type RequestId,
@@ -55,6 +56,7 @@ import {
   notify,
   receive,
   receivePage,
+  receiveWhole,
   refuse,
   stampEnd,
 } from '../transcript/reduce'
@@ -120,6 +122,9 @@ export interface LiveSession {
   command(line: string): Promise<CommandOutcome | null>
   /** Show a command this window ran itself (`/rollback`) with its output, as a server command's. */
   say(command: string, text: string, level: 'info' | 'error'): void
+  /** Read a stored row whole that a page sent as a preview (a tool output's Show all, its Copy); it replaces the
+   *  preview in the transcript. Rejects when it cannot. */
+  readWhole(message: MessageId): Promise<Message>
   /** The question a command typed here waits on. */
   readonly question: ReadStore<CommandQuestion | null>
   /** Answer `question` with a choice's key; null cancels. */
@@ -150,6 +155,8 @@ export interface Outgoing {
 }
 
 const PAGE = 50
+/** Long tool outputs in a page come cut to this many characters, read whole on demand (main's desktop, ff763deed2). */
+const TOOL_PREVIEW = 2048
 
 /** What a followed conversation tells the desktop plugins (`ctx.onEvent`): a tool call that ended, with the name
  * and arguments it started with, or an event a plugin sent to the clients showing the conversation. */
@@ -244,10 +251,13 @@ export const openSession = (
 
   const read = async (before: MessageId | null, windowGeneration?: number): Promise<void> => {
     const generation = store.get().generation
-    const page = await client.call('sessions.messages', { session: id, before, limit: PAGE }).catch(error => {
-      if (before === null && error instanceof RpcError && error.kind === 'not_found') missingPage = generation
-      throw error
-    })
+    const page = await client
+      .call('sessions.messages', { session: id, before, limit: PAGE, tool_preview_chars: TOOL_PREVIEW })
+      .catch(error => {
+        if (before === null && error instanceof RpcError && error.kind === 'not_found')
+          missingPage = generation
+        throw error
+      })
     if (closed || (windowGeneration !== undefined && store.get().generation !== windowGeneration)) return
     if (page.more && page.messages.length === 0) throw new Error('Empty history page with more messages')
     store.update(t => receivePage(t, { before, generation }, page))
@@ -552,6 +562,11 @@ export const openSession = (
     unqueue: async request => (await client.call('turn.unqueue', { session: id, request })).removed,
     command: line => runCommand(line, {}),
     say: (command, text, level) => store.update(t => notify(t, { id: newRequestId(), level, text, command })),
+    readWhole: async message => {
+      const whole = await client.call('sessions.message', { session: id, message })
+      if (!closed) store.update(t => receiveWhole(t, whole))
+      return whole
+    },
     question,
     answer: async key => {
       const asked = question.get()

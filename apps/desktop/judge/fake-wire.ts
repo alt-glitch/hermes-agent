@@ -592,6 +592,9 @@ export class FakeBackend {
         return { session: params['session'], unread: params['read'] === false }
       case 'cron.blueprints':
         return { blueprints: [] }
+      // main's golden: the receiver off, no subscriptions.
+      case 'webhooks.list':
+        return { enabled: false, base_url: 'http://localhost:8644', subscriptions: [] }
       case 'cron.targets':
         return { targets: [] }
       case 'cron.history':

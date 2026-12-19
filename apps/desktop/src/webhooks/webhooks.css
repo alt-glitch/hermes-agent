@@ -1,4 +1,152 @@
-/* The receiver's refusal line under the alert body (main has none: Enable reports through a toast). */
-.webhooks-alert-error {
-  color: var(--color-destructive);
+/* main's app/webhooks/index.tsx, its Tailwind classes written out. */
+
+/* The status dot of a row (bg-ds-success / bg-muted-foreground/50). */
+.webhooks-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
+}
+
+.webhooks-dot[data-enabled='true'] {
+  background: var(--ds-success, var(--color-success));
+}
+
+.webhooks-none {
+  padding: 16px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* CopyValueRow: flex items-center gap-1 rounded bg-foreground/5 px-2.5 py-1.5 text-[0.7rem]. */
+.webhooks-copy {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  padding: 6px 10px;
+  font-size: 0.7rem;
+}
+
+.webhooks-copy-value {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: color-mix(in srgb, var(--foreground) 80%, transparent);
+}
+
+.webhooks-copy-button {
+  display: inline-flex;
+  height: 24px;
+  width: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--muted-foreground);
+}
+
+.webhooks-copy-button:hover {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.webhooks-detail-head {
+  display: grid;
+  gap: 12px;
+}
+
+.webhooks-detail-title {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.webhooks-detail-title h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.webhooks-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.webhooks-section {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.webhooks-text {
+  font-size: 12px;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--foreground) 80%, transparent);
+}
+
+.webhooks-block {
+  white-space: pre-wrap;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+/* The create dialog: grid gap-4, sm:grid-cols-2 pairs, Field labels. */
+.webhooks-form,
+.webhooks-created {
+  display: grid;
+  gap: 16px;
+}
+
+.webhooks-created {
+  gap: 8px;
+}
+
+.webhooks-created-row {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.webhooks-form-pair {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .webhooks-form-pair {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.webhooks-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.webhooks-switch {
+  display: flex;
+  height: 36px;
+  align-items: center;
+}
+
+.webhooks-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted-foreground);
 }

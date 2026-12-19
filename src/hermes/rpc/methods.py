@@ -36,6 +36,7 @@ from hermes.rpc import skill_types as st
 from hermes.rpc import starmap_types as sm
 from hermes.rpc import terminal_types as tt
 from hermes.rpc import voice_types as vt
+from hermes.rpc import webhook_types as wt
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactPage, DownloadArtifact, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
 from hermes.rpc.links import LinkPreview, LinkRef
@@ -593,7 +594,7 @@ class FollowProcess:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ReadMessages:
+class TranscriptPage:
     session: SessionId
     before: MessageId | None = None
     """Messages strictly older than this one; None reads the newest page."""
@@ -601,7 +602,21 @@ class ReadMessages:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ReadArtifacts(ReadMessages):
+class ReadMessages(TranscriptPage):
+    tool_preview_chars: int | None = None
+    """Send a long generic tool output cut to this many characters (1 to 65536; its `ToolResultPart.cut` says how
+    long it is whole; `sessions.message` reads it whole). Results a card reads stay whole. None sends every output
+    whole."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadMessage:
+    session: SessionId
+    message: MessageId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadArtifacts(TranscriptPage):
     profile: str | None = None
     """Read a peer's stored deliveries without opening another gateway."""
 
@@ -801,6 +816,9 @@ FOREIGN_PREVIEW = Method("sessions.foreign.preview", ForeignRef, ForeignPreview,
 FOREIGN_IMPORT = Method("sessions.foreign.import", ForeignRef, ForeignImport, "Open or create a local snapshot.",
                         Lane.WRITE, (ev.SessionsChanged,))
 SESSIONS_MESSAGES = Method("sessions.messages", ReadMessages, MessagePage, "A page of a session's stored transcript.")
+SESSIONS_MESSAGE = Method("sessions.message", ReadMessage, Message,
+                          "One message of a session's stored transcript, whole (a page's tool output preview, read in"
+                          " full).")
 SESSIONS_UPDATE = Method("sessions.update", UpdateSession, Session,
                          "Rename, pin, archive, or switch a session's folder or model. Fields left null are kept.",
                          Lane.WRITE, (ev.SessionUpdated, ev.SessionsChanged))
@@ -2675,6 +2693,13 @@ KANBAN_IMPORT_BOARD = Method(
 )
 KANBAN_PLAN = Method("kanban.plan", kt.PlanTask, KanbanTask, "Plan a triage task.", Lane.WRITE)
 GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gateway restart.", Lane.WRITE)
+WEBHOOKS_LIST = Method("webhooks.list", Empty, wt.Webhooks,
+                       "The webhook receiver's switch and base URL, and the subscriptions (secrets left out).")
+WEBHOOKS_CREATE = Method("webhooks.create", wt.CreateWebhook, wt.CreatedWebhook,
+                         "Create or replace a subscription; its secret is answered once.", Lane.WRITE)
+WEBHOOKS_DELETE = Method("webhooks.delete", wt.WebhookRef, Ok, "Remove a subscription.", Lane.WRITE)
+WEBHOOKS_SET_ENABLED = Method("webhooks.set_enabled", wt.ToggleWebhook, Ok,
+                              "Turn a subscription off (its events are refused) or on again.", Lane.WRITE)
 MESSAGING_LIST = Method("messaging.list", Empty, msg.MessagingChannels, "Messaging platforms on this profile.")
 MESSAGING_UPDATE = Method("messaging.update", msg.UpdateChannel, msg.MessagingChannel,
                           "Save channel fields or switch a platform on or off.", Lane.WRITE, (ev.ConfigChanged,))
@@ -3114,7 +3139,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH,
     SESSIONS_FIND,
     SESSIONS_GET,
-    SESSIONS_MESSAGES,
+    SESSIONS_MESSAGES, SESSIONS_MESSAGE,
     SESSIONS_UPDATE,
     SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, PROCESSES_FOLLOW,
@@ -3131,7 +3156,7 @@ METHODS: tuple[Method, ...] = (
     METRICS_FEATURE_USE, METRICS_FRICTION, METRICS_ONBOARDING, METRICS_LONG_FRAMES,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
-    USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
+    USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART, WEBHOOKS_LIST, WEBHOOKS_CREATE, WEBHOOKS_DELETE, WEBHOOKS_SET_ENABLED,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,

@@ -169,3 +169,41 @@ def test_a_redirect_keeps_the_cut_replys_identity(stdio: Any) -> None:
                  and e["event"]["message"]["role"] == "assistant"]
     assert len(started) == 2 and started == committed
     assert _ids(peer, "rd") == ["rd-1", started[0], "rd-2", started[1]]
+
+
+def test_a_page_previews_a_long_tool_output_and_the_row_reads_whole(stdio: Any, tmp_path: Path) -> None:
+    """`main`'s desktop asks pages with `tool_preview_chars=2048` (ff763deed2): a long terminal output comes
+    back cut with its whole length beside it, `sessions.message` reads that row whole, the live
+    `message.committed` was whole, and a page that does not ask sends it whole (`main` f41f44189a: the
+    parameter's absence is no preview). A length outside 1..65536 is refused (main answers 422)."""
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "big.txt").write_text("a long line of the file\n" * 400)
+    peer, _log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "cat big.txt"}}]},
+                        {"text": "Read it."}])
+    peer.call("session.follow", {"session": "pv"})
+    peer.call("turn.send", {"session": "pv", "request": "pv-1", "text": "read it", "create": {"cwd": str(work)}})
+    assert peer.until("turn.finished", timeout=60)["event"]["outcome"] == "answered"
+    live = next(e["event"]["message"] for e in peer.events
+                if e["event"]["kind"] == "message.committed" and e["event"]["message"]["role"] == "tool")
+    whole = live["parts"][0]["content"]
+    assert len(whole) > 9000 and [part["kind"] for part in live["parts"]] == ["tool_result"]
+
+    def tool(page: dict[str, Any]) -> dict[str, Any]:
+        return next(m for m in page["messages"] if m["role"] == "tool")
+
+    cut = tool(peer.call("sessions.messages", {"session": "pv", "tool_preview_chars": 2048}))
+    part = cut["parts"][0]
+    assert cut["parts"][1] == {"kind": "output_cut", "call": part["call"], "chars": len(whole),
+                               "bytes": len(whole.encode())}
+    assert part["content"].startswith('{"output":"a long line') and len(part["content"]) < 2300
+    assert part["end"] == live["parts"][0]["end"] and part["is_error"] is False   # read from the whole row
+    assert tool(peer.call("sessions.messages", {"session": "pv"}))["parts"] == live["parts"]
+    assert peer.call("sessions.message", {"session": "pv", "message": cut["id"]}) == live
+    refused = [peer.request("sessions.messages", {"session": "pv", "tool_preview_chars": wrong})
+               for wrong in (0, 65537)]
+    peer.pump(lambda: all(ident in peer.replies for ident in refused))
+    assert [peer.replies.pop(ident)["error"]["data"]["kind"] for ident in refused] == ["invalid_params"] * 2
+    missing = peer.request("sessions.message", {"session": "pv", "message": "nope"})
+    peer.pump(lambda: missing in peer.replies)
+    assert peer.replies.pop(missing)["error"]["data"]["kind"] == "not_found"

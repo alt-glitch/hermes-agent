@@ -110,6 +110,8 @@ __all__ += [
     "state_meta",
     "sweep",
     "titles",
+    "tool_preview",
     "usage",
+    "webhook_routes",
     "worktree_pins",
 ]

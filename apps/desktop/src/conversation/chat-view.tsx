@@ -26,6 +26,7 @@ import { ActivityStack } from './activity'
 import { useCommandOutcome } from './command-outcome'
 import { rollbackAnswer } from './rollback'
 import { emptyDraft, insertText } from '../composer/draft'
+import { answerHere } from '../composer/slash'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
@@ -112,7 +113,10 @@ export const NewChat = ({
   const onSend: Send = async prompt => sender(await start(), true)(prompt)
   // A command on the landing opens a chat for its output, as main's does.
   const onCommand = async (line: string): Promise<void> => {
+    const here = answerHere(line)
+    if (here?.kind === 'model-picker') return tab.models.set(true)
     const live = await start()
+    if (here !== null) return live.say(here.command, here.text, 'info')
     const outcome = await live.command(line)
     if (outcome === null) return
     if (outcome.draft !== null) tab.buffer.restore(insertText(emptyDraft, 0, outcome.draft), [])
@@ -201,6 +205,9 @@ const SessionChat = ({
   useReadReceipt(live, profile)
   const applyCommand = useCommandOutcome(live)
   const onCommand = async (line: string): Promise<void> => {
+    const here = answerHere(line)
+    if (here?.kind === 'model-picker') return tab.models.set(true)
+    if (here !== null) return live.say(here.command, here.text, 'info')
     const [name = ''] = line.trim().split(/\s/, 1)
     // main's desktop draws /rollback from the conversation's rollback.* calls itself.
     if (name === '/rollback') {

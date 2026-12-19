@@ -106,8 +106,20 @@ const withExtra = (t: Transcript, row: Extra, after: RowKey | null): Transcript 
 /** A row the live stream created: it follows the stream's newest row and becomes it. */
 const liveExtra = (t: Transcript, row: Extra): Transcript => ({ ...withExtra(t, row, t.tip), tip: row.key })
 
+/** A tool row a page sent as a preview (it carries a `ToolOutputCut`). */
+const previewed = (message: Message): boolean => message.parts.some(part => part.kind === 'output_cut')
+
+/**
+ * The first content stored under an id stays, but for a preview: the same row whole (the live
+ * `message.committed`, a `sessions.message` read) replaces it, and a preview never replaces a whole
+ * row (main keeps the full output it holds through a later page's preview, eb71d3299b).
+ */
 const storeContent = (t: Transcript, messages: readonly Message[], turn: TurnId | null): Transcript => {
-  const fresh = messages.filter(m => !t.stored.has(m.id) && !t.removed.has(m.id))
+  const fresh = messages.filter(m => {
+    if (t.removed.has(m.id)) return false
+    const held = t.stored.get(m.id)
+    return held === undefined || (previewed(held) && !previewed(m))
+  })
   const named = turn !== null && messages.some(m => t.turnOf.get(m.id) !== turn)
   if (fresh.length === 0 && !named) return t
   const stored = new Map(t.stored)
@@ -544,6 +556,10 @@ export const draw = (
   })
   return { ...t, pending, nextOrder: t.nextOrder + 1 }
 }
+
+/** A stored row read whole (`sessions.message`): it replaces the preview a page sent for it. */
+export const receiveWhole = (t: Transcript, message: Message): Transcript =>
+  t.stored.has(message.id) ? storeContent(t, [message], null) : t
 
 /** The server admitted the prompt drawn under `request` (its `turn.send` receipt). Idempotent. */
 export const admit = (t: Transcript, request: RequestId, turn: TurnId | null = null): Transcript => {

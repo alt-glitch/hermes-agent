@@ -20,7 +20,7 @@ import { CompletionList, useChatFolder, useCompletion, type Completion } from '.
 import { emptyDraft, insertText, outgoing, type Draft } from './draft'
 import type { EditorHandle } from './editor'
 import { skinCommand } from './skin'
-import { clientAction, commandOf, desktopCommands } from './slash'
+import { answerHere, clientAction, commandOf, desktopCommands } from './slash'
 import { useSendRoute, type SendRoute } from './use-send-route'
 import { reportSlash } from '../telemetry/reports'
 
@@ -135,14 +135,17 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       }
       const skill = command?.category === 'Skills'
       if (command !== null) reportSlash(context.services.backends, profile, command.name)
-      if (files.length === 0 && command !== null && !skill) {
+      // A command main's desktop answers itself (no surface here, /model) is the chat's to answer.
+      const here = files.length === 0 && command === null && answerHere(line) !== null
+      if (here || (files.length === 0 && command !== null && !skill)) {
         try {
           clear()
         } catch (error) {
           failed(error)
           return
         }
-        if (clientAction(command) === 'new') newChat()
+        if (command === null) void onCommand(line)
+        else if (clientAction(command) === 'new') newChat()
         else if (clientAction(command) === 'skin') void skinCommand(context.services, profile, line.slice(5))
         else if (command.name === 'backup') {
           const [, action, archiveProfile] = line.split(/\s+/)

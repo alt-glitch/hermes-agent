@@ -182,6 +182,17 @@ class ToolResultPart:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ToolOutputCut:
+    """Follows a `ToolResultPart` whose `content` is a preview (a page read with `tool_preview_chars`): how long
+    the output is whole. `sessions.message` reads the message with all of it."""
+
+    kind: Literal["output_cut"] = "output_cut"
+    call: ToolCallId
+    chars: int
+    bytes: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ToolEnding:
     end: ToolEnd
     refused_by: RefusedBy | None = None
@@ -207,7 +218,7 @@ class ProgramPart:
     program: Program
 
 
-type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart | ProgramPart
+type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | ToolOutputCut | AttachmentPart | ProgramPart
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

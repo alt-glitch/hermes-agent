@@ -1,4 +1,5 @@
-"""Dynamic webhook subscriptions.
+"""Dynamic webhook subscriptions (`webhook_subscriptions.json`), written by `hermes webhook` and the desktop's
+Webhooks page (RPC `webhooks.*`) and read by the gateway's receiver.
 
 Readers see a snapshot of the last atomic publish. Writers re-read under the same lock as
 main and publish owner-only files because every route contains a credential. An unreadable

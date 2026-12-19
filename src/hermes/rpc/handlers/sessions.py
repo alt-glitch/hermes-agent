@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, assert_never
 
 from hermes.core.config import retention as preferences
 from hermes.core.config.store import Unreadable
-from hermes.core.ids import stored_session_id
+from hermes.core.ids import InvalidId, message_uid, stored_session_id
 from hermes.core.metrics import Metric, ModelFriction, ModelSwitch
 from hermes.core.profiles.ownership import RunsElsewhere, require_local
 from hermes.core.scalars import parse_bool
@@ -41,7 +41,7 @@ from hermes.rpc.types import (
     SessionId,
     TextPart,
 )
-from hermes.store import prune_advisor, retention
+from hermes.store import prune_advisor, retention, tool_preview
 from hermes.store.queries import (
     Archived,
     BadCursor,
@@ -83,6 +83,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_PRUNE_ADVICE)(prune_advice)
     handlers.add(m.SESSIONS_PRUNE_DECIDE)(prune_decide)
     handlers.add(m.SESSIONS_MESSAGES)(messages)
+    handlers.add(m.SESSIONS_MESSAGE)(message)
     handlers.add(m.SESSIONS_UPDATE)(update)
     handlers.add(m.SESSIONS_DELETE)(delete)
     handlers.add(m.SESSIONS_BRANCH)(branch)
@@ -328,13 +329,31 @@ def compact_now(services: Services, session: SessionId, focus: str | None = None
 
 
 def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:
-    return message_page(call.services.catalog, params)
+    preview = params.tool_preview_chars
+    if preview is not None and not 1 <= preview <= tool_preview.MAX_PREVIEW:
+        raise Fail("invalid_params", f"tool_preview_chars must be an integer between 1 and {tool_preview.MAX_PREVIEW}",
+                   path="$.tool_preview_chars")
+    return message_page(call.services.catalog, params, preview)
 
 
-def message_page(catalog: Catalog, params: m.ReadMessages) -> m.MessagePage:
+def message(call: Call[Services], params: m.ReadMessage) -> Message:
+    catalog = call.services.catalog
     _row(catalog, params.session)
     try:
-        rows, more = catalog.messages(params.session, before=params.before, limit=_limit(params.limit))
+        row = catalog.shown_message(params.session, message_uid(params.message))
+    except InvalidId:
+        row = None
+    if row is None:
+        raise Fail("not_found", f"no message {params.message} in {params.session}", path="$.message")
+    return transcript_message(row)
+
+
+def message_page(catalog: Catalog, params: m.TranscriptPage, preview: int | None = None) -> m.MessagePage:
+    """A page of the stored transcript; with *preview*, long tool outputs cut (`tool_preview`)."""
+    _row(catalog, params.session)
+    try:
+        rows, more = catalog.messages(params.session, before=params.before, limit=_limit(params.limit),
+                                      preview=preview)
     except KeyError:
         raise Fail("not_found", f"no message {params.before} in {params.session}", path="$.before") from None
     return m.MessagePage(messages=tuple(transcript_message(row) for row in rows), more=more)

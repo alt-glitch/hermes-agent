@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Literal
 
-from hermes.core.ids import SessionId
+from hermes.core.ids import MessageUid, SessionId
 from hermes.core.json import JsonObject
-from hermes.store import bot_chat, lineage, retirement
+from hermes.store import bot_chat, lineage, retirement, tool_preview
 from hermes.store.db import Database, StoreError
 from hermes.store.records import decode_metadata, effort_pin, pinned_effort
 from hermes.store.state_indexes import UID_INDEX
@@ -139,6 +139,8 @@ class StoredMessage:
     display_kind: str | None = None    # `failed_turn`, `steer`, ...: how a client shows the row
     display_metadata: JsonObject | None = None
     api_content: str | None = None  # for verifying a stored attachment envelope only
+    preview: tool_preview.Preview | None = None
+    """What a page that asked for previews sends instead of `content` (a long tool output, cut)."""
 
 
 
@@ -376,12 +378,18 @@ def _branch_boundary(conn: sqlite3.Connection, root: SessionId, uid: str) -> int
     return start
 
 
-def _stored_message(row: Sequence[Any]) -> StoredMessage:
+def _stored_message(row: Sequence[Any], conn: sqlite3.Connection | None = None,
+                    preview: int | None = None) -> StoredMessage:
+    """One `_MESSAGE_COLUMNS` row; with *preview*, a long tool output also carries the preview a page sends."""
     (rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp,
      kind, metadata, api_content) = row
     content, images = decode_content(raw)
+    cut = None
+    if conn is not None and preview is not None and role == "tool":
+        cut = tool_preview.preview(conn, tool_preview.ToolRow(rowid, SessionId(session_id), tool_name or "", call_id,
+                                                              raw), preview)
     return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
-                         reasoning, finish, timestamp, kind, decode_metadata(metadata), api_content)
+                         reasoning, finish, timestamp, kind, decode_metadata(metadata), api_content, cut)
 
 
 class Catalog:
@@ -458,16 +466,36 @@ class Catalog:
 
         return self.db.read(query)
 
-    def messages(self, session_id: SessionId, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
+    def messages(self, session_id: SessionId, *, before: str | None, limit: int,
+                 preview: int | None = None) -> tuple[list[StoredMessage], bool]:
         """The newest `limit` messages of the conversation older than message `before` (None: the
         newest), oldest first, and whether older ones exist: the live rows and the rows a compaction
         archived, each once, where and as it was first stored (`_SHOWN`). Compression summaries are
-        the model's view of rows the user already has, so they are left out."""
+        the model's view of rows the user already has, so they are left out. With *preview* a long tool
+        output also carries the preview a page sends (`tool_preview`)."""
         def query(conn: sqlite3.Connection) -> tuple[list[StoredMessage], bool]:
             root = _root(conn, session_id)
             bound = _shown_id(conn, root, before) if before is not None else None
             rows = _newest_shown(conn, lineage.members(conn, root), _MESSAGE_COLUMNS, bound, limit + 1)
-            return [_stored_message(row) for row in reversed(rows[:limit])], len(rows) > limit
+            return [_stored_message(row, conn, preview) for row in reversed(rows[:limit])], len(rows) > limit
+
+        return self.db.read(query)
+
+    def shown_message(self, session_id: SessionId, uid: MessageUid) -> StoredMessage | None:
+        """One message history shows in the conversation, whole (where it was first stored, as `messages` reads
+        it); None when the conversation shows no message *uid*."""
+        def query(conn: sqlite3.Connection) -> StoredMessage | None:
+            root = _root(conn, session_id)
+            try:
+                rowid = _shown_id(conn, root, uid)
+            except KeyError:
+                return None
+            row = conn.execute(
+                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.id = ? AND EXISTS (SELECT 1 FROM messages s"
+                f" WHERE s.message_uid = m.message_uid AND s.session_id IN ({_LINEAGE})"
+                " AND (s.active = 1 OR s.compacted = 1) AND s._compressed_summary = 0)",
+                (rowid, _members(conn, root))).fetchone()
+            return _stored_message(row) if row is not None else None
 
         return self.db.read(query)
 

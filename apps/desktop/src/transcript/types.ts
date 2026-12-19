@@ -187,6 +187,9 @@ export interface ToolView {
   /** The latest progress line while it runs; empty once it is over. */
   readonly progress: string
   readonly result: string | null
+  /** `result` is a page's preview of a longer output (`tool_preview_chars`): how long it is whole, and the
+   *  stored `tool` row `sessions.message` reads whole. Null: `result` is all of it. */
+  readonly cut: { readonly chars: number; readonly bytes: number; readonly message: MessageId } | null
   readonly edits?: readonly FileEdit[] | undefined
 }
 
