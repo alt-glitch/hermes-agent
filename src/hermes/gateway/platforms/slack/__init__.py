@@ -27,6 +27,7 @@ archived or left channel is gone.
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import re
@@ -36,6 +37,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.i18n import Strings
 from hermes.core.image_bytes import extension, sniff
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, ReactionObserver, Sink
@@ -63,6 +65,7 @@ from hermes.gateway.types import (
     OutPictures,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     SendResult,
 )
 
@@ -78,6 +81,7 @@ APPROVAL_FALLBACK = "⚠️ Command approval required: {command}"   # platform.s
 APPROVAL_REASON_BUDGET = 500                                    # `main`'s _EA_REASON_BUDGET for Slack
 _APPROVAL_STYLES = {Decision.ONCE: "primary", Decision.DENY: "danger"}
 MARKDOWN_BLOCK_MAX = 11_500
+_ENGLISH = Strings()   # the words a pressed card shows (`main` worded them in the display language)
 THINKING = "is thinking..."                       # platform.slack.status.thinking
 STILL_WORKING = "still working… ({elapsed})"      # platform.slack.status.still_working
 RUNNING = "Running `/{command}`…"                 # platform.slack.slash.running
@@ -275,6 +279,8 @@ class SlackAdapter:
         return result
 
     def _blocks(self, out: Outbound, text: str) -> dict[str, Any]:
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            return {"blocks": resolved_blocks(out.native, text)}
         if isinstance(out.native, OutApproval):
             return {"blocks": approval_blocks(out.native)}
         if out.buttons:
@@ -360,6 +366,8 @@ class SlackAdapter:
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         space, channel = await self._place(out.target.chat)
         text = to_mrkdwn(out.text)[:MAX_LEN]
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            text = resolution_text(out.native.resolved)
         args: dict[str, Any] = {"channel": channel, "ts": message_id, "text": text} | self._blocks(out, text)
         result = await self._write("chat.update", space.token, args)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
@@ -475,14 +483,35 @@ def _actions(buttons: Buttons) -> list[dict[str, Any]]:
     return blocks
 
 
-def approval_blocks(card: OutApproval) -> list[dict[str, Any]]:
-    """The approval card as `main`'s Slack drew it: a mrkdwn section (the header in bold, the command in a
-    fence its backticks cannot close, the reason cut to 500 characters, the deadline line) over one row of
-    buttons, Allow Once in the primary style and Deny in the danger one."""
+def _card_text(card: OutApproval) -> str:
+    """The card's mrkdwn: the header in bold, the command in a fence its backticks cannot close, the reason cut
+    to 500 characters, the deadline line."""
     code = approval_card.fence(card.command)
     text = (f":warning: *{card.header}*\n{code}\n{card.command}\n{code}\n"
             f"{card.reason_label}: {approval_card.fit(card.reason, APPROVAL_REASON_BUDGET)}")
-    text += f"\n\n{card.deadline}" if card.deadline else ""
+    return text + (f"\n\n{card.deadline}" if card.deadline else "")
+
+
+def resolution_text(resolution: Resolution) -> str:
+    """What a pressed card came to, in `main`'s Slack words (`platform.slack.approval.resolved_*` by the
+    clicker's name; a card no longer waiting: `platform.shared.approval_expired`)."""
+    if resolution.decision is None:
+        return _ENGLISH("platform.shared.approval_expired")
+    return _ENGLISH(f"platform.slack.approval.resolved_{resolution.decision.value}", user=resolution.by or "unknown")
+
+
+def resolved_blocks(card: OutApproval, decision: str) -> list[dict[str, Any]]:
+    """A pressed card as `main`'s Slack rewrote it (`_finalize_interactive_message`): the card's first section
+    without its deadline line, then a context line with what the press came to; no buttons."""
+    section = _sections(_card_text(dataclasses.replace(card, deadline=None)))[0]
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": section}},
+            {"type": "context", "elements": [{"type": "mrkdwn", "text": decision[:SECTION_MAX]}]}]
+
+
+def approval_blocks(card: OutApproval) -> list[dict[str, Any]]:
+    """The approval card as `main`'s Slack drew it: its mrkdwn section (`_card_text`) over one row of
+    buttons, Allow Once in the primary style and Deny in the danger one."""
+    text = _card_text(card)
     elements: list[dict[str, Any]] = []
     for choice in card.choices:
         element: dict[str, Any] = {"type": "button", "text": {"type": "plain_text", "text": choice.button.label[:75]}}

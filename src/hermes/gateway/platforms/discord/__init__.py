@@ -25,6 +25,7 @@ write whose answer was lost is settled by sending it again (`resolve`). Lengths 
 """
 
 import asyncio
+import dataclasses
 import datetime
 import hashlib
 import logging
@@ -72,6 +73,7 @@ from hermes.gateway.types import (
     OutPictures,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
     SendResult,
     Settle,
@@ -99,6 +101,11 @@ APPROVAL_QUESTION = "Do you want Hermes to run this command?"   # platform.disco
 APPROVAL_COMMAND_LABEL = "Requested command:"                  # platform.discord.approval.requested_command_label
 APPROVAL_REASON_BUDGET = 300   # `main`'s _EA_REASON_BUDGET: the reason shares the 2000-character content
 ORANGE = 0xE67E22              # discord.Color.orange()
+# discord.Color green / blue / purple / red / dark_grey: a pressed card's embed (`main`'s ExecApprovalView)
+RESOLVED_COLORS = {Decision.ONCE: 0x2ECC71, Decision.SESSION: 0x3498DB, Decision.ALWAYS: 0x9B59B6,
+                   Decision.DENY: 0xE74C3C}
+DARK_GREY = 0x607D8B
+_ENGLISH = Strings()   # a pressed card's footer (`main` worded it in the display language)
 
 
 class DiscordAdapter:
@@ -433,6 +440,9 @@ class DiscordAdapter:
         body: dict[str, Any] = {"content": render(out.text), "allowed_mentions": self.policy.mentions.payload()}
         if out.buttons:
             body["components"] = components(out.buttons)
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            body = resolved_message(out.native, out.native.resolved) | {
+                "allowed_mentions": self.policy.mentions.payload()}
         answer = await write(self.rest.call("PATCH", f"/channels/{out.target.chat.chat_id}/messages/{message_id}",
                                             body=body))
         result = _result(answer)
@@ -522,6 +532,25 @@ def approval_message(card: OutApproval) -> dict[str, Any]:
             "custom_id": c.button.data[:100]} for c in card.choices]
     return {"content": content, "embeds": [{"type": "rich", "title": f"⚠️ {card.header}"[:256], "color": ORANGE}],
             "components": [{"type": 1, "components": row}] if row else []}
+
+
+def resolved_message(card: OutApproval, resolution: Resolution) -> dict[str, Any]:
+    """A pressed card as `main`'s Discord stamped it (`_finalize_embed`): the words kept, the embed recoloured
+    (green once, blue session, purple always, red deny; dark grey when it was no longer waiting) with a footer
+    saying what the press came to and who pressed (`platform.discord.approval.by_user`), every button
+    disabled."""
+    drawn = approval_message(dataclasses.replace(card, resolved=None))
+    if resolution.decision is None:
+        color, footer = DARK_GREY, _ENGLISH("platform.discord.approval.expired")
+    else:
+        color = RESOLVED_COLORS[resolution.decision]
+        footer = _ENGLISH("platform.discord.approval.by_user",
+                          label=_ENGLISH(f"platform.discord.approval.resolved_{resolution.decision.value}"),
+                          user=resolution.by or "?")
+    drawn["embeds"] = [drawn["embeds"][0] | {"color": color, "footer": {"text": footer[:2048]}}]
+    drawn["components"] = [{"type": 1, "components": [b | {"disabled": True} for b in row["components"]]}
+                           for row in drawn["components"]]
+    return drawn
 
 
 def components(buttons: Buttons) -> list[dict[str, Any]]:

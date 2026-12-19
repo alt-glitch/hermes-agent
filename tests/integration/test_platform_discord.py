@@ -193,6 +193,33 @@ def test_slash_commands_and_buttons(world: World) -> None:
     assert {"type": 6} in standin.called("POST", r"/interactions/\d+/tok-\d+/callback")
 
 
+def test_a_pressed_approval_card_is_stamped_with_who_answered(world: World, tmp_path: Path) -> None:
+    """`main`'s Discord after a press (`ExecApprovalView._resolve`, `_finalize_embed`): the command runs and the
+    card is edited: the words kept, the embed green with "Approved once by <their name>" as its footer, every
+    button disabled."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin, home, _log = world([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
+                                 {"text": "Removed."}])
+    _ready(standin, home)
+    standin.user_says("delete it")
+    standin.wait(lambda: any(m["components"] for m in standin.sent(DM)), timeout=60)
+    card = next(m for m in standin.sent(DM) if m["components"])
+    once = next(b["custom_id"] for row in card["components"] for b in row["components"]
+                if b["custom_id"].startswith("ea:once:"))
+    standin.interaction(3, {"custom_id": once, "component_type": 2}, message=card)
+    standin.wait(lambda: "Removed." in _texts(standin, DM), timeout=60)
+    path = rf"/channels/{DM}/messages/{card['id']}"
+    standin.wait(lambda: standin.called("PATCH", path), timeout=30)
+    [edit] = standin.called("PATCH", path)
+    assert edit["content"] == card["content"]
+    assert edit["embeds"] == [{"type": "rich", "title": "⚠️ Hermes wants to run a command that needs your OK",
+                               "color": 0x2ECC71,
+                               "footer": {"text": f"Approved once by {ALICE['global_name']}"}}]
+    assert [b["disabled"] for row in edit["components"] for b in row["components"]] == [True] * 4
+    assert not target.exists()
+
+
 def test_a_file_comes_in_and_a_file_goes_out(world: World, tmp_path: Path) -> None:
     picture = tmp_path / "chart.png"
     picture.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
