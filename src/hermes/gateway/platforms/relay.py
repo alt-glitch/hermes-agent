@@ -75,6 +75,7 @@ RESOLVED = {Decision.ONCE: "✅ Approved once", Decision.SESSION: "✅ Approved 
             Decision.ALWAYS: "✅ Approved permanently", Decision.DENY: "❌ Denied"}
 RESOLVED_LATE = "⌛ Approval expired — no command was waiting."
 # an attachment's `kind` (or its MIME type's top level) as the gateway's kind: `voice` is a voice note
+UNRETRIEVED = "[The user sent an attachment (file) that could not be retrieved.]"   # main's relay localization
 _KINDS = {"image": MediaKind.IMAGE, "audio": MediaKind.AUDIO, "voice": MediaKind.VOICE, "video": MediaKind.VIDEO,
           "document": MediaKind.DOCUMENT, "sticker": MediaKind.STICKER}
 _STYLES = {"once": "primary", "deny": "danger", "cancel": "danger"}   # main's _EA_ACTION_STYLES and slash confirm's
@@ -129,19 +130,24 @@ def _response(frame: Frame) -> tuple[str, str] | None:
     return (prompt, option) if prompt and option else None
 
 
-def _media(event: Mapping[str, object]) -> tuple[MediaRef, ...]:
-    """An event's attachments (the contract's `media_urls`, with the parallel `media` entries: kind, mime, size,
-    filename; or the older `media_types` / `media_filenames`), each fetched later by its URL (`Relay.fetch`)."""
+def _media(event: Mapping[str, object], rehosted: Callable[[str], bool]) -> tuple[tuple[MediaRef, ...], int]:
+    """An event's attachments the connector re-hosted (the contract's `media_urls`, with the parallel `media`
+    entries: kind, mime, size, filename; or the older `media_types` / `media_filenames`), each fetched later by its
+    URL (`Relay.fetch`), and how many others it named (a platform link passed through: not read here)."""
     urls = event.get("media_urls")
     if not isinstance(urls, list):
-        return ()
+        return (), 0
     def listed(key: str) -> list[object]:
         found = event.get(key)
         return [*found, *[None] * len(urls)] if isinstance(found, list) else [None] * len(urls)
     found: list[MediaRef] = []
+    dropped = 0
     for url, entry, mime_alt, name_alt in zip(urls, listed("media"), listed("media_types"), listed("media_filenames"),
                                              strict=False):
         if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+            continue
+        if not rehosted(url):
+            dropped += 1
             continue
         meta = entry if isinstance(entry, Mapping) else {}
         mime = _text(meta.get("mime")) or _text(mime_alt)
@@ -150,7 +156,7 @@ def _media(event: Mapping[str, object]) -> tuple[MediaRef, ...]:
                 or _KINDS.get((mime or "").split("/", 1)[0], MediaKind.DOCUMENT))
         found.append(MediaRef(kind, url, mime, _text(meta.get("filename")) or _text(name_alt),
                               size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None))
-    return tuple(found)
+    return tuple(found), dropped
 
 
 def _inbound(frame: Frame, relay: Relay, commands: frozenset[str], pressed: str | None = None) -> Inbound | None:
@@ -173,7 +179,8 @@ def _inbound(frame: Frame, relay: Relay, commands: frozenset[str], pressed: str 
             or frame.get("botId", identities[name]) != identities[name]):
         return None
     text = pressed or _text(event.get("text")) or ""
-    media = () if pressed else _media(event)
+    media, dropped = ((), 0) if pressed else _media(event, relay.rehosted)
+    text = "\n".join(filter(None, [text, *[UNRETRIEVED] * dropped]))   # main's note, one per file not read
     if (not text and not media) or source.get("is_bot") or event.get("is_bot"):
         return None
     if pressed is None and name == "slack" and text.split(maxsplit=1)[:1] == ["/hermes"]:
@@ -673,7 +680,7 @@ class Relay:
         the connector passed through (a platform's public URL) is not fetched here."""
         if media.size is not None and media.size > limit:
             raise ValueError(f"the file is larger than {limit} bytes")
-        if not self._rehosted(media.ref):
+        if not self.rehosted(media.ref):
             raise LookupError("Team Gateway re-hosts the files it delivers; this link is not one of them.")
         headers = {"Authorization": self.links.authorization()}
         async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client, \
@@ -686,7 +693,7 @@ class Relay:
                     raise ValueError(f"the file is larger than {limit} bytes")
         return bytes(data)
 
-    def _rehosted(self, url: str) -> bool:
+    def rehosted(self, url: str) -> bool:
         """*url* is under the connector's own `/relay/media/` (same scheme, host and port; no user part)."""
         base, found = urlsplit(self.links.media_url()), urlsplit(url)
         return (found.scheme, found.hostname, found.port) == (base.scheme, base.hostname, base.port) \

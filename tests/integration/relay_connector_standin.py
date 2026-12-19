@@ -94,6 +94,13 @@ class Connector:
             "media_urls": [url], "media": [{"kind": kind, "mime": mime, "size": len(data), "filename": name}]}})
         return url
 
+    def user_links(self, url: str, mime: str, kind: str, *, message: str = "m1") -> None:
+        """A file-only message whose file the connector passed through as the platform's own link."""
+        self._push({"type": "inbound", "bufferId": f"b-{message}", "botId": "bot-1", "event": {
+            "source": {"platform": "telegram", "chat_type": "dm", "chat_id": "common", "user_id": "u1",
+                       "user_name": "Alice"}, "message_id": message, "text": "", "message_type": kind,
+            "media_urls": [url], "media": [{"kind": kind, "mime": mime, "filename": url.rsplit("/", 1)[1]}]}})
+
     def user_presses(self, prompt: str, option: str, *, platform: str = "telegram", chat: str = "common",
                      user: str = "u1", press: str = "p1", bot: str = "bot-1") -> None:
         """A user's press of a prompt's button, as the contract's `prompt_response` (§ Phase 3 inbound): the event's

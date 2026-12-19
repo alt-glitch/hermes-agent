@@ -190,3 +190,18 @@ def test_a_picture_the_connector_rehosted_reaches_the_model(gateway, tmp_path: P
              for body in (json.loads(line)["body"] for line in (tmp_path / "requests.jsonl").read_text().splitlines())
              if body.get("tools") for m in body["messages"] if m["role"] == "user"]
     assert users and "[The user sent an image" in users[-1] and users[-1].endswith("what is this?")
+
+
+def test_a_file_the_connector_only_links_is_named_to_the_model_not_fetched(gateway, tmp_path: Path) -> None:
+    """A platform link the connector passed through (not a re-host) is never fetched with the gateway's bearer; a
+    message of only such a file still reaches the model, as main's note "[The user sent an attachment (file) that
+    could not be retrieved.]" (main's relay drops a file it could not read the same way)."""
+    connector, _home = gateway([{"text": "Noted."}])
+    connector.wait(lambda: connector.hellos, timeout=60)
+    connector.user_links("https://cdn.example.invalid/attachments/1/photo.png", "image/png", "image")
+    connector.wait(lambda: ("send", "Noted.") in _ops(connector), timeout=60)
+    assert connector.downloads == []
+    users = [m["content"] for body in (json.loads(line)["body"] for line in
+                                       (tmp_path / "requests.jsonl").read_text().splitlines())
+             if body.get("tools") for m in body["messages"] if m["role"] == "user"]
+    assert fake_provider.words(str(users[-1])) == "[The user sent an attachment (file) that could not be retrieved.]"
