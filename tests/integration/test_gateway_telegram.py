@@ -519,3 +519,44 @@ def test_a_sticker_is_described_once_and_read_as_mains_line(world) -> None:
     assert [_user_text(t) for t in turns[1:]] == [
         line, "[The user sent an animated sticker 🔥~ I can't see animated ones yet, but the emoji suggests: 🔥]"]
     assert len([b for b in _requests(log) if not b.get("tools") and "Describe this sticker" in json.dumps(b)]) == 1
+
+
+def test_a_finished_cards_files_follow_its_notice(world, tmp_path: Path) -> None:
+    """`main`'s kanban notifier (`_deliver_kanban_artifacts`): after a completed card's notice, the staged
+    artifacts, then files named in its summary and result (not in code, not missing; a staged file's name once)
+    go to the subscribed chat: the pictures as one album, then each other file, a video as a video."""
+    standin, home, _log = world([])
+    out = tmp_path / "out"
+    out.mkdir()
+    for name, data in (("chart.png", PNG), ("photo.png", PNG), ("quoted.png", PNG), ("report.pdf", b"%PDF-1.4\n"),
+                       ("clip.mp4", b"\x00\x00\x00\x18ftypmp42"), ("scratch.png", PNG)):
+        (out / name).write_bytes(data)
+    staged = out / "staged"
+    staged.mkdir()
+    (staged / "scratch.png").write_bytes(PNG)   # the staged copy of the scratch original named below
+
+    def kanban(*args: str) -> str:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_"))}
+        done = subprocess.run([HERMES, "kanban", *args], env=env | {"HERMES_HOME": str(home), "TZ": "UTC"},
+                              capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    _connected(home)
+    task = json.loads(kanban("create", "draw the chart", "--json"))["id"]
+    kanban("notify-subscribe", task, "--platform", "telegram", "--chat-id", "111", "--user-id", "111")
+    metadata = {"artifacts": [str(out / "chart.png"), str(out / "report.pdf"), str(staged / "scratch.png")]}
+    kanban("complete", task, "--metadata", json.dumps(metadata),
+           "--summary", f"done, see {out}/photo.png and `{out}/quoted.png`, also {out}/missing.png and "
+                        f"{out}/scratch.png",
+           "--result", f"video at {out}/clip.mp4")
+    standin.wait(lambda: len([c for c in standin.calls if c[0].startswith("send") and c[0] != "sendChatAction"])
+                 >= 4, timeout=60)
+    sends = [(name, params) for name, params in standin.calls if name.startswith("send") and name != "sendChatAction"]
+    assert [name for name, _ in sends] == ["sendMessage", "sendMediaGroup", "sendDocument", "sendVideo"]
+    assert task in sends[0][1]["text"]
+    album = sends[1][1]
+    assert [item["type"] for item in album["media"]] == ["photo", "photo", "photo"]
+    assert sorted(v[0] for k, v in album.items() if isinstance(v, tuple)) == ["chart.png", "photo.png",
+                                                                               "scratch.png"]
+    assert sends[2][1]["document"][0] == "report.pdf" and sends[3][1]["video"][0] == "clip.mp4"
