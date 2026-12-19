@@ -137,8 +137,9 @@ class Voice:
         found = self._for(chat)
         if found is None:
             return None
-        channel = found[1].client.channel
-        return VoiceInfo(channel.name, tuple(m.display_name for m in channel.members if not m.bot))
+        client = found[1].client
+        return VoiceInfo(client.channel.name,   # everyone there but the bot itself (`main`'s voice status)
+                         tuple(m.display_name for m in client.channel.members if m.id != client.user.id))
 
     async def play(self, chat: ChatRef, path: Path) -> bool:
         """Play *path* in the voice channel bound to *chat* and wait until it ends (`main`'s

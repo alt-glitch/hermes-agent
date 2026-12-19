@@ -37,7 +37,7 @@ BOT: dict[str, Any] = {"id": "900", "username": "hermes", "global_name": "Hermes
 ALICE: dict[str, Any] = {"id": "111", "username": "alice", "global_name": "Alice", **_USER}
 BOB: dict[str, Any] = {"id": "222", "username": "bob", "global_name": "Bob", **_USER}
 OTHER_BOT: dict[str, Any] = {"id": "333", "username": "otherbot", "global_name": None, "bot": True, **_USER}
-GUILD, GENERAL, CHAT, FORUM, DM, OLD_THREAD = "500", "700", "701", "702", "610", "800"
+GUILD, GENERAL, CHAT, FORUM, DM, OLD_THREAD, LOUNGE = "500", "700", "701", "702", "610", "800", "703"
 
 
 def _text_channel(channel_id: str, name: str, topic: str | None, position: int) -> dict[str, Any]:
@@ -71,7 +71,12 @@ class StandIn:
             FORUM: {**_text_channel(FORUM, "ideas", "post ideas", 2), "type": 15, "available_tags": []},
             DM: {"id": DM, "type": 1, "recipients": [ALICE], "last_message_id": None},
             OLD_THREAD: _thread(OLD_THREAD, "older talk", GENERAL, ALICE["id"]),
+            LOUNGE: {**_text_channel(LOUNGE, "Lounge", None, 3), "type": 2, "bitrate": 64000, "user_limit": 0,
+                     "rtc_region": None},
         }
+        self.voice: Any = None   # a `discord_voice_standin.VoiceServer` where a test needs voice
+        self.voice_states: dict[str, str | None] = {}   # user id -> the voice channel they are in
+        self.bot_voice: list[dict[str, Any]] = []        # the bot's voice state updates (gateway op 4)
         self.messages: dict[str, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, str, Any]] = []
         self.refusals: dict[tuple[str, str], deque[tuple[int, dict[str, Any], dict[str, str]]]] = {}
@@ -246,6 +251,8 @@ class StandIn:
                     self._identify(conn, frame.get("d") or {})
                 elif op == 6:
                     self._resume(conn, frame.get("d") or {})
+                elif op == 4:
+                    self._bot_voice(frame.get("d") or {})
         except Exception:
             pass
         finally:
@@ -296,6 +303,31 @@ class StandIn:
             for frame in missed:
                 self._write(conn, frame)
         self.dispatch("RESUMED", {})
+
+    def user_joins_voice(self, user: dict[str, Any], channel: str | None = LOUNGE) -> None:
+        """*user* joins (or with None leaves) a voice channel; Discord dispatches VOICE_STATE_UPDATE."""
+        with self.lock:
+            self.voice_states[user["id"]] = channel
+        self.dispatch("VOICE_STATE_UPDATE", self._voice_state(user, channel, f"session-{user['id']}"))
+
+    def _voice_state(self, user: dict[str, Any], channel: str | None, session: str) -> dict[str, Any]:
+        return {"guild_id": GUILD, "channel_id": channel, "user_id": user["id"], "session_id": session,
+                "deaf": False, "mute": False, "self_deaf": False, "self_mute": False, "self_video": False,
+                "suppress": False, "request_to_speak_timestamp": None,
+                "member": {"user": user, "roles": [], "joined_at": "2024-01-01T00:00:00+00:00", "deaf": False,
+                           "mute": False, "flags": 0}}
+
+    def _bot_voice(self, data: dict[str, Any]) -> None:
+        """The bot asks to join or leave a voice channel: its voice state, then (joining) the voice server."""
+        channel = str(data["channel_id"]) if data.get("channel_id") is not None else None   # discord.py: an int
+        with self.lock:
+            self.bot_voice.append({**data, "channel_id": channel})
+            self.voice_states[BOT["id"]] = channel
+            self.lock.notify_all()
+        self.dispatch("VOICE_STATE_UPDATE", self._voice_state(BOT, channel, "bot-voice-session"))
+        if channel is not None and self.voice is not None:
+            self.dispatch("VOICE_SERVER_UPDATE", {"token": "voice-token", "guild_id": GUILD,
+                                                  "endpoint": self.voice.endpoint})
 
     def replay_from(self, seq: int) -> None:
         """At the next resume, send every event after *seq* again, even those the client saw."""
