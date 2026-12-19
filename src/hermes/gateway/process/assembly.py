@@ -35,6 +35,7 @@ from hermes.gateway.config import (
     PlatformSettings,
     _block,
     chat_cwd,
+    home_of,
     platform_settings,
     plugin_disabled,
     stranger,
@@ -448,7 +449,8 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
         extra = block.get("extra")
         if isinstance(extra, Mapping):
             block.update(extra)
-        settings = PlatformSettings(name, secrets=environ, extra=block)
+        home = home_of(block, environ, spec.home_env or f"{spec.env_prefix}_HOME_CHANNEL")   # the platform's own
+        settings = PlatformSettings(name, secrets=environ, extra=block, home_channel=home)
         # Only the authenticated connector can deliver events on this socket. Its grant
         # authorizes the sender unless a local allowlist narrows that access further.
         access = Access.build(settings, spec.env_prefix, approved=lambda _: False, fold=spec.fold_ids)

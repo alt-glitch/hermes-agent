@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.secret import Secret
+from hermes.gateway.platforms.proxy import resolve as proxy_url
 
 if TYPE_CHECKING:
     from hermes.gateway.config import PlatformSettings
@@ -84,8 +85,7 @@ class Options:
             user_id=str(extra.get("user_id") or settings.env("MATRIX_USER_ID") or "").strip(),
             password=settings.secret(None, "password") or settings.secret("MATRIX_PASSWORD") or Secret(""),
             device_id=str(extra.get("device_id") or settings.env("MATRIX_DEVICE_ID") or "").strip(),
-            proxy=next((settings.env(n) for n in ("MATRIX_PROXY", "HTTPS_PROXY", "https_proxy", "ALL_PROXY",
-                                                    "all_proxy") if settings.env(n)), None),
+            proxy=proxy_url(settings, "MATRIX_PROXY"),
             e2ee=_e2ee(extra, settings.env("MATRIX_E2EE_MODE"), settings.env("MATRIX_ENCRYPTION")),
             require_mention=unless_false("require_mention", "MATRIX_REQUIRE_MENTION", True),
             thread_require_mention=unless_false("thread_require_mention", "MATRIX_THREAD_REQUIRE_MENTION", False),

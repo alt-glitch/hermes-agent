@@ -54,6 +54,7 @@ from hermes.gateway.platforms.discord.gateway_socket import (
 from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
 from hermes.gateway.platforms.discord.rest import API, Bot, Rest, refusal
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
+from hermes.gateway.platforms.proxy import resolve as proxy_url
 from hermes.gateway.types import (
     AdapterCaps,
     Button,
@@ -625,8 +626,7 @@ def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
         raise Fatal("Discord needs DISCORD_BOT_TOKEN")
     policy = Policy.read(settings.extra, settings.secrets)
     extra, fx = settings.extra, settings.extra.get("voice_fx")
-    proxy = (settings.env("DISCORD_PROXY") or settings.env("HTTPS_PROXY") or settings.env("https_proxy")
-             or settings.env("ALL_PROXY") or settings.env("all_proxy"))
+    proxy = proxy_url(settings, "DISCORD_PROXY")
     intents = GUILDS | GUILD_VOICE_STATES | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
     intents |= GUILD_MEMBERS if policy.members_intent else 0
     bot = Bot(token, intents, str(settings.extra.get("api_url") or API).rstrip("/"), proxy=proxy)

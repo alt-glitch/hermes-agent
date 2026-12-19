@@ -46,6 +46,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `offered`: the skill commands a server last offered, per scope, and what `/reload skills` found against them.
 - `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
   every surface; the agent's delegation produces it.
+- `proxy`: the generic proxy variables, their normalisation, and whether `NO_PROXY` exempts a host.
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.
@@ -79,6 +80,7 @@ __all__ = [
     "platform",
     "proc",
     "profiles",
+    "proxy",
     "redact",
     "scalars",
     "scope",

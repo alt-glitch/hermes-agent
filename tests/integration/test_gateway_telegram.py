@@ -629,3 +629,17 @@ def test_a_card_pressed_after_its_approval_timed_out_says_so(world, tmp_path: Pa
         "\n\n— ⌛ Approval expired — no command was waiting. It already timed out (and was denied) or was resolved "
         "elsewhere.")
     assert "reply_markup" not in edit and target.exists()
+
+
+@pytest.mark.parametrize("network", ["NO_PROXY=localhost,127.0.0.1", ""])
+def test_a_proxy_the_bot_api_host_is_exempt_from_is_not_dialed(world, network: str) -> None:
+    """`main`'s `resolve_proxy_url`: `HTTPS_PROXY` (here a port nothing listens on) is not used for a Bot API
+    host `NO_PROXY` names, nor at all with `gateway.trust_env: false`; the gateway connects and answers. Before,
+    every adapter fell back to `HTTPS_PROXY` unconditionally and never reached a local Bot API server."""
+    standin, home, _log = world([{"text": "through"}], allow=f"TELEGRAM_ALLOWED_USERS=111\n"
+                                f"HTTPS_PROXY=http://127.0.0.1:9\n{network}",
+                                config="" if network else "gateway:\n  trust_env: false\n")
+    _connected(home)
+    standin.user_says("hello")
+    standin.wait(lambda: standin.sent(), timeout=60)
+    assert standin.sent()[0]["text"] == "through"
