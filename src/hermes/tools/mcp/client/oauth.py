@@ -273,6 +273,24 @@ class Started:
     done: threading.Event
     error: list[str]
     cancel: Callable[[], None]
+    deliver: Callable[[Mapping[str, str]], str]
+    """Hand in the browser's redirect query when the client caught it (`relay`): "" when taken, else why not (a
+    state mismatch, or a second answer)."""
+
+
+def relay_redirect(uri: str) -> str:
+    """A client-side redirect must be plain-http loopback with a port (RFC 8252; main's
+    _validate_client_redirect_uri); answers its normal form, or raises ValueError."""
+    parts = urllib.parse.urlsplit(str(uri or "").strip())
+    host = (parts.hostname or "").lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if (parts.scheme != "http" or host not in ("127.0.0.1", "localhost", "::1") or not port
+            or parts.username is not None or parts.password is not None):
+        raise ValueError("client_redirect_uri must be a loopback http URL like http://127.0.0.1:<port>/callback")
+    return f"http://{'[' + host + ']' if ':' in host else host}:{port}{parts.path or '/callback'}"
 
 
 def _register(meta: dict[str, Any], redirect: str, options: Mapping[str, Any]) -> dict[str, Any]:
@@ -297,9 +315,12 @@ def _register(meta: dict[str, Any], redirect: str, options: Mapping[str, Any]) -
     return client
 
 
-def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: float = 600.0) -> Started:
+def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: float = 600.0,
+              relay: str = "") -> Started:
     """Start the browser sign-in (PKCE, a loopback redirect, dynamic client registration when no
-    `oauth.client_id` is configured). The tokens are written when the browser comes back."""
+    `oauth.client_id` is configured). The tokens are written when the browser comes back. With `relay` (a
+    loopback redirect on the CLIENT's machine, for a backend the browser cannot reach: main's
+    client_redirect_uri) no listener is bound here; the client hands the redirect in through `deliver`."""
     import base64
     import hashlib
     import secrets
@@ -332,19 +353,31 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
             self.wfile.write(b"Signed in; you can close this tab." if ok else b"Sign-in failed.")
-            with taken:
-                if not arrived.is_set() and query.get("state") == state and (ok or "error" in query):
-                    got.update(query)
-                    arrived.set()
+            accept(query)
 
-    httpd = ThreadingHTTPServer((host, int(options.get("redirect_port") or 0)), Callback)
-    redirect = str(options.get("redirect_uri") or f"http://{host}:{httpd.server_address[1]}/callback")
+    def accept(query: Mapping[str, str]) -> str:
+        """The browser's answer, once: the state must match and it must carry a code or an error."""
+        with taken:
+            if arrived.is_set():
+                return "OAuth callback already received"
+            if not secrets.compare_digest(str(query.get("state") or ""), state):
+                return "OAuth callback state mismatch"
+            if "code" not in query and "error" not in query:
+                return "OAuth callback did not include code or error"
+            got.update(query)
+            arrived.set()
+            return ""
+
+    httpd = None if relay else ThreadingHTTPServer((host, int(options.get("redirect_port") or 0)), Callback)
+    redirect = relay_redirect(relay) if relay else str(
+        options.get("redirect_uri") or f"http://{host}:{httpd.server_address[1] if httpd else 0}/callback")
     try:
         tokens.bind(options, meta)
         client = _register(meta, redirect, options)
         tokens.owner.check()
     except Exception:
-        httpd.server_close()
+        if httpd is not None:
+            httpd.server_close()
         raise
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     params = {"response_type": "code", "client_id": client["client_id"], "redirect_uri": redirect,
@@ -354,7 +387,8 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
     link = f"{meta['authorization_endpoint']}?{urllib.parse.urlencode(params)}"
 
     def finish() -> None:
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        if httpd is not None:
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
             if not arrived.wait(wait) or "code" not in got:
                 error.append(got.get("error_description") or got.get("error") or "the sign-in was not completed")
@@ -367,8 +401,9 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
         except Exception as exc:
             error.append(str(exc) or type(exc).__name__)
         finally:
-            httpd.shutdown()  # closed before `done`: a caller that saw the outcome finds nobody listening
-            httpd.server_close()
+            if httpd is not None:
+                httpd.shutdown()  # closed before `done`: a caller that saw the outcome finds nobody listening
+                httpd.server_close()
             done.set()
 
     def cancel() -> None:
@@ -379,7 +414,7 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
             arrived.set()
 
     threading.Thread(target=finish, daemon=True, name=f"mcp-oauth-{server}").start()
-    return Started(link, done, error, cancel)
+    return Started(link, done, error, cancel, accept)
 
 
 def _seconds(value: object) -> float:

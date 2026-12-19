@@ -93,6 +93,24 @@ class McpSignInRef:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class StartMcpSignIn(McpRef):
+    client_redirect_uri: str = ""
+    """A loopback http redirect on the client's machine (`http://127.0.0.1:<port>/callback`), for a backend the
+    browser cannot reach: no listener is opened here and the client relays the redirect through
+    `mcp.login.callback` (main's client_redirect_uri). Empty: this backend listens itself."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpSignInCallback(McpSignInRef):
+    """The browser's redirect query as the client caught it."""
+
+    code: str = ""
+    state: str = ""
+    error: str = ""
+    iss: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class McpSignIn:
     """A browser sign-in's outcome (`main`'s oauth.poll): `pending` until the browser comes back; `error` says why
     it failed, was cancelled, or that the session is unknown or expired."""

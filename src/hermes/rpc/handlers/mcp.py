@@ -36,6 +36,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MCP_LOGIN)(login)
     handlers.add(m.MCP_LOGIN_POLL)(login_poll)
     handlers.add(m.MCP_LOGIN_CANCEL)(login_cancel)
+    handlers.add(m.MCP_LOGIN_CALLBACK)(login_callback)
     handlers.add(m.MCP_LOGOUT)(logout)
     handlers.add(m.MCP_SET_KEY)(set_key)
     handlers.add(m.MCP_STATUS)(status)
@@ -250,16 +251,23 @@ def _signins(services: Services) -> signins.SignIns:
         return services.mcp_signins
 
 
-def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
+def login(call: Call[Services], params: mt.StartMcpSignIn) -> mt.McpLogin:
     """Start a browser sign-in held by id (`main`'s mcp.servers.oauth.start): the desktop opens `url` and polls the
-    id, so a refused or abandoned sign-in comes back with its reason."""
+    id, so a refused or abandoned sign-in comes back with its reason. With `client_redirect_uri` the client catches
+    the redirect itself and relays it (a remote backend the browser cannot reach)."""
     home = call.services.home
     _local(call.services.home)
     cfg = _connection(home, params, config_files.environ(home))
     if not cfg.oauth or not cfg.url:
         raise Fail("unsupported", "Only HTTP servers configured for OAuth can sign in.")
+    relay = params.client_redirect_uri.strip()
+    if relay:
+        try:
+            relay = signins.relay_redirect(relay)
+        except ValueError as bad:
+            raise Fail("invalid_params", str(bad), path="$.client_redirect_uri") from None
     try:
-        session, url = _signins(call.services).start(cfg.name, lambda: commands.sign_in(home, cfg))
+        session, url = _signins(call.services).start(cfg.name, lambda: commands.sign_in(home, cfg, relay))
     except signins.Busy as busy:
         raise Fail("conflict", str(busy)) from None
     except (OSError, ValueError):
@@ -277,6 +285,12 @@ def login_poll(call: Call[Services], params: mt.McpSignInRef) -> mt.McpSignIn:
 
 def login_cancel(call: Call[Services], params: mt.McpSignInRef) -> mt.McpSignIn:
     return _outcome(_signins(call.services).cancel(params.session, params.name))
+
+
+def login_callback(call: Call[Services], params: mt.McpSignInCallback) -> mt.McpSignIn:
+    query = {key: value for key, value in (("code", params.code), ("state", params.state), ("error", params.error),
+                                           ("iss", params.iss)) if value}
+    return _outcome(_signins(call.services).deliver(params.session, params.name, query))
 
 
 def logout(call: Call[Services], params: mt.McpRef) -> m.Ok:

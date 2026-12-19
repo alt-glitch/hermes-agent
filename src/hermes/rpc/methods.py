@@ -2987,7 +2987,9 @@ MCP_REMOVE = Method("mcp.remove", mt.McpRef, Ok, "Remove an MCP server and token
 MCP_PROBE = Method("mcp.probe", mt.ProbeMcp, mt.McpProbe,
                    "List an MCP server's tools: from an open conversation's live connection, else connect once.",
                    Lane.PLUGIN)
-MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
+MCP_LOGIN = Method("mcp.login", mt.StartMcpSignIn, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
+MCP_LOGIN_CALLBACK = Method("mcp.login.callback", mt.McpSignInCallback, mt.McpSignIn,
+                            "Relay a browser redirect the client caught into a started MCP sign-in.", Lane.PLUGIN)
 MCP_LOGIN_POLL = Method("mcp.login.poll", mt.McpSignInRef, mt.McpSignIn, "Whether a started MCP sign-in came back.")
 MCP_LOGIN_CANCEL = Method("mcp.login.cancel", mt.McpSignInRef, mt.McpSignIn,
                           "Cancel an MCP sign-in still waiting for the browser.", Lane.CONTROL)
@@ -3116,6 +3118,7 @@ METHODS: tuple[Method, ...] = (
     CONNECTORS_TOOLS, CONNECTORS_POLICY,
     TERMINAL_BACKENDS, TERMINAL_BACKEND_SELECT,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGIN_POLL, MCP_LOGIN_CANCEL,
+    MCP_LOGIN_CALLBACK,
     MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
