@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 from tests.integration.waiting import until
 
+from hermes.plugins.installation.defaults import shipped_defaults
+
 HERE = Path(__file__).resolve().parent
 NEW = Path(sys.executable).parent / "hermes"
 BUNDLE = HERE.parents[1] / "apps" / "tui" / "dist" / "hermes-terminal.js"
@@ -49,7 +51,10 @@ class World:
         (self.home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n"
             # the metrics-sharing offer already answered, so the classic REPL starts at its prompt
-            "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n")
+            "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
+            # the default plugins were offered once and taken away, so a conversation's start (main's default-plugin
+            # pass) leaves config.yaml as it is and the tests that compare it see only what the UI wrote
+            + "".join(f"{line}\n" for line in ["_default_plugins_enabled:", *(f"  - {name}" for name in shipped_defaults())]))
         (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON", *IDE_VARIABLES))}
         # TMPDIR: the active-session file is made here, so the test can see it come and go.
