@@ -45,10 +45,25 @@ export type OpenTarget =
   /** A `file:` address, shown in its folder. */
   | { readonly kind: 'file'; readonly path: string }
 
+/**
+ * A path no link may name (main's rejectUnsafePathSyntax, hardening.ts:520): a NUL, or a Windows
+ * device path (`\\?\…`, `\\.\…`, `GLOBALROOT\Device\…`) that reaches raw devices past the file system.
+ */
+export function isUnsafePath(path: string): boolean {
+  if (path.includes('\0')) return true
+  const normalized = path.replaceAll('\\', '/').toLowerCase()
+  return (
+    normalized.startsWith('//?/') ||
+    normalized.startsWith('//./') ||
+    normalized.startsWith('globalroot/device/') ||
+    normalized.includes('/globalroot/device/')
+  )
+}
+
 /** What `raw` names, or null for anything this opener refuses. */
 export function openTarget(raw: string, platform: NodeJS.Platform): OpenTarget | null {
   const value = raw.trim()
-  if (value === '') return null
+  if (value === '' || isUnsafePath(value)) return null
   if (LOCAL_PATH.test(value)) return { kind: 'path', path: value }
   const absolute = PROTOCOL_RELATIVE.test(value) ? `https:${value}` : value
   let url: URL
@@ -59,7 +74,8 @@ export function openTarget(raw: string, platform: NodeJS.Platform): OpenTarget |
   }
   if (url.protocol === 'file:') {
     try {
-      return { kind: 'file', path: fileURLToPath(url, { windows: platform === 'win32' }) }
+      const path = fileURLToPath(url, { windows: platform === 'win32' })
+      return isUnsafePath(path) ? null : { kind: 'file', path }
     } catch {
       return null
     }

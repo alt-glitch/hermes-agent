@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { readLines, type TerminalTab } from './terminals'
 import { bootGapFilter, REVIVE_SCROLLBACK, snapshotPersister } from './terminal-revive'
 import { useServices, type Look } from '../app/services'
+import { openLink } from '../app/open-link'
 import { useConfigValue } from '../settings/fields'
 import { useStore } from '../core/react'
 import '@xterm/xterm/css/xterm.css'
@@ -71,7 +72,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       if (!link || !element.getClientRects().length) return
       const active = workspace.tabs.active.get()
       if (workspace.terminals.state.get().current !== tab || active.profile !== tab.profile) return
-      if (link.external) void bridge.invoke('shell.openExternal', { url: link.url }).catch(() => false)
+      if (link.external) openLink({ bridge, toasts, t }, link.url)
       else if (local && workspace.browser.preview(active, link.url)) workspace.sidebar.set('browser')
     }
     const term = new Terminal({

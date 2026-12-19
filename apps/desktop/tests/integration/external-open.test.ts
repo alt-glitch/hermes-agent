@@ -111,6 +111,27 @@ test('what a raw link names', () => {
     expect(openTarget(refused, 'linux')).toBeNull()
 })
 
+test('a NUL or a Windows device path is never a link (main rejectUnsafePathSyntax)', async () => {
+  for (const unsafe of [
+    '\\\\?\\C:\\Windows\\notepad.exe',
+    '\\\\.\\PhysicalDrive0',
+    '//./pipe/x',
+    'C:\\x\\GLOBALROOT\\Device\\HarddiskVolume1',
+    '/tmp/a\u0000b',
+    'file:///tmp/a%00b',
+    'file://?/C:/x',
+  ])
+    expect(openTarget(unsafe, 'win32')).toBeNull()
+  // A plain UNC share is still a path.
+  expect(openTarget('\\\\server\\share\\a.txt', 'win32')).toEqual({
+    kind: 'path',
+    path: '\\\\server\\share\\a.txt',
+  })
+  const none = deps()
+  expect(await openOutside('\\\\.\\PhysicalDrive0', none.deps)).toBe(false)
+  expect(none.calls).toEqual({ external: [], spawned: [], opened: [], revealed: [] })
+})
+
 test('files the OS would run are recognized, documents are not', () => {
   const plain: PathFacts = { real: null, executableFile: false }
   for (const name of ['setup.exe', 'run.command', 'Tool.app', 'x.AppImage', 'install.sh', 'a.desktop'])

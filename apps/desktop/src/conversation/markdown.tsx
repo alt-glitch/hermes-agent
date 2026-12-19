@@ -38,6 +38,7 @@ import { SessionLink } from './session-link'
 import { referenceTarget, sessionReferences } from './references'
 import { TrackedLink } from './tracked-link'
 import { trackedLink } from './tracked-links'
+import { openLink } from '../app/open-link'
 import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
 import type { CodeHighlighter, Highlighted as HighlightedCode } from './highlighter'
@@ -206,7 +207,8 @@ export const Link = ({
   readonly children?: ReactNode
   readonly label?: string | undefined
 }) => {
-  const { bridge, workspace, backends, t } = useServices()
+  const services = useServices()
+  const { workspace, backends, t } = services
   const tab = useChatTab()
   const canPreview = backends.connection === 'local' && !!href && /^https?:\/\//i.test(href)
   const open: MouseEventHandler<HTMLAnchorElement> = event => {
@@ -216,7 +218,7 @@ export const Link = ({
       workspace.sidebar.set('browser')
       return
     }
-    if (href !== undefined) void bridge.invoke('shell.openExternal', { url: href }).catch(() => false)
+    if (href !== undefined) openLink(services, href)
   }
   if (label && href) {
     const target = trackedLink(href)
