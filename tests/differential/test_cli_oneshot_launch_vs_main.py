@@ -10,6 +10,7 @@ flags (main compares them with the session's frozen launch request, which this t
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -115,3 +116,116 @@ def test_options_a_one_shot_turn_cannot_take_are_refused_like_main(tmp_path: Pat
             side.close()
     assert sides[1] == sides[0]
     assert sides[1][0] == 2
+
+
+def _rooted(tmp_path: Path, side: tuple[list, list]) -> tuple[list, list]:
+    """*side* with each home's root spelled `<root>` (`hermes pause` names the sentinel under the home)."""
+    runs, messages = side
+    roots = (str(tmp_path / "main"), str(tmp_path / "new"))
+    return [(code, out.replace(roots[0], "<root>").replace(roots[1], "<root>")) for code, out in runs], messages
+
+
+HELD = "⏸️ Hermes is paused (maintenance). New work is on hold; run `hermes resume` to pick things back up."
+
+
+@pytest.mark.parametrize("turn", [("-z", "hi"), ("chat", "-Q", "-q", "hi")])
+def test_a_one_shot_turn_waits_while_hermes_is_paused(tmp_path: Path, turn: tuple[str, ...]) -> None:
+    """`hermes pause` holds new turns on every surface (main's GW-1 #134889): the one-shot turn says so (-z: the
+    notice on stdout, exit 2; -Q: on stderr, exit 1), sends nothing to the provider, and runs after `hermes
+    resume`."""
+    main, new = both(tmp_path, SCRIPT, [("pause", "--reason", "maintenance"), turn, ("resume",), turn])
+    main, new = (_rooted(tmp_path, side) for side in (main, new))
+    assert new == main
+    assert new[0][1] == ((2, HELD + "\n") if turn[0] == "-z" else (1, "")) and new[1] == [["hi"]]
+
+
+def test_a_single_query_waits_while_hermes_is_paused(tmp_path: Path) -> None:
+    """`chat -q` while paused: exit 1 with the notice where the turn's failure goes, nothing sent (main wraps it
+    in its model-failure copy inside the answer box; this tree's -q prints a failed turn's error as a line)."""
+    side = Home(tmp_path / "new", False, SCRIPT)
+    try:
+        side.run("pause", "--reason", "maintenance")
+        code, out, err = side.run("chat", "-q", "hi")
+        side.run("resume")
+        again = side.run("chat", "-q", "hi")
+    finally:
+        side.close()
+    assert (code, err) == (1, "") and out.startswith("Query: hi\n") and HELD in out
+    assert again[0] == 0 and "First answer." in again[1]
+    assert side.user_messages() == [["hi"]]
+
+
+def _held_turn(tmp_path: Path, turn: tuple[str, ...], reports: list | None = None) -> list[tuple[int, str, str]]:
+    """*turn* run while paused on each side (main, then this tree), the home root and session ids masked; a
+    `<usage>` word is the side's usage report path, its JSON appended to *reports*."""
+    sides = []
+    for main in (True, False):
+        side = Home(tmp_path / ("main" if main else "new"), main, SCRIPT)
+        try:
+            side.run("pause", "--reason", "maintenance")
+            usage = side.root / "usage.json"
+            code, out, err = side.run(*(str(usage) if word == "<usage>" else word for word in turn))
+            assert side.user_messages() == []
+            if reports is not None:
+                reports.append(json.loads(usage.read_text()) if usage.exists() else None)
+        finally:
+            side.close()
+        ids = set(re.findall(r"local-[0-9a-f]+", out + err))
+        mask = [(str(side.root), "<root>"), *((found, "<id>") for found in ids)]
+        for old, new in mask:
+            out, err = out.replace(old, new), err.replace(old, new)
+        sides.append((code, out, re.sub(r"Duration: +\S+", "Duration: <t>", err)))
+    return sides
+
+
+def test_a_quiet_single_query_while_paused_says_so_on_stderr_like_main(tmp_path: Path) -> None:
+    main, new = _held_turn(tmp_path, ("chat", "-Q", "-q", "hi"))
+    assert new == main == (1, "", f"Error: {HELD}\n\nsession_id: <id>\n")
+
+
+def test_a_stream_json_query_while_paused_matches_main(tmp_path: Path) -> None:
+    main, new = _held_turn(tmp_path, ("chat", "-q", "hi", "--format", "stream-json"))
+    records = [[{k: v for k, v in json.loads(line).items() if k not in ("timestamp", "duration_ms")}
+                for line in out.splitlines()] for _code, out, _err in (main, new)]
+    assert (new[0], records[1], new[2]) == (main[0], records[0], main[2])
+
+
+def test_a_one_shot_usage_report_while_paused_matches_main(tmp_path: Path) -> None:
+    reports: list = []
+    main, new = _held_turn(tmp_path, ("-z", "hi", "--usage-file", "<usage>"), reports)
+    assert all(str(report["session_id"]).startswith("local-") for report in reports)
+    assert new == main and [{**report, "session_id": "<id>"} for report in reports][1] == {**reports[0],
+                                                                                            "session_id": "<id>"}
+
+
+@pytest.mark.xfail(strict=True, reason="main's `chat -q` wraps a failed turn in its model-failure copy inside the "
+                   "answer box and stores the user's message (summary 'Messages: 1'); this tree's -q prints the "
+                   "failure as one error line and stores nothing (plans/terminal-v1.md 'From cli' 09:55)")
+def test_a_single_query_while_paused_matches_main(tmp_path: Path) -> None:
+    main, new = _held_turn(tmp_path, ("chat", "-q", "hi"))
+    assert new == main
+
+
+def test_a_stream_json_query_names_its_new_session_on_stderr_like_main(tmp_path: Path) -> None:
+    sides = []
+    for main in (True, False):
+        side = Home(tmp_path / ("main" if main else "new"), main, SCRIPT)
+        try:
+            code, _out, err = side.run("chat", "-q", "hi", "--format", "stream-json")
+        finally:
+            side.close()
+        sides.append((code, re.sub(r"local-[0-9a-f]+", "<id>", err)))
+    assert sides[1] == sides[0] == (0, "Session: <id>\n\nsession_id: <id>\n")
+
+
+def test_a_continued_stream_json_query_says_on_stderr_what_main_does(tmp_path: Path) -> None:
+    sides = []
+    for main in (True, False):
+        side = Home(tmp_path / ("main" if main else "new"), main, SCRIPT)
+        try:
+            side.run("-z", "first question")
+            code, _out, err = side.run("chat", "-q", "again", "--continue", "--format", "stream-json")
+        finally:
+            side.close()
+        sides.append((code, re.sub(r"local-[0-9a-f]+", "<id>", err)))
+    assert sides[1] == sides[0]

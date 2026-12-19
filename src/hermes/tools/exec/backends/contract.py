@@ -24,12 +24,17 @@ from pm import InstallError
 
 # The values a backend exchanges are the plugin API's (`hermes_plugin.terminal`), so a plugin's terminal backend and a
 # built-in one return and raise the same types.
-__all__ = ["EXIT_UNSEEN", "Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities",
-           "ExitUnseen", "FileJob", "Finished", "Job", "blocking", "sdk", "with_input"]
+__all__ = ["EXIT_UNSEEN", "Backend", "BackendDegraded", "BackendError", "BackendMissing", "BackendPaused",
+           "Capabilities", "ExitUnseen", "FileJob", "Finished", "Job", "blocking", "sdk", "with_input"]
 
 
 class BackendMissing(BackendError):
     """A package the backend needs is not installed and cannot be installed now."""
+
+
+class BackendPaused(BackendError):
+    """The environment was paused outside Hermes (`docker pause`): nothing ran, and what runs inside it is frozen,
+    not gone, until someone resumes it."""
 
 
 class Job(PluginJob, Protocol):
@@ -83,11 +88,34 @@ class Yielding(Protocol):
 _POLL_TIMEOUT = 30.0
 
 
+class Copies(Protocol):
+    """The profile home's copy a remote backend keeps (`hermes.tools.exec.staging.Staging`)."""
+
+    base: str
+
+    def sync(self, *, force: bool = False) -> None:
+        """Bring the copy up to date before a command (at most every few seconds unless *force*; a failure is logged,
+        never raised)."""
+        ...
+
+    def pull_back(self) -> int:
+        """Bring back what was written in the copy, before the backend closes."""
+        ...
+
+
 class FileJobs:
-    """`Backend.start` for a backend without a local process handle: every background process is a `FileJob`."""
+    """`Backend.start` for a backend without a local process handle: every background process is a `FileJob`. A
+    backend on another machine keeps a copy of the profile home there (`staging`, set by the environment); its
+    `run` calls `prepared` first."""
+
+    staging: Copies | None = None
 
     def start(self: Backend, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def prepared(self) -> None:
+        if self.staging is not None:
+            self.staging.sync()
 
 
 class FileJob:
@@ -123,10 +151,13 @@ class FileJob:
         if self._eof:
             return None
         sep, alive = b"\0HERMES-EXIT:", b"\0HERMES-ALIVE:"
-        done = self._backend.run(f"if kill -0 {self.pid} 2>/dev/null; then a=1; else a=0; fi; "
-                                 f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
-                                 f"cat {self._exitf} 2>/dev/null; printf '\\0HERMES-ALIVE:%s' \"$a\"",
-                                 cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        try:
+            done = self._backend.run(f"if kill -0 {self.pid} 2>/dev/null; then a=1; else a=0; fi; "
+                                     f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
+                                     f"cat {self._exitf} 2>/dev/null; printf '\\0HERMES-ALIVE:%s' \"$a\"",
+                                     cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        except BackendPaused:
+            return b""   # frozen with its environment: still running, and nothing new to read
         out, found, rest = done.output.rpartition(sep)
         status, marked, living = rest.partition(alive)
         if not found or not marked:

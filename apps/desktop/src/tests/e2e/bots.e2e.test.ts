@@ -3,16 +3,27 @@ import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, until, type AppWindow } from './world'
 
 let world: World | null = null
+/** Further machines a test starts (another saved connection's install). */
+const machines: World[] = []
 afterEach(() => {
   world?.close()
   world = null
+  for (const other of machines.splice(0)) other.close()
 })
 
 const click = async (window: AppWindow, selector: string) => {
@@ -752,3 +763,83 @@ test('portal: the asking agent shows its teammate waiting on you, Open fronts th
     await app.waitFor("!document.querySelector('[data-slot=teammate-waits]')", 'the strip to clear', 15_000)
   })
 }, 240_000)
+
+test('portal: an agent here asks an agent on another saved machine and is woken with its answer', async () => {
+  // main's desktop relay (plugins/hermes-bots/relay.ts): the app tells each gateway the agents on its other saved
+  // connections, carries the queued message to the other machine's agent and its answer back.
+  const ask = 'please ask scribe for a title'
+  const w = await World.create(
+    [
+      {
+        when: ask,
+        tool_calls: [
+          { name: 'message_agent', arguments: { target: 'scribe', message: 'Title for the spring plan?' } },
+        ],
+      },
+      { when: ask, text: 'Asked scribe.' },
+      { when: ask, text: 'Scribe suggests Green Shoots.' },
+    ],
+    { aux: 'Teammates' },
+  )
+  world = w
+  const lab = await World.create([{ when: 'Message from', text: 'Title: Green Shoots' }], { aux: 'Titles' })
+  machines.push(lab)
+  createPeers(lab, ['scribe'])
+  writeFileSync(
+    join(lab.home, 'profiles', 'scribe', 'profile.yaml'),
+    'ui_meta:\n  hermes-bots:\n    title: Scribe\n',
+  )
+  const ensured = spawnSync(HERMES, ['gateway', 'ensure', '--json'], {
+    cwd: lab.dir,
+    env: { ...process.env, HOME: lab.dir, HERMES_HOME: lab.home },
+    timeout: 60_000,
+  })
+  expect(ensured.status).toBe(0)
+  const endpoint = JSON.parse(readFileSync(join(lab.home, 'rpc', 'endpoint.json'), 'utf8')) as {
+    http_origin: string
+    token: string
+  }
+  writeFileSync(join(w.home, 'profile.yaml'), 'ui_meta:\n  hermes-bots:\n    title: Chief\n')
+  writeFileSync(
+    join(w.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'local',
+      lastUsed: 'local',
+      launchMode: 'primary',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'lab',
+          kind: 'remote',
+          label: 'Lab',
+          url: endpoint.http_origin,
+          authMode: 'token',
+          token: { encoding: 'plain', value: endpoint.token },
+        },
+      ],
+    }),
+  )
+  const app = await w.launch()
+  await guard(w, app, 'bot-relay', async () => {
+    // The relay told this machine about the lab's agents before anyone asks for one.
+    const roster = join(w.home, 'bot_relay', 'roster.json')
+    await until(
+      () => (existsSync(roster) && readFileSync(roster, 'utf8').includes('"scribe"')) || null,
+      60_000,
+      'the relay roster',
+    )
+    expect(readFileSync(roster, 'utf8')).toContain('"Lab"')
+    await open(app)
+    await sendPrompt(app, ask)
+    await app.waitFor(
+      "document.body.innerText.includes('Scribe suggests Green Shoots.')",
+      'the answer from the other machine',
+      120_000,
+    )
+    // The lab's scribe ran the message once, signed by this machine's agent.
+    const asked = lab.requests().filter(r => JSON.stringify(r.body).includes('Title for the spring plan?'))
+    expect(asked.length).toBe(1)
+    expect(JSON.stringify(asked[0]?.body)).toContain('Chief')
+  })
+}, 300_000)

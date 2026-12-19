@@ -1,12 +1,12 @@
 /** Voice settings belong to the selected profile. The engine picker is closed over
  * available implementations, while a provider's model and voice IDs are open-ended. */
 import { composing } from '../../core/ime'
-import type { Json } from '@hermes/wire'
+import type { ElevenLabsVoice, Json } from '@hermes/wire'
 import { useId, useRef, useState, useEffect } from 'react'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { useLiveStatus } from '../../voice/live-status'
-import { useOpenSettings } from '../scope'
+import { useOpenSettings, useScopedConfig } from '../scope'
 import { Codicon } from '../../ui/icon'
 import { Choice } from '../controls'
 import { FieldRow, fieldLabel, fieldDescription, useConfigValue } from '../fields'
@@ -150,6 +150,8 @@ const suggestions: Record<string, readonly string[]> = {
     'neuphonic/neutts-air',
   ],
   'tts.neutts.device': ['cpu', 'cuda', 'mps'],
+  // The account's own voices, read when the profile has a key (useAccountVoices).
+  'tts.elevenlabs.voice_id': [],
   'tts.elevenlabs.model_id': [
     'eleven_v3',
     'eleven_ttv_v3',
@@ -198,9 +200,34 @@ const fieldKind = (name: string): 'text' | 'switch' | 'number' => {
   return 'text'
 }
 
+/**
+ * The ElevenLabs account's own voices (cloned and library ones included) for the voice ID list, when the
+ * profile has a key (main's Settings > Voice dynamic list over /api/audio/elevenlabs/voices). Null until
+ * read, or when the account cannot be asked: the field stays free text.
+ */
+const useAccountVoices = (wanted: boolean): readonly ElevenLabsVoice[] | null => {
+  const { backends } = useServices()
+  const profile = useScopedConfig()
+  const [voices, setVoices] = useState<readonly ElevenLabsVoice[] | null>(null)
+  useEffect(() => {
+    if (!wanted) return
+    let live = true
+    void backends
+      .client(profile)
+      .then(client => client.call('voice.elevenlabs_voices'))
+      .then(found => live && setVoices(found.available ? found.voices : null))
+      .catch(() => live && setVoices(null))
+    return () => {
+      live = false
+    }
+  }, [wanted, backends, profile])
+  return voices
+}
+
 /** Native datalist keyboard navigation and a plain input for a new or cloned voice ID. */
 export const VoiceId = ({ name }: { readonly name: string }) => {
   const { t } = useServices()
+  const account = useAccountVoices(name === 'tts.elevenlabs.voice_id')
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
   const { value, set } = useConfigValue(name)
@@ -237,9 +264,11 @@ export const VoiceId = ({ name }: { readonly name: string }) => {
             value={draft}
           />
           <datalist id={id}>
-            {options.map(option => (
-              <option key={option} value={option} />
-            ))}
+            {account
+              ? account.map(voice => (
+                  <option key={voice.voice_id} value={voice.voice_id} label={voice.label} />
+                ))
+              : options.map(option => <option key={option} value={option} />)}
           </datalist>
           <button
             aria-label={t.t('settings.config.showOptions')}

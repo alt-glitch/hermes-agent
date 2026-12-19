@@ -1,13 +1,16 @@
 """Command Center operations through the serving process and local stand-ins."""
 
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.request
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -90,31 +93,38 @@ def test_curator_protects_locked_pinned_scheduled_and_unmanaged_skills(backend: 
     assert (root / ".curator_state").read_text() == "{"
 
 
-def test_summary_is_allowlisted_and_only_deletes_due_pastes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+class _PasteService:
+    """paste.rs: a POST answers *url*, a DELETE 204; every request is recorded."""
+
+    def __init__(self, url: str) -> None:
+        self.url, self.seen = url, []
+
+    @contextlib.contextmanager
+    def open(self, request: urllib.request.Request, timeout: float):
+        del timeout
+        self.seen.append((request.get_method(), request.full_url, request.data or b""))
+        answer = self.url.encode() if request.get_method() == "POST" else b""
+        yield SimpleNamespace(status=201 if request.get_method() == "POST" else 204, read=lambda: answer)
+
+
+def test_summary_is_allowlisted_and_only_deletes_due_pastes(tmp_path: Path) -> None:
     home = Home.at(tmp_path)
     (tmp_path / "config.yaml").write_text("model:\n  api_key: private-key\nprivate-section: yes\n")
     (home.mkdir("logs") / "agent.log").write_text("2026-01-01 10:01:00 ERROR hermes: private-log\n")
-    seen = []
     url = "https://paste.rs/fictional"
-
-    def mock(request: httpx.Request) -> httpx.Response:
-        seen.append((request.method, str(request.url)))
-        if request.method == "POST":
-            assert b"private" not in request.content
-            assert json.loads(request.content)["recent_counts"]["agent"]["ERROR"] == 1
-            return httpx.Response(201, text=url)
-        return httpx.Response(204)
-
-    client = httpx.Client
-    monkeypatch.setattr(httpx, "Client", lambda **kw: client(**kw, transport=httpx.MockTransport(mock)))
-    assert diagnostics.share(home, "v1", {}) == url
-    diagnostics.expire(home, {})
-    assert seen == [("POST", "https://paste.rs/")]
+    service = _PasteService(url)
+    assert diagnostics.share(home, "v1", {}, client=service) == url
+    [(method, target, body)] = service.seen
+    assert (method, target) == ("POST", "https://paste.rs/")
+    assert b"private-" not in body
+    assert b"agent.log                    1 lines scanned; ERROR 1" in body
     queue = tmp_path / "pastes/pending.json"
-    queue.write_text(json.dumps([{"url": url, "expire_at": 0}, {"url": "https://invalid/", "expire_at": 0}]))
-    diagnostics.expire(home, {})
-    assert seen[1:] == [("DELETE", url)]
-    assert len(json.loads(queue.read_text())) == 1
+    assert [row["url"] for row in json.loads(queue.read_text())] == [url]   # deleted six hours from now
+    queue.write_text(json.dumps([{"url": url, "expire_at": 0}, {"url": "https://invalid/", "expire_at": 0},
+                                 {"url": "https://paste.rs/later", "expire_at": 4102444800}]))
+    diagnostics.Pending(home).sweep(service)
+    assert [(m, t) for m, t, _ in service.seen[1:]] == [("DELETE", url)]   # never a URL that is not a paste.rs paste
+    assert [row["url"] for row in json.loads(queue.read_text())] == ["https://paste.rs/later"]
 
 
 def test_audit_limits_requests_to_exact_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

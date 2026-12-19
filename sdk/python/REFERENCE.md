@@ -141,7 +141,7 @@ not offered (and `hermes plugins doctor` says so).
 
 | Name | |
 |---|---|
-| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `profiles()` (1.6: names and the active one), `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout, temperature, images) -> Completion`, (1.6) `check_url(url, *, private_ok) -> UrlVerdict`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), (1.6) `python_child() -> ChildPython`, `on_close(fn)` |
+| `Plugin` | the handle: `id`, `version`, `root`, `profile`, `profiles()` (1.6: names and the active one), `data_dir`, `home` (1.4), `settings`, `log`, `sessions`, (1.6) `cron` (`ensure(name, *, prompt, schedule, repeat, deliver, toolsets) -> job id`: the job named exactly *name*, created as `hermes cron add` creates one when none is; two or more with that name raise `PluginError`; `scheduling_allowed()`: `cron.allow_agent_scheduling`), `secret(name)`, `set_setting(key, value)`, `emit(session_id, event, payload) -> bool`, `complete(task, system, user, *, json, max_tokens, timeout, temperature, images) -> Completion`, (1.6) `check_url(url, *, private_ok) -> UrlVerdict`, `redact(text)`, `program(name) -> Path or None` (`chromium`: the browser Hermes' browser tool launches; a pinned path that is not a browser raises `PluginError`), (1.6) `python_child() -> ChildPython`, `on_close(fn)` |
 | `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)`; (1.6) `surface`, `redact(text)` |
 | `UrlVerdict`, `UrlRefusal` | (1.6) `check_url`'s answer: `url`, `refusal` (`message`, `host`, `rule`, `source`) or None |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
@@ -242,6 +242,9 @@ uncompressed transcript. An empty summary string is valid after a successful sav
 | `tool.after` | `ToolAfter(session_id, call_id, name, args, result, status, duration_ms)` | transform: return a string |
 | `subagent.start` / `subagent.end` | `SubagentStart(session_id, child_id, goal)` / `SubagentEnd(session_id, child_id, outcome, summary)` | notify |
 | `approval.request` / `approval.response` | `ApprovalRequest(session_id, request_id, command, description, keys)` / `ApprovalResponse(session_id, request_id, choice, decided_by)` | notify |
+| `question.open` / `question.close` (1.6) | `QuestionOpen(session_id, question_id, kind, prompt, questions: tuple[Asked(id, question, choices, multi_select)], name)` / `QuestionClose(session_id, question_id, kind, outcome)`: every wait on a person, whichever surface shows it; `kind` `approval` (after `approval.request`; `question_id` is its `request_id`), `clarify`, `secret` (the variable `name`; the value never reaches a plugin); `outcome` `answered`, `cancelled`, `timed_out`, `undelivered` | notify |
+| `stream.start` (1.6) | `StreamStart(session_id)`: a model call whose reply is shown as it is written starts (not for a one-shot run) | notify |
+| `tool.start` (1.6) | `ToolStart(session_id, call_id, name)`: a tool call starts, after every `tool.before` let it run; observing only, it can neither stop nor change the call | notify |
 
 ## `hermes_plugin.platform`
 
@@ -251,6 +254,10 @@ Identity`, `listen(sink)`, `render(text)`, `send(out) -> SendResult`, `draft`, `
 `MediaRef`, `MediaKind`, `ReplyTarget`, `Button`, `OutFile`, `SendResult`, `Outcome`, `Wait`, `AdapterCaps`,
 `Length`, `Settle`, `Identity`, `Sink`, `Fatal`, `Command`, `PlatformSetup(name, plugin, token, api_key,
 home_channel, extra, secrets)` with `env(name)`. The rules an adapter keeps are in the module's docstring.
+
+(1.6) `Outbound.origin`: `Origin(job_id, session_id="")` on a scheduled job's delivery (None on a reply in a
+conversation); `session_id` is the run's own conversation when the message is its answer, "" for a notice about the
+run (a failure). An adapter that keeps its own record of deliveries can link the run instead.
 
 ## `hermes_plugin.browser` (1.6)
 

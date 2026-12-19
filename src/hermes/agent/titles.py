@@ -7,6 +7,8 @@ module only words. The prompt, the response format and the guards are `main`'s
 (`agent/title_generator.py`), so a model sees the same request and a reply is judged the same way.
 """
 
+import contextlib
+import itertools
 import json
 import re
 import unicodedata
@@ -93,12 +95,14 @@ def messages(text: str, language: str = "") -> tuple[dict[str, str], ...]:
             {"role": "user", "content": _unwrapped(text)[:MAX_INPUT_CHARS]})
 
 
-def judge(reply: str, reasoning: str = "") -> tuple[str, Source] | None:
+def judge(reply: str, reasoning: str = "", *, source: str = "") -> tuple[str, Source] | None:
     """The model's reply as a title and its authority, or None when it is not one (empty, cut
-    off, an answer instead of a name, or one of the prompt's own examples). The greeting
-    placeholder stays `derived`, so a later turn may still name the session."""
+    off, an answer instead of a name, one of the prompt's own examples, or text whose bytes the
+    model damaged beyond repair). *source* is the user's message the title was asked for: the
+    characters they typed are what a reply's mojibake is restored to. The greeting placeholder
+    stays `derived`, so a later turn may still name the session."""
     raw = _extracted(reply) or _json_title(reasoning.strip()) or ""
-    title = _cleaned(raw)
+    title = _cleaned(raw, _unwrapped(source)[:MAX_INPUT_CHARS] if source else "")
     if title is None or _answer_shaped(" ".join(raw.split())) or _bare(title) in _ECHOES:
         return None
     return title, "derived" if _bare(title) in (_GREETING, _GREETING + " in chat") else "llm"
@@ -156,11 +160,94 @@ def _without_prefix(text: str) -> str:
     return text[6:].strip() if text.lower().startswith("title:") else text
 
 
-def _cleaned(text: str) -> str | None:
+def _cleaned(text: str, source: str = "") -> str | None:
+    typed = _typed(source) if source else None
+    text = _repair_mojibake(text, typed)
+    if typed is not None:
+        repaired = _repair_spelled(text, typed)
+        if repaired is None:
+            return None
+        text = repaired
     title = _without_prefix(" ".join(text.split()).strip("\"'").strip()).rstrip(".!,;:")
     if len(title) > 80:
         title = title[:77].rstrip() + "..."
     return title or None
+
+
+# Code pages a model's UTF-8 bytes have come back through: `à` (C3 A0) read as cp1250 is `Ă` and a no-break
+# space, which the whitespace collapse would make permanent (main d9563b9213).
+_MOJIBAKE_CODECS = ("cp1252", "cp1250", "latin-1")
+
+
+def _repair_mojibake(text: str, typed: set[str] | None) -> str:
+    """*text* with UTF-8 restored when it is UTF-8 read through a single-byte code page, else unchanged.
+    With *typed* (the user's non-ASCII characters) a repair may only produce characters they typed: clean
+    Romanian `Ăştia` is also cp1250-read UTF-8 for `útia` (main b503831e58)."""
+    for codec in _MOJIBAKE_CODECS:
+        try:
+            repaired = text.encode(codec).decode("utf-8")
+        except UnicodeError:
+            continue
+        if repaired != text and (typed is None or all(c in typed for c in repaired if ord(c) > 0x7F)):
+            return repaired
+    return text
+
+
+def _typed(source: str) -> set[str]:
+    """The non-ASCII characters of the title input, in both cases (a title may capitalize them)."""
+    return {c for char in source if ord(char) > 0x7F for c in (char, *char.upper(), *char.lower())}
+
+
+def _byte_spellings() -> dict[str, tuple[int, ...]]:
+    """Each glyph a UTF-8 byte >= 0x80 shows as under the code pages models echo: cp1252, cp1250 and
+    latin-1, plus Greek cp1253 and Turkish cp1254 (main #149025 mixed cp1252 and cp1253 glyphs)."""
+    table: dict[str, list[int]] = {}
+    for codec in (*_MOJIBAKE_CODECS, "cp1253", "cp1254"):
+        for byte in range(0x80, 0x100):
+            with contextlib.suppress(UnicodeDecodeError):
+                spelled = table.setdefault(bytes([byte]).decode(codec), [])
+                if byte not in spelled:
+                    spelled.append(byte)
+    return {glyph: tuple(found) for glyph, found in table.items()}
+
+
+_BYTE_SPELLINGS = _byte_spellings()
+
+
+def _decode_spelled(glyphs: str) -> str:
+    """The one character whose UTF-8 bytes *glyphs* spell, a glyph per byte; "" otherwise."""
+    options = [_BYTE_SPELLINGS.get(glyph) for glyph in glyphs]
+    if not all(options):
+        return ""
+    for combo in itertools.product(*(o for o in options if o)):
+        with contextlib.suppress(UnicodeDecodeError):
+            decoded = bytes(combo).decode("utf-8")
+            if len(decoded) == 1:
+                return decoded
+    return ""
+
+
+def _repair_spelled(text: str, typed: set[str]) -> str | None:
+    """*text* with each character the user typed restored where the model spelled out its UTF-8 bytes among
+    intact words (main 485b8eecd2, #149025). Once a repair proves the reply byte-damaged, a leftover letter
+    or symbol the user never typed is undecodable residue: None, so the derived title stays."""
+    out: list[str] = []
+    i, repaired = 0, False
+    while i < len(text):
+        char = next((c for n in (2, 3, 4) if (c := _decode_spelled(text[i:i + n])) in typed), "")
+        if char:
+            i += len(char.encode("utf-8"))
+            out.append(char)
+            repaired = True
+        else:
+            out.append(text[i])
+            i += 1
+    if not repaired:
+        return text
+    fixed = "".join(out)
+    if any(c not in typed and ord(c) > 0x7F and unicodedata.category(c)[0] in "LS" for c in fixed):
+        return None
+    return fixed
 
 
 def _bare(title: str) -> str:

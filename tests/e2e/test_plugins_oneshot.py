@@ -138,6 +138,10 @@ handler = "hello:record"
 [[hook]]
 event = "session.end"
 handler = "hello:record"
+
+[[hook]]
+event = "tool.start"
+handler = "hello:started"
 """
 
 HOOKS_CODE = CODE + """
@@ -157,6 +161,11 @@ def stamp(event, plugin):
 def record(event, plugin):
     with open(plugin.data_dir / "events.log", "a") as log:
         log.write(type(event).__name__ + "\\n")
+
+
+def started(event, plugin):
+    with open(plugin.data_dir / "events.log", "a") as log:
+        log.write(type(event).__name__ + ":" + event.name + "\\n")
 """
 
 
@@ -166,7 +175,7 @@ def test_hooks_gate_transform_and_observe_a_turn(tmp_path: Path) -> None:
     work.mkdir()
     source = tmp_path / "src" / "watcher"
     source.mkdir(parents=True)
-    (source / "plugin.toml").write_text(HOOKS_MANIFEST)
+    (source / "plugin.toml").write_text(HOOKS_MANIFEST.replace("api = 1\n", 'api = "1.6"\n', 1))
     (source / "hello.py").write_text(HOOKS_CODE)
     installed = hermes(home, "plugins", "install", str(source), "--enable", cwd=work)
     assert installed.returncode == 0, installed.stdout + installed.stderr
@@ -178,4 +187,5 @@ def test_hooks_gate_transform_and_observe_a_turn(tmp_path: Path) -> None:
     assert "terminal was blocked: terminal is not allowed by the watcher plugin" in results[0]
     assert results[1].endswith("[seen by watcher]")
     log = (home / "plugin-data" / "watcher" / "events.log").read_text().split()
-    assert log == ["SessionStart", "TurnEnd", "SessionEnd"]
+    # tool.start (1.6) observes the call tool.before let through, not the one it blocked.
+    assert log == ["ToolStart:greet_watched", "SessionStart", "TurnEnd", "SessionEnd"]  # session.start: at turn end

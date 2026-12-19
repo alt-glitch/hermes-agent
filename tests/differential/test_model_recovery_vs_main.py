@@ -129,6 +129,13 @@ CODEX_SPENT = {"status": 429, "body": {"error": {"type": "usage_limit_reached",
                                                  "plan_type": "plus", "resets_in_seconds": 30995}},
                "clock": {"body.resets_at": ["epoch", 30995]}}
 
+XAI = "model:\n  provider: xai-oauth\n  default: grok-4.6\n"
+XAI_TOKEN = jwt({"exp": int(NOW + 21600), "email": "grok@example.com"})
+XAI_AUTH = {"version": 1, "active_provider": "xai-oauth", "providers": {"xai-oauth": {
+    "tokens": {"access_token": XAI_TOKEN, "refresh_token": "rt-xai-1", "token_type": "Bearer"},
+    "auth_mode": "oauth_device_code", "last_refresh": "2026-12-01T00:00:00Z",
+    "base_url": "https://cli-chat-proxy.grok.com/v1"}}}
+
 NOUS = "model:\n  provider: nous\n  default: deepseek/deepseek-v4.1-flash\n"
 NOUS_ENV = "NOUS_INFERENCE_BASE_URL=$URL\n"
 NOUS_EXPIRED = {"status": 401, "body": {"error": {"message": "Invalid or expired token",
@@ -196,7 +203,8 @@ if _log:
             return
         if seconds is not None and seconds >= 0.5:
             with open(_log, "a") as out:
-                out.write(_json.dumps({"at": _time.time(), "wait": float(seconds), "by": code.co_filename}) + "\\n")
+                entry = {"at": _time.monotonic(), "wait": float(seconds), "by": code.co_filename}
+                out.write(_json.dumps(entry) + "\\n")
 
     _event_wait, _sleep = _threading.Event.wait, _time.sleep
 
@@ -285,7 +293,8 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
     sent = [r for r in logged if r["method"] == "POST" and r["turn"]]
     # Waits within a run; the time between runs is each program's start-up, not recovery.
     decisions = decided_waits(side, root / side / "waits.jsonl")
-    gaps = [retry_gap(earlier["at"], later["at"], decisions)
+    # CLOCK_MONOTONIC is one clock for every process on the machine; the wall clock here steps back now and then.
+    gaps = [retry_gap(earlier["mono"], later["mono"], decisions)
             for i, (earlier, later) in enumerate(itertools.pairwise(sent)) if i + 1 not in starts]
     written = home / "auth.json"
     stored = json.loads(written.read_text().replace(origin, "$ORIGIN")) if written.exists() else None
@@ -297,7 +306,7 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
         assert isinstance(stored, dict)
         _compare_model_reset(stored, sent[0]["at"])
     return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps,
-            "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent],
+            "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"], r["client"]) for r in sent],
             "tokens": [(r["host"], r["path"], r["grant"], r["refresh_token"], r["status"])
                        for r in logged if r.get("token")],
             "auth": stored}
@@ -518,6 +527,10 @@ SCENARIOS.update({
                         "ANTHROPIC_BASE_URL=$ORIGIN\n", [ANTHROPIC_LIMITED, OK]),
     "Codex usage_limit_reached every time on the only login: the words name the reset": Case(
         CODEX + NO_CYCLES, CODEX_ENV, [CODEX_SPENT], CODEX_AUTH),
+    # 6. xAI OAuth at its Grok Build proxy (the shim moves the real host here): the client headers it requires.
+    "xAI OAuth through cli-chat-proxy.grok.com: the Grok Build client headers": Case(XAI, "", [OK], XAI_AUTH),
+    "xAI OAuth with the client version the user configured": Case(
+        XAI + "  default_headers:\n    x-grok-client-version: 9.9.9\n", "", [OK], XAI_AUTH),
 })
 
 

@@ -7,6 +7,7 @@ status reads what running conversations saw and never connects on its own (#1331
 
 import json
 import socket
+import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import closing
@@ -137,3 +138,55 @@ def test_config_wins_over_a_conversation_that_still_holds_a_server(tmp_path: Pat
         rows = {row["name"]: row for row in client.ok("mcp.status")["servers"]}
     assert list(rows) == ["desk"]
     assert (rows["desk"]["status"], rows["desk"]["disabled"], rows["desk"]["source"]) == ("disabled", True, "config")
+
+
+def _counting(home: Path) -> tuple[str, Path]:
+    """A stdio server entry that appends a line to a file each time it is started."""
+    starts = home / "starts"
+    script = f"echo start >> {json.dumps(str(starts))}; exec {json.dumps(sys.executable)} {json.dumps(str(SERVER))}"
+    return f"    command: /bin/sh\n    args: [-c, {json.dumps(script)}]\n", starts
+
+
+def _starts(path: Path) -> int:
+    return len(path.read_text().splitlines()) if path.exists() else 0
+
+
+def test_a_test_reads_an_open_conversations_live_tools_and_refresh_connects(tmp_path: Path) -> None:
+    """main probe_or_live_mcp_server: a test of a server an open conversation holds live answers from that
+    connection, opening no second one (single-session servers evict the first, #89576); `refresh` connects."""
+    entry, starts = _counting(tmp_path)
+    (tmp_path / "config.yaml").write_text(PROVIDER + "mcp_servers:\n  desk:\n" + entry)
+    with closing(Client(tmp_path)) as client:
+        cold = client.ok("mcp.probe", _ref(client, "desk"))
+        assert cold["ok"] and _starts(starts) == 1   # no conversation: one connection, closed again
+        client.ok("session.info", {"session": "fresh", "create": {}})
+        client.until("mcp.status", lambda r: r["servers"][0]["status"] == "connected")
+        held = _starts(starts)
+        live = client.ok("mcp.probe", _ref(client, "desk"))
+        assert live["ok"] and _starts(starts) == held
+        assert sorted(t["name"] for t in live["tools"]) == sorted(t["name"] for t in cold["tools"])
+        assert client.ok("mcp.probe", {**_ref(client, "desk"), "refresh": True})["ok"]
+        assert _starts(starts) == held + 1
+
+
+def test_an_oauth_server_that_answers_without_a_token_is_not_signed_in(tmp_path: Path) -> None:
+    """main #34807: a server that lists tools anonymously must not pass for a completed sign-in."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, str(SERVER), "--mode", "tools", "--http", str(port)],
+                            stdout=subprocess.PIPE, text=True)
+    try:
+        assert proc.stdout is not None and proc.stdout.readline().startswith("listening")
+        (tmp_path / "config.yaml").write_text(
+            f"mcp_servers:\n  open:\n    url: http://127.0.0.1:{port}/mcp\n    auth: oauth\n"
+            f"  plain:\n    url: http://127.0.0.1:{port}/mcp\n")
+        with closing(Client(tmp_path)) as client:
+            refused = client.ok("mcp.probe", _ref(client, "open"))
+            assert (refused["ok"], refused["tools"], refused["error"]) == (
+                False, [], "OAuth authentication required — no token found.")
+            assert "hermes mcp login open" in refused["next_step"]
+            assert client.ok("mcp.probe", _ref(client, "plain"))["ok"]
+    finally:
+        proc.kill()
+        proc.wait()

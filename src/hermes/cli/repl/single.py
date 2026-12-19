@@ -13,6 +13,7 @@ from hermes.agent import EndReason, MemoryUnavailable, ToolStarted, TurnEnded
 from hermes.cli.repl.host import Host
 from hermes.cli.repl.launch import Launch, Mode
 from hermes.core import units
+from hermes.core.estop import Estop, paused_reply
 from hermes.model import RouteError
 
 if TYPE_CHECKING:
@@ -44,7 +45,11 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
         return 1
     if stream:
         stream.session = host.session.id
-    if conversation.resumed and (line := conversation.resumed_line()):
+        # `main` names the session on stderr as its gateway opens it, new or continued (hermes_cli/gateway_chat.py)
+        print(f"Session: {host.session.id}", file=sys.stderr, flush=True)
+    if (held := paused_reply(Estop.of(conversation.home))) is not None:
+        return _held(host, conversation, quiet, stream, held)
+    if conversation.resumed and not stream and (line := conversation.resumed_line()):
         if quiet:
             print(line.plain, file=sys.stderr)
         else:
@@ -64,20 +69,37 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
     if stream:
         stream.session = host.session.id
     elif quiet:
-        if result.reason in (EndReason.ANSWER, EndReason.BUDGET) and result.text:
+        if result.reason in (EndReason.ANSWER, EndReason.BUDGET, EndReason.ERROR) and result.text:
             print(result.text)
         elif result.error:
             print(strings("gateway.model.error_prefix", error=result.error), file=sys.stderr)
         print(f"\nsession_id: {host.session.id}", file=sys.stderr)
     else:
-        if result.reason is EndReason.ANSWER or (result.reason is EndReason.BUDGET and result.text):
+        if result.reason in (EndReason.ANSWER, EndReason.ERROR) or (result.reason is EndReason.BUDGET and result.text):
             view.write(view.answer(result.text))
         elif result.error:
             view.write(view.error_line(result.error))
         view.write(view.exit_summary(host.session.id, host.stats(), conversation.elapsed(), conversation.profile_flag))
-    if result.reason is EndReason.ANSWER:
+    if result.reason in (EndReason.ANSWER, EndReason.ERROR):   # `main`: an internal error is not a failed turn
         return 0
     return 130 if result.reason is EndReason.INTERRUPTED else 1
+
+
+def _held(host: Host, conversation: Conversation, quiet: bool, stream: Stream | None, notice: str) -> int:
+    """`hermes pause` holds new turns on every surface: the query is not sent, and the notice is said where a
+    failed turn's error goes (`main`'s gateway refuses the turn with it); exit 1."""
+    view, strings = conversation.view, conversation.strings
+    host.session.close()
+    conversation.close()
+    if stream:
+        stream.text = stream.error = notice   # `main`'s result record carries it as both
+    elif quiet:
+        print(strings("gateway.model.error_prefix", error=notice), file=sys.stderr)
+        print(f"\nsession_id: {host.session.id}", file=sys.stderr)
+    else:
+        view.write(view.error_line(notice))
+        view.write(view.exit_summary(host.session.id, host.stats(), conversation.elapsed(), conversation.profile_flag))
+    return 1
 
 
 def _drain(host: Host, conversation: Conversation, quiet: bool, stream: Stream | None) -> TurnResult:

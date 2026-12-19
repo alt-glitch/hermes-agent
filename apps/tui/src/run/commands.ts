@@ -5,7 +5,7 @@
  */
 
 import { homedir } from 'node:os'
-import type { Command, Json } from '@hermes/wire'
+import type { Command, Json, WireClient } from '@hermes/wire'
 import { dailyNumber, fortune, type StringKey, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { BatteryWatch } from './battery'
@@ -525,6 +525,17 @@ export function clientCommand(
   if (found?.yields === true && listed.some(c => c.runs === 'server' && c.name === name)) return null
   const args = typed.slice(1 + word.length).trim()
   return found === undefined ? null : () => found.run(host, args)
+}
+
+/** The commands this terminal offers, as the server last listed them (`commands.list`, at start and after
+ * `/reload skills`: main's client re-reads its catalog after a reload). */
+export class Palette {
+  commands: readonly Command[] = []
+
+  async list(client: WireClient): Promise<void> {
+    const listed = await client.call('commands.list').catch(() => null)
+    if (listed !== null) this.commands = palette(listed.commands)
+  }
 }
 
 /** The palette: the server's commands, then this terminal's own that the server does not list. */

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent import setup as _open
+from hermes.agent.compaction import partial
 from hermes.agent.compaction.guard import Gauge, Guard
 from hermes.agent.compaction.media import image_cost, learn
 from hermes.agent.compaction.policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
@@ -55,7 +56,10 @@ if TYPE_CHECKING:
 
 _TERMINAL = {Reason.auth, Reason.auth_permanent, Reason.billing, Reason.model_entitlement, Reason.overloaded,
              Reason.server_error, Reason.data_policy_denied}
-_MIN_MESSAGES = 4                      # `/compress` below this has nothing to summarize
+_MIN_MESSAGES = 4                      # `/compress` (and hygiene) below this has nothing to summarize
+_HYGIENE_SHARE = 0.85                  # hygiene's trigger, above the agent's: a net for chats grown between turns
+_HYGIENE_LADDER = (1, 3, 9)            # repeat hygiene failures: times compression.hygiene_failure_cooldown_seconds
+_HYGIENE_MAX_COOLDOWN = 3600.0
 
 
 def policy(setup: _open.Setup) -> CompactionPolicy:
@@ -102,9 +106,54 @@ class Compaction:
     def for_turn(self, emit: EventSink, cancel: Cancel, surface: ToolSurface) -> TurnCompactor:
         return TurnCompactor(self, emit, cancel, surface)
 
+    def hygiene(self, surface: ToolSurface, emit: EventSink, cancel: Cancel) -> ToolSurface:
+        """`main`'s session hygiene, before a turn's message joins: the stored history is compacted
+        when it holds 85% of the window or `compression.hygiene_hard_message_limit` rows. Its figure
+        is the last reading (plus an estimate of the rows since), else an estimate of the rows, never
+        deferred: an estimate runs high, which only compacts early. Held while a failed summary's
+        stored cooldown runs. When it did not shrink the history (compaction off, held, failed), the
+        turn's requests send at most the hard limit's newest rows (`Transcript.bound`). The surface to
+        send next (the same one when nothing changed)."""
+        rows = self.transcript.messages
+        section = self.setup.config.view(CompressionSection)
+        limit = section.hygiene_hard_message_limit
+        if len(rows) < _MIN_MESSAGES:
+            return surface
+        if not self.policy.enabled:
+            self.transcript.bound(unsent(rows, limit))
+            return surface
+        cost, gauge = self.policy.image_cost, self.gauge
+        if gauge.tokens and gauge.rows <= len(rows):
+            tokens = gauge.tokens + rough_rows(rows, cost, start=gauge.rows)
+        else:
+            tokens = rough_rows(rows, cost)
+        if tokens < int(self.policy.context_length * _HYGIENE_SHARE) and len(rows) < limit:
+            return surface
+        if self.guard.cooldown_until > time.time():
+            self.transcript.bound(unsent(rows, limit))
+            return surface
+        result, new = self.run(tokens, "hygiene", (), None, surface, emit, cancel)
+        if new is surface:
+            self.transcript.bound(unsent(self.transcript.messages, limit))
+        if result.aborted:
+            # A summary model that keeps failing is asked again after 1x, 3x, then 9x the configured
+            # cooldown, at most an hour (`main` c0d974b19f, #79624: five days of retries every 300 s); a real
+            # compaction (or a fallback summary that replaced the rows) starts the count again. The count lives
+            # with the open conversation: a new process (each `-z`) starts at 1x, the stored cooldown still held.
+            streak = self.guard.ladders["hygiene"] = self.guard.ladders.get("hygiene", 0) + 1
+            base = float(section.hygiene_failure_cooldown_seconds)
+            seconds = min(base * _HYGIENE_LADDER[min(streak, len(_HYGIENE_LADDER)) - 1], _HYGIENE_MAX_COOLDOWN)
+            self.guard.failed(time.time(), seconds, result.error or "hygiene compaction failed")
+            self._save_guard()
+        elif result.rows:
+            self.guard.ladders.pop("hygiene", None)
+        return new
+
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink,
-               cancel: Cancel) -> tuple[CompactionReport, ToolSurface]:
-        """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
+               cancel: Cancel, keep: int | None = None) -> tuple[CompactionReport, ToolSurface]:
+        """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic. *keep*
+        (`/compress here [N]`): the last N exchanges stay verbatim and only the rows before them are summarized
+        (the whole conversation when that split would keep everything)."""
         from hermes.agent.compaction.attempt import Outcome
 
         rows = self.transcript.messages
@@ -113,20 +162,22 @@ class Compaction:
             emit(CompactionEnded("manual", tokens, Outcome.NOTHING.value, "few_messages"))
             return CompactionReport(Outcome.NOTHING.value, tokens, tokens, len(rows), len(rows), ""), surface
         self.guard.forced()
-        result, new = self.run(tokens, "manual", (), focus, surface, emit, cancel)
+        result, new = self.run(tokens, "manual", (), focus, surface, emit, cancel,
+                               keep_from=partial.boundary(rows, keep) if keep is not None else 0)
         after = request_tokens(self.transcript.system, self.transcript.messages, new.tools, self.policy.image_cost)
         return CompactionReport(result.outcome.value, tokens, after, len(rows), len(self.transcript.messages),
                                 result.error), new
 
     def run(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
-            emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface]:
-        """One attempt, ended by `CompactionEnded` however it went (a stop raises through it uncounted)."""
-        result, new, why = self._attempt(tokens, trigger, lines, focus, surface, emit, cancel)
+            emit: EventSink, cancel: Cancel, *, keep_from: int = 0) -> tuple[Result, ToolSurface]:
+        """One attempt, ended by `CompactionEnded` however it went (a stop raises through it uncounted). Rows
+        from *keep_from* on (when not 0) are left out of it and kept verbatim after what it returns."""
+        result, new, why = self._attempt(tokens, trigger, lines, focus, surface, emit, cancel, keep_from)
         emit(CompactionEnded(trigger, tokens, result.outcome.value, why))
         return result, new
 
     def _attempt(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
-                 emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface, CompactionWhy]:
+                 emit: EventSink, cancel: Cancel, keep_from: int) -> tuple[Result, ToolSurface, CompactionWhy]:
         from hermes.agent.compaction.attempt import Outcome, Result, compact
 
         def refuse(reason: str, why: CompactionWhy) -> tuple[Result, ToolSurface, CompactionWhy]:
@@ -156,7 +207,10 @@ class Compaction:
             except CheckpointUnavailable as error:
                 return refuse(str(error), "checkpoint")
         cancel.check()
-        result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus, memory=context)
+        head, tail = (before[:keep_from], before[keep_from:]) if keep_from else (before, [])
+        result = compact(head, self.policy, self._place(), self._summarizer(cancel), focus=focus, memory=context)
+        if tail and result.rows:
+            result = replace(result, rows=partial.rejoin(result.rows, tail), kept_tail=result.kept_tail + len(tail))
         cancel.check()
         new = surface
         if result.outcome in (Outcome.COMPACTED, Outcome.FALLBACK):
@@ -256,6 +310,18 @@ class Compaction:
             emit(CompactionWarning(CompactionNotice.BLOCKED, texts()["notices"]["blocked"].format(
                 tokens=tokens, threshold=self.policy.threshold, reason=reason)))
         return True
+
+
+def unsent(rows: Sequence[Mapping[str, Any]], limit: int) -> int:
+    """How many of the oldest *rows* a request leaves out so that at most *limit* go (`main`'s
+    `bound_model_input_without_hygiene`, #111988: a history hygiene did not shrink, cut for the model only). The
+    kept rows never start on a tool result, whose call would be left out with the rows before it."""
+    if len(rows) <= limit:
+        return 0
+    start = len(rows) - limit
+    while start < len(rows) and rows[start].get("role") == "tool":
+        start += 1
+    return start
 
 
 def _metadata(entry: Entry, uid: str) -> RowMeta:

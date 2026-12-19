@@ -388,3 +388,25 @@ def test_the_context_gauge_counts_against_the_models_own_window(tmp_path: Path) 
             assert re.search(r"\b15/1M 0%", status), status   # main's REPL reads 15/1M here
     finally:
         made.close()
+
+
+@needs_ui
+def test_reload_skills_offers_a_skill_installed_while_the_ui_runs(world: World) -> None:
+    """A skill installed while the terminal UI runs: `/reload skills` reports it added, and the UI lists the
+    commands again so completion offers it (`main`'s client re-reads its catalog after `skills.reload`)."""
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60, screen_only=True)
+        term.wait_idle(1000)   # the backend answered and the UI listed its commands
+        folder = world.home / "skills" / "tea-brewer"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text("---\nname: tea-brewer\ndescription: Brew green tea at the right heat.\n"
+                                         "---\n\n# tea-brewer\n\nDo the thing.\n")
+        term.type("/reload skills")
+        term.press("enter")
+        term.wait_text("tea-brewer", timeout=30, screen_only=True)
+        term.wait_idle(1000)
+        term.type("/tea-br")
+        term.wait_text("Brew green tea", timeout=30, screen_only=True)
+        term.press("ctrl-c")
+        term.press("ctrl-c")
+        term.wait_exit(30)

@@ -131,6 +131,86 @@ def test_a_throwaway_container_is_removed_and_a_persistent_one_is_reused(tmp_pat
     assert _containers(profile + "x") == []
 
 
+def test_a_persistent_container_is_reused_only_with_the_same_image_and_mounts(tmp_path: Path) -> None:
+    """Item 51 (`main` `_reuse_environment_fingerprint`, the `hermes-environment` label): a later conversation reuses
+    the profile's persistent container only when its image, mounts and home are what the settings ask for now. With
+    a volume added to `docker_volumes` the next command runs in a fresh container that has it (its /root kept: the
+    persistent home is a mount), and the conversation after that reuses the fresh one."""
+    profile = _profile("v", tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "note.txt").write_text("from the host\n")
+    plain = "  container_persistent: true\n  docker_network: false\n"
+    with_volume = plain + f"  docker_volumes: ['{shared}:/mnt/shared:ro']\n"
+    try:
+        first = _context(tmp_path, plain, session="one", profile=profile)
+        run(first, command="echo mark > /root/kept")
+        (old,) = _containers(profile)
+        first.state.close()
+        second = _context(tmp_path, with_volume, session="two", profile=profile)
+        shown = run(second, command="cat /mnt/shared/note.txt /root/kept")
+        assert shown["output"] == "from the host\nmark", shown
+        new = [cid for cid in _containers(profile) if cid != old]
+        assert len(new) == 1, _containers(profile)
+        second.state.close()
+        third = _context(tmp_path, with_volume, session="three", profile=profile)
+        assert run(third, command="cat /mnt/shared/note.txt")["output"] == "from the host"
+        assert sorted(_containers(profile)) == sorted([old, *new])
+        third.state.close()
+    finally:
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
+
+
+def _labelled(key: str, value: str) -> list[str]:
+    out = subprocess.run(["docker", "ps", "-a", "-q", "--filter", "label=hermes-agent=1", "--filter",
+                          f"label={key}={value}"], capture_output=True, text=True, check=True)
+    return out.stdout.split()
+
+
+def test_profiles_with_one_shared_key_share_one_container(tmp_path: Path) -> None:
+    """`terminal.docker_shared_container_key` (`main` #84671, `_container_identity`): trusted profiles that set the
+    same key share one container (the first creator's settings), labelled with the key's identity instead of the
+    profile; without the key each profile keeps its own."""
+    key = "team-" + _profile("s", tmp_path)
+    shared = f"  container_persistent: true\n  docker_network: false\n  docker_shared_container_key: {key}\n"
+    first = _context(tmp_path / "a", shared, session="one", profile=_profile("a", tmp_path))
+    second = _context(tmp_path / "b", shared, session="two", profile=_profile("b", tmp_path))
+    try:
+        run(first, command="echo from-a > /root/shared-mark")
+        assert run(second, command="cat /root/shared-mark")["output"] == "from-a"
+        identity = f"{key[:50]}-{hashlib.sha256(key.encode()).hexdigest()[:12]}"
+        assert len(_labelled("hermes-profile", identity)) == 1
+        assert _containers(_profile("a", tmp_path)) == _containers(_profile("b", tmp_path)) == []
+    finally:
+        first.state.close()
+        second.state.close()
+        for cid in _labelled("hermes-profile", f"{key[:50]}-{hashlib.sha256(key.encode()).hexdigest()[:12]}"):
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
+
+
+def test_without_persisting_across_processes_each_conversation_gets_its_own_container(tmp_path: Path) -> None:
+    """`terminal.docker_persist_across_processes: false` (`main`'s opt-out of "one long-lived container shared across
+    sessions"): a conversation never attaches to a container an earlier one left, and its own is removed when it
+    closes."""
+    profile = _profile("n", tmp_path)
+    config = "  container_persistent: true\n  docker_network: false\n  docker_persist_across_processes: false\n"
+    first = _context(tmp_path, config, session="one", profile=profile)
+    try:
+        run(first, command="true")
+        (made,) = _containers(profile)
+        first.state.close()
+        assert _containers(profile) == []
+        second = _context(tmp_path, config, session="two", profile=profile)
+        run(second, command="true")
+        assert _containers(profile) != [made] and len(_containers(profile)) == 1
+        second.state.close()
+        assert _containers(profile) == []
+    finally:
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True, check=False)
+
+
 def test_mounting_the_work_directory_is_host_access(tmp_path: Path) -> None:
     ctx = _context(tmp_path, "  container_persistent: false\n  docker_mount_cwd_to_workspace: true\n")
     try:
@@ -208,6 +288,37 @@ def test_a_container_gone_out_of_band_is_recreated_and_the_model_is_told_once(tm
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
 
 
+def test_a_paused_container_is_said_to_be_paused_not_a_failed_command(tmp_path: Path) -> None:
+    """Harness item 57 (part 4): a container paused outside Hermes (`docker pause`) answers every exec with the
+    daemon's "is paused, unpause the container before exec" and exit 1, which read as the command's own failure. The
+    daemon's state (`docker inspect`) says it is paused: the command did not run, the result says so and how to go
+    on, and the same container (its files) answers again once it is unpaused; nothing is recreated. A background
+    process frozen with it is still running, not lost."""
+    profile = _profile("p", tmp_path)
+    ctx = _context(tmp_path, "  container_persistent: true\n  docker_network: false\n", profile=profile)
+    try:
+        assert run(ctx, command="echo kept > /root/mark; echo one")["output"] == "one"
+        sleeper = run(ctx, command="sleep 600", background=True)["session_id"]
+        (container,) = _containers(profile)
+        subprocess.run(["docker", "pause", container], capture_output=True, check=True, timeout=60)
+        for _ in range(4):   # more looks than a job that stops answering is given (FileJob: 3)
+            frozen = json.loads(process_manage({"action": "poll", "session_id": sleeper}, ctx))
+            assert frozen["status"] == "running", frozen
+        refused = run(ctx, command="echo two")
+        assert refused["exit_code"] == -1 and refused["status"] == "error", refused
+        assert "is paused" in refused["error"] and "did not run" in refused["error"], refused
+        assert f"docker unpause {container[:12]}" in refused["error"], refused
+        subprocess.run(["docker", "unpause", container], capture_output=True, check=True, timeout=60)
+        again = run(ctx, command="cat /root/mark")
+        assert (again["output"], again["exit_code"], again.get("environment_recreated")) == ("kept", 0, None)
+        assert _containers(profile) == [container]
+        assert json.loads(process_manage({"action": "poll", "session_id": sleeper}, ctx))["status"] == "running"
+    finally:
+        ctx.state.close()
+        for cid in _containers(profile):
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
 # The file tools run a Python worker inside the container; this repo's conformance image has python3 (build it with
 # the ssh conformance suite); debian:trixie-slim has none.
 PYTHON_IMAGE = "hermes-conformance-sshd:1"
@@ -256,3 +367,20 @@ def test_after_a_recreate_a_directory_that_went_with_the_container_does_not_stra
         ctx.state.close()
         for cid in _containers(profile):
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+def test_a_listed_credential_file_is_mounted_and_a_store_is_not(tmp_path: Path) -> None:
+    """Item 51 (`main` terminal_backends/credential_files.py): `terminal.credential_files` mounts each listed file
+    read-only at the same place under the container's `/root/.hermes`; a store the agent may not read is refused."""
+    ctx = _context(tmp_path, "  container_persistent: false\n  docker_network: false\n"
+                             "  credential_files: [secrets/svc.json, .env]\n")
+    home = Path(os.fspath(ctx.home))
+    (home / "secrets").mkdir()
+    (home / "secrets" / "svc.json").write_text('{"svc": 1}')
+    (home / ".env").write_text("OPENAI_API_KEY=sk-not-for-sandboxes\n")
+    try:
+        shown = run(ctx, command="cat /root/.hermes/secrets/svc.json; test -e /root/.hermes/.env && echo LEAKED; "
+                                 "(echo x >> /root/.hermes/secrets/svc.json) 2>/dev/null || echo read-only")
+        assert shown["output"] == '{"svc": 1}read-only', shown
+    finally:
+        ctx.state.close()

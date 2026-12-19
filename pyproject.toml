@@ -209,7 +209,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hermes = ["py.typed", "tools/media/wake/*.tflite", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml",
+hermes = ["py.typed", "tools/media/wake/*.tflite", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml", "services/session_save/*.html",
           # the Photon sidecar the gateway starts
           "gateway/platforms/photon/sidecar/*.mjs", "gateway/platforms/photon/sidecar/.npmrc",
           # the brand marks on the page a browser sign-in lands on

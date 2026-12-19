@@ -19,7 +19,17 @@ from hermes.cli.context import Context
 from hermes.cli.paint import RED, YELLOW, painter
 from hermes.core.home import account_home
 from hermes.plugins import commands as plugin_commands
-from hermes.services.migrate.agents import BY_NAME, PLUGIN, SOURCES, Flags, Source, detect, import_argv
+from hermes.services.migrate.agents import (
+    BY_NAME,
+    NOT_HERE,
+    PLUGIN,
+    SOURCES,
+    Flags,
+    Source,
+    detect,
+    import_argv,
+    importer_installed,
+)
 from hermes.services.setup.menu import CANCEL, Choice
 from hermes.services.setup.steps import Line, Tone
 from hermes.services.setup.terminal import show
@@ -55,9 +65,9 @@ def _warning(text: str) -> None:
 
 def offer(ctx: Context[Migrate]) -> int:
     found = detect(account_home(ctx.environ))
-    if not _importer(ctx):
+    if not importer_installed(ctx.home.path):
         lead = "Found: " + ", ".join(s.label for s, _ in found) + ". " if found else ""
-        _say(_info(lead + _NOT_HERE))
+        _say(_info(lead + NOT_HERE))
         return 0
     if found and not _noninteractive(ctx):
         _offer(ctx, found)
@@ -167,20 +177,11 @@ def _named(ctx: Context[object], name: str, flags: Flags) -> int:
 # -- the plugin and its child -------------------------------------------------------------------------
 
 
-_NOT_HERE = ("Importing other agents is not available in this version of Hermes, so nothing was imported; the other "
-             "agent's files are left as they are.")
-
-
-def _importer(ctx: Context[object]) -> bool:
-    """Whether the profile has an `agent-importers` plugin this Hermes can run (written for its plugin API)."""
-    return (ctx.home.path / "plugins" / PLUGIN / "plugin.toml").is_file()
-
-
 def _ensure_plugin(ctx: Context[object]) -> bool:
     """The profile's importer plugin enabled; without one, the plain message that importing is left out."""
-    if not _importer(ctx):
+    if not importer_installed(ctx.home.path):
         print()
-        _warning(_NOT_HERE)
+        _warning(NOT_HERE)
         return False
     if plugin_commands.enable_plugin(ctx.home, ctx.environ, PLUGIN) == 0:
         return True

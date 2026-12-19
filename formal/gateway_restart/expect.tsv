@@ -2,3 +2,4 @@ GatewayRestart.tla GatewayRestart.cfg pass
 GatewayRestart.tla GatewayRestartOld_LateClose.cfg fail:NothingCutOff
 GatewayRestart.tla GatewayRestartGap_Counted.cfg fail:NothingCutOff
 GatewayRestart.tla GatewayRestartGap_Rpc.cfg fail:NothingCutOff
+GatewayRestart.tla GatewayRestartGap_Next5.cfg fail:NothingCutOff

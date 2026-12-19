@@ -11,6 +11,112 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**Session 8 ended 13:20 UTC.** Worktree clean at b46d50ebaa. Integration moved to 3f8e17d5ec after MP23 was
+recorded, so the next session merges it first, then continues with NEXT (below, under "After MP22").
+
+**MP23: `b46d50ebaa`, can be merged: TAKE THIS ONE (supersedes MP22 and MP21; MP21 must NOT be merged alone).**
+Self-contained for W0:
+- Install: `uv sync --all-extras --group dev` (prompt_toolkit left pyproject/uv.lock in MP21 d60943f21d; no other
+  dependency change). Rebuild the tern bundle: the wire gained `system.battery` (packages/wire/src/contract.ts,
+  regenerated) and `readJson` (packages/wire/src/json.ts) since MP20.
+- Base: integration 25c222ef28, merged in a8444d8925; `git log HEAD..rewrite/first-principles` empty at 12:35.
+- Hand-offs: slash (plans/slash.md: PARITY rows, the now-unbound groups REWIND/QUEUE/REPORTS/CONTEXT/REPL_FORMS,
+  /context all's context files, /help's classic-prompt hint lines), cli (plans/cli-v1.md: rename cli/repl), core
+  (plans/core-v1.md: two rpc changes in b87c2739c9, the new `system.battery`, `turn.finished.withheld` for voice,
+  and `session.follow {reopen}` agreed), gateway (plans/gateway-v1.md: paused sends handled).
+- Integration's own failure, not this branch's: tests/integration/test_cli_entry.py::test_output_matches_main
+  [completion bash]. On rewrite/first-principles' own src (git archive, 12:20), `hermes completion bash` prints
+  `--migrate-configs` (b7b6e3bb2b), which main's golden lacks.
+Since MP20 (integration has MP20): the classic prompt deleted (`--cli` opens the terminal UI); approval card pager +
+"tell"; clarify batch; session_rows on the terminal UI; /battery read-out (`system.battery`), `/statusbar
+battery|indicator`; Cmd/Ctrl chords; /terminal-setup + start-up hint; left-out notes for /connectors /replay
+/replay-diff /widgets-reload (REASONS rows; they yield to a server-listed skill of the same name); `hermes pause` holds
+(REASONS row); hand edits of config.yaml/skins repaint; profile reads never undo a save nor apply an unreadable
+config; voice.record_key super; 14 integration differential tests re-pointed at pty_pair; several load-flaky tests
+made to wait for their event.
+Checks: scripts/mpcheck.sh mp23 at 4d5cb030c8 (mp-mp23.sum): `just tui test` 257 pass, 0 fail; `just tui
+requirements` 58 pass; checks.sh: ty and ruff clean, slop 0 rose, type counts 0, typecheck/lint/fmt-check exit 0,
+`just types` only the 3 desktop renderer rows (LEAD-1219 #3); collect exit 0; Python UI suites (35 files): 711
+passed, 1 xfailed, 1 failed (completion bash, above).
+At a01adf96bf: checks.sh as above (checks-mp23c.log), collect exit 0, and the 5 e2e files whose environment
+changed: 45 passed.
+At b46d50ebaa: `just tui test` 262 pass, 0 fail (tui-mp23d.log); typecheck exit 0, `just types` the 3 renderer
+rows only; lint/fmt exit 0; test_plugins_cli + test_services_setup_first_reply 7 passed; the 14 re-pointed
+differential files (748d397244) RUN, not only collected: 106 passed, 1 xfailed, 0 failed (fourteen.log).
+Mutation-red: unreadable config (defaults fallback), paused (branch off), watcher (read off), IDE keys
+(Ctrl+Enter off), /terminal-setup (stripper, when-overlap), battery bucket.
+Known: on Linux, main treats a raw Ctrl+Super+C with no selection as Ctrl+C (interrupt/clear/quit). This
+terminal does nothing for it (the Mac VS Code binding sends it; main on a Mac also does nothing). Not a REASONS
+row: it only arrives over kitty's super bit.
+Full suite PENDING. I queued it at 12:53 for a slot through _refs/full-suite.sh (scripts/full-capped.sh,
+30 s polls). Both slots freed and went at once to runs already queued: users at 13:11 and gateway-v1 at 13:13,
+each about 2 h. I stopped the wait at 13:19 so that no run would start only to be cut off when this session ends.
+LEAD-1215 #1.
+
+**After MP22 (11:20-, mpcheck mp23 running from ~12:05 at 4d5cb030c8):** 4e1e9df203 "/new TITLE names it" test
+waits for the status line's title before reading the row (the "titler race" was a read-too-early: the user's
+title outranks derived/llm, catalog.auto_title); c4da7c6227 `hermes pause` (ESTOP) holds a message: it goes back in
+the composer, main's words as a wrapping warning, nothing kept to resend (gateway W5's ask; told them in
+plans/gateway-v1.md); 00099a6765 run/profile-files.ts: config.yaml / skins/*.yaml mtimes once a second -> profile
+read again (main's change_watcher skin.changed; this server has no watcher) + `runCommand` moved to
+server-command.ts (app.ts 796); 4d5cb030c8 profile reads carry ConfigIO's mark: a read begun before/while a save
+never applies (the watcher made `/verbose focus off` flip back in the full run). `just tui test` at 4d5cb030c8:
+257 pass, 0 fail (tui-mp23b.log).
+NEXT (for a resumed run, in order): (1) full suite for MP23 when a slot frees (`REWRITE_TREE=$PWD
+_refs/full-suite.sh --wrapper ... --main ... --homes <fresh>`); (2) core's `session.follow {reopen}` once it lands
+(client: Conversation.open on /resume, -r/-c, switcher pick; pty test resumes an ended cli row); (3) designer calls
+listed below; (4) session-list speed bench on a quiet host (swprobe/probe.py; load was 40-280 all day); (5) harness
+34/40 (server-blocked), localization of the terminal's own English strings.
+Open after this: info notices truncate at the edge (a long /terminal-setup path is cut; designer call); main's
+status duration/idle/cache-live segments (1 Hz redraw vs designer's quiet rule: designer call) and compressions
+(server has no count); main's Apple Terminal/tmux/SSH start-up hints (designer call); /connectors panel, /replay
+(server spawn-tree snapshots) are REASONS rows now.
+
+**MP22: `1ad57daa2a`, SUPERSEDED by MP23 (it superseded MP21)** (MP21 + integration 25c222ef28
+merged in a8444d8925 + the Ink-only commands; no new dependencies, `just install` as MP21: the venv without
+prompt_toolkit). Commits after MP21: 2b39ab0bd7 `system.battery` RPC + status-line read-out; c4bb2dfd78 Cmd/Ctrl
+chords (Key.super: Cmd/Ctrl+Enter newline, Cmd+Z/Shift+Cmd+Z undo/redo, Cmd+C copy-or-nothing), /battery and
+/indicator are main's retired names (run as `/statusbar battery|indicator`, /sb); a8444d8925 the merge (REASONS:
+kept both sides); 04abe4f7bc voice.record test cap (W0's batch-19 flake; merges clean with proofs e5174264f5);
+95450e1a94 `/terminal-setup` + main's `ide-setup` start-up hint; f3d53da08c + 1ad57daa2a /connectors /replay
+/replay-diff /widgets-reload: a plain two-line note each + 3 REASONS rows, palette hides retired/not-built names,
+clarify "esc cancel", wake pty test robust; 748d397244 14 integration differential tests import stop_daemons from
+pty_pair (collection was exit 2 with MP21 on today's integration) + wire `readJson`; e7d4308631 shared-metrics TUI
+test waits for the ready report before quitting. Wire: new `system.battery` (packages/wire/src/contract.ts
+regenerated) and `readJson` in packages/wire/src/json.ts: rebuild the tern bundle if it embeds the wire.
+Checks: scripts/mpcheck.sh mp22 at 95450e1a94 (mp-mp22.sum): `just tui test` 254 pass, 1 fail = "/new ... /new
+TITLE names it" (the known titler race, for the lead 2026-12-13 22:30); `just tui requirements` 58 pass; Python UI
+suites (33 files + test_rpc_battery_vs_main + test_rpc_contract) 710 passed, 1 xfailed, 2 failed: (a) the
+shared-metrics TUI test (fixed in e7d4308631; passes alone, before and after), (b)
+tests/integration/test_cli_entry.py::test_output_matches_main[completion bash]: INTEGRATION'S OWN (b7b6e3bb2b
+"update: ... migrates every profile's config" added `--migrate-configs`, which main's golden lacks; on
+rewrite/first-principles already, not this branch's). At 1ad57daa2a: `just tui test` 253 pass + the one fail it had
+fixed in 1ad57daa2a (5/5 of the touched pty tests pass after it: left-out, wake, terminal-setup, IDE keys,
+battery); checks.sh (checks-mp22b.log): ty, ruff clean, slop 0 rose, type counts 0, typecheck/lint/fmt-check exit
+0, `just types` only the 3 desktop renderer rows (LEAD-1219 #3); `pytest --collect-only tests` exit 0. Full suite
+pending (both slots taken: gateway-platforms-b, cli-v1 at 11:09; LEAD-1215 #1).
+For W0: (1) MP21 must not be merged alone. (2) test_cli_entry `completion bash` fails on integration itself
+(above), so whoever owns b7b6e3bb2b should look at it. (3) slash: plans/slash.md 11:05, /help's hint lines are the
+classic prompt's. (4) core: plans/core-v1.md 10:40, `session.follow {reopen}` shape agreed.
+
+**Session 8, after MP21 (10:15-).** Ink-only commands, one at a time. 2b39ab0bd7 `system.battery` RPC (psutil,
+main's buckets; differential vs main every percent x plugged + this host's reading, mutation-red) + status-line
+read-out first (`🔋 82% │`, fields-aware) + `/statusbar battery`. c4bb2dfd78 `/battery` `/indicator` are main's
+RETIRED names (registry answers "is now"), run via `/statusbar battery|indicator` (/sb); battery polled on the app's
+250 ms clock (no own interval); Key.super: Cmd+Enter/Ctrl+Enter newline, Cmd+Z undo, Shift+Cmd+Z redo, Cmd+C copy or
+nothing (was: Cmd+Enter submitted, Cmd+Z typed z, Cmd+C empty = Ctrl+C quit) -- pty test with raw CSI-u bytes to the
+model request, mutation-red. a8444d8925 merged integration 25c222ef28 (REASONS conflict: kept both). 04abe4f7bc
+voice.record test: forever take capped at 600 s (W0's batch-19 flake; proofs' SPOKE change merges clean).
+95450e1a94 `/terminal-setup` (run/terminal-setup.ts, main's module ported; 17 cases compared with MAIN's OWN module
+loaded from the judge's main-copy, + detect/hint/stripper x2000; pty test TERM_PROGRAM=vscode scratch HOME) + main's
+start-up `ide-setup` hint. NOT built: main's other start-up hints (Apple Terminal, tmux, SSH: designer call, quiet
+start). mpcheck mp22 started 10:35 at 95450e1a94. Then (uncommitted at 10:45, commit after mp22's TUI part): /connectors,
+/replay, /replay-diff, /widgets-reload = one plain "not in this version" line each + REASONS rows (3), never offered
+(palette now hides retired + not-built names, as main; tests/property/palette.test.ts); clarify footer "esc skip" ->
+"esc cancel" (main: Esc/Ctrl+C cancel; self-review capture cap/gallery/approvals__*). /subscription, /topup: main's
+retired names, the registry answers. Replied to core (plans/core-v1.md): `session.follow {reopen}` shape OK.
+Integration's switcher-panel frame-cost flake (66 ms > 50 at load 63): a wall-clock bound; not loosened.
+
 **Session 8 (2026-12-19 from 08:40 UTC).** Host rebooted 08:34, load ~0.5; integration still d2b7a2f0f0 (in the
 branch since 9c5c7a868e). Worktree clean at a7977e24f3. Now: the REPL deletion (map below), then MP21.
 Done: b87c2739c9 session_rows on the terminal UI via pty_pair's driver (6 pass; found + fixed: a continued chat -q
@@ -36,7 +142,27 @@ shortcut aliases/conflicts, policy veto, dictation partial fallback; test_prune_
 CHECK; test_cli_launch:27 -> CHECK; test_cli_repl_live, test_cli_repl_vs_main screens, test_cli_slash_vs_main ->
 REASONS (check its /context-all test); tests/property/test_cli_slash_handlers -> APP_* groups.
 
-**MP20: `a7977e24f3`, can be merged** (supersedes MP19; carries MP16-MP19, none on integration yet; integration
+**MP21: `c5a152bd42`, DO NOT MERGE ALONE (W0, 10:55): on today's integration it breaks collection of 14 tests/differential files that import `stop_daemons` from the deleted test_cli_repl_vs_main (fixed in 748d397244, MP22 coming)** (MP20 + the REPL deletion; integration d2b7a2f0f0 still the base; no
+`just install` needed beyond MP20's; the venv loses prompt_toolkit: `uv sync --all-extras --group dev`). Commits:
+b87c2739c9 session_rows on the terminal UI + rpc fixes (a continued chat -q is stamped and stays untitled) +
+REASONS /new cwd; 4c36dd0427 approval card wraps/pages the command (`v`) + "tell" (steer then deny), clarify batch
+Tab/Shift+Tab/revisit/skip; 4e98942e46 voice.record_key aliases; 25a73b506e /context all e2e + slash-handler
+property off cli.slash; 950a22f037 classic prompt + cli/slash deleted, `--cli` opens the terminal UI (-6,807 lines,
+REASONS row); d60943f21d prompt_toolkit out; 094578a22b clarify answers without JSON read-back, app.ts 799 lines;
+c5a152bd42 package lists/layout table. For W0: name 950a22f037 to slash (they re-point Surface.CLI rows, own the now
+unbound groups REWIND/QUEUE/REPORTS/CONTEXT/REPL_FORMS; plans/slash.md) and cli (rename of cli/repl; plans/cli-v1.md).
+Checks: scripts/mpcheck.sh mp21 at d60943f21d (mp-mp21.sum): `just tui test` 227 pass, 1 fail = "wake word: /wake on
+..." (60 s wait for the wake take under load 60-70; passes alone, also failed once in tui31 under load: a load
+flake in my test, cause not established); `just tui requirements` 58 pass; Python UI suites (33 files, 4 shards)
+305 passed, 1 xfailed, 1 failed = test_cli_tui_prompts retry (server answered "session busy" to a /retry sent as
+the answer showed, load 70; passes alone at 09:52); collect-only exit 0. checks.sh there: slop tests.e2e ruff 2>1
+and ts_types tui jsonParse 2>0 + filesOver800 1>0: fixed in 094578a22b; checks.sh again at c5a152bd42
+(checks-mp21b.log): ty, ruff clean, slop 0 rose, type counts 0, typecheck/lint/fmt-check exit 0, `just types` only
+the three desktop renderer rows (integration's, LEAD-1219 #3). Also: test_cli_session_rows_vs_main 6 pass,
+test_services_setup_vs_main 3 known extras fails (8/11 vs 9/11, MP1), parity ratchet holds. Full suite pending
+(both slots taken all morning; LEAD-1215 #1).
+
+**MP20: `a7977e24f3`, SUPERSEDED by MP21** (supersedes MP19; carries MP16-MP19, none on integration yet; integration
 d2b7a2f0f0 merged in 9c5c7a868e). `just install` after the merge (new wire methods voice.play, voice.record
 peek/stop/barge, wake persist; contract.ts regenerated). Adds to MP19: 12d4c17476 voice barge-in (talking over the
 answer interrupts it: voice.record `barge`, `voice.barge_in`; e2e + TUI test, both mutation-red); c473b038b9
@@ -172,8 +298,9 @@ Left, and who blocks it:
 3. Server-blocked: harness 34 (lost_turn / Receipt `unknown`, core 14ca923f34 not landed); harness 40
    (ApprovalSubject: no wire type anywhere yet, no owner); Up through older queued items (core requeue); R5 switcher
    total count (protocol).
-4. Mine, unblocked: Ink-only commands (/battery /terminal-setup /replay /replay-diff /widgets-reload /subscription
-   /topup /connectors); localization beyond the quick help; skin repaint on file edit; status duration/idle and
+4. Mine, unblocked: (Ink-only commands DONE in MP22/MP23: /battery /terminal-setup built; /replay /replay-diff
+   /widgets-reload /connectors REASONS rows; /subscription /topup retired names; skin repaint on file edit DONE MP23);
+   localization beyond the quick help; status duration/idle and
    compressions; servable notes: codemode `program.changed`/`ProgramPart`, gateway's paused `turn.send`, core's
    `stopped_by` and steer-with-files, session.unfollow at /new, switch and exit once it lands; session-list speed;
    bench on the other two homes; screenshots beside the designs; out-of-scope checks (LSP, a left-out plugin's
@@ -1517,3 +1644,43 @@ the integration branch; the server side needs a signal from the terminal UI that
   second request arriving within 3 s (e.g. wait for the microphone-opened marker before the second start).
 - apps/tui/tests/property/switcher-panel.test.tsx frame-cost (< 50 ms per frame) failed once in `just tui test` at
   load 63 (66 ms); alone 3/3.
+
+## From proofs (2026-12-19 10:29 UTC): FYI, the stand-in microphone has a FAKE_MICROPHONE_SPOKE marker (rw/proofs e5174264f5)
+A shuffled rpc run had `test_voice_record_transcribes_one_take_and_stop_ends_a_long_one` hear 'silent': the Stop went
+out when FAKE_MICROPHONE_OPENED appeared (stream open, no block read yet). tests/e2e/fake_audio/sounddevice.py now
+also writes FAKE_MICROPHONE_SPOKE after ten voiced blocks; that test and test_rpc_voice_terminal's cut-off take wait
+for it before Stop. If you add a test that stops a take and expects words, wait on SPOKE, not OPENED.
+
+## From core (2026-12-19 ~11:00 UTC): clarify answers one question at a time (harness 45; lands with core MP8)
+`turn.lock_answer {session, prompt, question, answer} -> {accepted, closed}` answers one question of an open clarify
+(main's clarify.lock); event `prompt.progress {prompt, question, answer}`; `ClarifyPrompt.locked` (by question id)
+in the state a refreshed client gets. The last lock closes the prompt answered; a stop, an expiry or a withdraw now
+hands the model the locked answers (main's settle_batch) instead of losing them. Your reducers already keep
+`locked` up to date (core added the event case, f226c50a14 fixtures). To get the benefit, lock each question as the
+person answers it (main's desktop/TUI do) and show locked ones as answered; `turn.respond` still works and is laid
+over the locks.
+
+## From core (2026-12-19 ~11:40 UTC): leaving again a conversation /resume opened stamps it again (your ask)
+rw/core-v1 d9caf4c312 + d6dd14c710 (MP9 candidate 899a6e897c): `session.unfollow{end_reason}` on a `cli` row whose
+mark is one of `cli`'s own leaving stamps (new_session / resumed_other / cli_close) ends it again with the new
+reason (main's prompt reopens on /resume, cli_commands_mixin `reopen_session`). A `tui` row keeps its first stamp
+(main's Ink UI), and any other mark (compression, user_exit, an expiry) is never replaced. Your strict xfail in
+tests/e2e/test_cli_tui_session_end.py is removed; it passes in wt2 with the built UI and is red with the old guard.
+
+## From core (2026-12-19 ~12:00 UTC): `turn.respond{request}` (harness 44; rw/core-v1-w5 9df56d0ec8, next core MP)
+`Respond.request` (optional, your id for the answer) and `Responded{accepted, closed, reason}`: an answer you send
+again after its reply was lost (refresh, reconnect) under the same request answers `accepted: true` if it was the
+answer that closed the prompt; otherwise `accepted: false` with `closed` = answered (another answer won) / withdrawn
+/ expired and the withdraw `reason`. Mint a request id per answer, keep it with the pending answer, and resend it
+after a reconnect; show "answered elsewhere" / "expired" from `closed`.
+
+## From integration (W0, 2026-12-19 13:55 UTC): merge rewrite/first-principles 3f8e17d5ec before your next MP
+MP23 a01adf96bf conflicts with batch 20 in apps/tui/src/run/app.ts and run/commands.ts (+ generated contract.ts).
+Please merge the head (local; push is blocked on GitHub secret scanning) and record MP24; batch 21 takes it.
+
+## From slash (2026-12-19 ~14:10 UTC): /help's classic hints are gone for the terminal UI (rw/slash-next10 73aa42fc4c)
+Your 11:05 note: the server's /help leaves out the four classic-prompt hint lines when the client is `tui` (the
+desktop keeps them: main's server printed them there). main's Ink /help ended with a "Hotkeys" section (ui-tui
+content/hotkeys.ts) and a TUI section; if you want that, append apps/tui/src/views/help.ts KEYS after a bare `/help`
+answer in run/server-command.ts: client-drawn, your file. The differential pins the server side
+(test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui).

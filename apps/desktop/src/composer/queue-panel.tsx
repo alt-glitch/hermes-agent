@@ -45,13 +45,22 @@ export const QueuePanel = ({
   }
   return (
     <div className="composer-status" data-slot="status-section">
-      {interrupted.map(({ input, attachments, refused }) => (
+      {interrupted.map(({ input, attachments, refused, lost }) => (
         <div key={input.request} className="composer-queue-row" data-slot="interrupted-send">
           <Codicon name="warning" />
           <span className="composer-queue-text">
             {input.text || attachments.map(file => file.name).join(', ')}
           </span>
-          {refused ? (
+          {lost && (
+            <span className="composer-queue-note" data-slot="queue-lost-note">
+              {t.t('composer.queueLostNote')}
+            </span>
+          )}
+          {lost ? (
+            <button type="button" onClick={() => void live.sendAgain(input.request)}>
+              {t.t('common.retry')}
+            </button>
+          ) : refused ? (
             <button
               type="button"
               onClick={() => {
@@ -69,9 +78,24 @@ export const QueuePanel = ({
               {t.t('common.retry')}
             </button>
           )}
-          <button type="button" onClick={() => live.dismiss(input.request)}>
-            {t.t('statusStack.dismiss')}
-          </button>
+          {lost ? (
+            // main: Discard acknowledges the loss and lets the queued turns behind it run.
+            <button
+              data-slot="queue-lost-discard"
+              title={t.t('composer.queueLostDiscardTip')}
+              type="button"
+              onClick={() => {
+                live.dismiss(input.request)
+                if (paused) void live.resume().catch(() => undefined)
+              }}
+            >
+              {t.t('composer.queueLostDiscard')}
+            </button>
+          ) : (
+            <button type="button" onClick={() => live.dismiss(input.request)}>
+              {t.t('statusStack.dismiss')}
+            </button>
+          )}
         </div>
       ))}
       {entries.length > 0 && (

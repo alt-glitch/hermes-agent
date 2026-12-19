@@ -364,11 +364,16 @@ class _Router:
             self.close(home)
         return missed
 
-    def adopt(self, home: Home, files: Sequence[LogFile]) -> None:
-        """Add the files of *files* not yet written, undo a release of *home* and open its files."""
+    def adopt(self, home: Home, files: Sequence[LogFile], *, eager: bool = True) -> None:
+        """Add the files of *files* not yet written, undo a release of *home* and open its files (not *eager*:
+        `logs/` and each file are made by the first record that goes there)."""
         names = {spec.name for spec in self.files}
         self.files += tuple(spec for spec in files if spec.name not in names)
         self.released.discard(home.key)
+        if not eager:
+            if home.key == self.process.key and not self.live(home):
+                raise FileNotFoundError(f"Hermes home does not exist: {home.path}")
+            return
         if home.key == self.process.key and home.profile.is_default:
             os.makedirs(home.path / LOGS_DIR, exist_ok=True)
         elif not self.make_logs(home):
@@ -498,7 +503,7 @@ def is_set_up(home: Home | None = None) -> bool:
 
 
 def setup(home: Home, files: Sequence[LogFile], formatter: logging.Formatter, *,
-          root_level: int = logging.INFO, opener: Opener = rotating_file) -> Path:
+          root_level: int = logging.INFO, opener: Opener = rotating_file, eager: bool = True) -> Path:
     """Log for *home*; return its `logs/` directory. Idempotent.
 
     The first call makes *home* the process home (whose files take the records of unbound code and
@@ -506,7 +511,8 @@ def setup(home: Home, files: Sequence[LogFile], formatter: logging.Formatter, *,
     *formatter*, *opener* and *root_level* (the root logger's floor) count from that call only.
     A later call adds the files in *files* not yet written (gateway.log after the CLI's setup) and
     opens *home*'s files, undoing a `release()`. Raises FileNotFoundError when the first home is a
-    named profile that is not live."""
+    named profile that is not live (or, not *eager*, any home that is not). Not *eager*: *home*'s `logs/` and
+    files are made by the first record written there, so a command that logs nothing leaves no files."""
     global _installed
     line_buffer_stdout()
     with _lock:
@@ -514,11 +520,11 @@ def setup(home: Home, files: Sequence[LogFile], formatter: logging.Formatter, *,
         if installed is not None:
             router = installed.router
             if not is_set_up(home) or {spec.name for spec in files} - {spec.name for spec in router.files}:
-                _on_listener(installed, lambda: router.adopt(home, files)).value()
+                _on_listener(installed, lambda: router.adopt(home, files, eager=eager)).value()
                 installed.handler.setLevel(min(spec.level for spec in router.files))
             return home.path / LOGS_DIR
         router = _Router(home, files, formatter, opener)
-        router.adopt(home, ())
+        router.adopt(home, (), eager=eager)
         work: queue.SimpleQueue = queue.SimpleQueue()
         owner = Background("hermes-log")
         listener = owner.thread("listener", _listen, work, router)

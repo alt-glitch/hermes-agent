@@ -17,9 +17,10 @@ MAIN_RESUME = (
     "def hermes(*argv):\n"
     "    p = subprocess.run([sys.executable, '-m', 'hermes_cli.main', *argv], capture_output=True, text=True,"
     " timeout=300, stdin=subprocess.DEVNULL)\n"
-    "    return p.stdout\n"
-    "print(json.dumps({'list': hermes('sessions', 'list', '--all'),"
-    " 'resume': hermes('chat', '--resume', args['id'], '-q', 'And again?')}))")
+    "    return p.stdout, f'exit {p.returncode}: {p.stderr[-2000:]}'\n"
+    "(listed, _), (resumed, why) = hermes('sessions', 'list', '--all'), hermes('chat', '--resume', args['id'], '-q',"
+    " 'And again?')\n"
+    "print(json.dumps({'list': listed, 'resume': resumed, 'resume_stderr': why}))")
 
 
 @requires_baseline
@@ -58,6 +59,6 @@ def test_main_lists_and_resumes_our_session(tmp_path: Path) -> None:
         until(stopped, timeout=30, interval=0.1,
               why="Main's session gateway did not exit after the client disconnected")
     assert ours_id in seen["list"]
-    assert "Resumed fine." in seen["resume"]
+    assert "Resumed fine." in seen["resume"], seen["resume_stderr"]
     history = [{k: m.get(k) for k in ("role", "content")} for m in bodies[-1]["messages"][1:-1]]
     assert history == [{k: m.get(k) for k in ("role", "content")} for m in ours_last[1:]]

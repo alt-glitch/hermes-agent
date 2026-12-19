@@ -22,6 +22,8 @@ export interface ServerCommandHost {
   notice(text: string): void
   draft(text: string): void
   reread(): void
+  /** The commands offered changed (`/reload skills`): list them again for completion. */
+  relist(): void
   quit(): void
   checkDisk(): void
   open(id: SessionId): Promise<void>
@@ -75,6 +77,9 @@ function applyEffect(host: ServerCommandHost, effect: CommandResult['effect']): 
     case 'setting':
     case 'redraw':
       host.reread()
+      return
+    case 'commands':
+      host.relist()
       return
     case 'exit':
       host.quit()

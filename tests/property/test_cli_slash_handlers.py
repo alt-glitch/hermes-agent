@@ -94,9 +94,10 @@ class FakeHost:
 # and /skin left to the terminal UI, which draws the skins.
 SPEECH = Refused(None, "{command} needs a microphone.")
 TABLE: Table[FakeHost] = bind(FakeHost).table(
-    Surface.CLI, groups.BASE, groups.STOP, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
+    Surface.CLI, groups.BASE, groups.STOP, groups.STEER, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
     groups.REPORTS, groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
-    refused={"voice": SPEECH, "wake": SPEECH, **dict.fromkeys(("tools", "bg", "diff", "init"), NOT_BUILT)},
+    refused={"voice": SPEECH, "wake": SPEECH,
+             **dict.fromkeys(("tools", "bg", "diff", "init", "btw", "refine", "reload"), NOT_BUILT)},
     elsewhere=("skin",))  # the terminal UI's own (the skins are drawn there)
 
 
@@ -194,7 +195,7 @@ def _chat_table() -> Table[FakeHost]:
                                 groups.CHAT_PAUSE,
                                 elsewhere=("start", "approve", "deny", "sethome", "restart", "platforms", "approvals",
                                            "context", "queue", "retry", "status", "undo", "usage", "whoami", "diff",
-                                           "init", "busy"),
+                                           "init", "busy", "steer", "btw", "refine", "reload"),
                                 refused={"bg": NOT_BUILT})
 
 

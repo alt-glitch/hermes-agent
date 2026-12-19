@@ -11,6 +11,7 @@ Skipped unless `HERMES_MAIN` names `main`'s checkout. Differences that are inten
 before the comparison (`fold`), each with the `contracts/intended/REASONS.md` row that explains it.
 """
 
+import contextlib
 import http.client
 import json
 import os
@@ -226,12 +227,15 @@ def start(side: str, home: Path, root: Path, api_port: int) -> subprocess.Popen[
                 return proc
         except OSError:
             pass
-        assert proc.poll() is None and time.monotonic() < deadline, f"{side}'s API never answered"
+        if proc.poll() is not None or time.monotonic() >= deadline:
+            stop(proc)   # reaped here: a gateway that never answered must not outlive the test
+            raise AssertionError(f"{side}'s API never answered (its output: {root / 'gateway.out'})")
         time.sleep(0.2)
 
 
 def stop(proc: subprocess.Popen[bytes]) -> None:
-    os.killpg(proc.pid, signal.SIGINT)
+    with contextlib.suppress(ProcessLookupError):   # its whole group already exited
+        os.killpg(proc.pid, signal.SIGINT)
     try:
         proc.wait(60)
     except subprocess.TimeoutExpired:
