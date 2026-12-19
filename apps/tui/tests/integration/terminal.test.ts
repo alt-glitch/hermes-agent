@@ -1014,6 +1014,22 @@ test('/statusbar battery says what this machine reads and keeps the read-out on;
   await waitFor(pty, 'battery indicator off')
 }, 60_000)
 
+test("in VS Code's terminal: main's hint at start, and /terminal-setup writes the bindings to the IDE's file", async () => {
+  // a scratch HOME (the world's) and only the variable VS Code sets: never the person's own settings
+  const { pty, world } = await start('terminal-setup', [], { TERM_PROGRAM: 'vscode' })
+  await waitFor(pty, 'Detected vscode terminal · run /terminal-setup for best Cmd+Enter / undo parity')
+  await type(pty, '/terminal-setup emacs\r')
+  await waitFor(pty, 'usage: /terminal-setup [auto|vscode|cursor|windsurf]')
+  await type(pty, '/terminal-setup\r')
+  await waitFor(pty, 'restart the IDE terminal for the new keybindings to take effect')
+  expect(await text(pty)).toContain('Added 5 VS Code terminal keybindings in')
+  const file = join(world.root, 'user', '.config', 'Code', 'User', 'keybindings.json')
+  const written = JSON.parse(readFileSync(file, 'utf8')) as { key: string }[]
+  expect(written.map(b => b.key)).toEqual(['shift+enter', 'ctrl+enter', 'cmd+enter', 'cmd+z', 'shift+cmd+z'])
+  await type(pty, '/terminal-setup vscode\r')
+  await waitFor(pty, 'VS Code terminal keybindings already configured.')
+}, 60_000)
+
 test('/mouse turns mouse tracking off and on (main: a terminal keeps its own selection with it off)', async () => {
   const { pty } = await start('mouse', [])
   await waitFor(pty, '● ')

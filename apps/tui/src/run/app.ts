@@ -33,7 +33,7 @@ import { Asking, type Told } from './asking'
 import { BatteryWatch } from './battery'
 import { epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
 import { Menu } from './menu'
-import { clientCommand, palette, type ClientHost } from './commands'
+import { clientCommand, palette, startHints, type ClientHost } from './commands'
 import { Overlays } from './overlays'
 import { ComposerKeys } from './composer'
 import { prepare, runShell } from './shell'
@@ -239,9 +239,7 @@ export class TerminalApp {
     reread: () => this.readProfile(),
     busy: () => this.session.turn.kind === 'running',
     confirmsDestructive: () => this.settings.confirmDestructive && !this.launch.noConfirm,
-    confirm: ask => {
-      this.overlays.menu(new Confirm(ask, () => void this.updateWork(ask.onYes())))
-    },
+    confirm: ask => this.overlays.menu(new Confirm(ask, () => void this.updateWork(ask.onYes()))),
     strings: () => this.strings,
     setting: key => this.config.read(key),
     save: (key, value) => this.config.save(key, value),
@@ -341,6 +339,7 @@ export class TerminalApp {
     trace('ready')
     this.launched.ready(this.backend.client)
     this.checkDisk()
+    if (first) void startHints(this.host).then(() => this.render())
     if (!first || this.launch.seed === null) return
     await this.inputs.sendSeed(this.create(), this.launch.seed)
     this.render()

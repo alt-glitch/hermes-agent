@@ -8,6 +8,7 @@ import type { Command, Json } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
 import type { BatteryWatch } from './battery'
+import { configure, configureDetected, IDES, setupHint, type Where } from './terminal-setup'
 import type { Voice } from './voice'
 import type { Wake } from './wake'
 import { INDICATOR_STYLES } from './settings'
@@ -116,6 +117,19 @@ function density(host: ClientHost, word: string): void {
   const now = host.compact(on)
   host.note('info', s.t('slashCmd.core.density.state', now ? 'on' : 'off'))
   void host.save('display.tui_compact', now) // main's `/density` keeps it (config.set density)
+}
+
+/** The terminal this runs in, as `/terminal-setup` reads it (main reads `process.env` and the platform too). */
+const here = (host: ClientHost): Where => ({
+  env: process.env,
+  platform: process.platform,
+  home: host.userHome(),
+})
+
+/** main's start-up `ide-setup` hint (lib/terminalParity.ts): an IDE terminal here whose bindings are not written. */
+export async function startHints(host: ClientHost): Promise<void> {
+  const ide = await setupHint(here(host)).catch(() => null)
+  if (ide !== null) host.note('info', host.strings().t('libText.terminalParity.ideSetup', ide))
 }
 
 /** `/statusbar indicator [kaomoji|emoji|unicode|ascii]`: the busy indicator, said or saved. */
@@ -271,6 +285,22 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       ),
     )
   }),
+  'terminal-setup': command(
+    'configure IDE terminal keybindings for multiline + undo/redo',
+    async (host, word) => {
+      const s = host.strings()
+      const target = word.toLowerCase()
+      const ide = IDES.find(known => known === target)
+      if (target !== '' && target !== 'auto' && ide === undefined)
+        return host.note('info', s.t('slashCmd.core.terminalSetup.usage'))
+      const done = await (ide === undefined
+        ? configureDetected(here(host), s)
+        : configure(ide, here(host), s))
+      host.note('info', done.message)
+      if (done.restart) host.note('info', s.t('slashCmd.core.terminalSetup.restartIde'))
+    },
+    '[auto|vscode|cursor|windsurf]',
+  ),
   statusbar: command(
     'Toggle the context/model status bar; battery [on|off|status], indicator [kaomoji|emoji|unicode|ascii]',
     (host, args) => {
