@@ -2,7 +2,8 @@ import { reportFailure } from '../notify/toasts'
 import type { Project } from '@hermes/wire'
 import { owner } from '../core/ids'
 import type { ProfileTransfer } from '../profiles/transfer'
-import type { Page, Route } from '../app/routes'
+import { placementOf, type Page, type Route } from '../app/routes'
+import type { PageDirection } from '../conversation/thread-paging'
 import type { Services } from '../app/services'
 import type { Store } from '../core/store'
 import type { FindRequest } from './find'
@@ -78,8 +79,26 @@ export const startAgentChat = (
   requestAnimationFrame(focusComposer)
 }
 
+/**
+ * PageUp/PageDown for the focused tab's thread. A page drawn in place of the chats (Settings,
+ * Connections) keeps the key for its own scroll: false. A pane with no thread (a new chat) takes
+ * the key and nothing moves, as main's request to a session with no transcript.
+ */
+const pageThread = ({ services }: CommandContext, direction: PageDirection): boolean => {
+  const route = services.route.get()
+  if (route.kind === 'page' && placementOf(route.page) !== 'chat') return false
+  services.workspace.tabs.active.get().page.set({ direction })
+  return true
+}
+
+/**
+ * A command's act. `false`: the press is not this command's where the keyboard is now, so the
+ * key keeps its own meaning there.
+ */
+export type Run = (ctx: CommandContext) => boolean | void
+
 /** Shared actions for keyboard shortcuts and command palette rows. */
-export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
+export const RUNS: Readonly<Record<string, Run>> = {
   'plugins.reload': ({ services }) => {
     void services.desktopPlugins.reload().then(() => {
       const current = services.desktopPlugins.state.get()
@@ -224,6 +243,8 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'view.closeTerminal': ctx => terminalAction(ctx.services, 'close'),
   'view.toggleSidebar': ctx => flip(ctx, 'chatsOpen'),
   'composer.focus': ctx => ctx.focusComposer(),
+  'conversation.scrollPageUp': ctx => pageThread(ctx, -1),
+  'conversation.scrollPageDown': ctx => pageThread(ctx, 1),
   'cc.update': ctx => ctx.services.updates.open.set(true),
   'cc.restart': ctx => ctx.services.confirmRestart.set(true),
 }

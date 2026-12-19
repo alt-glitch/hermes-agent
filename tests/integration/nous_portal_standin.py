@@ -108,8 +108,8 @@ class PortalStandIn:
                 self.grant = str((asked or {}).get("scope") or "")
                 return Answer(200, "<html>Approved</html>")
             case "GET", "/api/billing/state":
-                return Answer(200, {"org": ORG, "balanceUsd": "12.50", "autoReload": {"enabled": False},
-                                    **({"keepGoingOnCredits": self.keep_going} if self.remote_spending else {})})
+                keep_going = {"keepGoingOnCredits": {"enabled": self.keep_going}} if self.remote_spending else {}
+                return Answer(200, {"org": ORG, "balanceUsd": "12.50", "autoReload": {"enabled": False}, **keep_going})
             case "PATCH", "/api/billing/keep-going-on-credits" if self.remote_spending:
                 if "billing:manage" not in _scope(self.seen[-1].bearer).split():
                     return Answer(403, {"error": "insufficient_scope"})

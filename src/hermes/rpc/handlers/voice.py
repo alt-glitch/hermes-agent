@@ -16,7 +16,7 @@ from hermes.rpc import voice_types as vt
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail
 from hermes.tools.media.stt import HomeSpeech
-from hermes.tools.media.tts import spoken_text, strip_reasoning
+from hermes.tools.media.tts import account_voices, spoken_text, strip_reasoning
 from hermes.tools.net import Http, HttpError, TooLarge
 
 if TYPE_CHECKING:
@@ -83,6 +83,21 @@ def _resolve(home: Home, environ: dict[str, str]) -> _Live:
                                 available=bool(key), model=live.model.strip() or "gpt-live-1",
                                 voice=live.voice.strip() or "marin")
     return _Live(status, endpoint, key, f"{_PERSONA}\n\n{live.instructions.strip()}".rstrip())
+
+
+def elevenlabs_voices(call: Call[Services], params: m.Empty) -> vt.ElevenLabsVoices:
+    """The profile's ElevenLabs key (its .env, else the environment) asks for the account's voices."""
+    home = call.services.home
+    environ = config_files.environ(home)
+    if not (key := environ.get("ELEVENLABS_API_KEY", "").strip()):
+        return vt.ElevenLabsVoices(available=False, voices=(), error="")
+    tts = config_files.read(home).user.get("tts")
+    own = tts.get("elevenlabs") if isinstance(tts, dict) else None
+    base_url = own.get("base_url") if isinstance(own, dict) else None
+    found = account_voices(base_url if isinstance(base_url, str) else "", key, environ)
+    check_owner(call)
+    return vt.ElevenLabsVoices(available=not found.refused, error=found.refused,
+                               voices=tuple(vt.ElevenLabsVoice(voice_id=i, label=label) for i, label in found.voices))
 
 
 def render(call: Call[Services], params: m.Speak) -> m.Transcription:

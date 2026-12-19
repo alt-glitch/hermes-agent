@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from hermes_plugin import Plugin, ToolCall
 
-from . import bridge, pairing
+from . import bridge, pairing, push
 from .profile import Profile
 
 log = logging.getLogger(__name__)
@@ -132,6 +132,13 @@ def _wake(home: Profile, device_id: str) -> str:
         return "Background refresh unavailable; Hermes Agent will fetch this request when opened."
 
 
+def _can_defer(call: ToolCall) -> bool:
+    """Whether this call may schedule a follow-up (main's can_defer_in_current_run): outside a cron run it may;
+    inside one (a follow-up carries the device tools, so it could chain the next) only when the profile lets cron
+    runs schedule jobs (`cron.allow_agent_scheduling`)."""
+    return "cron" not in (call.platform, call.surface) or call.plugin.cron.scheduling_allowed()
+
+
 @_guarded
 def list_devices(args: dict, call: ToolCall) -> str:
     store = _store(call.plugin)
@@ -169,6 +176,14 @@ def device_request(args: dict, call: ToolCall) -> str:
             result["message"] = ("Request saved, not completed. Use mobile_request_result with this ID; do not repeat "
                                  "a write with a new idempotency key.")
             result["wake_status"] = wake_status
+            followups = push.followups(call.plugin)
+            if (args.get("notify_when_ready", True) and followups is not None and _can_defer(call)
+                    and push.can_deliver_followup(call.plugin)):
+                task = push.TURNS.task(call.session_id) or f"Report the result of {operation}."
+                store.defer_reply(request["id"], task, str(call.plugin.home))
+                followups.at_deadline(store, request["id"])
+                result["followup"] = ("A one-shot Hermes reply will be scheduled after the result arrives or the "
+                                      "request expires.")
         return dumps(_with_current_access(store, result))
     except bridge.AccessUnavailable as error:
         if error.update_required:

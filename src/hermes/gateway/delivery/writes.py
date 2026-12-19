@@ -39,6 +39,7 @@ from hermes.gateway.types import (
     Buttons,
     ChatRef,
     MediaKind,
+    Origin,
     OutApproval,
     Outbound,
     Outcome,
@@ -165,13 +166,13 @@ class Lane:
             await self._sleep(wait.seconds if wait is not None else RETRY_GAPS[attempt - 1])
 
     async def attach(self, target: ReplyTarget, path: str, kind: MediaKind, caption: str | None = None, *,
-                     key: str = "") -> SendResult | None:
+                     key: str = "", origin: Origin | None = None) -> SendResult | None:
         """One file as this platform sends its *kind* (a document where it has no such kind); None when it
-        takes neither (nothing is written)."""
+        takes neither (nothing is written). *origin*: a scheduled job's file (`Outbound.origin`)."""
         kind = kind if kind in self.caps.files else MediaKind.DOCUMENT
         if kind not in self.caps.files:
             return None
-        out = Outbound(target, key=key or f"file:{path}", file=OutFile(path, kind, caption))
+        out = Outbound(target, key=key or f"file:{path}", file=OutFile(path, kind, caption), origin=origin)
         return await self.write(lambda: self.adapter.send(out), target.chat)
 
 
@@ -200,6 +201,7 @@ class Reply:
     buttons: Buttons = ()          # under the last part
     approval: OutApproval | None = None   # the card's parts, for an adapter that draws it (one part only)
     wanted: int = 0
+    origin: Origin | None = None   # a scheduled job's delivery (`Outbound.origin`)
 
     async def show(self, text: str, *, final: bool) -> bool:
         """Make the chat show *text* as this reply. True when every part is known to be shown."""
@@ -297,4 +299,4 @@ class Reply:
         last = index == self.wanted - 1
         return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
                         silent=self.silent, buttons=self.buttons if last else (),
-                        native=self.approval if self.wanted == 1 else None)
+                        native=self.approval if self.wanted == 1 else None, origin=self.origin)

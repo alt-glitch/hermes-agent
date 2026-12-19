@@ -279,6 +279,15 @@ class ImageLinks(enum.StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Origin:
+    """(1.6) What produced a message the gateway sends on its own: a scheduled job's run. `session_id` is the run's
+    own conversation when the message is its answer, "" for a notice about it (a failure)."""
+
+    job_id: str
+    session_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Outbound:
     """One platform message to send or edit into. `text` is Markdown as the model wrote it,
     already cut to fit (`AdapterCaps.max_len` after the adapter's rendering); the adapter renders
@@ -286,7 +295,8 @@ class Outbound:
     outcome (`AdapterCaps.resolves`). `native`: what this message is, for an adapter that draws it in its
     platform's own way: a picture the reply links (`ImageLinks.NATIVE`, sent with no text), several pictures
     as one message (`OutPictures`, no text), or an approval card (`text` holds the same card as Markdown for
-    every other adapter)."""
+    every other adapter). `origin` (1.6): set on a scheduled job's delivery, None for a reply in a
+    conversation."""
 
     target: ReplyTarget
     text: str = ""
@@ -295,6 +305,7 @@ class Outbound:
     file: OutFile | None = None
     silent: bool = False
     native: OutImage | OutPictures | OutApproval | None = None
+    origin: Origin | None = None
 
 
 class Outcome(enum.StrEnum):

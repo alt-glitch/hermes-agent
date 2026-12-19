@@ -178,10 +178,13 @@ def test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts(setup
         code, out = _update(tree, home)
         assert code == 0, out
         calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
-        assert calls == [" --ignore-user-config config path", f"{home} update --migrate-configs",
-                         f"{home} update --prepare-plugins", f"{home} gateway restart --detach"], calls
+        assert calls == [" --ignore-user-config config path", f"{home} update --sync-skills",
+                         f"{home} update --migrate-configs", f"{home} update --prepare-plugins",
+                         f"{home} gateway restart --detach"], calls
         receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
         assert [s["ok"] for s in receipt["steps"] if s["name"] == "plugin_dependencies"] == [True]
+        assert [s["name"] for s in receipt["steps"]].index("profile_sync") < [
+            s["name"] for s in receipt["steps"]].index("config_migration")
     finally:
         gateway.kill()
         gateway.wait()
@@ -823,7 +826,9 @@ def test_the_new_code_migrates_every_profile_before_the_safety_nets(setup: tuple
     # main's order: the state.db guard, then the config pass
     assert lines.index("✓ Code updated!") < lines.index("state.db checked") < lines.index("drop-jobs-on-migrate")
     calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
-    assert calls[:2] == [" --ignore-user-config config path", f"{home} update --migrate-configs"], calls
+    # main's order: the bundled skills (profile_sync), then the config pass
+    assert calls[:3] == [" --ignore-user-config config path", f"{home} update --sync-skills",
+                         f"{home} update --migrate-configs"], calls
     assert "drop-jobs-on-migrate" in lines  # the child's own lines, unindented (main's screen)
     restored = next(i for i, line in enumerate(lines) if "lost jobs during this update" in line)
     finished = next(i for i, line in enumerate(lines) if "Update complete" in line)
@@ -875,3 +880,134 @@ def test_a_checkout_git_rejects_gets_the_installer_repair(setup: tuple[Path, Pat
     assert code == 1, out
     assert f"✗ This Hermes checkout's git data is damaged (git no longer recognizes {tree.root / '.git'})" in out
     assert "  fatal: not a git repository" in out
+
+
+def _upstream(work: Path, tree: Tree) -> Path:
+    """A second bare repository standing for the official one, at origin's `main`, added to the user's checkout as
+    `upstream` (the remote `main`'s update offers a fork)."""
+    upstream = work.parent / "upstream.git"
+    _git(work.parent, "clone", "-q", "--bare", str(work.parent / "origin.git"), str(upstream))
+    _git(work, "remote", "add", "up", str(upstream))
+    _git(tree.root, "remote", "add", "upstream", str(upstream))
+    return upstream
+
+
+def _commit_upstream(work: Path, mode: str, note: str) -> str:
+    """A commit only the official repository has (the fork's origin trails it)."""
+    (work / "MODE").write_text(mode + "\n")
+    (work / "NOTES").write_text((work / "NOTES").read_text() + note + "\n")
+    _git(work, "commit", "-qam", note)
+    _git(work, "push", "-q", "up", "HEAD:main")
+    return _git(work, "rev-parse", "HEAD")
+
+
+def test_a_fork_trailing_upstream_is_an_update_with_its_install_and_restart(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` #73108: a fork whose origin matched the checkout but trailed upstream pulled upstream's commits,
+    said "Already up to date!" and restarted nothing (a gateway ran old modules beside new ones). Here upstream's
+    commit is the target: installed, verified, the gateway restarted on it, then the fork's origin pushed."""
+    work, home, tree = setup
+    _upstream(work, tree)
+    target = _commit_upstream(work, "ok", "only upstream")
+    gateway = subprocess.Popen(["sleep", "30"])
+    try:
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "running", "pid": {gateway.pid}}}')
+        code, out = _update(tree, home)
+    finally:
+        gateway.kill()
+        gateway.wait()
+    assert code == 0, out
+    assert tree.head() == target and "✓ Update complete!" in out and "up to date" not in out.lower(), out
+    assert "→ Fork is 1 commit(s) behind upstream" in out and "  ✓ Fork synced with upstream" in out, out
+    calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+    assert calls.count(f"{home} gateway restart --detach") == 1, calls
+    assert _git(work.parent / "origin.git", "rev-parse", "main") == target  # the fork caught up, after verify
+    again, out = _update(tree, home)
+    assert again == 0 and "✓ Already up to date." in out and "  ✓ Fork is up to date with upstream" in out, out
+
+
+def test_a_broken_upstream_commit_is_rolled_back_and_never_reaches_the_fork(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` cc1b5e2add / a0c51c6dc8: only a validated update is pushed to the fork; one whose new code does not
+    answer goes back to the old code and leaves the fork's origin where it was."""
+    work, home, tree = setup
+    before = tree.head()
+    _upstream(work, tree)
+    _commit_upstream(work, "fail-verify", "broken upstream")
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert tree.head() == before and "is back on" in out and "Syncing fork" not in out, out
+    assert _git(work.parent / "origin.git", "rev-parse", "main") == before
+
+
+def test_a_fork_with_nobody_to_ask_says_the_official_repo_was_not_checked(setup: tuple[Path, Path, Tree]) -> None:
+    """`main` b33fa127d2 / be284cf5c0: no terminal (or `--yes`, or a chat) never asks, adds a remote or remembers a
+    decline, and an up-to-date fork says upstream was not consulted."""
+    _work, home, tree = setup
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert "  Skipping upstream setup (non-interactive run)." in out
+    assert "✓ Up to date with your fork (official repo not checked)." in out
+    assert tree.git("remote", "get-url", "upstream").returncode != 0 and not (home / ".skip_upstream_prompt").exists()
+
+
+def test_a_declined_upstream_is_not_offered_again(setup: tuple[Path, Path, Tree]) -> None:
+    _work, home, tree = setup
+    asked: list[str] = []
+
+    def no(question: str) -> str:
+        asked.append(question)
+        return "n"
+
+    for _ in range(2):
+        lines: list[str] = []
+        assert update(_run(tree, home)._replace(ask=no), lines.append) == 0
+    assert len(asked) == 1 and (home / ".skip_upstream_prompt").exists()
+    assert "✓ Up to date with your fork (official repo not checked)." in "\n".join(lines)
+
+
+def test_the_fork_receives_the_verified_commit_not_a_stale_local_main(setup: tuple[Path, Path, Tree]) -> None:
+    """Updated in place on a branch of the person's (unmerged into the fork, an ancestor of upstream's), while the
+    local `main` still sits on an older commit: the fork's `main` moves to the commit the update verified, never
+    back to that stale local `main` (a push of the branch named `main` under a lease would have rewound it)."""
+    work, home, tree = setup
+    stale = tree.head()
+    _upstream(work, tree)
+    first = _commit_upstream(work, "ok", "upstream one")
+    _git(work, "push", "-q", "origin", "HEAD:main")  # the fork caught up with that one earlier
+    _git(tree.root, "fetch", "-q", "origin")
+    second = _commit_upstream(work, "ok", "upstream two")
+    _git(tree.root, "fetch", "-q", "upstream")
+    _git(tree.root, "checkout", "-q", "-b", "feature", second)  # ahead of the fork, behind upstream
+    target = _commit_upstream(work, "ok", "upstream three")
+    assert _git(tree.root, "rev-parse", "main") == stale and first != stale
+    code, out = _update(tree, home, parked=IN_PLACE)
+    assert code == 0, out
+    assert tree.head() == target and _git(tree.root, "branch", "--show-current") == "feature", out
+    assert "  ✓ Fork synced with upstream" in out, out
+    assert _git(work.parent / "origin.git", "rev-parse", "main") == target
+
+
+def test_the_desktops_check_offers_what_the_update_would_install_on_a_fork(setup: tuple[Path, Path, Tree]) -> None:
+    """`--check --json` (the desktop's form) on a fork following upstream: available when the fork trails upstream
+    with nothing of its own, naming upstream's commit; not available when the fork has commits upstream lacks,
+    since `hermes update` keeps those and stays (the text form still counts the commits behind upstream/main, as
+    `main` prints it)."""
+    work, home, tree = setup
+    _upstream(work, tree)
+    target = _commit_upstream(work, "ok", "only upstream")
+
+    def json_check() -> dict[str, object]:
+        lines: list[str] = []
+        assert check(tree, "main", "main", "0.0.0", lines.append, as_json=True, fork_install=True) == 0
+        return json.loads(lines[-1])
+
+    assert json_check() == {"available": True, "current": "0.0.0", "latest": tree.short(target)}
+    _git(work, "checkout", "-q", "HEAD~1")
+    _commit(work, "ok", "the fork's own")  # pushed to the fork's origin only
+    _git(tree.root, "fetch", "-q", "origin")
+    _git(tree.root, "merge", "-q", "--ff-only", "origin/main")
+    assert json_check()["available"] is False
+    code, out = _update(tree, home)
+    assert code == 0 and "Your fork has 1 commit(s) not on upstream." in out and "✓ Already up to date." in out, out
+    lines: list[str] = []
+    check(tree, "main", "main", "0.0.0", lines.append, as_json=False, fork_install=True)
+    assert "⚕ Update available: 1 commit behind upstream/main." in lines

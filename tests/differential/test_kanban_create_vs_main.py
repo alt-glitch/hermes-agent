@@ -115,16 +115,14 @@ def _fresh(home: Path) -> None:
     shutil.rmtree(home / "kanban", ignore_errors=True)
 
 
-@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(st.data())
-def test_create_as_main(homes, data) -> None:  # type: ignore[no-untyped-def]
-    root = homes
-    work, built = root / "work", root / "built"
+def _compare(root: Path, extra: list[str]) -> None:
+    """`kanban create` with *extra* under a fresh parent card, on copies of one board: same exit, words and row."""
+    built = root / "built"
     _fresh(built)
     code, out, err = _run("main", built, ["kanban", "create", "parent card", "--json"])
     assert code == 0, err
     parent = json.loads(out)["id"]
-    argv = ["kanban", "create", "the card", *data.draw(options(str(work))), "--parent", parent, "--json"]
+    argv = ["kanban", "create", "the card", *extra, "--parent", parent, "--json"]
     seen = []
     for side in ("main", "new"):
         home = root / side
@@ -144,3 +142,29 @@ def test_create_as_main(homes, data) -> None:  # type: ignore[no-untyped-def]
                  if code == 0 else clean(out))
         seen.append((code, shown, clean(err).strip().splitlines()[-1:] if code else [], stored))
     assert seen[0] == seen[1], (argv, seen)
+
+
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(st.data())
+def test_create_as_main(homes, data) -> None:  # type: ignore[no-untyped-def]
+    _compare(homes, data.draw(options(str(homes / "work"))))
+
+
+# One option at a time on an otherwise plain card: most generated cards carry some invalid option, which refuses the
+# card before the others are read, so each option's own acceptance or refusal is seldom reached in the examples
+# (a coverage run of 2026-12-19: the provider-without-model and comma-joined-skill refusals never were).
+SINGLE = [
+    ["--skill", "translation"], ["--skill", "a,b"], ["--skill", " translation ", "--skill", "translation"],
+    ["--skill", ""], ["--provider", "openrouter"], ["--model", "gpt-5.4", "--provider", " "],
+    ["--model", "anthropic/claude-sonnet-4.6"], ["--priority", "-4"], ["--priority", str(2**63)],
+    ["--completion-contract", "octo/repo"], ["--completion-contract", "https://github.com/octo/repo/pull/0"],
+    ["--completion-contract", "https://github.com/octo/repo/pull/12"], ["--workspace", "scratch"],
+    ["--workspace", "dir:relative/path"], ["--workspace", "dir:"], ["--workspace", "worktree"],
+    ["--max-runtime", "90s"], ["--max-runtime", "0"], ["--max-retries", "0"], ["--initial-status", "running"],
+    ["--initial-status", "blocked"], ["--tenant", " "], ["--assignee", "builder"], ["--assignee", "Bad Name"],
+]
+
+
+@pytest.mark.parametrize("extra", SINGLE, ids=[" ".join(extra) for extra in SINGLE])
+def test_each_option_alone_as_main(homes, extra: list[str]) -> None:  # type: ignore[no-untyped-def]
+    _compare(homes, extra)
