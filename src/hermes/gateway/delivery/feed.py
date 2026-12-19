@@ -29,8 +29,10 @@ from typing import TYPE_CHECKING
 from hermes.core.background import Process
 from hermes.core.ids import SessionId
 from hermes.core.media_delivery import Checked
+from hermes.core.paths import user_home
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
+from hermes.gateway.delivery import footer as footers
 from hermes.gateway.delivery import render
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.voice import TurnSpeech
@@ -51,7 +53,7 @@ from hermes.gateway.types import (
     SendResult,
 )
 from hermes.rpc import events as ev
-from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
+from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart, Usage
 from hermes.tools.approval.policy import timeout_of
 
 if TYPE_CHECKING:
@@ -168,6 +170,8 @@ class Served:
     drafts: Drafts = Drafts.UNTRIED
     progress: Progress = field(default_factory=Progress)
     reactions: Reactions | None = None
+    started: float = field(default_factory=time.monotonic)
+    held: tuple[Reply, str] | None = None   # the final reply, held until the turn ends to carry the footer
 
 
 def text_of(message: Message) -> str:
@@ -287,9 +291,11 @@ class Feed:
                 self.prompts.pop(prompt, None)
                 self.clarified.pop(prompt, None)
             case ev.TurnStopping(turn=turn):
+                if (stopping := self.turns.get(turn)) is not None:
+                    await self._release(stopping, "")
                 self._fence(turn)
-            case ev.TurnFinished(turn=turn, request=request, outcome=outcome, error=error):
-                await self._finished(turn, request, outcome, error)
+            case ev.TurnFinished(turn=turn, request=request, outcome=outcome, error=error, usage=usage):
+                await self._finished(turn, request, outcome, error, usage)
             case ev.Notice(level=level, text=text):
                 await self._notice(level, text)
             case ev.ProcessChanged(process=process):
@@ -381,6 +387,13 @@ class Feed:
             served.shown = True
         if text:
             reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
+            final = not has_calls and not files and message.display_kind not in ("failed_turn", "hidden")
+            if final and not reply.parts and self.runtime.footer(served.target.chat).enabled:
+                # `main` appends the footer to the final reply it sends: hold it for the turn's end (an earlier
+                # reply held so goes out as it was)
+                await self._release(served, "")
+                served.held, served.shown, served.speech.reply = (reply, text), True, text
+                return
             if await reply.show(text, final=True):
                 served.shown = True
                 if not has_calls and not files and message.display_kind not in ("failed_turn", "hidden"):
@@ -499,7 +512,30 @@ class Feed:
         if served is not None and served.reactions is not None:
             self._react(served, None)   # stopped: neither done nor failed (`main`: CANCELLED clears it)
 
-    async def _finished(self, turn: str, request: str, outcome: str, error: str | None) -> None:
+    async def _release(self, served: Served, footer: str) -> None:
+        """Show the reply held for the footer, with *footer* under it when there is one."""
+        if served.held is None:
+            return
+        (reply, text), served.held = served.held, None
+        if not await reply.show(f"{text}\n\n{footer}" if footer else text, final=True) and reply.failed:
+            await self._say(served, texts.DELIVERY_FAILED)
+
+    async def _footer(self, served: Served, usage: Usage) -> str:
+        """The footer line for a turn that answered, "" when it is off or has nothing to show (`main`
+        `_hmwa_runtime_footer_line`)."""
+        settings = self.runtime.footer(served.target.chat)
+        if not settings.enabled:
+            return ""
+        try:
+            info = await asyncio.to_thread(self.runtime.app.services.engine.info, live_session(self.session), None)
+        except (KeyError, OSError):
+            return ""
+        home = user_home(self.runtime.environ)
+        return footers.line(settings.fields, model=info.model, context_tokens=usage.context_tokens,
+                            context_window=info.context_window, cwd=Path(info.cwd) if info.cwd else None,
+                            seconds=time.monotonic() - served.started, home=Path(home) if home else None)
+
+    async def _finished(self, turn: str, request: str, outcome: str, error: str | None, usage: Usage) -> None:
         served = self.turns.pop(turn, None)
         self.messages = {m: t for m, t in self.messages.items() if t != turn}
         if served is None:
@@ -514,6 +550,11 @@ class Feed:
         if served.typing is not None:
             served.typing.cancel()
         await self._show_progress(served)
+        footer = await self._footer(served, usage) if outcome == "answered" and served.shown else ""
+        if served.held is not None:
+            await self._release(served, footer)
+        elif footer:   # the reply streamed (or went as files): `main` sends the footer as a message of its own
+            await self._say(served, footer)
         bubble = served.progress.bubble
         if (outcome == "answered" and bubble is not None
                 and self.runtime.display(served.target.chat).cleanup_progress):

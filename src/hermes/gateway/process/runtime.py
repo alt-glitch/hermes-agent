@@ -26,6 +26,7 @@ from hermes.core.ids import InvalidId
 from hermes.gateway import texts as texts
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
+from hermes.gateway.delivery import footer as footers
 from hermes.gateway.delivery.display import Display
 from hermes.gateway.delivery.feed import Feed, Retarget, Say
 from hermes.gateway.delivery.voice import ChatVoice
@@ -306,6 +307,11 @@ class Runtime:
             return Display()
         user = self._user_config()
         return served.display_of(user) if served.display_of is not None and user is not None else served.display
+
+    def footer(self, chat: ChatRef) -> footers.Footer:
+        """The chat platform's runtime footer settings as config.yaml says them now (a saved `/footer` applies to
+        the next reply)."""
+        return footers.settings(self._user_config(), chat.platform)
 
     def _user_config(self) -> Mapping[str, Any] | None:
         """The profile's own config tree, read again only when config.yaml changed (its mtime and size); None

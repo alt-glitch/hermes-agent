@@ -11,6 +11,7 @@ it; `/new` starts a new conversation (and the legacy `sessions/sessions.json` mi
 
 import json
 import os
+import re
 import signal
 import socket
 import sqlite3
@@ -571,6 +572,24 @@ def test_words_leave_a_commands_question_and_a_command_leaves_it_waiting(gateway
     assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
     assert not _said_next(chat, "/status").startswith("❓")   # one message
     assert _said_next(chat, "2").startswith("❓ Use Model routes from:\n  1. ")
+
+
+def test_the_runtime_footer_goes_under_the_final_reply(gateway) -> None:
+    """`display.runtime_footer` (off by default) puts `main`'s footer under the turn's final reply, in the same
+    message (gateway/runtime_footer.py): the platform's own section over the global one, the model without its
+    vendor, the context occupancy; a reply with tool calls before it carries none."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "true"}}], "text": "looking"},
+             {"text": "done"}, {"text": "again"}]
+    config = ("display:\n  interim_assistant_messages: true\n  runtime_footer:\n    enabled: true\n"
+              "  platforms:\n    loopback:\n      runtime_footer:\n        fields: [model, context_pct, nothing]\n")
+    chat, _log = gateway(steps, config)
+    chat.send("go")
+    final = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("done"))
+    assert re.fullmatch(r"done\n\nfake-model · \d+%", final["text"]), final["text"]
+    assert [f["text"] for f in chat.frames if f["op"] == "send" and f["text"].startswith("looking")] == ["looking"]
+    chat.send("more")
+    again = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("again"))
+    assert re.fullmatch(r"again\n\nfake-model · \d+%", again["text"]), again["text"]
 
 
 def test_typing_indicator_off_sends_no_typing(gateway) -> None:
