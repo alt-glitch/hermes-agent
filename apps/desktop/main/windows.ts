@@ -110,7 +110,6 @@ export class Windows {
     return this.#closing
   }
 
-  /** Shows the main window, creating it if there is none. */
   /**
    * `hermes://launch`: restores and focuses the main window once it has been revealed (the repair
    * page included, main 2665dca7d1); one still booting is left to its own reveal (81b193e757).
@@ -120,6 +119,7 @@ export class Windows {
     if (main !== null && !main.isDestroyed() && this.#revealed.has(main)) focusWindow(main)
   }
 
+  /** Shows the main window, creating it if there is none. */
   showMain(): BrowserWindow {
     const existing = this.#main
     if (existing !== null && !existing.isDestroyed()) {
