@@ -7,7 +7,7 @@
  * watch into a poll; they stop when asked and when their window goes.
  */
 
-import { afterAll, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import {
   chmodSync,
   existsSync,
@@ -27,7 +27,7 @@ import {
   writeSync,
 } from 'node:fs'
 import { type FileHandle, open } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import type { FsResult, WatchChange } from '@hermes/desktop-ipc'
 import { FileOps, mimeOf } from '../../main/workspace/fs.ts'
 import { saveText } from '../../main/workspace/save-text.ts'
@@ -36,26 +36,36 @@ import { eventually, scratch } from './fixtures/workspace.ts'
 
 const dir = realpathSync(scratch('fs'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
-const root = join(dir, 'project')
-const outside = join(dir, 'outside')
-mkdirSync(join(root, 'src'), { recursive: true })
-mkdirSync(join(root, 'node_modules', 'x'), { recursive: true })
-mkdirSync(outside, { recursive: true })
-writeFileSync(join(outside, 'secret.txt'), 'secret')
-writeFileSync(join(root, 'src', 'main.py'), 'print("hi")\n')
-writeFileSync(join(root, 'README.md'), '# hi\n')
-symlinkSync(join(root, 'src'), join(root, 'src-link'))
-symlinkSync(join(root, 'README.md'), join(root, 'readme-link'))
-symlinkSync(outside, join(root, 'escape'))
+// Each test gets its own project (and a folder outside it): tests change the files they use, so none may
+// depend on another having run, or not, before it (shuffled runs).
+let root = ''
+let outside = ''
+let projects = 0
+beforeEach(() => {
+  const base = join(dir, `t${(projects += 1)}`)
+  root = join(base, 'project')
+  outside = join(base, 'outside')
+  mkdirSync(join(root, 'src'), { recursive: true })
+  mkdirSync(join(root, 'node_modules', 'x'), { recursive: true })
+  mkdirSync(outside, { recursive: true })
+  writeFileSync(join(outside, 'secret.txt'), 'secret')
+  writeFileSync(join(root, 'src', 'main.py'), 'print("hi")\n')
+  writeFileSync(join(root, 'README.md'), '# hi\n')
+  symlinkSync(join(root, 'src'), join(root, 'src-link'))
+  symlinkSync(join(root, 'README.md'), join(root, 'readme-link'))
+  symlinkSync(outside, join(root, 'escape'))
+  trashed.length = 0
+})
 
 const trashed: string[] = []
+let trashes = 0
 const files = new FileOps({
   home: dir,
   dataUrlMaxMb: () => 16,
   // Electron's shell.trashItem stands outside this test; record and move the entry aside.
   trash: async path => {
     trashed.push(path)
-    renameSync(path, join(dir, `trashed-${trashed.length}`))
+    renameSync(path, join(dir, `trashed-${(trashes += 1)}`))
   },
 })
 const value = <T>(result: FsResult<T>): T => {
@@ -66,7 +76,7 @@ const kind = <T>(result: FsResult<T>): string => (result.ok ? 'ok' : result.erro
 
 describe('any folder opens', () => {
   test('a folder in no project, by `~` and through `..`, with no grant asked', async () => {
-    expect(value(await files.readText('~/outside/secret.txt')).text).toBe('secret')
+    expect(value(await files.readText(`~/${relative(dir, outside)}/secret.txt`)).text).toBe('secret')
     expect(value(await files.list(join(root, '..', 'outside'))).map(e => e.name)).toEqual(['secret.txt'])
   })
 })
@@ -291,6 +301,7 @@ describe('file channels', () => {
   })
 
   test('rename in place, never over an existing entry; trash the entry itself', async () => {
+    writeFileSync(join(root, 'IDEA.md'), 'idea')
     expect(value(await files.rename(join(root, 'IDEA.md'), 'PLAN.md'))).toBe(join(root, 'PLAN.md'))
     expect(kind(await files.rename(join(root, 'PLAN.md'), 'README.md'))).toBe('exists')
     // A symlink is renamed and trashed itself, never what it points at.

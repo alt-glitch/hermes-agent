@@ -126,6 +126,10 @@ describe('status, changes and diffs', () => {
   writeFileSync(join(repo, 'b.txt'), 'bee\nsting\n')
   sh(repo, 'add', 'b.txt')
   writeFileSync(join(repo, 'new file.md'), 'x\ny\nz')
+  // A clean tracked file committed after the first commit (the diffs and since-a-revision cases).
+  writeFileSync(join(repo, 'c.txt'), 'c\n')
+  sh(repo, 'add', 'c.txt')
+  sh(repo, 'commit', '-q', '-m', 'c', '--', 'c.txt')
 
   test('the rail: branch, counts by kind, lines against HEAD with untracked lines', async () => {
     const status = await repoStatus(git, repo)
@@ -169,9 +173,6 @@ describe('status, changes and diffs', () => {
     expect(fresh).toContain('+x')
     expect(fresh).toContain('+z')
     // A clean tracked file has no diff, never an all-added one.
-    writeFileSync(join(repo, 'c.txt'), 'c\n')
-    sh(repo, 'add', 'c.txt')
-    sh(repo, 'commit', '-q', '-m', 'c', '--', 'c.txt')
     expect(await fileDiff(git, repo, 'c.txt', 'head', undefined)).toBe('')
   })
 
@@ -395,12 +396,14 @@ describe('branches and worktrees', () => {
   })
 
   test('finding repositories names the repository folders, not deeper ones', async () => {
-    const found = await scanRepos([dir], 2, dir, 'linux')
-    const roots = found.map(r => r.root)
+    const found = repository('found')
+    sh(found, 'worktree', 'add', '-q', '-b', 'deeper', join(found, '.worktrees', 'deeper'))
+    const scanned = await scanRepos([dir], 2, dir, 'linux')
+    const roots = scanned.map(r => r.root)
     expect(roots).toContain(join(dir, 'status'))
-    expect(roots).toContain(join(dir, 'trees'))
-    expect(roots).not.toContain(join(dir, 'trees', '.worktrees', 'fix-the-thing'))
-    expect(found.find(r => r.root === join(dir, 'status'))?.label).toBe('status')
+    expect(roots).toContain(found)
+    expect(roots).not.toContain(join(found, '.worktrees', 'deeper'))
+    expect(scanned.find(r => r.root === join(dir, 'status'))?.label).toBe('status')
   })
 
   test('pull requests without a GitHub remote: not ready', async () => {
