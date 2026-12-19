@@ -50,8 +50,6 @@ def interactive(ctx: Context) -> bool:
     args = ctx.args
     if getattr(args, "output_format", "text") == "stream-json":
         return False
-    if getattr(args, "cli", False) and _terminal():
-        return False  # the classic prompt, until its judges are ported and it is deleted (plans/terminal-v1.md)
     if not (getattr(args, "query", None) or getattr(args, "query_file", None)):
         return True
     return not (getattr(args, "quiet", False) or getattr(args, "oneshot_exit", False) or not _terminal())

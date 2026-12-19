@@ -198,7 +198,7 @@ def test_a_dumb_terminal_keeps_the_line_prompt_even_with_a_pty(world: World) -> 
 
 
 @needs_ui
-@pytest.mark.parametrize("argv", [[], ["--tui"]])
+@pytest.mark.parametrize("argv", [[], ["--tui"], ["--cli"], ["chat", "--cli"]])
 def test_bare_hermes_and_its_old_aliases_open_the_one_ui(world: World, argv: list[str]) -> None:
     with Terminal.spawn([str(NEW), *argv], env=world.env, cwd=world.work, columns=100, lines=30) as term:
         term.wait_text(READY, timeout=60)
