@@ -31,6 +31,7 @@ import {
   type CommandResult,
   type NewSession,
   type PromptId,
+  type Message,
   type MessageId,
   type Receipt,
   type RequestId,
@@ -119,8 +120,9 @@ export interface LiveSession {
   command(line: string): Promise<CommandOutcome | null>
   /** Show a command this window ran itself (`/rollback`) with its output, as a server command's. */
   say(command: string, text: string, level: 'info' | 'error'): void
-  /** Read a stored row whole that a page sent as a preview (a tool output's Show all); rejects when it cannot. */
-  readWhole(message: MessageId): Promise<void>
+  /** Read a stored row whole that a page sent as a preview (a tool output's Show all, its Copy); it replaces the
+   *  preview in the transcript. Rejects when it cannot. */
+  readWhole(message: MessageId): Promise<Message>
   /** The question a command typed here waits on. */
   readonly question: ReadStore<CommandQuestion | null>
   /** Answer `question` with a choice's key; null cancels. */
@@ -524,6 +526,7 @@ export const openSession = (
     readWhole: async message => {
       const whole = await client.call('sessions.message', { session: id, message })
       if (!closed) store.update(t => receiveWhole(t, whole))
+      return whole
     },
     question,
     answer: async key => {

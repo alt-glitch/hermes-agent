@@ -288,6 +288,36 @@
   overflow: auto;
 }
 
+/* The output and its Copy (an icon button in the output's top right corner, shown on hover or focus). */
+.work-tool-output-frame {
+  position: relative;
+}
+
+.work-tool-copy {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  display: inline-flex;
+  height: 22px;
+  width: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--ui-text-tertiary);
+  background: var(--ui-bg-quinary);
+  opacity: 0;
+}
+
+.work-tool-output-frame:hover .work-tool-copy,
+.work-tool-copy:focus-visible,
+.work-tool-copy[data-failed='true'] {
+  opacity: 1;
+}
+
+.work-tool-copy[data-failed='true'] {
+  color: var(--destructive);
+}
+
 /* main's ToolOutputPreviewBar: flex wrap, items center, justify between, gap 2, a top hairline, pt 1.5,
    0.7rem meta text in the tertiary tone; the summary truncates, a failed read reads destructive. */
 .work-tool-preview-bar {

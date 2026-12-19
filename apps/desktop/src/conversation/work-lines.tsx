@@ -3,6 +3,7 @@
  * with its output (a page's preview of a long one, and Show all), the ticker a live step runs.
  */
 
+import type { Message, ToolCallId, ToolResultPart } from '@hermes/wire'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 
 import { useChatTab } from '../app/chat-profile'
@@ -181,8 +182,7 @@ export const ToolLine = ({
           <Codicon name="close" />
         </button>
       </span>
-      {open && tool.result !== null && <pre className="work-tool-output">{tool.result}</pre>}
-      {open && tool.cut !== null && <ToolOutputPreviewBar cut={tool.cut} />}
+      {open && tool.result !== null && <ToolOutput result={tool.result} tool={tool} />}
     </div>
   )
 }
@@ -197,12 +197,80 @@ export const outputSize = (bytes: number): string | null => {
   return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`
 }
 
+// main #52273 (cbe5c5689f): painting every big tool output whole froze the renderer, so a row paints a
+// bounded slice and Copy reads the whole; a row the person expanded with Show all paints far more.
+const RENDER_CAP = 20_000
+const EXPANDED_CAP = 512_000
+
+/** main's clampForDisplay. */
+export const clampForDisplay = (value: string, max: number): string => {
+  if (value.length <= max) return value
+  const omitted = value.length - max
+  return `${value.slice(0, max)}\n\n… ${omitted.toLocaleString()} more characters truncated — use Copy for the full output.`
+}
+
+/** The whole result of `call` in a stored tool row. */
+const resultOf = (message: Message, call: ToolCallId): string | null =>
+  message.parts.find((part): part is ToolResultPart => part.kind === 'tool_result' && part.call === call)
+    ?.content ?? null
+
+/** An open tool line's output: a bounded paint, Copy (the whole output, read first when this is a preview: a
+ *  failed read says Copy failed, never copies the preview, main 45c865966f), and the preview bar. */
+const ToolOutput = ({ tool, result }: { readonly tool: ToolView; readonly result: string }) => {
+  const { t, bridge } = useServices()
+  const live = useContext(ThreadSession)
+  const [expanded, setExpanded] = useState(false)
+  const [copy, setCopy] = useState<'idle' | 'failed'>('idle')
+  const onCopy = async () => {
+    let text: string | null = result
+    if (tool.cut !== null) {
+      text =
+        live === null
+          ? null
+          : await live.readWhole(tool.cut.message).then(
+              whole => resultOf(whole, tool.call),
+              () => null,
+            )
+      if (text !== null) setExpanded(true)
+    }
+    if (text === null) return setCopy('failed')
+    setCopy('idle')
+    bridge.send('clipboard.writeText', { text })
+  }
+  return (
+    <>
+      <div className="work-tool-output-frame">
+        <pre className="work-tool-output">
+          {clampForDisplay(result, expanded ? EXPANDED_CAP : RENDER_CAP)}
+        </pre>
+        <button
+          aria-label={copy === 'failed' ? t.t('common.copyFailed') : t.t('assistant.tool.copyOutput')}
+          className="work-tool-copy"
+          data-failed={copy === 'failed'}
+          onClick={() => void onCopy()}
+          title={copy === 'failed' ? t.t('common.copyFailed') : t.t('assistant.tool.copyOutput')}
+          type="button"
+        >
+          <Codicon name={copy === 'failed' ? 'error' : 'copy'} />
+        </button>
+      </div>
+      {tool.cut !== null && <ToolOutputPreviewBar cut={tool.cut} onWhole={() => setExpanded(true)} />}
+    </>
+  )
+}
+
 /**
  * Under a tool output a page sent as a preview: how long it is whole and Show all, which reads the row
  * whole from the chat's own server (main's ToolOutputPreviewBar; the row then replaces its preview, so a
  * later page's preview never takes it back). A failed read says so and offers Try again.
  */
-const ToolOutputPreviewBar = ({ cut }: { readonly cut: NonNullable<ToolView['cut']> }) => {
+const ToolOutputPreviewBar = ({
+  cut,
+  onWhole,
+}: {
+  readonly cut: NonNullable<ToolView['cut']>
+  readonly onWhole: () => void
+}) => {
   const { t } = useServices()
   const live = useContext(ThreadSession)
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
@@ -213,13 +281,16 @@ const ToolOutputPreviewBar = ({ cut }: { readonly cut: NonNullable<ToolView['cut
     : size === null
       ? t.t('assistant.tool.previewSummaryUnknown')
       : t.t('assistant.tool.previewSummary', { size })
-  const showAll = () => {
+  const showAll = async () => {
     if (live === null) return
     setState('loading')
-    live.readWhole(cut.message).then(
-      () => setState('idle'),
-      () => setState('failed'),
-    )
+    try {
+      await live.readWhole(cut.message)
+    } catch {
+      return setState('failed')
+    }
+    setState('idle')
+    onWhole()
   }
   return (
     <div className="work-tool-preview-bar" data-slot="tool-output-preview-bar">
@@ -231,7 +302,7 @@ const ToolOutputPreviewBar = ({ cut }: { readonly cut: NonNullable<ToolView['cut
           disabled={state === 'loading'}
           onClick={event => {
             event.stopPropagation()
-            showAll()
+            void showAll()
           }}
           size="xs"
           type="button"
