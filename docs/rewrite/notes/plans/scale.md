@@ -5,14 +5,39 @@ Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scal
 Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
 
 ## Merge points
+- MP8 = rw/scale 511287578f (2026-12-15 03:45 UTC; = rw/scale-next; supersedes MP7..MP5; contains integration
+  d2b7a2f0f0). MP7 031199999a + integration d2b7a2f0f0 merged (952f0607d7, clean; just install) + 511287578f:
+  tests/integration/test_rpc_scale_budgets.py (6 budgets: statements per call through `hermes.rpc --stdio`,
+  incl. message search and a sidebar with pins set over the wire; red on the pre-scale tree: search keystroke 304,
+  message search 146; red with the sidebar's rows read one per id), test_store_scale_budgets.py + a sidebar with
+  6 pins (~2,450 steps, budget 3,700; red at 5,303 with `_pinned` off), stop.py spares its own ancestors.
+  checks.sh ALL CLEAN at 511287578f (logs/checks10.txt). Area (37 files + rpc scale budgets + attach suites +
+  compat upgrade e2e) at 511287578f: 783 passed, 0 failed/skipped, exit 0 (logs/area7.log; load 120-150).
+  Full suite: MP7's full3 (8814 passed, failures all ENV/load/base, MP7 line) is the evidence for the Python
+  code; MP8 adds two test files and a bench script only. Lands with users: take rw/users' side of
+  test_rpc_transports.py (integration.md "From scale" 02:45).
+  FINAL NUMBERS, all five surfaces, ONE run at 511287578f (= integration d2b7a2f0f0 + scale; runs/final10,
+  logs/final10.log, load ~120): 0 breaches. RPC: hello 1.9 s cold, first sidebar page 347 ms / 12 statements, all
+  180 pages 41.4 s, common-word search 220 ms / 57, message search 51 ms / 26, longest chat newest page 196 ms / 6,
+  scroll back 72 pages 1.9 s, clicks 3-61 ms / 8. CLI: list 617 ms / 21, --all --limit 2000 933 ms / 22. Gateway:
+  /health 2.5 s, /api/sessions 963 ms / 9, latest page 177 ms / 4, 72 older pages 2.1 s / 292. TUI: newest reply on
+  screen 3.1 s, 40 Page Ups 3.0 s. DESKTOP: cold start 6.8 s, chat list to the end 204 s (820 clicks, 6,540
+  chats, 33 rows mounted), keystrokes 346-992 ms, open longest 1.4 s, scroll back 73 pages 26.9 s (256 thread
+  elements, 1,652 nodes), 200k reply after scroll back 5.0 s (worst stall 797 ms), click-around settled 214 ms.
+  Same shape as final9 (MP7); ms higher at load ~120 vs ~90.
 - MP7 = rw/scale 031199999a (2026-12-15 01:05 UTC; supersedes MP6..MP5; contains integration b7ff34b396). MP6
   2e0bd97189 + integration b7ff34b396 merged (b23043ef30, clean) + 031199999a (the upgrade-wait attach test makes
   its upgrade due with an earlier build's overlay index, so it survives users' index build: green on rw/scale and
   on rw/scale + rw/users-next, red with the daemon's "upgrading" branch off). checks.sh ALL CLEAN at b23043ef30
   (logs/checks9.txt; 031199999a is one test file, ruff clean). Area (37 files + attach suites + compat upgrade e2e,
   incl. test_store_scale_budgets.py) at b23043ef30: 776 passed, 0 failed/skipped, exit 0 (logs/area6.log).
-  FULL SUITE PENDING (LEAD-1215 item 1): waiter from wt2/scale queued since ~20:45 (pid 3650987, logs/full3.out,
-  tmp/scale/full3); it runs whatever wt2/scale holds when a slot frees.
+  FULL SUITE full3 at 031199999a (01:33-03:00, load 100-150; logs/full3.out, tmp/scale/full3): 8814 passed, 36
+  failed, 11 errors, 61 skipped, 17 xfailed. Classified, none from this slice (it changes daemon.py 7 lines,
+  migrate.py 5, two test files, the bench): REPL differential x18 = main-store runtime/facts.json missing (ENV);
+  11 teardown "left processes" = host D-state pm workers (LEAD-1215 item 11); setup differential x3 + cli_vault =
+  all-extras venv (known ENV, integration batch 15/18); redact linear x2, ts02 linear, TUI e2e timeouts x6 = load;
+  bluebubbles, gateway_pause[steer], cli_connectors: PASS alone at 031199999a; test_gateway_session property:
+  fails alone too = base problem (gateway-v1's, plans/core.md:401, fixed by gateway MP5 in batch 18).
   FINAL NUMBERS, all five surfaces, ONE run at 031199999a (runs/final9, logs/final9.log, load ~90): 0 breaches.
   RPC: hello 1.7 s cold, first sidebar page 398 ms / 12 statements, all 180 pages 24.0 s, keystrokes 18-325 ms /
   57, longest chat newest page 137 ms / 6, scroll back 72 pages 1.4 s. CLI: list 505 ms / 21, --all --limit 2000
@@ -133,20 +158,22 @@ Lists read one page of rows from the query service; a chat opens on its newest t
 output shows its end state until opened; nothing loads everything. Repeatable benchmark script with budgets that
 fails on regression. Owners: users (store, query service), desktop-v1 (chat, windowing), terminal-v1.
 
-## Checklist
-1. [x] Fixture generator `scripts/bench/` (store's own write path; operator's shape as counts; 3,000 long + many
-       short; tool calls, images, delegations, compaction lineage + in-place compaction, FTS; <= 15 GB).
-2. [ ] Benchmarks, rewrite vs main where main can open it:
-   - [x] SQL tracer (per action: query count, time, full scans via EXPLAIN QUERY PLAN, N+1)
-   - [x] RPC server: sessions.list / query / search / messages / get
-   - [x] CLI: sessions list, search (rewrite vs main)
-   - [x] gateway /api/sessions (rewrite vs main)
-   - [x] terminal UI via termctrl (resume picker, open long chat)
-   - [~] desktop via Playwright (all steps measured; long reply rerun pending, desk2) (cold start, sidebar paint + scroll all, search typing, open long chat -> newest
-         turns, scroll back, long reply after scroll back, click around fast): time, heap, DOM nodes, SQL
-3. [~] Fixes in owning layer (store done; kanban reopen -> users; thread windowing -> desktop-v1 11:30) or handoffs with evidence.
-4. [x] Budget script failing on regression (check.py + budgets.json; test_store_scale_budgets.py).
-5. [~] Merge point(s): MP1 recorded (full suite queued), numbers before/after, rewrite vs main.
+## Checklist (progress board; updated 2026-12-15 02:30 UTC)
+1. [x] Fixture generator `scripts/bench/scale` (store's own write path; operator's shape as counts; fx-3000b =
+       12,011 + 1,955 sessions, 975k messages, 5.4 GB).
+2. [x] Benchmarks on all five surfaces (RPC, CLI, gateway, TUI, desktop), rewrite vs main where main opens it;
+       SQL tracer per action. Long reply after scroll back completes since final6.
+3. [x] Fixes in the owning layer (store queries + indexes, MP1; first open waits instead of failing, MP3-MP5) or
+       handed off with evidence (thread window -> desktop-v1, landed; kanban reopen -> users, landed in MP7 cand.).
+4. [x] Budgets as regression tests: check.py + budgets.json (all surfaces, wall time, by hand on fx-3000b);
+       test_store_scale_budgets.py (9 exact store budgets, + a sidebar with pins); test_rpc_scale_budgets.py (6:
+       statements per call through the real server incl. message search). rw/scale-next 511287578f.
+5. [~] Merge points: MP1 + MP4 landed (batches 12, 14). MP8 511287578f recorded (supersedes MP5-MP7, not landed).
+6. [~] First open with users' index build: DONE on the trial merge MP8 + users MP13 (rw/scale-trial-mp13
+       dcc1405999; fx-3000b, both indexes dropped): cold start 6.0 s, chat list at 30/70/100 s, "updating" never
+       shown, indexes built in the background (129 s + 7 s); CLI-only home and RPC during the build measured
+       (02:24 / 03:10 lines). LEFT: when MP8 + MP13 land in integration, merge and rerun final-run.sh there.
+7. [x] full3 (full suite at MP7 031199999a): 8814 passed; 36 failed + 11 errors all ENV/load/base (MP7 line).
 
 ## Shape (counts only, from scratch copies; shape.py)
 All copies: 391 sessions, 27,717 messages. msgs/session p50 23, p75 74, p90 168, p95 264, p99 602, max 3,595
@@ -516,3 +543,61 @@ shows main compacting BEFORE the first request there: its gateway runtime's sess
 whatever the estimate's anchor; gateway/run_turn_hygiene.py). main's desktop and terminal UI call the agent directly and
 defer, as your desktop run saw. Built on rw/core-v1-w5 3cd6045330 + f24a6fe870 (next core merge point): `-z`, `chat -q`
 and gateway-served chats now compact first; the desktop keeps the agent's gate (same as main).
+- 2026-12-15 02:15 RESUMED (this session builds). full3 (MP7 031199999a) got its slot 01:33, running in wt2/scale:
+  do not touch wt2/scale until it ends. New branch rw/scale-next in wt2/scale-open = rw/scale + integration
+  d2b7a2f0f0 (952f0607d7, clean; just install rc=0). rw/scale-preview left as is (never a merge point).
+  Trial merge rw/users 44021184fd onto rw/scale (rw/scale-trial-users 9ab26ef347): one conflict (the attach test),
+  users' side taken; that test green, red with the daemon branch off; budgets 8/8 + users' state_indexes green.
+  Written to users.md and integration.md ("From scale" 02:45).
+- 02:24 NO-INDEX HOME on the trial merge (copy fx-open of fx-3000b, both indexes dropped, cold, load ~120;
+  runs/noidx-cli, noidx-cli2): a CLI-only home never builds them (still [] after) and needs none: sessions list
+  0.8-1.0 s / 16 statements, --all --limit 2000 1.0 s / 16 (with indexes final9: 505 ms / 21, 654 ms / 22): 0
+  breaches. No hand-off needed. RPC server on the same copy (builds them beside its work): runs/noidx-rpc2.
+  Bench trap: BENCH_HOME=<fixture> makes check.py's own HERMES_HOME the fixture, and stop.py (kills every process
+  with that HERMES_HOME) kills check.py itself, silently. Never set BENCH_HOME for check.py.
+- 03:10 RPC server on the no-index copy (runs/noidx-rpc2): the build began 2.7 s after hello, ran 58.6 s and was cut
+  at the server's stop: no index after the run (restarts from zero next start). Meanwhile first sidebar page 4.7 s
+  (indexed 0.4 s), all 180 pages 45.7 s (indexed 24 s; old tree 25-31 s), scroll back 8.5 s (1.4 s). Handed to
+  users ("From scale" 02:55) as numbers only; their call. fx-open deleted.
+- 03:15 511287578f on rw/scale-next: tests/integration/test_rpc_scale_budgets.py (statements per call through
+  `hermes.rpc --stdio` with the bench's tracer: first page with 5 pins 12, deep page 9, search keystroke 70, message
+  search 26, open long chat 9, page back 9, click 10; budgets ~2x). Red on scale-base (old queries): search 304,
+  message search 146; red with the sidebar rows read one per id. Store: a first page with 6 pins ~2,450 steps
+  (budget 3,700), red at 5,303 with `_pinned` off. stop.py spares its own ancestors (the BENCH_HOME trap).
+  RUNNING detached: scripts/mp8.sh (tui+desktop builds, checks.sh -> logs/checks10.txt, area -> logs/area7.log,
+  then final10 five surfaces -> runs/final10, logs/final10.log). DO NOT edit wt2/scale-open until it ends.
+- 03:50 MP8 recorded (top). rw/scale fast-forwarded to 511287578f (wt2/scale). full3 classified under MP7.
+  users MP13 2b7916707b (contains d2b7a2f0f0) is landable, not landed: trial merge onto MP8 = rw/scale-trial-mp13
+  dcc1405999 (wt2/scale-open; same one conflict, users' side): scale budgets 15 + attach test + users'
+  state_indexes green. RUNNING: scripts/first-open3.sh (fx-3000b itself, both indexes dropped, desktop bench from
+  the trial merge -> logs/first-open3.log, runs/first-open3; window text at 30/70/100 s; indexes listed after).
+  This is the first-open rerun for item 6 on the content integration will land; confirm at the real head later.
+- 04:00 FIRST OPEN ON THE TRIAL MERGE (rw/scale-trial-mp13 dcc1405999 = MP8 + users MP13; fx-3000b itself, both
+  indexes dropped, cold, load ~120; logs/first-open3.log, runs/first-open3): cold start 6.0 s to the first
+  clickable chat (MP5: 114 s behind "Hermes is updating your chat history"; MP3 and before: the failure screen at
+  60 s). Window at 30, 70 and 100 s: the chat list (pins, chats), never the updating text. The desktop's server
+  built both indexes beside the person's use: CREATE INDEX timestamp 129 s, uid 7 s; both present after the run.
+  Every later step in line with final10: list to end 208 s / 780 clicks / 33 rows, keys 604-1,227 ms, open
+  longest 2.0 s, scroll back 72 pages 27.8 s / 256 elements, 200k reply 4.6 s (stall 647 ms), click-around
+  settled 172 ms. fx-3000b keeps both indexes (rebuilt by that run).
+
+## 2026-12-19 session (restart after the weekly limit; host rebooted 08:34)
+- 08:40 RESUMED. wt2/scale clean at 511287578f (MP8). Integration still d2b7a2f0f0: neither MP8 nor users MP13 landed
+  (LEAD-1219 item 1). Item 6's confirmation at the real head waits for that landing.
+- NEW SURFACE: a long session's tool loop. Scratch (tmp/scale/scripts/turn_cost.py, tc1): a 12/25-call turn in a
+  resumed 3,600-row chat vs a fresh one through `hermes.rpc --stdio`: same statements per step (370 vs 374 for 25
+  calls); per published row one by-id read (catalog.message), not a page. A resumed chat over the trigger compacts
+  first (summary request, then ~280 rows carried as main's rotation does): one-time, bounded by the kept tail.
+  Found on the way: a resumed chat sends no tools when its stored tool surface is "[]" (the budgets fixture's
+  sessions): main's pinned-tools rule, not a bug.
+- de32dc1046 tests/integration/test_turn_scale_budgets.py (4 turns: short, long resumed, short, long again; each
+  writes its 26 rows, long chat gains only its turns' rows, statements within 12 of the short chat's, history read
+  once where resumed). main fix replayed: 016ba66176 #92231 (resumed rows stored again on attach -> 2,028 rows
+  written, red); per-row conversation read -> 53,094 rows, red. Both restored from git. 12/12 stable runs.
+  FLAKE ROOT CAUSE (fixed in the same commit): the host's wall clock stepped back ~0.9 s mid-run (stored
+  `timestamp`s non-monotonic while ids were in order); the tracer now stamps time.monotonic() ("mono") and both
+  RPC budget tests window by it. Background review disabled in that test's config (main's nudge after 10 calls
+  races the script for steps).
+- SLIP, repaired: `git stash pop` in wt2/scale popped ANOTHER worker's stash (refs/stash is shared by every
+  worktree: stash@{0} "WIP on rw/plugins-v1"); it conflicted, so git kept the entry; the file was restored from
+  HEAD, the stash list is unchanged. Never use git stash in a shared repo.

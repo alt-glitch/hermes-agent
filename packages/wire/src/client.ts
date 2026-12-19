@@ -28,6 +28,7 @@ import {
   type Params,
   type Result,
   type SessionId,
+  type Unfollow,
 } from './contract'
 import { assertShape, ShapeError } from './decode'
 import { isId } from './ids'
@@ -213,6 +214,10 @@ export class WireClient {
   private readonly pending = new Map<number, Pending>()
   /** Keyed by session; `null` is the server stream. */
   private readonly streams = new Map<SessionId | null, Stream>()
+  /** The `session.unfollow` calls not yet answered. */
+  private readonly leaving = new Set<Promise<void>>()
+  /** The end reason a stream's last release sends (`endWith`). */
+  private readonly ending = new Map<SessionId, NonNullable<Unfollow['end_reason']>>()
   hello: Hello | null = null
 
   constructor(
@@ -315,7 +320,16 @@ export class WireClient {
       if (!current || current !== stream || !current.handlers.delete(handler)) return
       if (current.handlers.size === 0) {
         this.streams.delete(session)
-        if (this.transport !== null) void this.call('session.unfollow', { session }).catch(() => undefined)
+        const endReason = session === null ? undefined : this.ending.get(session)
+        if (session !== null) this.ending.delete(session)
+        if (this.transport === null) return
+        const params = endReason ? { session, end_reason: endReason } : { session }
+        const sent = this.call('session.unfollow', params).then(
+          () => undefined,
+          () => undefined,
+        )
+        this.leaving.add(sent)
+        void sent.finally(() => this.leaving.delete(sent))
       }
     }
     if (first && this.transport !== null) stream.starting = this.refollow(session)
@@ -331,6 +345,19 @@ export class WireClient {
       }
     }
     return release
+  }
+
+  /**
+   * The person leaves *session* for good: when its last lease is released, the unfollow asks the server to end the
+   * conversation with *endReason* once nobody else follows it (the terminal UI at /new, a switch or exit).
+   */
+  endWith(session: SessionId, endReason: NonNullable<Unfollow['end_reason']>): void {
+    if (this.streams.has(session)) this.ending.set(session, endReason)
+  }
+
+  /** Settles once the server has answered every `session.unfollow` sent so far (a client about to exit waits). */
+  async unfollowed(): Promise<void> {
+    await Promise.all(this.leaving)
   }
 
   /** The cursor held for a stream, for callers that persist it across restarts. */

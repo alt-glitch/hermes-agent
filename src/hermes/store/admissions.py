@@ -10,6 +10,9 @@ The agent stores a turn's user row (and, for a new session, the session with it)
 request id as its `message_uid`; the admission is marked started right after. A process that dies
 between the two leaves the row without a started admission, so `stored` is the other half of the
 lookup: an input whose row exists was admitted, whatever the ledger says.
+
+A person's Stop can hold a session's queued inputs (`hold`, `held`, `release`): they stay `queued` and nothing starts
+them, in this process or the next, until new input or a resume lifts the hold.
 """
 
 import enum
@@ -65,6 +68,13 @@ class Admission:
     outcome: str | None
     payload: Mapping[str, Any]
     skill_revision: str | None = None
+
+    @property
+    def retry_of(self) -> str | None:
+        """The request this one retries (a turn lost with its process, run again on a person's Retry): the
+        `retry_of` key of its payload, so `main`'s table keeps its columns."""
+        value = self.payload.get("retry_of")
+        return value if isinstance(value, str) and value else None
 
 
 def digest(payload: JsonMapping) -> str:
@@ -215,6 +225,13 @@ class Admissions:
             (PRINCIPAL,)).fetchall())
         return [_admission(row) for row in rows]
 
+    def unknown(self, session: str) -> list[Admission]:
+        """The session's inputs whose outcome is unknown (their process died mid-turn), oldest first."""
+        rows = self.db.read(lambda conn: conn.execute(
+            f"SELECT {_COLUMNS} FROM session_admissions WHERE principal_id = ? AND target_session_id = ? AND "
+            "status = 'unknown' ORDER BY seq", (PRINCIPAL, session)).fetchall())
+        return [_admission(row) for row in rows]
+
     def hold(self, session: str, requests: Collection[str]) -> None:
         """Record *requests* as the session's held inputs (none: the row is removed)."""
         key = HOLD_PREFIX + session
@@ -253,6 +270,7 @@ class Admissions:
 
 
 _COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, outcome, payload_json, lineage_json"
+
 
 
 def _admission(row: tuple[Any, ...]) -> Admission:

@@ -609,3 +609,9 @@ I will switch to it.
 tokens never-granted inside `child_environ` (rw/plugins-v1 6887dd021e), which covers them everywhere; the rest is
 yours: filter the grants through `permitted` (it needs the profile's Config). main strips Tier-1/Tier-2 names on
 every spawn path (terminal_backends/local_env_policy).
+
+## From plugins (2026-12-19 10:45 UTC): a plugin seam onto job creation (no change to your code)
+rw/plugins-v1 adds `plugin.cron.ensure(name, ...)` (main's cron.plugin_api.ensure_named_job, for the mobile
+connector's one-shot follow-up reply). It calls the existing create path (tools/scheduling/tool/manage.py
+cronjob_manage "create", as slash/automations.py does) after a name lookup in the profile's jobs; it adds nothing to
+hermes.cron or tools/scheduling. Tell me in plans/plugins-v1.md if you would rather expose a typed create function.

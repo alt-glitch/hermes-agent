@@ -206,6 +206,7 @@ def _locate(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, A
             return _changed()
         child = spawn(home)
         deadline = time.monotonic() + timeout
+        upgraded = False  # seen at any point of the wait: the build can end seconds before the endpoint appears
         while time.monotonic() < deadline:
             if owner := marker(home):
                 return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
@@ -225,8 +226,9 @@ def _locate(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, A
                     pass
                 return _failed("inaccessible", "exited",
                                f"the server exited with {child.returncode}; see {home.path / 'logs' / 'rpc.log'}")
+            upgraded = upgraded or _upgrading(home)
             time.sleep(0.05)
-        if _upgrading(home):
+        if upgraded or _upgrading(home):
             return _failed("starting", "upgrading", UPGRADING)
         return _failed("starting", "deadline", f"no endpoint after {timeout:.0f} s")
 
@@ -235,8 +237,7 @@ def _upgrading(home: Home) -> bool:
     """Whether a store of a profile the gateway serves is being upgraded: the gateway opens them before it
     publishes its endpoint, and the first start after an update can rebuild a large history's indexes for
     minutes. A client told so waits and asks again instead of reporting a failed start."""
-    profiles = home.store.profiles_dir
-    served = [path for path in profiles.iterdir() if path.is_dir()] if profiles.is_dir() else []
+    served = [path for path in home.store.profiles_dir.glob("*") if path.is_dir()]  # a missing or renamed one: none
     return any(migrate.running(path) for path in {home.path, home.store.home(ProfileId.DEFAULT).path, *served})
 
 
