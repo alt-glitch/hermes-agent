@@ -919,3 +919,33 @@ test('portal: a new group seats an agent on another saved machine, which answers
     expect(w.requests().filter(r => r.body['tools'])).toHaveLength(0)
   })
 }, 300_000)
+
+test("portal: an agent's role is edited from its page and the roster names it so", async () => {
+  // main's Edit Profile (plugins/hermes-bots/edit-profile-dialog.tsx): the title is the agent's role and name in Bot
+  // Mode (profile.yaml ui_meta.hermes-bots.title); the description is `hermes profile describe`'s.
+  const w = await World.create([{ text: 'unused' }])
+  world = w
+  createPeers(w, ['scribe'])
+  const meta = join(w.home, 'profiles', 'scribe', 'profile.yaml')
+  writeFileSync(meta, 'ui_meta:\n  hermes-bots:\n    title: Scribe\n    color: "#00f279"\n')
+  const app = await w.launch()
+  await guard(w, app, 'agent-role', async () => {
+    await app.eval('location.hash="#/profiles?edit=scribe"')
+    const field = "document.querySelector('.profile-identity-form input[name=display_name]')"
+    await app.waitFor(`${field}?.value === 'Scribe'`, 'the current role')
+    await fill(app, '.profile-identity-form input[name=display_name]', 'Editor')
+    await fill(app, '.profile-identity-form input[name=description]', 'Edits the weekly drafts.')
+    await click(app, '.profile-identity-form button[type=submit]')
+    await until(
+      () => (readFileSync(meta, 'utf8').includes('title: Editor') && readFileSync(meta, 'utf8')) || null,
+      20_000,
+      'the role saved where main reads it',
+    )
+    const saved = readFileSync(meta, 'utf8')
+    expect(saved).toContain('description: Edits the weekly drafts.')
+    expect(saved).toContain('color: "#00f279"') // the rest of its Bot Mode look is kept
+    expect(saved).not.toContain('Scribe')
+    await app.eval('location.hash="#/"')
+    await app.waitFor("document.body.innerText.includes('Editor')", 'the roster under its new role')
+  })
+}, 120_000)
