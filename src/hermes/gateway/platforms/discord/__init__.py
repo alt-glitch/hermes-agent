@@ -33,16 +33,17 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.i18n import Strings
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.adapter import Command, Fatal, Sink, VoiceInfo, VoiceJoin, VoiceLeft
 from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.discord import commands as _commands
-from hermes.gateway.platforms.discord import uploads
+from hermes.gateway.platforms.discord import uploads, voice
 from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
 from hermes.gateway.platforms.discord.format import render, strip_mention, thread_name
 from hermes.gateway.platforms.discord.gateway_socket import (
     DIRECT_MESSAGES,
     GUILD_MEMBERS,
     GUILD_MESSAGES,
+    GUILD_VOICE_STATES,
     GUILDS,
     MESSAGE_CONTENT,
     Socket,
@@ -64,6 +65,7 @@ from hermes.gateway.types import (
     MediaRef,
     OutApproval,
     Outbound,
+    Outcome,
     OutFile,
     OutPictures,
     PlatformMessageId,
@@ -71,6 +73,7 @@ from hermes.gateway.types import (
     Sender,
     SendResult,
     Settle,
+    UserId,
     ids,
 )
 
@@ -97,7 +100,8 @@ ORANGE = 0xE67E22              # discord.Color.orange()
 
 
 class DiscordAdapter:
-    def __init__(self, rest: Rest, socket: Socket, chats: Chats, joined: Joined, policy: Policy) -> None:
+    def __init__(self, rest: Rest, socket: Socket, chats: Chats, joined: Joined, policy: Policy, *,
+                 voice_idle: float = voice.IDLE) -> None:
         self.rest = rest
         self.socket = socket
         self.chats = chats
@@ -118,6 +122,8 @@ class DiscordAdapter:
         self._opening = asyncio.Lock()
         self._reacted: dict[str, str] = {}
         self.strings = Strings()
+        self.voice = voice.Voice(socket.bot, chats, self._notify, idle=voice_idle,
+                                 left_notice=self.strings("platform.discord.voice.left_inactivity"))
 
     # --- connection ------------------------------------------------------------------------------
 
@@ -140,7 +146,33 @@ class DiscordAdapter:
                 self.chats.learn(kind, data)
 
     async def close(self) -> None:
+        await self.voice.close()
         await self.socket.close()
+
+    # --- voice channels (`VoiceChannels`) ------------------------------------------------------------
+
+    async def join_voice(self, chat: ChatRef, user: UserId | None) -> VoiceJoin:
+        return await self.voice.join(chat, user)
+
+    async def leave_voice(self, chat: ChatRef) -> bool:
+        return await self.voice.leave(chat)
+
+    def in_voice(self, chat: ChatRef) -> bool:
+        return self.voice.bound(chat)
+
+    def voice_info(self, chat: ChatRef) -> VoiceInfo | None:
+        return self.voice.info(chat)
+
+    async def speak(self, chat: ChatRef, path: str) -> bool:
+        return await self.voice.play(chat, path)
+
+    def on_left(self, listener: VoiceLeft) -> None:
+        self.voice.on_left(listener)
+
+    async def _notify(self, channel_id: str, text: str) -> None:
+        result = await self._post(channel_id, {"content": text, "allowed_mentions": {"parse": []}})
+        if result.outcome is not Outcome.OK:
+            log.warning("discord: the voice notice was not posted: %s", result.error)
 
     async def _quietly(self, work: Any) -> Inbound | None:
         """One event's translation; a payload it cannot read is logged, never the end of the connection."""
@@ -543,12 +575,21 @@ def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
     policy = Policy.read(settings.extra, settings.secrets)
     proxy = (settings.env("DISCORD_PROXY") or settings.env("HTTPS_PROXY") or settings.env("https_proxy")
              or settings.env("ALL_PROXY") or settings.env("all_proxy"))
-    intents = GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
+    intents = GUILDS | GUILD_VOICE_STATES | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
     intents |= GUILD_MEMBERS if policy.members_intent else 0
     bot = Bot(token, intents, str(settings.extra.get("api_url") or API).rstrip("/"), proxy=proxy)
     rest = Rest(bot)
     return DiscordAdapter(rest, Socket(bot, members=policy.members_intent), Chats(rest),
-                          Joined(home.path / "discord_threads.json"), policy)
+                          Joined(home.path / "discord_threads.json"), policy, voice_idle=_seconds(
+                              settings.extra.get("voice_channel_inactivity_timeout_seconds"), voice.IDLE))
+
+
+def _seconds(value: object, default: float) -> float:
+    """A whole number of seconds from config (`main`'s `_load_discord_int_config`: at least 0)."""
+    try:
+        return float(max(0, int(str(value)))) if value not in (None, "") else default
+    except ValueError:
+        return default
 
 
 __all__ = ["DiscordAdapter", "create"]

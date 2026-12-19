@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from hermes.gateway.platforms import approval_card
+from hermes.gateway.platforms import approval_card, audio_length
 from hermes.gateway.types import Buttons, Decision, MediaKind, OutApproval
 
 log = logging.getLogger("hermes.gateway.platforms.matrix")
@@ -124,7 +124,7 @@ def voice_file(path: Path) -> tuple[bytes, str, dict[str, Any]] | None:
     try:
         data = source.read_bytes()
         meta: dict[str, Any] = {}
-        seconds = _duration(source, which("ffprobe"))
+        seconds = audio_length.seconds(source)
         if seconds:
             meta["duration"] = int(seconds * 1000)
         if ffmpeg is not None and (bars := _waveform(source, ffmpeg)):
@@ -142,17 +142,6 @@ def _run(command: list[str], timeout: int) -> bytes | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 else None
-
-
-def _duration(path: Path, ffprobe: str | None) -> float | None:
-    if ffprobe is None:
-        return None
-    out = _run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of",
-                "default=noprint_wrappers=1:nokey=1", str(path)], 10)
-    try:
-        return float((out or b"").decode().strip() or 0) or None
-    except ValueError:
-        return None
 
 
 def _waveform(path: Path, ffmpeg: str) -> list[int]:
