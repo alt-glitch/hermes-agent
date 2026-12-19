@@ -251,6 +251,19 @@ class Revived:
 
 
 @dataclass(frozen=True, slots=True)
+class Lapsed:
+    """A bench whose time has passed reads `ok` again (`main`'s selection saves it so). Only the bench
+    *judged* lapsed: a row benched anew or cleared since is left as it is."""
+
+    judged: PoolRow
+
+    def __call__(self, row: dict[str, Any], now: float) -> bool:
+        if all(row.get(k) == self.judged.raw.get(k) for k in STATUS_FIELDS):
+            row.update(dict.fromkeys(STATUS_FIELDS), last_status=str(RowStatus.OK))
+        return True
+
+
+@dataclass(frozen=True, slots=True)
 class Reset:
     """`hermes auth reset`: clear the row's status; `status_cleared_at` tells `main`'s merge the
     reset is newer than any cooldown it holds."""
@@ -463,8 +476,22 @@ class Pool:
             self.flush()
         return row
 
+    def _lift_lapsed(self, model: str) -> bool:
+        """Save every bench whose time has passed as `ok`, as `main`'s selection does before it picks
+        (`_available_entries(clear_expired=True)`): the store then says the row may be used again.
+        A row cooling down for *model* alone keeps its state. True when any row was cleared."""
+        now = self.clock()
+        sole = sum(r.status is not RowStatus.DEAD for r in self.rows) <= 1
+        lapsed = [r for r in self.rows if r.status is RowStatus.EXHAUSTED and (r.secret or r.is_oauth)
+                  and model_reset(r, now, model) is None
+                  and ((until := cooldown_until(r, sole=sole)) is None or now >= until)]
+        if lapsed:
+            self._commit([(r.id, Lapsed(r)) for r in lapsed])
+        return bool(lapsed)
+
     def select(self, endpoint: Endpoint | None = None, *, model: str = "", exclude: Secret | None = None
                ) -> PoolRow | None:
+        self._lift_lapsed(model)
         candidates = [row for row in self.available(endpoint, model=model) if row.secret != exclude]
         return self._count(self._pick(candidates)) if candidates else None
 
@@ -478,6 +505,8 @@ class Pool:
         with self.store.lock():
             snapshot = self.store.read()
             self.rows = tuple(hydrate(row, snapshot, self.environ) for row in snapshot.rows(self.provider))
+            if self._lift_lapsed(model):
+                snapshot = self.store.read()
             available = self.available(endpoint, model=model)
             ready = [(row, value) for row in available if row.secret != exclude
                      and (value := project(snapshot, row)) is not None]
@@ -503,6 +532,7 @@ class Pool:
     def rotation(self, endpoint: Endpoint | None = None, *, model: str = "") -> Iterator[PoolRow]:
         """The rows to try for one request, best first, each at most once. The caller marks a row
         that fails before taking the next; a row benched meanwhile is not offered."""
+        self._lift_lapsed(model)
         tried: set[RowId] = set()
         while candidates := [r for r in self.available(endpoint, model=model) if r.id not in tried]:
             row = self._pick(candidates)

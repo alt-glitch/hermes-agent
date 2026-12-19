@@ -26,7 +26,6 @@ pytestmark = requires_main
 # (`main` writes it, 0 included, into every row of a pool it saves; this store only into the rows it uses), as
 # `test_model_recovery_vs_main.NOT_JUDGED`.
 IGNORED = frozenset({"at", "transient_at", "row_version", "request_count"})
-NOW = time.time()
 _DEADLINE = re.compile(r"\(bearer expires [^)]+\)")
 INVOKE = "inference:invoke cloud_agents:manage"
 
@@ -70,8 +69,9 @@ def test_without_a_login(tmp_path: Path, argv: list[str]) -> None:
 
 
 def live_login() -> dict[str, object]:
-    live = jwt({"exp": int(NOW + 7200), "iat": int(NOW), "scope": INVOKE})
-    return nous_login(live, expires_at=iso(NOW + 7200), agent_key=live, agent_key_expires_at=iso(NOW + 7200))
+    now = time.time()
+    live = jwt({"exp": int(now + 7200), "iat": int(now), "scope": INVOKE})
+    return nous_login(live, expires_at=iso(now + 7200), agent_key=live, agent_key_expires_at=iso(now + 7200))
 
 
 def test_nous_live_login(tmp_path: Path) -> None:
@@ -80,7 +80,8 @@ def test_nous_live_login(tmp_path: Path) -> None:
 
 
 def test_nous_due_login_is_refreshed(tmp_path: Path) -> None:
-    stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
+    now = time.time()
+    stale = jwt({"exp": int(now - 10), "iat": int(now - 3600), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(stale)))
     sent = both(tmp_path, ["proxy", "status"], nous_stand_in([GRANTED]), live=stamped, ignored=IGNORED)
     assert [r[2] for r in sent[1]] == ["/api/oauth/token"]
@@ -90,7 +91,8 @@ def test_nous_due_login_is_refreshed(tmp_path: Path) -> None:
 def test_nous_refused_refresh(tmp_path: Path, description: str) -> None:
     """The login is cleared and the reason recorded in the store's own transaction (`main` 49ef0e9772).
     The login already carries its normalized `tls` block (see the next test for one that does not)."""
-    stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
+    now = time.time()
+    stale = jwt({"exp": int(now - 10), "iat": int(now - 3600), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(stale, tls={"insecure": False, "ca_bundle": None})))
     refused = ok({"error": "invalid_grant", "error_description": description}, 400)
     both(tmp_path, ["proxy", "status"], nous_stand_in([refused]), live=stamped, ignored=IGNORED)
@@ -100,21 +102,24 @@ def test_nous_refused_refresh(tmp_path: Path, description: str) -> None:
                    "(model.credentials.login.nous.settle_login on every refusal); main's runtime resolve leaves the "
                    "login as it was. Model layer: reported to the lead in plans/cli-v1.md.")
 def test_nous_refused_refresh_without_a_tls_block(tmp_path: Path) -> None:
-    stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
+    now = time.time()
+    stale = jwt({"exp": int(now - 10), "iat": int(now - 3600), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(stale)))
     refused = ok({"error": "invalid_grant", "error_description": "Refresh token expired"}, 400)
     both(tmp_path, ["proxy", "status"], nous_stand_in([refused]), live=stamped, ignored=IGNORED)
 
 
 def test_nous_portal_down(tmp_path: Path) -> None:
-    stale = jwt({"exp": int(NOW - 10), "iat": int(NOW - 3600), "scope": INVOKE})
+    now = time.time()
+    stale = jwt({"exp": int(now - 10), "iat": int(now - 3600), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(stale)))
     both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
 
 
 def test_nous_access_token_only(tmp_path: Path) -> None:
     """No refresh token and no agent key: not a login the proxy can use."""
-    live = jwt({"exp": int(NOW + 7200), "iat": int(NOW), "scope": INVOKE})
+    now = time.time()
+    live = jwt({"exp": int(now + 7200), "iat": int(now), "scope": INVOKE})
     prepare(tmp_path, store(nous=nous_login(live, refresh_token=None)))
     both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
     both(tmp_path, ["proxy", "start"], StandIn(), ignored=IGNORED)
@@ -136,12 +141,29 @@ def test_xai_login(tmp_path: Path) -> None:
 
 
 def test_xai_rows_all_benched(tmp_path: Path) -> None:
-    token = jwt({"exp": int(NOW + 21600), "email": "grok@example.com"})
+    now = time.time()   # read per test: a run hours long must not let the seeded cooldown lapse
+    token = jwt({"exp": int(now + 21600), "email": "grok@example.com"})
     row = {"id": "aaa001", "label": "grok", "auth_type": "oauth", "priority": 0, "source": "manual:xai_pkce",
            "access_token": token, "refresh_token": "x-rt-1", "base_url": "https://cli-chat-proxy.grok.com/v1",
-           "last_status": "exhausted", "last_status_at": NOW, "last_error_code": 429,
-           "last_error_reset_at": NOW + 3600}
+           "last_status": "exhausted", "last_status_at": now, "last_error_code": 429,
+           "last_error_reset_at": now + 3600}
     prepare(tmp_path, {"home/auth.json": {"version": 1, "providers": {}, "credential_pool": {"xai-oauth": [row]}}})
     both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
     both(tmp_path, ["proxy", "start", "--provider", "xai"], StandIn(), ignored=IGNORED)
 
+
+
+def test_xai_rows_whose_cooldowns_lapsed(tmp_path: Path) -> None:
+    """Benches whose reset time has passed: `main`'s status picks a row and clears every lapsed bench in the
+    store, the one it did not pick too (they read `ok` again); a bench still running stays."""
+    now = time.time()
+    token = jwt({"exp": int(now + 21600), "email": "grok@example.com"})
+    row = {"id": "aaa001", "label": "grok", "auth_type": "oauth", "priority": 0, "source": "manual:xai_pkce",
+           "access_token": token, "refresh_token": "x-rt-1", "base_url": "https://cli-chat-proxy.grok.com/v1",
+           "last_status": "exhausted", "last_status_at": now - 7200, "last_error_code": 429,
+           "last_error_reset_at": now - 60}
+    rows = [row, {**row, "id": "aaa002", "label": "second", "priority": 1, "refresh_token": "x-rt-2"},
+            {**row, "id": "aaa003", "label": "third", "priority": 2, "refresh_token": "x-rt-3",
+             "last_error_reset_at": now + 3600}]
+    prepare(tmp_path, {"home/auth.json": {"version": 1, "providers": {}, "credential_pool": {"xai-oauth": rows}}})
+    both(tmp_path, ["proxy", "status"], StandIn(), live=stamped, ignored=IGNORED)
