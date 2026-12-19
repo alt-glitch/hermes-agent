@@ -24,7 +24,6 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -152,19 +151,25 @@ def cache(home: Path, ref: MediaRef, data: bytes) -> Path:
 
 async def prepare(inbound: Inbound, text: str, adapter: Adapter, home: Path, *, label: str | None,
                   transcribe: Transcriber | None, stt: bool, describe: stickers.Describer | None = None) -> Prepared:
-    for ref in inbound.media:   # a sticker the platform describes is read as `main`'s line, in place of the text
-        if ref.kind is MediaKind.STICKER and ref.sticker is not None:
-            text = await stickers.text(home, ref.sticker, partial(_fetched, adapter, home, ref), describe)
     prepared = Prepared(f"[{label}] {text}" if label and text else text)
     notes: list[str] = []
     for ref in inbound.media:
-        if ref.kind is MediaKind.STICKER and ref.sticker is not None:
+        # A sticker the platform describes is read as `main`'s line, in place of the text (`stickers`).
+        sticker = ref.sticker if ref.kind is MediaKind.STICKER else None
+        if sticker is not None and (line := await stickers.known(home, sticker)) is not None:
+            prepared.text = f"[{label}] {line}" if label else line
             continue
         try:
             data = await adapter.fetch(ref, LIMIT)
             path = cache(home, ref, data)
         except Exception as error:
             log.warning("%s: could not fetch %s %s: %s", inbound.chat.platform, ref.kind, ref.name or ref.ref, error)
+            if sticker is not None:
+                prepared.text = f"[{label}] {stickers.unseen(sticker)}" if label else stickers.unseen(sticker)
+            continue
+        if sticker is not None:
+            line = await stickers.seen(home, sticker, path, describe)
+            prepared.text = f"[{label}] {line}" if label else line
             continue
         if ref.kind in (MediaKind.IMAGE, MediaKind.STICKER):
             prepared.images.append(path)
@@ -181,10 +186,6 @@ async def prepare(inbound: Inbound, text: str, adapter: Adapter, home: Path, *, 
     if inbound.reply_text:
         prepared.text = f"{reply_pointer(inbound.reply_text, own=inbound.reply_own)}\n\n{prepared.text}"
     return prepared
-
-
-async def _fetched(adapter: Adapter, home: Path, ref: MediaRef) -> Path:
-    return cache(home, ref, await adapter.fetch(ref, LIMIT))
 
 
 async def _heard(transcribe: Transcriber | None, path: Path) -> Heard:

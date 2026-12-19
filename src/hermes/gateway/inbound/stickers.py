@@ -79,21 +79,30 @@ def remember(home: Path, sticker: Sticker, description: str) -> None:
         log.warning("stickers: could not remember a description: %s", error)
 
 
-async def text(home: Path, sticker: Sticker, picture: Callable[[], Awaitable[Path]],
-               describe: Describer | None) -> str:
-    """What the model reads for *sticker*; *picture* fetches it (only when it is to be looked at)."""
+async def known(home: Path, sticker: Sticker) -> str | None:
+    """The text for *sticker* without looking at it (an animated one, or one described before); None when it is
+    to be fetched and looked at (`seen`)."""
     if sticker.animated:
         return animated(sticker.emoji)
-    if (known := await asyncio.to_thread(remembered, home, sticker)) is not None:
+    if (found := await asyncio.to_thread(remembered, home, sticker)) is not None:
         log.info("stickers: cache hit for %s", sticker.unique_id)
-        return known
-    fallback = f"a sticker with emoji {sticker.emoji}" if sticker.emoji else "a sticker"
+    return found
+
+
+def unseen(sticker: Sticker) -> str:
+    """The text for a sticker that could not be looked at."""
+    return described(f"a sticker with emoji {sticker.emoji}" if sticker.emoji else "a sticker", sticker.emoji,
+                     sticker.pack)
+
+
+async def seen(home: Path, sticker: Sticker, picture: Path, describe: Describer | None) -> str:
+    """The text for *sticker* fetched to *picture*: described and remembered, else `unseen`'s."""
     try:
-        description = await describe(await picture(), PROMPT) if describe is not None else None
+        description = await describe(picture, PROMPT) if describe is not None else None
     except (OSError, ValueError) as error:
         log.warning("stickers: could not look at a sticker: %s", error)
         description = None
     if not description:
-        return described(fallback, sticker.emoji, sticker.pack)
+        return unseen(sticker)
     await asyncio.to_thread(remember, home, sticker, description)
     return described(description, sticker.emoji, sticker.pack)
