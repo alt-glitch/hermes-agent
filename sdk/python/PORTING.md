@@ -109,6 +109,7 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `agent.redact` | `plugin.redact` |
 | `agent.auxiliary_client`, `ctx.llm` | `plugin.complete` |
 | `pm.ensure`, `pm.uv_launcher` | `plugin.program("node" \| "uv")` |
+| `cron.plugin_api.ensure_named_job`, `agent_scheduling_allowed` | (1.6) `plugin.cron.ensure(name, ...)`, `plugin.cron.scheduling_allowed()` (the plugin's own profile; no `home=`) |
 | `hermes_cli.chat_launch.hermes_command` | `ctx.hermes` |
 | `gateway.platforms.base.BasePlatformAdapter`, `gateway.platforms.event`, `gateway.config` | `hermes_plugin.platform` (`Adapter`, `Inbound`, `Outbound`, `SendResult`, `AdapterCaps`, `PlatformSetup`) |
 | `hermes_cli.auth` token stores, credential pool | keep your own tokens in `plugin.data_dir` (0600); never Hermes' `auth.json` |
