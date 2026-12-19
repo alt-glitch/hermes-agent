@@ -1255,6 +1255,10 @@ test('/new asks first (the safe answer selected), a running turn is left running
   await waitFor(pty, 'new session started')
   await type(pty, 'write them\r')
   await waitFor(pty, 'Named answer.')
+  // The name is saved when the conversation is stored (its first turn.started), alongside the turn: wait until the
+  // status line shows it (the row's `session.updated`), not merely the answer, before reading the row. A loaded
+  // host read the row between the two and saw only the title derived from the message.
+  await waitFor(pty, /^● fake-model.*Release notes\s*$/m)
   const titles = new Database(join(world.home, 'state.db'), { readonly: true })
     .query('SELECT title FROM sessions WHERE title IS NOT NULL')
     .all()
