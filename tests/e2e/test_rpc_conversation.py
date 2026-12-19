@@ -1063,6 +1063,10 @@ def test_voice_record_transcribes_one_take_and_stop_ends_a_long_one(world: Any, 
                                                                                      "text": "turn on the lights"}
     assert peer.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": False}
 
+    # The long take runs until Stop, not the 3 s cap, so the second start meets it running however slow the host
+    # (a batch at load 60 read the second start after a capped take had ended: `heard`, not `busy`).
+    config_file = home / "config.yaml"
+    config_file.write_text(config_file.read_text().replace("max_recording_seconds: 3", "max_recording_seconds: 600"))
     monkeypatch.setenv("FAKE_MICROPHONE", "forever")
     opened = home / "opened"
     monkeypatch.setenv("FAKE_MICROPHONE_OPENED", str(opened))
@@ -1076,10 +1080,10 @@ def test_voice_record_transcribes_one_take_and_stop_ends_a_long_one(world: Any, 
     forever.pump(lambda: take in forever.replies, timeout=60)
     assert forever.replies[take]["result"]["outcome"] == {"kind": "heard", "text": "turn on the lights"}
 
+    config_file.write_text(config_file.read_text().replace("max_recording_seconds: 600", "max_recording_seconds: 3"))
     monkeypatch.setenv("FAKE_MICROPHONE", "silence")
     quiet, _ = stdio(None)
     assert quiet.call("voice.record", {"action": "start"}, timeout=60)["outcome"] == {"kind": "silent"}
-    config_file = home / "config.yaml"
     config_file.write_text(config_file.read_text().replace("provider: scripted", "provider: none"))
     failed = quiet.call("voice.record", {"action": "start"}, timeout=60)["outcome"]
     assert failed["kind"] == "failed" and failed["reason"]
