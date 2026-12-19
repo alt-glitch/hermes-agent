@@ -142,9 +142,8 @@ def _bot_chat(home: Path) -> list[tuple[Any, ...]]:
 
 def _server_stream_replay(home: Path) -> list[dict[str, Any]]:
     """Every event the gateway's server stream still holds, as a desktop that follows it from the start reads them."""
-    from websockets.sync.client import connect
-
     from tests.integration.test_gateway_profiles import hermes
+    from websockets.sync.client import connect
 
     address = json.loads(hermes(home, "gateway", "attach", "--json").stdout.strip().splitlines()[-1])
     events = []
