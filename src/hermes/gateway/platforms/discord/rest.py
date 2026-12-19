@@ -92,7 +92,11 @@ class Bot:
                 flags = {name: True for bit, name in _FLAGS.items() if self.intents & bit}
                 cached = discord.MemberCacheFlags.none()
                 cached.voice = "voice_states" in flags   # who is in which voice channel (`/voice channel`)
+                # the profile's CA bundle (SSL_CERT_FILE) for the API, the Gateway and voice servers, as every
+                # other adapter's client trusts it
+                connector = aiohttp.TCPConnector(ssl=tls.context(os.environ))
                 client = discord.Client(intents=discord.Intents(**flags), proxy=self.proxy, enable_debug_events=True,
+                                        connector=connector,
                                         max_messages=None, chunk_guilds_at_startup=False, member_cache_flags=cached,
                                         max_ratelimit_timeout=_LONGEST_WAIT)
                 await client.login(self.token.reveal())
