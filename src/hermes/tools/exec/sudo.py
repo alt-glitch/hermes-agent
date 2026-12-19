@@ -173,9 +173,10 @@ def _own_input(words: tuple[tuple[str, str], ...]) -> bool:
 _LOCAL = frozenset({"cli", "tui", "desktop"})
 logger = logging.getLogger(__name__)
 _CACHE = "exec.sudo"   # ConversationState.extra: the password typed in this conversation (`main` de03a332f7)
-_PROMPT = ("The command below runs sudo and needs your password. It is kept in memory for this conversation and "
-           "passed to sudo on its input, never to the model (the command's output still goes to it). Leave it "
-           "empty to run without a password.\n\n{command}")
+# The first line says it all: the terminal UI's card shows one line of it.
+_PROMPT = ("sudo needs your password to run: {command}\n\nIt is kept in memory for this conversation and passed to sudo "
+           "on its input, never to the model (the command's output still goes to it). Leave it empty to run without "
+           "a password.")
 # `main`'s headless failures (`_SUDO_HEADLESS_FAILURES`) and wrong-password lines (`_SUDO_WRONG_PASSWORD_RE`: sudo
 # 1.9 counts attempts, sudo-rs words it its own way; anchored at a line start so a quoted log line is not one).
 HEADLESS = ("sudo: a password is required", "sudo: no tty present", "sudo: a terminal is required")
