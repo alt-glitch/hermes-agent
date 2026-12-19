@@ -11,17 +11,18 @@ from typing import cast
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hermes.cli.slash import TABLE as REPL
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
+from hermes.rpc.handlers.slash import TABLE as TERMINAL
+from hermes.rpc.handlers.slash import RpcHost
 from hermes.slash import Host, Reply
 from hermes.slash import dispatch as shared_dispatch
 from hermes.slash.registry import Surface, normalize, registry
 
 
 def dispatch(line: str, host: Host) -> Reply:
-    """What the REPL runs: the shared handlers and the terminal's own."""
-    return shared_dispatch(line, host, REPL)
+    """What the terminal UI's server runs for a line (`commands.run`)."""
+    return shared_dispatch(line, cast(RpcHost, host), TERMINAL)
 
 
 TABLE = registry()
@@ -58,7 +59,7 @@ def test_names_are_unique_and_retired_names_are_not_commands() -> None:
     for old, new in TABLE.retired.items():
         assert TABLE.resolve(old) is None
         assert dispatch(f"/{old}", _host()).plain() == f"`/{old}` is now `/{new}`."
-    assert set(REPL.handlers) <= {command.name for command in TABLE.commands}
+    assert set(TERMINAL.handlers) <= {command.name for command in TABLE.commands}
 
 
 @given(st.sampled_from(sorted(command.name for command in TABLE.commands if command.runs_on(Surface.CLI))))
@@ -68,8 +69,8 @@ def test_a_unique_prefix_runs_its_command(name: str) -> None:
         matches = [k for k in CLI_NAMES if k.startswith(typed)]
         shortest = [m for m in matches if len(m) == min(len(x) for x in matches)]
         expands = typed not in CLI_NAMES and f"/{name}" in (matches if len(matches) == 1 else shortest[:1])
-        if expands and TABLE.replacement(typed) is None and name in REPL.refused and len(shortest) == 1:
-            assert dispatch(typed, _host()).plain() == REPL.refused[name].words(Strings("en"), f"/{name}")
+        if expands and TABLE.replacement(typed) is None and name in TERMINAL.refused and len(shortest) == 1:
+            assert dispatch(typed, _host()).plain() == TERMINAL.refused[name].words(Strings("en"), f"/{name}")
 
 
 def test_unknown_and_messaging_only_commands_say_so() -> None:

@@ -9,6 +9,7 @@ keys already match the provider pattern and they hold no `$ref`.
 """
 
 import copy
+from collections.abc import Mapping
 from enum import Enum, auto
 from typing import Any
 
@@ -45,6 +46,13 @@ def tool(definition: dict[str, Any]) -> dict[str, Any]:
 
 
 def parameters(params: Any) -> dict[str, Any]:
+    """The provider-safe parameters: `rules` without the root keywords providers refuse."""
+    return served(rules(params))
+
+
+def rules(params: Any) -> dict[str, object]:
+    """*params* rewritten as `parameters` does, keeping a root `allOf`/`anyOf`/`oneOf`/`enum`/`not`: the
+    rules arguments are validated against, which a provider cannot be sent."""
     if not isinstance(params, dict):
         return _empty_object()
     root = _rewrite_object(params)
@@ -53,8 +61,17 @@ def parameters(params: Any) -> dict[str, Any]:
         root["properties"] = {}
     if not isinstance(root.get("required"), list):
         root["required"] = []
-    collapsed = _collapse_nullable(root)
-    return {key: value for key, value in collapsed.items() if key not in _NOT_AT_TOP}
+    return _collapse_nullable(root)
+
+
+def served(rules: Mapping[str, object]) -> dict[str, object]:
+    """*rules* (from `rules`) as a provider may be sent them."""
+    return {key: value for key, value in rules.items() if key not in _NOT_AT_TOP}
+
+
+def drops(rules: Mapping[str, object]) -> bool:
+    """Whether serving *rules* loses one of them (a root combinator)."""
+    return any(key in rules for key in _NOT_AT_TOP)
 
 
 def _empty_object() -> dict[str, Any]:

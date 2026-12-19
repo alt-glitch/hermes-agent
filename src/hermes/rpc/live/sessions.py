@@ -380,6 +380,7 @@ class Live:
         self._sessions: dict[SessionId, SessionLive] = {}
         self._lock = threading.Lock()
         self._threads: set[threading.Thread] = set()
+        self._asides = 0
         self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self._holds: dict[str, frozenset[str]] = {}   # what a dead process's Stops held: adopted as held
@@ -909,7 +910,25 @@ class Live:
     def aside(self, key: SessionId, work: Callable[[], None]) -> None:
         """Run *work* beside the conversation's turns (`/btw`'s side question) on a thread this server
         owns: `join` waits for it like a turn. Raises `_Closing` once the server is shutting down."""
-        self._spawn(f"aside-{key}", work, lambda: None, lambda: None)
+        def counted() -> None:
+            try:
+                work()
+            finally:
+                with self._lock:
+                    self._asides -= 1
+
+        def started() -> None:   # `_spawn` calls these under the lock
+            self._asides += 1
+
+        def failed() -> None:
+            self._asides -= 1
+
+        self._spawn(f"aside-{key}", counted, started, failed)
+
+    def side_jobs(self) -> int:
+        """How many side jobs (`aside`: `/btw`, `/bg`) are still running (`main`'s gateway async jobs)."""
+        with self._lock:
+            return self._asides
 
     def _spawn(self, name: str, work: Callable[[], None], started: Callable[[], None],
                failed: Callable[[], None]) -> None:

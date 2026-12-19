@@ -195,10 +195,11 @@ def toolset_of(name: str, surface: ToolSurface) -> str:
 
 _OUTCOMES: Final[dict[Status, m.ToolOutcome]] = {
     Status.OK: "success", Status.ERROR: "failed", Status.DENIED: "blocked", Status.INVALID: "failed",
-    Status.UNKNOWN_TOOL: "failed", Status.NOT_RUN: "cancelled", Status.OUTCOME_UNKNOWN: "cancelled"}
+    Status.UNKNOWN_TOOL: "failed", Status.NOT_RUN: "cancelled", Status.OUTCOME_UNKNOWN: "cancelled",
+    Status.TIMED_OUT: "timed_out"}
 _ERRORS: Final = {Status.OK: "none", Status.ERROR: "tool_error", Status.DENIED: "blocked",
                   Status.INVALID: "invalid_arguments", Status.UNKNOWN_TOOL: "invalid_arguments",
-                  Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted"}
+                  Status.NOT_RUN: "interrupted", Status.OUTCOME_UNKNOWN: "interrupted", Status.TIMED_OUT: "timeout"}
 
 
 def tool_failed(event: ToolFinished) -> bool:
@@ -647,3 +648,5 @@ def _terminal(result: TurnResult) -> tuple[m.TaskOutcome, m.EndReason, m.Termina
             return "success", "completed", "none"
         case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             return "failed", "failed", "none"
+        case EndReason.REFUSED:   # `Session.turn` refuses before a metered turn starts, as `main` counts none
+            raise AssertionError("a refused message never starts a metered turn")

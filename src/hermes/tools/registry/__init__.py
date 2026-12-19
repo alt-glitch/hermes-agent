@@ -110,6 +110,7 @@ __all__ = [
     "LEGACY_ALIASES",
     "ArgRules",
     "arguments",
+    "deadline",
     "dispatch",
     "load",
     "select",

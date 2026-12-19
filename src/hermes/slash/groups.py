@@ -6,6 +6,7 @@ whose capability the host lacks, and `build` refuses a command the surface does 
 """
 
 from hermes.slash import (
+    agents,
     automations,
     backup_command,
     billing,
@@ -86,6 +87,7 @@ APPROVALS = Group[Host]({"approvals": settings.approvals})
 CHAT_WORKFLOWS = Group[Host]({"plan": workflows.plan_chat, "learn": workflows.learn_chat})
 CHAT_INFO = Group[Host]({"version": info.version_chat})
 CHAT_ROLLBACK = Group[rollback.Rollbacks]({"rollback": rollback.rollback_chat})
+CHAT_AGENTS = Group[agents.Watches]({"agents": agents.agents_chat})
 APP_DIFF = Group[diff.Diffs]({"diff": diff.diff_app})
 PAUSE = Group[Host]({"pause": estop.pause})
 APP_INIT = Group[Workdirs]({"init": workflows.init_app})

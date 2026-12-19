@@ -353,7 +353,8 @@ class Hub:
             target = calls.Target(cfg.name, item.tool, op, item.keys, item.read_only)
             specs.append(ToolSpec(item.schema["name"], f"mcp-{cfg.name}", item.schema, handler=partial(self._handle,
                                   target), parallel_safe=cfg.parallel,
-                                  max_result_chars=self.settings.result_chars))
+                                  max_result_chars=self.settings.result_chars, third_party=True, rules=item.rules,
+                                  own_deadline=cfg.own_deadline))
         return tuple(specs)
 
     def _handle(self, target: calls.Target, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:

@@ -6,38 +6,105 @@ Brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W2 (+ W7 note: egress section in 
 `plans/cli.md` (table, typed `Args`, comparison harness). Audit `tmp/audit-1213/cli_tui.md`. No helper agents.
 
 ## Merge points
-- MP3 NOT RECORDED. The full suite at 65760801fd was cut by me at 19:30Z: it ran with --timeout 7200 at load ~45
-  and its shards were at 26-54% after 70 min (it could not finish; that commit's suite died four times now).
-- MP4 CANDIDATE = rw/cli-v1b 893dfc297a (integration 87288d4c0f merged; unchanged at 20:40Z). Content: everything of
-  MP1/MP2 (curator parity, debug/doctor fix+live/usage/portal, version fixture, CLI file logging, pause holds
-  -z/-Q/-q, stream-json Session line) + journey, verify, serve, webapp, peer, hermes.core.silence, table
-  module-string dedup, gateway start-at-login (service-status, install/uninstall --decline, --keep-running),
-  gateway migrate-legacy, the `(check .env)` wording fix (test_cli_config_vs_main was red since 92ad45aa64:
-  that was the "F at 11%" of area-mp1c/area-mp3).
-  Verified: checks.sh clean at 893dfc297a (tmp/cli-v1/checks-tip.txt); targeted: journey 8, verify 25,
-  peer 16, curator 21, left_out 19, gateway_login_service 16, gateway_service integration, cli_table, file_log +
-  config differentials (pass). Three shuffled single-process runs (seeds 11/22/33, scripts/shuffle.sh, logs
+- MP5 RECORDED (2026-12-19 09:50Z) = rw/cli-v1b 631e0dc1bb, FULL SUITE PENDING (LEAD-1215 item 1; integration
+  d2b7a2f0f0 merged, it has not moved). Contains MP1-MP4 + everything below + since 8c5d844e03: cron
+  pause/resume/run in main's console words (4a3fa42a86); console `sessions list`/`stats` in main's console words
+  (SessionFilter +include_hidden/+local_rows; REASONS row: no state.db answers empty where main tracebacks); the
+  secret-source start-up report runs before the CLI log files exist (main applies sources before setup_logging:
+  its warnings reach the terminal; 4 secrets_report + 1 secrets_status cases were red since the CLI file logging);
+  test_cli_entry `_unbuilt` skips leaves with a required flag group (it had picked `gateway tickets`, exit 2).
+  Checks: checks.sh at 631e0dc1bb tmp/cli-v1/checks-mp5c.txt (at 4a3fa42a86+entry fix checks-mp5b.txt: ty, ruff,
+  boundaries, patterns, slop 0, type counts 0, just typecheck/lint/fmt-check 0; `just types` 3 rows over =
+  base's, panels'/desktop's per LEAD-1219 item 3, none mine). area-mp5 (8c5d844e03, killed by the 15-12 stop,
+  no summary): its F/E all classified: 9 teardown "left processes" = main's own children under the sync(2)
+  hang; secrets x5 + test_cli_entry = mine, fixed in 631e0dc1bb (tmp/cli-v1/rerun-mp5.txt green);
+  slash-confirm passes; test_cli_vault_vs_main fails on the venv (keyring installed in wt2 venvs: ours says
+  "no OS keychain reachable", main's env lacks keyring: "feature not installed"): environment, not code.
+  Console differential 16 seeds + no-history + the 4 earlier cases green (tmp/cli-v1/console-sess.txt).
+  Area set rerunning at 631e0dc1bb in wt2/cli-v1 (tmp/cli-v1/area-mp5b.txt); full suite queued from wt2/cli-v1
+  at 631e0dc1bb (scripts/full.sh full-mp5, log tmp/cli-v1/full-mp5.txt). Do not move wt2/cli-v1 until both end.
+- MP5 CANDIDATE details (superseded by the line above): tip was rw/cli-v1b 8c5d844e03 (64761ad151 + Windows
+  Ctrl+C kept for `proxy start`, the logins harness back to its own defaults, the 401 resend with a second
+  token, the wildcard-bind proof b7ea7a7759, strict xfails for the tls normalization and console cron lines).
+  (was: 2026-12-15 03:35Z) = rw/cli-v1b 64761ad151 (integration d2b7a2f0f0 merged; it has not moved
+  since). Content on top of MP4: `hermes proxy` (providers, status, start; Nous Portal + xAI Grok OAuth
+  upstreams, hermes.services.proxy); the model fixes its differentials found, each as main: xai-oauth chat
+  requests to cli-chat-proxy.grok.com now carry the Grok Build client headers (main de18c4b415; without them
+  an xai-oauth chat could not run), a Nous refusal that says "reused" keeps the Portal's own code, a refused
+  refresh writes no empty credential_pool list, a refreshed Codex/xAI pool row takes only the new pair;
+  `hermes console` (the curated command REPL); repl/modals import lifted; profile table strings deduped.
+  Checks at 64761ad151: checks.sh all clean (tmp/cli-v1/checks-mp5.txt: ty, ruff, boundaries, patterns, slop
+  0 rose, type counts 0 over, just typecheck/lint/fmt-check 0). Targeted, all passed: test_cli_proxy_vs_main
+  (16) + test_cli_proxy_start_vs_main (6), test_cli_console_vs_main (4), test_model_recovery_vs_main +
+  tests/integration/test_model_recovery.py (tmp/cli-v1/recovery-px.txt, the new xAI scenarios included),
+  model credential suites (test_model_auth_logins/auth/login_states/free_tier_vs_main, integration
+  model_credentials/nous_refresh/tools_connectors, property model_credentials_refresh: tmp/cli-v1/model-px.txt,
+  240, 0 failed), test_cli_repl_modals, test_cli_table property. Fix replays red: proxy 5 (ce7f805869,
+  4b1ff38e51, 93591eccb5, 4acad5db4f, c30ec25ec7; tmp/cli-v1/replay-proxy.txt), de18c4b415 (headers dropped:
+  both xAI recovery scenarios red), console 3 mutations (tmp/cli-v1/replay-console.txt). Three shuffled
+  single-process runs (seeds 11/22/33) of the proxy files + modals: 0 failures, 0 threads left
+  (tmp/cli-v1/shuffle-px/). Branch coverage services/proxy + cli/commands/proxy.py: branches 75/98 = 76.5%,
+  statements 377/441 = 85.5% (tmp/cli-v1/cov/). FULL SUITE PENDING (LEAD-1215 item 1): queued since 02:35Z in
+  wt2/cli-v1, now fast-forwarded to 64761ad151 (scripts/full.sh full-mp4c, log tmp/cli-v1/full-mp4c.txt); both
+  host slots busy. The cli area set ran in the dev tree while it moved (tmp/cli-v1/area-mp4c.txt, F/E to read
+  when it ends; not evidence for either tip).
+- MP4 (superseded by MP5, which contains it; 2026-12-15 02:40Z) = rw/cli-v1b d257de6a7c (integration d2b7a2f0f0 merged; conflicts
+  table/browser.py and tools/exec __all__, both sides kept). Content: everything of MP1/MP2 (curator parity,
+  debug/doctor fix+live/usage/portal, version fixture, CLI file logging, pause holds -z/-Q/-q, stream-json
+  Session line) + journey, verify, serve, webapp, peer, hermes.core.silence, table module-string dedup, gateway
+  start-at-login (service-status, install/uninstall --decline, --keep-running), gateway migrate-legacy, the
+  `(check .env)` wording fix. Checks: checks.sh clean at d257de6a7c (tmp/cli-v1/checks-mp4c.txt: ty, ruff,
+  boundaries, patterns, slop 0, type counts 0, just typecheck/lint/fmt-check 0); browser real-profile
+  differential 9 passed (plugins' two leaves on my hand-resolved table); area set: tmp/cli-v1/area-mp4c.txt
+  (RUNNING). Shuffled runs (3 seeds) were done at 893dfc297a (see the older entry below). FULL SUITE PENDING
+  (LEAD-1215 item 1): queued 02:35Z detached in wt2/cli-v1 at d257de6a7c (scripts/full.sh full-mp4c, log
+  tmp/cli-v1/full-mp4c.txt); both host slots busy.
+- (old) MP4 CANDIDATE 893dfc297a: its queued full suite waited 6 h for a slot and never ran; I stopped it at 02:16Z
+  (its tree also lacked the sync(2) fix). Shuffled runs at 893dfc297a (seeds 11/22/33, scripts/shuffle.sh, logs
   tmp/cli-v1/shuffle/s*/): journey+verify+peer+gateway_login_service+left_out+gateway_service, 0 failures, 0
-  threads left; s11 had 2 teardown errors "left processes running" = main's own detached re-exec child
-  (`python -I -c import os, sys, runpy; ...` from hermes_cli/_launchers.py) outliving main's command, killed by
-  the reaper; ours left none (intermittent, main-side). Branch coverage not measured this session.
-  FULL SUITE QUEUED (since 19:41Z, waiting for a slot): scripts/full.sh full-mp4 from wt2/cli-v1, which I
-  fast-forwarded to 893dfc297a at 20:40Z before it started (tmp/cli-v1/full-mp4.txt, --timeout 14400). Do not
-  move wt2/cli-v1 until it ends. Then compare its failures with the integration head's latest full run and
-  record (or fix). The area set was stopped (the full suite covers it; the host is at load ~45).
-  When it ends: (1) compare failures with the integration head's latest full run; (2) `scripts/parity/ledger.py
-  --results tmp/cli-v1/full-mp4 --check` and confirm journey/verify/peer/gateway service-status|migrate-legacy
-  read proven (serve/webapp are integration-tested only: see how they read); (3) merge integration if it moved,
-  rerun checks.sh + the area set, then record MP4 here; (4) `df -h /` (70 GB free at 20:15Z).
+  threads left; s11 had 2 teardown errors "left processes running" = main's own detached re-exec child.
+- Host leftovers, not mine to kill (LEAD-1215 item 11): pids 2131429 (`hermes import` of an old suite run) and
+  2371115 (`hermes gateway run`) from wt2/cli-v1, in D state since ~19:40Z on 14-12 (the sync(2) hang).
+- MP3 NOT RECORDED (its suite could not finish under load).
 
-## State (2026-12-14 20:15Z, for a resumed session)
-- Worktrees: wt2/cli-v1b is the dev tree (tip above); wt2/cli-v1 is the suite tree (ff it to cli-v1b before a run).
-- Leaves still help-only and mine: console (main console_engine.py 890: a curated in-process command REPL; its
-  only other consumer was the dropped dashboard), gateway tickets/migrate/enroll (owner questions in MP-C below),
-  proxy (+3; design note below), cloud (+3, needs the Nous account layer), computer-use screen (4, design question), send (needs a
-  send_message path: the rewrite has NO send_message tool at all; gateway's/tools'), portal info/status/tools
-  (Nous account layer), usage Codex/Anthropic OAuth windows (model layer).
-- NEXT: wait for full-mp4 and record MP4; then proxy (design note under MP-D) or console; ask the lead the MP-C
+## Progress board (cli, 2026-12-15 03:40Z) -- the lead reads this
+- Nothing of rw/cli-v1/cli-v1b has landed in integration yet (earlier cli merges were rw/cli, cli-migrate,
+  cli-live). Recorded and waiting for the integration worker: MP5 = rw/cli-v1b 64761ad151, which contains
+  MP1-MP4. Its full suite is queued (wt2/cli-v1).
+- Built and proven since the audit (my 44 leaves): clipboard image, monitoring (+status), 7 bare groups,
+  journey (+3), curator (12 verbs), doctor --fix/--live, debug (+share/delete), verify, peer (8 rows), gateway
+  service-status/install|uninstall --decline/--keep-running/migrate-legacy, usage (OpenRouter + no-account
+  answers + Anthropic key), portal bare/login/open, proxy (providers/status/start), console. Left out by
+  decision with plain messages: serve, webapp (+2), codex-runtime migrate.
+- Partly built: usage (Codex/Anthropic OAuth windows: model layer), portal (info/status/tools: Nous
+  account layer).
+- Not built (mine): send (no send_message path in the rewrite), cloud list/transfer/undo (Nous account layer),
+  computer-use screen x4 (design question), gateway migrate/tickets/enroll (owner questions below).
+- Harness items 19/32/33: 19 built by users; 32/33 belong to the REPL host slated for deletion (terminal).
+
+## Since MP5 (dev tree rw/cli-v1b, not yet a merge point)
+- 1ea8a6395a: `hermes usage` Codex windows (test_cli_usage_codex_vs_main 13; replays red: no workspace headers,
+  positional labels #65387, tmp/cli-v1/replay-usage.txt); `auth refresh` refusal as main's pool
+  (credential_pool_refresh_failure, active_provider set, no tls normalization; test_nous_refresh_refused x3);
+  `gateway tickets` left out (REASONS row, test_cli_left_out). Model suites with the oauth change running:
+  tmp/cli-v1/model-pool.txt (2 F seen in test_model_recovery_vs_main so far: read and classify).
+- Found (model layer, not fixed): an openai-codex route with model.base_url off chatgpt.com gets no ChatGPT
+  token here (route Binding keeps a sign-in's token on its host); main sends it (chat and usage). No REASONS row
+  names it: for the lead.
+- NEXT: Anthropic OAuth usage (main `_fetch_anthropic_account_usage`: oauth/usage, 401 -> refresh exactly the
+  pool row holding the token, else re-read the resolver); then the model wire/image copies of the Codex
+  workspace headers onto login.codex.account_headers.
+
+## State (2026-12-19 09:50Z, for a resumed session)
+- Host rebooted 19-12 08:34: every 15-12 run is dead; the D-state leftovers (pids 2131429, 2371115) are gone.
+- Worktrees: wt2/cli-v1b = dev tree (tip 631e0dc1bb = MP5); wt2/cli-v1 = suite tree at 631e0dc1bb, read by the
+  queued full-mp5 and area-mp5b: do not move it until both end. Read their -rfE summaries, rerun failures at the
+  tip, write the outcome under MP5.
+- NEXT: `hermes auth refresh` drift (reason credential_pool_refresh_failure vs runtime_refresh_failure; main sets
+  active_provider); `gateway tickets` (rewrite has no native-http ticket purposes: decide build-thin vs left-out,
+  flagged to the lead); `send` needs an owner for the send_message tool (asked in gateway-v1.md); cloud / portal
+  info/status/tools (Nous account layer); usage Codex/Anthropic OAuth; computer-use screen; gateway migrate/enroll.
+- (older) - NEXT: wait for full-mp4 and record MP4; then proxy (design note under MP-D) or console; ask the lead the MP-C
   owner questions. DONE (fd4c7cc8d6): MP-C start-at-login slice. Was: MP-C as ONE slice (advisor): `gateway service-status --json` (desktop apps/desktop/main/gateway-service.ts
   calls it; today exit 69 = "unsupported", safe) TOGETHER WITH `install --decline` (today it INSTALLS a unit:
   gateway/commands.install never reads decline), `uninstall --decline`, recorded gateway.service_install_choice,
@@ -122,16 +189,48 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
       collision gets "<folder>-<UTC second>"; restore takes the exact name or "<name>-<14 digits>" only; counts
       below 1 read as defaults (`_bounded_count`); prune idles from last activity else created_at.
 ### MP-A2 network leaves
-- [~] `usage`: OpenRouter + every no-account answer + Anthropic API-key snapshot built (dd286d84b0, rw/cli-v1b;
+- [~] `usage`: Codex windows built 1ea8a6395a; OpenRouter + every no-account answer + Anthropic API-key snapshot built (dd286d84b0, rw/cli-v1b;
       test_cli_usage_vs_main 13); Codex and Anthropic OAuth raise NotBuilt (need the model layer's per-row refresh
       on 401 and Codex identity headers: asked in plans/model.md). OpenRouter mirror base_url gets no key (model).
+- [x] `proxy` (see the proxy entry below)
 - [ ] `send` (needs the outbound send_message path without a gateway: gateway's)
 - [x] `debug`, `debug share`, `debug delete` (d27a2aa7b1 on rw/cli-v1b; test_cli_debug_vs_main 14,
       test_debug_diagnostics 4)
 - [x] `verify` (561558ee49 + c2a923b610 on rw/cli-v1b; test_cli_verify_vs_main 25 cases; hermes.services.verify;
       REASONS row: a timed-out phase's tree is stopped (main leaves make/sleep running); evidence ledger only with
       opt-in verify_on_stop, which this build lacks: note in plans/core-v1.md)
-- [ ] `console`
+- [~] `console` BUILT (rw/cli-v1b 4b4610c0f3..64761ad151): engine, families, builtins, blocks, confirmation;
+      tests/differential/test_cli_console_vs_main.py 4 cases (piped reads, refusals, off-tty confirmation, pty
+      y/n); mutations red (tmp/cli-v1/replay-console.txt). 4a3fa42a86: cron pause|resume|run in main's console
+      words ("<Action> job: <name> (<id>) [<state>]") through hermes.cli.commands.cron.manage (pty test vs main).
+      DONE 631e0dc1bb: `sessions list`/`stats` in main's console words (16 generated homes). LEFT: a confirmed family command with --yes injected has no test yet (e.g. memory reset);
+      main crashes (traceback) on sessions list/stats without state.db: ours prints the CLI's answer (REASONS
+      row to add when those builtins get their own text). Found: `hermes bundles list` prints its long
+      directory unwrapped where main's Rich wraps it (CLI drift, owner: whoever owns bundles).
+      Intent notes (was: NEXT, started 2026-12-15 03:30Z). Intent (main hermes_cli/console_engine.py 890 lines,
+      run_console_repl; fixes 69b049bc4a/9e9a401a6a/69f4da5f24/b7ee21c14e cron run gated on the stored record,
+      050963f581 stopped migration says why, #78293/#83934 backslashes kept by the line splitter, 76d6b8226a
+      export projection): a curated line REPL, not a shell. Prompt + banner only on a tty; EOF -> exit 0;
+      `hermes` prefix dropped; shell syntax ($(, `, | < > ; tokens) refused; builtins help [cmd], history,
+      clear (ESC[2J ESC[H), exit/quit; blocked tops (acp chat claw completion dashboard desktop fallback
+      gateway gui login logout model moa oneshot proxy serve setup uninstall update whatsapp whatsapp-cloud)
+      and pairs (config edit, profile alias, skills config/publish, portal login/open, kanban
+      tail/watch/daemon/dispatcher/swarm/decompose/specify/gc, sessions delete/prune) with main's sentences;
+      longest-prefix resolution (3..1 tokens), else "Unsupported Hermes Console command: <probe>. Did you
+      mean: ...?" (difflib n=3 cutoff .45); mutating paths ask "<msg> [y/N] " on a tty, off a tty print
+      "Confirmation required: <msg>" on stderr and exit 1; after a yes, nested prompts are skipped
+      (--yes, import --force, checkpoints --force, plugins install --no-enable, skills install/reset/opt-out/
+      repair-official --yes, memory reset --yes; auth add --type api-key needs --api-key); a command's
+      output (stdout then stderr) capped at 20000 chars with "... output truncated (N bytes omitted)"; a
+      non-zero exit is an error line on stderr (its message, else its text, else "Command exited with
+      status N"). Families: _CLI_FAMILIES (dump debug prompt-size insights security backup import config
+      tools plugins skills mcp memory auth pairing webhook hooks slack profile cron portal project kanban
+      bundles checkpoints curator pets) + send; builtins status (footer stripped) version doctor logs
+      sessions list/stats/export/rename/optimize/repair config show/path/set/migrate cron list/status/pause/
+      resume/run profile. Plan: hermes.cli.commands.console, each command run as `hermes <argv>` for this
+      profile (as slash/subcommands does through rpc.handlers.maintenance.perform), builtins mapped to their
+      CLI command where main's text is the CLI's, own text where main formats it (sessions list/stats, cron
+      pause/resume/run lines). Differential: piped stdin scripts both sides; pty for the confirmations.
 - [x] `webapp`, `webapp register|password` left out with the dashboard (10961ad667: plain message, exit 1, REASONS row,
       test_cli_left_out); `serve` likewise, pointing at the gateway (0e188ebc57): the desktop attaches to the gateway.
 - [ ] `codex-runtime migrate`
@@ -160,7 +259,33 @@ Correction (advisor): 77 help-only leaves at base (44 mine) + 21 group rows with
       identity token; writes GATEWAY_RELAY_ID/SECRET/DELIVERY_KEY [+URL, WAKE_URL] to .env). The rewrite's relay
       ("Team Gateway", gateway/relay_links.py) reads an identity+secret; check with gateway how it is provisioned
       here before building; the Nous token can come from hermes.model.credentials.connectors (Access, refresh).
-### proxy design note (2026-12-14, not started): main hermes_cli/proxy/{cli,server,sse_done}.py + adapters
+### proxy (2026-12-15, BUILT on rw/cli-v1b e7687fccaa..6b7311511b; verifying for MP5)
+- [x] `proxy` bare (usage on stderr, exit 0), `providers`, `status`, `start` (+ `list` is exit 2 on both: no row).
+  hermes.services.proxy {upstream, server, sse}; cli/commands/proxy.py; table/proxy.py typed Args.
+  Intent from main (hermes_cli/proxy + fix history): status resolves each login as a request would (Nous due ->
+  one refresh POST, rotated pair stored, pool mirror seeded; refusal -> "credentials need attention (<Portal's
+  words>)", recorded in the store's own transaction, nothing written back: 49ef0e9772); a profile borrows the
+  root's Nous login and the refresh lands in the root's store (4acad5db4f, 1d3ce52952); xAI picks the pool's
+  next row at that row's own base URL, 401 refreshes it only with a refresh token, else bench + next row, 429
+  bench + next row; Host/Origin/Sec-Fetch-Site guard (4b1ff38e51, b7ea7a7759 wildcard, c30ec25ec7); [DONE]
+  appended once after a clean end only after a finished choice/lastOne, never after an error/unreadable event
+  (ce7f805869, 93591eccb5 multi-line data); every upstream call off the loop (5b63c6174b, 985b034a51,
+  8f6df4a82a); 10 MB cap; hop-by-hop + client Authorization dropped; Grok Build headers (de18c4b415) add-only.
+  Tests: tests/differential/test_cli_proxy_vs_main.py (16), test_cli_proxy_start_vs_main.py (6: full session
+  vs a scripted upstream incl. the 401 refresh-and-resend; xAI rotation 401/429 x refresh token or not; port in
+  use). Replays red (tmp/cli-v1/replay-proxy.txt): ce7f805869, 4b1ff38e51, 93591eccb5, 4acad5db4f, c30ec25ec7.
+  Model fixes found by them (each as main): Nous "reused" refusal keeps the Portal's code; a refused refresh
+  makes no empty credential_pool.<p> list; refreshed Codex/xAI rows take only the pair (+last_refresh);
+  RefreshError.detail (the refusal without the "Sign in again" advice).
+  Not built: wildcard-bind E2E (b7ea7a7759 is in the guard; no test binds 0.0.0.0 on this shared host).
+- FOR THE LEAD (model layer, no model worker): (1) FIXED by me in ee80282473: the xai-oauth chat route sent no
+  Grok Build headers (main de18c4b415: cli-chat-proxy.grok.com answers 426 without them); routing now adds
+  model.credentials.login.xai.grok_build_headers for that origin (proof: two scenarios in
+  test_model_recovery_vs_main). (2) A refused Nous refresh outside a turn normalizes the login's `tls` block (main only does that
+  inside a turn's pool refresh); the proxy tests seed the block so they compare the rest. (3) `hermes auth refresh
+  nous` refused: last_auth_error.reason runtime_refresh_failure vs main credential_pool_refresh_failure, and main
+  sets active_provider: nous (seen in a scratch run, not fixed).
+### proxy design note (2026-12-14, superseded by the entry above): main hermes_cli/proxy/{cli,server,sse_done}.py + adapters
   (nous_portal, xai) ~900 lines; aiohttp is a base dep. Credentials: hermes.model.credentials.query.credential_for(
   AuthStore, "nous"|"xai-oauth", endpoint, environ) -> Credential (refresh_due); on due or an upstream 401:
   oauth.refresh(store, credential.grant, post, force=True, failed_access_token=...) as model/recovery.py
@@ -521,3 +646,9 @@ you take CLI screen parity; the rows to render are `Offer.name/description/sourc
 rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
 (D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
 / test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+
+## From integration (W0, 2026-12-15 02:20 UTC): your candidate can land in the next batch
+Per briefs/LEAD-1215.md item 1, a candidate whose only missing piece is its own full suite is recorded as "full suite
+pending" and the integration batch run is its evidence. Merge rewrite/first-principles (d2b7a2f0f0: batches 15-18,
+incl. core MP6, plugins MP4, gateway MP5, panels MP6, proofs MP2), rerun your targeted tests + checks.sh, record the
+merge point with "full suite pending", and I take it in batch 19.

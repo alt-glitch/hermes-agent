@@ -66,6 +66,8 @@ _WATCH_SPACING_S = 15.0
 _WATCH_STRIKES = 3
 _WATCH_LIFETIME = 8
 _HEARTBEAT_MIN = 60
+_RETAINED = 64                         # processes a conversation keeps in memory (main MAX_PROCESSES)
+_FINISHED_TTL_S = 1800.0               # a finished one is forgotten this long after it started (main)
 _OUTPUT_EVERY_S = 0.5                  # what a process printed reaches a follower at most this often
 _LINE_IDLE_S = 2.0                     # an unfinished line this quiet is sent as it is (a prompt, a progress bar)
 _LINE_MAX = 4096                       # and an unfinished line this long
@@ -201,6 +203,7 @@ class Processes:
     def _track(self, proc: Proc) -> Proc:
         proc.completion.subscribe(lambda outcome: self._finished(proc, outcome))
         with self._lock:
+            self._forget_old()
             self._procs[proc.id] = proc
             if self._monitor is None or not self._monitor.is_alive():
                 self._monitor = threading.Thread(target=self._watch, name=f"hermes-processes-{self.owner[:8]}",
@@ -209,6 +212,20 @@ class Processes:
         self._checkpoint()
         self._tell(proc)
         return proc
+
+    def _forget_old(self) -> None:
+        """Under the lock, before one more is tracked: a finished process whose result is saved leaves memory
+        `_FINISHED_TTL_S` after it started, and the oldest such one leaves when `_RETAINED` are held (`main`
+        `_prune_if_needed`). Its result stays readable by id from the saved receipt (`receipt`); a running one, or one
+        whose receipt could not be written, is never forgotten."""
+        now = time.time()
+        done = [p for p in self._procs.values() if not p.running and p.receipt is not None]
+        gone = {p.id for p in done if now - p.started > _FINISHED_TTL_S}
+        rest = [p for p in done if p.id not in gone]
+        if len(self._procs) - len(gone) >= _RETAINED and rest:
+            gone.add(min(rest, key=lambda p: p.started).id)
+        for key in gone:
+            del self._procs[key]
 
     def value(self, proc: Proc) -> Process:
         """The process as every surface shows it: state, output by reference with a redacted tail."""

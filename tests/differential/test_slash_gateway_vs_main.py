@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -628,4 +629,73 @@ def test_billing_signed_out_answers_as_mains_gateway(tmp_path: Path) -> None:
 def test_billing_signed_in_answers_as_mains_gateway(tmp_path: Path) -> None:
     shown = _billing(tmp_path, signed_in=True)
     assert shown[False][4] == ["Usage: /billing [topup|upgrade]"]
+    assert shown[False] == shown[True]
+
+
+def _agents_masked(text: str) -> str:
+    """A process row's id and uptime are each side's own (`proc_...`, seconds since it started; the chat shows
+    them without the code marks); the async job count is cut (below)."""
+    text = re.sub(r"^- \S+ · (\d+h )?(\d+m )?\d+[sm] · ", "- ID · UPTIME · ", text, flags=re.MULTILINE)
+    return re.sub(r"\n\nGateway async jobs: \d+(\n\nNo active agents or running tasks\.)?$", "", text)
+
+
+def _sleepers(command: str) -> list[int]:
+    """Live processes running *command* (a zombie has ended)."""
+    found = []
+    for proc in Path("/proc").iterdir():
+        try:
+            if proc.name.isdigit() and (proc / "cmdline").read_bytes().split(b"\0")[:2] == command.encode().split() \
+                    and (proc / "stat").read_text().rsplit(")", 1)[1].split()[0] not in ("Z", "X"):
+                found.append(int(proc.name))
+        except OSError:
+            continue
+    return found
+
+
+def _sleeper_chat(chats: Callable[..., Chat], main: bool, command: str) -> tuple[Chat, list[str]]:
+    """A chat whose one turn left *command* running in the background; what `/agents` showed before it."""
+    sleeper = {"name": "terminal", "arguments": {"command": command, "background": True}}
+    chat = chats(main, [{"tool_calls": [sleeper]}, {"text": "Started it."}, {"text": "Sleeper"}])
+    before = chat.say("/agents")
+    chat.say("start a sleeper")
+    chat.idle()
+    return chat, before
+
+
+def test_agents_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/agents` (`/tasks`) lists what runs on the gateway: before anything ran, no agent and no process; after a
+    turn that left a background process running, that process (its command), no running agent once the chat is
+    idle. INTENDED: `main` counts its own housekeeping asyncio tasks as "Gateway async jobs" (17 here), so it never
+    says "No active agents or running tasks."; the rewrite counts the side jobs a person started (`/btw`, `/bg`)."""
+    shown = {}
+    try:
+        for main in (True, False):
+            chat, before = _sleeper_chat(chats, main, "sleep 3133")
+            shown[main] = [before, chat.say("/agents"), chat.say("/tasks")]
+    finally:
+        for pid in _sleepers("sleep 3133"):
+            os.kill(pid, signal.SIGKILL)
+    assert shown[True][0][0].startswith("🤖 Active Agents & Tasks\n\nActive agents: 0\n\n"
+                                        "Running background processes: 0\n\nGateway async jobs: ")
+    assert shown[False][0] == ["🤖 Active Agents & Tasks\n\nActive agents: 0\n\nRunning background processes: 0"
+                               "\n\nGateway async jobs: 0\n\nNo active agents or running tasks."]
+    assert re.search(r"Running background processes: 1\n- proc_\w+ · \d+s · sleep 3133\n", shown[True][1][0])
+    masked = {main: [[_agents_masked(text) for text in texts] for texts in found] for main, found in shown.items()}
+    assert masked[False] == masked[True]
+
+
+@pytest.mark.xfail(strict=True, reason="WAITING (gateway): the chat's own /stop arm (inbound/chat_commands.py) does "
+                   "not stop the chat's background processes; ServerHost.stop_work does (asked in gateway-v1.md)")
+def test_stop_in_a_chat_ends_its_background_processes_as_main_does(chats: Callable[..., Chat]) -> None:
+    """main's chat /stop between turns ends the background processes the chat started and says so."""
+    shown = {}
+    try:
+        for main in (True, False):
+            chat, _ = _sleeper_chat(chats, main, "sleep 3134")
+            shown[main] = (chat.say("/stop"), _sleepers("sleep 3134"))
+    finally:
+        for pid in _sleepers("sleep 3134"):
+            os.kill(pid, signal.SIGKILL)
+    assert shown[True] == (["⚡ Stopped. You can continue this session.\nAlso stopped 1 background process(es) this "
+                            "chat started."], [])
     assert shown[False] == shown[True]

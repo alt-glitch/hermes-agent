@@ -61,7 +61,7 @@ def _prune_globs() -> list[str]:
 
 
 def _rows(rg: str, words: list[str], q: Query, ctx: ToolContext, fetch: int) -> tuple[int, list[str], str]:
-    code, out, err = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
+    code, out, err = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.workdir), env=child_environ(ctx.environ),
                                  max_lines=fetch,
                                  timeout=60)
     return code, out, err
@@ -119,16 +119,16 @@ def _parsed(lines: list[str], q: Query, limit_reason: str | None, warning: str |
 
 def _gitignored(paths: list[str], root: str, ctx: ToolContext) -> set[str]:
     """`git check-ignore`; the repo's own `core.fsmonitor` program is overridden, never run."""
-    git = platform.which("git", platform.Search.for_child(ctx.environ, parent=ctx.environ), cwd=ctx.cwd)
+    git = platform.which("git", platform.Search.for_child(ctx.environ, parent=ctx.environ), cwd=ctx.workdir)
     if not git or not paths:
         return set()
     base = [git, "-c", "core.fsmonitor=false", "-C", root]
     env = child_environ(ctx.environ)
     try:
-        if run_text([*base, "rev-parse", "--is-inside-work-tree"], cwd=str(ctx.cwd), env=env, timeout=10,
+        if run_text([*base, "rev-parse", "--is-inside-work-tree"], cwd=str(ctx.workdir), env=env, timeout=10,
                     merge=False)[0] != 0:
             return set()
-        out = run_text([*base, "check-ignore", "--stdin"], cwd=str(ctx.cwd), env=env, timeout=10,
+        out = run_text([*base, "check-ignore", "--stdin"], cwd=str(ctx.workdir), env=env, timeout=10,
                        stdin="\n".join(paths).encode(), merge=False)[1]
     except OSError:
         return set()
@@ -138,7 +138,7 @@ def _gitignored(paths: list[str], root: str, ctx: ToolContext) -> set[str]:
 def _dirs(glob: str, q: Query, ctx: ToolContext) -> list[str]:
     """Matching directories, spelled as `find <path>` prints them (`rg --files` lists files only,
     so empty directories would be invisible); hidden directories pruned as rg prunes them."""
-    root, found = os.path.join(ctx.cwd, q.path), []
+    root, found = os.path.join(ctx.workdir, q.path), []
     for top, dirnames, _ in os.walk(root):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         rel = os.path.relpath(top, root)
@@ -160,7 +160,7 @@ def _files(rg: str, q: Query, ctx: ToolContext) -> dict[str, Any]:
     if code != 124 and (dirs := _dirs(glob, q, ctx)):
         known = set(files)
         merged = files + [d for d in dirs if d not in known]
-        stamp = {p: int(os.stat(os.path.join(ctx.cwd, p)).st_mtime) if os.path.exists(os.path.join(ctx.cwd, p))
+        stamp = {p: int(os.stat(os.path.join(ctx.workdir, p)).st_mtime) if os.path.exists(os.path.join(ctx.workdir, p))
                  else 0 for p in merged}
         files = sorted(merged, key=lambda p: stamp[p], reverse=True)
     return {"files": files[q.offset:q.offset + q.limit], "total_count": len(files),
@@ -175,7 +175,7 @@ def _zero_hint(rg: str, q: Query, ctx: ToolContext) -> str | None:
             continue
         extra = _prune_globs() if flags[0] == "--hidden" else []
         words = [*flags, "--count-matches", *(["--glob", q.glob] if q.glob else []), *extra, "-e", q.pattern]
-        _, lines, _ = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
+        _, lines, _ = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.workdir), env=child_environ(ctx.environ),
                                   max_lines=50, timeout=30, keep_stderr=False)
         hits = [(p, int(n)) for p, _, n in (ln.rpartition(":") for ln in lines) if n.isdigit()]
         if total := sum(n for _, n in hits):
@@ -224,13 +224,13 @@ def _complete(rg: str, q: Query, raw: dict[str, Any], out: dict[str, Any], ctx: 
     note = f"Complete: {shown}{len(visible)} files in the requested search scope under {q.path}"
     words = ["--hidden", "--no-ignore", "--count", "--with-filename", *(["--glob", q.glob] if q.glob else []),
              *_prune_globs(), "-e", q.pattern]
-    code, lines, _ = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
+    code, lines, _ = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.workdir), env=child_environ(ctx.environ),
                                  max_lines=1000, timeout=30, keep_stderr=False)
     if code not in (0, 1) or len(lines) >= 1000:
         note += ". Hidden and gitignored files were not verified."
     else:
         everywhere = [p for p, _, n in (ln.rpartition(":") for ln in lines) if n.isdigit()]
-        if any(read_block_error(p, ctx.cwd / p, ctx) for p in everywhere):
+        if any(read_block_error(p, ctx.workdir / p, ctx) for p in everywhere):
             return
         skipped = sorted(p for p in everywhere if p not in visible)
         note += (" (hidden and gitignored files checked too, except dependency/build trees such as .git, node_modules, "
@@ -243,9 +243,9 @@ def _complete(rg: str, q: Query, raw: dict[str, Any], out: dict[str, Any], ctx: 
 def _not_found(path: str, ctx: ToolContext) -> dict[str, Any]:
     parent, name = os.path.dirname(path) or ".", os.path.basename(path)
     message = f"Path not found: {path}"
-    if name and os.path.isdir(ctx.cwd / parent):
+    if name and os.path.isdir(ctx.workdir / parent):
         lq = name.lower()
-        near = [os.path.join(parent, e) for e in sorted(os.listdir(ctx.cwd / parent))[:20]
+        near = [os.path.join(parent, e) for e in sorted(os.listdir(ctx.workdir / parent))[:20]
                 if not e.startswith(".") and (lq in e.lower() or e.lower() in lq or e.lower().startswith(lq[:3]))]
         if near:
             message += ". Similar paths: " + ", ".join(near[:5])
@@ -261,10 +261,10 @@ def search_files(args: Mapping[str, Any], ctx: ToolContext) -> str:
                      "search needs text or a regex to look for; to list files use target='files'.")
     if nt := nt_namespace_error(q.path, "Search"):
         return error(nt)
-    root = ctx.cwd / q.path
+    root = ctx.workdir / q.path
     if blocked := read_block_error(str(root.resolve()), root.resolve(), ctx):
         return error(blocked)
-    rg = platform.which("rg", platform.Search.for_child(ctx.environ, parent=ctx.environ), cwd=ctx.cwd)
+    rg = platform.which("rg", platform.Search.for_child(ctx.environ, parent=ctx.environ), cwd=ctx.workdir)
     if not os.path.exists(root):
         return dumps(_wire(_not_found(q.path, ctx)))
     if rg is None:
@@ -278,7 +278,7 @@ def _finish(rg: str, q: Query, raw: dict[str, Any], ctx: ToolContext) -> dict[st
     if q.target == "content" and not raw.get("error") and not raw.get("total_count") and not raw.get("matches") \
             and not raw.get("files") and not raw.get("counts") and (hint := _zero_hint(rg, q, ctx)):
         raw["warning"] = f"{raw['warning']} {hint}" if raw.get("warning") else hint
-    allowed = [m for m in raw.get("matches", []) if not read_block_error(m[0], ctx.cwd / m[0], ctx)]
+    allowed = [m for m in raw.get("matches", []) if not read_block_error(m[0], ctx.workdir / m[0], ctx)]
     omitted = len(raw.get("matches", [])) - len(allowed)
     if "matches" in raw:
         raw["matches"] = [(p, n, redact_file_text(c, p, ctx)) for p, n, c in allowed]

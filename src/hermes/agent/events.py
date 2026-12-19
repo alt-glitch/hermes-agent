@@ -34,6 +34,7 @@ class EndReason(enum.StrEnum):
     INTERRUPTED = "interrupted"        # `Session.interrupt` (or Ctrl-C) stopped it
     ERROR = "error"                    # an error of the agent's own stopped it: `text` (and `notice`) say so in
                                        # `main`'s words; incomplete, not failed, as `main` counts it
+    REFUSED = "refused"                # a scheduled job's session runs only that job: the message was not run
 
 
 @dataclass(frozen=True, slots=True)

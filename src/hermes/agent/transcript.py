@@ -337,6 +337,12 @@ class Transcript:
             self._round = None
         return True
 
+    def record_only(self, message: Mapping[str, Any], meta: RowMeta) -> None:
+        """Store a row without it entering this conversation in memory (a scheduled job's session refusing a typed
+        message: nothing ran). A later resume reads it back like any stored row, as `main` replays it."""
+        if self._sink is not None:
+            self._sink(message, replace(meta, uid=meta.uid or uuid.uuid4().hex))
+
     def close_failed(self, notice: str) -> None:
         """`main`'s failed-turn boundary (8f0322da5b): a Hermes-authored assistant row closing a turn that ended
         without an answer. It is sent like any reply, so the next message is not joined to the failed one (the model

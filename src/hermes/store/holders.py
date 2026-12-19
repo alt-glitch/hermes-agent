@@ -121,9 +121,13 @@ def _scan(watched: set[str], identities: set[tuple[int, int]], recheck: set[int]
     return None
 
 
-def refusal(path: Path, command: str) -> str | None:
-    """Report only a pid, never the process's command line or the paths of unrelated files."""
+class ScanIncomplete(Exception):
+    """No complete scan: a process could not be inspected, so the file cannot be proven quiet."""
 
+
+def holder(path: Path) -> int | None:
+    """The pid of another process holding *path* (or a sidecar) open, None when none does; raises
+    `ScanIncomplete` when that cannot be proven."""
     watched = {str(path.resolve()) + suffix for suffix in ("", "-wal", "-shm", "-journal")}
     delayed: set[int] = set()
     try:
@@ -143,10 +147,21 @@ def refusal(path: Path, command: str) -> str | None:
                 time.sleep(0.2)
             reader = _scan(watched, identities, recheck, delayed)
             if reader is not None:
-                return (f"Refusing `hermes sessions {command}`: another process is using {path}.\n"
-                        f"Stop process {reader} first, then re-run. Override with --force if you accept the risk.")
+                return reader
             if not delayed:
                 return None
-    except (OSError, psutil.Error):
-        pass  # no complete negative scan
-    return f"Refusing `hermes sessions {command}`: cannot prove the database is quiet (holder scan incomplete)."
+    except (OSError, psutil.Error) as error:
+        raise ScanIncomplete(str(error)) from error
+    raise ScanIncomplete(f"{len(delayed)} process(es) could not be inspected")
+
+
+def refusal(path: Path, command: str) -> str | None:
+    """Report only a pid, never the process's command line or the paths of unrelated files."""
+    try:
+        reader = holder(path)
+    except ScanIncomplete:
+        return f"Refusing `hermes sessions {command}`: cannot prove the database is quiet (holder scan incomplete)."
+    if reader is None:
+        return None
+    return (f"Refusing `hermes sessions {command}`: another process is using {path}.\n"
+            f"Stop process {reader} first, then re-run. Override with --force if you accept the risk.")

@@ -8,9 +8,10 @@ with notify on; a command that detaches itself or starts a server is refused wit
 Results keep `main`'s keys, order and wording."""
 
 import os
+import shlex
 from collections.abc import Mapping
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, replace
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from hermes.core import units
@@ -194,9 +195,17 @@ def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
             return _background(ctx, env, request, cwd, fallback, auto=auto, promoted=promoted)
         return _foreground(ctx, env, request, cwd, fallback)
     except BackendDegraded as exc:
+        environment.evict(ctx.state, env)   # the next call starts from scratch, as `main` never caches a failed one
         return _degraded(exc, pol)
     except BackendError as exc:
         return _error_json(f"Failed to execute command: {exc}", status="error")
+
+
+# `main`'s words (tools/terminal_tool_result.py `_ENV_RECREATED_NOTE`, a49a9d79b3, from lobehub#19329).
+RECREATED_NOTE = (
+    "The execution environment was recreated while running this command (the previous container/sandbox was gone). "
+    "Persistent files were restored where the backend supports it, but background processes and any files outside "
+    "persisted paths from earlier commands may be lost — verify state before relying on prior work.")
 
 
 def _degraded(exc: BackendDegraded, pol: TerminalPolicy) -> str:
@@ -214,7 +223,7 @@ def _start_dir(env: environment.Environment, workdir: str | None, ctx: ToolConte
                ) -> tuple[str, dict[str, str] | None]:
     """Where the command starts, and the fallback note when the session's directory is gone (only an
     inherited directory on the host falls back; a named `workdir` is refused by the caller)."""
-    wanted = env.cwd or env.default_cwd
+    wanted = environment.where(env, ctx.state)
     if workdir:
         named = expand_user(workdir, ctx.environ) if env.backend.caps.host_files else workdir
         return os.path.join(wanted, named) if not named.startswith(("/", "~")) else named, None
@@ -254,15 +263,34 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
         else:
             done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=stop)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
+        if done.recreated and ended is None and not request.workdir and cwd != env.default_cwd \
+                and _gone(env, PurePosixPath(cwd), ctx):
+            # The directory went with the old environment, so the script stopped at entering it and the command
+            # never ran: it runs once in the new environment's own directory, and the conversation moves there.
+            fallback, cwd = {"requested": cwd, "used": env.default_cwd}, env.default_cwd
+            environment.moved(env, ctx.state, None)
+            script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env,
+                                      transient=tuple(ctx.state.skill_env))
+            done = replace(env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set),
+                           recreated=True)
+            ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
-            env.cwd = ended
+            environment.moved(env, ctx.state, ended)
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
     seen = _shown(ctx, raw, request.command, note)
     approval = ctx.approval_note
     if approval and done.interrupted:
         approval = approval.rstrip(".") + ", then interrupted."
-    return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval))
+    return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval,
+                         recreated=done.recreated))
+
+
+def _gone(env: environment.Environment, directory: PurePosixPath, ctx: ToolContext) -> bool:
+    """Whether *directory* is missing in *env* now (asked of the environment itself, never read from output)."""
+    probe = env.backend.run(f"test -d {shlex.quote(str(directory))}", cwd="/", timeout=15,
+                            stop=lambda: ctx.cancel.is_set)
+    return probe.returncode == 1
 
 
 def _shown(ctx: ToolContext, raw: str, command: str, note: str) -> output.Shown:
@@ -331,11 +359,13 @@ class _Unmarked:
 
 
 def _result(command: str, cwd: str, code: int, seen: output.Shown, ended: str | None,
-            fallback: dict[str, str] | None, approval: str | None) -> dict[str, Any]:
+            fallback: dict[str, str] | None, approval: str | None, *, recreated: bool = False) -> dict[str, Any]:
     """output, exit_code, error, then the optional fields, in the order the model has always seen."""
     result: dict[str, Any] = {"output": seen.text, "exit_code": code, "error": None}
     if ended and os.path.realpath(ended) != os.path.realpath(cwd):
         result["cwd"] = ended
+    if recreated:
+        result["environment_recreated"] = RECREATED_NOTE
     if fallback:
         result["cwd_fallback"] = _fallback_note(fallback)
     if seen.spill_path:

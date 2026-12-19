@@ -20,6 +20,7 @@ from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
 from hermes.core.ids import new_local_session_id
 from hermes.model import RouteError
+from hermes.store import HistoryMissing
 from hermes.tools.knowledge.skills.preload import Unavailable
 
 
@@ -36,8 +37,9 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         sys.stderr.write(f"hermes: {error}\n")
         _write_usage(options.usage_file, {"failed": True, "failure": str(error)})
         return 2
-    except RouteError as error:
-        message = str(error)  # names an unloaded previous-API plugin the provider comes from (`setup`)
+    except (RouteError, HistoryMissing) as error:
+        # names an unloaded previous-API plugin the provider comes from (`setup`), or the missing messages
+        message = str(error)
         sys.stderr.write(f"hermes: {message}\n")
         _write_usage(options.usage_file, {"failed": True, "failure": message})
         return 1
