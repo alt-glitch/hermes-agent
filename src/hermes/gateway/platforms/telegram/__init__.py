@@ -75,6 +75,7 @@ from hermes.gateway import texts
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms import approval_card
+from hermes.gateway.platforms.proxy import resolve as proxy_url
 from hermes.gateway.platforms.telegram import location
 from hermes.gateway.platforms.telegram.album import WAIT_SECONDS, Album, wait_seconds
 from hermes.gateway.platforms.telegram.location import LiveShares
@@ -742,7 +743,7 @@ def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
     if not token:
         raise Fatal("Telegram needs TELEGRAM_BOT_TOKEN")
     base = str(settings.extra.get("base_url") or settings.env("TELEGRAM_BASE_URL") or "https://api.telegram.org")
-    proxy = settings.env("TELEGRAM_PROXY") or settings.extra.get("proxy_url") or settings.env("HTTPS_PROXY")
+    proxy = proxy_url(settings, "TELEGRAM_PROXY", configured=settings.extra.get("proxy_url"), hosts=(base,))
     mention = parse_bool(settings.env("TELEGRAM_REQUIRE_MENTION", str(settings.extra.get("require_mention", ""))),
                          default=False)
     reactions = parse_bool(settings.env("TELEGRAM_REACTIONS", str(settings.extra.get("reactions", ""))),

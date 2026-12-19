@@ -43,6 +43,7 @@ from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, ReactionObserver, Sink
 from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.http_client import Lost, NotSent
+from hermes.gateway.platforms.proxy import resolve as proxy_url
 from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
 from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Recent, Workspace
 from hermes.gateway.platforms.slack.markup import to_mrkdwn
@@ -576,6 +577,9 @@ def create(settings: PlatformSettings, home: Home) -> SlackAdapter:
     if app_token is None:
         raise Fatal(_MISSING.format(name="SLACK_APP_TOKEN"))
     tokens = _bot_tokens(raw, home.path)
-    proxy = str(settings.extra.get("proxy_url") or settings.env("HTTPS_PROXY") or "") or None
+    proxy = proxy_url(settings, configured=settings.extra.get("proxy_url"))
+    if proxy and not proxy.lower().startswith(("http://", "https://")):   # the Web API client and the socket take
+        log.info("slack: ignoring the unsupported proxy scheme of %s", proxy.split("://", 1)[0])   # HTTP only
+        proxy = None
     base = str(settings.extra.get("base_url") or "https://slack.com/api")
     return SlackAdapter(Api(base, proxy=proxy), tokens, app_token, Options.parse(settings), proxy=proxy)

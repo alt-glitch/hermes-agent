@@ -73,6 +73,8 @@ class PlatformSettings:
     # False when `token` is only the platform's first variable and that is no credential (SimpleX's URL,
     # email's address): it still keys the token lock, but is not masked as a secret in what is reported.
     token_is_credential: bool = True
+    # `gateway.trust_env`: whether the generic proxy variables (HTTPS_PROXY, ...) apply (`platforms/proxy.py`)
+    trust_env: bool = True
 
     def env(self, name: str, default: str | None = None) -> str | None:
         """A setting from the profile's environment; blank counts as unset. A credential is read
@@ -189,6 +191,7 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         typing_text=_text(block.get("typing_status_text")),
         extra=extra,
         secrets=secrets,
+        trust_env=parse_bool(_mapping(tree.get("gateway")).get("trust_env"), default=True),
     )
 
 

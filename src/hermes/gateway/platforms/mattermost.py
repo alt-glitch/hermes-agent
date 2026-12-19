@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.proxy import resolve as proxy_url
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -337,5 +338,5 @@ def create(settings: PlatformSettings, home: Home) -> MattermostAdapter:
         raise Fatal("Mattermost needs MATTERMOST_TOKEN")
     if not base:
         raise Fatal("Mattermost needs MATTERMOST_URL (the server, e.g. https://mm.example.com)")
-    proxy = settings.env("MATTERMOST_PROXY") or settings.env("HTTPS_PROXY") or settings.env("https_proxy")
+    proxy = proxy_url(settings, "MATTERMOST_PROXY")
     return MattermostAdapter(base, token, proxy=proxy, settings=settings)
