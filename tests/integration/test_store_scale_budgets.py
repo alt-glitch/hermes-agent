@@ -14,6 +14,7 @@ queries fail every step budget here, and on the 12,011-session home they cost hu
 import json
 import re
 import sqlite3
+import threading
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -24,7 +25,7 @@ import pytest
 from hermes.core.ids import SessionId
 from hermes.core.units import EpochSeconds
 from hermes.store.catalog import Catalog
-from hermes.store.db import Database
+from hermes.store.db import READERS, Database
 from hermes.store.queries import Archived, SessionQuery, pinned_first, query
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.session_rows import Before, Listing, MessageQuery, list_sessions, read_messages
@@ -34,6 +35,7 @@ SESSIONS = 6000     # past `queries.TOP_FROM`, where a list reads the freshest f
 LONG = 1500         # rows in each of the three long chats (one of them two segments: `main`'s compression)
 COMPRESSED = 40     # short conversations of three segments each (two compressions), recent enough to list
 STEP = 100          # virtual-machine instructions per progress tick
+FTS_CONFIG = re.compile(r"SELECT k, v FROM 'main'\.'\w+_fts\w*_config'")
 END = 1_760_000_000.0
 
 
@@ -127,7 +129,7 @@ def full_scans(conn: sqlite3.Connection, sql: str, args: object, table: str) -> 
 
 def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
     """Run *action* (which reads through *db* as a caller does) with a statement trace and a step counter on the
-    store's one connection. The lock is not held around the action: the action takes it itself."""
+    connection its reads take: on one thread every read takes the reader the last one gave back (`Readers`)."""
     conn = db.read(lambda c: c)
     statements: list[str] = []
     steps = [0]
@@ -154,8 +156,9 @@ def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
         return tuple(scans), tuple(every_session)
 
     # SQLite reports the full-text engine's own reads of its segment table as `-- ` lines: one per index segment,
-    # not a statement the store runs.
-    statements = [sql for sql in statements if not sql.startswith("-- ")]
+    # not a statement the store runs; and the engine loads its one-row config table once per connection (a reader's
+    # first search), in its own quoted form.
+    statements = [sql for sql in statements if not sql.startswith("-- ") and not FTS_CONFIG.fullmatch(sql)]
     shapes = Counter(_shape(sql) for sql in statements)
     scans, every_session = db.read(plans)
     return Cost(len(statements), steps[0], max(shapes.values(), default=0), scans, every_session), result
@@ -277,6 +280,61 @@ def test_a_command_line_listing_costs_a_fixed_number_of_statements(home: Databas
     # root ran 2,000 statements of one shape, then four per compressed conversation (main: 97 for 2,000 rows).
     assert cost.statements <= 90 and cost.repeated <= 30, cost
     assert cost.scans == ()
+
+
+def _holding(db: Database, count: int) -> tuple[threading.Event, list[threading.Thread]]:
+    """*count* reads of *db* in flight on threads of their own until the returned event is set: each stands for a
+    long read (the desktop's context meter reads a chat's whole history when the chat opens)."""
+    release = threading.Event()
+    threads = []
+    for _ in range(count):
+        started = threading.Event()
+
+        def long_read(conn: sqlite3.Connection, started: threading.Event = started) -> None:
+            conn.execute("SELECT COUNT(*) FROM messages WHERE session_id = 'long-a'").fetchone()
+            started.set()
+            release.wait(60)
+
+        thread = threading.Thread(target=db.read, args=(long_read,))
+        thread.start()
+        assert started.wait(30), "a long read never began"
+        threads.append(thread)
+    return release, threads
+
+
+def _answered_while_held[T](db: Database, held: int, action: Callable[[], T]) -> T:
+    release, holders = _holding(db, held)
+    answers: list[T] = []
+    asking = threading.Thread(target=lambda: answers.append(action()))
+    try:
+        asking.start()
+        asking.join(30)
+        assert answers, f"the read waited for {held} read(s) in flight to finish"
+    finally:
+        release.set()
+        for thread in (*holders, asking):
+            thread.join(60)
+    return answers[0]
+
+
+def test_a_chat_page_does_not_wait_for_a_long_read_of_another_chat(home: Database) -> None:
+    """A server reads one file from many threads: a chat's page answers while another read is still running, as
+    `main`'s read pool serves it (8bef4ccb93 moved its listing, insights and a cold resume's transcript read off the
+    store's mutex). With one connection under one lock, the page waited for the whole other read: on the scale
+    fixture the desktop's open of a 3,631-row chat waited ~1 s behind its context meter's read of every row."""
+    rows, more = _answered_while_held(home, 1, lambda: Catalog(home).messages(SessionId("long-b"), before=None,
+                                                                             limit=50))
+    assert len(rows) == 50 and more
+    page, _ = _answered_while_held(home, 1, lambda: home.read(lambda conn: pinned_first(conn, SIDEBAR)))
+    assert len(page) == 50
+
+
+def test_a_read_with_every_reader_busy_still_answers(home: Database) -> None:
+    """Past `READERS` reads in flight a read takes the writer's connection after a short wait, slower but never
+    stuck behind them all (`main`'s _READ_POOL_WAIT_S fallback)."""
+    count = _answered_while_held(home, READERS, lambda: home.read(
+        lambda conn: conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]))
+    assert count == SESSIONS + 4 + 3 * COMPRESSED
 
 
 def test_the_fixture_is_what_the_budgets_assume(home: Database) -> None:

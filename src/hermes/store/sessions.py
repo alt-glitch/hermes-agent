@@ -27,7 +27,7 @@ from hermes.core.units import EpochSeconds
 from hermes.store import lineage, queries, repair, retirement, skill_turns
 from hermes.store.admissions import finish_run, record_run
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
-from hermes.store.db import Database, SchemaMismatch, StoreError, UnsafeLink, inspect_database, upgrade_existing
+from hermes.store.db import READERS, Database, SchemaMismatch, StoreError, UnsafeLink, inspect_database, upgrade_existing
 from hermes.store.migrate import UpgradeRefused, UpgradeReport, upgrade
 from hermes.store.queries import (
     Archived,
@@ -85,7 +85,7 @@ def open_state(home_path: Path) -> Database:
 
     def opened() -> Database:
         return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
-                             backup_dir=home_path / "backups" / "state", private=True)
+                             backup_dir=home_path / "backups" / "state", private=True, readers=READERS)
 
     try:
         return opened()

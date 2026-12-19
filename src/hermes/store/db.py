@@ -4,6 +4,10 @@ The caller (an entry point) opens a `Database` once per file and hands it down: 
 connection per process per file, so writes from this process never contend with each other.
 Every write is one `BEGIN IMMEDIATE` transaction with a bounded, jittered retry; contention past
 that is `StoreBusy`, never an empty answer.
+
+A file a server reads from many threads (a profile's `state.db`) also keeps a few read connections (`Readers`): in
+WAL a reader neither waits for the writer nor holds it up, so one long read (a chat's whole history) no longer
+queues every other read of the file, and no read queues behind a write, as `main`'s read pool serves them.
 """
 
 import logging
@@ -14,6 +18,7 @@ import stat
 import tempfile
 import threading
 import time
+import weakref
 from collections.abc import Callable, Generator, Iterator
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
@@ -36,6 +41,14 @@ _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 BUSY_TIMEOUT_MS = Millis(5000)
 INSPECT_TIMEOUT = Seconds(5.0)  # how long a diagnostic read waits on a live writer
 WRITE_ATTEMPTS = 4
+
+READERS = 8                    # read connections alive at once on one file (`main`'s _READ_POOL_MAX)
+READERS_PER_PROCESS = 24       # on every file of the process: a gateway serving many profiles opens a state.db for
+                               # each, and a per-file ceiling alone grows with them (`main`'s _READ_POOL_PROCESS_MAX,
+                               # its #98573: the descriptors pushed the terminal tool's pipes into EMFILE)
+READER_WAIT = Seconds(0.5)     # how long a read waits for a busy file's reader before it takes the writer's
+                               # connection, slower but never wedged (`main`'s _READ_POOL_WAIT_S)
+_reader_permits = threading.BoundedSemaphore(READERS_PER_PROCESS)
 
 
 def build_lock(path: Path) -> str:
@@ -213,13 +226,98 @@ def _chmod_pinned(path: Path, mode: int) -> None:
         os.close(fd)
 
 
+class Readers:
+    """The read connections of one file, opened as reads need them (at most *most*, and a process-wide permit each)
+    and kept for the next read; a read takes the one used last.
+
+    Each is an ordinary connection made `query_only`, not a `mode=ro` one: a read-only connection cannot recover a
+    WAL index another connection is resetting, and answers "disk I/O error" in that instant (`main`'s #100436, which
+    it retries)."""
+
+    def __init__(self, path: Path, busy_ms: Millis, most: int) -> None:
+        self._path = path
+        self._busy_ms = busy_ms
+        self._most = most
+        self._idle: list[sqlite3.Connection] = []
+        self._alive = 0
+        self._closed = False
+        self._changed = threading.Condition()
+
+    def take(self) -> sqlite3.Connection | None:
+        """A reader, or None when none frees within `READER_WAIT` (or none can be opened): read on the writer's."""
+        deadline = time.monotonic() + READER_WAIT
+        with self._changed:
+            while True:
+                if self._closed:
+                    return None
+                if self._idle:
+                    return self._idle.pop()
+                if self._alive < self._most and _reader_permits.acquire(blocking=False):
+                    self._alive += 1
+                    break
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return None
+                self._changed.wait(left)
+        try:
+            return self._connect()
+        except (sqlite3.Error, OSError) as error:   # out of descriptors, say: this read takes the writer's
+            _log.warning("%s: no read connection (%s); reading on the writer's", self._path, error)
+            self._retire(None)
+            return None
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._path, timeout=to_seconds(self._busy_ms), isolation_level=None,
+                               check_same_thread=False)
+        try:
+            conn.execute(f"PRAGMA busy_timeout={self._busy_ms}")
+            conn.execute("PRAGMA query_only=ON")
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    def give(self, conn: sqlite3.Connection) -> None:
+        """*conn* back after a read: a transaction the read left open is ended (an idle reader holding a snapshot
+        would keep every checkpoint from finishing the WAL)."""
+        if conn.in_transaction:
+            conn.rollback()
+        with self._changed:
+            if not self._closed:
+                self._idle.append(conn)
+                self._changed.notify()
+                return
+        self._retire(conn)
+
+    def _retire(self, conn: sqlite3.Connection | None) -> None:
+        if conn is not None:
+            conn.close()
+        with self._changed:
+            self._alive -= 1
+            self._changed.notify()
+        _reader_permits.release()
+
+    def close(self) -> None:
+        """Closes the idle readers; one still reading closes when it is given back."""
+        with self._changed:
+            self._closed = True
+            idle, self._idle = self._idle, []
+            self._changed.notify_all()
+        for conn in idle:
+            self._retire(conn)
+
+
 class Database:
-    def __init__(self, path: Path, conn: sqlite3.Connection, upgraded: UpgradeReport | None = None) -> None:
+    def __init__(self, path: Path, conn: sqlite3.Connection, upgraded: UpgradeReport | None = None, *,
+                 readers: Readers | None = None) -> None:
         self.path = path
         self._conn = conn
         self._lock = threading.Lock()
         self.upgraded = upgraded  # what opening changed in an existing file (None: nothing)
         self._identity = _identity(path) if str(path) != ":memory:" else None
+        self._readers = readers
+        if readers is not None:  # a store dropped without `close` (a command's) gives its permits back too
+            weakref.finalize(self, readers.close)
 
     def replaced(self) -> bool:
         """Whether the file at `path` is no longer the one this connection writes: a backup restored, an import
@@ -230,14 +328,15 @@ class Database:
     def open(cls, path: Path, schema: str, init: Callable[[sqlite3.Connection], None], plan: Plan,
              current: int | None, *, backup_dir: Path | None = None, busy_ms: Millis = BUSY_TIMEOUT_MS,
              known: Callable[[sqlite3.Connection], bool] = lambda conn: False,
-             private: bool = False) -> Database:
+             private: bool = False, readers: int = 0) -> Database:
         """Open (creating if new) the file at *path*. *schema* names a DDL file in
         `src/hermes/store/schema/`; *init* writes the rows a fresh file starts with, in the
         same transaction as the DDL. An existing file is first brought up to date by *plan*
         (a copy goes to *backup_dir* before its first change), unless *known* says the caller
         already saw this very file up to date, and must then say *current* (None: a file with no
         version, as `main` writes several). *private*: the file and its sidecars are the owner's
-        alone (`owner_only`)."""
+        alone (`owner_only`). *readers*: at most this many read connections besides the writer's (`Readers`; 0: reads
+        share the writer's connection)."""
         path.parent.mkdir(parents=True, exist_ok=True)
         if private:
             owner_only(path)
@@ -245,7 +344,8 @@ class Database:
         try:
             conn.execute(f"PRAGMA busy_timeout={busy_ms}")
             conn.execute("PRAGMA foreign_keys=ON")
-            database = cls(path, conn)
+            database = cls(path, conn, readers=Readers(path, busy_ms, readers)
+                           if readers and str(path) != ":memory:" else None)
             if not database._has_schema():
                 conn.execute("PRAGMA journal_mode=wal")
                 database.write(lambda c: database._create(c, schema, init))
@@ -307,10 +407,20 @@ class Database:
         return self._identity is not None and probe_held(build_lock(self.path))
 
     def read(self, query: Callable[[sqlite3.Connection], T]) -> T:
-        with self._lock:
-            return query(self._conn)
+        """*query* on a reader of its own where the file keeps them, else on the writer's connection."""
+        readers = self._readers
+        conn = readers.take() if readers is not None else None
+        if readers is None or conn is None:
+            with self._lock:
+                return query(self._conn)
+        try:
+            return query(conn)
+        finally:
+            readers.give(conn)
 
     def close(self) -> None:
+        if self._readers is not None:
+            self._readers.close()
         with self._lock:
             self._conn.close()
 
