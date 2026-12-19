@@ -515,12 +515,12 @@ delegation:
 """
 
 
-def _delegation(gateway: Gateway, tmp_path: Path) -> Chat:
+def _delegation(gateway: Gateway, tmp_path: Path, steps: list[dict[str, Any]] | None = None) -> Chat:
     """A chat on a home with the shipped advanced-delegation port, whose `/delegation` asks (`ask_choice`)."""
     previous = tmp_path / "home" / "plugins" / "advanced-delegation"   # what `main` installed
     previous.mkdir(parents=True)
     (previous / "plugin.yaml").write_text("name: advanced-delegation\nversion: 1.2.1\nkind: standalone\n")
-    chat, _log = gateway([], DELEGATION)
+    chat, _log = gateway(steps or [], DELEGATION)
     return chat
 
 
@@ -555,6 +555,22 @@ def test_skip_cancels_a_commands_question_with_its_own_words(gateway, tmp_path: 
     assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
     assert _said_next(chat, "skip").startswith("Delegation mode: Default\n  1. Default")   # its typed listing
     assert "backend" not in YAML(typ="safe").load((tmp_path / "home" / "config.yaml").read_text())["delegation"]
+
+
+def test_words_leave_a_commands_question_and_a_command_leaves_it_waiting(gateway, tmp_path: Path) -> None:
+    """Words that pick nothing are the user moving on, as `main` reads them (its clarify intercept withdraws the
+    question, `ask_choice` returns None and the command falls back to its typed listing): the words go on as a
+    message. A command is no answer and leaves the question waiting (`main` run_inbound `_hm_clarify_reply`)."""
+    chat = _delegation(gateway, tmp_path, [{"text": "noted"}])
+    assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
+    seen = len(chat.said())
+    chat.send("what is delegation for?")
+    chat.until(lambda _f: len(chat.said()) >= seen + 2)
+    assert chat.said()[seen].startswith("Delegation mode: Default\n  1. Default")
+    assert chat.said()[seen + 1] == "noted"
+    assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
+    assert not _said_next(chat, "/status").startswith("❓")   # one message
+    assert _said_next(chat, "2").startswith("❓ Use Model routes from:\n  1. ")
 
 
 def test_typing_indicator_off_sends_no_typing(gateway) -> None:

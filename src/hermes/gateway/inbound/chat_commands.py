@@ -183,7 +183,6 @@ class Commands:
                     slash_host.run_plugin, rt, inbound, session, f"/{typed} {rest}".rstrip(), running=running,
                     admin=self._admin(served, inbound), deliver=self._deliverer(session, target), picked=())):
                 answer, _seed, _asked, pick = plugin   # an enabled plugin's command (main runs them in chats)
-                self.asking.pop(session, None)
                 if pick is not None:
                     await self._offer(session, target, Asking(f"/{typed} {rest}".rstrip(), pick, inbound.sender,
                                                               inbound.chat))
@@ -202,7 +201,6 @@ class Commands:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:
                 line = f"/{typed} {rest}".rstrip()
-                self.asking.pop(session, None)   # a new command: an earlier one's pick is not answered any more
                 answer, seed, asked, pick = await asyncio.to_thread(
                     slash_host.run, rt, inbound, session, line, running=running, admin=self._admin(served, inbound),
                     deliver=self._deliverer(session, target), picked=())
@@ -339,7 +337,9 @@ class Commands:
         choice (its number or words) runs the command again with it, and its answer (or its next question) is
         said; "skip" cancels it (the command's own cancel words); a selection that picks nothing waits for
         another try; prose is no answer: the pick is dropped (cancelled) and the message goes on as the chat's
-        next message. Someone else's message is no answer at all."""
+        next message. Someone else's message is no answer at all, and neither is a command: as `main` (run_inbound
+        `_hm_clarify_reply`: "the user wanted a command, not to answer the clarify. Leave it pending"), a command
+        leaves the question waiting, and a command that asks one of its own replaces it."""
         asking = self.asking.get(session)
         rt = self.runtime
         if (asking is None or inbound.sender.id != asking.requester.id
