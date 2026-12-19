@@ -1,11 +1,12 @@
 """The execution state one conversation owns: its backend (created on the first command, replaced
-when the configured backend changes), the directory its last command ended in, its export
-snapshot, and its background processes. All of it lives in `ConversationState.extra` and is torn
-down by `ConversationState.close()` (processes first, then the backend)."""
+when the configured backend changes), its export snapshot, and its background processes. All of it
+lives in `ConversationState.extra` and is torn down by `ConversationState.close()` (processes
+first, then the backend). The directory the last command ended in is `ConversationState.workdir`."""
 
 import contextlib
 import importlib
 import os
+import posixpath
 import threading
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from hermes_plugin.terminal import BackendError, TerminalSetup
 
-from hermes.core import platform
+from hermes.core import layout, platform
 from hermes.core.background import OutputChunk, Process
 from hermes.core.paths import user_home
 from hermes.core.redact import Redactor, RedactPolicy
@@ -29,7 +30,7 @@ from hermes.tools.exec.completion import PROCESSES_KEY
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, policy, unknown_backend
 from hermes.tools.exec.processes import Processes, claim, orphaned, recover
 from hermes.tools.files.paths import write_denied
-from hermes.tools.registry.types import ConversationState, PluginTerminal, Provisioner, ToolContext
+from hermes.tools.registry.types import ConversationState, PluginTerminal, Provisioner, ToolContext, Workdir
 
 if TYPE_CHECKING:
     from hermes_plugin.terminal import Wrap
@@ -59,11 +60,15 @@ class Setup:
 class Environment:
     """A backend plus the shell state the conversation keeps in it."""
 
-    def __init__(self, backend: Backend, policy: TerminalPolicy, default_cwd: str) -> None:
+    def __init__(self, backend: Backend, policy: TerminalPolicy, default_cwd: str, *, own_dir: bool = False) -> None:
         self.backend, self.policy, self.default_cwd = backend, policy, default_cwd
+        # The conversation's own environment keeps its directory on the conversation (`ConversationState.workdir`,
+        # which the file tools follow). A device slot (the user's computer) keeps its own, here: a `cd` there never
+        # moves where the agent's commands and file tools start.
+        self.own_dir = own_dir
+        self.cwd: str | None = None
         self.key = (policy.backend, policy.image)
         self.snapshot = shell.snapshot_path(backend.scratch)
-        self.cwd: str | None = None
         self.lock = threading.Lock()
         self._clients = contextlib.ExitStack()
 
@@ -123,9 +128,6 @@ def setup(ctx: ToolContext, policy: TerminalPolicy) -> Setup:
                  scratch=scratch)
 
 
-# Where Hermes stages what the user hands the agent: desktop attachments (`attachments/<id>/<name>`) and the gateway's
-# media cache (gateway/inbound/media.py).
-_STAGING = ("attachments", "cache/images", "cache/audio", "cache/videos", "cache/documents")
 
 
 def _plugin_backend(row: PluginTerminal, ctx: ToolContext, policy: TerminalPolicy, built: Setup) -> Backend:
@@ -144,7 +146,7 @@ def _plugin_backend(row: PluginTerminal, ctx: ToolContext, policy: TerminalPolic
         configured_cwd=policy.cwd, home_mode=policy.home_mode, timeout=float(policy.timeout),
         sandbox_dir=os.path.expanduser(policy.sandbox_dir) if policy.sandbox_dir else str(built.home / "sandboxes"),
         user_home=_account_home(ctx.environ, built.home), scratch_dir=built.environ.get("TMPDIR") or built.scratch,
-        staging_dirs=tuple(str(built.home / name) for name in _STAGING), write_denied=denied,
+        staging_dirs=tuple(str(built.home / name) for name in layout.SANDBOX_STAGING), write_denied=denied,
         write_denied_prefixes=prefixes, environ=built.environ, which=built.which, host_shell=host_shell,
         rebase=shell.rebase)
     return row.create(terminal_setup)
@@ -157,6 +159,17 @@ def _account_home(environ: Mapping[str, str], home: Path) -> str:
     if named and os.path.realpath(named) != os.path.realpath(home / "home"):
         return named
     return user_home({}) or os.path.expanduser("~")
+
+
+def in_sandbox(path: Path, home: Path) -> str | None:
+    """Where a docker sandbox sees *path*, a file under one of the home's staged directories
+    (`layout.SANDBOX_STAGING`, mounted at `layout.SANDBOX_HOME`), else None. Matched as spelled and through symlinks
+    (a staged path may arrive resolved while the home is spelled through a link: `main` #103147)."""
+    for candidate, root in ((path, home), (path.resolve(), home.resolve())):
+        for name in layout.SANDBOX_STAGING:
+            if candidate.is_relative_to(base := root / name):
+                return posixpath.join(layout.SANDBOX_HOME, name, candidate.relative_to(base).as_posix())
+    return None
 
 
 def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
@@ -172,6 +185,21 @@ def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
     spec = BACKENDS.get(policy.backend)
     fallback = spec.default_cwd if spec is not None else "~"   # a plugin's backend starts in its own home
     return backend.home if fallback == "~" or wanted == "~" else fallback
+
+
+def where(env: Environment, state: ConversationState) -> str:
+    """Where the next command starts inside *env*: where the last one ended, else the backend's default."""
+    if env.own_dir:
+        return env.cwd or env.default_cwd
+    return state.workdir.path if state.workdir is not None else env.default_cwd
+
+
+def moved(env: Environment, state: ConversationState, ended: str | None) -> None:
+    """A command in *env* ended in *ended* (None: start from the backend's default again)."""
+    if env.own_dir:
+        env.cwd = ended
+    else:
+        state.workdir = Workdir(ended, host=env.backend.caps.host_files) if ended else None
 
 
 def active(state: ConversationState) -> Environment | None:
@@ -190,6 +218,7 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         if env is not None and env.key == (policy.backend, policy.image):
             return env
         if env is not None:
+            ctx.state.workdir = None   # a directory in the old backend means nothing in the new one
             env.close()
         spec = BACKENDS.get(policy.backend)
         plugin = ctx.terminals.get(policy.backend)
@@ -204,6 +233,18 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         return env
 
 
+def evict(state: ConversationState, env: Environment) -> None:
+    """Forget *env* after its backend failed (`BackendDegraded`), so the next command creates one from scratch: a
+    stopped or vanished VM or container is never kept answering for the conversation (`main` lifecycle evicts a
+    degraded environment). Its background processes stay tracked; their next look settles them."""
+    with _lock(state):
+        if state.extra.get(_ENV) is not env:
+            return
+        del state.extra[_ENV]
+        state.workdir = None
+    env.close()
+
+
 def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Environment:
     """The user's computer's environment for this conversation: its own slot, shell state and cwd (starting in the
     declared directory), so the agent's own environment is never replaced or entered (`main`'s 5d70920c37)."""
@@ -215,7 +256,8 @@ def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Envir
             return env
         if env is not None:
             env.close()
-        env = Environment(DeviceBackend(call.route), replace(chosen, backend="device"), device.cwd or "~")
+        env = Environment(DeviceBackend(call.route), replace(chosen, backend="device"), device.cwd or "~",
+                          own_dir=True)
         devices[device.device_id] = env
         _register_close(ctx.state)
         return env

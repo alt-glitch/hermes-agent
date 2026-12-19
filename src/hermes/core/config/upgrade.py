@@ -53,6 +53,7 @@ class Upgraded:
     notices: tuple[str, ...]  # every line the pass would print when not quiet, in order
     startup_notices: tuple[str, ...]  # the lines the user must see even when the pass is quiet
     warnings: tuple[str, ...]
+    added: tuple[str, ...] = ()  # what changed, one item each (`hermes update` lists them: `main`'s config_added)
 
 
 def stamp_of(raw: Mapping[str, Any]) -> int | None:
@@ -128,7 +129,7 @@ def upgrade(root: Path, context: Callable[[Mapping[str, Any], str], migrations.C
         if migrated.changed:
             doc.replace(dict(migrated.doc))
         done.append(Upgraded(stamp, migrated.to_version or stamp or 0, backups, migrated.applied, tuple(notices),
-                             migrated.startup_notices, tuple(warnings)))
+                             migrated.startup_notices, tuple(warnings), migrated.added))
 
     def migrate(doc: Document) -> None:
         change(doc)

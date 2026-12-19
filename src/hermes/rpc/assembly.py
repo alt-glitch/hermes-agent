@@ -31,6 +31,8 @@ from hermes.rpc.handlers.records import session_of, session_ref
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
+from hermes.store.kanban import Reconciled
+from hermes.store.state_indexes import IndexBuild, IndexProgress, Phase
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
@@ -71,6 +73,8 @@ class Services:
     attachments: Attachments
     version: str
     metrics: Metrics
+    indexes: IndexBuild
+    """This server builds the store's own indexes on a file an older Hermes wrote, beside its work."""
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
     bots: BotHost | None = None
@@ -80,6 +84,8 @@ class Services:
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
+    kanban: Reconciled = field(default_factory=Reconciled)
+    """The kanban boards this server has opened up to date: a poll or a view of one checks its schema once."""
     devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))  # routes to the users' computers
     # Password managers unlocked in this process (handlers/vault.py); created on first use.
     vault_sessions: Sessions | None = None
@@ -143,6 +149,7 @@ class App:
     dispatcher: Dispatcher[Services]
 
     def close(self) -> None:
+        self.services.indexes.close()
         live = self.services.live
         live.close()
         live.join(timeout=10)
@@ -218,9 +225,10 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path), describe=describe)
+    indexes = IndexBuild(state.path, busy=lambda: bool(live.working()), report=partial(_indexing, streams))
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
-                        engine=agent, attachments=attachments, version=_version(), metrics=metrics,
+                        engine=agent, attachments=attachments, version=_version(), metrics=metrics, indexes=indexes,
                         devices=devices)
     live.after_answered = goal_loop.after_turn(services, notice)
     estop = Estop.of(home)
@@ -238,9 +246,27 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     if recover:
         live.recover()
     local_models.autostart(services)
+    indexes.start()
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
                             services.streams, before=lambda method: modules.before(method.name))
     return App(services, dispatcher)
+
+
+def _indexing(streams: Streams, progress: IndexProgress) -> None:
+    """What a person is told about the store's index build, on the server's own stream: when it starts, when it
+    ends, and if it fails (the rest goes to the log)."""
+    match progress.phase:
+        case Phase.STARTED:
+            text, level = ("Hermes is indexing this profile's chat history once, so the session list and long chats "
+                           "open fast. Chats work meanwhile; lists may be slower until it is done."), "info"
+        case Phase.DONE:
+            text, level = f"Chat history index done in {progress.elapsed:.0f} s.", "info"
+        case Phase.FAILED:
+            text, level = (f"Hermes could not index this profile's chat history ({progress.detail}). Everything "
+                           "works; the session list and long chats open more slowly."), "warning"
+        case Phase.BUILDING | Phase.PAUSED:
+            return
+    streams.emit(None, ev.Notice(id=NoticeId(uuid.uuid4().hex), level=level, text=text))
 
 
 class _Engine:
@@ -358,6 +384,13 @@ def _hello(services: Services, connection: Connection, params: methods.HelloPara
                          profile=services.home.profile.name, home=str(services.home.path), pid=os.getpid())
 
 
+# The stamps a terminal leaving a conversation for good writes, by the row's source: `main`'s Ink UI (`tui`,
+# ui-tui useSessionLifecycle) and `main`'s chat at this terminal (`cli`, hermes_cli cli_session_mixin /new,
+# cli_commands_mixin /resume, cli_tui_runtime_mixin exit), which is how the terminal UI files its own.
+_LEAVING: dict[str, frozenset[str]] = {"tui": frozenset({"tui_close", "tui_shutdown"}),
+                                       "cli": frozenset({"new_session", "resumed_other", "cli_close"})}
+
+
 def _connection_verbs(handlers: Handlers[Services]) -> None:
     @handlers.add(methods.PING)
     def ping(call: Call[Services], params: methods.Empty) -> methods.Ok:
@@ -388,7 +421,7 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
             key = session_ref(row.id) if row is not None else params.session
             # `main` ends the view's session once no other viewer remains (ui-tui useSessionLifecycle, tui_gateway
             # session.detach); only a terminal UI conversation, never a chat or a desktop one
-            if (row is not None and row.source == "tui" and not row.ended
+            if (row is not None and params.end_reason in _LEAVING.get(row.source, ()) and not row.ended
                     and not services.streams.followed(params.session) and not services.streams.followed(key)
                     and services.live.idle(key)):
                 services.engine.end(key, params.end_reason)
