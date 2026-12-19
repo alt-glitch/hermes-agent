@@ -74,7 +74,11 @@ def test_a_late_device_answer_comes_back_as_a_device_update(tmp_path: Path, rela
     home = tmp_path / "home"
     _paired(home, relay)
     request_id = _answered_late(home)
-    steps = [{"tool_calls": [{"name": "mobile_request_result", "arguments": {"request_id": request_id}}]},
+    looked = ["terminal", "file", "web", "browser", "memory", "skill", "mobile"]   # at most 7 per search
+    steps = [{"tool_calls": [{"name": "tool_search", "arguments": {"queries": looked, "limit": 50}}]},
+             {"tool_calls": [{"name": "tool_call", "arguments": {"calls": [
+                 {"name": "terminal", "arguments": {"command": "echo reached"}}]}}]},
+             {"tool_calls": [{"name": "mobile_request_result", "arguments": {"request_id": request_id}}]},
              {"text": ANSWER}]
     model = fake_provider.serve(steps, tmp_path / "model.jsonl")
     (home / "config.yaml").write_text("plugins:\n  enabled: [hermes-mobile-app-connector]\nmodel:\n  provider: custom\n"
@@ -97,17 +101,18 @@ def test_a_late_device_answer_comes_back_as_a_device_update(tmp_path: Path, rela
         gateway.wait(timeout=60)
         model.shutdown()
         model.server_close()
-    calls = [body for body in (json.loads(line)["body"] for line in (tmp_path / "model.jsonl").read_text().splitlines())
-             if body.get("tools")]
-    # Only the device tools (the surface may defer them behind tool search, as it does any long tool list).
-    offered = {tool["function"]["name"] for tool in calls[0]["tools"]} - {"tool_search", "tool_describe", "tool_call"}
-    assert offered <= {
-        "mobile_devices", "mobile_request_result", "mobile_location", "mobile_calendar_events",
-        "mobile_calendar_create", "mobile_reminders_list", "mobile_reminder_create", "mobile_reminder_complete",
-        "mobile_reminder_update", "mobile_health_summary", "mobile_health_log", "mobile_alarms_list",
-        "mobile_alarm_create", "mobile_timer_start", "mobile_alarm_cancel", "mobile_contacts_search"}
-    result = json.loads(calls[1]["messages"][-1]["content"])  # the agent read the phone's answer
+    calls = [json.loads(line)["body"] for line in (tmp_path / "model.jsonl").read_text().splitlines()]
+    calls = [body for body in calls if body.get("tools")]
+    # Only the device tools: whatever the run searches for, it finds only them, and another tool is refused.
+    found = json.loads(calls[1]["messages"][-1]["content"])
+    names = {name for hit in found["results"] for name in hit["matches"]}
+    assert names and all(name.startswith("mobile_") for name in names), found
+    refused = json.loads(calls[2]["messages"][-1]["content"])
+    assert refused == {"error": "'terminal' is not available in this execution context. Don't retry it — state the "
+                                "assumption and proceed with the work."}
+    result = json.loads(calls[3]["messages"][-1]["content"])  # the agent read the phone's answer
     assert (result["status"], result["result"]["latitude"]) == ("succeeded", 51.5)
+    assert relay.paths == ["/notify"], relay.paths   # a scheduled run is not on the Live Activity
     [note] = [opened(sent) for sent in relay.received]
     private = note["private"]
     assert (private["title"], private["subtitle"], private["body"], note["public"]["kind"]) == (

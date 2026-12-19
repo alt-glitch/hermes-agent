@@ -42,6 +42,7 @@ pytestmark = [pytest.mark.platforms("posix"),
 class Relay:
     def __init__(self) -> None:
         self.received: list[tuple[str, dict[str, Any]]] = []
+        self.paths: list[str] = []   # every post's path (notifications and Live Activity reports)
         self.arrived = threading.Event()
         relay = self
 
@@ -52,6 +53,7 @@ class Relay:
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(b'{"status": "sent", "delivered": 1}')
+                relay.paths.append(self.path)
                 if self.path == "/notify":  # the Live Activity's reports go to /activity
                     relay.received.append((self.headers.get("Authorization", ""), body))
                     relay.arrived.set()
