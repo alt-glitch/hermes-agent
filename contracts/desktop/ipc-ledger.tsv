@@ -275,15 +275,15 @@ hermes:updates:prestage:get	merged	ipc:settings.get	read:main electron/updater/p
 hermes:updates:prestage:set	merged	ipc:settings.set	read:main electron/updater/prestage-controller.ts:298	As updates:prestage:get.
 hermes:updates:progress	merged	ipc:updates.changed	read:main electron/main.ts:3353	Download progress is UpdateStatus downloading.percent.
 hermes:updates:status	kept	ipc:updates.changed	read:main electron/updater/prestage-controller.ts:280	Same.
-hermes:user-device:authorize	merged	wire:display.lease.acquire	guess	Computer use moved to the backend's display.* verbs (audit: a different design).
-hermes:user-device:cancel	merged	wire:display.lease.release	guess	As user-device:authorize.
-hermes:user-device:changed	merged	wire:display.status	guess	As user-device:authorize.
-hermes:user-device:exec	merged	wire:display.input	guess	As user-device:authorize.
-hermes:user-device:forget-agent	missing		-	main forgets an agent's device grant; not traced in display.* yet.
-hermes:user-device:grant	merged	wire:display.lease.acquire	guess	As user-device:authorize.
-hermes:user-device:release	merged	wire:display.lease.release	guess	As user-device:authorize.
-hermes:user-device:set-mode	missing		-	main sets the device mode; not traced in display.* yet.
-hermes:user-device:state	merged	wire:display.status	guess	As user-device:authorize.
+hermes:user-device:authorize	missing		-	As user-device:state.
+hermes:user-device:cancel	missing		-	As user-device:state.
+hermes:user-device:changed	missing		-	As user-device:state.
+hermes:user-device:exec	missing		-	As user-device:state.
+hermes:user-device:forget-agent	missing		-	As user-device:state.
+hermes:user-device:grant	missing		-	As user-device:state.
+hermes:user-device:release	missing		-	As user-device:state.
+hermes:user-device:set-mode	missing		-	As user-device:state.
+hermes:user-device:state	missing		-	main runs an agent's commands on this computer from the desktop (electron/user-device/: authority, executor, settings, descriptor; ipc.ts:120-182) when the backend is on another machine; the wire carries device.declare and device.authorize/exec/cancel/release (contract.ts). The rewrite has no executor, authority or consent yet (desktop-v1.md item 50 lists it missing); wire:display.* (a remote display) is not this.
 hermes:version	merged	boot:version	read:main electron/main.ts hermes:version	The app version is a boot fact (ipc/boot.ts version).
 hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	read:main electron/main.ts:16759	Same.
 hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	read:main electron/main.ts:16764	Same.
