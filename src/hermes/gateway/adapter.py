@@ -133,7 +133,8 @@ class VoiceChannels(Protocol):
     async def join_voice(self, chat: ChatRef, user: UserId | None) -> VoiceJoin: ...
 
     async def leave_voice(self, chat: ChatRef) -> bool:
-        """Leave the voice channel bound to *chat*; False when there is none."""
+        """Leave the voice channel of *chat*'s server (whichever text chat it is bound to); False when the bot
+        is in none there."""
         ...
 
     def in_voice(self, chat: ChatRef) -> bool: ...

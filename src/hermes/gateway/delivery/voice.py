@@ -119,7 +119,7 @@ class ChatVoice:
         spoken replies on ("all"); leaving turns them off."""
         t = self.labels
         if action == "leave":
-            if not adapter.in_voice(chat) or not await adapter.leave_voice(chat):
+            if not await adapter.leave_voice(chat):   # the server's voice connection, from any of its channels
                 return t("gateway.voice.channel_not_joined")
             await asyncio.to_thread(self.set, chat, "off")
             return t("gateway.voice.channel_left")

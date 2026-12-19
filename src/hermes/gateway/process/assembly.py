@@ -24,7 +24,7 @@ from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway import platforms
-from hermes.gateway.adapter import Fatal, ObservesReactions
+from hermes.gateway.adapter import Fatal, ObservesReactions, VoiceChannels
 from hermes.gateway.bots import GatewayDoor, LocalGroups, Waits, drive, lanes, watch
 from hermes.gateway.bots.chain import Chains, settings_of
 from hermes.gateway.bots.rooms import discussion_limits
@@ -52,7 +52,7 @@ from hermes.gateway.pairing import PairingStore
 from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_menu
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
 from hermes.gateway.relay_chat import RelayChat
-from hermes.gateway.types import Identity, Inbound
+from hermes.gateway.types import ChatRef, Identity, Inbound
 from hermes.store.routes import Routes
 
 if TYPE_CHECKING:
@@ -257,6 +257,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                 down[spec.name] = served
         else:
             served.voice = voice
+            if isinstance(served.adapter, VoiceChannels):   # left on its own: the chat's spoken replies end
+                served.adapter.on_left(partial(_voice_left, voice))
             if isinstance(served.adapter, ObservesReactions):
                 served.adapter.observe_reactions(partial(_reacted, runtime.hooks))
             runtime.platforms[spec.name] = served
@@ -268,6 +270,11 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
             if down is not None:
                 down[slot.name] = slot.notice()
     return runtime
+
+
+async def _voice_left(voice: ChatVoice, chat: ChatRef) -> None:
+    """The bot left a voice channel on its own (`main`'s `_handle_voice_timeout_cleanup`): spoken replies off."""
+    await asyncio.to_thread(voice.set, chat, "off")
 
 
 async def _reacted(hooks: Hooks, context: dict[str, Any]) -> None:
