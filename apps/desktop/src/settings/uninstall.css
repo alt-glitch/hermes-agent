@@ -1,0 +1,31 @@
+/* Settings > About > Uninstall (main's uninstall-section.tsx: a destructive-tinted card). */
+.s-uninstall {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+}
+
+.s-uninstall[data-confirm] {
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--color-destructive) 5%, transparent);
+}
+
+.s-uninstall-steps {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.s-uninstall-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-destructive);
+}
+
+.s-uninstall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}

@@ -52,6 +52,7 @@ import { linkCli } from './cli-link.ts'
 import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTarget, menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
+import { uninstaller } from './uninstall-host.ts'
 import { Telemetry, telemetryHandlers } from './telemetry.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
@@ -495,6 +496,17 @@ export async function start(
           ...gatewayService.handlers(),
           ...browser.handlers,
           ...notifier.handlers(),
+          ...uninstaller({
+            platform,
+            stamp,
+            hermesHome: startup.hermesHome,
+            children,
+            env: childEnv,
+            locate,
+            protectEdits: () => windows.protectEdits(),
+            quit: () => lifecycle.requestQuit(true),
+            log,
+          }).handlers(),
           ...tray.handlers(async enabled => {
             await settings.set({ minimizeToTray: enabled })
             applySettings()

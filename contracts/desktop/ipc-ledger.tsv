@@ -259,9 +259,9 @@ hermes:ui-preferences:changed	kept	ipc:prefs.changed	guess	Same.
 hermes:ui-preferences:read	kept	ipc:prefs.read	guess	Same.
 hermes:ui-preferences:snapshot	merged	ipc:prefs.read	read:main electron/ui-preferences.ts:370	main read the snapshot synchronously in preload so the first paint had it; the renderer awaits prefs.read in createWindow before its first paint (src/app/services.ts createWindow).
 hermes:ui-preferences:write	kept	ipc:prefs.write	guess	Same.
-hermes:uninstall:openAppsSettings	missing		-	main's desktop uninstaller (desktop-uninstall.ts); audit row 44.
-hermes:uninstall:run	missing		-	As uninstall:openAppsSettings.
-hermes:uninstall:summary	missing		-	As uninstall:openAppsSettings.
+hermes:uninstall:openAppsSettings	kept	ipc:uninstall.openAppsSettings	test:apps/desktop/tests/integration/uninstall.test.ts	Windows Settings > Apps (fixed ms-settings URL), only for an install Windows owns (main 3d8ce003a4).
+hermes:uninstall:run	kept	ipc:uninstall.run	test:apps/desktop/tests/e2e/uninstall.test.ts	A detached cleanup waits for the app to exit, runs `hermes uninstall` (--gui / default / --full, --yes) and removes the packaged bundle; refused for an install another owner manages (main 32db27d63f) and while edits are unsaved.
+hermes:uninstall:summary	kept	ipc:uninstall.summary	test:apps/desktop/tests/integration/uninstall.test.ts	`hermes uninstall --gui-summary` (last line, 8 s, else the app's own summary) plus the running bundle and the stamp's removal policy; read the same as main's (tests/differential/uninstall-summary.test.ts).
 hermes:update-hold:quit	merged	ipc:app.quit	guess	Quit from the hold screen.
 hermes:update-hold:recheck	merged	ipc:backend.status	guess	The hold screen reads the status again.
 hermes:update-hold:start-anyway	kept	ipc:backend.startAnyway	guess	Same.

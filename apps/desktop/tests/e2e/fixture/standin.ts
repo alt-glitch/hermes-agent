@@ -15,6 +15,10 @@
  * started (a gateway restarting on the new code); STANDIN_UPDATE_FAIL makes it refuse like an
  * install `hermes update` does not apply to (exit 2); STANDIN_UPDATE_HOLD=<file> holds it until the
  * file exists.
+ *
+ * `uninstall --gui-summary` prints a summary as `hermes uninstall` does (after a line of noise);
+ * any other `uninstall` records `uninstall-<pid>.json`: its args, HERMES_HOME, and whether the app
+ * named in `<STANDIN_DIR>/app-pid` was still running.
  */
 
 import { spawn } from 'node:child_process'
@@ -96,6 +100,40 @@ if (args[0] === 'serve') {
     }
   }
   process.stdout.write('✓ Updated to v1.1.0\n')
+} else if (args[0] === 'uninstall') {
+  if (args.includes('--gui-summary')) {
+    // A line of noise first: the app reads the last line.
+    process.stdout.write('checking the install\n')
+    process.stdout.write(
+      `${JSON.stringify({
+        hermes_home: process.env['HERMES_HOME'] ?? '',
+        agent_installed: true,
+        gui_installed: true,
+        source_built_artifacts: [],
+        packaged_app_paths: [],
+        userdata_dir: join(dir, 'userdata'),
+        userdata_exists: false,
+        platform: process.platform,
+        steward: null,
+        code_removal_allowed: true,
+      })}\n`,
+    )
+  } else {
+    // Run by the cleanup script once the app is gone: `<STANDIN_DIR>/app-pid` names the app.
+    const pidFile = join(dir, 'app-pid')
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
+    let appAlive = false
+    try {
+      process.kill(pid, 0)
+      appAlive = pid > 0
+    } catch {
+      // gone
+    }
+    writeFileSync(
+      join(dir, `uninstall-${process.pid}.json`),
+      JSON.stringify({ args, home: process.env['HERMES_HOME'] ?? null, appAlive }),
+    )
+  }
 } else {
   const profile = args[args.indexOf('--profile') + 1] ?? 'default'
   if (args.includes('gateway') && ['service-status', 'install', 'uninstall'].some(c => args.includes(c))) {

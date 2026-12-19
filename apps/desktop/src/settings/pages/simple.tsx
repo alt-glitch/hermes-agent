@@ -22,6 +22,7 @@ import { CloudTransfer } from '../cloud-transfer'
 import { History } from './history'
 import { ProjectDirRow } from './project-dir'
 import type { PageViewProps } from './views'
+import { UninstallSection } from '../uninstall'
 
 export const AboutPage = () => {
   const services = useServices()
@@ -41,22 +42,25 @@ export const AboutPage = () => {
       : null
   const open = () => openLink(services, RELEASES_URL)
   return (
-    <Section title={t.t('features.settingsPages.version')}>
-      <Card>
-        <SettingRow
-          control={
-            <>
-              <Button onClick={check}>{t.t('features.settingsPages.about.checkForUpdates')}</Button>
-              <Button onClick={open}>{t.t('features.settingsPages.about.whatsNew')}</Button>
-            </>
-          }
-          description={[t.t('updates.version', { value: version }), description, checked]
-            .filter(Boolean)
-            .join(' · ')}
-          label={t.t('features.settingsPages.about.app')}
-        />
-      </Card>
-    </Section>
+    <>
+      <Section title={t.t('features.settingsPages.version')}>
+        <Card>
+          <SettingRow
+            control={
+              <>
+                <Button onClick={check}>{t.t('features.settingsPages.about.checkForUpdates')}</Button>
+                <Button onClick={open}>{t.t('features.settingsPages.about.whatsNew')}</Button>
+              </>
+            }
+            description={[t.t('updates.version', { value: version }), description, checked]
+              .filter(Boolean)
+              .join(' · ')}
+            label={t.t('features.settingsPages.about.app')}
+          />
+        </Card>
+      </Section>
+      <UninstallSection />
+    </>
   )
 }
 

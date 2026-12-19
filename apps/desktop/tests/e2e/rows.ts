@@ -15,6 +15,7 @@ import { connectionsRows } from './rows/connections.ts'
 import { runtimeRows } from './rows/runtime.ts'
 import { telemetryRows } from './rows/telemetry.ts'
 import { trayRows } from './rows/tray.ts'
+import { uninstallRows } from './rows/uninstall.ts'
 import { windowRows } from './rows/windows.ts'
 import { workspaceRows } from './rows/workspace.ts'
 
@@ -35,5 +36,6 @@ export function featureRows(driver: () => Driver): Rows {
     ...browserRows(driver),
     ...trayRows(driver),
     ...telemetryRows(driver),
+    ...uninstallRows(driver),
   }
 }
