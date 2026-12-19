@@ -69,3 +69,8 @@ per account; the file lock covers other processes.
   asked Google with one unary request (no `"stream": true`); a plugin provider has one entry point, `stream(call)`,
   so here every request streams. Same API, model, key, input and answer (tests/differential:
   `test_a_profile_description_on_gemini_sends_what_main_sends` and the two vision cases).
+- **Gemini's OpenAI-compatible surface.** main's `create_client` returned None for a base that is not Gemini's native
+  API (`GEMINI_BASE_URL=.../v1beta/openai`, a proxy) so main's OpenAI client served it; a plugin provider has one
+  transport, so such a base is refused in one plain message naming the custom endpoint that serves it (REASONS).
+- **Per-model `gemini_api`.** `providers.gemini.models.<model>.gemini_api` is not read: plugin settings are typed
+  scalars and lists; `providers.gemini.gemini_api` (the `gemini_api` setting's `config` location) is (REASONS).

@@ -156,3 +156,16 @@ def test_hermes_model_on_a_new_home_offers_gemini(tmp_path: Path, google: StandI
         term.press("esc")
         term.wait_exit(30)
     assert "google" in (home / "config.yaml").read_text()
+
+
+def test_an_openai_compatible_gemini_base_is_refused_plainly(tmp_path: Path, google: StandIn) -> None:
+    """main handed `GEMINI_BASE_URL=.../openai` to its OpenAI client; the port speaks the native API only and says
+    so in one plain message naming the fix (REASONS: Gemini on an OpenAI-compatible base). Nothing is sent."""
+    google.api_keys = {GEMINI_KEY}
+    home = home_with(tmp_path, env=f"GEMINI_API_KEY={GEMINI_KEY}\n"
+                                   "GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai\n")
+    done = run(home, google, "-z", "Hello")
+    said = done.stdout + done.stderr
+    assert "is not Gemini's native API" in said and "custom endpoint" in said, said
+    assert "Traceback" not in said
+    assert google.requests == []

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from hermes.core.units import seconds
-from hermes.model import ApiMode, ChatRequest, Reasoning, RouteRequest, build_request, resolve
+from hermes.model import ApiMode, ChatRequest, Reasoning, RouteRequest, build_request, catalog, resolve
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 SESSION = "wire-snapshot"
@@ -45,6 +45,11 @@ STREAM_KEYS = ("stream", "stream_options")
 # Cells this build does not produce yet; each must fail (strict), so a cell that starts matching
 # has to leave this list.
 PENDING: frozenset[str] = frozenset()
+
+# Cells of a provider that left core with its plugin, as in `main`: Gemini is the google port's (plugins/google),
+# whose requests are judged against `main`'s google plugin (tests/differential/test_plugins_google_gemini_vs_main.py,
+# test_plugins_google_wire_vs_main.py). Core must not serve the provider while its cells are set aside here.
+LEFT_CORE = {"gemini": frozenset({"stream:gemini-native", "stream:gemini-openai", "variant:gemini-max-tokens"})}
 
 
 def _cells() -> dict[str, dict[str, Any]]:
@@ -290,6 +295,10 @@ CELLS = _cells()
 
 @pytest.mark.parametrize("key", sorted(CELLS))
 def test_wire_matches_main(key: str) -> None:
+    left = next((provider for provider, cells in LEFT_CORE.items() if key in cells), None)
+    if left is not None:
+        assert CELLS[key]["provider"] == left and left not in catalog().providers, f"{key}: core serves {left}"
+        pytest.skip(f"{left} left core: the google port's tests judge this request")
     problem = check(key, CELLS[key])
     if key in PENDING:
         assert problem is not None, f"{key} matches now: remove it from PENDING"
