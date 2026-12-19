@@ -1,7 +1,7 @@
 /** Installed pets work offline. The gallery contacts Petdex only after an explicit request. */
-import { IconDownload, IconPencil, IconTrash } from '@tabler/icons-react'
+import { IconDownload, IconPaw, IconPencil, IconTrash } from '@tabler/icons-react'
 import type { PetEntry, PetGallery, PetSelection } from '@hermes/wire'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 
 import { useServices } from '../../app/services'
 import { ConfirmDialog } from '../../menus/dialogs'
@@ -83,6 +83,87 @@ const Thumbnail = ({ profile, slug }: { readonly profile: string; readonly slug:
   )
 }
 
+/** At most this many gallery thumbnails are asked at once: each can be a Petdex download, and a scroll must
+ *  not fill the backend's read workers with them. */
+const THUMBS_AT_ONCE = 3
+
+/** A queue that runs at most `size` tasks at a time, in the order they were asked. */
+const createQueue = (size: number) => {
+  let running = 0
+  const waiting: (() => void)[] = []
+  const next = () => {
+    if (running >= size) return
+    const start = waiting.shift()
+    if (start) {
+      running += 1
+      start()
+    }
+  }
+  return <T,>(task: () => Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      waiting.push(
+        () =>
+          void task()
+            .then(resolve, reject)
+            .finally(() => {
+              running -= 1
+              next()
+            }),
+      )
+      next()
+    })
+}
+
+type Queue = ReturnType<typeof createQueue>
+
+/**
+ * A Petdex pet not installed yet: its idle frame, cropped by the backend from the gallery sheet once the card
+ * comes into view and handed back as a data URI (main's PetThumb over `pet.thumb`: the window's content policy
+ * and Petdex's hotlink rules break a direct image of the sheet). A paw until then, or when there is none.
+ */
+const GalleryThumbnail = ({
+  profile,
+  pet,
+  queue,
+}: {
+  readonly profile: string
+  readonly pet: PetEntry
+  readonly queue: Queue
+}) => {
+  const { backends } = useServices()
+  const target = useRef<HTMLSpanElement>(null)
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    const element = target.current
+    if (!element || src) return
+    let live = true
+    const observer = new IntersectionObserver(
+      entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return
+        observer.disconnect()
+        void queue(async () => {
+          if (!live) return '' // scrolled away or closed before its turn: nothing is asked
+          const client = await backends.client(profile)
+          return (await client.call('pets.thumb', { slug: pet.slug, url: pet.sheet_url })).data_uri
+        })
+          .then(found => live && setSrc(found))
+          .catch(() => undefined)
+      },
+      { rootMargin: '120px' },
+    )
+    observer.observe(element)
+    return () => {
+      live = false
+      observer.disconnect()
+    }
+  }, [backends, profile, pet, src, queue])
+  return (
+    <span ref={target} className="s-pet-thumbnail" data-pet-thumb={src ? 'frame' : 'paw'}>
+      {src ? <img alt="" aria-hidden src={src} className="s-pet-frame" /> : <IconPaw size={16} aria-hidden />}
+    </span>
+  )
+}
+
 const Gallery = ({ profile }: { readonly profile: string }) => {
   const { t, settings, backends } = useServices()
   const openSettings = useOpenSettings()
@@ -97,6 +178,7 @@ const Gallery = ({ profile }: { readonly profile: string }) => {
   const [rename, setRename] = useState<PetEntry | null>(null)
   const [remove, setRemove] = useState<PetEntry | null>(null)
   const [attempt, retry] = useState(0)
+  const thumbs = useMemo(() => createQueue(THUMBS_AT_ONCE), [])
 
   useEffect(() => {
     let live = true
@@ -232,7 +314,11 @@ const Gallery = ({ profile }: { readonly profile: string }) => {
               aria-pressed={on && pet.slug === current?.slug}
               onClick={() => adopt(pet)}
             >
-              {pet.installed && <Thumbnail profile={profile} slug={pet.slug} />}
+              {pet.installed ? (
+                <Thumbnail profile={profile} slug={pet.slug} />
+              ) : (
+                <GalleryThumbnail profile={profile} pet={pet} queue={thumbs} />
+              )}
               <span>{pet.name}</span>
               <small>{pet.installed ? t.t('settings.appearance.pet.installedTag') : pet.slug}</small>
             </button>

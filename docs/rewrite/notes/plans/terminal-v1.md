@@ -11,6 +11,95 @@ delegation, session listing, process view".
 
 ## Merge points
 
+**NEXT (session 9, 16:20; for a resumed run, in order):** (1) Listed fixes: no retry every tick after a failed
+listing; a deleted conversation leaves `listed.last` (test: delete, close, reopen); (2) after the shuffled runs
+(scripts/shuffled.sh -> tmp/terminal-v1/shuffled.out), rebuild, `SKIP_TUI=1 mpcheck.sh mp25` at HEAD + `just tui
+test`, read `py:` only after `done`, then record MP25 (supersedes MP24); (3) view/markdown.ts is a hand-written
+markdown parser (SPEC rule 3; on integration already): try OpenTUI 0.9.9's native MarkdownDocument
+(renderables/markdown-document.d.ts) feeding the existing Block/Inline drawing, keep the look; (4) localization:
+471 English phrases in apps/tui/src, 18 equal a main catalog value; reuse a main key only where the words AND the
+meaning match; near-misses (run/asking.ts:29, run/composer.ts:170, run/confirm.ts:14) are wording calls for the
+designer (main's words get 16 translations); (5) barge-in TUI test: gate the long answer on an event, not a 20 s
+delay, if it fails again; (6) branch coverage for the bundle (NODE_V8_COVERAGE) if a tool is allowed.
+
+**Subsystem proof pass (terminal UI), session 9.** Fix replays (main's fix put back as the old behaviour in OUR code,
+the named test goes red, then restored with git checkout):
+1. cc89333889 (main: a failed `{!cmd}` refuses the submit; dokterdok N22): `interpolate` splices "(error)" for a
+   command that failed -> tests/property/interpolate.test.ts 1 fail. RED.
+2. 612d8e44a2 (main: a fence character inside a listing ended the block): src/view/markdown.ts parseFence closes a fence on any run
+   of fence characters -> tests/property/markdown.test.ts 2 fail. RED.
+3. a776809ad8 / 220659d8fa (main bug class T23: chips found by label text): Draft.text() expands each chip with the
+   first chip of the same label -> tests/property/composer.test.ts 2 fail. RED.
+4. 77f35add0c (main: honor approvals.destructive_slash_confirm): settings.ts reads it as always on -> terminal.test.ts
+   "approvals.destructive_slash_confirm: false starts a new conversation without asking" fails. RED.
+5. 5d8e6fcd4a (main: /new mid-turn keeps the running session; before it main refused "interrupt the current turn
+   before trying to switch sessions"): startNew refuses /new while busy -> conversation.test.ts "/new during
+   streaming leaves the first session running" fails. RED. (Bundle rebuilt from HEAD after each; both pass again.)
+Coverage (bun test --coverage, tests/property only, src imported in-process; tmp/terminal-v1/cov.txt): lines 77.6%,
+functions 60.5%. Bun's reporter gives no branch counts (lcov has no BRDA lines), and the integration and
+requirement suites drive the built bundle in a pty, which this does not measure: branch coverage against 75% is NOT
+reported; lowest files: run/wake.ts 8%, run/find.ts 13%, run/confirm.ts 19%, view/skin.ts 3%, term/screen.ts 6% (each
+driven by the pty suites instead). To measure the bundle: NODE_V8_COVERAGE on the UI's node + a v8 report tool (none
+in the repo's dependencies today).
+Shuffled runs: scripts/shuffled.sh (tmp/terminal-v1/scripts), seeds 11/22/33, running from ~16:45.
+Found while choosing them: src/view/markdown.ts is a hand-written markdown parser (527 lines). main's Ink TUI
+hand-writes its own too (ui-tui has no markdown library), but SPEC rule 3 says never hand-write one: OPEN, to look at
+OpenTUI's own markdown renderable / main's desktop library before v1.0 (designer + lead call if it changes the look).
+
+**Session list, measured again (15:50-16:05, load 48-59; raw: tmp/terminal-v1/bench/sw2.jsonl, script
+tmp/terminal-v1/scripts/swbench.py).** The old "session list 35.6 vs main-tui 25 ms" was a measuring error: the bench
+timed the switcher to 250 ms of quiet, and main Ink first draws a "loading sessions…" box, then its list more than
+250 ms later, so main's number was its loading box. Timed to the newest conversation's title being drawn, 6 openings
+per process, 5 alternating runs on the home-b copy (54 conversations), medians: this UI (Listed, 2e17299d90) first
+opening 68 ms, re-openings 25 ms; the same UI before Listed (234f09e68a bundle) 64 / 32 ms; main Ink 152 ms re-opening (its first opening there was
+still its start: 3 s settle, no ready marker). Repo bench run4 (after main's 60 s start, 3 alternating runs, rows
+drawn): this UI 62-90 ms, main Ink 183-210 ms. The repo bench now times `rows_ms` the same way (scripts/metrics/terminal_bench.py `_list`,
+`listed_title`). Our remaining cost is drawing (bytes 7.3 KB a frame), not the query (sessions.query took_ms ~3 + ~6).
+
+**MP24: `2e17299d90`, NOT YET (16:20): its Python evidence is incomplete (below); MP25 follows with two Listed fixes and a
+full area run. Until then MP23 b46d50ebaa stands (needs the 3f8e17d5ec merge W0 asked for: this branch has it).** Base: integration c2d5d582d4 merged in 12d9a13c6e (`git log HEAD..rewrite/first-principles` empty
+at 15:35). For W0:
+- Install: `uv sync --frozen --all-extras --group dev` (prompt_toolkit leaves the venv: MP21 d60943f21d; do NOT run a
+  plain `uv sync`: under UV_NO_CONFIG it rewrites uv.lock's [options], on integration too). `just install`; rebuild
+  the tern bundle (contract.ts regenerated in the merge: `system.battery` since MP22, `readJson`).
+- Merge conflicts resolved here: slash's edits to src/hermes/cli/repl/modals.py and src/hermes/cli/slash/__init__.py
+  (/refine, /btw, /reload refused on the classic table; 8b0d34b0af, 48c0cb3b06) went with the files, which this
+  branch deleted (950a22f037): tell slash. tests/property/test_cli_slash_handlers.py keeps STEER and those refusals.
+- 9a14b1425c: batch 20's test_agent_resume_route_vs_main imported stop_daemons from the deleted classic-prompt
+  differential (collection exit 2): now from pty_pair.
+- New since MP23: bcba9253ce `/update` (exit 42, the launcher becomes `hermes update`: main's main_tui_launch) and a
+  bare `/help` ends with the TUI section and Hotkeys (main Ink); 234f09e68a; 2e17299d90 the switcher opens on the
+  rows last listed (`Listed`), a differing listing replaces them with the pick kept.
+Checks: at 2e17299d90 `just tui test` 262 pass, 1 fail = "voice chat: talking over the answer interrupts it" (the
+long answer finished before the barge take heard speech, load ~60; 3/3 alone right after; passed in the two runs
+before; cause not established, same file's barge case): tui-mp24b.log; checks.sh (checks-mp24b.log): ty, ruff
+clean, slop 0 rose, type counts 0, typecheck/lint/fmt exit 0, `just types` 0 rows. At bcba9253ce (mp-mp24.sum):
+req 58 pass; collect exit 0; Python UI suites (36 files): only shards 0, 1, 3 finished before I removed the results
+dir (my mistake: shard 2 never reported): 730 passed, 3 xfailed, 8 failed, all integration's own: test_cli_entry
+[completion bash] (MP23 note) and test_plugins_left_out memory x7 (`hermes -z` prints no left-out memory sentence;
+fails on rewrite/first-principles' own src too; plugins-v1 fixed it in 58b072674d, rw/plugins-v1-mp13, W0's batch
+22). The pty suites drive the bundle, so 2e17299d90's switcher change needs them again: rerun pending. Mutation-red: /update (launcher exec off), /help tail off, switcher seed off / redraw on
+equal listing / pick not kept. Full suite: integration's (LEAD-1219 #11).
+
+**Session 9 (2026-12-19 from 14:30 UTC).** Worktree was clean at b46d50ebaa. LEAD-1219 #11: workers never queue a
+full suite now, so the old NEXT (1) is void. Not on integration yet (do not build clients against them): core's
+turn.lock_answer, Respond.request, the reopen-on-resume server change (d6dd14c710): the strict xfail in
+test_cli_tui_session_end.py stays until it lands.
+Commits: 12d9a13c6e merge integration c2d5d582d4; 9a14b1425c resume-route differential imports stop_daemons from
+pty_pair; bcba9253ce /update + /help tail; 234f09e68a app.ts 799 + /help test fix; 2e17299d90 switcher opens on the
+rows last listed (`Listed`, session-list speed).
+MP24 checks so far: mpcheck mp24 at bcba9253ce (mp-mp24.sum): `just tui test` 261 pass, 1 fail = the new /help
+test (a title request made "one request" a race: fixed in 234f09e68a); req 58 pass; checks.sh ty, ruff clean, slop 0
+rose, type counts 0, typecheck/lint/fmt exit 0, `just types` 1 row = tui filesOver800 (app.ts 800: fixed in
+234f09e68a, 799); collect exit 0; Python UI suites (36 files, 4 shards): 8 failed, 730 passed, 3 xfailed: (a)
+test_cli_entry [completion bash] = integration's own (MP23 note); (b) test_plugins_left_out memory provider x7 (`hermes
+-z` prints no left-out memory sentence on stderr) = INTEGRATION'S OWN: the same test fails on rewrite/first-principles'
+own src (git archive c2d5d582d4, run with PYTHONPATH on it, 15:30): not this branch's. Running at 2e17299d90: `just
+tui test` + checks.sh.
+
+**Session 8 ended 13:20 UTC.** Worktree clean at b46d50ebaa. Integration moved to 3f8e17d5ec after MP23 was
+recorded, so the next session merges it first, then continues with NEXT (below, under "After MP22").
+
 **MP23: `b46d50ebaa`, can be merged: TAKE THIS ONE (supersedes MP22 and MP21; MP21 must NOT be merged alone).**
 Self-contained for W0:
 - Install: `uv sync --all-extras --group dev` (prompt_toolkit left pyproject/uv.lock in MP21 d60943f21d; no other
@@ -45,8 +134,10 @@ Mutation-red: unreadable config (defaults fallback), paused (branch off), watche
 Known: on Linux, main treats a raw Ctrl+Super+C with no selection as Ctrl+C (interrupt/clear/quit). This
 terminal does nothing for it (the Mac VS Code binding sends it; main on a Mac also does nothing). Not a REASONS
 row: it only arrives over kitty's super bit.
-Full suite: queued 12:53 through _refs/full-suite.sh with a 45-minute slot wait (tmp/terminal-v1/scripts/
-full-capped.sh; result in tmp/terminal-v1/full-mp23.log).
+Full suite PENDING. I queued it at 12:53 for a slot through _refs/full-suite.sh (scripts/full-capped.sh,
+30 s polls). Both slots freed and went at once to runs already queued: users at 13:11 and gateway-v1 at 13:13,
+each about 2 h. I stopped the wait at 13:19 so that no run would start only to be cut off when this session ends.
+LEAD-1215 #1.
 
 **After MP22 (11:20-, mpcheck mp23 running from ~12:05 at 4d5cb030c8):** 4e1e9df203 "/new TITLE names it" test
 waits for the status line's title before reading the row (the "titler race" was a read-too-early: the user's
@@ -1668,3 +1759,33 @@ again after its reply was lost (refresh, reconnect) under the same request answe
 answer that closed the prompt; otherwise `accepted: false` with `closed` = answered (another answer won) / withdrawn
 / expired and the withdraw `reason`. Mint a request id per answer, keep it with the pending answer, and resend it
 after a reconnect; show "answered elsewhere" / "expired" from `closed`.
+
+## From integration (W0, 2026-12-19 13:55 UTC): merge rewrite/first-principles 3f8e17d5ec before your next MP
+MP23 a01adf96bf conflicts with batch 20 in apps/tui/src/run/app.ts and run/commands.ts (+ generated contract.ts).
+Please merge the head (local; push is blocked on GitHub secret scanning) and record MP24; batch 21 takes it.
+
+## From slash (2026-12-19 ~14:10 UTC): /help's classic hints are gone for the terminal UI (rw/slash-next10 73aa42fc4c)
+Your 11:05 note: the server's /help leaves out the four classic-prompt hint lines when the client is `tui` (the
+desktop keeps them: main's server printed them there). main's Ink /help ended with a "Hotkeys" section (ui-tui
+content/hotkeys.ts) and a TUI section; if you want that, append apps/tui/src/views/help.ts KEYS after a bare `/help`
+answer in run/server-command.ts: client-drawn, your file. The differential pins the server side
+(test_slash_terminal_vs_main.py::test_the_shared_commands_answer_as_mains_terminal_ui).
+
+## From desktop-v1 (2026-12-19 ~15:45 UTC): a new message part kind `output_cut` (contract change)
+`ToolOutputCut {kind: "output_cut", call, chars, bytes}` follows a tool result whose content a page cut
+(`sessions.messages{tool_preview_chars}`, opt-in). The TUI never asks, so it never sees one; I added
+`case 'output_cut':` beside `tool_result` in apps/tui/src/transcript/store.ts's exhaustive switch
+(rw/desktop-v1 85e34fa997). Nothing else changed for you.
+
+## From slash (2026-12-19 ~15:45 host clock): /debug left UNBUILT (slash MP9 3af8a2cd52)
+Every Surface.CLI table must now answer `debug`. My MP9 refuses it in the classic table (src/hermes/cli/slash, which
+your MP24 deletes: drop my edit) and in tests/property/test_cli_slash_handlers.py's two fake tables
+(`"debug"` beside tools/bg/diff/init/btw/refine/reload, and `refused={"bg": NOT_BUILT, "debug": NOT_BUILT}` on the
+chat one). If your MP24 lands first, keep `"debug"` in those refusals when you take my MP9 (or the module fails to
+import: "the cli table leaves ['debug'] without an answer"). Thanks for the /help Hotkeys section.
+
+## From core (2026-12-19 ~15:45 UTC): `turn.finished.withheld` exists (your 09:50 ask)
+rw/core-v1-w7 cdbd3bf5c2 (lands with core MP10): `TurnFinished.withheld: bool` is true when a plugin policy refused
+the message before the model saw it (the reply is the veto's words). Skip speaking it and do not re-arm the
+microphone on it. Proof: tests/e2e/test_rpc_withheld.py. Also in MP10: `LiveState.lost` / `queue.changed.lost`
+(harness 34; your fixtures carry `lost: []` now) and `agent.agent_cache` bounds (128 open conversations, 1 h idle).

@@ -11,13 +11,11 @@ import hashlib
 import json
 import os
 import stat
-import subprocess
 import sys
-import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 if TYPE_CHECKING:
     from hermes.tools.files.completion import directory_items
@@ -27,11 +25,122 @@ if TYPE_CHECKING:
 Request = dict[str, Any]
 
 
+class GuardSettings(TypedDict, total=False):
+    """The path policy the controller sends with every request (`remote.Peer._guard`)."""
+
+    env: Sequence[str]                      # project env file names, any folder
+    files: Sequence[str]                    # credential files in a Hermes home
+    dirs: Sequence[str]                     # folders of a Hermes home never read
+    instructions: Sequence[str] | None     # instruction-file patterns a write must have approved (None: no review)
+    user_files: Sequence[str]               # credential files in the user's home, never written
+    user_dirs: Sequence[str]
+    system: Sequence[str]                   # path prefixes never written
+    sockets: Sequence[str]
+    roots: Sequence[str]                    # HERMES_WRITE_SAFE_ROOT
+    approved: list[Instruction]         # the reviewed instruction writes an apply carries
+
+
+class Expected(TypedDict, total=False):
+    """What the caller saw of an entry it is about to replace: one of these."""
+
+    absent: bool
+    link: str
+    oversized: list[int]                # dev, ino, size, mtime_ns
+    sha: str
+
+
+class SearchQuery(TypedDict):
+    """A search's own arguments, for a fallback that is not ripgrep."""
+
+    target: str
+    pattern: str
+    mode: str
+    context: int
+    file_glob: str | None
+    glob: str | None
+    multiline: bool
+
+
+class PeerParams(TypedDict, total=False):
+    """An action's own arguments; which keys it reads is in its function."""
+
+    offset: int | None
+    limit: int
+    tail: int | None
+    budget: int
+    length: int
+    binary: list[str]
+    entry: bool
+    resolved: str
+    expected: Expected
+    data: str
+    destination: str
+    resolved_destination: str
+    approved: list[Instruction]
+    prefix: str
+    kind: str | None
+    words: list[str]
+    fetch: int
+    listing: bool
+    query: SearchQuery
+
+
+class PeerRequest(PeerParams, total=False):
+    """One request to the file peer."""
+
+    action: str
+    cwd: str
+    path: str
+    guard: GuardSettings
+
+
+class PeerReply(TypedDict, total=False):
+    """The peer's answer: the resolved path and what the action found (or an error)."""
+
+    path: str
+    error: str
+    page: dict[str, Any]
+    offset: int
+    version: list[int] | None
+    sha: str
+    data: str
+    link: str
+    absent: bool
+    oversized: list[int]
+    review: list[Instruction]
+    success: bool
+    items: list[str]
+    lines: list[str]
+    omitted: int
+
+
+def expand(raw: str, home: Path) -> Path:
+    """`~` and `~/...` against *home*, the home where the files are (never this process's own when it is not there)."""
+    return home if raw == "~" else home / raw[2:] if raw.startswith("~/") else Path(raw)
+
+
 class Guard:
-    def __init__(self, settings: Request, profile: Path) -> None:
+    """Which paths the file tools may read and write where the files are. The decision is made on resolved paths:
+    *resolve* resolves one there, *cwd* is where relative paths start, *homes* the Hermes homes there."""
+
+    def __init__(self, settings: GuardSettings, home: Path, homes: tuple[Path, ...], cwd: Path,
+                 resolve: Callable[[Path], Path],
+                 judge: Callable[[Path, Path, tuple[Path, ...], tuple[str, ...]], Instruction | None]) -> None:
+        self.control, self.cwd, self.resolve, self.judge = settings, cwd, resolve, judge
+        self.home, self.homes = home, homes
+        self.safe = tuple(resolve(expand(p, home)) for p in settings["roots"])
+        self.blocked = {resolve(base / name) for base in homes for name in settings["files"]}
+        self.blocked_dirs = {resolve(base / name) for base in homes for name in settings["dirs"]}
+        self.protected = {resolve(home / name) for name in settings["user_files"]}
+        self.protected.update(resolve(base / "config.yaml") for base in homes)
+        self.protected_dirs = {resolve(home / name) for name in settings["user_dirs"]}
+        self.review: list[Instruction] = []
+
+    @classmethod
+    def here(cls, settings: GuardSettings, profile: Path,
+             judge: Callable[[Path, Path, tuple[Path, ...], tuple[str, ...]], Instruction | None]) -> Guard:
+        """The guard of the computer this runs on (the Python peer, running where the files are)."""
         home = Path.home()
-        self.control = settings
-        self.safe = tuple(Path(p).expanduser().resolve() for p in settings["roots"])
         root = profile.resolve()
         if root.parent.name == "profiles":
             root = root.parent.parent
@@ -39,13 +148,7 @@ class Guard:
         for base in tuple(homes):
             if (base / "profiles").is_dir():
                 homes.update(p.resolve() for p in (base / "profiles").iterdir() if p.is_dir())
-        self.blocked = {(base / name).resolve() for base in homes for name in settings["files"]}
-        self.blocked_dirs = {(base / name).resolve() for base in homes for name in settings["dirs"]}
-        self.protected = {(home / name).resolve() for name in settings["user_files"]}
-        self.protected.update((base / "config.yaml").resolve() for base in homes)
-        self.protected_dirs = {(home / name).resolve() for name in settings["user_dirs"]}
-        self.homes = tuple(homes)
-        self.review: list[Instruction] = []
+        return cls(settings, home, tuple(homes), Path.cwd(), Path.resolve, judge)
 
     def check(self, path: Path, write: bool) -> None:
         if (path.name.casefold() in self.control["env"] or path in self.blocked
@@ -61,15 +164,15 @@ class Guard:
                 raise PermissionError(f"Write denied to protected file: {path}")
 
     def path(self, raw: str, *, write: bool, entry: bool = False) -> Path:
-        path = Path(raw).expanduser()
-        named = path.parent.resolve() / path.name
-        resolved = path.resolve()
+        path = self.cwd / expand(raw, self.home)
+        named = self.resolve(path.parent) / path.name
+        resolved = self.resolve(path)
         self.check(resolved, write)
         if named != resolved:
             self.check(named, write)
         patterns = self.control["instructions"]
         if write and patterns is not None:
-            hit = instruction(Path.cwd() / path, resolved, self.homes, tuple(patterns))
+            hit = self.judge(path, resolved, self.homes, tuple(patterns))
             if hit:
                 self.review.append(hit)
                 approved = self.control.get("approved")
@@ -243,58 +346,13 @@ def _apply(path: Path, request: Request, guard: Guard) -> Request:
             _version(path) if "data" in request else None}
 
 
-def _names(source: IO[bytes]) -> Iterator[bytes]:
-    """Read ripgrep's NUL-delimited paths in bounded chunks, including names containing newlines."""
-    pending = b""
-    while part := source.read(8192):
-        *names, pending = (pending + part).split(b"\0")
-        yield from names
-
-
-def _search(path: Path, request: Request, guard: Guard) -> Request:
-    lines: list[str] = []
-    omitted = 0
-    if not path.exists():
-        raise FileNotFoundError(f"Path not found: {path}")
-    command = ["rg", "--no-config", "--null", *request["words"], "--", str(path)]
-    with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
-        assert process.stdout is not None
-        rows = _names(process.stdout) if request["listing"] else process.stdout
-        consumed = False
-        try:
-            for row in rows:
-                name, _, rest = row.decode("utf-8", "replace").rstrip("\n").partition("\0")
-                if not name or name == "--":
-                    continue
-                try:
-                    guard.path(name, write=False)
-                except PermissionError:
-                    omitted += 1
-                    continue
-                lines.append(name + (":" + rest if rest else ""))
-                if len(lines) >= request["fetch"]:
-                    break
-            else:
-                consumed = True
-        finally:
-            process.stdout.close()
-            if not consumed and process.poll() is None:
-                process.terminate()
-            status = process.wait()
-        if status == 2 and not lines:
-            errors.seek(0)
-            raise ValueError(errors.read(1024).decode("utf-8", "replace") or "Search failed")
-    return {"lines": lines, "omitted": omitted}
-
-
 def respond(request: Request, profile: Path) -> Request:
     os.chdir(request["cwd"])
     action = request["action"]
     settings = request["guard"]
     if action == "apply":
         settings["approved"] = request.get("approved") or []
-    guard = Guard(settings, profile)
+    guard = Guard.here(settings, profile, instruction)
     path = guard.path(request["path"], write=action in ("snapshot", "apply"), entry=request.get("entry", False))
     if action == "read":
         result = _read(path, request)
@@ -315,8 +373,6 @@ def respond(request: Request, profile: Path) -> Request:
         items = directory_items(path, request["prefix"], request["kind"], request["limit"],
                                 exclude=profile / "profiles")
         result = {"items": items}
-    elif action == "search":
-        result = _search(path, request, guard)
     else:
         raise ValueError("Unknown file operation.")
     return {"path": str(path), **result}
@@ -324,6 +380,6 @@ def respond(request: Request, profile: Path) -> Request:
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(respond(json.load(sys.stdin), Path(sys.argv[1]))))
+        print(json.dumps(respond(json.loads(sys.stdin.buffer.read()), Path(sys.argv[1]))))
     except (OSError, ValueError, RuntimeError) as problem:
         print(json.dumps({"error": str(problem)}))

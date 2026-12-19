@@ -70,6 +70,14 @@ export class ComposerKeys {
     return pick === undefined ? null : `/${pick.name}`
   }
 
+  /** A Cmd chord (main's action modifier on a Mac; the IDE bindings `/terminal-setup` writes send these): Cmd+Enter
+   * a new line, Cmd+Z undo, Shift+Cmd+Z redo; any other types nothing. True when the draft changed. */
+  chord(k: Key): boolean {
+    if (k.name === 'return' || k.name === 'enter') return (this.draft.insert('\n'), true)
+    if (k.name === 'z') return k.shift ? this.draft.redo() : this.draft.undo()
+    return false
+  }
+
   /** True when the key edited the draft or moved in its lists. */
   key(k: Key): boolean {
     const draft = this.draft
@@ -184,6 +192,10 @@ export class ComposerKeys {
         return true
       case 'y':
         draft.redo()
+        return true
+      case 'return': // Ctrl+Enter: a new line, as main's terminal UI (and the IDE binding /terminal-setup writes)
+      case 'enter':
+        draft.insert('\n')
         return true
       case 'p':
         draft.toggleChip()

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+import hermes.plugins as plugins
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.services.setup import terminal
 from hermes.services.setup.flow import Ctx, Wizard
@@ -79,6 +80,8 @@ def setup(ctx: Invocation, metrics: Recorder = DISCARD) -> int:
     """`hermes setup [section] [--quick|--reconfigure|--reset|--portal|--non-interactive]`."""
     args = ctx.args
     interactive = _interactive() and not getattr(args, "non_interactive", False)
+    if interactive:   # the catalog's default plugins first, so the wizard offers their providers (google)
+        plugins.enable_defaults_at_start(ctx.home, ctx.environ)
     wizard = start(ctx.home.path, ctx.environ, request_of(args), interactive=interactive,
                    reset=bool(getattr(args, "reset", False)), cli=True, metrics=metrics)
     return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
@@ -92,6 +95,7 @@ def gateway_setup(ctx: Invocation) -> int:
 
 def model(ctx: Invocation) -> int:
     """`hermes model`."""
+    plugins.enable_defaults_at_start(ctx.home, ctx.environ)   # its menu offers the default plugins' providers
     wizard = start(ctx.home.path, ctx.environ, Request.MODEL)
     return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
 

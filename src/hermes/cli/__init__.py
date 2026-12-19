@@ -11,6 +11,7 @@
 - `stdio`: UTF-8 streams before a command prints.
 - `install`: the install stamp `--version` reads.
 - `commands/`: the handlers.
+- `repl/`: a one-query chat (`chat -q`, stream-json) and what the terminal UI's launcher shares with it.
 """
 
 __all__ = [
@@ -24,7 +25,6 @@ __all__ = [
     "paint",
     "parser",
     "repl",
-    "slash",
     "spec",
     "stdio",
     "table",

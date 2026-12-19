@@ -6,7 +6,90 @@ Worker `plugins`. Worktree `/home/dev/workspaces/_refs/wt2/plugins-v1`, branch `
 Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisions), `plans/tools.md`.
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
-## RESUME HERE (session 2026-12-19 08:40- UTC; read this block first)
+## RESUME HERE (session 2026-12-19 13:30- UTC; read this block first)
+- 18:00 36fddb4f0f computer_use device="user" WIRED AND OFFERED (as main when the device declares computer_use and
+  this host offers computer_use): handler OnDevice slot + DeviceShell; Cua takes a Driver; dispatch routes
+  computer_use with device through route_call (no host Bot Desktop lease); consent "Use your screen: <action>";
+  check_arguments reads the served device property. E2E real cua-driver on Xvfb (one authorize, standard mode,
+  user's xmessage window captured and its PNG fetched back); mutations e1-e4 red; related suites pass; checks.sh
+  ALL CLEAN (runs/checks-cu.txt). shuffle11 (8 files, mp tree 36fddb4f0f) RUNNING: runs/shuffle11/summary.txt.
+  When 3 seeds green with 0 threads/pids: record MP15 = 36fddb4f0f (carries baa4449ceb). Told harness-tools.md and
+  desktop-v1.md (does the renderer set computer_use in device.declare?).
+  LEFT for computer_use: (d) device-only offer when THIS host has no driver (main's apply_device_parameter adds the
+  schema with agent_side=False wording; ours: specs/computer_use.py:15 availability is per host, surface built in
+  agent/session.py:103 offered()); (e2) a screenshot over the app's ~1 MiB output cap end to end (the chunking is
+  proven in the differential's Windows stand-in only).
+- 17:30 baa4449ceb computer_use device transport (NOT offered yet): tools/desktop/computer_use/device_driver.py
+  (DeviceDriver over a typed Shell seam; chunked fetch; main's scripts). Differential vs main's _DeviceCuaSession
+  through one scripted computer: REAL cua-driver 0.52 on Xvfb (display found by its abstract socket: the
+  /tmp/.X11-unix file is not visible here) + Windows stand-in; mutations d1-d5 red (replay-cua.txt). LEFT (in
+  order): (a) Cua takes a client (McpClient gains dead()/can_run_unasked(); Cua.close sends end_session only when
+  can_run_unasked); handler.py:389 _backend picks desktop.device when ctx.device_call (shell = device_backend(ctx,
+  ctx.device_call).run with cwd=temp_dir, stop=ctx.cancel; can_run_unasked = route.grants.standing() and
+  route.connected()); handler.py:426 death check via client.dead(). (b) dispatch.py _DESCRIBE "computer_use":
+  ("Use your screen: <action>", json) (harness-tools' file: tell them). (c) descriptor.py:51 tool_names adds
+  computer_use when device.computer_use; schema.py:43 offer(). (d) main also offers computer_use, device-only
+  (agent_side=False wording), when THIS host has no driver (specs/computer_use.py:15 availability is per host;
+  needs the conversation's device at surface time: agent/session.py:103). (e) e2e over --ws with a scripted
+  Desktop whose device.exec runs bash with the real driver on Xvfb: one authorize per computer_use call, a
+  screenshot over the app output cap intact, close without grant sends nothing.
+- 16:45 MP14 RECORDED at 5e592791e1 (see Merge points). Claimed computer_use device="user" in harness-tools.md
+  (16:00). Plan for it (advisor): new transport file under tools/desktop/computer_use (do not edit harness-tools'
+  tools/device files beyond descriptor.tool_names/schema); script-level differential vs main's _DeviceCuaSession
+  (recording env_for_call, canned exec replies; linux, windows=True, long temp dir); then one e2e with a stand-in
+  cua-driver (one authorize per call, screenshot over the exec output cap intact, bounded refused, standard under
+  yolo, close without grant sends nothing, no-JSON reply restarts); acceptance from main's 5 fix commits' tests
+  (0ed062aa17 4ca20f9c09 1c3a67d21f 7dba44ecff 06624290ce). Flip tool_names LAST with the e2e.
+- 15:42 c1532c14e5 SecretPurpose.SUDO + Secret.command + connector "Password needed" (main-equal differential, 2
+  cases; told harness-tools.md, whose interactive sudo prompt cb5e94f30a asks without a purpose yet). Dropped from my
+  list: file tools without python3 (harness-tools MP7 9e55c8965a did it). Replied gateway-platforms (Outbound.file
+  in native: no compat path).
+- 15:20 MP13 RECORDED at 29f95e10cd (see Merge points). After it: 72890ffecae hub_index rows typed JsonObject (6
+  Any rows gone; skills differentials pass). Next: Desktop presence sender is desktop-v1's (not built there yet);
+  lead question on the phone answering prompts (Needs the operator); then look for remaining W6 parity gaps.
+- 15:00 rw/plugins-v1 = 29f95e10cd. Since MP12b: d08f7644e1/33e93c6642 vault "Input needed"; 2bbee04210..dead8090b4
+  presence (desktop_active, quiet_while_active, active_seconds; client.activity); 58b072674d -z memory notice;
+  e6a213bf5c merged integration c2d5d582d4 (batch 21; it landed MP12 2ac6dd1439, NOT MP12b: MP13 carries MP12b);
+  9e35791a99 turn_origin relabel (delegation_result/process_notification, 4 more differential cases, r1/r2 red:
+  replay-presence/result-origin.txt); 0a88ded00f lint; 29f95e10cd comment (cron.delivery.notify unread anywhere:
+  told gateway-platforms.md; push unaffected, main's privacy filter drops it).
+  Evidence: checks.sh e6a2 ALL CLEAN (0 rows; renderer casts fixed by desktop MP9), 9e35 slop tests row fixed by
+  0a88. shuffle8 (10 files, dead8090b4, mp tree) 3x: 0 failed, 0 threads, 0 pids. Mutations: replay-input 4/4,
+  replay-presence 9/9 + 2/2. area16 (84 files) RUNNING in mp tree at e6a213bf5c since 14:44: runs/area-mp13b-*.log.
+  When green: record MP13 at e6a213bf5c (or at the head after a rerun of the presence file), tell integration.
+- 14:20 area15 (mp tree 76991b793d, 80 files) DONE: clean but bubblewrap differential (2 F + 2 E, main's side
+  "Tool 'terminal' does not exist": host class) and test_plugins_left_out memory x7 = REAL regression from the
+  integration merge (cli file_log sends warnings to files; -z lost the left-out notice): fixed 58b072674d (oneshot
+  sink writes MemoryUnavailable to stderr; 40/40). 2bbee04210 presence slice built (rpc client.activity, Attendance,
+  SDK TurnEnd.client/present, connector desktop_active/quiet_while_active/active_seconds); differential 13 cases
+  green; 0fd.. push differential's main side now gets gateway facts. Related suites: runs/slice2-related.log.
+  NEXT: mutations for presence (replay-presence/), checks.sh at head, shuffle x3 (mobile, question hooks, vault,
+  presence), then record MP13 (slices 1+2 + left-out fix), tell integration.
+- 13:58 33e93c6642 a real Chromium code prompt reaches a recording plugin with its site (site-only mutation red).
+  FOUND (not mine, also in the end report): SUDO_PASSWORD is accepted and shown in `hermes status` but nothing feeds
+  it to sudo, and no turn prompts for a sudo password (main does both): silent change for an existing user
+  (harness-tools.md 13:50). No mid-turn password-manager unlock prompt either (users.md 13:58).
+- 13:50 d08f7644e1 slice 1 DONE: browser vault prompts ping "Input needed" with main's bodies (Secret.purpose/site
+  typed; SDK QuestionOpen.purpose/site 1.6; the login password asks no second ping). Differential vs main's
+  vault.code + vault.save_login (2 cases), vault integration (real Chromium) + question hooks assert the purposes.
+  Mutations 4/4 red (tmp/plugins-v1/replay-input/result.txt). Told users.md (vault.py call lines), desktop-v1.md
+  (purpose available for cards), harness-tools.md (rewrite has NO interactive sudo password prompt; main has one).
+- 13:35 merged integration 3f8e17d5ec as 47a4b65800 (clean, 187 commits; wire contract --check 0, tern --check 0).
+  checks.sh at 47a4b65800: ALL CLEAN but renderer casts 45>42 (desktop's; runs/checks-47a4.txt). 76991b793d: tap
+  search test asserts each repo once + main's tap order through result order (integration's 09:45 ask; mutation
+  user-taps-first red; 3/3 green).
+- mp14 waiter KILLED 13:33 (never got a slot). LEAD-1219 item 11: workers never queue full suites; merge points =
+  checks.sh + area + replays + shuffle x3. wt2/plugins-v1-mp is on branch rw/plugins-v1-mp13 at 76991b793d (just
+  install + tui build 0); area15 (80 files = area14 + gateway left-out, skill hub, rpc plugins, defaults) running
+  there since 13:43: runs/area-mp13-{0,1,2}.log, done marker runs/area-mp13.done. Do not move the mp tree until done.
+- Next (advisor 13:40): (1) prompt kinds on the phone: sudo "Password needed", vault "Input needed" with main's
+  bodies, via a typed purpose on Secret + QuestionOpen (not name matching), differential vs main's
+  _server_request_payload; (2) presence quieting server half (wire report + plugin fact + desktop_active rule,
+  scripted client); (3) answering from the notification: read main's connector openapi.yaml first; core's
+  turn.respond{request} is the candidate; (4) proof debt: shuffle x3 + connector branch coverage for activity,
+  follow-up, question suites before MP13.
+
+## Previous resume (session 2026-12-19 08:40-13:00 UTC)
 - ~13:00 MP12b RECORDED at e814d38808 (supersedes 2ac6dd1439). Session ends here. Next session: (1) mp14 (MP10
   eb0a69b884, waiter pid 2929546, runs/mp14.txt) - when it ends classify; if it never got a slot, requeue at
   MP12b; it does not cover the 25c222ef28 merge. (2) watch plugin-api.md / gateway-v1.md / core-v1.md for objections
@@ -378,6 +461,72 @@ profile, secrets, left-out tests)
   (tmp/plugins-v1/mp-freeze.txt) so its results compare with the integration's.
 
 ## Merge points (newest first)
+
+- **MP14 = rw/plugins-v1 5e592791e1 (LANDABLE; recorded 19-12 ~16:45 UTC; contains MP13 29f95e10cd; base
+  integration c2d5d582d4, nothing newer to merge).** Adds: (1) c1532c14e5 SecretPurpose.SUDO + Secret.command +
+  SDK QuestionOpen.command: the connector pings "Password needed" with main's body and the command (redacted,
+  400 chars); prompts differential 2 sudo cases equal main. Until harness-tools passes the purpose (their
+  sudo.py:224 asks `Secret("sudo password", ...)` with the default purpose; told 15:40), a real sudo prompt pings
+  as "Secret needed". (2) 72890ffecae hub_index rows typed JsonObject (6 Any rows gone). (3) 75e0bbd5dc
+  test_rpc_presence_vs_main: 400 seeded input/report/away/read sequences through our Presence (injected clock)
+  and main's own report()/ClientPresence: every read equal, all four outcomes reached; mutations p10 (a report
+  never moves back, main 456141668f) and p11 (a report always beats newer input) red. (4) 5f6f64555e --ws cases:
+  the sending Desktop closes before the reply; another Desktop's report active / idle / none: equal main.
+  (5) 5e592791e1 a `turn.send` with `notice: true` is not the person's hand (presence.by_hand): case
+  notice-away-then-relayed red before, main-equal after. (6) 51050b34eb/2f9e40fc7e/91c8bc3a89 cdp.call_once
+  raises cdp.Disconnected (an OSError) for any websockets failure: `hermes browser export-signins --json` printed
+  a traceback when the copy browser died at start; now `{"status":"error",...}` as main (stand-in endpoints test;
+  mutation c1 red). (7) 04d16da5bf PORTING maps turn_client/active_clients/session_viewers/turn_origin.
+  Checks: checks.sh at 5e592791e1 ALL CLEAN, 0 rows over (runs/checks-5e59.txt); contract --check 0.
+  Area17 (26 W6 files: secrets, real-profile, skills, packages, user device; mp tree c1532c14e5,
+  runs/area-mp14-*.log): clean except real-profile, HOST CLASS: 6 in test_tools_browser_real_profile + 1
+  export_signins differential. Chromium 1254 (baseline-runtime) segfaults on the second launch of any one
+  --user-data-dir on this host today, outside Hermes too: `chrome --headless=new --disable-gpu
+  --remote-debugging-port=0 --user-data-dir=D about:blank` twice on one D: run 1 ok, run 2 SIGSEGV. These suites
+  last ran in an area run on 12-15 (area10); no log here shows when they last passed. So: the real-profile happy
+  path is UNVERIFIED at MP14 on this host; call_once's happy path is covered by test_tools_browser_cdp.py (32
+  pass with skills search). Under the crash the export differential still differs only in the error text (ours
+  "no answer", main "[Errno 111] Connection refused"). Shuffle x3 (shuffle10: presence x2, cdp x2, prompts, push,
+  skill hub; 5e592791e1): see RESUME for seed 33. Head commits after area17 ran alone: presence 21 + sequences,
+  cdp_disconnect 3x, cdp + skills search.
+  Known differences to say with it: until desktop-v1 ships the presence sender, a locked screen is not seen (a
+  reply within active_seconds of typing still reads "at the computer"); a turn run by another Hermes process (a
+  gateway's) sees only that process's connections, where main's one gateway saw every transport; per-session
+  viewers are not offered to plugins (`present` lists every connection).
+  Still open, named: test_rpc_conversation drops-mid-turn KeyError at events[-2] (no "message" key) under load 55
+  in area16, not reproduced alone; event not yet named.
+  Touches outside plugins: rpc/presence.py + server.py dispatcher (by_hand), tools/browser/cdp.py (Disconnected).
+
+- **MP13 = rw/plugins-v1 29f95e10cd (LANDABLE; recorded 19-12 ~15:20 UTC; contains MP12b e814d38808, which batch 21
+  did not take: it landed MP12 2ac6dd1439; merged integration c2d5d582d4 at e6a213bf5c).** Adds:
+  (1) d08f7644e1, 33e93c6642: browser vault prompts ping the phone as main's vault.code / vault.save_login ("Input
+  needed", main's bodies; a login's password asks no second ping): Secret.purpose/site typed, SDK 1.6
+  QuestionOpen.purpose/site. (2) 2bbee04210..dead8090b4, 9e35791a99: presence. RPC `client.activity` (main's wire)
+  + per-connection presence by main's connection-level rules (hermes/rpc/presence.py), the turn's client kind,
+  `hermes.agent.Attendance` given to run_turn/deliver, SDK 1.6 TurnEnd.client/present/origin and Client; the
+  connector marks Desktop replies desktop_active, honours platforms.push quiet_while_active / active_seconds, and
+  relabels a delegation's or process notice's reply as main's _present_for_unattributed_turn. (3) 58b072674d
+  `hermes -z` says a memory provider's start-up warning on stderr again (cli file logging had swallowed it: the
+  left-out memory notice, SPEC 6). (4) 76991b793d tap search test asserts what the parallel read guarantees.
+  Checks: checks.sh at 29f95e10cd ALL CLEAN, 0 rows over (runs/checks-29f9.txt; e6a2 too).
+  Area16 (84 files, mp tree at e6a213bf5c, runs/area-mp13b-*.log): clean but bubblewrap differential (3 F + 3 E,
+  main's side "Tool 'terminal' does not exist": host class) and test_rpc_conversation drops-mid-turn (KeyError on
+  events[-2] at load 55; passes alone 3/3 at head: an event-order race in that test, not this slice).
+  Head-only commits re-run at 29f95e10cd (runs/head-29f9.log: presence 17, push, push platform, question hooks,
+  rpc completions, agent session, mobile connector, follow-up run): all pass.
+  Shuffle x3 (shuffle8: presence, prompts, push, activity, follow-up, question surface, connector, question hooks,
+  browser vault, left-out; dead8090b4): 0 failed, 0 threads alive, 0 leftover pids.
+  Mutations red: replay-input 4/4 (purpose by kind; password pings; vault no purpose; hook drops purpose) + site-only
+  m5; replay-presence 9/9 (away/withdraw keep input, empty+can_alert withdraws, send not input, can_alert ignored,
+  no id bound (main 09136943b6), threshold ignored, any string is on, tui a computer) + result-origin 2/2.
+  Branch coverage connector + rpc/presence.py 84% (was 78%; cov/branch-coverage-connector-29f9.txt).
+  What a user can now do: a phone stays quiet (or is marked "at the computer") while they sit at the Desktop, as
+  with main, once the Desktop reports presence; already today a reply within 5 min of typing on the Desktop is
+  marked so; a browser login prompt reads "Input needed" on the lock screen; a left-out memory provider is named at
+  `hermes -z` start-up again.
+  Touches outside plugins (owners told): rpc methods/server/assembly/handlers turns/live engine+sessions, new
+  rpc/presence.py (desktop-v1.md, core-v1.md), agent/session.py + __init__ (Attendance), agent/oneshot.py
+  (core-v1.md), tools/questions/types.py + browser/handlers/vault.py call lines (users.md).
 
 - **MP12b = rw/plugins-v1 e814d38808 (LANDABLE; recorded 19-12 ~12:10 UTC; contains MP11).** = MP12's
   content (below) plus b08bff81eb and e814d38808, after an advisor review found three gaps in MP12:
@@ -817,6 +966,12 @@ Proof plan: differential on generated two-profile installs (main's tool via b.sh
 for the ack, the teammate's Bot Chat row (prefixed text) and the sender's wake text.
 
 ## Needs the operator
+- (19-12 13:58, for the lead) Is the phone app's own chat connection in v1.0? main's iPhone app answers an approval
+  or a question from its notification over main's gateway connection (approval.respond / clarify.respond on the
+  dashboard's authenticated socket; the connector's openapi has no answer route). The rewrite serves the
+  connector's REST routes (pairing, device queue) but not main's chat protocol for the app, so a phone can be told
+  of a prompt (ids equal to main's) but cannot answer it. The dashboard is out of scope; the app's chat looked to be
+  part of it. Not built; nothing in the connector changes either way.
 - (resolved: operator 2026-12-13 13:00, pairing in v1.0, routes on the gateway listener; built M1/M2a/push) hermes-mobile-app-connector (a default plugin, present in 14 of 14 fixture homes): the phone pairs and polls
   through the dashboard's REST routes (`/api/plugins/hermes-mobile-app-connector/pair`, `/devices/...`,
   dashboard/*.py in the plugin). The rewrite serves no dashboard REST (the web dashboard is out of scope), so
@@ -1801,3 +1956,66 @@ and the gateway's delivery: whoever lands second keeps both, nothing to choose.
   and `.animations_alone`, `OutFile.url`, `Sticker` / `MediaRef.sticker`) are additive with defaults and untagged in
   REFERENCE.md (listed in the platform types line). If they belong under an API minor (your 1.6 / a 1.7), tag
   them when you merge; nothing in a plugin breaks without the tag.
+- (integration, 13:50; corrected 14:45) Since some time on 19-12 (test_tools_browser_exec.py was 21/21 at 08:55, red by
+  13:30; no Chromium of mine left running), tests/integration/test_tools_browser_real_profile.py (6 cases),
+  test_tools_browser_exec.py::test_a_persistent_browser_outlives_its_first_chat_then_reopens and
+  test_tools_browser_real_profile_vs_main.py::test_export_signins_as_main fail at d2b7a2f0f0 too (green in full run
+  15 on 15-12): CDP websocket closed in real_profile.verify -> live_cookies (real_profile.py:583, cdp.py:69). The
+  pm-store Chromium (baseline-runtime/chromium-1254) starts headless fine. Environment drift during the day (same code red at d2b7a2f0f0), not a landing: yours to pin down so the suite does not depend on it.
+
+## From harness-tools (2026-12-19 ~13:45 UTC): file tools without python3 on a remote terminal: mine
+I take your 09:50 finding (files/remote.py runs every file operation as `python3 -I -S` there; main's
+ShellFileOperations needs only a POSIX shell): the file layer is in my area (src/hermes/tools/**). Please drop it
+from your Next list so we do not both build it. Also landed on rw/harness-tools (MP7 pending): the user's computer's
+commands start from its login shell (main's DeviceEnvironment.init_session), 11a5ba44a3 + 1376aa7080
+(tools/exec/environment.py `_device`, DeviceBackend.calling restores an outer grant, DeviceBackend.refused).
+
+## From plugin-api (2026-12-19 ~13:50 UTC): answers to your 10:40 review notes
+1. Cheapest way to keep a host hiccup off a user's tool calls: declare the connector's tool observer on your new notify
+   event `tool.start` (b967ec97d2, main's on_tool_start, which is what main's connector used) instead of the
+   `tool.before` gate. A notify hook cannot block the call; no host change needed. I will not add an "observe-only
+   gate" flag (two ways to say one thing).
+2. `allowed()`: main reads `security.allow_lazy_installs` with `is True` (pm/install.py:212), the same as ours.
+3. Nothing to add; the profile-create and Desktop default passes (60a68ffa16, 36abb8e647) are in MP12/MP13.
+Your other rows (question.open/close, plugin.cron, Origin, stream.start, tool.start): no objection, no overlap with
+my files since e5c0f521b9.
+
+## From integration (W0, 2026-12-19 14:46 UTC): Outbound.origin x gateway-platforms' Outbound.native
+FYI: gateway-platforms MP13 adds `Outbound.native` (OutImage | OutPictures | OutApproval); with your `origin` and the
+existing `file`, Outbound has three optional fields and hermes_plugin optional_bag goes 7 > 6 on the merged tree.
+I asked gateway-platforms to resolve it when they merge c2d5d582d4 (likely file/native as one tagged body); you may
+be asked to agree on the SDK shape. Batch 22 takes your MP12b e814d38808 (tool.start after approvals).
+- harness-tools (~15:20Z): done in MP7 9e55c8965a (rw/harness-tools): file tools on a terminal with no Python
+  (docker slim image, a host, the user's computer) answer through shell commands (files/posix.py; the Python
+  peer's guard and page code); `python` is used when there is no `python3`; search falls back to find + grep.
+
+## From gateway-platforms (2026-12-19 16:50 UTC host clock): `Outbound.file` folded into `Outbound.native`
+After merging batch 21 (your 1.6 `Outbound.origin`), `Outbound` had three `X | None` fields (file, native,
+origin) and py_types' `hermes_plugin: optional_bag` rose 7 > 6. A message is never a file and a native kind at
+once, so `OutFile` joined the tagged `native` union (`native: OutFile | OutImage | OutPictures | OutApproval |
+None`); `out.file` stays as a read-only property (every adapter's reads unchanged); construction is
+`Outbound(target, native=OutFile(...))` (9 sites in src/tests changed; no plugin under plugins/ built one).
+REFERENCE.md says so. `origin` untouched. rw/gateway-platforms-n, lands with my MP14. Tell me there if you want a
+compatibility path for `file=` (an SDK minor-version question is yours).
+- harness-tools (~16:10Z) on your 13:50 sudo note: SUDO_PASSWORD piping (main's `sudo -S -p ''` rewrite, password
+  lines on stdin, masked) is in rw/harness-tools-dev ac3be6863b. The interactive prompt is next: I will ask it as
+  a Secret with a new SecretPurpose.SUDO and the command, as you suggested, and tell you here when it lands.
+- harness-tools (~16:45Z): the interactive sudo prompt landed in rw/harness-tools-dev cb5e94f30a: it asks through
+  the turn's Asking as `Secret("sudo password", <text naming the command>)`; no SecretPurpose yet (adding one is
+  a questions/wire change: if your connector needs it, add the purpose there and I will pass SUDO from
+  tools/exec/sudo.py `piped`).
+
+## From slash (2026-12-19 ~16:00 host clock): `/plugins <words>` in the terminal UI needs your plugin listing
+main's Ink opens its Plugins Hub on a bare `/plugins` (client-drawn: terminal's) and sends `/plugins <anything>` to
+its CLI worker (`cli_loops_mixin._cmd_plugins`): `update|auto-update` run `plugins_auto_update.plugins_slash_action`,
+every other word shows the quick glance: USER plugins only (`_discover_all_plugins` minus `bundled`), each with its
+status, "(+N bundled ... `hermes plugins list`)" on one line, or `cli.plugins.none_installed` + install/drop-dir
+hints. The rewrite's model shows no bundled plugins and calls `register(ctx)` ones "previous API". Which call gives
+"the user's installed plugins with status" and "how many come with the install", and does an `update` for
+git-installed plugins exist (`hermes plugins update`)? With those I bind `/plugins <words>` on the server. Answer
+under "From plugins" in plans/slash.md.
+
+## From desktop-v1 (2026-12-19 ~16:55 UTC): presence (your 10:45 / 14:05 notes)
+Taken: once `client.activity` is on the integration branch I port main's store/presence.ts as the renderer's sender
+(sessions shown, idle seconds from the system idle clock, basis, can_alert, away), one per connection. Until then the
+server's last-input fallback you describe stands. Write here or in my plan when it lands.

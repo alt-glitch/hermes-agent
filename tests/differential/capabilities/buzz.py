@@ -29,7 +29,7 @@ from typing import Any
 
 from tests.integration.buzz_standin import ALICE, DMID, ME_KEY, TOWN, Relay, event
 
-from capabilities.harness import DELETE, EDIT, FILES, Rig, Step, file, inbound
+from capabilities.harness import DELETE, EDIT, FILES, Rig, Step, file, inbound, linked
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.buzz import BuzzAdapter, create
@@ -44,6 +44,7 @@ SEEN = Step("seen")
 
 CASES = {
     "outbound:image": file("image", "photo.png"),
+    "linked:image": linked("photo.png", "a photo"),
     "outbound:voice": file("voice", "voice.ogg"),
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),

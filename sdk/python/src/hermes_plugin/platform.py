@@ -108,10 +108,23 @@ class MediaKind(enum.StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Sticker:
+    """What a platform says of a sticker (Telegram): `unique_id` names the picture across every message that
+    sends it (the gateway describes it once per id), `emoji` and `pack` as the platform names them, and
+    `animated` for one that moves (it is not looked at: the model is told its emoji)."""
+
+    unique_id: str
+    emoji: str = ""
+    pack: str = ""
+    animated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class MediaRef:
     """A file attached to an inbound message, not yet downloaded. `ref` is whatever the adapter's
     `fetch` needs (a Telegram file id, a URL). `duration` in seconds, for voice, audio and video
-    when the platform says (the model is told it when speech-to-text is off)."""
+    when the platform says (the model is told it when speech-to-text is off). `sticker`: what the
+    platform says of a sticker (`MediaKind.STICKER`), where it says it."""
 
     kind: MediaKind
     ref: str
@@ -119,6 +132,7 @@ class MediaRef:
     name: str | None = None
     size: int | None = None
     duration: float | None = None
+    sticker: Sticker | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,11 +189,102 @@ type Buttons = tuple[tuple[Button, ...], ...]
 
 @dataclass(frozen=True, slots=True)
 class OutFile:
-    """A local file to send (the media downloader and tool outputs both produce paths)."""
+    """A local file to send (the media downloader and tool outputs both produce paths). `url`: the address
+    the gateway downloaded it from, for a picture the reply linked (None: a file the agent made or named);
+    an adapter whose platform named such pictures by their place in a message reads it."""
 
     path: str
     kind: MediaKind
     caption: str | None = None
+    url: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OutImage:
+    """A picture the reply links (`![alt](https://...)` or `<img src=...>`), for an adapter whose
+    platform fetches a picture from its URL (`ImageLinks.NATIVE`). `animated`: the URL names a GIF,
+    sent as the platform's animation where it has one."""
+
+    url: str
+    alt: str = ""
+    animated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class OutPictures:
+    """Several pictures as one platform message (an album, a post with several files), for an adapter whose
+    `AdapterCaps.pictures` is above 1; never more than that many, never fewer than two. Each is a file (with
+    its caption) or, where the adapter takes linked pictures natively, a URL. A plain refusal of the whole
+    message makes the gateway send them one by one; the adapter never falls back itself."""
+
+    items: tuple[OutFile | OutImage, ...]
+
+
+class Decision(enum.StrEnum):
+    """An answer an approval card offers: run it once, allow it for the session, always, or not."""
+
+    ONCE = "once"
+    SESSION = "session"
+    ALWAYS = "always"
+    DENY = "deny"
+
+
+@dataclass(frozen=True, slots=True)
+class Choice:
+    """One answer on an approval card: what it decides, and the gateway's button for it (its label in the
+    gateway's wording; its `data` is what a press must bring back, whatever the adapter draws)."""
+
+    decision: Decision
+    button: Button
+
+
+@dataclass(frozen=True, slots=True)
+class Resolution:
+    """How a press settled an approval card: the `decision` it made (None: the card was no longer waiting,
+    so nothing ran) and the display name of who pressed (`by`; None when the platform gave none)."""
+
+    decision: Decision | None
+    by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OutApproval:
+    """An approval card's parts, worded by the gateway, for an adapter that draws the card in its
+    platform's own markup and controls (`main` rendered the card per platform). `Outbound.text` carries
+    the same card as Markdown and `Outbound.buttons` the same choices for every other adapter.
+    `deadline`: the line saying the command will not run without an answer (None: the approval does not
+    expire). `choices`: the answers offered, in order. `resolved`: set when a press settled the card; the
+    gateway then edits the card's message with it (or, where the platform cannot edit, sends it), no buttons
+    offered, and the adapter shows the outcome as its platform did (`main` edited the card, or answered it)."""
+
+    header: str
+    command: str
+    reason_label: str
+    reason: str
+    deadline: str | None = None
+    choices: tuple[Choice, ...] = ()
+    resolved: Resolution | None = None
+
+
+class ImageLinks(enum.StrEnum):
+    """How the pictures a reply links reach this platform. `TEXT`: a message with the alt text and the
+    URL (the platform previews it, if it does). `FILE`: the gateway downloads the picture (guarded as
+    every model-chosen URL is) and sends it as an image file. `NATIVE`: the adapter gets
+    `Outbound.native` (an `OutImage`) and sends the URL itself; when that write is refused the gateway falls back to
+    `FILE` where the platform takes images, then to `TEXT`."""
+
+    TEXT = "text"
+    FILE = "file"
+    NATIVE = "native"
+
+
+@dataclass(frozen=True, slots=True)
+class Origin:
+    """(1.6) What produced a message the gateway sends on its own: a scheduled job's run. `session_id` is the run's
+    own conversation when the message is its answer, "" for a notice about it (a failure)."""
+
+    job_id: str
+    session_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,14 +292,24 @@ class Outbound:
     """One platform message to send or edit into. `text` is Markdown as the model wrote it,
     already cut to fit (`AdapterCaps.max_len` after the adapter's rendering); the adapter renders
     it for its platform. `key` identifies this write for adapters that can resolve an unknown
-    outcome (`AdapterCaps.resolves`)."""
+    outcome (`AdapterCaps.resolves`). `native`: what this message is when it is more than text: a file
+    (`OutFile`, read as `file`), a picture the reply links (`ImageLinks.NATIVE`, sent with no text), several
+    pictures as one message (`OutPictures`, no text), or an approval card (`text` holds the same card as
+    Markdown for every other adapter). `origin` (1.6): set on a scheduled job's delivery, None for a reply in
+    a conversation."""
 
     target: ReplyTarget
     text: str = ""
     key: str = ""
     buttons: Buttons = ()
-    file: OutFile | None = None
     silent: bool = False
+    native: OutFile | OutImage | OutPictures | OutApproval | None = None
+    origin: Origin | None = None
+
+    @property
+    def file(self) -> OutFile | None:
+        """The file this message sends, if it is one (`native` an `OutFile`)."""
+        return self.native if isinstance(self.native, OutFile) else None
 
 
 class Outcome(enum.StrEnum):
@@ -286,7 +401,9 @@ class Settle:
     split one long message into several (Telegram cuts a paste at 4096). The wait after the last
     part grows with what arrived: `fast` up to `fast_len` characters in total, `short` up to
     `short_len`, else `long`; `split` when the last part was `split_len` or longer (its
-    continuation is almost certain)."""
+    continuation is almost certain). `media`: how long after the last picture a burst that holds one
+    waits for more (a user sending several photos one by one, Telegram's photo bursts; 0: no longer
+    than its text says)."""
 
     fast: float = 0.18
     fast_len: int = 320
@@ -295,6 +412,7 @@ class Settle:
     long: float = 1.5
     split: float = 2.0
     split_len: int = 4000
+    media: float = 0.0
 
     def wait(self, total: int, last: int) -> float:
         if last >= self.split_len:
@@ -315,7 +433,11 @@ class AdapterCaps:
     once). `drafts`: a reply can stream as a draft the user sees typing (`Adapter.draft`) before
     its final send. `command_prefix`: how users start a chat command here (`!` where `/` belongs to
     the platform). `inline_text_files`: a small text document's content goes into the model's text
-    (`main`'s Telegram did; elsewhere the model is told where the file is).
+    (`main`'s Telegram did; elsewhere the model is told where the file is). `image_links`: how
+    pictures the reply links are sent here (`ImageLinks`; `main`'s base adapter posted the URL as text).
+    `pictures`: how many pictures one message can carry (`OutPictures`); a reply's pictures go in groups
+    of that many (1: one message each, `main`'s base adapter). `animations_alone`: a linked GIF cannot join
+    a group (Telegram's albums take photos only); such GIFs go one by one ahead of the groups.
     """
 
     max_len: int
@@ -334,10 +456,15 @@ class AdapterCaps:
     drafts: bool = False
     command_prefix: str = "/"
     inline_text_files: bool = False
+    image_links: ImageLinks = ImageLinks.TEXT
+    pictures: int = 1
+    animations_alone: bool = False
 
     def __post_init__(self) -> None:
         if self.max_len < 16:
             raise ValueError("max_len below 16 cannot hold a chunk indicator")
+        if self.pictures < 1:
+            raise ValueError("pictures below 1: a message carries at least one picture")
 
 
 @dataclass(frozen=True, slots=True)

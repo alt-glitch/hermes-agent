@@ -49,6 +49,7 @@ _WHERE = {
     "CatalogPin": "installation.records", "Record": "installation.records",
     "left_out": "scope", "left_out_command": "scope", "plugin_commands": "bindings.slash",
     "prepare_at_start": "installation.prepared", "prepare_every_profile": "installation.prepared",
+    "enable_defaults_at_start": "installation.defaults",
 }
 
 __all__ = [
@@ -97,6 +98,7 @@ __all__ = [
     "plugin_toolsets",
     "prepare_at_start",
     "prepare_every_profile",
+    "enable_defaults_at_start",
     "previous_api",
     "previous_api_notice",
     "profile_skill_dirs",
@@ -140,6 +142,7 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.terminal import BoundTerminal, plugin_terminals, terminal_choices
     from hermes.plugins.bindings.tools import plugin_table, plugin_toolsets, tool_specs
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
+    from hermes.plugins.installation.defaults import enable_defaults_at_start
     from hermes.plugins.installation.fetch import FetchError, Source
     from hermes.plugins.installation.ops import PluginOpError, disable, enable, install, remove, repair, update
     from hermes.plugins.installation.prepared import prepare_at_start, prepare_every_profile

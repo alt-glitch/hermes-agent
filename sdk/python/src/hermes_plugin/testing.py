@@ -82,6 +82,42 @@ class FakeSessions:
         return session_id
 
 
+@dataclass(frozen=True)
+class FakeJob:
+    """A job `FakeCron.ensure` created: what it was ensured with."""
+
+    name: str
+    prompt: str = ""
+    schedule: str = ""
+    repeat: int | None = None
+    deliver: str | None = None
+    toolsets: tuple[str, ...] = ()
+
+
+@dataclass
+class FakeCron:
+    """Jobs as a test describes them, by id."""
+
+    jobs: dict[str, FakeJob] = field(default_factory=dict)
+    allowed: bool = False
+
+    def ensure(self, name: str, *, prompt: str, schedule: str, repeat: int | None = None,
+               deliver: str | None = None, toolsets: Sequence[str] = ()) -> str:
+        if not name or name != name.strip():
+            raise PluginError(f"a job name must not be empty or start or end with a space: {name!r}")
+        named = [job_id for job_id, job in self.jobs.items() if job.name == name]
+        if len(named) > 1:
+            raise PluginError(f"{len(named)} scheduled jobs are named {name!r}")
+        if named:
+            return named[0]
+        job_id = f"job-{len(self.jobs) + 1}"
+        self.jobs[job_id] = FakeJob(name, prompt, schedule, repeat, deliver, tuple(toolsets))
+        return job_id
+
+    def scheduling_allowed(self) -> bool:
+        return self.allowed
+
+
 @dataclass
 class FakePlugin:
     """A `hermes_plugin.Plugin` for tests: values in, a record of what came out."""
@@ -90,12 +126,15 @@ class FakePlugin:
     root: Path
     data_dir: Path
     home: Path = Path(".")
+    root_home: Path = Path(".")
     version: str = "0"
     profile: str = "default"
     settings: Mapping[str, Any] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
     events: Sequence[str] = ()
     sessions: FakeSessions = field(default_factory=FakeSessions)
+    cron: FakeCron = field(default_factory=FakeCron)
+    state: object = None   # what the plugin's `setup` returned, when the test ran it
     completer: Callable[[str, str, str, bool], Completion] | None = None
     emitted: list[tuple[str, str, Mapping[str, Any]]] = field(default_factory=list)
     auth: dict[str, Mapping[str, Any]] = field(default_factory=dict)

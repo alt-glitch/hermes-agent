@@ -1,23 +1,16 @@
-
+"""A chat at this terminal that is not the terminal UI: one query answered (`chat -q`, `--format stream-json`)
+and what the terminal UI's launcher shares with it (the launch's options, the session `--resume`/`-c` name, the
+`--in` directory and the worktree, the consent questions). The interactive classic prompt is gone: the one
+terminal UI (`apps/tui`) replaces it (SPEC W3)."""
 
 __all__ = [
-    "app",
-    "audio",
-    "completion",
     "consent",
     "conversation",
     "directory",
     "display",
     "host",
     "launch",
-    "modals",
     "named",
-    "paste",
-    "prompts",
-    "settings",
     "single",
-    "slash_host",
     "stream_json",
-    "titling",
-    "voice",
 ]

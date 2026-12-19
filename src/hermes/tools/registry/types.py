@@ -6,7 +6,9 @@ Stdlib only, so building `tools[]` imports no handler module.
 
 import enum
 import importlib
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
@@ -17,6 +19,7 @@ from hermes.tools.registry.spillover import Budget
 from pm import InstallError
 
 if TYPE_CHECKING:
+    from hermes_plugin.hooks import ToolStart
     from hermes_plugin.terminal import TerminalSetup
 
     from hermes.core.background import OutputChunk, Process
@@ -87,16 +90,48 @@ class NoProvisioner:
 
 
 class ToolHooks(Protocol):
-    """Code that runs around every tool call (plugin `tool.before` / `tool.after` hooks)."""
+    """Code that runs around every tool call (plugin `tool.before` / `tool.start` / `tool.after` hooks)."""
 
     def before(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any]) -> tuple[Any, str]:
         """(arguments to run with instead, or None; a reason to block the call, or "")."""
+        ...
+
+    def start(self, event: ToolStart) -> None:
+        """The call runs now: every hook, script and approval let it (`main`'s on_tool_start)."""
         ...
 
     def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,
               duration_ms: int) -> str | None:
         """A replacement for the result the model sees, or None."""
         ...
+
+
+class Answered:
+    """Who tells the after hooks how a call ended: the call itself when it returns, or the turn when it answers the
+    call timed out at a parallel segment's deadline; never both (`main` 042a2cf3d7: no second `post_tool_call` for a
+    call already answered). The turn never waits for the call's hooks: a wedged hook does not hold the round."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by_turn = self._by_call = False
+
+    @contextmanager
+    def by_call(self) -> Generator[bool]:
+        """Held while the call's own after hooks run; whether they may (the turn has not answered it)."""
+        with self._lock:
+            mine = not self._by_turn
+            self._by_call = self._by_call or mine
+            yield mine
+
+    def by_turn(self) -> bool:
+        """Whether the turn reports the call (the call has not, and is not reporting now)."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            self._by_turn = not self._by_call
+            return self._by_turn
+        finally:
+            self._lock.release()
 
 
 @dataclass(frozen=True, slots=True)
@@ -543,6 +578,7 @@ class ToolContext:
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     edited: Callable[[FileEdit], None] | None = None  # per call, after publication
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
+    answered: Answered | None = None   # set for a call of a segment with a deadline: who reports its end to hooks
     shell_hooks: Live | None = None   # local commands authorized for this profile
     plugin_skills: tuple[tuple[str, Path], ...] = ()  # (namespace, read-only skill root) from enabled manifests
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`

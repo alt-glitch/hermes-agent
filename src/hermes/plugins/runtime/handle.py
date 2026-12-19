@@ -28,9 +28,11 @@ from hermes_plugin import (
     UrlVerdict,
 )
 
+from hermes.core.config.store import ConfigStore
 from hermes.core.paths import expand_user
 from hermes.core.scalars import FALSE_WORDS, TRUE_WORDS
 from hermes.plugins.runtime.call import Failed, call
+from hermes.plugins.runtime.cron import HostCron
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -130,6 +132,10 @@ class PluginHandle:
     def home(self) -> Path:
         return self._home.path
 
+    @property
+    def root_home(self) -> Path:
+        return self._home.root
+
     def cache_dir(self, kind: str) -> Path:
         if kind not in CACHE_KINDS:
             raise PluginError(f"plugin {self.id} asked for the cache folder {kind!r}; Hermes' are "
@@ -146,6 +152,11 @@ class PluginHandle:
 
         return StoredSessions(self._home.path, profile=self._home.profile.name,
                               sources=("cron", *(p.name for p in self._manifest.platforms)))
+
+    @cached_property
+    def cron(self) -> HostCron:
+        return HostCron(self.id, self._home, self._environ,
+                        lambda: ConfigStore(self._home.path).load(lookup=self._lookup))
 
     @property
     def settings(self) -> Mapping[str, Any]:

@@ -23,6 +23,9 @@ import type { LiveSession, Outgoing } from '../session/live'
 import { prompts, shownStatus } from '../transcript/view'
 import { Thread, type ThreadDensity } from './thread'
 import { ActivityStack } from './activity'
+import { useCommandOutcome } from './command-outcome'
+import { rollbackAnswer } from './rollback'
+import { emptyDraft, insertText } from '../composer/draft'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
@@ -110,8 +113,10 @@ export const NewChat = ({
   // A command on the landing opens a chat for its output, as main's does.
   const onCommand = async (line: string): Promise<void> => {
     const live = await start()
-    const opened = await live.command(line)
-    if (opened !== null) navigate({ kind: 'session', session: opened, owner })
+    const outcome = await live.command(line)
+    if (outcome === null) return
+    if (outcome.draft !== null) tab.buffer.restore(insertText(emptyDraft, 0, outcome.draft), [])
+    if (outcome.session !== null) navigate({ kind: 'session', session: outcome.session, owner })
   }
   return (
     <>
@@ -146,7 +151,7 @@ const SessionChat = ({
   const busyStore = useMemo(() => derive(live.transcript, t => shownStatus(t).running), [live])
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
-  const { t: copy, workspace, profiles, backends, conversations, navigate, toasts } = useServices()
+  const { t: copy, workspace, profiles, backends, conversations, toasts } = useServices()
   const tab = useChatTab()
   const focused = useStore(workspace.tabs.active, item => item === tab)
   const verified = useStore(
@@ -194,11 +199,20 @@ const SessionChat = ({
   }, [live, scheduled, focused, verified, tab, backends, conversations, profile, workspace, toasts, copy])
   const card = useStore(live.transcript, t => prompts(t).length > 0)
   useReadReceipt(live, profile)
+  const applyCommand = useCommandOutcome(live)
   const onCommand = async (line: string): Promise<void> => {
-    const opened = await live.command(line)
-    const here = tab.route
-    if (opened !== null && opened !== live.id)
-      navigate({ kind: 'session', session: opened, owner: here.kind === 'session' ? here.owner : null })
+    const [name = ''] = line.trim().split(/\s/, 1)
+    // main's desktop draws /rollback from the conversation's rollback.* calls itself.
+    if (name === '/rollback') {
+      const answer = await rollbackAnswer(
+        await backends.client(profile),
+        live.id,
+        copy,
+        line.trim().slice(name.length),
+      )
+      return live.say(name, answer.text, answer.failed ? 'error' : 'info')
+    }
+    applyCommand(await live.command(line))
   }
   return (
     <>

@@ -272,7 +272,8 @@ def _providers(plugins: Plugins | None) -> Catalog | None:
 
     table, clashes = catalog(plugins)
     for clash in clashes:
-        log.warning("a plugin's model provider %r is not offered: a provider of that id already exists", clash)
+        log.warning("a plugin's model provider %r is not offered: Hermes already reads that name as a provider",
+                    clash)
     return table
 
 
@@ -672,7 +673,8 @@ def _tool_hooks(setup: Setup) -> ToolHooks | None:
     from hermes.plugins.bindings.hooks import ToolHookBridge
 
     hooks = setup.plugins.hooks()
-    return ToolHookBridge(hooks) if hooks.wants("tool.before") or hooks.wants("tool.after") else None
+    wanted = hooks.wants("tool.before") or hooks.wants("tool.start") or hooks.wants("tool.after")
+    return ToolHookBridge(hooks) if wanted else None
 
 
 def tools_document(surface: ToolSurface) -> str:

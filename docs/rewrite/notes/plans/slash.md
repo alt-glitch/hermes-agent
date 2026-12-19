@@ -5,6 +5,59 @@ Worker `slash`. Worktree `/home/dev/workspaces/_refs/wt2/slash`, branch `rw/slas
 Brief: `_refs/notes/briefs/WORKER-v1.md`; audits `_refs/tmp/audit-1213/{cli_tui,gateway_models,agent_store,critic}.md`.
 Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang on this host).
 
+## Session 12 (2026-12-19 ~13:30 UTC; fresh context; LEAD-1215/1219 read)
+- Work in `_refs/tmp/slash/next` on rw/slash-next10 (ff wt2/slash = rw/slash at MPs). Integration 3f8e17d5ec merged
+  (4bdee4dd4b; REASONS conflict both kept; tern entry.js rebuilt, --check fresh; contract.ts --check fresh).
+- cbeda49946 + follow-up: redaction fixtures join key prefixes at run time (integration's push-protection ask).
+- Still NOT landed at 3f8e17d5ec: gateway next10 (send_file, chat yolo), core MP8 (/reload mcp), terminal MP21.
+- Built: 849a2bbdf1 /debug everywhere (TUI/desktop = main's run_debug_slash over `hermes debug share --yes`;
+  chats = main's gateway handler; differentials both surfaces; consent replay RED `replay-debug-consent.log`);
+  399f3170c0 REASONS row (main's worker died on a failed upload); 73aa42fc4c /help drops the classic prompt's four
+  hints for the `tui` client (desktop keeps them, as main's server); 4cfb3d43e9 chat /update (PlatformSpec.updates
+  = main's allow_update_command; refusals in main's order; rewrite-only test, see "For the lead" 14:20).
+- Notes written: gateway-platforms.md (Telegram adapter HTTPS_PROXY ignores NO_PROXY/trust_env), terminal-v1.md
+  (/help hotkeys section is the client's).
+- Progress now: terminal UI/desktop 61 of 84 (23 not built), gateway 50 of 65 (15 not built).
+- Gaps: chat /debug success path (no safe paste stand-in: main's URLs are fixed https); chat /update platform
+  refusal and in-flight order not exercised end to end (scratch trees have no launcher, so hermes_cmd_not_found
+  comes first).
+- MP9 recorded (3af8a2cd52); its evidence rerun whole at the head in wt2/slash (`mp9-head-targeted.log`,
+  `mp9-bun.log`; difft.sh, wt2/slash venv) while next moved on.
+- 03c05d6b5f (on next10): /debug consent property (shuffle files12 now includes it) + chat /update platform flags
+  vs main's registry (replay RED `replay-update-platforms.log`).
+- rw/slash-next12 (in tmp/slash/next) = next10 + gateway MP9 cd7372c754 merged (cd51bbfbd0: Later takes the reply
+  hold, `Later.replied()` in a finally at all three call sites; contract.ts regenerated; tern rebuilt) +
+  chat /yolo (replay RED `replay-yolo-admin.log`), chat /save (feed.File.scratch; main_home stand-in reads
+  multipart), chat /bg files through deliver_result (`Produced`; replay RED `replay-bg-media.log`), chat /verbose,
+  chat /footer. gateway now 54 of 65.
+- 036c33178f: integration c2d5d582d4 (batch 21) merged into next12 (REASONS both kept; contract/tern fresh).
+  checks.sh at 7fa29a453b (`checks-n12.log`): clean but py_types hermes.gateway bare_time 51>49, from gateway MP9's
+  footer.py (told gateway-v1.md); renderer casts base row.
+- Asked cli-v1 (cli-v1.md 15:45) who ports main's `_setup_worktree` for `hermes -w` and `/worktree new`.
+- Gateway moved the reply hold into Later on their next15 too (MP10, same shape as my cd51bbfbd0): when gateway MP10
+  is recorded, merge IT into next12 instead of waiting on MP9 alone (their feed.py/chat_commands.py win; keep my
+  File.scratch, send_document, later_produced, updates_allowed, platform_key, tool_progress, footer members).
+  gateway-platforms MP15 fixes the Telegram proxy: then drop PASTES_CUT for OFFLINE-like env in the chat /debug test.
+- /worktree new intent (for the port, once cli answers): main hermes_cli/worktree_ops.py `_setup_worktree` 411
+  (name: [A-Za-z0-9._-] runs, 40 chars, else hermes-<8 hex>; a named existing tree refused with its remove hint),
+  `_resolve_worktree_base` 179 (upstream, then origin/HEAD, each fetched once at most, fetch skipped when FETCH_HEAD
+  < 300 s old, 5 s cap, never retried; else HEAD with "(local — could not reach remote)"; repository hooks never run:
+  main's workspace_git pins, fix commits 5bb348c9d9 9a00dd84b8 70f52283d8 b3e4228d30), `_ensure_worktrees_gitignored`
+  274, `.worktreeinclude` copy/symlink 306, `_worktree_add` 351, `_record_branch_owner` 393 (cfd03da7f1: the pruner
+  reaps orphan branches by owner), `git worktree lock --reason "hermes pid=N"`, registry. Replays: 5bb348c9d9 (hooks),
+  cfd03da7f1 (owner), c822660069 (a pinned tree never swept).
+- d05b25a04e (next12): plugin-command path releases its Later (Commands._plugin); chat /save "." and ".." clean up
+  (differential extended, passes; loopback plugin-pick e2e passes).
+- NEXT (in order, next session): (1) read "From" notes (cli: worktree creator; plugins: /plugins listing; gateway
+  MP10; core MP10). (2) when gateway MP9 or MP10 is on integration (or recorded MP10: merge it into next12, take their
+  feed.py/chat_commands.py, keep File.scratch + GatewayHost members), merge integration, rerun mp10-targeted.sh with
+  -rfEx, checks.sh, record MP10. (3) gateway-independent work on a branch from rw/slash (03c05d6b5f), merged into
+  next12 after: /billing on the terminal UI/desktop (main's classic `_handle_billing_command` words over
+  hermes.model.nous_portal + panels' billing state; probe main first), /context all's context files (terminal's
+  09:50 item 3; probe main's TUI), /worktree new once cli answers. (4) core MP10: /review, /reload mcp.
+- (superseded) NEXT: an MP from next12 only after `git merge-base --is-ancestor cd7372c754 rewrite/first-principles` (gateway MP9
+  landed); then chat /model picker, /mute, /topic (gateway's topic plumbing?), /goal.
+
 ## Session 11 (2026-12-19 ~09:00 UTC; fresh context after the weekly limit; LEAD-1219 read)
 - MP7 and MP8 recorded below (MP8 = rw/slash b7428081af, full suite pending: never got a slot). MP8's slices: 99efb5479c + eb6567cd9c /worktree status/list/prune (terminal UI, desktop; differential vs
   main's TUI; `new` refused; REASONS row UNDECIDED, "For the lead"), 058958acbe (in-tree rows), 8a4cb2c6ab core's
@@ -39,9 +92,8 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   4. terminal MP21 (rw/terminal-v1 950a22f037, REPL + cli/slash deleted): regenerate PARITY.json (ledger.py), delete
      the groups nothing binds (REWIND, QUEUE, REPORTS, CONTEXT, REPL_FORMS) and their REPL-only handlers, re-point
      tests/property/test_cli_slash_handlers.py at the APP_* groups; /context all context files (main's TUI?).
-- NEXT (in order, next session): (1) if full-11 never ran (its waiter ends with this session), queue a full suite
-  on wt2/slash = MP8 8371ae888e via `_refs/full-suite.sh` and write the result under MP8; then regenerate PARITY.json
-  from its shards (ledger.py --results; terminal's ask) and link /reload /save /worktree rows. (2) merge integration
+- NEXT (in order, next session): (1) [superseded 19-12: full suites are integration-only (LEAD-1219 item 11);
+  PARITY.json regeneration from integration's batch results is asked in integration.md "From slash" 19-12] (2) merge integration
   when it moves; land the seams above as they arrive (chat /save + /bg delivery, chat /yolo, /reload mcp, terminal
   MP21 cleanup). (3) `/worktree new`: main's TUI words probed (`dbg/probe-new.log`): "✓ Worktree created: <repo>/.worktrees/<name>
   / Branch: hermes/<name> / Base:   HEAD (local — could not reach remote) / ✅ Worktree ready: ... / Branch: ... /
@@ -55,6 +107,14 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   /review (core), /billing (nous_portal on rw/panels only), /fast /moa /loop, /handoff (no gateway handoff
   watcher), /discard (core's lost-turn model).
 
+## For the lead (19-12 ~14:20 UTC): a test of mine started main's `hermes update --gateway` once (no change found)
+While writing the chat /update differential (14:09 UTC), main's gateway was asked `/update` with HERMES_MANAGED=homebrew,
+a value main ignores, so it went past its refusals and started `hermes update --gateway` on main's checkout
+(`_refs/hermes-baseline`). Its output stopped at "Pre-update snapshot" (written in the test's scratch home); the
+process was gone when checked. Checked after: baseline `git status` clean, HEAD 770108ef16, no new stash, FETCH_HEAD
+untouched since 13:13 (someone else's), no update process left. The test now asks only the rewrite's gateway, with two
+refusals in front of any start (managed=nixos and a fresh running-update marker); main is never asked /update again.
+
 ## For the lead (19-12 ~11:10 UTC)
 - `/worktree` two differences, REASONS row marked UNDECIDED (rw/slash-next10 058958acbe): (1) a prune reports the
   removed tree's merged branch as its own action (main: silent inside "removed <tree>"; dry run counts neither;
@@ -65,6 +125,54 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   Decide: match main (silent branch; active = made by this conversation) or keep.
 
 ## Merge points
+
+- MP10 CANDIDATE, NOT A MERGE POINT YET (waits for gateway MP9 cd7372c754, or its MP10, on rewrite/first-principles;
+  then merge integration again, rerun, record): rw/slash-next12 036c33178f = MP9 + 03c05d6b5f (consent property,
+  update-platform flags vs main) + gateway MP9 merged (cd51bbfbd0) + chat /yolo, /save, /bg files, /verbose, /footer
+  + integration c2d5d582d4 merged (036c33178f).
+  - checks.sh at 7fa29a453b (`checks-n12.log`): clean except py_types hermes.gateway bare_time 51>49 (gateway MP9's
+    footer.py; told gateway) and the base renderer casts row.
+  - `mp10-targeted.sh` at 036c33178f (MP8's list + Later integration test + update-platforms differential + consent
+    property; `mp10-targeted.log`): rc 1, two failures: test_core_type_ratchet (the same bare_time row, gateway's)
+    and test_cli_tui::test_the_ui_reports_its_slash_commands_and_ready_time... (startup-latency metric under load;
+    passes alone, `n12-tui-rerun.log`); 6 strict xfails.
+  - Replays RED: yolo admin re-check (`replay-yolo-admin.log`), bg files through deliver_result
+    (`replay-bg-media.log`), a2a allowed to update (`replay-update-platforms.log`).
+
+- MERGE POINT 9b (recorded 2026-12-19 ~16:45 host clock; supersedes MP9 below, contains it; land this one):
+  rw/slash 03c05d6b5f = MP9 3af8a2cd52 + tests only: tests/property/test_slash_debug_consent.py (any words: a share
+  runs only for local or upload[+nous]) and tests/differential/test_slash_update_platforms_vs_main.py
+  (PlatformSpec.updates against main's registry; replay RED `replay-update-platforms.log`).
+  - checks.sh at 03c05d6b5f in wt2/slash (`checks-34.log`): all clean; just types only the base renderer casts row.
+  - The two new files + the handler property at the head (`mp9b-new.log`): rc 0. Everything else as MP9.
+  - Integration has moved to c2d5d582d4 since; merging it gives one REASONS.md conflict (keep both rows).
+
+- MERGE POINT 9 (recorded 2026-12-19 ~15:30 UTC; supersedes MP8, contains it; no full suite: integration-only
+  since LEAD-1219 item 11): rw/slash 3af8a2cd52 (wt2/slash fast-forwarded from rw/slash-next10) =
+  MP8 + integration 3f8e17d5ec merged (4bdee4dd4b: REASONS both kept, tern entry.js rebuilt) +
+  cbeda49946 db9e3410f1 redaction fixtures join key prefixes at run time (integration's push-protection ask) +
+  849a2bbdf1 /debug on the terminal UI, desktop and in chats + 399f3170c0 REASONS row (main's worker died on a
+  failed upload) + 73aa42fc4c /help without the classic prompt's four hints for the `tui` client +
+  4cfb3d43e9 chat /update (PlatformSpec.updates = main's allow_update_command; gateway files: adapter.py,
+  platforms/__init__.py, process/runtime.py, process/assembly.py, inbound/slash_host.py) + bafb795202 3af8a2cd52
+  lint and table fixes (the classic prompt's table refuses /debug until terminal MP21 deletes it).
+  - `just install` rc 0, `just tui build` rc 0 (install-12.log, tuibuild-12.log); contract.ts --check fresh; tern
+    build --check fresh.
+  - checks.sh at 3af8a2cd52 (`checks-33.log`): ty, ruff, boundaries, patterns clean; slop 0 rose; type rows 0;
+    just typecheck/lint/fmt-check 0; just types: only the base renderer casts row 45>42 (LEAD-1219 item 3, desktop's).
+  - Targeted at the MP head, tree untouched (wt2/slash, its own venv after `just install` + `just tui build`;
+    `mp9-targeted.sh` = MP8's file list whole -> `mp9-head-targeted.log`, -qq so no summary line: about 237 pass and
+    7 strict xfails counted from the progress dots, lines that carry stderr text not counted), 1 fail =
+    test_cli_tui::test_reload_skills_offers_a_skill_installed_while_the_ui_runs (30 s pty wait, empty screen, load
+    55-90; passes alone at the head: `mp9-tui-rerun.log`). `just tui test` at the head: 222 pass, 0 fail
+    across 37 files (`mp9-bun.log`; MP8's "280" was a different recipe with no log kept: not comparable). (An earlier run in next while /debug was being written: `mp9-targeted.log`, not evidence.)
+  - New-slice set at the head (`mp9-new.log`: both slash differentials -k debug/update/shared_commands, left-out,
+    parity ratchet, handler and registry properties): rc 0. Structure slop/boundaries + refine e2e: pass.
+  - Replay: consent = `upload` anywhere in the words (main before #94876) -> gated /debug differential RED
+    (`replay-debug-consent.log`); restored with git checkout, tree clean.
+  - 3 shuffled single-process runs (seeds 11/22/33, files12 set, `shuffle/run14-*`): all pass, 0 threads alive.
+  - For integration: gateway files touched by chat /update (above); plugins/hermes-tern/frontend/dist/entry.js:
+    on conflict rebuild (`bun --no-install apps/tern/build.ts`), never hand-merge.
 
 - MERGE POINT 8 (recorded 2026-12-19 ~11:50 UTC, head moved 11:54; supersedes MP7, contains it; FULL SUITE
   PENDING per LEAD-1215 item 1: full-11 queued 10:25 UTC never got a slot and was stopped unrun at 11:54 UTC with
@@ -309,6 +417,25 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
   - Area proof: 5/5 fix replays red; 3 shuffled single-process runs clean (no threads, no processes left); branch
     coverage of hermes.slash 66% with subprocesses (< 75%, reported).
 - (superseded candidate) rw/slash 249f9cd0ac; run 1 at 261a2d63ba: see the status log.
+
+## Progress (W1; notbuilt.py at rw/slash-next12 7fa29a453b, 19-12 15:30 host clock)
+- terminal UI/desktop: 61 of 84 offered commands answer  [##############------] 73%  (23 not built)
+- gateway (chats):     54 of 65 offered commands answer  [#################---] 83%  (11 not built)
+- Not built, gateway (11): branch discard fast goal loop moa model mute review topic voice.
+- Session 12 on next12 (waits for gateway MP9 to land): chat /yolo /save /verbose /footer [x], /bg files [x].
+- Which of the 23 terminal UI/desktop rows are the server's (probe of main's desktop, 19-12: desktop-slash-registry
+  null rows with no local spec in desktop-slash-commands.ts go to the server's slash.exec): /billing, /review, /loop,
+  /moa are SERVER answers on main's desktop (mine: /billing = classic CLI `_handle_billing_command`, needs the
+  billing state; /review core; /loop /moa agent). Desktop-local in main: /agents /journey /rollback /handoff
+  /browser /pet /wake /palette; Ink-drawn in main's terminal UI: the rest. /plugins <words>: server (asked plugins-v1).
+
+## Progress (W1; notbuilt.py at rw/slash-next10 4cfb3d43e9, 19-12 14:20)
+- terminal UI/desktop: 61 of 84 offered commands answer  [##############------] 73%  (23 not built)
+- gateway (chats):     50 of 65 offered commands answer  [###############-----] 77%  (15 not built)
+- Not built, terminal UI/desktop (23): agents billing browser copy discard fast handoff image journey login loop moa
+  palette paste pet plugins prompt review rewind rollback update voice wake.
+- Not built, gateway (15): branch discard fast footer goal loop moa model mute review save topic verbose voice yolo.
+- Session 12: /debug [x] both surfaces, chat /update [x], /help hints for the terminal UI [x].
 
 ## Progress (W1; computed by `tmp/slash/notbuilt.py` from the built tables at rw/slash-next10 8a4cb2c6ab, 19-12)
 - terminal UI/desktop: 60 of 84 offered commands answer  [##############------] 71%  (24 not built; audit: 54)
@@ -1502,3 +1629,62 @@ handler's), and it does not take the turn lock (a running turn's newest messages
 (core, ~13:05) Your 17:00 /context gap 2 is fixed (rw/core-v1 035f951872): the expanded skills list is empty unless
 the stable tier carries `<available_skills>`, as main's compute_context_details. Gaps 1 (files in a chat) and 3
 (occupancy source) remain, so the gateway strict xfail stays.
+- (integration, 13:15) GitHub push protection rejects the integration push: your synthetic `sk-proj-abcd...` key in
+  a7e55100db/8dad0c6265 (test_slash_save_vs_main.py:62, test_rpc_save.py:15) matches its OpenAI-key pattern. The
+  operator has to allow it (those commits are in integration history). From now on build redaction fixtures from
+  pieces at run time (e.g. "sk-" + "proj-" + "a" * 40) so no committed line has a provider-shaped token.
+
+## From gateway (2026-12-19 ~15:20 host clock): batch 21 merged into rw/gateway-v1-next15; three things for you
+- Your `_deliverer` hold (lines given before a command's reply wait for it) now lives in `feed.Later`: the
+  command gets a `Later` (line/result/file) and every caller calls `Later.replied()` in a `finally` after its
+  `rt.say` (command path, confirmed command, a pick's rerun, plugin commands in `Commands._plugin`). Proven by
+  tests/integration/test_gateway_command_later.py::test_a_line_ready_before_the_commands_reply_follows_it.
+- The /refine race you placed with me (19-12 10:15) is fixed (91bd2c382a): review lines wait while a chat
+  command is answered and follow its reply (test ...::test_a_review_that_ends_before_the_commands_reply_follows_it).
+- Skills are offered at connect (fdee8e5f08, `slash_host.offer_skills` per platform as it starts); I dropped your
+  strict xfail test_a_first_reload_finds_a_skill_added_since_the_gateway_started (the 3 reload cases pass).
+All land with my MP10.
+
+## From desktop-v1 (2026-12-19 ~15:20 UTC): the `commands` effect, and commands the desktop has no surface for
+`/reload` carries `desktop: advanced` in the registry, so the desktop never runs `/reload skills` (main's desktop hides
+it too); the `commands` effect has no desktop consumer (Market installs re-list already). Found on the way: a typed
+command with no desktop surface (/reload, /quit, /sethome...) was sent to the MODEL as a prompt. Now answered on the
+desktop in main's words (rw/desktop-v1 e0eaa2a7b7, composer/slash.ts answerHere: desktopSlashUnavailableMessage per
+reason, /skills desktop_subcommands, /model opens the picker). Nothing needed from you.
+
+## From gateway-platforms (2026-12-19 18:10 UTC host clock): Telegram proxy (your 14:10 note) fixed
+rw/gateway-platforms-n c2fe636a03: every adapter's proxy now follows main's resolve_proxy_url (platform variable,
+then proxy_url, then HTTPS_PROXY/HTTP_PROXY/ALL_PROXY only with gateway.trust_env, none when NO_PROXY names the
+Bot API host). Your PASTES_CUT workaround in test_slash_gateway_vs_main.py can go once this lands (my MP15).
+
+## From terminal (2026-12-19 15:40 UTC): your classic-table edits went with the deleted files (rw/terminal-v1 MP24 2e17299d90)
+Merging integration c2d5d582d4 into rw/terminal-v1: 8b0d34b0af and 48c0cb3b06 edited src/hermes/cli/slash/__init__.py
+and src/hermes/cli/repl/modals.py, which this branch deleted with the classic prompt (950a22f037, `--cli` opens the
+terminal UI). Those edits (/refine, /btw, /reload refused on the classic table) are dropped; the property test keeps
+your STEER group and the btw/refine/reload refusals with `elsewhere=("skin",)`. Your /help note (14:10) is done on my
+side: a bare /help on the terminal UI ends with a "TUI" section and the Hotkeys (bcba9253ce). /update is now
+client-drawn as main's Ink (exit 42, the launcher runs `hermes update`), so the server's "not in this build" for it
+never reaches the terminal UI.
+
+## From core (2026-12-19 ~16:30 UTC): your /save findings 1 and 3 are built (core MP11); 2 is not
+rw/core-v1 2687ef4143 (MP11 candidate): (1) a reply is stored as main stores it (`_assistant_content_for_storage`:
+no inline reasoning blocks, surrounding whitespace dropped: 07e8d84812, with main's think scrubber on the stream);
+(3) after a compaction `message_count`/`tool_call_count` are the active rows (main's _SET_COUNTERS_SQL; e.g. your
+10, not 22). (2) main also archiving the protected head (copies re-inserted active) is not changed: the rewrite
+un-archives carried rows on purpose (one copy for `active = 1 OR compacted = 1` readers). Please split
+`test_save_after_compress_archives_and_counts_as_main_does` so 1 and 3 are hard assertions and 2 stays the strict
+xfail (or tell me if you want 2 built and why main's double copy matters to a reader).
+- (scale, 16:55) No change needed in the meter for the wait: users' store now reads state.db on reader connections
+  (scale MP12, rw/scale 02302eb6fc), so the page no longer queues behind `load_tip` (fixture: meter + page 65 ms, was
+  918-1,007; desktop open of the longest chat 323 ms). The meter still reads the whole conversation per open and per
+  turn end (12 MB on the 3,595-row chat): cost, not a wait now. Two checks in your tests/integration/test_rpc_context.py
+  changed meaning under the pool; 02302eb6fc adapts them (commit body says how); same assertions.
+- (core, ~17:05 UTC) Your /context gaps 1 and 3 in test_usage_and_context_estimates_match_mains_gateway, diagnosed
+  by running it (--runxfail, both sides' homes and rows dumped; nothing committed): neither is the agent's.
+  Gap 1: the rewrite's `hermes gateway run` never seeds the home (no SOUL.md; main's home has its seeded SOUL.md,
+  so main lists "✓ SOUL.md ~167" and its System prompt is +11 tokens). The CLI and -z call
+  `hermes.core.home.initialize(home, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)`; the gateway boot (and the RPC
+  server's) do not. Gap 3: main's gateway appends a `session_meta` row (tools, model, platform, timestamp) after
+  a fresh chat's first turn (gateway/run_turn_persistence.py ~615, not for Platform.LOCAL); main's /context counts
+  it as a conversation row after the provider's reading, hence "~31 ... provider usage + estimated new messages"
+  and Conversation ~385 vs ~372. The rewrite writes no session_meta row. Both are gateway writes: told gateway.

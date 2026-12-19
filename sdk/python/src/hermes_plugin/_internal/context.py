@@ -158,6 +158,26 @@ class Sessions(Protocol):
         ...
 
 
+class Cron(Protocol):
+    """(API 1.6) The profile's scheduled jobs, for a plugin that schedules one of its own (`main`'s
+    cron.plugin_api)."""
+
+    def ensure(self, name: str, *, prompt: str, schedule: str, repeat: int | None = None,
+               deliver: str | None = None, toolsets: Sequence[str] = ()) -> str:
+        """The id of the job named exactly *name*, created when none is (as `hermes cron add` creates one: *schedule*
+        such as `in 1m`, `every 2h` or a cron expression; *deliver* a platform such as `push`; *toolsets* the only
+        toolsets its run may use). An existing job is returned as stored, never updated, disabled ones included.
+        Raises PluginError when two or more jobs have that name (nothing is created), for a name with leading or
+        trailing spaces, or when the job cannot be created (the reason the cronjob tool would give). Looking up and
+        creating is not atomic across processes: a plugin that can race with itself serializes its own calls."""
+        ...
+
+    def scheduling_allowed(self) -> bool:
+        """Whether a scheduled run may schedule jobs (`cron.allow_agent_scheduling`): a tool called inside one
+        (`ToolCall.cron_job` set) asks before it schedules a job that could schedule the next."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class BackendInfo:
     """(API 1.6) One selectable backend of a family: Hermes' own or an enabled plugin's. `available` False carries
@@ -289,6 +309,13 @@ class Plugin(Protocol):
         ...
 
     @property
+    def root_home(self) -> Path:
+        """(API 1.6) The root profile's directory (equal to `home` in the root profile), for a store a named
+        profile inherits from the root (`main`'s google accounts). Hermes' own files there are not the plugin's
+        to write."""
+        ...
+
+    @property
     def settings(self) -> Mapping[str, Any]:
         """The declared settings as the user set them (else their `env`, else their default), read now. (1.6) A
         `strict` setting whose stored value does not fit raises `SettingError` when it is read (the rest of the
@@ -303,6 +330,11 @@ class Plugin(Protocol):
 
     @property
     def sessions(self) -> Sessions: ...
+
+    @property
+    def cron(self) -> Cron:
+        """(API 1.6) The profile's scheduled jobs."""
+        ...
 
     def secret(self, name: str) -> str | None:
         """A secret declared in `[plugin] secrets`, from the profile's `.env` or the environment. Asking for

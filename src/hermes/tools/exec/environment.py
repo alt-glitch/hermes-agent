@@ -5,8 +5,11 @@ first, then the backend). The directory the last command ended in is `Conversati
 
 import contextlib
 import importlib
+import logging
 import os
 import posixpath
+import re
+import shlex
 import threading
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
@@ -32,6 +35,8 @@ from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, policy, unknown_b
 from hermes.tools.exec.processes import Processes, claim, orphaned, recover
 from hermes.tools.files.paths import write_denied
 from hermes.tools.registry.types import ConversationState, PluginTerminal, Provisioner, ToolContext, Workdir
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from hermes_plugin.terminal import Wrap
@@ -73,6 +78,8 @@ class Environment:
         self.key = (policy.backend, policy.image)
         self.snapshot = shell.snapshot_path(backend.scratch)
         self.lock = threading.Lock()
+        self.seeded = False   # the login shell snapshot was taken (`_from_login` ran there, whatever its exit)
+        self.python_peer = True   # the file tools' peer finds a Python 3 there (False: shell commands answer)
         self._clients = contextlib.ExitStack()
         # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
         self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \
@@ -237,14 +244,56 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
                             else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
         try:
-            staging.attach(backend, built.home, partial(staging.credentials, ctx))
+            staging.attach(backend, built.home, partial(staging.credentials, ctx), cap=policy.sync_back_max_bytes)
         except BaseException:
             backend.close()
             raise
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
+        if plugin is None:
+            here = policy.backend == "local"   # this computer: its init files and the PATH Hermes started with
+            _from_login(env, init_files(policy, built.environ) if here else (),
+                        built.environ.get("PATH", "") if here else "", transient=tuple(built.skill_env))
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)
         return env
+
+
+_LOGIN_FILES = ("~/.profile", "~/.bash_profile", "~/.bashrc")
+
+
+def init_files(policy: TerminalPolicy, environ: Mapping[str, str]) -> tuple[str, ...]:
+    """The files the login snapshot sources (`main` `_resolve_shell_init_files`): `terminal.shell_init_files`, else
+    with `auto_source_bashrc` ~/.profile and ~/.bash_profile (where nvm, asdf, pyenv put PATH) then ~/.bashrc;
+    `~` and `$VAR` expanded against the commands' environment, missing ones dropped."""
+    names = [f for f in policy.shell_init_files if f] or (list(_LOGIN_FILES) if policy.auto_source_bashrc else [])
+    home = environ.get("HOME", "")
+
+    def expand(raw: str) -> str:
+        raw = home + raw[1:] if raw == "~" or raw.startswith("~/") else raw
+        return re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: environ.get(m[1] or m[2], m[0]), raw)
+    return tuple(path for path in map(expand, names) if os.path.isfile(path))
+
+
+def _from_login(env: Environment, sourced: tuple[str, ...] = (), keep_path: str = "", *,
+                transient: tuple[str, ...] = (), stop: Callable[[], bool] = lambda: False) -> None:
+    """Seed the snapshot from the login shell where commands run, once per environment (`main` `init_session`, every
+    backend and the user's computer), so what the profile there sets (PATH, variables, functions, aliases) is there
+    when Hermes was not started from that shell. On this computer the init files (*sourced*) are sourced too and the
+    *keep_path* a resetting profile dropped is put back (`main` local.py). A failure is logged and commands run
+    without it."""
+    script = shell.login(env.snapshot, sourced, keep_path, transient=transient)
+    try:
+        done = env.backend.run(f'exec "$BASH" -l -c {shlex.quote(script)}', cwd=env.default_cwd, timeout=30,
+                               stop=stop)
+    except (BackendError, OSError) as error:
+        logger.warning("terminal: the login shell snapshot could not be taken (%s)", error)
+        return
+    if done.interrupted or (isinstance(env.backend, DeviceBackend) and env.backend.refused(done)):
+        return   # never reached the shell there (stopped, or the app did not run it): the next call tries again
+    env.seeded = True
+    if done.returncode != 0:
+        logger.warning("terminal: the login shell snapshot failed (exit %d): %s", done.returncode,
+                       done.output.decode("utf-8", "replace").strip()[-300:])
 
 
 def evict(state: ConversationState, env: Environment) -> None:
@@ -266,15 +315,22 @@ def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Envir
     with _lock(ctx.state):
         devices: dict[str, Environment] = ctx.state.extra.setdefault(_DEVICES, {})
         env = devices.get(device.device_id)
-        if env is not None and isinstance(env.backend, DeviceBackend) and env.backend.route is call.route:
-            return env
-        if env is not None:
-            env.close()
-        env = Environment(DeviceBackend(call.route), replace(chosen, backend="device"), device.cwd or "~",
-                          own_dir=True)
-        devices[device.device_id] = env
-        _register_close(ctx.state)
+        if env is None or not isinstance(env.backend, DeviceBackend) or env.backend.route is not call.route:
+            if env is not None:
+                env.close()
+            env = Environment(DeviceBackend(call.route), replace(chosen, backend="device"), device.cwd or "~",
+                              own_dir=True)
+            devices[device.device_id] = env
+            _register_close(ctx.state)
+    # Outside the conversation's lock (a renewed grant can put a consent card up), under this call's grant, and never
+    # sent once the call is stopped; a seed that did not reach the computer is tried again by the next call.
+    if env.seeded:   # read first: a running command holds env.lock for its whole run
         return env
+    with env.lock:
+        if not env.seeded and isinstance(backend := env.backend, DeviceBackend):
+            with backend.calling(call.grant):
+                _from_login(env, stop=lambda: ctx.cancel.is_set)
+    return env
 
 
 def device_backend(ctx: ToolContext, call: DeviceCall) -> DeviceBackend:

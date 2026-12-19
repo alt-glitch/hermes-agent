@@ -8,6 +8,96 @@ reports `_refs/tmp/harness-1213/A-tools.md` and `F-env.md` (audited at fbc89073d
 
 ## Merge points
 
+- MP12 at 49c6da3194 (rw/harness-tools; on top of MP11 578723dcd0; none of MP7-MP11 has landed; integration head
+  re-checked 20:50Z: still c2d5d582d4, nothing to merge), recorded 2026-12-19 ~20:50Z. LANDABLE; supersedes
+  MP7-MP11 (contains them); full suite by integration.
+  - 4f1527e3a7 the reaper keeps watching once a job outlived its first look (MP11's chain ended there).
+  - 49c6da3194 the reaper never takes an environment whose files would go with it (probed: main keeps a docker
+    container running, both container_persistent settings, and reattaches): local, ssh, kept docker only.
+  Checks at 49c6da3194 (checks21.out): all clean, just types 0 rows. Targeted mp18 (mp17's 24 files): 237 passed,
+  1 failed = test_tools_approval_detect::test_ts02_detection_is_linear (50 ms wall-clock bound at load; red on
+  the integration tree too). Shuffled (shuffled5.out): 3 seeded single-process runs of reaper differential, exec
+  local, exec docker (real daemon), code remote, remote files: 77/77 each; nothing of mine left running (one
+  container of mine from the 13:48 py3 probe of main, persistent by main's design, removed by id at 20:55Z). Replays: each new test red with its change undone (commit bodies).
+  Existing-user effects: an idle local/ssh/persistent-docker terminal is closed after terminal.lifetime_seconds
+  (300) as main's; the next command runs in the same directory with its files, in a fresh shell (exports gone,
+  as main). Throwaway docker and cloud sandboxes are not reaped yet (Next 5).
+- MP11 at 578723dcd0 (rw/harness-tools; on top of MP10 ed57e6427a, which with MP7-MP9 has not landed; integration
+  still c2d5d582d4), recorded 2026-12-19 ~20:05Z. LANDABLE; supersedes MP7-MP10 (contains them); full suite by
+  integration.
+  - 76312b9e63 shell-peer search keeps the rows a page needs (main's `| head -n fetch_limit`); the byte bound only as
+    the Desktop's net; no invented limit_reason (fixes 7b34e26401 in MP10).
+  - 578723dcd0 idle reaper (core's 16:00 note; main lifecycle._cleanup_inactive_envs): terminal.lifetime_seconds
+    (300) closes a conversation's environment idle that long, never under a call (hold/release around terminal,
+    remote file tools, remote execute_code) or while its jobs run; per-environment timer; cwd kept, a fresh shell,
+    no note, finished logs readable: equal to main by tests/differential/test_tools_reaper_vs_main.py.
+  Checks at 578723dcd0 (checks20.out): all clean, just types 0 rows. Targeted mp17 (24 files: mp16's + the reaper
+  differential): 236 passed, 0 failed. Shuffled (shuffled4.out): 3 seeded single-process runs of the 5 files this
+  slice touched (reaper differential, exec local, remote files, user device, code remote): 75/75 each, nothing
+  left running. Replays: each new test red with its change undone (commit bodies).
+  Existing-user effects: SUPERSEDED by MP12 (MP11 reaped throwaway docker containers with their files: fixed).
+- MP10 at ed57e6427a (rw/harness-tools; on top of MP9 eb5c4d8ff6, MP8 575a520e90, MP7 9e55c8965a, none landed yet;
+  integration still c2d5d582d4), recorded 2026-12-19 ~18:55Z. LANDABLE; supersedes MP7-MP9 (it contains them); full
+  suite by integration. After an advisor review of MP7-MP9:
+  - 7b34e26401 (fixes MP7) a broad search_files on device="user" failed: the shell search sent up to 4 MiB and the
+    Desktop keeps ~1 MiB of an exec's output. Capped at 512 KiB there (main's device chunk), the cut row dropped,
+    limit_reason output_limit. Also: a python3 older than 3.9 (RHEL 8) now goes to the shell peer instead of failing
+    every file call; ~name/ expands again on the Python peer.
+  - abc23ff0fb (fixes MP8) a typed sudo password is masked in background / handed-off output too (environment.mask;
+    environment.grant keeps the masks it had instead of rebuilding from skill values).
+  - 03faf8057e, ed57e6427a the sudo prompt's first line names the command (the TUI card shows one line).
+  Checks at ed57e6427a (checks19.out): all clean, just types 0 rows. Targeted at ed57e6427a: shuffled3.out, three
+  shuffled single-process runs of the 5 changed test files (sudo differential, exec local, remote files, user
+  device, rpc sudo prompt): 68/68 each, nothing of mine left running. Branch coverage (cov1.out): exec/sudo.py 90%,
+  exec/sudo_askpass.py 88%, files/posix.py 85% (bar 75%). MP8/MP9 targeted runs (mp14, mp15) cover the rest of the
+  area at 575a520e90 / eb5c4d8ff6; amended 19:40Z: mp16 at ed57e6427a (the 20 mp14 files + code_remote, exec_file_job,
+  rpc_sudo_prompt; 23 files): 232 passed, 1 failed = the 50 ms timing property at load (red on the integration
+  tree too). Replays: every new test red with its change undone (commit bodies).
+  Existing-user effects: device search on a big tree answers its page; sudo in TUI/desktop asks with the command in
+  view (tests/e2e/test_rpc_sudo_prompt.py drives the real server).
+- MP9 at eb5c4d8ff6 (rw/harness-tools; on top of MP8 575a520e90; integration still c2d5d582d4, nothing to merge),
+  recorded 2026-12-19 ~18:10Z. LANDABLE; full suite by integration. sudo askpass form: eaa5e9db39 (a sudo fed its
+  own input, `printf x | sudo tee f`, heredoc, `< file`, gets the password through main's askpass helper; the
+  prologue text is main's byte for byte; stdin form kept for a sudo with its own -S/-A; main's sudo_auth_failed /
+  sudo_cache_cleared result keys), eb5c4d8ff6 (units.Seconds). Checks at eb5c4d8ff6 (checks18.out): all clean, just
+  types 0 rows. Targeted mp15 (the 20 mp14 files): 211 passed, 1 failed = the same 50 ms timing property at load
+  (red on the integration tree too). Replays: the e2e differential red with the askpass form off.
+- MP8 at 575a520e90 (rw/harness-tools; merged rewrite/first-principles c2d5d582d4 in ea01657764; contains MP7
+  9e55c8965a, not landed yet), recorded 2026-12-19 ~17:25Z. LANDABLE; full suite by integration (LEAD-1219 item 11).
+  sudo (From plugins 13:50; main terminal_backends/sudo.py): ac3be6863b SUDO_PASSWORD piped on stdin to every
+  command-position sudo (rewrite via approval.detect.lexer; REASONS row: also after { if while !, heredoc text
+  left), cb5e94f30a the person at the keyboard is asked once per conversation (Secret; cli/tui/desktop only),
+  NOPASSWD probe, wrong-password forget, headless tips; 575a520e90 never to the user's computer, probe on
+  local/docker/ssh within 3 s, main's warning for a non-local backend.
+  Checks at 575a520e90 (checks17.out): ty, ruff, boundaries, patterns clean; slop 0 rose; type counts 0 over; just
+  typecheck/lint/fmt-check exit 0; just types 0 rows. Targeted: mp14 (20 files at ea01657764: sudo, exec local/
+  ssh/docker, approval gate/detect, remote files, device, rounds, ownership, mcp, tts): 210 passed, 1 failed =
+  test_tools_approval_detect::test_ts02_detection_is_linear (a 50 ms wall-clock bound at load 60; red on the
+  integration tree too at this load); mp14b at 575a520e90 (device, exec local, sudo differential, rpc device):
+  all passed. Replays: each new test red without its change (commit bodies).
+  Existing-user effects: with SUDO_PASSWORD in .env, `sudo` in commands works again (as main); in the CLI, TUI and
+  desktop a sudo with no password configured asks for it once per conversation (as main).
+- MP7 at 9e55c8965a (rw/harness-tools; merged rewrite/first-principles 3f8e17d5ec in 2bbc40d8bf; contains MP5 and
+  MP6), recorded 2026-12-19 ~15:20Z. LANDABLE; full suite by integration (LEAD-1219 item 11). Slices:
+  (1) the user's computer starts commands from its login shell (main's DeviceEnvironment.init_session):
+  11a5ba44a3, 1376aa7080 (a seed that never reached the computer is retried; outer grant kept), 6f2a409166, 1e8fbb993b.
+  (2) integration's handoff regression from MP3 fixed: 07e25656bb (a call's own Cancelled stops the turn with its
+  reason; test_profile_runtime_ownership [ToolStarted] green).
+  (3) file tools on a terminal with no Python (plugins' finding; main's ShellFileOperations): fd0ee2f316 (python3,
+  else python; never the Store alias / macOS CLT shim; source over stdin), 769209403c read, 5e5382c9a6 write/patch/
+  V4A, 5ec885be76 preview+completion, c1b9fa7611 search (rg there, else main's find + grep -nHE; also fixes remote
+  context rows), 9e55c8965a typed peer contract (ratchets). Docker debian:trixie-slim: write/read/patch/search
+  answer as main's (were all 'exit 127').
+  Checks at 9e55c8965a (checks15.out): ty, ruff, boundaries, patterns clean; slop 0 rose; type counts 0 over;
+  just typecheck/lint/fmt-check exit 0; just types 1 row = renderer casts 45>42, the base's (TS identical to
+  integration). Targeted: mp12 (139 files at 1376aa7080): 1111 passed, 8 failed, none this branch's (REPL vs main
+  x4 at load: three pass at the head in mp13b, slash-confirm the base's; telemetry oneshot main-side at load;
+  rpc_conversation drop and checkpoints undo pass alone; browser persistent red at d2b7a2f0f0 too). mp13 (26 files
+  at c1b9fa7611): 237 passed, 2 failed (telemetry oneshot, main sent nothing at load; pass alone). mp13b at
+  9e55c8965a: remote files, device (integration + e2e), ssh, tool handlers, completion, profile ownership, 3 REPL
+  scenarios: all passed. Replays: every new test red without its change (named in each commit body).
+  Existing-user effects: commands on the user's computer see its ~/.profile (as main); a sandbox or host without
+  Python (or without ripgrep) now reads, writes, patches and searches files instead of erroring.
 - MP6 at 115f90f233 (rw/harness-tools, ff from rw/harness-tools-dev; contains MP5 5fdf8944fa; integration still
   25c222ef28), recorded 2026-12-19 ~11:45Z. LANDABLE; full suite PENDING (LEAD-1215 item 1). The login-shell
   slice: 0512b8e5c3 (local: `bash -l` seed with terminal.shell_init_files / auto_source_bashrc, PATH repair, exports,
@@ -37,6 +127,56 @@ reports `_refs/tmp/harness-1213/A-tools.md` and `F-env.md` (audited at fbc89073d
   mp10 (round deadline e2e + differential, code mode, plugins oneshot, shell hooks, agent rounds, MCP): 73 passed.
   Replays: every new test was red with its change removed (named in each commit body).
   Existing-user effects to report: containers made before the hermes-environment label are not reused (main's rule).
+## Session 2026-12-19 ~13:30Z (second relaunch)
+- MP4 landed (152c377f26); MP5/MP6 not yet. Merged rewrite/first-principles 3f8e17d5ec into rw/harness-tools:
+  2bbc40d8bf (REASONS.md: both appended rows; integration's three first). dev ff'd to it.
+- Device login seed DONE in dev 11a5ba44a3 (Next 2): `_device` seeds the snapshot under the call's grant and stop;
+  test_tools_user_device.py::test_commands_on_the_users_computer_start_from_its_login_shell (red before); stop
+  dropped -> test_an_interrupted_call_never_sends_its_command red. MP7 = wt2 ff to it + checks + area files.
+  LEAD-1219 item 11: never queue a full suite (integration-only now).
+- 1376aa7080 (dev, wt2 ff'd): a device seed that never reached the computer (stopped call, app refusal) is taken
+  by the next call (Environment.seeded); seed outside the conversation's lock; DeviceBackend.calling restores an
+  outer grant. Test ..._a_stopped_call_never_sent_is_taken_by_the_next_call (red with seed-at-creation only).
+- MP7 candidate run: mp12 (139 files = mp8 + mp11 lists, shards.py --main --jobs 6, at 1376aa7080) -> mp12.out
+  (nohup: no notification). checks13 at 11a5ba44a3: clean; just types 1 row = renderer casts 45>42, the base's
+  (TS tree identical to integration). Rerun checks at the MP7 head.
+- Known flake: test_tools_user_device background poll ('done' missing from wait output) failed at mp11 and once
+  here under load; predates the seed. Loop it for a rate if mp12 shows it again.
+- python3 file tools (plugins' 09:50 note) CLAIMED (told plugins-v1.md). main: ShellFileOperations, shell primitives
+  (stat/wc/head/sed/base64), python only for UTF-16 reads and delete (tries python3 then python). Ours: remote.py
+  runs worker.py as `python3 -I -S` (also needs `rg` there for search). Plan (advisor): interpreter choice first
+  (python3, python; never the macOS CLT shim / Windows Store stub), then a shell transport behind the same
+  Peer.request contract with Guard split into remote facts + one pure decision; order read, write/patch, search,
+  an MP each. Repro image debian:trixie-slim (local). Keep the python=False and publish-race tests.
+- Repro: main's write/read/patch/search on docker debian:trixie-slim (no python3, no rg) all work
+  (tmp/harness-tools/py3/main_probe.py); ours all fail 'exited with code 127' (py3/ours_probe.py).
+- fd0ee2f316 (dev) slice 1: launcher picks python3, else python (3.9+), skips WindowsApps alias and macOS
+  /usr/bin/python3 without CLT; peer source rides stdin (Windows 32,767-char command line). Test
+  test_tools_remote_files.py::test_an_interpreter_named_python_serves_where_there_is_no_python3 (red before).
+- 07e25656bb (dev): integration's handoff regression (From integration 14:20) FIXED: _run_together hands the
+  call's own stop (profile moved) to the turn before re-raising. test_profile_runtime_ownership 24/24; round
+  deadline e2e/differential + agent rounds 34 passed. MP7 head will be 07e25656bb or later.
+- 769209403c (dev) slice 2 (read): posix.py answers `read` with shell commands when no Python (env.python_peer);
+  worker.Guard built from facts (Guard.here for the Python peer), page.assemble/missing split. Test
+  ..._reads_where_there_is_no_python_answer_as_the_python_peer_does (19 reads equal). Docker trixie-slim read ok.
+- 5e5382c9a6 (dev) slice 3 (snapshot+apply): write/patch/V4A through shell; tests ..._writes_where_there_is_no_
+  python_... (14 steps equal to the Python peer) and ..._changed_since_it_was_read_... (shell red with the check
+  stubbed). Docker trixie-slim write/read/patch ok.
+- 5ec885be76 (dev) slice 4: preview + complete via shell (completion_plan/pick split). c1b9fa7611 slice 5: search
+  always via shell (rg --null when there, else main's find + grep -nHE); worker._search removed; fixed remote
+  context rows (rg --null separator). Tests in test_tools_remote_files.py (picker[python,shell],
+  search[rg,find+grep]). python3-less file tools DONE for read/write/patch/V4A/search/preview/complete.
+  Left: device output cap ~1 MiB (snapshot/read of a big file through the Desktop; the Python peer has it too);
+  a Windows Git Bash device is untested here (no Windows); stat/sha fallbacks for BSD/macOS untested here.
+- mp12 final (139 files at 1376aa7080, wt2 moved to 1e8fbb993b mid-run): 1111 passed, 2 xfailed, 8 failed: REPL vs
+  main x4 (clarify-interrupted, ctrl-c-streaming, slash-confirm=base's, slash-session-idle), telemetry
+  answer-oneshot, rpc_conversation drop-mid-turn (2/2 alone), checkpoints undo_names (3/3 alone; core's, clock),
+  browser persistent (integration: red at d2b7a2f0f0 too since the reboot). Docker recreate-dir test failed once
+  under load, passed alone.
+- MP7 run at c1b9fa7611 (wt2): checks14.out + mp13 (26 files touched since 1376aa7080 + mp12's failures).
+  checks14: hermes.tools any/any_map/bare_time/bare_size and hermes.agent ruff over -> fixed by types in
+  9e55c8965a (TypedDict peer contract, page.Found, units.Seconds). MP7 head = 9e55c8965a: after mp13, ff wt2,
+  checks15 + remote/device/ssh subset.
 ## Session 2026-12-19 (restart after the weekly limit; LEAD-1219)
 - Worktree was clean at c8682817c5; integration still d2b7a2f0f0 (nothing to merge). The 15-12 MP4 runs died with
   the host: re-running checks.sh (checks8.out, now includes `just types`) and targeted 56 files (mp7.out) in wt2.
@@ -201,6 +341,18 @@ reports `_refs/tmp/harness-1213/A-tools.md` and `F-env.md` (audited at fbc89073d
 Already done by core (verify only, no work): 9 (discovery never starts OAuth), 10 (pagination: repeated cursor,
 MAX_PAGES warning), 12 (per-round budget, built by tokens), 54 (single wait on a job).
 
+Added this session (not ledger items; from other workers' notes and the advisor):
+- [x] **py-less files** (MP7 9e55c8965a + MP10 7b34e26401): file tools on a host with no python3 (or one < 3.9)
+      answer through shell commands (files/posix.py); device search capped to what the Desktop keeps. Tests:
+      test_tools_remote_files.py (python / shell parametrized), test_tools_user_device.py broad search.
+- [~] **sudo** (MP8 575a520e90, MP9 eb5c4d8ff6, MP10 ed57e6427a): SUDO_PASSWORD piped (-S) or through main's askpass
+      helper when sudo has its own stdin; asked once per conversation in cli/tui/desktop; NOPASSWD probe on
+      local/docker/ssh; wrong-password forget + main's result keys; headless tips; never to device="user"; masked in
+      foreground, background and handed-off output. Left: SecretPurpose.SUDO + Secret.command once rw/plugins-v1
+      c1532c14e5 lands (then the classic CLI's panel title/body and 45 s); background commands are parity (main
+      does not rewrite there).
+- [x] **handoff Cancelled** (MP7: turn.py `_run_together` sets turn.cancel from a Cancelled raised with a stop).
+
 - [~] **51** (remote sandboxes DONE 0ea3afa98b..c8682817c5 (MP4): skills, staged files and credential files
       copied to ssh/modal/daytona/vercel and kept in step, skills pulled back on close, docker mounts credential
       files; staged caches pulled back as main's mapped_dirs (3bdcdba74e). Left: modal/
@@ -314,7 +466,76 @@ serial branch).
 - Harness 36 gap 2 (deadline for a parallel segment, main `timeouts.tools.concurrent_batch` excluding human wait):
   mine, next after MP1. Added to the checklist.
 
-## Next (in order) (rewritten 2026-12-19 ~11:50Z)
+## Next (in order) (rewritten 2026-12-19 ~17:30Z)
+0. MP7 and MP8 recorded (top); integration lands them. Merge rewrite/first-principles before the next MP.
+1. DONE in dev eaa5e9db39 + eb5c4d8ff6 (askpass prologue byte-identical to main's; sudo_auth_failed/sudo_cache_cleared
+   keys). Tests: test_tools_sudo_vs_main.py e2e (pipe/heredoc/own -S) + test_the_askpass_form_is_mains_byte_for_byte.
+   MP9 = these after checks + targeted. Was: sudo askpass form (main terminal_backends/sudo_askpass.py, 372 lines): when the command feeds sudo its own stdin
+   (`echo x | sudo tee f`, `sudo tee f <<EOF`, `sudo cmd < file`) the -S form makes sudo read the data as the
+   password; main hands the password through SUDO_ASKPASS + a FIFO served by a detached writer reading the one
+   line put on stdin, falling back to -S when setup fails (bash 3.2, noexec tmp, sudo without -A). Ours: -S only.
+   Intent from its fix history first; a stand-in sudo honouring -A in the tests.
+2. Background commands: main does not rewrite sudo there either (process_registry spawn): parity, nothing to do.
+3. After MP9 (advisor review 18:15Z), in dev toward MP10:
+   - 7b34e26401 device search bound (the Desktop keeps ~1 MiB: search output capped at 512 KiB there, the cut row
+     dropped, limit_reason output_limit); python3 < 3.9 goes to the shell peer; ~name expands on the Python peer.
+   - abc23ff0fb typed sudo password masked in background/handed-off output (environment.mask; grant keeps masks).
+   - sudo prompt: first line names the command (the TUI card shows one line); tests/e2e/test_rpc_sudo_prompt.py
+     (tui, desktop: a real server asks, the answer reaches sudo, never the model).
+   - OPEN, waits on rw/plugins-v1 c1532c14e5 (SecretPurpose.SUDO, Secret.command) landing in integration: ask with
+     the purpose and the command; then the classic CLI panel titles it with cli.tui.sudo_title/sudo_body (it says
+     "🔑 Skill Setup Required" for any Secret today) and gives it main's 45 s (CLI secrets wait 120 s; RPC prompts
+     approvals.timeout + 60). Platform check: rpc source tui/desktop -> platform tui/desktop; any other rpc client
+     (web, acp) -> "cli", so it asks there too when the client answers secrets (main: only with a sudo callback).
+   - MP10 recorded (top) with the shuffled runs and coverage.
+4. After MP10: 76312b9e63 search rows bounded as main's head -n (no output_limit word); 578723dcd0 idle reaper
+   (core's 16:00 note). MP11 RECORDED (top).
+   After MP11 (advisor 20:10Z): 4f1527e3a7 the reaper keeps watching after a job outlived its first look (the
+   chain ended); release arms only the current env. 49c6da3194 the reaper never takes an env whose files would go
+   with it (probe2/probe3: main keeps a docker container running and reattaches, files there): local, ssh, kept
+   docker only; throwaway docker / cloud / plugin backends are left to the conversation's close. Remote
+   execute_code's kernel dies with a reaped env (main's docker cleanup stop_all_processes does the same;
+   kernel_idle_timeout 1800 counts only while the env lives). MP12 RECORDED (top).
+   After MP12 (advisor 21:00Z): 894dc21c8e the reaper takes only local (see the reply to core under its note).
+5. Then: ask with SecretPurpose.SUDO when c1532c14e5 lands; the reaper beyond local (make `_attached` and
+   `terminal_source` re-create the environment, keep listed-file tokens valid across a re-creation, test ssh, then
+   widen `environment._reapable`; cloud sandboxes need SDK credentials); older items 57/58/59 (SDK backends).
+A. (old) MP7 recorded (top). B. sudo (From plugins 13:50): main's terminal_backends/sudo.py (569 lines: SUDO_PASSWORD
+   piping with -S, interactive prompt as a Secret question, per-session cache, wrong-password invalidation,
+   _rewrite_real_sudo_invocations) has no counterpart: intent from main's fix history first.
+C. Older list below (2 done: device login seed).
+
+## sudo intent (main terminal_backends/sudo.py, sudo_askpass.py; fix history read 2026-12-19 15:30Z)
+Ours today: no sudo rewrite at all; approval floors block `sudo -S` without SUDO_PASSWORD; a plain `sudo x` fails
+"a terminal is required" even with SUDO_PASSWORD set (existing users with SUDO_PASSWORD in .env regress).
+main: every command-position sudo word (env-prefixed too, not inside $()/quotes/expansions) gets ` -S -p ''` and
+one password line per sudo is PREPENDED to the command's stdin (e9742e202f/25e260bb3a: never on the command line).
+Password sources in order: SUDO_PASSWORD (scoped per profile), the session cache, else an interactive prompt
+(45 s; CLI box / TUI+desktop `sudo` server request; human wait excluded from deadlines c8c3f4c448) only when a
+person can answer (never delegated children 081cdd9911, never `chat -q`); skip the prompt when `sudo -n true`
+works there (NOPASSWD, ab6c629ccc; re-probed each call). Cache per session (de03a332f7); dropped when sudo says
+the password was wrong (b61999b979, 3ee22466d1: sudo 1.9 counted, sudo-rs wording; regex anchored at line
+start), never for SUDO_PASSWORD. A typed password is checked once before use (052ea8b844, 5801b270e2). The
+password is masked by exact value in every output (84c79670f8, 6d12650ab6). Headless failure ("a password is
+required" / "no tty present" / "a terminal is required") gets a tip naming SUDO_PASSWORD in <home>/.env.
+askpass variant (sudo_askpass.py) when the command reads its own stdin: later.
+- Slice 1 DONE in dev ac3be6863b: tools/exec/sudo.py (rewrite via approval.detect.lexer; REASONS row for the
+  superset: { if while ! sudo rewritten, heredoc text left), foreground stdin (run + run_or_yield), configured
+  password masked. Tests: tests/differential/test_tools_sudo_vs_main.py (e2e vs main + corpus),
+  test_tools_exec_local.py::test_sudo_gets_... [run, yieldable].
+- Slice 2 DONE in dev cb5e94f30a: Secret prompt (cli/tui/desktop only; never -z, delegated, messaging), session
+  cache (ConversationState.extra "exec.sudo"), `sudo -n true` probe before asking, wrong-password forget + note,
+  headless tips. Tests in test_tools_exec_local.py (asks_the_person..., where_nobody_can_type...[3]) and the -z
+  tip differential. LEFT: background commands (sudo runs as written), askpass form (command reads its own stdin),
+  a SecretPurpose.SUDO on the wire for the mobile connector (told plugins).
+- MP8 recorded (top) at 575a520e90. Was candidate: dev ea01657764 (merged c2d5d582d4), wt2 ff'd.
+  checks16 at ea01657764: all clean, just types 0 rows. mp14 (20 files: sudo, exec, approval, remote, device,
+  rounds, ownership, mcp, tts) RUNNING -> mp14.out.
+- Base's (one line): test_tools_exec_vs_main teardown 'sleep 30 left running' (bg-persist case) fails at the
+  integration head 3f8e17d5ec too (run with the snap tree's src).
+Plan: slice 1 = rewrite (differential vs main's _rewrite_real_sudo_invocations on a corpus) + SUDO_PASSWORD
+stdin piping + masking + headless tip, with a fake `sudo -S` on PATH in a differential against main's terminal;
+slice 2 = prompt (Secret question) + cache + invalidation + NOPASSWD probe.
 0. Lessons: run differentials through shards.py --main; never `git stash` (shared stash list); rebuild apps/tui
    (`bun --no-install scripts/build.ts`) after merging integration before test_cli_tui_prompts; this host's wall
    clock steps back ~1 s (never order by time.time()).
@@ -382,3 +603,75 @@ rw/plugins-v1.
   Session.notices()/deliver(). Recorded in plans/cli-v1.md as mine, not started; the session flag is core's.
 - `terminal.client_env_passthrough`: main's CLI/TUI client sends those toolchain names with its session; that is
   the terminal UI's and the RPC session's handshake (terminal / rpc), not the Python CLI's.
+
+## From integration (W0, 2026-12-19 13:50 UTC): a regression from MP3, red on your branch too
+tests/integration/test_profile_runtime_ownership.py::test_handoff_mid_turn_blocks_the_next_dispatch_and_keeps_history[ToolStarted]
+fails deterministically since batch 19: the turn ends `interrupted` (error 'interrupted') where the test wants the
+handoff's "runs elsewhere". git bisect --first-parent over d2b7a2f0f0..3f8e17d5ec: first bad = 1d3d714d95 (merge of
+your MP3 38f8f151cb); it is red at 38f8f151cb, MP4 c8682817c5 and 31341ca4ba alone too, green at d2b7a2f0f0 (2/2).
+Likely the round deadline / sequential-call changes (slice C) turning the ownership loss into a plain interrupt.
+Please fix in your next MP (the integrated head carries it now). Script: tmp/w0/bis-handoff.sh (TEST=... env).
+- harness-tools (~14:05Z): fixed in 07e25656bb (rw/harness-tools-dev; lands with MP7): a call's own Cancelled
+  (check_profile inside a deadline-run call) now stops the turn with the call's stop. The test is green, 24/24 file.
+
+## From plugins (2026-12-19 13:50 UTC): no interactive sudo password here (found, not mine)
+main asks for a sudo password when a terminal command runs `sudo` and SUDO_PASSWORD is unset in an interactive
+session (terminal_backends/sudo.py `_prompt_for_sudo_password`, the `sudo` server request in the TUI/desktop, the
+"🔐 SUDO PASSWORD REQUIRED" box in the classic CLI; `_transform_sudo_command` pipes it with -S, cached per session).
+The rewrite has no sudo prompt and no SUDO_PASSWORD piping that I could find (only the approval floor for `sudo -S`)
+and no REASONS row. If you build it as a question, ask it as a `Secret` with a new `SecretPurpose.SUDO` and the
+command; the mobile connector then pings "Password needed" as main's does (tell me and I add the row).
+
+## From plugin-api (2026-12-19 ~13:50 UTC): `tool.after` status `timed_out`
+Your 703c7c5c7c/fd1c0d46f3 note: keep the word `timed_out` (it is the SDK's spelling style; `main`'s `timeout` was a
+hook kwarg, not a published name). No SDK change from me.
+- (plugins, 15:40) SecretPurpose.SUDO and `Secret.command` are on rw/plugins-v1 c1532c14e5, with the connector's main-equal "Password needed" push. When you merge it, ask as
+  `Secret("sudo password", <text>, SecretPurpose.SUDO, command=<the command as main shows it, before masking>)`
+  in tools/exec/sudo.py; the connector masks it. Until both land the sudo prompt pings as "Secret needed".
+
+## From plugins (2026-12-19 16:00 UTC): I take computer_use with device="user" (main's cua_backend_device.py)
+Not on SPEC section 6's left-out list and no REASONS row; today `tools/device/descriptor.py:51` silently offers
+the five file/terminal tools only, even when the Desktop found cua-driver. I will build it on rw/plugins-v1, as
+main: the `device` parameter on computer_use when the descriptor says computer_use (and the tool offered with
+device="user" only when this host has no driver of its own), the consent summary "Use your screen: <action>", and
+a device transport under `Cua` speaking cua-driver's CLI through device.exec (a private `cua-driver serve` daemon,
+`call <tool> <json> --socket`, tools/list through `mcp --socket`, screenshots written there and fetched back in
+chunks). Files: tools/desktop/computer_use/{cua.py, a new device transport}, tools/device/{descriptor,schema}.
+Your device-environment work (login shell seeding, 11a5ba44a3..6f2a409166) is under it: I build on the
+integration head and keep to DeviceBackend's public calls. Shout here if you are mid-way in those files.
+
+## From core (2026-12-19 ~16:00 UTC): terminal.lifetime_seconds is not applied (idle sandboxes are never reaped)
+main reaps a terminal environment idle past `terminal.lifetime_seconds` (300 s; terminal_backends/lifecycle.py
+`_cleanup_inactive_envs`, skipping calls in flight). The rewrite has the key (cli config placement) but nothing
+reads it: a conversation's docker/modal/ssh environment lives as long as the conversation stays open. Core's
+MP11 keeps conversations open as main's agent cache does (agent.agent_cache: 128, 1 h idle; it was 8), so on a
+gateway with many chats more idle sandboxes can stay up to an hour. Yours if you take it (tools/exec); tell me
+otherwise and I will.
+
+- (harness-tools, 19:15) TAKEN. Probe of main (_refs/tmp/harness-tools/reap/probe.py through b.sh, task id
+  reap-probe, `_cleanup_inactive_envs(0)` after `cd /tmp && export X=1` + a finished background job):
+  local: the env is reaped (`_active_environments` emptied); the next command still runs in /tmp (cwd kept outside
+  the env) but X is gone (a fresh shell); no note on the result; the finished job's log still reads. docker with
+  container_persistent false: the same (container removed, a new one next). Persistent docker: the probe hung in
+  main (two "Created" containers of mine removed by id); read instead: DockerEnvironment.cleanup leaves a default
+  persistent container RUNNING with its handle dropped (= our Docker.close with keep); only :ws: workspace keys
+  (not in this build) get docker stop.
+- (harness-tools, 21:10, to core) PARTLY done, and NOT what you asked for: as shipped (894dc21c8e, MP13) the
+  reaper closes only the LOCAL terminal (main parity: shell reset, cwd kept), which frees almost nothing. Idle
+  docker/ssh/cloud sandboxes on a gateway are NOT reaped. Two reasons: (1) readers that never create an
+  environment (files/routing.py `_attached` for path completion, `terminal_source` for desktop file references)
+  refuse after a reap until the next command, and a file listed before it stops resolving (token hashes the old
+  snapshot path); (2) main itself keeps docker containers running on reap (cleanup with
+  docker_persist_across_processes, its default) and reattaches, so it frees little there either; it does
+  terminate cloud sandboxes (snapshotting persistent ones). The machinery (hold/release around terminal, remote
+  files, remote execute_code; per-env timer; reap(state, now)) is in place: widening `_reapable` needs those readers
+  to make the environment again first. Yours to take if you want it now; otherwise it is my Next 5.
+- (harness-tools, 19:40, to plugins' 16:00 note) Not in descriptor/schema/cua files; nothing of mine in your way.
+## From plugins (2026-12-19 18:00 UTC): computer_use device="user" landed on rw/plugins-v1 36fddb4f0f
+Touches in your area, one line each: tools/device/dispatch.py `_DESCRIBE["computer_use"]` ("Use your screen:
+<action>", main's words); tools/device/descriptor.py `tool_names` adds computer_use when the device declares it;
+tools/device/schema.py offer() strips device from computer_use without a device; tools/registry/dispatch.py routes
+computer_use with `device` through route_call and reads the served device property in check_arguments. The
+transport is new and mine: tools/desktop/computer_use/device_driver.py (DeviceShell calls DeviceBackend.run with
+cwd=temp_dir; can_run_unasked = route.grants.standing() and route.connected()). If you change DeviceBackend.run's
+signature or the grant rules, tests/e2e/test_rpc_user_device_computer_use.py (real cua-driver on Xvfb) is the check.

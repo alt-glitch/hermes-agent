@@ -14,6 +14,7 @@ import { createDrafts } from '../../composer/drafts'
 import { createBuffer } from '../../composer/buffer'
 import { insertChip, emptyDraft, insertText, outgoing } from '../../composer/draft'
 import { openSession } from '../../session/live'
+import { shownStatus } from '../../transcript/view'
 import { sharedStorage } from './support/shared-storage'
 
 const session = newSessionId()
@@ -34,7 +35,7 @@ async function pane(
 ) {
   const client = new WireClient({ client: 'desktop' })
   const kv = storage.view(name)
-  let outcome: 'lost' | 'disconnected' | 'accepted' | 'refused' | 'internal' = 'lost'
+  let outcome: 'lost' | 'disconnected' | 'accepted' | 'refused' | 'internal' | 'unknown' = 'lost'
   const sent: Send[] = []
   const io = lineTransport(raw => {
     const message = parseJson(raw)
@@ -73,7 +74,9 @@ async function pane(
               },
             }) + '\n',
           )
-        return answer({ request: input.request, status: 'done', duplicate: true, turn: null })
+        // `unknown`: the resend of a request whose turn died with the server that ran it (harness 34).
+        const status = outcome === 'unknown' ? 'unknown' : 'done'
+        return answer({ request: input.request, status, duplicate: true, turn: null })
       }
       default:
         throw new Error('Unexpected ' + String(method))
@@ -506,4 +509,52 @@ test('a delayed storage event cannot clear a newer draft in another window befor
     expect(reopened.state.get()).toEqual(peer.state.get())
     app.live.close()
   }
+})
+
+test('a Retry the server answers `unknown` is never shown working or retried under its id; only a new request sends it again', async () => {
+  const storage = sharedStorage()
+  const first = await pane(storage, 'a')
+  await first.live.send({ ...prompt, prepared: () => undefined })
+  const original = first.sent[0]
+  if (!original) throw new Error('Expected dispatch')
+  await first.connect()
+  first.outcome('unknown')
+  await first.live.retry(original.request)
+  expect(first.sent).toEqual([original, original])
+  expect(shownStatus(first.live.transcript.get()).running).toBe(false)
+  expect(first.live.recovery.get().map(row => [row.input.request, row.lost])).toEqual([
+    [original.request, true],
+  ])
+  // A stored row for it (the dead server stored it before it ran) does not retire the record.
+  first.event(0, { kind: 'reset', state: null })
+  expect(first.live.recovery.get()).toHaveLength(1)
+  await first.live.retry(original.request)
+  expect(first.sent).toHaveLength(2)
+  first.live.close()
+
+  const reopened = await pane(storage, 'b')
+  expect(reopened.live.recovery.get()[0]?.lost).toBe(true)
+  reopened.outcome('accepted')
+  await Promise.all([reopened.live.sendAgain(original.request), reopened.live.sendAgain(original.request)])
+  expect(reopened.sent).toHaveLength(1)
+  const again = reopened.sent[0]
+  expect(again?.request).not.toBe(original.request)
+  const { request: _old, create: _created, ...words } = original
+  expect(again).toEqual({ ...words, request: again?.request ?? original.request })
+  expect(reopened.live.recovery.get()).toEqual([])
+  expect(storage.data.size).toBe(0)
+  reopened.live.close()
+
+  const discarded = await pane(sharedStorage(), 'c')
+  await discarded.live.send({ ...prompt, prepared: () => undefined })
+  const lost = discarded.sent[0]
+  if (!lost) throw new Error('Expected dispatch')
+  await discarded.connect()
+  discarded.outcome('unknown')
+  await discarded.live.retry(lost.request)
+  discarded.live.dismiss(lost.request)
+  expect(discarded.live.recovery.get()).toEqual([])
+  await discarded.live.sendAgain(lost.request)
+  expect(discarded.sent).toHaveLength(2)
+  discarded.live.close()
 })

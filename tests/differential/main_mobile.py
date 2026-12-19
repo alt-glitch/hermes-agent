@@ -34,7 +34,7 @@ def main() -> None:
     source, home, steps_file, out_file = (Path(a) for a in sys.argv[1:5])
     os.environ["HERMES_HOME"] = str(home)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from mobile_phone import play
+    from mobile_phone import TASK, jobs, play
 
     package = types.ModuleType("main_mobile_connector")
     package.__path__ = [str(source)]
@@ -47,6 +47,11 @@ def main() -> None:
             tools[name] = handler
 
     device.register(Context())
+    # The catalog plugin registers its `push` platform when `main` loads it (push/adapter.py register); the device
+    # tools promise a follow-up reply only while it is registered (device.can_deliver_followup).
+    from gateway.platform_registry import PlatformEntry, platform_registry
+    platform_registry.register(PlatformEntry(name="push", label="Push (Hermes Agent)", adapter_factory=lambda _c: None,
+                                             check_fn=lambda: True, plugin_name="hermes-mobile-app-connector"))
     api = _load("main_mobile_connector_api", source / "dashboard" / "plugin_api.py")
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -60,10 +65,13 @@ def main() -> None:
         return response.status_code, response.json()
 
     def tool(name: str, args: dict) -> object:
-        return json.loads(asyncio.run(tools[name](args)))
+        return json.loads(asyncio.run(tools[name](args, user_task=TASK)))
 
     steps = json.loads(steps_file.read_text())
-    out_file.write_text(json.dumps(play(steps, http, tool), indent=1, sort_keys=True))
+    names: dict[str, str] = {}
+    out = play(steps, http, tool, names)
+    out.append({"jobs": jobs(home / "cron" / "jobs.json", names)})
+    out_file.write_text(json.dumps(out, indent=1, sort_keys=True))
 
 
 if __name__ == "__main__":

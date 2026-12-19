@@ -266,6 +266,12 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     return resource
   }
 
+  const toasts = createToasts({
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms)
+      return () => clearTimeout(timer)
+    },
+  })
   const conversations = createConversations(backends, {
     kv: window.kv,
     clock: deps.clock,
@@ -278,11 +284,17 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
         void services.writePrefs({ [LEDGER_KEY]: counted }, { [LEDGER_KEY]: before }).catch(() => undefined)
     },
     listChanged: profile => void sessions(profile).load(profile),
+    // Keyed by the notice's id: the same notice again replaces its toast. No chat owns it.
+    notice: (profile, notice) =>
+      void toasts.show({ id: `notice:${profile}:${notice.id}`, kind: notice.level, message: notice.text }),
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
+    observed: (session, observed) => services.desktopPlugins.observed(session, observed),
   })
 
   const choice = profileChoice(window.bridge, backends.terminal)
   const scope = backends.home()
+  // The home's server stream from the start: its notices (the chat-history index build) come before any chat opens.
+  conversations.follow(scope)
   const profiles = createResource(async () => {
     const roster = await home.call('profiles.list')
     // A complete machine inventory always contains the base profile.
@@ -380,12 +392,6 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       settings.scope.set(next)
     }
   })
-  const toasts = createToasts({
-    after: (ms, run) => {
-      const timer = setTimeout(run, ms)
-      return () => clearTimeout(timer)
-    },
-  })
   watchBackend(window, backends, toasts)
   // Lives as long as the window, like the toasts it shows.
   watchMcpHealth({
@@ -473,7 +479,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     voice,
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     incomingInstall: createStore<IncomingInstall | null>(null),
-    desktopPlugins: createDesktopPlugins(window, backends.connected),
+    desktopPlugins: createDesktopPlugins(window, backends.connected, toasts, () => backends.client()),
     features: createFeatureSwitches(window.kv),
     markdown: createMarkdownKit(),
   }

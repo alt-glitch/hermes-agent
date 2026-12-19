@@ -156,9 +156,39 @@ def test_the_overview_carries_what_the_plans_view_acts_on(backend: Client, porta
     state = backend.ok("billing.state")
     assert [(t["tier_id"], t["tier_order"], t["current"]) for t in state["tiers"]] == [
         ("plus", 1, False), ("super", 2, True)]
+    assert state["org_id"] == "org-1"
     assert (state["pending_tier_name"], state["pending_at"]) == ("Plus", "2027-01-01T00:00:00Z")
     assert state["can_change_plan"] is True and state["team"] is False
+    # A retired tier is still listed while it is the plan the subscription names (main's findCurrentTier by id).
+    portal.scripted[("GET", "/api/billing/subscription")] = Answer(200, {
+        "org": org, "current": {"tierId": "old", "tierName": "Legacy"},
+        "tiers": [{"tierId": "plus", "name": "Plus", "tierOrder": 1},
+                  {"tierId": "old", "name": "Legacy", "tierOrder": 3, "isEnabled": False}]})
+    state = backend.ok("billing.state")
+    assert [(t["tier_id"], t["current"]) for t in state["tiers"]] == [("plus", False), ("old", True)]
     # Without the Portal's answer a MEMBER may not change the plan (main's legacy role rule).
     portal.scripted[("GET", "/api/billing/subscription")] = Answer(200, {"org": org, "context": "team"})
     state = backend.ok("billing.state")
     assert state["can_change_plan"] is False and state["team"] is True
+
+
+@pytest.mark.parametrize(("raw", "shown"), [({"enabled": True}, True), ({"enabled": False}, False), (None, None),
+                                            ({"enabled": "true"}, None), ({}, None), (True, None)])
+def test_keep_going_on_credits_reads_only_the_portals_enabled_flag(
+        backend: Client, portal: PortalStandIn, raw: object, shown: bool | None) -> None:
+    """main test_state_keep_going_on_credits_parses_bools_only: `{enabled: bool}` is the setting; anything else
+    (absent: an older Portal, not an admin, another plan) shows no switch."""
+    portal.scripted[("GET", "/api/billing/state")] = Answer(200, {"org": {"name": "Acme"}, "keepGoingOnCredits": raw})
+    assert backend.ok("billing.state")["keep_going"] is shown
+
+
+def test_the_monthly_cap_carries_what_was_spent_and_whether_it_is_the_default(backend: Client,
+                                                                              portal: PortalStandIn) -> None:
+    """main _parse_monthly_cap: limit, spent this month, and the Portal's default ceiling flag."""
+    portal.scripted[("GET", "/api/billing/state")] = Answer(200, {"org": {"name": "Acme"}, "monthlyCap": {
+        "limitUsd": "1000", "spentThisMonthUsd": "180", "isDefaultCeiling": True}})
+    state = backend.ok("billing.state")
+    assert (state["monthly_cap_usd"], state["monthly_spent_usd"], state["monthly_cap_default"]) == ("1000", "180", True)
+    portal.scripted[("GET", "/api/billing/state")] = Answer(200, {"org": {"name": "Acme"}})
+    state = backend.ok("billing.state")
+    assert (state["monthly_cap_usd"], state["monthly_spent_usd"], state["monthly_cap_default"]) == (None, None, False)

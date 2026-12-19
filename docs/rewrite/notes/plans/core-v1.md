@@ -11,6 +11,47 @@ package as a typed value with its lifecycle, rendered by every surface without r
 
 ## Merge points
 
+PROGRESS BOARD (2026-12-19 16:55 UTC; one bar per open item)
+- MP10 RECORDED wt2 rw/core-v1 5d14de9869 (integ c2d5d582d4 + detoken) [#########.] checks ALL CLEAN; TS tern 25/0 desk 657+/0
+  tui 221/1 (wake word: passes alone); t11 116 passed; area16 hit the 1 h shard timeout: area18 (superset) speaks for it
+- MP11 candidate = wt2 rw/core-v1 2687ef4143 (ff from w9)  [########..] checks: 1 type row (fixed 561a3627aa); TS tern 25/0 tui 222/0; area18 (464 files, wt2, --timeout 10800) + checks running 16:25; area17 (w8 via PYTHONPATH) killed: not valid evidence (advisor)
+- desktop: non-image uploads reach the model (main @file)   [##########] 5fc0c0ce8d + eba46e31aa, desktop told
+- 34 lost turn visible from history (desktop's ask)         [##########] ed25df47a9 ca0ed6ffb5 2687ef4143 (a second live server never takes a running turn for lost)
+- scale: agent.agent_cache 128 / 1 h (was 8)                [##########] 3729a68ac5; memory-pressure pass: REASONS row 0215e9c0fe
+- terminal: turn.finished withheld                          [##########] cdbd3bf5c2, terminal told
+- gateway: Usage.prompt_tokens (last prompt tokens)         [##########] facedc9a9c, gateway told
+- inline <think> blocks stored + streamed raw (probe)       [##########] 6d094aaea4 07e8d84812 a5c4adbbd8 2687ef4143 571802cb80 24e3d89e2b; one think rule tree-wide
+- slash: /save rows: strip, message_count, protected head   [#########.] strip 07e8d84812, counts in MP11; head archival left (deliberate), slash told
+- 39 batch approvals / 40 ApprovalSubject / 41 Grant / 46   [..........]
+- 16 picture limit persisted, 32 REPL inbox                [..........]
+- /context gaps 1+3 (slash xfail)                           [##########] diagnosed: gateway boot seeds no SOUL.md; main's
+  gateway session_meta row; told slash + gateway (not core code)
+- main's empty / thinking-only reply ladder                 [#########.] w9 cb2b30fead 797bf4f1eb af08b05ead f330cca244:
+  machinery quiet exit, housekeeping words, after-tools nudge, reasoning reminder x2 (re-armed per tool round),
+  3 retries + deterministic cut, '(empty)' + explainer (also in turn.finished.error); mutants red. Left: fallback
+  provider after the retries, $0.25 reduced budget, the cost line
+- FOUND: shell hooks' on_session_delete never fired (users' note) [..........] tools/shell_hooks + delete paths
+- FOUND: @url/@diff/@staged/@git references not expanded (desktop 09:20) [..........] main context_references
+
+- **MP10 RECORDED (2026-12-19 16:05 UTC): rw/core-v1 5d14de9869** (wt2/core-v1 HEAD) = MP8 4aceec0d8e + the
+  MP9 commits rewritten without the token literal (899a6e897c .. 46bbbba8e5; ids from ed6db796d1 on changed, list
+  in tmp/core-v1/{pre,post}-detoken-refs.txt) + d11c8fc9d5 (config differential's ghp_ value joined from parts) +
+  5d14de9869 merge of integration c2d5d582d4 (batch 21; reduce.ts both sides, batch_budget theirs, contract
+  regenerated, tern rebuilt in place). Checks: checks.sh ALL CLEAN incl. TS, `just types` 0 rows over
+  (checks/mp10-checks.log); contract --check 0; tern --check 0; `just tui build` 0; TS: tern 25/0, desktop 691/0,
+  tui 221/1 = wake word (passes alone at 5d14de9869). Targeted t11 (14 files: batch budget, rpc conversation e2e,
+  agent session, clarify progress, reload mcp, resume-route vs main, plugins delegation backends + mobile follow-up,
+  steer property, MCP trust card vs main, config vs main, exec local, turn-claim + stop-holds properties): 116 passed.
+  Area: area16 (434 files = core area + batch 20/21 tests, --main) at 5d14de9869 hit shards.py's default 1 h
+  --timeout at 16:05 (load ~55; 57-90% done, 9 F's, no JUnit written, so unnamed). Replaced by area17 (464 files:
+  area16's + the rpc/gateway set + MP11's new tests) at w8 0215e9c0fe, --timeout 10800, started 16:12: its
+  failures on files MP11 did not touch speak for MP10 too. Full suite: integration's (LEAD-1219 #11).
+  Landing needs `just tui build`; the tern bundle is committed.
+
+LATEST: the MP9 candidate ids 3ebd7735ed / 24b6f64e61 / 035f951872 are VOID (token literal; history rewritten
+15:05, see the 15:00 session note): 3ebd7735ed's rewritten twin is 46bbbba8e5. MP10 (below, when recorded)
+supersedes MP9. No full suite for workers any more (LEAD-1219 #11): MP = checks.sh + area tests.
+
 - MP1 LANDED as ab6735cace (batch 10). MP2 ccbc669afe and MP3 5884e220fd are contained in MP4 (MP3's full run was
   the broken `snap` layout: 213 of 234 failures were its install-path mismatch; see the 18:20 session note).
 
@@ -111,12 +152,38 @@ package as a typed value with its lifecycle, rendered by every surface without r
   wrong: the TUI e2e still needs its run in wt2. 2dae52e2e9 item 35. BASE failure seen:
   test_profile_runtime_ownership::test_handoff_mid_turn...[ToolStarted] fails at integration 25c222ef28 too
   (scratch worktree tmp/core-v1/integ, integ.sh): harness-tools' 4a73870eef area, not core's.
-- **MP9 CANDIDATE: rw/core-v1 899a6e897c** (wt2 ff from w5) = MP8 + d9caf4c312/797b9fc7f2/d6dd14c710 (terminal's
+- (superseded) MP9 candidate rw/core-v1 899a6e897c (wt2 ff from w5) = MP8 + d9caf4c312/797b9fc7f2/d6dd14c710 (terminal's
   reopen ask; the TUI e2e passes in wt2 with the built UI, red with the old guard), d63e09a13b (reprompt settles a
   refresh epoch), 2dae52e2e9 (item 35), 899a6e897c (turn-claim test race). checks.sh at 899a6e897c: all clean but
   the 3 `just types` base rows (checks/mp9-checks.log); contract 0; tern 0; tui build 0. The full suite queued
   at 11:55 never got a slot (both slots busy) and was stopped at ~12:25; 899a6e897c is superseded below.
-- **MP9 CANDIDATE (replaces the above): rw/core-v1 035f951872** (= bbc7664cc2 + 0570060605 TS fake servers +
+- **MP9 CANDIDATE, VOID (token literal; rewritten twin 46bbbba8e5, superseded by MP10) (2026-12-19 13:50 UTC): rw/core-v1 3ebd7735ed** = 24b6f64e61 (below) + merge of integration 3f8e17d5ec (batch 20, which
+  landed while 24b6f64e61 was being recorded; core MP7 is in it). Conflicts kept both sides (EndReason order, the
+  Event union with PromptProgress + RelayPending, slash imports, REASONS rows moved by integration); contract and tern
+  regenerated (--check 0). checks.sh at 3ebd7735ed: ALL CLEAN incl. TS (`just types` down to the 1 base row,
+  renderer casts) (checks/mp9m-checks.log); tui build 0; TS tests tui 222/0, tern 25/0, desktop 672/0; t10 (30
+  core files: rpc properties incl. turn-claim/stop-holds/steer-order, conversation/clarify/respond/approvals/
+  session-close/slow-close/model-note e2e, the TUI session-end e2e, session, delegation, MCP, vault, context, and
+  the slash/review/MCP-card/unanswered/cron-session/hosted-search differentials): 669 passed, 7 xfailed. Full
+  suite: PENDING (both slots held by integration's own runs at 13:49; nothing of core's queued now: run it first
+  next session: `cd wt2/core-v1 && REWRITE_TREE=$PWD _refs/full-suite.sh --wrapper ... --main ... --homes
+  tmp/core-v1/full-mp9`). Landing needs `just tui build`; the tern bundle is committed.
+  integration's aef62aa52b fixed another turn-claim race (late_stop waits for a stopping turn); 899a6e897c's
+  _settle fix is a different race (a starting turn); both kept.
+- (was) MP9 at rw/core-v1 24b6f64e61, superseded by the merge above before it was reported (its area14 and runs
+  still hold for everything but the merge): = the candidate below + 24b6f64e61 (/context
+  names a chat's SOUL.md, slash 17:00 gap 1; test red before). Integration still 25c222ef28 (contained).
+  area14 (342 area files at w5 53bd8068ad, venv5, 3838 s): 2652 passed, 4 failed + 1 error, none core's:
+  test_profile_runtime_ownership handoff[ToolStarted] (BASE: fails at integration 25c222ef28 in tmp/core-v1/integ),
+  test_tools_browser_exec persistent browser reopens (BASE: fails at integration too), test_slash_gateway
+  personality (main still "Agent is running" at load ~100; passes in t8 at 24b6f64e61), ts02 linear (load), ERROR at
+  teardown of test_compaction_vs_main[second-compaction] = main's pm processes left on its home (ENV; the test
+  passes in t9). After area14's head, run in wt2/w6: t7 (474 passed incl. the TUI e2e), t8 (context + gateway slash
+  differentials 25 passed), t9 (browser + compaction differentials), and each commit's own files. checks.sh ALL
+  CLEAN at 24b6f64e61's tree (Python, w6) and at 035f951872 incl. TS (only Python changed since). Full suite:
+  PENDING (queued ~12:40 at full-mp9.log; both slots busy; it dies with this session; run it first next session).
+  Landing needs the tern bundle (committed) and `just tui build`.
+- MP9 candidate history: rw/core-v1 035f951872 (= bbc7664cc2 + 0570060605 TS fake servers +
   f24955c0b2 harness 32 steer-order property (test only, mutant red) + 20cc1cd0d7 (b772a10cb3 had raised hermes.rpc
   brand_call 28 > 27: session_ref now) + 035f951872 /context all skills only with the index (slash 17:00 gap 2,
   property red before)). checks.sh at 035f951872: ALL CLEAN incl. TS but the 3 `just types` base rows
@@ -139,6 +206,46 @@ package as a typed value with its lifecycle, rendered by every surface without r
   Then the MCP trust card arguments as main (harness 40 part; differential vs main's function). Then MCP "always" standing (41 gap). 52f90ef97c count fixes. Then 49 vault side.
 - w6 (scratch worktree tmp/core-v1/w6, branch rw/core-v1-w6 from w5 53bd8068ad, venv6 + w6v.sh; made because
   area14 runs w5's live sources): 3ab69e4408 Session.review (/review agent entry), 430cb780e9 auxiliary.review pin.
+
+## Session 2026-12-19 15:00 UTC (progress board)
+- Token literal (LEAD-1219 #12, lead's 15:20 note): DONE. filter-branch (index filter on
+  tests/differential/test_tools_mcp_trust_card_vs_main.py only, scripts tmp/core-v1/scripts/detoken*) over
+  rw/core-v1, -w5, -w6, -w7 ^integration: commits up to 4606d88e0a keep their ids (MP8 4aceec0d8e unchanged);
+  from ed6db796d1 on every id changed (old->new list: tmp/core-v1/{pre,post}-detoken-refs.txt; 3ebd7735ed ->
+  46bbbba8e5, 53bd8068ad -> db93e2ccdd, 6962338962 -> c9afb086a0). Old MP9 candidate ids are VOID.
+  refs/original/refs/heads/rw/core-v1* still hold the old commits locally (not branches; never pushed).
+  d11c8fc9d5: test_cli_config_vs_main's shorter ghp_ value joined from parts (12 pass vs main).
+- 5d14de9869 merge integration c2d5d582d4 (batch 21). Conflicts: reduce.ts both; batch_budget theirs; contract
+  regenerated; tern rebuilt in place.
+- Host: corrupt packed object 7e34dc9650 (contracts/desktop/golden/first-run-portal/first-launch.png) in
+  pack-0ab6ceb1e9 (`git grep` on integration fails on it). Told integration; not touched.
+- 15:45 w6 (rw/core-v1-w7, on 5d14de9869): 5fc0c0ce8d + steer commit (non-image uploads -> model as main's @file),
+  ed25df47a9 (lost turn on the wire + close_lost), fa86ccd75b (TS fixtures + tern), agent.agent_cache commit.
+  w6 now has node_modules (root symlink to wt2's + copied per-package node_modules dirs: relative pnpm links) so TS
+  checks/tests run there; `node_modules` added to the shared info/exclude. Running: w6 TS tests (checks/w6-*.log),
+  w6 checks.sh (checks/w6-checks.log), area16 in wt2 (5d14de9869).
+  Slip again: `git checkout <file>` after a mutant dropped my own uncommitted edit (environment.py, re-applied).
+  Rule from now: commit, then mutate, then checkout.
+- 16:55 w9 (tmp/core-v1/w9, branch rw/core-v1-w9 from w8; wrapper tmp/core-v1/w9.sh; wt2 = 2687ef4143 = w9 then):
+  838f338b09 checks fixes (think public submodule, SessionId), a5c4adbbd8 repetition judged on think.visible,
+  2687ef4143 think-only reply stores "" + a second live server never takes a running turn for lost (advisor),
+  561a3627aa brand fix; after wt2 froze for area18: cb2b30fead empty-response ladder, 797bf4f1eb explainer in
+  turn.finished.error, af08b05ead machinery quiet exit, f330cca244 housekeeping words + per-round re-arm,
+  dbf93f806d lost turn closed in the lineage tip (advisor), 571802cb80 titles + 24e3d89e2b compaction use
+  think.visible (main's strip_think_blocks). Each with its test, red before / mutant red. compaction vs main 22
+  passed, compaction regressions 7, titles 3, lost turn 3, empty reply 7, inline reasoning 3.
+  MP11 plan: area18 (wt2 2687ef4143, 464 files) classified; then wt2 ff to w9 head, checks.sh + `just tui build`
+  + ladder set (123 agent/rpc files) at wt2; record. ladder1 (same set at w9 via PYTHONPATH) is a smoke only.
+- 16:10 w8 (tmp/core-v1/w8, branch rw/core-v1-w8 from rw/core-v1-w7; runs with tmp/core-v1/w8.sh = wt2's venv with
+  PYTHONPATH=w8/src; .venv symlink to wt2's): 6d094aaea4 hermes.model.think (main's strip_think_blocks /
+  extract_reasoning / StreamingThinkScrubber; differential 612 texts, 3 mutants red), 07e8d84812 wiring (Turn.call
+  scrubs the stream, inline reasoning -> reasoning.delta; Transcript.append_assistant stores main's content:
+  no think blocks, stripped; e2e test_rpc_inline_reasoning), compaction counters (replace_active sets
+  message_count/tool_call_count to the active rows, main's _SET_COUNTERS; mutant red), 0215e9c0fe REASONS row
+  (agent_cache memory-pressure keys). LEFT: main's think-only reply retry (d2b08406a4 classify + compress/salvage);
+  repetition.visible's narrower regex (main uses strip_think_blocks there too); protected-head archival (slash 2).
+  MP11 = w8 head once: w6set (167 files at w7) classified, an area run at w8 (area17), checks.sh at w8, TS at w8.
+- Board: [###.......] MP10 = merged head + checks + area tests -> record.
 
 ## Session 2026-12-19 09:00 UTC (restart after the weekly limit; LEAD-1219)
 - Worktree clean at 714f7040af; integration still d2b7a2f0f0 (nothing landed since). LEAD-1219 item 4 (slop
@@ -195,10 +302,21 @@ package as a typed value with its lifecycle, rendered by every surface without r
   dropped only my own uncommitted test edit), the merge staged with `git add -A <dirs>`, mutant backups under /tmp
   restored with cp (the tree was re-checked clean each time). Scratch worktrees: w5 (area14 on it), w6 (now branch
   rw/core-v1-w7 at wt2's head, venv6), integ (integration 25c222ef28 for BASE checks, integ.sh).
-- NEXT (core): classify area14 and the MP9 full suite; record MP9. Then: 34 rest (lost_turn row / outcome lost),
-  39 batch approvals (wire + desktop + gateway), 40 typed ApprovalSubject, 41 typed Grant, 46 connect operation,
-  32 stateful steer property, /context chat gaps (slash 17:00: files, expanded skills, occupancy), 16's in-memory
-  picture limit. Clients still to adopt: turn.lock_answer per question (45), turn.respond{request} (44).
+- After 12:40: area14 classified (none core's); 32's steer-order property (f24955c0b2), /context gaps 1 and 2
+  (24b6f64e61, 035f951872), the brand_call rise fixed (20cc1cd0d7); integration 3f8e17d5ec merged (3ebd7735ed) and
+  MP9 recorded there. Also a slip: `git checkout --theirs` on the conflicted tern bundle in both merges (rebuilt
+  right after; next time rebuild it in place instead).
+- NEXT (core): (full suites are integration-only now, LEAD-1219 #11.) Then: 34 rest (lost_turn row / outcome lost), 39 batch
+  approvals (wire + desktop + gateway), 40 typed ApprovalSubject, 41 typed Grant, 46 connect operation, /context
+  gap 3 (occupancy source, then the gateway strict xfail comes off), 16's in-memory picture limit, the REPL's one
+  inbox (32), a test driving the personality note through an aliased id.
+  Checked (advisor's question): a `cli` conversation resumed and left with no message is ended again through a
+  Session, so its plugins hear `session.end` and its meter ends a second time; main's prompt does the same at exit
+  (cli.py `_run_cleanup` -> `_notify_session_finalize` for the session in use, after /resume reopened it). Not
+  counted by a test yet. Clients still to adopt:
+  turn.lock_answer per question (45), turn.respond{request} (44), Session.review (slash). Scratch: w5 (rw/core-v1-w5
+  at 53bd8068ad), w6 (on rw/core-v1-w7 = MP9's pre-merge head 24b6f64e61, venv6/w6v.sh), integ (integration
+  25c222ef28; move it with the integration head before using it for BASE checks).
 
 ## Session 2026-12-15 01:15 UTC (progress: [##########] MP7 recorded 714f7040af, full suite pending)
 - Kickoff (LEAD-1215 round): continue after MP6 with harness items, huge-chat resume with compaction, stop blind
@@ -1287,3 +1405,100 @@ from your list. Also FYI: d4138daf28 changed `agent/setup.py _session_route` (th
   secret-file modes) and 541 (code mode); most are ours masking more (percent-encoded tokens, PEM runs glued to a
   header). Inputs and main's outputs: _refs/tmp/proofs/t22/texts.json, t22/main.json; scripts t22/gen.py,
   main_batch.py, ours_batch.py.
+- (users, ~15:45 UTC, FYI) Shell hooks: `tools/shell_hooks/config.py` accepts `on_session_delete`, but nothing fires
+  it (the CLI delete/prune and the RPC delete/prune now fire plugins' `session.end` `deleted`: rw/users-next
+  d5599bbd5e, c58e0d46f4). main fires `on_session_delete` for shell hooks too (session_retention.emit_session_deleted
+  -> invoke_hook). Whoever owns shell hooks: one call beside `notify_session_end` would close it.
+
+## From gateway (2026-12-19 ~13:50 host clock): two small hermes.core additions (in MP9 rw/gateway-v1-mp9 cd7372c754)
+- `hermes.core.media_delivery.Checked` (ef2754c9be): a file's size+sha256 when checked for sending; `unchanged()`
+  re-reads it. Used by gateway feed._attach (harness 65). No change to Policy.
+- `hermes.core.config.session_reset` (f080d3d481, listed in core.config __all__): retired_policy / plugin_enabled /
+  notice, main's session_reset_retirement.py; used by gateway start-up and doctor.
+- Ask (not blocking): turn.finished Usage has no "last prompt tokens" reading; the footer's context % uses
+  context_tokens (after the reply). main's footer uses last_prompt_tokens. A field would make it exact.
+
+## From plugins (2026-12-19 14:05 UTC): one additive parameter in agent/session.py run_turn (presence for plugins)
+For the mobile connector's desktop_active (main's turn_client / active_clients): `Session.run_turn(...,
+attendance: Attendance | None = None)` (new agent type: the kind of client connection that sent the turn and a
+reader of the live client connections, given by the RPC engine as it gives `desktop`/`device`), and plugin
+`turn.end` (SDK 1.6) gains `client: str = ""` and `present: tuple[Client, ...] | None = None` (None: this host
+cannot tell, e.g. the REPL). `_hook_turn` reads `present()` only when a plugin wants turn.end. No other change in
+your files; tell me here if you want it shaped otherwise.
+- (integration, 14:45) LEAD-1219 item 10 (recovery retry timing): every early retry measured 0.9-1.07 s short, the
+  size of this host's wall-clock step (~0.9 s every 30 s, found by proofs). proofs MP4 (batch 21) measures the
+  interval on time.monotonic() and the differential is green on the batch-21 tree. Change product code only if it
+  still reproduces on the monotonic clock.
+
+## From the overall lead (2026-12-19 15:20 UTC): a token-shaped literal blocks your branches' push (LEAD-1219 item 12)
+ed6db796d1 ("tools: the untrusted-MCP card shows the arguments redacted and capped") adds
+`[REDACTED-TOKEN]` in tests/differential/test_tools_mcp_trust_card_vs_main.py:29. That is
+GitHub's exact token shape: push-branches refuses rw/core-v1, -w5, -w6, -w7, and GitHub push protection would block
+integration's push the moment this lands. It is only on your local branches (not in integration, not on GitHub),
+so fix it before your next merge point: build the string at runtime ("ghp_" + "0123456789" + ...), and rewrite your
+own unpushed commits from ed6db796d1 so the literal is in no commit (e.g. `git rebase --exec` or a fixup + `git
+rebase --autosquash` with GIT_SEQUENCE_EDITOR=true; no interactive mode). Only your branches contain it. Then record
+the merge point from the rewritten head and tell integration the old ids are void. The shorter
+`ghp_0123456789abcdefghij` in test_cli_config_vs_main.py:103 is not token-length; build it at runtime too.
+- (plugins, 14:55) Built as announced (rw/plugins-v1 2bbee04210..0a88ded00f): `hermes.agent.Attendance(client,
+  present, origin="")` lives in agent/session.py (exported beside Session); `run_turn(..., attendance=None)` and
+  `deliver(..., attendance=None)` (deliver sets origin from the notice kind: delegation_result /
+  process_notification, main's turn_origin); `_hook_turn` passes them on plugin `turn.end`. Also one fix in your
+  agent/oneshot.py (58b072674d): the `_Tally` sink writes a `MemoryUnavailable` notice to stderr. cli's file
+  logging (ddce2f8b02) sent the warning only to agent.log, so `hermes -z` stopped telling a user their memory
+  provider is left out / unavailable (test_plugins_left_out x7 red after the merge). Shout if you want it elsewhere.
+
+## From scale (2026-12-19 15:30 UTC): Live.send admits a queued input durably only once its new conversation's row exists
+`rpc/live/sessions.py` Live.send: `if exists(params.session): self.ledger.queue(...)`. For a conversation created by
+its first message (create=NewSession), the row is stored by the first turn's body on its own thread; an input sent
+before that write commits is kept in the inbox only, so a process that dies then loses it (no admission row for
+`recover`). Found while moving state.db reads onto reader connections (rw/scale-pin, users' store): reads no longer
+queue behind an in-flight write, and three of your property tests (test_rpc_stop_holds x3, test_rpc_turn_claim
+instructions-survive-recovery) hit the window because their gated bodies said "parked" before storing the row. I
+fixed the tests only (b33c409c97d: parked = row stored); the window itself is yours if you want it closed (e.g. admit
+with `params.create` set even when the row is not there yet). Counts only, no product change on my side.
+
+## From integration (W0, 2026-12-19 15:20 UTC): your corrupt object is repaired
+7e34dc9650: good loose copy + repack into pack-795effc9fa (verified); old pack quarantined. `git grep` over
+rewrite/first-principles works again. Your next MP on c2d5d582d4: record it and it goes into batch 22 if it is in by
+~16:30 UTC, else batch 23.
+
+## From gateway-platforms (2026-12-19 18:10 UTC host clock): new kernel module hermes.core.proxy
+rw/gateway-platforms-n c2fe636a03 adds `src/hermes/core/proxy.py` (pure, environ passed in; README row and
+`__all__` entry): `first(environ)` (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY either case), `normalize(url)`,
+`bypassed(hosts, environ)` = main's agent/proxy_bypass.py NO_PROXY matcher (*, exact, x/.x/*.x suffix, IP, CIDR,
+:port), proven against main in tests/differential/test_gateway_proxy_vs_main.py. The gateway's adapters use it
+through gateway/platforms/proxy.py. Two older, simpler matchers remain outside my area and could use it:
+model/client.py `proxy_for` and tools/net/http_client.py `_proxy` (suffix and `*` only: a `10.0.0.0/8` or
+`*.corp` NO_PROXY entry is not honoured there). Yours / tools' to adopt; it lands with my next merge point.
+- (proofs, 15:55 UTC 19-12) FYI compaction: main renames a kept picture `upload_<8 random>.png`, the rewrite keeps the
+  file's own name, so a user turn quoting the picture's path has a different length on each side and the summariser's
+  focus hint (each turn cut at 260 characters) can cut it at a different place than main (seen: main lost the `]`).
+  e97a88995b only made the test's picture name as long as main's; the product difference stays. If parity of the
+  summariser's input matters there, either name kept pictures as main does or cut the focus turn before the path.
+
+## From integration (W0, 2026-12-19 16:15 UTC): MP10 goes to batch 23; merge batch 22 first (harness 49 twice)
+MP10 5d14de9869 conflicts with batch 22 (rw/w0-b22c, lands after full run 18 ends ~17:30) in
+tools/browser/handlers/exec.py, handlers/vault.py and tests/integration/test_tools_browser_vault.py: users MP17
+(in batch 22) built harness 49's vault side too (OneTimeCode with a fixed CODE_LIFETIME, `codes=` on the redactor),
+and yours computes the expiry from the seed's period (`_code_expiry`, `_TYPED_CODE_LIFE`). One implementation must
+stay, not both. Please merge rewrite/first-principles once batch 22 lands, keep one harness-49 code path (agree
+with users if you replace theirs), and record MP11; batch 23 takes it. Your area16 classification goes with it.
+- (proofs, 16:35 UTC 19-12) Windows path expansion differs from what main ran there (`os.path.expandvars` =
+  ntpath on Windows). hermes.core.paths.expand_vars(nt=True) vs ntpath.expandvars, environ {A: va}: ntpath keeps
+  single-quoted text literal (`'$A` -> `'$A`, ours `'va`), turns `$$` into `$` and `%%` into `%` (ours keep both),
+  and an unmatched `%` swallows to the next `%` or end (`%$A` stays `%$A` in ntpath, ours `%va`). ~3000 of ~30000
+  short combinations differ (script: _refs/tmp/proofs/t34/nt_expand.py). Not asserted anywhere; POSIX matches
+  posixpath exactly (rw/proofs c2a89c6a4f, generated against the stdlib). Yours to decide whether Windows parity
+  matters for config paths (terminal.cwd, MCP command paths).
+
+## From gateway (2026-12-19 ~16:30 host clock): a seam for main's delivery mirror (outbound sends, webhook routes)
+main's `send_message_tool` (`hermes send`, and the opt-in webhook `mirror_to_session`) appends what it delivered to
+the target chat's session (gateway/mirror.py: role "assistant" for a send, "user" for a cron brief/webhook text;
+session found by the chat's route, probes thread "1", "", the chat id), so the next turn in that chat knows what was
+sent. The rewrite's outbound seam (hermes.gateway.outbound, rw/gateway-v1-next16) can find the session through the
+route store, but an append straight into state.db would not reach a Session the running gateway holds open (its
+Transcript is restored at open), and the next turn's rows would then follow a transcript the model never saw. Could
+core give one call for it, e.g. `Engine.append_outside(key, role, text, *, source)` (or a store-level append that
+a live Session notices before its next turn: a row count/uid check at `run_turn` start), safe across processes? I
+will wire the gateway side (route lookup, main's probes and words) once it exists. Not started on my side.

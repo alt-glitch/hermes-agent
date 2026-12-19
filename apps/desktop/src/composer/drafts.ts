@@ -10,7 +10,7 @@ import { s } from '@hermes/desktop-ipc'
 import { isId, type Attachment, type AttachmentId } from '@hermes/wire'
 import type { KeyValue } from '../core/kv'
 import type { Unsubscribe } from '../core/store'
-import { emptyDraft, type Chip, type Draft, type Segment } from './draft'
+import { emptyDraft, type Draft, type Segment } from './draft'
 
 const PREFIX = 'hermes.desktop.draft.v1:'
 
@@ -39,39 +39,27 @@ export interface Drafts {
   subscribe(key: string, listener: () => void): Unsubscribe
 }
 
-const CHIP_KINDS = new Set(['paste', 'command', 'ref', 'file', 'image', 'url'])
-const CHIP_STATUSES = new Set(['reading', 'ready', 'failed'])
+const chip = s.looseObject({
+  id: s.string(),
+  kind: s.literal('paste', 'command', 'ref', 'file', 'image', 'url'),
+  label: s.string(),
+  text: s.nullable(s.string()),
+  status: s.literal('reading', 'ready', 'failed'),
+  href: s.nullable(s.string()),
+})
 
-const parseChip = (value: unknown): Chip | null => {
-  if (typeof value !== 'object' || value === null) return null
-  const r = value as Record<string, unknown>
-  const { id, kind, label, text, status, href } = r
-  if (typeof id !== 'string' || typeof label !== 'string') return null
-  if (
-    typeof kind !== 'string' ||
-    !CHIP_KINDS.has(kind) ||
-    typeof status !== 'string' ||
-    !CHIP_STATUSES.has(status)
-  )
-    return null
-  if ((text !== null && typeof text !== 'string') || (href !== null && typeof href !== 'string')) return null
-  return { id, kind: kind as Chip['kind'], label, text, status: status as Chip['status'], href }
-}
+const segmentList = s.array(
+  s.tagged(
+    'kind',
+    s.looseObject({ kind: s.literal('text'), text: s.string() }),
+    s.looseObject({ kind: s.literal('chip'), chip }),
+  ),
+)
 
 /** Parse a stored segment list; anything malformed reads as null. */
 export const parseDraft = (value: unknown): Draft | null => {
-  if (!Array.isArray(value)) return null
-  const segments: Segment[] = []
-  for (const item of value) {
-    if (typeof item !== 'object' || item === null) return null
-    const r = item as Record<string, unknown>
-    const chip = r['kind'] === 'chip' ? parseChip(r['chip']) : null
-    if (r['kind'] === 'text' && typeof r['text'] === 'string')
-      segments.push({ kind: 'text', text: r['text'] })
-    else if (chip !== null) segments.push({ kind: 'chip', chip })
-    else return null
-  }
-  return { segments }
+  const parsed = segmentList.parse(value)
+  return parsed.ok ? { segments: parsed.value } : null
 }
 
 const stagedFiles = s.array(
@@ -83,23 +71,26 @@ const stagedFiles = s.array(
   }),
 )
 
+/**
+ * One stored draft: `segments` null once sent (a malformed list loses the record), `restored`
+ * keeps its strings, and a bad `files` field drops only the files.
+ */
+const savedRecord = s.looseObject({
+  segments: s.nullable(segmentList),
+  restored: s.withDefault(s.someOf(s.string()), []),
+  files: s.withDefault(stagedFiles, []),
+})
+
 export const parseSaved = (raw: string | null): SavedDraft | null => {
   if (raw === null) return null
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    return null
+  const parsed = s.parseJsonText(savedRecord, raw)
+  if (!parsed.ok) return null
+  const { segments: stored, restored, files } = parsed.value
+  return {
+    draft: stored === null ? null : { segments: stored },
+    restored,
+    ...(files.length ? { files } : {}),
   }
-  if (typeof value !== 'object' || value === null) return null
-  const r = value as Record<string, unknown>
-  const draft = r['segments'] === null ? null : parseDraft(r['segments'])
-  if (draft === null && r['segments'] !== null) return null
-  const restored = Array.isArray(r['restored'])
-    ? r['restored'].filter((id): id is string => typeof id === 'string')
-    : []
-  const files = stagedFiles.parse(r['files'])
-  return { draft, restored, ...(files.ok && files.value.length ? { files: files.value } : {}) }
 }
 
 const sameSegment = (shown: Segment, saved: Segment | undefined): boolean => {

@@ -8,7 +8,7 @@
  * Portal that narrows the grant reads as not approved; an approval the Portal still refuses offers a plain retry.
  * Each click is a new attempt: one that resolves late never moves the switch back under a newer one.
  */
-import type { BillingRefusal, LoginProgress } from '@hermes/wire'
+import type { BillingRefusal } from '@hermes/wire'
 import { useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
@@ -16,19 +16,7 @@ import { Button } from '../blocks'
 import { Toggle } from '../controls'
 import { SettingRow } from '../row'
 import { RefusalLine } from './billing-refusal'
-
-type Approval =
-  | { readonly phase: 'waiting'; readonly attempt: string | null }
-  | {
-      readonly phase: 'browser'
-      readonly attempt: string
-      readonly url: string
-      readonly code: string | null
-    }
-
-type Ended = { readonly granted: true } | { readonly granted: false; readonly message: string | null }
-
-const POLL_MS = 1000
+import { approveRemoteSpending, type Approval, type Ended } from './billing-step-up'
 
 export const KeepGoingRow = ({
   enabled,
@@ -67,30 +55,13 @@ export const KeepGoingRow = ({
   }
 
   /** The Remote Spending sign-in, polled until it ends; the browser opens once, when its page is known. */
-  const approve = async (id: number): Promise<Ended> => {
-    const client = await backends.client(backends.home())
-    let opened = false
-    const follow = async (progress: LoginProgress): Promise<Ended> => {
-      if (!current(id)) {
-        await client.call('providers.cancel', { attempt: progress.attempt }).catch(() => undefined)
-        return { granted: false, message: null }
-      }
-      const { step } = progress
-      if (step.kind === 'done')
-        return step.remote_spending ? { granted: true } : { granted: false, message: '' }
-      if (step.kind === 'failure') return { granted: false, message: step.message }
-      if (step.kind === 'browser') {
-        setApproval({ phase: 'browser', attempt: progress.attempt, url: step.url, code: step.code })
-        if (!opened) {
-          opened = true
-          void bridge.invoke('shell.openExternal', { url: step.url })
-        }
-      } else setApproval({ phase: 'waiting', attempt: progress.attempt })
-      await new Promise(resolve => setTimeout(resolve, POLL_MS))
-      return follow(await client.call('providers.poll', { attempt: progress.attempt }))
-    }
-    return follow(await client.call('providers.login', { id: 'nous', step_up: true }))
-  }
+  const approve = async (id: number): Promise<Ended> =>
+    approveRemoteSpending({
+      client: await backends.client(backends.home()),
+      open: url => void bridge.invoke('shell.openExternal', { url }),
+      show: setApproval,
+      live: () => current(id),
+    })
 
   const apply = async (next: boolean, id: number, afterApproval = false): Promise<void> => {
     const client = await backends.client(backends.home())

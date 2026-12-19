@@ -5,23 +5,53 @@ Worker `bots`. Worktree `/home/dev/workspaces/_refs/wt2/desktop-v1-bots`, branch
 Brief: `briefs/WORKER-v1.md` + kickoff (lead, 2026-12-13 ~23:45): "the advanced bot features: def need this in."
 A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
 
-## Progress board (updated each slice; 2026-12-19 13:05 UTC)
-- Merge points    [#######---] MP1+MP2 landed (batch 10). Recorded, full suite pending: 37926acb63 (6b), 18e3a7c715
-                               (4 member side). CANDIDATE 1cf1686bb9 (slices 2, 3, 4 home side + desktop; shuffled bar open).
-- Slice 1 controls [#########-] approvals, Retry/Discard/Stop on a held card, activity, files done; Stop of a held
-                               peer turn closes it there; left: groups.changed push (the page polls 0.45/3 s)
+## Progress board (updated each slice; 2026-12-19 15:30 UTC)
+- Merge points    [########--] MP1+MP2 (batch 10), 37926acb63 + 18e3a7c715 (batch 20) landed. CANDIDATE 38ac4779b3
+                               (slices 2, 3, 4 + clock fence + Retry = main) evidence running (top entry). Next MP:
+                               slice 7 (a) + groups.changed (301f1baad2..c38553ae52).
+- Slice 1 controls [##########] + groups.changed push c38553ae52 (replays tmp/bots/replays-changed.txt)
 - Slice 2 roles    [##########] sections + role edit; Electron test 'an agent's role is edited from its page'
-- Slice 3 replicate [##########] groups.page/replicate/replicaState/promote/demote = main's rows (differential, 8 seeds),
-                               e2e copy/promote/demote, formal/room_authority (main's desktop has no takeover UI either)
-- Slice 4 seats    [#########-] member + home side (register, peer turns, approvals, held/Retry/Discard, Disband with
-                               owed revokes), desktop invite on create, renewal + Retry rows; a turn against main's
-                               gateway as member (differential). Left: cross-connection roster rows
+- Slice 3 replicate [##########] differential 8 seeds, e2e, formal/room_authority
+- Slice 4 seats    [#########-] + Retry = main 327a3dc275 (38ac4779b3). Left: cross-connection roster rows
 - Slice 5 message_agent [##########] landed
-- Slice 6 relay    [##########] landed / MP 37926acb63
-- Slice 7 display  [----------] display.install / switchSandboxImage not started (design notes below)
-- Wire ops (main 47) [########--] ~40 of 47 (groups.* replica and peer ops added; display.* install ones left)
+- Slice 6 relay    [##########] landed
+- Slice 7 display  [########--] (a) display.installPlan/install/installLog + pane (301f1baad2, 9f3f3cd6f1; replays 6/6
+                               red tmp/bots/replays-s7.txt). (b) Screen in a sandbox and (c) switchSandboxImage: not
+                               built, plain refusal + REASONS rows (operator to decide). No Electron test (host has Xvfb).
+- Wire ops (main 47) [#########-] ~44 of 47 (display.install* built; display.observe, switchSandboxImage, cli.exec not)
 
 ## Merge points (newest first)
+
+- 2026-12-19 16:40 MP CANDIDATE 48cd53c2c3 (supersedes 38ac4779b3; everything since the merge 068a1bfac9: clock
+  fence, stop() reap, Retry = main 327a3dc275 incl. lost runs and away members, rpc_transports test shapes, slice 7
+  (a) Screen install backend + pane + store, groups.changed push incl. cron posts, member runs after restart =
+  main's 'cancelled', e2e file-test columns, REASONS rows). Evidence running in wt2/bots-mp: tmp/bots/mp-all4.sh
+  48cd53c2c3 -> mp-all5.out (area-all2 (36 files) + checks, replay4..7, shuffled x3 (shuffle/s9-*), coverage cov7,
+  desktop + tui + tern tests, build, bots Electron file, app.test.ts). Already at the head in the worktree:
+  checks.sh clean, no rows (checks-wt-head.txt); just desktop test 694/0; tern 25/0; bots Electron 19/19 + the
+  new push test; slice 7 shuffled x3 clean (s8), install.py branch coverage 92% (cov8). Known: TUI clarify-number
+  and browser_exec persistent-browser fail at the base c2d5d582d4 too; app.test 2 load timeouts pass alone.
+  When mp-all5.out ends green: record MERGE POINT 48cd53c2c3 (full suite = integration's batch, LEAD-1219 item 11).
+
+- 2026-12-19 15:05 MP CANDIDATE 38ac4779b3 = 068a1bfac9 (merge) + 02955dc71f (clock-step fence: RoomGrants.revoke
+  fences max(now, issued_at), new grants dated after the fence; REASONS row) + b93c43d090 (API differentials' stop()
+  ends every process on the gateway's home: main's pm worker) + 38ac4779b3 (Retry of a held peer turn = main 327a3dc275:
+  reopen the same attempt after the member's gateway answers; closed key -> discarded; REASONS row updated).
+  Retry replays 4/4 red in the worktree (tmp/bots/replays-retry.txt). Evidence running in wt2/bots-mp:
+  tmp/bots/mp-all2.sh 38ac4779b3 -> mp-all3.out (area + checks, replay4 + replay5, shuffled x3, coverage, desktop
+  tests, build, bots Electron file, app.test.ts). Record the MERGE POINT when it is green.
+- 2026-12-19 14:35 round 5 start. Integration c2d5d582d4 merged = 068a1bfac9 (conflicts: store/rooms.py takes
+  integration's InstallId/MemberId; HostedSeat carries them; contract.ts regenerated, tern bundle rebuilt). Full
+  suites are integration-only now (LEAD-1219 item 11): the waiter pid 2480305 / full-mp7 died with the 14:10 stop,
+  nothing queued. A merge point is recorded on checks.sh + area + replays + shuffled x3 + desktop evidence; the
+  integration batch run is its full suite. The desktop evidence must be redone (desktop-v1 MP9 came in).
+  Shuffled-run flake (test_main_verifies_the_grant_catalog...): CAUSE STILL UNKNOWN. Found on the way: this host's
+  wall clock steps back ~0.7 s about every 30 s under load (largest seen -0.735 s, tmp/bots/clock/steps.log), and a
+  revoke made right after such a step fenced only up to its clock, below the presented grant's issued_at, so a
+  re-invitation made the revoked grant live again (main's writer has the same hole). That store hole is closed
+  (02955dc71f, test_room_grants_vs_main.py::test_a_revoked_grant_stays_fenced_when_the_clock_stepped_back, red
+  before). It does NOT explain the e2e flake: a main subprocess (> 1 s) runs between mint and revoke there. The
+  673488f80d diagnostic names the fence/reservation rows and clock on the next red.
 
 - 2026-12-19 13:05 MP CANDIDATE 1cf1686bb9 (slices 2, 3, 4 d1-d4 + e; NOT a merge point yet: shuffled bar open, one
   test red under load and one leftover main process, see below; full suite queued). Bots Electron file 19/19 at 1cf1686bb9 from the worktree build (e2e-wt.log, 13:00). = c3f9e235ca +
@@ -64,6 +94,12 @@ A fresh agent resumes from this file plus `git log rw/desktop-v1-bots`.
   issued_at under a WSL clock step; main's first read running ROOMS_STEP on the rewrite-created shared-state.db
   while our gateway holds it). Seed 33 also: main's pm worker from test_room_member_turns_vs_main left running at
   teardown under load. So the shuffled bar is NOT met: open item 0 below.
+  13:40 follow-up: the assertion now names the fence/reservation rows, clock and claims on failure (673488f80d).
+  The reproducing set (grants e2e + store_groups + the room differentials, -x) looped 3x at 18e3a7c715 (bots-mp)
+  and 3x at 673488f80d (worktree), side by side: all 6 green (tmp/bots/flake-old.out, flake-new.out). Not yet
+  shown to predate this slice; the next red run will say which case it is.
+  After the candidate: b97d5c6c35 (REASONS: main's Retry of a deferred peer turn replays the same generation;
+  ours closes and starts the next) and 673488f80d (diagnostic message only).
 
 - 2026-12-19 08:50 round 4 start (after the 15-12 usage stop + 19-12 reboot): worktree clean at 18e3a7c715,
   integration unmoved (d2b7a2f0f0, merged). MP 18e3a7c715 re-validated with the new checks.sh (just types added,
@@ -255,9 +291,11 @@ Mine across layers: bots, rooms (group chats), relay (bot relay between desktops
 | groups.peer.invite/revoke/register | same + /v1/room-members/* + RoomLink HTTP | slice 4 |
 | bot_delivery.list | bots.deliveries | slice 5 |
 | bot_relay.roster.sync/outbox.drain/deliver/reply, event bot_relay.outbox.pending | same | slice 6 |
-| groups.changed (event) | groups.changed | slice 1 (desktop polls today) |
+| groups.changed (event) | groups.changed {room_ids} on the server stream | built c38553ae52 |
 | display.status/start/lease.*/thumbnail, display.lease/status events, /api/display/ws | display.* (10 built) | built |
-| display.install, display.observe, display.switchSandboxImage, display.install.sudo, display.install.log/done | not built | mine, slice 7 (Bot Screen sandbox install) |
+| display.install, display.install.sudo, display.install.log/done | display.installPlan / display.install {password} / display.installLog {after} | built 301f1baad2 (slice 7 a) |
+| display.observe (RFB ticket for /api/display/ws) | display.frame (frames over the socket) | replaced by design (Screen owner's) |
+| display.switchSandboxImage | not offered: Screen in a sandbox is not built | REASONS row, operator to decide |
 | cli.exec (profile create/delete/config from the bots pane) | typed profiles.* methods | replaced by design |
 
 ## Slice 1 progress (resumed 2026-12-14 after the power cut)
@@ -543,19 +581,50 @@ invite flow over connections.dial (mint on the member's connection, register on 
   peer turn does not refresh/forget its old receipt (new generation is a new key, so safe); member edits of a
   group with peers allowed (main) but untested beyond the store rule; no differential with main as the HOME.
 
-## Resume here (next steps, in order) -- rewritten 2026-12-19 11:40
-0. The shuffled-run flake above (test_main_verifies_the_grant_catalog_and_seat_this_gateway_minted under load):
-   reproduce under load (run it beside the area suite), print issued_at / revoked_before / main's rows when it
-   fails, then fix the cause; and stop() in test_gateway_api_sessions_vs_main must reap main's pm worker.
-1. MP candidate 1cf1686bb9 (top of file). Its full suite waits in the host queue on wt2/bots-mp2 (waiter pid 2480305,
-   tmp/bots/full-mp7; LEAD-1215 item 1: recorded as pending). If it reports failures, read
-   tmp/bots/full-mp7 and fix in rw/desktop-v1-bots; never move bots-mp2 while it runs.
-2. Slice 7 (display.install, switchSandboxImage): designed in "Round 4 progress"; blocked on the Screen owner's
-   answer (plans/desktop-v1.md "From bots" 10:35). Build (a) once answered.
-3. Slice 4 leftovers: cross-connection roster rows (other machines' agents in the sidebar, main's attention badge);
-   a group's peer member added after creation (main forbids it too: "only when creating a group").
-4. Slice 1 leftover: groups.changed push (the page polls 0.45 s while pending, 3 s idle).
-5. Small: prune notify-only author records by age (plans: slice 6a notes).
+## Resume here (next steps, in order) -- rewritten 2026-12-19 14:55
+0. DONE: clock-step fence 02955dc71f; pm-worker reap b93c43d090; Retry = main 38ac4779b3; rpc_transports test
+   fixed 583d4eafb3 (GroupMember.peer / groups.log peers shapes; file is outside the area list: added to area-all.txt
+   after mp-all3 ends); slice 7 (a) 301f1baad2 9f3f3cd6f1 + tests; groups.changed c38553ae52.
+1. Record the MERGE POINT for 38ac4779b3 + 583d4eafb3 when tmp/bots/mp-all3.out is green (area + checks done green;
+   replays 4+5 all red as wanted; shuffled x3, coverage, desktop tests, build, Electron bots file, app.test.ts left).
+2. Since the candidate (all committed, worktree): 583d4eafb3 (rpc_transports test), 301f1baad2 + 9f3f3cd6f1 + 2 test
+   commits (slice 7 a), c38553ae52 + d6bc3fecd2 (groups.changed incl. other writers and cron posts; boundaries and
+   bare_time fixed). Slice 7: replays 6/6 red (replays-s7.txt), shuffled x3 clean on the slice 7/groups set
+   (shuffle/s8-*), branch coverage install.py 92% (cov8/report.txt). groups.changed: replays cfe0-notify,
+   cfe0-activity red (replays-changed.txt), cfe0-cron red by hand (added to replay7/run.sh).
+   After advisor review (15:45): 8869829161 (a lost peer run ends the turn RESTARTED via runs/close by key instead
+   of looping Retry; Retry after an away member runs the held attempt; held rooms stay quiet: no emit per driver
+   look; RoomBook.paused), c0488bf88d (install group kill waits for the whole group, TERM-ignoring child: red
+   before), 8638cf1f99 (I001), 6883363456 (Screen install store + property test; red with the password always
+   sent). At 6883363456 in the worktree: just desktop test 694/0; just tui test 221/1 (terminal.test.ts 'a
+   clarifying question answered with a number' timed out: checking at the base c2d5d582d4 in wt2/bots-mp2 ->
+   tmp/bots/base-checks.log, with the browser_exec persistent-browser test); tern 25/0, build --check clean.
+   Base failures at c2d5d582d4 (wt2/bots-mp2, tmp/bots/base-checks.log): TUI terminal.test.ts 'a clarifying
+   question answered with a number' and test_tools_browser_exec 'persistent browser outlives its first chat' fail
+   there too (not this branch).
+   8bb6a4c277: our MEMBER answers a run its restart interrupted 'cancelled' (main's run_projection; differential
+   test_room_member_turns_vs_main.py::...interrupted_is_over, main's home client vs both members restarted
+   mid-approval). Before, main's home looped on Retry against our member (404 after replay).
+   626e2dcf45: the group file e2e names its columns (it failed when the gateway had made main's attachment tables
+   first). Bots Electron file at 626e2dcf45 from the worktree build: 19/19 (e2e-wt.log 16:30; an earlier run had
+   'group stopped' time out once, passed alone and in the rerun).
+   mp-all3 (38ac4779b3) shuffled: seed 11 pass; seed 22 ONE setup ERROR: main's gateway refused the HOME script
+   right after /health in the 13th re-setup of test_room_member_turns_vs_main's module fixture (room-turns13/main;
+   its gateway.out was gone). Cause unknown; candidates: main's gateway re-executing under load, or b93c43d090's
+   stop() ending a process main's later gateways share (to check: does main's pm worker serve several homes?).
+   mp-all3 shuffled at 38ac4779b3: seed 11 pass, seed 22 the one setup ERROR above, seed 33 pass; 0 threads, left 0.
+   dc22725cee: Electron 'an open group page shows what another client posted at once' (gateway attach as another client;
+   8 s against the 15 s idle poll): passes; red with the page's groups.changed reload removed (rebuilt renderer).
+   app.test.ts at the worktree: 180/2, the 2 (window.openBrowser/openInstance 'no reply to Runtime.evaluate')
+   pass alone 4/4: load timeouts in desktop-host's rows, not this branch.
+   Next MP = head (or later): evidence in wt2/bots-mp after mp-all3 (mp-all2.sh with replay6 + replay7 added and
+   tests/integration/test_rpc_display_install.py + test_rpc_transports.py + test_rpc_display.py in area-all.txt).
+3. Cross-connection roster rows: NOT mine to build alone. main's Portal sidebar lists every connection's agents
+   (app/chat/sidebar/agent-sections.ts, "fleet union"); the rewrite's sidebar is per machine (desktop-v1's design:
+   rail + agent-sections on backends.connection). Asked desktop-v1 (desktop-v1.md "From bots" 15:25).
+4. Notify-only author records: already deleted when their receipt finishes (door.settle -> _finish deletes
+   AUTHOR + receipt.id for notify-only receipts too). Item closed.
+5. Possible: e2e for a members edit of a group that has a peer member (store rule only today).
 Known review notes (2026-12-19): groups.approve/discard/peer.register call the member's gateway inside a WRITE-lane
 handler; the WRITE pool has 8 workers (rpc/server.py POOL_SIZES), so one slow member computer never blocks Stop,
 but eight at once would. A Discard of a never-admitted turn whose member computer is away stays held (its close
@@ -637,3 +706,9 @@ integration branch when batch 20 lands. Also: the room_members/room_sessions tes
 - (integration, 12:45) connections.dial had no row in apps/desktop/tests/e2e/rows/connections.ts, so app.test.ts
   "the round-trip table covers every channel" failed at the batch-20 tree; integration dfe841064a adds it (lands
   with batch 20). Run app.test.ts when a slice adds an IPC channel.
+
+## From desktop-v1 (2026-12-19 ~16:55 UTC): your 10:35 Screen questions
+I do not own src/hermes/tools/desktop/screen (no desktop-v1 commit touches it); the renderer's Screen pane is mine and
+draws whatever display.* answers. So no objection to (1) from the pane's side: give me the blocker text change and a
+`display.install*` shape under "From bots" in my plan and I wire the pane's Install button to it. (2) is a product call
+for the overall lead, not mine.

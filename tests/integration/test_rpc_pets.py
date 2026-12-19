@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import zipfile
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,7 @@ def test_gallery_reuses_the_existing_sheet_and_preserves_the_active_profile(tmp_
     client = Client(tmp_path)
     try:
         local = {"slug": "local"}
-        assert client.ok("pets.list")["pets"] == [{**local, "name": "Local", "installed": True}]
+        assert client.ok("pets.list")["pets"] == [{**local, "name": "Local", "installed": True, "sheet_url": ""}]
         client.ok("pets.select", {**local, "action": "select"})
         state = pets.Pets(tmp_path)
         assert state.settings()["enabled"] and state.settings()["slug"] == "local"
@@ -138,3 +139,58 @@ def test_short_pet_rows_skip_transparent_padding() -> None:
     assert len(_frames(sheet, 0)) == 6
     assert len(_frames(sheet, 3)) == 4
     assert not _frames(sheet, 4)
+
+
+def _corner_sheet() -> bytes:
+    """A sheet whose idle frame (the top-left 192x208 cell) is red and everything else blue."""
+    image = Image.new("RGBA", (1536, 1872), (0, 0, 255, 255))
+    image.paste((255, 0, 0, 255), (0, 0, 192, 208))
+    data = io.BytesIO()
+    image.save(data, "PNG")
+    return data.getvalue()
+
+
+def _frame(data_uri: str) -> Image.Image:
+    assert data_uri.startswith("data:image/png;base64,")
+    return Image.open(io.BytesIO(base64.b64decode(data_uri.split(",", 1)[1])))
+
+
+def test_the_picker_thumb_is_the_idle_frame_of_an_installed_pet_and_is_cached(tmp_path: Path) -> None:
+    """main's pet.thumb: the top-left cell, 96 px wide (drawn at ~40 px), cached under pets/.thumbs."""
+    folder = tmp_path / "pets" / "local"
+    folder.mkdir(parents=True)
+    (folder / "sprite.png").write_bytes(_corner_sheet())
+    with closing(Client(tmp_path)) as client:
+        frame = _frame(client.ok("pets.thumb", {"slug": "local"})["data_uri"])
+        assert frame.size == (96, 104)
+        assert frame.convert("RGBA").getcolors() == [(96 * 104, (255, 0, 0, 255))]
+        assert (tmp_path / "pets" / ".thumbs" / "local.png").is_file()
+        # The cache directory sits beside the pets (main's place) and is never listed as one.
+        assert client.ok("pets.list")["pets"] == [{"slug": "local", "name": "local", "installed": True,
+                                                    "sheet_url": ""}]
+        (folder / "sprite.png").unlink()   # the cache answers from now on
+        assert client.ok("pets.thumb", {"slug": "local"})["data_uri"].startswith("data:image/png;base64,")
+        assert client.ok("pets.thumb", {"slug": "missing"}) == {"slug": "missing", "data_uri": ""}
+        assert client.ok("pets.thumb", {"slug": "../local"})["data_uri"] == ""
+
+
+def test_a_gallery_pets_thumb_comes_only_from_a_petdex_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """main fetches a not-installed pet's sheet only from petdex hosts (anti-SSRF); anything else draws nothing."""
+    import httpx
+
+    asked: list[str] = []
+
+    def request(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(200, content=_corner_sheet())
+
+    constructor = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: constructor(transport=httpx.MockTransport(request), **kw))
+    store = pets.Pets(tmp_path)
+    assert petdex.thumbnail(store, "faraway", "https://evil.example/sheet.png", {}) is None
+    assert petdex.thumbnail(store, "faraway", "http://cdn.petdex.dev/sheet.png", {}) is None
+    assert asked == []
+    found = petdex.thumbnail(store, "faraway", "https://cdn.petdex.dev/sheet.png", {})
+    assert found is not None and Image.open(io.BytesIO(found)).size == (96, 104)
+    assert asked == ["https://cdn.petdex.dev/sheet.png"]
+    assert store.load("faraway") is None   # a thumb never installs the pet

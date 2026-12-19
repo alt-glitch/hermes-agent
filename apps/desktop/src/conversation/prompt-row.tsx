@@ -12,6 +12,7 @@ import { createContext, useContext, useEffect, useRef, useState, type KeyboardEv
 
 import { useServices } from '../app/services'
 import { SentAttachments } from '../artifacts/sent-attachments'
+import type { Store } from '../core/store'
 import { ConfirmDialog } from '../menus/dialogs'
 import type { AttachmentView } from '../transcript/types'
 import { Codicon } from '../ui/icon'
@@ -27,6 +28,9 @@ export type Rerun = (
 ) => Promise<string | null>
 
 export const RerunContext = createContext<Rerun>(async () => null)
+
+/** The prompt row (by key) asked to open its editor: a refused prompt's "Edit message". */
+export const EditAsk = createContext<Store<string | null> | null>(null)
 
 /** A stored attachment, sent again by its id (the server keeps it; its size is not needed). */
 export const resent = (attachments: readonly AttachmentView[]): readonly Attachment[] =>
@@ -156,6 +160,18 @@ export const PromptRow = ({
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const from = block.stored
+  // A failed turn's "Edit message" opens this prompt's editor (main's EditPreviousMessageAction).
+  const editAsk = useContext(EditAsk)
+  useEffect(() => {
+    if (editAsk === null || from === null) return
+    const open = (): void => {
+      if (editAsk.get() !== block.key) return
+      editAsk.set(null)
+      setEditing(true)
+    }
+    open()
+    return editAsk.subscribe(open)
+  }, [editAsk, block.key, from])
   return (
     <div
       className="prompt-row"

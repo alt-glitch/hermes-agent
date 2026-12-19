@@ -4,7 +4,7 @@
  * only: the live UI, the headless frame writer and the tests all call it.
  */
 
-import type { Prompt } from '@hermes/wire'
+import type { Battery, Prompt } from '@hermes/wire'
 import type { Unit } from '../model/composer'
 import type { SessionState } from '../state/session'
 import type { Line, Span, Style } from '../text/styled'
@@ -16,6 +16,7 @@ import { wrapLines } from '../text/wrap'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
 import { litText } from './switcher'
+import { type Asked, cardHeight, UNASKED } from './card'
 import { compact } from './turn'
 
 export type StatusStyle = 'line' | 'header'
@@ -58,6 +59,8 @@ export interface ScreenInput {
   readonly now: number
   readonly look: Look
   readonly session: SessionState
+  /** How far the open prompt's card has been answered (its page, the question shown): its height follows. */
+  readonly asked?: (prompt: Prompt) => Asked
   readonly viewport: Viewport
   readonly expanded: ReadonlySet<string>
   readonly draft: { readonly units: readonly Unit[]; readonly cursor: number }
@@ -85,6 +88,8 @@ export interface ScreenInput {
   readonly inline?: boolean
   /** `display.status_bar.fields`: the status-line segments to show; null or absent: every one. */
   readonly statusFields?: ReadonlySet<string> | null
+  /** This machine's battery when the read-out is on (`display.battery`) and has a reading: first on the line. */
+  readonly battery?: Battery | null
 }
 
 export interface Screen {
@@ -148,32 +153,6 @@ export function activity(input: ScreenInput): Line | null {
   ]
 }
 
-/** Detail rows an approval card shows before `… N more lines` (3 on a short screen, so the choices stay). */
-export function detailRows(rows: number): number {
-  return rows <= 30 ? 3 : 6
-}
-
-/** Rows the prompt card takes above the composer (drawn by `ui/prompt-card.tsx`); borders included. */
-export function cardHeight(p: Prompt, rows: number): number {
-  switch (p.kind) {
-    case 'approval': {
-      const lines = p.detail.split('\n').length
-      const shown = Math.min(lines, detailRows(rows)) + (lines > detailRows(rows) ? 1 : 0)
-      return 2 + shown + 1 + p.choices.length
-    }
-    case 'clarify': {
-      const most = Math.max(0, ...p.questions.map(q => q.choices.length))
-      return 2 + 1 + most
-    }
-    case 'secret':
-      return 3
-    default: {
-      const _exhaustive: never = p
-      return _exhaustive
-    }
-  }
-}
-
 /** `48k/200k 24%` (main's `10/256k`): amber from 80%, red from 95% with the action that frees room. */
 function gauge(used: number, window: number | null, t: Theme): Span[] {
   // Before the first reading of a conversation not yet created there is nothing to say (not `0 ctx`).
@@ -211,7 +190,12 @@ function statusLine(input: ScreenInput): Line {
     ...(children > 0 ? [plural(children, 'agent')] : []),
   ].join(' · ')
   const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
+  // main's battery read-out is the first, pinned, element of the status bar (appChrome.tsx), coloured by its level
+  const battery = input.battery && ok('battery') ? input.battery : null
   const left = [
+    ...(battery === null
+      ? []
+      : [sp(`${batteryLabel(battery)} `, { fg: batteryColor(battery, t) }), sp('│ ', { fg: t.muted })]),
     sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
     sp(input.model, { fg: t.text }),
     ...(ok('context_pct') || ok('context_detail') ? gauge(ctx, input.window ?? null, t) : []),
@@ -242,6 +226,30 @@ function statusLine(input: ScreenInput): Line {
 }
 
 const lineWidth = (line: Line): number => line.reduce((n, x) => n + textWidth(x.text), 0)
+
+/** main's batteryLabel: a bolt while charging, else a battery. */
+function batteryLabel(b: Battery): string {
+  return `${b.plugged === true ? '⚡' : '🔋'} ${b.percent ?? '--'}%`
+}
+
+/** main's batteryColor: a full or charging battery is good, then warn, bad, critical by level; unknown is muted. */
+function batteryColor(b: Battery, t: Theme): string {
+  switch (b.category) {
+    case 'good':
+      return t.ok
+    case 'warn':
+    case 'bad':
+      return t.warn
+    case 'critical':
+      return t.error
+    case 'dim':
+      return t.muted
+    default: {
+      const _exhaustive: never = b.category
+      return _exhaustive
+    }
+  }
+}
 
 /** The status line's data segments after the essentials, in main's order of priority, with the width each needs. */
 function tail(
@@ -382,7 +390,12 @@ export function screen(input: ScreenInput): Screen {
   const width = input.cols - 1
   const prompt = input.session.prompts[0]
   const card: Line[] =
-    prompt === undefined ? [] : Array.from({ length: cardHeight(prompt, input.rows) }, (): Line => [])
+    prompt === undefined
+      ? []
+      : Array.from(
+          { length: cardHeight(prompt, input.asked?.(prompt) ?? UNASKED, input.rows, Math.max(20, width)) },
+          (): Line => [],
+        )
   // After a person's Stop the queue waits for them (harness 33): it says so, and how to run it.
   const held = input.session.held && input.session.queue.length > 0
   const queue: Line[] = [

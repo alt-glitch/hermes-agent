@@ -7,6 +7,7 @@ import { owner } from '../core/ids'
 import { sessionTitle } from '../sessions/title'
 import type { AttachmentView } from '../transcript/types'
 import { Codicon } from '../ui/icon'
+import { isPastedContent } from '../composer/large-paste'
 import { ItemPreview, Picture } from './item-preview'
 import { Player } from './player'
 import type { LibraryItem } from './library'
@@ -21,7 +22,7 @@ export const SentAttachments = ({
   readonly attachments: readonly AttachmentView[]
   readonly message: MessageId | null
 }) => {
-  const { backends } = useServices()
+  const { backends, t } = useServices()
   const live = useContext(ThreadSession)
   const profile = useChatProfile()
   const [chosen, select] = useState<string | null>(null)
@@ -63,7 +64,7 @@ export const SentAttachments = ({
             onClick={() => select(file.id)}
           >
             {image && item ? <Picture item={item} /> : <Codicon name={image ? 'file-media' : 'file'} />}
-            <span>{file.name}</span>
+            <span>{isPastedContent(file.name) ? t.t('desktop.pastedContent') : file.name}</span>
           </button>
         )
         if (item && (file.mime.startsWith('audio/') || file.mime.startsWith('video/')))

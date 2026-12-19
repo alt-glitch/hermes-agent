@@ -26,7 +26,9 @@ HERMES = Path(sys.executable).with_name("hermes")
 
 def hermes(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
-    env.update(HERMES_HOME=str(home), NO_COLOR="1", COLUMNS="200", TZ="UTC")
+    # No catalog defaults enabled here, as in main's own tests (tests/conftest.py sets HERMES_DISABLE_LAZY_INSTALLS):
+    # these tests compare a home's plugin files and config.yaml byte for byte before and after.
+    env.update(HERMES_HOME=str(home), NO_COLOR="1", COLUMNS="200", TZ="UTC", HERMES_DISABLE_LAZY_INSTALLS="1")
     return subprocess.run([str(HERMES), *args], env=env, cwd=home.parent, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120, check=False)
 

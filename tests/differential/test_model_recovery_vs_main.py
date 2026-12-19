@@ -203,7 +203,8 @@ if _log:
             return
         if seconds is not None and seconds >= 0.5:
             with open(_log, "a") as out:
-                out.write(_json.dumps({"at": _time.time(), "wait": float(seconds), "by": code.co_filename}) + "\\n")
+                entry = {"at": _time.monotonic(), "wait": float(seconds), "by": code.co_filename}
+                out.write(_json.dumps(entry) + "\\n")
 
     _event_wait, _sleep = _threading.Event.wait, _time.sleep
 
@@ -292,7 +293,8 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
     sent = [r for r in logged if r["method"] == "POST" and r["turn"]]
     # Waits within a run; the time between runs is each program's start-up, not recovery.
     decisions = decided_waits(side, root / side / "waits.jsonl")
-    gaps = [retry_gap(earlier["at"], later["at"], decisions)
+    # CLOCK_MONOTONIC is one clock for every process on the machine; the wall clock here steps back now and then.
+    gaps = [retry_gap(earlier["mono"], later["mono"], decisions)
             for i, (earlier, later) in enumerate(itertools.pairwise(sent)) if i + 1 not in starts]
     written = home / "auth.json"
     stored = json.loads(written.read_text().replace(origin, "$ORIGIN")) if written.exists() else None

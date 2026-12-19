@@ -4,17 +4,18 @@
  * stayed followed), and a new chat keeps the session it was given at its first Enter.
  *
  * Also the window's server stream per profile: `sessions.changed` reloads that profile's chat list,
- * and a turn settling in a followed chat does too, even if its title did not change.
+ * and a turn settling in a followed chat does too, even if its title did not change. A `notice` on
+ * it (the server's own news, such as the chat-history index build) is shown to the person.
  */
 
-import { newSessionId, type Delegation, type SessionId } from '@hermes/wire'
+import { newSessionId, type Delegation, type Notice, type SessionId } from '@hermes/wire'
 
 import type { Backends } from '../app/backends'
 import { owner as sessionOwner } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
-import { openSession, type LiveSession } from './live'
+import { openSession, type LiveSession, type Observed } from './live'
 import { createStatuses, liveState, type Statuses } from './statuses'
 
 export interface Conversations {
@@ -32,6 +33,8 @@ export interface Conversations {
   delegations(profile: string): ReadStore<Trees>
   statuses(profile: string): ReadStore<Statuses>
   retire(profile: string): void
+  /** Follow `profile`'s server stream now, before any of its chats opens (a notice can come first). */
+  follow(profile: string): void
 }
 
 type Trees = ReadonlyMap<SessionId, readonly Delegation[]>
@@ -45,7 +48,11 @@ export const createConversations = (
     readonly clock: () => number
     /** A followed turn ended answered (main's "a task finished"), in chat `session`. */
     readonly answered: (turn: string, session: SessionId) => void
+    /** A tool call ended or a plugin event arrived in an open chat (the desktop plugins' `ctx.onEvent`). */
+    readonly observed?: (session: SessionId, observed: Observed) => void
     readonly listChanged: (profile: string) => void
+    /** A notice on `profile`'s server stream (no chat of its own). */
+    readonly notice: (profile: string, notice: Notice) => void
     readonly turnStarted: (profile: string, cwd: string) => (() => void) | undefined
   },
 ): Conversations => {
@@ -75,7 +82,9 @@ export const createConversations = (
       .then(async client => {
         if (signal.aborted) return undefined
         const stop = await client.follow(null, event => {
-          if (!signal.aborted && event.kind === 'sessions.changed') deps.listChanged(profile)
+          if (signal.aborted) return
+          if (event.kind === 'sessions.changed') deps.listChanged(profile)
+          if (event.kind === 'notice') deps.notice(profile, event)
         })
         if (signal.aborted) stop()
         else signal.addEventListener('abort', stop)
@@ -111,6 +120,7 @@ export const createConversations = (
       cwd,
       project,
       answered: turn => deps.answered(turn, session),
+      observe: observed => deps.observed?.(session, observed),
     })
     open.set(key, live)
     openings.get(key)?.push(session, live)
@@ -158,6 +168,7 @@ export const createConversations = (
   return {
     delegations,
     statuses,
+    follow: profile => void watch(profile),
     retire: profile => {
       const peer = watched.get(profile)
       watched.delete(profile)

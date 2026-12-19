@@ -5,6 +5,7 @@ interaction without forwarding the terminal transcript (which may include sensit
 A client can answer or cancel only the attempt that it opened on this connection.
 """
 
+import logging
 import secrets
 import time
 from typing import TYPE_CHECKING, Literal, assert_never
@@ -18,6 +19,7 @@ from hermes.model.credentials.seed import Sources
 from hermes.model.credentials.store import AuthStore, RowStatus
 from hermes.model.custom_endpoints import discover
 from hermes.model.views import borrowed, inventory
+from hermes.plugins import signin as plugin_signin
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
@@ -25,6 +27,8 @@ from hermes.tools.preview import app_title
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
+
+log = logging.getLogger(__name__)
 
 type Flow = Literal["pkce", "device_code", "external"]
 _CARDS: dict[str, tuple[str, Flow, str]] = {
@@ -101,7 +105,43 @@ def _accounts(home: Home) -> m.ProviderAccounts:
         entries.append(m.ProviderAccount(
             id=provider, name=name, flow=flow, logged_in=connected, free_tier=free, disconnectable=hint is None,
             disconnect_command=None, disconnect_hint=hint, cli_command=command, docs_url=docs))
+    for found in plugin_signin.accounts(home, sources.environ):
+        provider = found.declared.id
+        rows = auth.rows(provider)
+        try:
+            shown = plugin_signin.status(found, plugin_signin.credentials(row.raw for row in rows))
+        except plugin_signin.SignInError as error:
+            log.warning("%s", error)
+            shown = None
+        entries.append(m.ProviderAccount(
+            id=provider, name=found.declared.label, flow="pkce",
+            logged_in=shown.logged_in if shown is not None else any(row.secret for row in rows), free_tier=False,
+            disconnectable=True, disconnect_command=None, disconnect_hint=None,
+            cli_command=f"{prefix} auth add {provider}", docs_url=None))
     return m.ProviderAccounts(accounts=tuple(entries))
+
+
+def _plugin_disconnect(home: Home, found: plugin_signin.Found) -> None:
+    """A plugin provider's sign-out with revocation (`main`'s accounts card "Disconnect"); the rows it names go."""
+    store = AuthStore.at(home.path)
+    try:
+        done = plugin_signin.sign_out(found, plugin_signin.credentials(row.raw for row in store.read().rows(
+            found.declared.id)), revoke=True, account="")
+    except plugin_signin.SignInError as error:
+        raise Fail("conflict", str(error)) from None
+    removed = set(done.removed) if done is not None else set()
+    if removed:
+        store.transact(lambda document: _drop_rows(document, found.declared.id, removed))
+
+
+def _drop_rows(document: dict[str, object], provider: str, removed: set[str]) -> bool:
+    pools = document.get("credential_pool")
+    rows = pools.get(provider) if isinstance(pools, dict) else None
+    if not isinstance(rows, list) or not isinstance(pools, dict):
+        return False
+    kept = [row for row in rows if not (isinstance(row, dict) and row.get("id") in removed)]
+    pools[provider] = kept
+    return len(kept) != len(rows)
 
 
 def accounts(call: Call[Services], params: m.Empty) -> m.ProviderAccounts:
@@ -115,6 +155,12 @@ def disconnect(call: Call[Services], params: m.ProviderRef) -> m.ProviderAccount
         raise Fail("invalid_params", "Unknown sign-in provider.", path="$.id")
     if not account.logged_in or not account.disconnectable or account.free_tier:
         raise Fail("conflict", account.disconnect_hint or "No account is connected.")
+    plugin = next((f for f in plugin_signin.accounts(home, _sources(home).environ) if f.declared.id == params.id),
+                  None)
+    if plugin is not None:
+        _plugin_disconnect(home, plugin)
+        config_files.changed(call.services, "auth")
+        return _accounts(home)
     try:
         cleared = AuthStore.at(home.path).clear_login(params.id, oauth_only=params.id in ("anthropic", "openrouter"))
         if params.id == "anthropic":
@@ -133,7 +179,10 @@ def disconnect(call: Call[Services], params: m.ProviderRef) -> m.ProviderAccount
 
 
 def login(call: Call[Services], params: m.LoginStart) -> m.LoginProgress:
-    if params.id not in _CARDS or _CARDS[params.id][1] == "external":
+    plugin = None if params.id in _CARDS else next(
+        (f for f in plugin_signin.accounts(call.services.home, _sources(call.services.home).environ)
+         if f.declared.id == params.id), None)
+    if plugin is None and (params.id not in _CARDS or _CARDS[params.id][1] == "external"):
         raise Fail("invalid_params", "This provider has no in-app sign-in.", path="$.id")
     if params.upgrade and params.id != "nous":
         raise Fail("invalid_params", "Only Nous has a free tier.", path="$.upgrade")
@@ -155,7 +204,8 @@ def login(call: Call[Services], params: m.LoginStart) -> m.LoginProgress:
             attempt = signin.begin_desktop_nous(AuthStore.at(home.path), sources, console, upgrade=params.upgrade,
                                                 post=transport)
         else:
-            attempt = signin.begin(params.id, AuthStore(home.path / "auth.json"), sources, options, console=console)
+            attempt = signin.begin(params.id, AuthStore(home.path / "auth.json"), sources, options, console=console,
+                                   flow=plugin_signin.flow(plugin) if plugin is not None else None)
         connection.login = (token, attempt)
     return _progress(token, attempt, home)
 

@@ -5,6 +5,45 @@ Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scal
 Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
 
 ## Merge points
+- MP12 (HOLD: do not land yet; a starved-profile wait in Readers.take is being fixed, area evidence still running) = rw/scale 9c0ca985bf (2026-12-19 16:35 UTC; supersedes MP11/MP10; contains integration c2d5d582d4 via
+  e2edeffeeb, a clean merge; just install). Lands: users' store/db.py gains a read-connection pool for state.db
+  (0d27016a99 `Readers`: open_state only, main's limits 8 per file / 24 per process / 0.5 s then the writer's
+  connection, query_only readers, a failed read's reader closed; 51b4097dad `Database.maintain` for VACUUM and the
+  FTS optimize, which wrote through `read`), so a chat page no longer waits behind another chat's whole-history read
+  (the desktop's context meter): THE ONE SCALE BREACH IS GONE. Tests: test_store_readers.py (6) + 2 in
+  test_store_scale_budgets.py, each red on its mutation; budgets.json puts the 800 ms ceiling back on "open longest
+  chat as the desktop does" (55db8a9825). Races the one lock had hidden, fixed in tests without changing an
+  assertion: gateway-api differential get_prompted waits (until) for the model's title; core's rpc live properties
+  park a gated body after it stored its row (b33c409c97d; the product window told to core-v1).
+  Checks: checks.sh at e2edeffeeb ALL CLEAN, `just types` 0 rows over (logs/checks18.txt); 9c0ca985bf adds tests
+  only (ruff, slop clean). Area: 294 store/session/rpc/gateway files (logs/area12.log + area13 for the 151 files of
+  the two shards that hit the 1 h cap at load ~50): see the 16:35 log line. Subsystem pass: 15:45 log line.
+  Full suite: integration-only now (full-suite.sh, LEAD-1219 item 11); the full4 waiter is gone.
+  FINAL NUMBERS at e2edeffeeb on fx-3000b (runs/final15, logs/final15.log; load ~45): 0 breaches on all five
+  surfaces WITH the 800 ms ceiling back. RPC: hello 2.3 s, first sidebar page 317 ms / 12, all 180 pages 26.6 s,
+  keystrokes 49-326 ms / 57, common word 384 ms, message search 92 ms / 26, OPEN AS THE DESKTOP DOES 65 ms (MP11
+  918 ms), newest page 6 ms / 6, scroll back 72 pages 585 ms. CLI: list 1.33 s / 17, --all --limit 2000 1.62 s /
+  18. Gateway: /health 2.3 s, /api/sessions 875 ms / 10, latest page 31 ms / 4, 71 older pages 1.4 s / 286. TUI:
+  newest reply 2.4 s, 40 Page Ups 1.8 s. DESKTOP: cold start 5.7 s, chat list to the end 189 s (762 clicks, 6,540
+  chats, 20 rows mounted), keys 573-1,011 ms, OPEN THE LONGEST CHAT 323 ms (MP11 1.58 s, final12 3.66 s), scroll
+  back 73 pages 25.4 s / 256 elements, 200k reply 4.6 s (worst stall 449 ms), click-around settled 5 ms.
+- MP11 = rw/scale e34797b15c (2026-12-19 15:20 UTC; supersedes MP10 cd03ac52f5, which never landed) = integration
+  3f8e17d5ec (MP9 + users MP14 SETTLE=60 s) merged into MP10 (clean; just install): MP10's three bench-only commits
+  on the newest head. Checks: checks.sh ALL CLEAN but `just types` renderer casts 45 > 42 (desktop-v1's base row,
+  integration has it too; logs/checks16.txt). Area (37 store/session/CLI files + rpc/turn budgets + state_indexes +
+  open budget + attach suites + compat upgrade e2e): 803 passed, 0 failed, exit 0 (logs/area11.log). Scale budgets 33
+  passed. FINAL NUMBERS at e34797b15c on fx-3000b (runs/final14, logs/final14.log; load ~55, my pin area runs beside
+  it): 0 breaches on all five surfaces. RPC: hello 2.9 s, first sidebar page 350 ms / 12 statements, all 180 pages
+  27.1 s, common word 312 ms, message search 78 ms / 26, open longest as the desktop does 918 ms (no ceiling on this
+  branch), newest page 6.5 ms / 6, scroll back 72 pages 1.3 s, clicks 11-87 ms / 8. CLI: list 1.29 s / 17, --all
+  --limit 2000 1.44 s / 18. Gateway: /health 3.0 s, /api/sessions 728 ms / 10, latest page 41 ms / 4, 71 older pages
+  3.9 s / 304. TUI: newest reply on screen 4.1 s, 40 Page Ups 6.6 s. DESKTOP: cold start 12.8 s (load), chat list to
+  the end 226 s (929 clicks, 6,540 chats, 33 rows mounted), keys 623-1,128 ms, open longest 1.58 s, scroll back 71
+  pages 26.5 s / 256 elements, 200k reply 4.5 s (worst stall 176 ms), click-around settled 634 ms.
+  FIRST OPEN at e34797b15c (users' SETTLE landed; first-open6, fx-3000b both indexes dropped): cold start 6.5 s to the
+  first clickable chat; chat list at 30/70/100 s, "updating" never shown; indexes built beside use (timestamp
+  139.7 s, uid 8.8 s), both present after; the run's rows removed. Full suite: pending (full4 queued; it now runs
+  rw/scale-pin, which contains this).
 - MP10 = rw/scale cd03ac52f5 (2026-12-19 12:15 UTC; integration still 25c222ef28, checked) = MP9 c869d589b7 + three bench-only commits (no product or test
   change): 92006ad655 the RPC driver opens the longest chat as the desktop does (context meter + page together;
   budget = the page's own 800 ms), reports reply bytes, windows by the monotonic stamp; 3647ad2771 check.py removes
@@ -208,8 +247,8 @@ fails on regression. Owners: users (store, query service), desktop-v1 (chat, win
 4. [x] Budgets as regression tests: check.py + budgets.json (all surfaces, wall time, by hand on fx-3000b);
        test_store_scale_budgets.py (9 exact store budgets, + a sidebar with pins); test_rpc_scale_budgets.py (6:
        statements per call through the real server incl. message search). rw/scale-next 511287578f.
-5. [~] Merge points: MP1, MP4, MP8 landed (batches 12, 14, 19). MP9 rw/scale-next c869d589b7 recorded (not landed;
-       full suite full4 queued).
+5. [~] Merge points: MP1, MP4, MP8, MP9 landed (batches 12, 14, 19, 20: MP9 = 72e48f7522). MP10 cd03ac52f5 (bench
+       only) not landed: superseded by MP11 on rw/scale (in progress, integration 3f8e17d5ec merged).
 6. [x] First open with users' index build AT THE REAL HEAD (first-open4, 09813d8f01 = integration 25c222ef28 +
        scale): cold start 8.4 s, chat list throughout, "updating" never shown, indexes built beside use. When
        users' rw/users-next (SETTLE=60 s before a build) lands: rerun scripts/first-open4.sh to confirm.
@@ -732,3 +771,94 @@ and gateway-served chats now compact first; the desktop keeps the agent's gate (
   test then); desktop-v1 tool previews -> a page-bytes budget in test_rpc_scale_budgets; core KEEP_OPEN -> rerun
   scripts/turn_rr.py (16 chats: rows per turn should drop to ~17). (3) When integration lands MP10 and users-next:
   merge, rerun final-run.sh + first-open5.sh at that head. Nothing needs the operator.
+
+## 2026-12-19 13:35 session
+- 13:35 RESUMED. Integration 3f8e17d5ec holds MP9 (72e48f7522) and users-next MP14 21c5082d0a (SETTLE=60 s). No
+  pinned index, no reader pool, no meter change landed; neither users nor slash answered the 09:55/11:30 hand-offs.
+  MP10 cd03ac52f5 not landed: MP11 on rw/scale supersedes it. Merged 3f8e17d5ec into rw/scale -> e34797b15c (clean).
+  full4 waiter (pid 3877939, wt2/scale-open at c869d589b7, no slot yet): to be repointed at MP11 once budgets green.
+- 13:50 budgets on e34797b15c (store, rpc, turn, state_indexes, open_budget): 33 passed. rw/scale-next fast-forwarded
+  to e34797b15c in wt2/scale-open (just install): the full4 waiter (pid 3877939, tmp/scale/full4, logs/full4.out)
+  now tests MP11 when it gets a slot. DO NOT edit wt2/scale-open until it ends.
+  RUNNING detached: tmp/scale/scripts/mp11.sh (builds; checks.sh -> logs/checks16.txt + area -> logs/area11.log, both
+  done before any bench; then final14 five surfaces -> runs/final14, logs/final14.log; then first-open6 -> 
+  logs/first-open6.log, runs/first-open6). Progress logs/mp11.log. DO NOT edit wt2/scale until it ends.
+- ~14:05 THIRD WORKTREE wt2/scale-pin (branch rw/scale-pin from rw/scale e34797b15c; mkwt.sh). 0d27016a99 store reader
+  pool (users' db.py; nobody answered 11:30): Database.open(readers=8) for open_state only; main's limits (8/file,
+  24/process, 0.5 s then the writer's conn); query_only readers. Tests in test_store_scale_budgets (2 new; red with
+  readers=0, busy one red with no fallback). Told users (users.md 14:20). RUNNING: area 131 files, 4 shards
+  (tmp/scale/pin1, logs/pin1.log). Next: fixture measure (queue_behind.py, rpc_bench open-as-desktop) AFTER mp11's
+  benches end (fx-3000b busy), then put "ms": 800 back on that action and record MP12 from rw/scale-pin.
+
+## From slash (2026-12-19 ~14:30 UTC): the context meter's full read (your 11:30 note)
+My call: keep reading the whole stored conversation for `session.context_breakdown`. The meter's categories (system,
+tools, conversation...) are each row's own token estimate, so an anchor plus the rows after it gives the occupancy
+number but not the categories the desktop draws. The wait you measured is the page queued behind it on users'
+single connection: users' reader pool removes that (plans/users.md "From scale" 11:30), and the meter then costs
+its own 0.2-1.2 s off the page's path. If the repeat on every revision still shows after that, a memo per
+(conversation, tip revision) on Services is the next step; tell me and I build it.
+- ~14:25 rw/scale-pin 55db8a9825 (budgets.json: "ms": 800 back on "open longest chat as the desktop does") + 51b4097dad
+  (Database.maintain for VACUUM / FTS optimize, which wrote through read: area pin1 found optimize red, and the
+  sweep's VACUUM failed silently into a warning (test_history_sweep red on the mutation); a failed read closes its
+  reader (a held cursor pins the snapshot: probed, ROLLBACK does not release it); get_prompted differential asks
+  again until the model's title replaced the derived one (it was racing, hidden by the one lock: passes with a 3 s
+  wait, so not staleness)). Pipelined meter+page on fx-3000b warm: page after the meter 101-824 ms (rw/scale) ->
+  14-65 ms (scale-pin); page alone 9-40 ms both. Area pin1 (131 files): 3 failures, all fixed by 51b4097dad (rerun
+  green). full4 waiter's tree (wt2/scale-open, rw/scale-next) fast-forwarded to 51b4097dad: it now tests MP11 + pool.
+- ~14:35 rw/scale-pin 485b0f604e + 0e384242b3: tests/integration/test_store_readers.py (3: a failed read leaves no
+  reader on an old snapshot; the process ceiling (main #98573) opens no descriptor past 24; closed/dropped stores
+  give readers back): each red on its mutation (discard->give, permits off, finalizer off). scale-open (full4's tree)
+  fast-forwarded to 0e384242b3. RUNNING: pin2 = 164 more files touching state.db (tmp/scale/pin2, logs/pin2.log).
+- 14:45 (host clock; the three lines above had guessed times, corrected) MP11 evidence: checks16 at e34797b15c ALL CLEAN
+  but `just types` renderer casts 45 > 42 (desktop-v1's known base row; the other two base rows are gone); area11
+  803 passed, 0 failed, exit 0. final14 four surfaces at e34797b15c: 0 breaches (open as the desktop does 918 ms,
+  no ceiling on rw/scale); desktop part waits for desktop-host's Electron. RPC at rw/scale-pin on a copy fx-pin
+  (tmp/scale/fx-pin, delete after): runs/pin-rpc1 + pin-rpc2, 0 breaches with the 800 ms ceiling back: open as the
+  desktop does 544 ms (copy cold) / 127 ms (was 918-1,007), page alone 65 / 9 ms (load ~55, pin2 running beside).
+
+## From desktop-v1 (2026-12-19 ~15:20 UTC): tool output previews are on the wire (rw/desktop-v1 a7ef235dad + 8fc192df08)
+Your 10:35 ask. `sessions.messages{tool_preview_chars}` (1..65536; None = whole) cuts long generic tool outputs as
+main's SQL does (tests/differential/test_tool_previews_vs_main.py: 17 rows equal to main's projection); each cut
+part is followed by a `ToolOutputCut {call, chars, bytes}` part (rw/desktop-v1 85e34fa997); `sessions.message{session, message}` reads one row whole. The
+desktop asks 2048 per page and draws main's preview bar + Show all. The decision is one module,
+`hermes/store/tool_preview.py`, used by the REST grammar too. Your page-bytes budget can go into
+tests/integration/test_rpc_scale_budgets.py now (the content is still read whole from SQLite, then cut in Python;
+main cuts inside SQL: if your budget is on read time rather than bytes sent, say so and I move the cut into SQL).
+- 15:20 MP11 recorded (top). pin2 (164 files): 5 failures. test_profile_runtime_ownership[ToolStarted] fails at
+  e34797b15c too (base). Four were mine to explain: test_rpc_stop_holds x3 + test_rpc_turn_claim instructions: their
+  gated bodies said "parked" before storing the conversation row, and the next send's `exists` raced that write (the
+  one lock hid it). b33c409c97d: parked = row stored; 3 runs green. The product window (Live.send admits durably only
+  `if exists`) told to core-v1 (core-v1.md "From scale" 15:30). 20a63ed44c: the get_prompted wait uses
+  tests.integration.waiting.until (my own sleep loop had raised slop test_sleep 31 -> 32). checks17 at 20a63ed44c ALL
+  CLEAN but the renderer-casts base row. Integration moved to c2d5d582d4 (batch 21: users MP15, desktop-v1 MP9 ...;
+  MP10 not landed): merged into rw/scale-pin -> e2edeffeeb (clean; just install); budgets + readers + rpc live
+  properties + sweep + maintenance green there. rw/scale and rw/scale-next fast-forwarded to e2edeffeeb (full4 waiter
+  tests it). fx-pin deleted.
+  RUNNING detached: tmp/scale/scripts/mp12.sh (builds; checks18 + area12 = 294 store/session/rpc/gateway files in 4
+  shards, both before the bench; then final15 five surfaces). Progress logs/mp12.log. DO NOT edit wt2/scale until it
+  ends. Then record MP12 = rw/scale e2edeffeeb.
+- 15:45 rw/scale-pin 9c0ca985bf (tests only, after e2edeffeeb which mp12 is measuring): 3 more reader tests (open
+  transaction rolled back on give; store closed mid-read; descriptor limit -> writer's connection), each red on its
+  mutation. Subsystem pass for the reader pool: main fixes replayed = 8bef4ccb93 (long read off the mutex: 2 tests),
+  #98573 (process ceiling + descriptor limit), _READ_POOL_WAIT_S fallback, #100436 (query_only, not mode=ro: by
+  design, not replayable); branch coverage of Readers + Database.read/maintain 75/80 lines, 2 branches missed
+  (tmp/scale/cov2); db.py overall 72% (users' link-safety code not exercised by these files); three shuffled
+  single-process runs (seeds 11/22/33: readers + scale budgets + history sweep) green, 0 threads left.
+- 16:55 MP12 on HOLD (top) until the clean area run: review found (1) a profile whose process permits are all held
+  by other files' idle readers paid READER_WAIT (0.5 s) on every read; (2) readers must only serve a WAL file (main's
+  _holder.py; a `database.journal_mode: delete` file would have its commits held off by a long read). Fixed in
+  2d61e6f456 (+ test; mutations: WAL check off -> red; READER_WAIT 1000 s -> ceiling test green with the fix, hangs
+  without it). MY SLIP: I ran mutations in wt2/scale-pin while area13 ran from that tree, so area13 is void (killed).
+  From it, test_rpc_context x1 was real: a BEGIN through one read no longer spans the next (and a total_changes check
+  read a reader's 0): 02302eb6fc adapts both tests (writer's connection via maintain; a one-connection store as
+  inspect_history's). Others there: TUI e2e = TUI not built in scale-pin (green after build); gateway_profiles green
+  alone. area12 non-pool failures: test_gateway_stream_close x2 fails with readers=0 too (base: check integration's
+  full run 18), telegram redirect + receipts prune + terminal_synth (timeouts) green alone, ts02 linear = load.
+  Write-through-read scan (tmp/scale/dbg/read_writes.py: lambdas and named callables, depth 2; finds both pre-fix
+  cases): none in rw/scale-pin nor in a trial merge with batch 22 (rw/scale-trial-b22 53064aa981 in wt2/scale-open,
+  clean merge; readers, budgets, sweep, maintenance, retention, retirement, rpc live properties, state_indexes,
+  gateway-api differential: green). rw/scale + rw/scale-next fast-forwarded to 02302eb6fc.
+  RUNNING: tmp/scale/scripts/mp12b.sh (checks19 + area14 = all 294 files, 2 h cap; logs/mp12b.log). DO NOT edit
+  wt2/scale until it ends; edits go to wt2/scale-pin, never while a run reads it.
+- 17:05 RPC bench at 02302eb6fc on fx-3000b (WAL; runs/pin-rpc3, while area14 runs): 0 breaches, open longest as the
+  desktop does 48 ms (800 ms ceiling), newest page 9 ms, first sidebar page 367 ms / 12.

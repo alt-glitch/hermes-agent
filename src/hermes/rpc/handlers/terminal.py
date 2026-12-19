@@ -16,6 +16,10 @@ silence (`speech/voice_mode_transcript.py`). `peek` reports the take's phase and
 `voice.play`: a reply read aloud on this machine's speakers (the classic REPL's `/voice tts`); a take starting
 silences it first, so the person can cut in (`main` #40010).
 
+`system.battery`: this machine's battery for the status line (`display.battery`, `/battery`), as `main`'s
+`agent/battery.py` reads it through psutil: a percent clamped to 0-100, whether it is plugged in, and the colour
+bucket; anything unreadable (no battery, no sensor on this platform) is `available: false`, never an error.
+
 `shell.exec`: the terminal's `!command`, as `main`'s TUI gateway runs it (`tui_gateway/methods_tools.py`
 `shell.exec`): a person typed it, so it runs in a shell (pipes and redirects are the feature) in the terminal's
 working directory, for at most 30 seconds, without the credentials this server holds; a command the
@@ -28,6 +32,8 @@ import subprocess
 import threading
 import time
 from typing import TYPE_CHECKING, Literal
+
+import psutil
 
 from hermes.core import skins
 from hermes.core.i18n import Strings
@@ -191,7 +197,36 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.VOICE_PLAY)(machine.play)
     handlers.add(m.SKIN_GET)(skin)
     handlers.add(m.I18N_CATALOG)(catalog)
+    handlers.add(m.SYSTEM_BATTERY)(battery)
     handlers.add(m.SHELL_EXEC)(shell_exec)
+
+
+# A discharging battery's colour by its level, first bound that holds (main's _LEVEL_CATEGORIES).
+_LEVELS: tuple[tuple[int, Literal["critical", "bad", "warn"]], ...] = ((10, "critical"), (20, "bad"), (50, "warn"))
+
+
+def battery(call: Call[Services], params: m.Empty) -> m.Battery:
+    try:
+        reading = psutil.sensors_battery()
+    except (AttributeError, OSError, RuntimeError):   # no sensor API on this platform or build
+        reading = None
+    if reading is None:
+        return m.Battery(available=False)
+    try:
+        percent: int | None = max(0, min(100, round(float(reading.percent))))
+    except (TypeError, ValueError, OverflowError):
+        percent = None
+    plugged = None if reading.power_plugged is None else bool(reading.power_plugged)
+    return m.Battery(available=True, percent=percent, plugged=plugged, category=battery_category(percent, plugged))
+
+
+def battery_category(percent: int | None, plugged: bool | None) -> Literal["good", "warn", "bad", "critical", "dim"]:
+    """The read-out's colour: unknown is dim, on AC power the level is no concern, else by level."""
+    if percent is None:
+        return "dim"
+    if plugged:
+        return "good"
+    return next((category for bound, category in _LEVELS if percent <= bound), "good")
 
 
 def skin(call: Call[Services], params: m.Empty) -> m.SkinLook:

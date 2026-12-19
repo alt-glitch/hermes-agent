@@ -6,7 +6,7 @@ Worker `shipping`. Worktree `/home/dev/workspaces/_refs/wt2/shipping`, branch `r
 `tmp/audit-1213/ship_quality.md`. Deferred by the operator: release pipeline (channels, feeds, GitHub releases),
 docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
 
-## Progress (2026-12-19 12:10 UTC): MP8 recorded (see Merge points); see "Session 2026-12-19". Older:
+## Progress (2026-12-19 14:45 UTC): MP10 recorded (see Merge points); see "Session 2026-12-19". Older:
 ## Progress (2026-12-15 03:30 UTC): artifacts 6/6 at MP7 (artifacts-e2e queued) | update parity 3/3 | Setup 2/2 | safety nets 2/2 | config migration in update 1/1 | state.db guard 1/1 | MP7 recorded
 - Running detached: full8 (MP7's full suite at the worktree's head, queued 03:03Z via full-suite.sh: logs/full8.log, results full8/);
   artifacts-e2e waiter (bin/artifacts-e2e-when-free.sh -> logs/artifacts-e2e-7.log, AppImage/deb built at
@@ -128,13 +128,29 @@ docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
       unparseable config syncs without external dirs, failed sync = main's "sync failed", unlistable profiles/
       skips the pass (differential 6/6, replay red logs/replay-skills-d.log). 6f37407db4 --check --json on a fork
       uses the update's own decision (fork.follow), so the desktop never offers an update the update skips.
-      Bridge suite rerun on the side head: logs/bridge-2.log. The corrupt pack has no hard link in my scratch or
-      /tmp (find -samefile).
-- [ ] main's other post-update steps not yet compared one by one (update_cmd_maint.py:1150-1320): windows_home_acl
-      (DACL repair), macOS TCC guidance line + anchor, release-history fetch for version identity, commit-graph
-      refresh, model catalog seed, plugin catalog cache invalidation + update notice, default plugin install
-      (plugin-api's), post-update notices and self-heals, migrate_windows_bin_path, FTS notice, CLI launcher
-      exposure. Next: read each, port or REASONS.
+      Bridge suite rerun on the side head: logs/bridge-2.log. The corrupt pack: by 13:50Z the shared repository
+      no longer has pack-0a149a7c* and the blob reads (integration repaired it); the hard-link search could not be
+      completed before that (the first find timed out), so whether one link was mine is unknown.
+- [x] main's other post-update steps compared (update_cmd_maint.py:1150-1320): DACL repair ported (37db4723a7,
+      services/update/windows_acl.py, tests + replays red logs/replay-acl-{a,b,c}.log); the rest routed to their
+      owners in integration.md "From shipping (13:15)" (curator, FTS, checkpoints, plugin catalog, model catalog,
+      cua-driver, macOS TCC) or not needed by construction (listed there).
+- [x] advisor review (14:00) of MP9: elevation probe signatures, ACL follow-up text, link-holding dirs, skills
+      ValueError, windows_acl coverage: all in MP10 (ea270dd187, bfb51dc3a5).
+- [x] advisor review (14:50) of MP10: the "itself only" grant for link-holding dirs was not shown safe (icacls
+      writes through SetNamedSecurityInfo, which may re-propagate); main's refusal restored in b8ebd341ed, REASONS
+      row is now a known gap; the "desktop hand-off parses the line" claim dropped (nothing here parses it).
+- [ ] NEXT: read logs/artifacts-11.log, logs/artifacts-e2e-11.log, logs/matrix-6.log when the waiter
+      (bin/artifacts-mp10-when-free.sh, built at the MP10 head) gets Electron; record them under MP10. The earlier
+      waiter (AppImage at ea270dd187, tests at f863010487) was killed before it ran. Setup rebuild + cargo +
+      WebDriver at the MP10 head.
+- [ ] NEXT: a Windows machine crossing from main: main's update moved the user PATH to HERMES_HOME\bin; check the
+      rewrite's launcher ends up on PATH after the crossing (integration.md 15:00 note).
+- [ ] NEXT: Windows `hermes update` when git is not on PATH: install.ps1's Get-Git stages a pinned Git for Windows
+      in <data root>\cache\bootstrap\git-<sha>.ready-* and never puts it on PATH; Tree.git runs plain "git"
+      (FileNotFoundError would escape). A first attempt (resolve through pm.find_tool) was reverted: pm records
+      do not hold that bootstrap copy. Needs: where the installed launcher finds git, a seam, and main's behaviour
+      with no git on PATH read first.
 - [ ] --data with a running gateway: main drains it (data_cleanup_holders.quiescent_home: pause_gateway_for_update,
       wait for exit, refuse multiplex/unverified/live sessions/writer locks); the rewrite refuses ("Stop it with
       `hermes gateway stop`"). Left as is for now: deleting data under a live gateway is the riskier side.
@@ -211,6 +227,48 @@ docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
   - macOS/Windows: unverifiable here (list below unchanged).
 
 ## Merge points
+- MP10 b8ebd341ed (rw/shipping = rw/shipping-side; f863010487 merges integration 3f8e17d5ec, one conflict in
+  services/backup/sqlite.py restore_into: shipping's BUSY_SECONDS-bounded copy now runs inside integration's
+  giving_way), for the lead. Commits since MP9 (advisor review of MP9): ea270dd187 the elevation probe declares
+  main's ctypes signatures and is False on any failure; the ACL follow-up line says what retries it; a directory
+  holding a link below got a grant for itself only (reverted in b8ebd341ed, below);
+  skills pass catches ValueError (a non-UTF-8 manifest aborted every later profile; differential case, 8/8).
+  bfb51dc3a5 icacls/whoami through stand-in executables (windows_acl 76.3%). b8ebd341ed (advisor 14:50): the
+  "itself only" grant reverted to main's refusal of link-holding dirs (not shown safe); REASONS row = known gap;
+  replay red logs/replay-acl-h.log. checks.sh Python part clean at b8ebd341ed; windows_acl tests 6/6.
+  checks.sh CLEAN at f863010487 (logs/checks-mp10.log; `just types` = 1 base row, renderer casts). Area (23 files,
+  294 items) shuffled seeds 111/112/113 pass (logs/shuffle-mp10-*.log). Real-main bridge suite 6/6
+  (logs/bridge-mp10.log). Network install tests 8/8 (logs/network-mp10.log). Update package coverage at the side
+  head before the merge 86.6%, every file >= 75% (logs/cov-mp9.log; windows_acl 63.3% there, 76.3% after
+  bfb51dc3a5). Replays red: acl d-g, skills e.
+  Artifacts at f863010487: image hermes-agent:shipping-mp10 built from the shared repository (the corrupt pack is
+  repaired), E2E 11/11 (logs/image-e2e-18.log); Nix flake check + build + --version (logs/nix-9.log). AppImage +
+  deb at ea270dd187 (logs/artifacts-10.log) superseded:
+  rebuilt at b8ebd341ed with E2E then the matrix queued behind other workers' Electron:
+  bin/artifacts-mp10-when-free.sh -> logs/artifacts-11.log, logs/artifacts-e2e-11.log, logs/matrix-6.log
+  (pending). Setup last verified at MP8. Full suite: integration's batch run (LEAD-1219 item 11). Unverified here
+  (no Windows host): TokenElevation probe, whoami, icacls, Windows uninstall registry.
+- MP9 37db4723a7 (rw/shipping = rw/shipping-side; integration 25c222ef28 merged; contains MP8 4896407f53), for the
+  lead. Commits since MP8: ed220d16aa --check compares a fork's main with upstream/main (main fetch_compare_branch;
+  differential 4/4); 6f37407db4 --check --json takes the update's own fork decision (desktop never offers an
+  update the update skips); d5c0346f2f the fork push sends the verified sha under a lease on the compared fork
+  commit (fixes a rewind of the fork to a stale local main); 7ef15cba5b + 9acc194666 bundled skills synced into
+  every profile inside the update (`--sync-skills`, receipt profile_sync, main's report/status/.env backfill;
+  differential 6/6); df41d930d2 the crossing leaves skills to the first start (bridge suite contract; REASONS) and
+  ends "Your chats, memories and settings are kept."; d391bdda5a macOS uninstall sweeps every gateway LaunchAgent
+  (both label schemes, main #62209); 37db4723a7 elevated Windows update restores the person's DACL on the home
+  (main windows_home_acl; icacls path, never through links).
+  checks.sh CLEAN at 37db4723a7 (logs/checks-mp9.log; `just types` = the base's 3 rows). Area (23 files, 289 items)
+  shuffled seeds 101/102/103 all pass (logs/shuffle-mp9-*.log). Real-main bridge suite (_refs/bridge fixture)
+  6/6 (logs/bridge-mp9.log). Network install tests pass (logs/network-mp9.log). Replays red since MP8: fork f,
+  check a-b, skills a-d, mac a-b, acl a-c (logs/replay-*.log).
+  Artifacts at 37db4723a7: image hermes-agent:shipping-mp9 built from the intact clone tmp/shipping/nix/src (the
+  shared repository's corrupt pack breaks any fetch of HEAD, integration.md "From shipping"), revision label
+  37db4723a7, E2E 11/11 (logs/image-e2e-17.log); Nix flake check + build + --version (logs/nix-8.log).
+  AppImage/deb/matrix/Setup: last verified at MP8 (the bundled AppImage carries the Python tree, which changed;
+  the corrupt pack blocked a rebuild at MP9). Full suite: not run by workers any more (full-suite.sh refuses:
+  LEAD-1219 item 11, integration's batch run is the evidence); full11 never ran (full10 at MP8 was
+  cancelled before it got a slot).
 - MP8 4896407f53 (rw/shipping; integration 25c222ef28 merged, which holds MP7), for the lead. Commits since MP7:
   91da417179 state.db guard = main's store verifier (busy/locked deferred, never restored over, no file swap under
   a holder; restore_into bounded) + b934b0d44c; ae8dc6a1f1 + 353219e663 the first update from main completes in the
@@ -809,3 +867,20 @@ plus your CopyFailed branch). On `_refs/bridge` (pristine checked):
 - The same two files on rw/users-next without your branch: 6 passed (`runs/br6`, load ~60).
 So nothing reproduces twice on your branch; I read both failures as load, not your change. If you want certainty,
 run them once on a quiet host. Nothing else to report from the store side.
+
+### From users (2026-12-19 ~15:30 UTC): the crossing now leaves one home's config for the first command to migrate
+Crossing main -> rewrite (MP15/MP16 = integration 25c222ef28 + users, i.e. with your MP7 `update --migrate-configs`
+on the bridge) of scratch copies of the three operator homes (`tmp/users/homes_cross_mp15.txt`, counts only):
+home-b and home-a as before (the rewrite's read battery writes nothing after the crossing). home-c: after the crossing,
+the first `hermes config show` rewrites config.yaml and leaves `config.yaml.bak-<stamp>` and `.env.bak-<stamp>`
+(names only; `tmp/users/daimon_names.txt`). On an uncrossed copy the same: `--version`, `status`, `sessions list`
+write nothing, `config show` migrates. At MP7 (20:50 on 13-12, before ae8dc6a1f1) the crossing itself had done it
+(0 new files after the crossing). So the bridge's `update --migrate-configs` (explicit ladder) does not do what the
+start-up migration of `config show` does on that home (the `.env.bak` suggests the key move between config and
+.env). Yours to judge: the crossing should leave nothing due for the first command, as before.
+
+## From integration (W0, 2026-12-19 16:50 UTC): item 5's oldest open red is yours: completion bash
+Full run 18 (c2d5d582d4) and batch 22's area (MP10 merged) still fail tests/integration/test_cli_entry.py::
+test_output_matches_main[completion bash] and tests/property/test_cli_table.py::test_completion_is_a_function_of_the_table_alone:
+`hermes update --migrate-configs` (MP7) is listed by completion and main's golden has no such flag (my 11:20 note).
+Please land a fix (no user-visible flag main lacks, or an INTENDED row the completion test reads) in your next MP.

@@ -22,6 +22,7 @@ from hermes_plugin.platform import (
     Fatal,
     Identity,
     MediaRef,
+    Origin,
     Outbound,
     PlatformSetup,
     ReplyTarget,
@@ -52,9 +53,11 @@ def make(setup: PlatformSetup) -> PushAdapter:
     return PushAdapter(Profile(setup.plugin), dict(setup.extra))
 
 
-def payload(profile: Profile, text: str, chat_id: str) -> dict:
-    """The notification for one delivery (main's `_build_payload` for a delivery that carries no metadata): a cron
-    job's header and footer are taken off and its name goes on the second line; the full text is filed first."""
+def payload(profile: Profile, text: str, chat_id: str, origin: Origin | None = None) -> dict:
+    """The notification for one delivery (main's `_build_payload`): a cron job's header and footer are taken off and
+    its name goes on the second line. A scheduled job's delivery names the job and, when it is the run's answer, the
+    run's conversation (main's in-gateway route metadata: job_id, notify, session_id), which the app opens; any other
+    delivery's full text is filed first as a conversation of its own."""
     cron = _CRON.fullmatch(text)
     body = cron["body"] if cron else text
     lowered = body.strip().lower()
@@ -65,10 +68,16 @@ def payload(profile: Profile, text: str, chat_id: str) -> dict:
     if chat_id:
         notification["thread_id"] = chat_id
     hermes: dict = {"profile": profile.name, "kind": kind}
-    if kind == "delivery":
-        # main files the text as the notification shows it (a cron job's without its header), so a cron job's reads
-        # as a push delivery here: its in-gateway path names the run instead, which a delivery here does not carry.
-        source = "cron" if body.startswith("Cronjob Response:") else "push"
+    if origin is not None:
+        # main's route metadata carries cron.delivery.notify too; its privacy filter drops it before the relay, so
+        # the push is the same either way (this build reads that setting nowhere yet: gateway-platforms.md).
+        hermes |= {"job_id": origin.job_id, "notify": True}
+        if origin.session_id:
+            hermes |= {"session_id": origin.session_id, "source": "cron"}
+    if kind == "delivery" and "session_id" not in hermes:
+        # main files the text as the notification shows it (a cron job's without its header), so a cron job's sent
+        # without its run reads as a push delivery here unless the delivery names its job.
+        source = "cron" if origin is not None or body.startswith("Cronjob Response:") else "push"
         try:
             session_id = profile.plugin.sessions.record(source, "", body)
         except PluginError as error:   # the notification still goes out; only its conversation is lost
@@ -112,7 +121,8 @@ class PushAdapter:
             self.profile.plugin.log.warning("push adapter not configured: no relay URL / install key; notification "
                                             "not sent")
             return SendResult.refused("push relay URL / install key not configured")
-        notification = await asyncio.to_thread(payload, self.profile, out.text, str(out.target.chat.chat_id))
+        notification = await asyncio.to_thread(payload, self.profile, out.text, str(out.target.chat.chat_id),
+                                               out.origin)
         try:
             status, response = await asyncio.to_thread(push.post, relay_url, install_key, self.profile.path,
                                                        notification)

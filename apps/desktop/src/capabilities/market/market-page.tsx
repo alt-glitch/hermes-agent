@@ -23,9 +23,9 @@ import { PageSearchShell, PageStickySecondaryControls } from '../../ui/page/page
 import { SearchField } from '../../ui/search-field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { useInventory } from '../inventory'
-import { Skills } from '../skills'
 import { Tools, visibleToolsets } from '../tools'
 import { PluginsMarket } from './plugins-market'
+import { SkillsMarket } from './skills-market'
 
 const skills = async (client: WireClient) => (await client.call('skills.list')).skills
 const tools = async (client: WireClient) => visibleToolsets((await client.call('tools.list')).toolsets)
@@ -71,15 +71,14 @@ const ScopeSelect = ({
   )
 }
 
-/** A tab this page still opens but no longer lists (Skills until its catalogue lands, Tools): the
- *  shared search in the bar's second row over the tab's own list. */
-const LegacyTab = ({ profile, tab }: { readonly profile: string; readonly tab: 'skills' | 'toolsets' }) => {
+/** A tab this page still opens but no longer lists (Tools): the shared search in the bar's second row
+ *  over the tab's own list. */
+const ToolsetsTab = ({ profile }: { readonly profile: string }) => {
   const { t } = useServices()
-  const installed = useInventory(profile, skills)
   const toolsets = useInventory(profile, tools)
   const [search, setSearch] = useState('')
   const needle = search.trim().toLowerCase()
-  const placeholder = t.t(tab === 'skills' ? 'catalog.searchSkills' : 'skills.searchToolsets')
+  const placeholder = t.t('skills.searchToolsets')
   return (
     <div className="capabilities-page">
       <PageStickySecondaryControls>
@@ -97,11 +96,7 @@ const LegacyTab = ({ profile, tab }: { readonly profile: string; readonly tab: '
           </div>
         </div>
       </PageStickySecondaryControls>
-      {tab === 'skills' ? (
-        <Skills catalog={installed} needle={needle} profile={profile} />
-      ) : (
-        <Tools catalog={toolsets} needle={needle} profile={profile} />
-      )}
+      <Tools catalog={toolsets} needle={needle} profile={profile} />
     </div>
   )
 }
@@ -147,8 +142,10 @@ const MarketView = ({
     >
       {tab === 'plugins' ? (
         <PluginsMarket catalog={extensions} changed={refreshContributions} profile={profile} />
+      ) : tab === 'skills' ? (
+        <SkillsMarket catalog={installed} profile={profile} />
       ) : (
-        <LegacyTab key={tab} profile={profile} tab={tab} />
+        <ToolsetsTab profile={profile} />
       )}
     </PageSearchShell>
   )

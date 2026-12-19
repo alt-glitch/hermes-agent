@@ -15,7 +15,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes_plugin.hooks import EVENTS, Block, CuratorEnd, Rewrite, SessionEnd, ToolAfter, ToolBefore
+from hermes_plugin.hooks import EVENTS, Block, CuratorEnd, Rewrite, SessionEnd, ToolAfter, ToolBefore, ToolStart
 
 from hermes.plugins.runtime.call import Failed, call
 from hermes.plugins.runtime.discover import has_any
@@ -172,7 +172,8 @@ def notify_sessions_end(home: Home, environ: Mapping[str, str], session_ids: Ite
 
 
 class ToolHookBridge:
-    """`tool.before` / `tool.after` in the shape the tool dispatcher asks for (`hermes.tools.ToolHooks`)."""
+    """`tool.before` / `tool.start` / `tool.after` in the shape the tool dispatcher asks for (`hermes.tools.ToolHooks`):
+    `tool.start` once the call runs (every hook, script and approval let it)."""
 
     def __init__(self, hooks: Hooks) -> None:
         self.hooks = hooks
@@ -185,6 +186,10 @@ class ToolHookBridge:
         if isinstance(answer, Block):
             return None, answer.reason
         return (dict(answer.args), "") if isinstance(answer, Rewrite) else (None, "")
+
+    def start(self, event: ToolStart) -> None:
+        if self.hooks.wants("tool.start"):
+            self.hooks.fire("tool.start", event)
 
     def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,
               duration_ms: int) -> str | None:

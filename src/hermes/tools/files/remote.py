@@ -10,48 +10,73 @@ import hashlib
 import json
 import os
 import posixpath
-import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
-from typing import Any
+from typing import Unpack
 
-from hermes.core import layout
+from hermes.core import layout, units
 from hermes.tools.device.backend import not_run
 from hermes.tools.device.route import NOT_RUN_EXIT
+from hermes.tools.exec.backends.contract import Finished
 from hermes.tools.exec.environment import Environment, in_sandbox, where
-from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
+from hermes.tools.files import batch, ledger, lint, patch, paths, posix, read, search, write
 from hermes.tools.files.instruction_match import Instruction
 from hermes.tools.files.review import Review, patterns
 from hermes.tools.files.v4a import Kind, Operation, parse
+from hermes.tools.files.worker import Expected, GuardSettings, PeerParams, PeerReply, PeerRequest
 from hermes.tools.registry.types import ToolContext
+
+# The interpreter the peer runs with there: `python3`, else `python` when it is Python 3 (main's
+# `_exec_python_snippet` order). Never a stand-in that is no interpreter: Windows' Store alias (it only points at the
+# Store) and macOS's /usr/bin/python3 without the command line tools (it opens their installer on the user's screen).
+# The peer's source comes first on stdin (one base64 line) and the request after it, so the command line stays short
+# (Windows caps one at 32,767 characters) and no shell or argument quoting touches the code.
+_LAUNCH = """__hermes_peer='import base64, sys
+exec(compile(base64.b64decode(sys.stdin.buffer.readline()), "peer", "exec"))'
+for __hermes_py in python3 python; do
+  __hermes_at=$(command -v "$__hermes_py") || continue
+  case $__hermes_at in */WindowsApps/*) continue ;; esac
+  if [ "$__hermes_at" = /usr/bin/python3 ] && [ -d /System/Library ] && ! xcode-select -p >/dev/null 2>&1; then
+    continue
+  fi
+  if [ "$__hermes_py" = python ] && ! "$__hermes_at" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null
+  then continue; fi
+  exec "$__hermes_at" -I -S -c "$__hermes_peer" "${HERMES_HOME:-$HOME/.hermes}"
+done
+echo __HERMES_NO_PYTHON__
+exit 127"""
+_NO_PYTHON = b"__HERMES_NO_PYTHON__"
 
 
 @cache
-def _program() -> str:
+def _source() -> bytes:
     code = "from __future__ import annotations\n" + "\n".join(
         Path(__file__).with_name(f"{name}.py").read_text(encoding="utf-8")
         for name in ("page", "instruction_match", "completion", "worker"))
-    return "exec python3 -I -S -c " + shlex.quote(code) + ' "${HERMES_HOME:-$HOME/.hermes}"'
+    return base64.b64encode(code.encode("utf-8")) + b"\n"
 
 
 def _sha(file: batch.File) -> str:
     return hashlib.sha256(file.data).hexdigest()
 
 
-def _expected(file: batch.File | None) -> dict[str, object]:
+def _expected(file: batch.File | None) -> Expected:
     if file is None:
         return {"absent": True}
     if file.link:
         return {"link": file.link}
     if file.oversized:
-        return {"oversized": file.oversized}
+        return {"oversized": list(file.oversized)}
     return {"sha": _sha(file)}
 
 
-def _version(result: dict[str, Any], digest: str) -> ledger.Version:
-    dev, ino, size, mtime, ctime = result["version"]
+def _version(result: PeerReply, digest: str) -> ledger.Version:
+    version = result.get("version")
+    if not isinstance(version, list) or len(version) != 5:
+        raise ValueError("The terminal backend returned no file identity.")
+    dev, ino, size, mtime, ctime = version
     return dev, ino, size, mtime, ctime, bytes.fromhex(digest)
 
 
@@ -75,7 +100,7 @@ class Peer:
             return posixpath.join("/workspace", *local.relative_to(self.ctx.cwd).parts)
         return raw
 
-    def _guard(self) -> dict[str, object]:
+    def _guard(self) -> GuardSettings:
         roots = self.ctx.environ.get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep)
         return {
             "env": sorted(layout.PROJECT_ENV_NAMES), "files": layout.CREDENTIAL_FILES,
@@ -86,33 +111,54 @@ class Peer:
             "sockets": sorted(paths._SENSITIVE_EXACT), "roots": [self._name(root) for root in roots if root],
         }
 
-    def request(self, action: str, raw: str, **params: object) -> dict[str, Any]:
+    def request(self, action: str, raw: str, **params: Unpack[PeerParams]) -> PeerReply:
         ctx = self.ctx
         ctx.cancel.check()
         cwd = where(self.env, ctx.state)
-        body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
-        done = self.env.backend.run(_program(), cwd="/", timeout=3 if action == "complete" else 60,
-                                    stop=lambda: ctx.cancel.is_set,
-                                    stdin=json.dumps(body).encode("ascii"))
+        body: PeerRequest = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
+        timeout = units.seconds(3 if action == "complete" else 60)
+        if self.env.python_peer and action != "search":   # a search runs ripgrep or grep there: shell commands
+            done = self._run(_LAUNCH, timeout, _source() + json.dumps(body).encode("ascii"))
+            if done.returncode == 127 and done.output.strip().endswith(_NO_PYTHON):
+                self.env.python_peer = False   # none there: shell commands answer from now on (main's way)
+            else:
+                result = self._answer(done)
+        if action == "search" or not self.env.python_peer:
+            result = posix.respond(body, partial(self._shell, timeout))
+        if result.get("error"):
+            raise ValueError(str(result["error"]))
+        if not isinstance(result.get("path"), str) or not posixpath.isabs(result["path"]):
+            raise ValueError("The terminal backend did not resolve the file path.")
+        return result
+
+    def _run(self, script: str, timeout: units.Seconds, stdin: bytes | None) -> Finished:
+        ctx = self.ctx
+        done = self.env.backend.run(script, cwd="/", timeout=timeout, stop=lambda: ctx.cancel.is_set, stdin=stdin)
         ctx.cancel.check()
         if done.timed_out or done.interrupted:
             raise ValueError("File operation timed out or was interrupted in the terminal environment.")
         if done.returncode == NOT_RUN_EXIT and not_run(text := done.output.decode("utf-8", "replace")):
             raise ValueError(text.strip())
+        return done
+
+    def _answer(self, done: Finished) -> PeerReply:
+        """The Python peer's reply."""
         if done.returncode:
-            raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}. "
-                             "File tools require Python 3.9 or newer inside the terminal environment.")
+            raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}.")
         try:
             result = json.loads(done.output)
         except ValueError as exc:
             raise ValueError("The terminal backend returned an incomplete file response.") from exc
         if not isinstance(result, dict):
             raise ValueError("The terminal backend returned an invalid file response.")
-        if result.get("error"):
-            raise ValueError(str(result["error"]))
-        if not isinstance(result.get("path"), str) or not posixpath.isabs(result["path"]):
-            raise ValueError("The terminal backend did not resolve the file path.")
         return result
+
+    def _shell(self, timeout: units.Seconds, script: str, stdin: bytes | None) -> bytes:
+        """Run one of `posix`'s scripts there; its stdout."""
+        done = self._run(script, timeout, stdin)
+        if done.returncode:
+            raise ValueError(f"File operation exited with code {done.returncode} in {self.env.backend.name}.")
+        return done.output
 
     def page(self, args: Mapping[str, object]) -> str:
         raw = str(args.get("path") or ".")
@@ -145,7 +191,11 @@ class Peer:
             if not q.pattern:
                 return paths.error("search_files is missing required argument(s): pattern.")
             words, fetch, warning = search.content_flags(q)
-        result = self.request("search", raw, words=words, fetch=fetch, listing=q.mode == "files_only")
+        multiline = "--multiline" in words
+        result = self.request("search", raw, words=words, fetch=fetch, listing=q.mode == "files_only",
+                              query={"target": q.target, "pattern": q.pattern, "mode": q.mode, "context": q.context,
+                                     "file_glob": q.glob, "glob": words[2] if q.target == "files" else None,
+                                     "multiline": multiline})
         rows = search._parsed(result["lines"], q, None, warning)
         if "matches" in rows:
             rows["matches"] = [(path, n, paths.redact_file_text(text, path, self.ctx))
@@ -183,13 +233,14 @@ class Peer:
     def _publish(self, change: batch.Change, approved: Review) -> dict[str, str] | None:
         target, before, after = change.target, change.before, change.after
         op = target.op
-        params: dict[str, object] = {"entry": op.kind != Kind.UPDATE, "resolved": str(target.path),
-                                   "expected": _expected(before)}
+        params: PeerParams = {"entry": op.kind != Kind.UPDATE, "resolved": str(target.path),
+                              "expected": _expected(before), "approved": approved.targets}
         if after is not None:
             params["data"] = base64.b64encode(after.data).decode("ascii")
-        elif target.destination is not None:
-            params.update(destination=self._name(op.destination), resolved_destination=str(target.destination))
-        result = self.request("apply", op.path, approved=approved.targets, **params)
+        elif target.destination is not None and op.destination is not None:
+            params["destination"] = self._name(op.destination)
+            params["resolved_destination"] = str(target.destination)
+        result = self.request("apply", op.path, **params)
         if target.destination is None:
             write.record_edit(self.ctx, target.path, before.text if before else "", after.text if after else "",
                               host=False)

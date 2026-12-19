@@ -189,8 +189,8 @@ describe('the new terminal UI against the real backend', () => {
       db.close()
     }
     pty.write('\x18')
-    // The frame opens at once; wait for the rows to arrive into it.
-    await waitFor(pty, /Sessions[\s\S]*TODAY/)
+    // The frame opens at once on the rows last listed (before these were written); wait for the new listing.
+    await waitFor(pty, /Sessions[\s\S]*TODAY[\s\S]*Other draft 251/)
     // The ordinary list also continues at its lower edge.
     pty.write('\x1b[A')
     await waitFor(pty, /▌.*Other draft 53\s/, 5000)
@@ -303,6 +303,40 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'Deployed after all.', 30_000)
   }, 60_000)
 
+  // What `/terminal-setup`'s VS Code bindings send (main lib/terminalSetup.ts), as raw bytes: Ctrl+Enter and Cmd+Enter
+  // a new line, Cmd+Z undo, Shift+Cmd+Z redo, Cmd+C with nothing selected nothing at all (never Ctrl+C's quit).
+  test("the IDE bindings' keys edit the draft as main's terminal UI does, and the message sent is what shows", async () => {
+    const { world, pty } = await start('ide-keys', [{ text: 'got the lines' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'one')
+    pty.write('\x1b[13;5u') // Ctrl+Enter
+    await type(pty, 'two')
+    pty.write('\x1b[13;9u') // Cmd+Enter
+    await type(pty, 'three')
+    pty.write('\x1b[13;2u') // Shift+Enter
+    await type(pty, 'four')
+    await waitFor(pty, /four/)
+    pty.write('\x1b[122;9u') // Cmd+Z: the last word typed goes
+    await waitFor(pty, screen => !screen.includes('four') && screen.includes('three'))
+    pty.write('\x1b[122;10u') // Shift+Cmd+Z: it comes back
+    await waitFor(pty, /four/)
+    pty.write('\x1b[99;13u') // Cmd+C, nothing selected
+    await type(pty, '!')
+    await waitFor(pty, /four!/)
+    pty.write('\r')
+    await waitFor(pty, 'got the lines')
+    const users = readFileSync(world.requests, 'utf8')
+      .split('\n')
+      .filter(line => line.includes('chat/completions'))
+      .flatMap(
+        line =>
+          (JSON.parse(line) as { body: { messages: { role: string; content: unknown }[] } }).body.messages,
+      )
+      .filter(m => m.role === 'user')
+      .map(m => String(m.content))
+    expect(users.at(-1)).toBe('one\ntwo\nthree\nfour!')
+  }, 60_000)
+
   // The old bundle's own input parser proved these with its unit tests; the terminal UI reads keys with OpenTUI's,
   // so they are proved here, through a real terminal, on what the user types reaching the model.
   test('a paste whose end marker arrives in two reads, and a character split across reads, arrive whole', async () => {
@@ -340,16 +374,23 @@ describe('the new terminal UI against the real backend', () => {
     expect(sent).toContain('pasted line 11')
   }, 60_000)
 
-  test('a slash command the server runs shows its output', async () => {
-    const { pty } = await start('help', [{ text: 'the model answered' }])
+  test('a slash command the server runs shows its output; a bare /help ends with the keys', async () => {
+    const { world, pty } = await start('help', [{ text: 'the model answered' }])
     await waitFor(pty, '● ')
     await type(pty, '/help\r')
-    await waitFor(pty, /· .+/)
-    // A command is run, never sent to the model as a message (Enter on an open completion list once was).
-    await Bun.sleep(1500)
-    expect(await text(pty)).not.toContain('the model answered')
+    // The registry's answer, then this terminal's own section and keys (main's Ink /help: "TUI", "Hotkeys").
+    await waitFor(pty, /\{!<cmd>\} +- interpolate shell output inline/)
+    const shown = await text(pty)
+    expect(shown).toMatch(/── Hotkeys ──\s*\n\s*Ctrl\+C +- clear draft/)
     // Asked-for text is printed in full (into the transcript), never folded behind `… N more lines`.
-    expect(await text(pty)).not.toContain('more lines')
+    expect(shown).not.toContain('more lines')
+    // A command is run, never sent to the model as a message (Enter on an open completion list once was): what the
+    // model sees starts with the message typed after it (a title request may follow), and /help is in none of it.
+    await type(pty, 'hello\r')
+    await waitFor(pty, 'the model answered')
+    const sent = (await Bun.file(join(world.root, 'requests.jsonl')).text()).trim().split('\n')
+    expect(sent[0]).toContain('hello')
+    for (const request of sent) expect(request).not.toContain('/help')
   }, 60_000)
 
   test('Ctrl+R finds an earlier prompt and Enter puts it in the composer', async () => {
@@ -899,8 +940,11 @@ test('wake word: /wake on listens and saves it; the phrase opens a new conversat
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/wake_word:[\s\S]*enabled: true/)
   // the stand-in microphone's voice is the phrase: a new conversation, then a take of what follows, quiet while
   // it is answered (the barge take), then the stop phrase
-  // (the listener, open already, hears the first line; each stream opened after takes one off)
-  writeFileSync(mic, 'speech\nsilence\nspeech\n')
+  // (the listener, open already, hears the first line; each stream opened after takes one off). The first line is
+  // `forever`, not `speech`: the listener's stream opened at /wake on, and `speech` is voice only in a stream's first
+  // ten blocks (0.2 s), so a host slower than that between /wake on and this write never heard the phrase. The
+  // take that pops it then runs to max_recording_seconds (3 s) instead of ending at silence.
+  writeFileSync(mic, 'forever\nsilence\nspeech\n')
   await waitFor(pty, 'Lights are on.', 60_000)
   const screen = await text(pty)
   expect(screen).not.toContain('Hello there.')
@@ -953,6 +997,124 @@ test("main's retired names point at /verbose; /verbose density switches compact 
   await waitFor(pty, 'usage: /verbose density [on|off|toggle]')
   await type(pty, '/verbose details expanded\r')
   await waitFor(pty, 'details: tool results in full')
+}, 60_000)
+
+test('/statusbar battery says what this machine reads and keeps the read-out on; /battery is a retired name', async () => {
+  const { pty, world } = await start('battery', [])
+  await waitFor(pty, '● ')
+  // what this host reads (a laptop: its battery; a server: none), in main's words either way
+  await type(pty, '/statusbar battery status\r')
+  const said = await waitFor(
+    pty,
+    /battery indicator off — (currently (⚡|🔋) \d+%|no battery detected on this machine)/u,
+  )
+  expect(said).toMatch(/battery indicator off — /)
+  await type(pty, '/sb battery on\r')
+  await waitFor(pty, 'battery indicator on')
+  const config = join(world.home, 'config.yaml')
+  for (const deadline = Date.now() + 10_000; !/battery: true/.test(readFileSync(config, 'utf8'));) {
+    if (Date.now() > deadline) throw new Error(readFileSync(config, 'utf8'))
+    await Bun.sleep(50)
+  }
+  await type(pty, '/statusbar battery sideways\r')
+  await waitFor(pty, 'usage: /statusbar battery [on|off|status]')
+  await type(pty, '/battery\r')
+  await waitFor(pty, '`/battery` is now `/statusbar battery`.')
+  await type(pty, '/statusbar battery\r')
+  await waitFor(pty, 'battery indicator off')
+}, 60_000)
+
+test("in VS Code's terminal: main's hint at start, and /terminal-setup writes the bindings to the IDE's file", async () => {
+  // a scratch HOME (the world's) and only the variable VS Code sets: never the person's own settings
+  const { pty, world } = await start('terminal-setup', [], { TERM_PROGRAM: 'vscode' })
+  await waitFor(pty, 'Detected vscode terminal · run /terminal-setup for best Cmd+Enter / undo parity')
+  await type(pty, '/terminal-setup emacs\r')
+  await waitFor(pty, 'usage: /terminal-setup [auto|vscode|cursor|windsurf]')
+  await type(pty, '/terminal-setup\r')
+  await waitFor(pty, 'restart the IDE terminal for the new keybindings to take effect')
+  expect(await text(pty)).toContain('Added 5 VS Code terminal keybindings in')
+  const file = join(world.root, 'user', '.config', 'Code', 'User', 'keybindings.json')
+  const written = JSON.parse(readFileSync(file, 'utf8')) as { key: string }[]
+  expect(written.map(b => b.key)).toEqual(['shift+enter', 'ctrl+enter', 'cmd+enter', 'cmd+z', 'shift+cmd+z'])
+  await type(pty, '/terminal-setup vscode\r')
+  await waitFor(pty, 'VS Code terminal keybindings already configured.')
+}, 60_000)
+
+test("main's Ink-only commands left out: each says so plainly, and nothing runs or is written", async () => {
+  const { pty, world } = await start('left-out', [])
+  await waitFor(pty, '● ')
+  const cases: [string, string][] = [
+    [
+      '/connectors',
+      '`/connectors` is not in this version of the terminal. Manage connector accounts with `hermes connectors` or in the desktop.',
+    ],
+    [
+      '/replay list',
+      "`/replay` is not in this version of the terminal. This session's subagents, running and finished: /agents.",
+    ],
+    ['/replay-diff 1 2', '`/replay-diff` is not in this version of the terminal.'],
+    [
+      '/widgets-reload',
+      '`/widgets-reload` is not in this version of the terminal. Widget apps are not loaded here; nothing in tui-widgets was changed.',
+    ],
+  ]
+  for (const [line, said] of cases) {
+    await type(pty, `${line}\r`)
+    await waitFor(pty, screen => screen.replace(/\s+/g, ' ').includes(said))
+  }
+  for (const untouched of ['spawn-trees', 'tui-widgets'])
+    expect(existsSync(join(world.home, untouched))).toBe(false)
+}, 60_000)
+
+test('a message not typed (`hermes -q`) that `hermes pause` holds stays pending; Alt+K sends it after resume', async () => {
+  const { pty, world } = await start('paused-seed', [{ text: 'Sent after resume.' }], {
+    HERMES_TUI_QUERY: 'deploy it',
+  })
+  // paused before the UI is up, so its launch message meets the hold
+  const estop = join(world.home, 'ESTOP')
+  writeFileSync(
+    estop,
+    JSON.stringify({ engaged_at: '2026-12-13T00:00:00+00:00', reason: 'maintenance window' }),
+  )
+  await waitFor(pty, screen =>
+    screen.replace(/\s+/g, ' ').includes('run `hermes resume` to pick things back up.'),
+  )
+  expect(await text(pty)).not.toMatch(/^❯ deploy it/m) // not put in the composer: it waits as an unsent message
+  await waitFor(pty, '[unconfirmed · Alt+K retry] deploy it') // and says so, with the key that sends it
+  rmSync(estop)
+  pty.write('\x1bk') // Alt+K: send the unsent message
+  await waitFor(pty, 'Sent after resume.')
+  const users = new Database(join(world.home, 'state.db'), { readonly: true })
+    .query("SELECT content FROM messages WHERE role = 'user'")
+    .all()
+  expect(users).toEqual([{ content: 'deploy it' }])
+}, 60_000)
+
+test("`hermes pause` holds a new message: main's words say so, the message is back in the composer, nothing ran", async () => {
+  const { pty, world } = await start('paused', [{ text: 'After resume.' }])
+  await waitFor(pty, '● ')
+  // what `hermes pause --reason …` writes (tests/e2e/test_rpc_pause.py)
+  const estop = join(world.home, 'ESTOP')
+  writeFileSync(
+    estop,
+    JSON.stringify({ engaged_at: '2026-12-13T00:00:00+00:00', reason: 'maintenance window' }),
+  )
+  await type(pty, 'deploy it\r')
+  const held = await waitFor(pty, screen =>
+    screen.replace(/\s+/g, ' ').includes('run `hermes resume` to pick things back up.'),
+  )
+  expect(held.replace(/\s+/g, ' ')).toContain('Hermes is paused (maintenance window). New work is on hold;')
+  expect(held).toMatch(/❯ deploy it/)
+  expect(existsSync(world.requests) ? readFileSync(world.requests, 'utf8') : '').not.toContain('deploy it')
+  rmSync(estop)
+  pty.write('\r') // after `hermes resume`: Enter sends it, once
+  await waitFor(pty, 'After resume.')
+  // stored once: the held send left nothing behind, and the one after resume ran
+  const users = new Database(join(world.home, 'state.db'), { readonly: true })
+    .query("SELECT content FROM messages WHERE role = 'user'")
+    .all()
+  expect(users).toEqual([{ content: 'deploy it' }])
+  expect(await text(pty)).not.toContain('Hermes is paused')
 }, 60_000)
 
 test('/mouse turns mouse tracking off and on (main: a terminal keeps its own selection with it off)', async () => {
@@ -1028,10 +1190,10 @@ test('/mouse off is kept for the next launch (main saves display.mouse_tracking)
   }
 }, 60_000)
 
-test("/indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
+test("/statusbar indicator says and saves the busy indicator; a running turn shows main's kaomoji by default", async () => {
   const { pty, world } = await start('indicator', [{ text: 'slow answer '.repeat(60), chunk_delay: 0.05 }])
   await waitFor(pty, '● ')
-  await type(pty, '/indicator\r')
+  await type(pty, '/statusbar indicator\r')
   await waitFor(pty, 'indicator: kaomoji')
   await type(pty, 'go\r')
   const busy =
@@ -1051,9 +1213,11 @@ test("/indicator says and saves the busy indicator; a running turn shows main's 
   ]
   const more = ['ヽ(>∀<☆)☆', '٩(๑❛ᴗ❛๑)۶', '(⊙_⊙)', '(¬_¬)', '( ͡° ͜ʖ ͡°)', 'ಠ_ಠ']
   expect([...kaomoji, ...more].some(face => busy.trimStart().startsWith(face))).toBe(true)
-  await type(pty, '/indicator sparkles\r')
+  await type(pty, '/statusbar indicator sparkles\r')
   await waitFor(pty, 'usage: /statusbar indicator [ascii|emoji|kaomoji|unicode]')
-  await type(pty, '/indicator ascii\r')
+  await type(pty, '/indicator ascii\r') // main's retired name: the registry says what replaced it, nothing runs
+  await waitFor(pty, '`/indicator` is now `/statusbar indicator`.')
+  await type(pty, '/statusbar indicator ascii\r')
   await waitFor(pty, 'indicator → ascii')
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_status_indicator: ascii/)
 }, 60_000)
@@ -1149,6 +1313,10 @@ test('/new asks first (the safe answer selected), a running turn is left running
   await waitFor(pty, 'new session started')
   await type(pty, 'write them\r')
   await waitFor(pty, 'Named answer.')
+  // The name is saved when the conversation is stored (its first turn.started), alongside the turn: wait until the
+  // status line shows it (the row's `session.updated`), not merely the answer, before reading the row. A loaded
+  // host read the row between the two and saw only the title derived from the message.
+  await waitFor(pty, /^● fake-model.*Release notes\s*$/m)
   const titles = new Database(join(world.home, 'state.db'), { readonly: true })
     .query('SELECT title FROM sessions WHERE title IS NOT NULL')
     .all()
@@ -1189,6 +1357,30 @@ test('/skin switches the look live and saves it; /theme says and sets light or d
   await type(pty, '/theme light\r')
   await waitFor(pty, 'theme → light')
   expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toMatch(/tui_theme: light/)
+}, 60_000)
+
+test("a skin file edited by hand repaints at once, as main's change watcher does; so does config.yaml, unless it does not read", async () => {
+  const { pty, world } = await start('skin-edit', [], {}, [100, 30], 'display:\n  skin: mine\n')
+  const skin = join(world.home, 'skins', 'mine.yaml')
+  mkdirSync(join(world.home, 'skins'), { recursive: true })
+  writeFileSync(skin, "name: mine\nbranding:\n  prompt_symbol: '✦'\n")
+  await type(pty, '/skin\r') // the profile read once the file is there
+  await waitFor(pty, /^✦ /m)
+  // a person edits the skin in their editor: no command, no restart
+  writeFileSync(skin, "name: mine\nbranding:\n  prompt_symbol: '◆'\n")
+  await waitFor(pty, /^◆ /m)
+  // and config.yaml: another skin by name
+  const config = join(world.home, 'config.yaml')
+  const good = readFileSync(config, 'utf8').replace('skin: mine', 'skin: ares')
+  writeFileSync(config, good)
+  await waitFor(pty, /^⚔ /m)
+  // a slip while editing: config.yaml is not YAML for a while. What is on screen stays (the watcher reads it
+  // within about two seconds of the edit; for four, the prompt must stay ares's, never fall back to the default ❯)
+  writeFileSync(config, `${good}display: [unclosed\n`)
+  for (const until = Date.now() + 4000; Date.now() < until; await Bun.sleep(100))
+    expect(await text(pty)).toMatch(/^⚔ /m)
+  writeFileSync(config, good.replace('skin: ares', 'skin: mine')) // fixed: read again
+  await waitFor(pty, /^◆ /m)
 }, 60_000)
 
 test("main's Ink-only diagnostics: /fortune daily is stable, /mem, /heapdump writes a snapshot and its sidecar", async () => {

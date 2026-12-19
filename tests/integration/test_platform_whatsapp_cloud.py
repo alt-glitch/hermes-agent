@@ -125,6 +125,29 @@ def test_a_rate_limit_is_waited_out_and_buttons_are_native(world: World) -> None
                   and m["text"]["body"].startswith("✨ Session reset! Starting fresh.")])
 
 
+def test_a_tapped_approval_is_answered_in_mains_words(world: World, tmp_path: Path) -> None:
+    """`main`'s WhatsApp Cloud after a tap (`_handle_exec_approval_tap`): the command runs and the chat is told
+    "✅ Approved." (a sent message cannot be edited)."""
+    target = tmp_path / "work" / "victim"
+    target.mkdir(parents=True)
+    standin, port, home, _log = world([
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]}, {"text": "Removed."}])
+    _log_says(home, "whatsapp_cloud connected as")
+    assert deliver(port, StandIn.payload(StandIn.message("delete it")), SECRET) == 200
+    card = wait(lambda: [m for m in standin.sent() if m["type"] == "interactive"], timeout=60)[0]["interactive"]
+    assert [b["reply"]["title"] for b in card["action"]["buttons"]] == ["✅ Approve", "❌ Deny"]
+    tap = StandIn.message("", type="interactive", interactive={
+        "type": "button_reply", "button_reply": card["action"]["buttons"][0]["reply"]})
+    del tap["text"]
+    assert deliver(port, StandIn.payload(tap), SECRET) == 200
+    for said in ("Removed.", "✅ Approved."):
+        wait(lambda said=said: [m for m in standin.sent() if m["type"] == "text" and m["text"]["body"] == said],
+             timeout=60)
+    texts = [m["text"]["body"] for m in standin.sent() if m["type"] == "text"]
+    assert texts.count("✅ Approved.") == 1
+    assert not target.exists()
+
+
 def test_media_in_by_id_and_out_by_upload(world: World, tmp_path: Path) -> None:
     chart = tmp_path / "chart.png"
     chart.write_bytes(b"\x89PNG\r\n\x1a\nfake")

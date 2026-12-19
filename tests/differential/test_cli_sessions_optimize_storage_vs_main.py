@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from main_tree import CHECKOUT, launcher, requires_main, venv
 from main_tree import hermes as main_hermes
-from test_cli_repl_vs_main import stop_daemons
+from pty_pair import stop_daemons
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.store.repair import fts_work
