@@ -647,6 +647,26 @@ run(
   },
 )
 
+run(
+  "a reply cut at the output cap reads as main's cut-off card, and Continue sends continue",
+  [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'echo never' } }], finish: 'length' },
+    { text: 'Picking up where I left off.' },
+  ],
+  async (w, window) => {
+    await sendPrompt(window, 'Write the long thing')
+    const card = '[data-slot=aui_error-card]'
+    await window.waitFor(`!!document.querySelector('${card}')`, 'the cut-off card', 60_000)
+    expect(await window.eval<string>(`document.querySelector('${card}').dataset.severity`)).toBe('degraded')
+    const actions = `[...document.querySelectorAll('${card} .aui-error-btn')].map(b => b.dataset.action)`
+    expect(await window.eval<string[]>(actions)).toEqual(['continue'])
+    await window.click(`${card} [data-action=continue]`)
+    await window.waitFor(has('Picking up where I left off.'), 'the continued reply', 60_000)
+    const sent = w.requests().findLast(({ body }) => body['stream'] === true)
+    expect(JSON.stringify(sent?.body['messages']).includes('"continue"')).toBe(true)
+  },
+)
+
 export const dragFile = async (window: AppWindow, file: string) => {
   const target = '[data-composer-input]'
   await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')

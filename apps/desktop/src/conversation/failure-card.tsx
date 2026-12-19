@@ -17,6 +17,7 @@ import {
   cardActions,
   cardKey,
   cardSeverity,
+  CUT_REPLY,
   diagnostics,
   modelForCopy,
   providerSettingsUrl,
@@ -106,7 +107,11 @@ export const FailureCard = ({
   const now = clock()
   const at = block.at
   const surface =
-    block.failure === null ? null : surfaceOf(block.failure, block.error, at ?? Math.floor(now / 1000))
+    block.failure !== null
+      ? surfaceOf(block.failure, block.error, at ?? Math.floor(now / 1000))
+      : block.outcome === 'truncated'
+        ? CUT_REPLY
+        : null
   const errorText = block.error ?? block.failure?.message ?? ''
   const { title, body } = cardText(t, surface, now)
   const severity = cardSeverity(surface, now)

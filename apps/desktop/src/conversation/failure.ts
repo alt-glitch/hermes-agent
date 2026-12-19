@@ -182,6 +182,18 @@ export const surfaceOf = (failure: TurnError, error: string | null, finishedAt: 
   }
 }
 
+/**
+ * A reply cut at the model's output cap ends `truncated`, not `failed`: main stamps it
+ * `failure_reason="truncated"` (provider layer, retryable) and draws it as this card, with Continue.
+ */
+export const CUT_REPLY: FailureSurface = {
+  layer: 'provider',
+  code: 'truncated',
+  retryable: true,
+  provider: '',
+  model: '',
+}
+
 /** Codes with words of their own in the catalog (`assistant.thread.errorCodes`). */
 export const ERROR_CODE_KEYS = [
   'auth',

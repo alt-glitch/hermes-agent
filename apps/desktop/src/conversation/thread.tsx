@@ -440,7 +440,7 @@ const BlockView = ({
     case 'response':
       return <ResponseView block={block} timings={timings} target={target} />
     case 'turn-end':
-      return block.outcome === 'failed' ? (
+      return block.outcome === 'failed' || block.outcome === 'truncated' ? (
         <FailureCard block={block} prompt={prompt} />
       ) : (
         <TurnEndView error={block.error} outcome={block.outcome} />
