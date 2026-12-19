@@ -475,6 +475,15 @@ def install_method(root: str, home: Home, environ: Mapping[str, str]) -> str:
     return "git" if _git_dirs(root) else "unknown"
 
 
+NIX_METHODS = frozenset({"nix", "nixos", "home-manager"})
+
+
+def method_update_command(method: str) -> str:
+    """`main`'s `recommended_update_command_for_method`: Nix's guidance, the image's or Termux's own command,
+    else `hermes update`."""
+    return NIX_UPDATE_MESSAGE if method in NIX_METHODS else _UPDATE_COMMANDS.get(method, "hermes update")
+
+
 def update_command(install: Install, home: Home, environ: Mapping[str, str]) -> str:
     method = install.method
     if managed_system(home, environ) in ("nixos", "home-manager") or method in ("nix", "nixos", "home-manager"):

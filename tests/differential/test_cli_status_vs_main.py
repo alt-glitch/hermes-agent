@@ -478,3 +478,46 @@ def test_doctor_in_a_container_matches_main(name: str, tmp_path: Path) -> None:
              if any(word in line for word in ("container", "Docker", "Podman", "SSH"))]
             for out, root in ((new[0], ours), (old[0], theirs))]
     assert rows[0] == rows[1], "\n".join((new[0].split("─" * 60)[-1], "----- main:", old[0].split("─" * 60)[-1]))
+
+
+PACKAGED_INSTALLS = {   # the home's .install_method stamp; docker counts only inside a container; hermes on PATH
+    "docker image": ("docker", {"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, True),
+    "docker image, no command": ("docker", {"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, False),
+    "termux apt": ("apt", {}, True),
+    "docker stamp on the host": ("docker", {}, True),
+}
+
+
+@pytest.mark.parametrize("name", list(PACKAGED_INSTALLS))
+def test_doctor_command_installation_of_a_packaged_install_matches_main(name: str, tmp_path: Path) -> None:
+    """An install the packaging owns (the image, Termux's APT): main's "Hermes command managed by <method>" row
+    (or its not-on-PATH warning and the method's own repair step) instead of the launcher and symlink rows."""
+    method, extra, on_path = PACKAGED_INSTALLS[name]
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    if on_path:
+        (tmp_path / "bin" / "hermes").write_text("#!/bin/sh\nexit 0\n")
+        (tmp_path / "bin" / "hermes").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin"), **extra}
+    seeded = prepare(tmp_path / "seeded", {".install_method": f"{method}\n"})
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    assert new[2] != 69, new[1]
+
+    def install_rows(out: str, root: Path) -> list[str]:
+        # The builds' own launchers live in different trees (outside the test's control); the per-package
+        # "Repair <dist>" steps follow the venv's installed extras, which differ between the two venvs.
+        text = re.sub(r"(Hermes entry point exists \().*?(\))", r"\1<BUILD>\2",
+                      out.replace(str(root), "<ROOT>").replace(str(tmp_path), "<TMP>"))
+        section = text.split("Command Installation", 1)[1].split("\n\n◆", 1)[0].split("\n◆", 1)[0]
+        steps = [re.sub(r"^  \d+\. ", "  N. ", line) for line in text.splitlines()
+                 if any(word in line for word in ("managed", "symlink", "recreate", "pkg upgrade", "on PATH"))
+                 and not re.match(r"^  \d+\. Repair ", line)]
+        return [*section.splitlines(), "--", *steps]
+
+    assert install_rows(new[0], ours) == install_rows(old[0], theirs), new[0]

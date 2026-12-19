@@ -22,6 +22,7 @@ from hermes.core.paths import expand_user
 from hermes.core.platform import container_in, is_termux
 from hermes.gateway import commands as gateway
 from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
+from hermes.services.install import NIX_METHODS, executing_root, install_method, method_update_command
 from hermes.store.maintenance import SHARED_FS, fstype, wal_reset_vulnerable
 from hermes.tools.exec import BACKENDS
 from hermes.tools.exec.policy import policy
@@ -63,6 +64,8 @@ ADVISORY = Advisory(
 DATABASES = ("state.db", "cron/executions.db", "gateway/discord_message_recovery.db", "projects.db",
              "response_store.db", "memory_store.db", "verification_evidence.db", "kanban.db")
 REPAIR = "Run `hermes pm repair`, then restart Hermes"
+# Installs whose `hermes` command the packaging owns (`main`'s nix methods, the image, Termux's APT).
+PACKAGED = NIX_METHODS | {"docker", "apt"}
 
 
 def refuse_unbuilt(f: Facts) -> None:
@@ -298,7 +301,7 @@ def certificates(r: Report, f: Facts) -> None:
         ssl.create_default_context()
     except Exception as error:
         r.fail("TLS default SSL context cannot be constructed", str(error),
-               manual=REPAIR + "; if TLS still fails, repair Python through the installation owner.")
+               manual=repair_hint(f) + "; if TLS still fails, repair Python through the installation owner.")
         return
     if platform_store:
         r.ok("TLS platform trust store configured; default SSL context available")
@@ -325,12 +328,39 @@ def required_packages(r: Report, f: Facts) -> None:
             r.ok(name)
         except PackageNotFoundError:
             if not marker.strip():  # a platform-gated one may simply not apply here
-                r.fail(name, "(missing)", issue=f"Repair {name}: {REPAIR}")
+                r.fail(name, "(missing)", issue=f"Repair {name}: {repair_hint(f)}")
     r.warn("Dashboard web surface", "(optional web extra not installed)")
+
+
+def install_kind(f: Facts) -> str:
+    """How this Hermes was installed (`main`'s `detect_install_method` for the running code)."""
+    return install_method(executing_root(), f.home, f.environ)
+
+
+def repair_hint(f: Facts) -> str:
+    """`main`'s `_python_repair_hint`: what repairs this install's Python environment."""
+    method = install_kind(f)
+    if method in NIX_METHODS:
+        return method_update_command(method)
+    if method in ("docker", "apt"):
+        return f"Run `{method_update_command(method)}`" + (", then recreate the Hermes container"
+                                                            if method == "docker" else "")
+    return REPAIR
 
 
 def command_installation(r: Report, f: Facts) -> None:
     r.section("Command Installation")
+    if (method := install_kind(f)) in PACKAGED:
+        # The packaging publishes `hermes` (the image, Nix, Termux): no launcher of ours to check or relink.
+        from hermes.core.platform import Search, which
+
+        command = which("hermes", Search.parse(f.environ.get("PATH", ""), f.environ.get("PATHEXT")))
+        if command:
+            r.ok(f"Hermes command managed by {method} ({command})")
+        else:
+            r.warn(f"Hermes command not on PATH ({method}-managed)")
+            r.manual.append(repair_hint(f))
+        return
     entry = Path(sys.executable).parent / "hermes"
     if not entry.is_file():
         r.warn("Hermes entry point not found", f"({entry})")
