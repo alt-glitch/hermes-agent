@@ -19,6 +19,7 @@ from typing import Any
 
 from hermes.core.endpoint import Endpoint
 from hermes.model import reasoning as rules
+from hermes.model.credentials.login.codex import account_headers
 from hermes.model.types import (
     ChatRequest,
     HttpRequest,
@@ -241,27 +242,8 @@ def _codex_identity(route: Route) -> list[tuple[str, str]]:
         headers = [("User-Agent", f"HermesAgent/{route.client_version}"), ("originator", "hermes-agent")]
     else:
         headers = [("User-Agent", "codex_cli_rs/0.0.0 (Hermes Agent)"), ("originator", "codex_cli_rs")]
-    claims = _jwt_claims(route.api_key.reveal()).get("https://api.openai.com/auth")
-    if isinstance(claims, Mapping):
-        if isinstance(account := claims.get("chatgpt_account_id"), str) and account:
-            headers.append(("ChatGPT-Account-ID", account))
-        residency = claims.get("chatgpt_data_residency") or claims.get("chatgpt_compute_residency")
-        if isinstance(residency, str) and residency.strip():
-            headers.append(("x-openai-internal-codex-residency", residency.strip()))
+    headers.extend(account_headers(route.api_key.reveal()).items())
     return headers
-
-
-def _jwt_claims(token: str) -> Mapping[str, Any]:
-    import base64
-
-    parts = token.split(".")
-    if len(parts) < 2:
-        return {}
-    try:
-        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
-    except ValueError:
-        return {}
-    return claims if isinstance(claims, Mapping) else {}
 
 
 # Reasoning -------------------------------------------------------------------------------------

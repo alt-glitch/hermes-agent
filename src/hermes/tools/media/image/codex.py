@@ -9,7 +9,6 @@ what was asked.
 """
 
 import base64
-import binascii
 import json
 import logging
 import struct
@@ -21,6 +20,7 @@ from typing import Any
 from hermes.core.endpoint import Endpoint
 from hermes.model import AuthStore, RouteRequest, resolve
 from hermes.model.credentials import jwt_expiry
+from hermes.model.credentials.login.codex import account_headers
 from hermes.tools.files.paths import read_block_error
 from hermes.tools.files.paths import resolve as resolve_path
 from hermes.tools.media.image.providers import SIZES, Request, failure, save, success
@@ -131,25 +131,7 @@ def identity(token: str, base: str) -> dict[str, str]:
         headers = {"User-Agent": f"HermesAgent/{_version()}", "originator": "hermes-agent"}
     else:
         headers = {"User-Agent": "codex_cli_rs/0.0.0 (Hermes Agent)", "originator": "codex_cli_rs"}
-    claims = _claims(token).get("https://api.openai.com/auth")
-    if isinstance(claims, Mapping):
-        if isinstance(account := claims.get("chatgpt_account_id"), str) and account:
-            headers["ChatGPT-Account-ID"] = account
-        residency = claims.get("chatgpt_data_residency") or claims.get("chatgpt_compute_residency")
-        if isinstance(residency, str) and residency.strip():
-            headers["x-openai-internal-codex-residency"] = residency.strip()
-    return headers
-
-
-def _claims(token: str) -> Mapping[str, Any]:
-    parts = token.split(".")
-    if len(parts) < 2:
-        return {}
-    try:
-        found = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
-    except (ValueError, binascii.Error):
-        return {}
-    return found if isinstance(found, Mapping) else {}
+    return headers | account_headers(token)
 
 
 def _version() -> str:
