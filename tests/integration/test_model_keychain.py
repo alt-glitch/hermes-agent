@@ -13,6 +13,7 @@ stdout, `password: ...` on stderr, exit 44 when there is none) and `-i` with an 
 import json
 import sys
 import time
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -122,6 +123,15 @@ class TokenEndpoint:
         return transport()(TokenRequest(moved, request.headers, request.body, request.timeout))
 
 
+@pytest.fixture
+def endpoint() -> Iterator[TokenEndpoint]:
+    """The token endpoint, stopped when the test ends (its serving thread outlived every run before)."""
+    served = TokenEndpoint()
+    yield served
+    served.server.shutdown()
+    served.server.server_close()
+
+
 def claude_row(home: Path) -> AuthStore:
     home.mkdir(parents=True, exist_ok=True)
     (home / "auth.json").write_text(json.dumps({"version": 1, "providers": {}, "credential_pool": {"anthropic": [
@@ -130,12 +140,13 @@ def claude_row(home: Path) -> AuthStore:
     return AuthStore.at(home)
 
 
-def test_a_refresh_writes_the_rotated_pair_back_into_the_item(tmp_path: Path, keychain: Keychain) -> None:
+def test_a_refresh_writes_the_rotated_pair_back_into_the_item(tmp_path: Path, keychain: Keychain,
+                                                               endpoint: TokenEndpoint) -> None:
     user = tmp_path / "user"
     user.mkdir()
     put_item(tmp_path, {"accessToken": "old", "refreshToken": "spent-me", "expiresAt": NOW_MS - 1000},
              subscriptionType="max")
-    store, endpoint = claude_row(tmp_path / "home"), TokenEndpoint()
+    store = claude_row(tmp_path / "home")
     grant = refresh(store, GrantRef("anthropic", "cc0001"), endpoint.post, force=True,
                     places=Places(tmp_path / "home", user, {}, keychain))
     assert grant.access_token == "new-access" and [b["refresh_token"] for b in endpoint.bodies] == ["spent-me"]
@@ -147,12 +158,13 @@ def test_a_refresh_writes_the_rotated_pair_back_into_the_item(tmp_path: Path, ke
 
 
 def test_an_unreadable_item_blocks_spending_claude_codes_token(tmp_path: Path, keychain: Keychain,
-                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+                                                               monkeypatch: pytest.MonkeyPatch,
+                                                               endpoint: TokenEndpoint) -> None:
     user = tmp_path / "user"
     put_file(user, {"accessToken": "old", "refreshToken": "claude-codes", "expiresAt": NOW_MS - 1000})
     put_item(tmp_path, {"accessToken": "old", "refreshToken": "claude-codes", "expiresAt": NOW_MS - 1000})
     monkeypatch.setenv("KEYCHAIN_BROKEN", "1")
-    store, endpoint = claude_row(tmp_path / "home"), TokenEndpoint()
+    store = claude_row(tmp_path / "home")
     with pytest.raises(RefreshUnavailable):
         refresh(store, GrantRef("anthropic", "cc0001"), endpoint.post, force=True,
                 places=Places(tmp_path / "home", user, {}, keychain))
