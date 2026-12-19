@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.integration.test_store_scale_budgets import LONG, build_home
+from tests.integration.test_store_scale_budgets import LONG, MESSAGES, build_home, full_scans
 
 REPO = Path(__file__).resolve().parents[2]
 HOOK = REPO / "scripts" / "bench" / "scale" / "hook"
@@ -96,18 +96,15 @@ def _shape(sql: str) -> str:
     return re.sub(r"\(\s*\?(\s*,\s*\?)+\s*\)", "(?…)", " ".join(sql.split()))
 
 
-def _scans(db: Path, events: list[dict[str, Any]], table: str = r"messages|messages_fts\w*") -> tuple[str, ...]:
+def _scans(db: Path, events: list[dict[str, Any]], table: str = MESSAGES) -> tuple[str, ...]:
     found = []
     with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
         for event in events:
             sql, args = event["sql"], event["args"]
             if not sql.lstrip().upper().startswith(("SELECT", "WITH")) or not isinstance(args, list | dict):
                 continue
-            if isinstance(args, list) and any(isinstance(a, str) and a.endswith("…") for a in args):
-                continue  # the tracer kept only the start of a long argument
-            for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}", args):
-                if re.match(rf"SCAN ({table})\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
-                    found.append(f"{row[3]}: {sql[:120]}")
+            # An argument the tracer cut short still binds: a plan does not read the values it is given.
+            found += full_scans(conn, sql, args, table)
     return tuple(found)
 
 
@@ -174,7 +171,9 @@ def test_a_deep_sidebar_page_costs_its_own_rows(calls: dict[str, list[Calls]]) -
 def test_a_search_keystroke_costs_its_page(calls: dict[str, list[Calls]]) -> None:
     [cost] = calls["a search keystroke"]
     assert len(cost.result["rows"]) == 50
-    assert cost.scans == () and cost.every_session == (), cost
+    # A title is matched anywhere in it (`title LIKE '%deploy%'`, as `main` matches it): that reads every session's
+    # title once a keystroke, and no index can answer it. Messages are read through the full-text index only.
+    assert cost.scans == (), cost
     # One snippet per row shown (50) and a few statements per chunk of matches: this build 70, 50 of one shape.
     assert cost.statements <= 50 + 40 and cost.repeated <= 50, cost
 

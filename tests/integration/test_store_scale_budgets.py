@@ -102,6 +102,29 @@ def _shape(sql: str) -> str:
     return re.sub(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b", "?", sql)
 
 
+MESSAGES = r"messages|messages_fts\w*"
+
+
+def full_scans(conn: sqlite3.Connection, sql: str, args: object, table: str) -> list[str]:
+    """The tables matching *table* that *sql* reads row by row: read off the statement's program (`EXPLAIN`), where a
+    cursor opened on a table's own b-tree, rewound to one end and stepped along it is a full scan. So an aliased table
+    (`messages m`, which the query plan calls `SCAN m`) counts; a common table expression, an index, a lookup by rowid
+    and a jump to the last row (`max(id)`) do not."""
+    roots = {page: name for name, page in conn.execute("SELECT name, rootpage FROM sqlite_master WHERE type = 'table'")
+             if re.fullmatch(table, name)}
+    cursors: dict[int, str] = {}
+    rewound: set[int] = set()
+    stepped: set[int] = set()
+    for _addr, opcode, p1, p2, *_ in conn.execute(f"EXPLAIN {sql}", args if isinstance(args, list | dict) else ()):
+        if opcode == "OpenRead" and p2 in roots:
+            cursors[p1] = roots[p2]
+        elif opcode in ("Rewind", "Last"):
+            rewound.add(p1)
+        elif opcode in ("Next", "Prev"):
+            stepped.add(p1)
+    return [f"SCAN {cursors[c]}: {sql[:120]}" for c in sorted(cursors.keys() & rewound & stepped)]
+
+
 def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
     """Run *action* (which reads through *db* as a caller does) with a statement trace and a step counter on the
     store's one connection. The lock is not held around the action: the action takes it itself."""
@@ -126,11 +149,8 @@ def measure[T](db: Database, action: Callable[[], T]) -> tuple[Cost, T]:
         for sql in statements:
             if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
                 continue
-            for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}"):
-                if re.match(r"SCAN (messages|messages_fts\w*)\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
-                    scans.append(f"{row[3]}: {sql[:120]}")
-                if re.match(r"SCAN sessions\b(?! USING)", row[3]):
-                    every_session.append(f"{row[3]}: {sql[:120]}")
+            scans += full_scans(conn, sql, (), MESSAGES)
+            every_session += full_scans(conn, sql, (), "sessions")
         return tuple(scans), tuple(every_session)
 
     # SQLite reports the full-text engine's own reads of its segment table as `-- ` lines: one per index segment,
