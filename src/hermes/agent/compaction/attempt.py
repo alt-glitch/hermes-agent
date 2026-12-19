@@ -59,6 +59,11 @@ class Result:
     error: str = ""
     cooldown: float = 0.0                      # seconds to hold automatic compaction (a failed summary)
 
+    @property
+    def aborted(self) -> bool:
+        """The summary failed and the rows are unchanged."""
+        return self.outcome is Outcome.ABORTED
+
 
 @dataclass(frozen=True, slots=True)
 class _Scan:

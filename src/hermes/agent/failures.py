@@ -115,6 +115,15 @@ def billing_guidance(route: Route) -> str:
     return "\n".join(lines)
 
 
+def internal_error(error: BaseException) -> str:
+    """A turn stopped by an error of the agent's own (`main`'s `local_processing_error`), its first line as the
+    details (`short_detail`, 200 characters)."""
+    lines = (str(error) or type(error).__name__).strip().splitlines()
+    first = lines[0] if lines else type(error).__name__
+    detail = first if len(first) <= 200 else first[:199] + "\u2026"
+    return _format(_copy()["site"]["local_processing_error"], {"detail": detail})
+
+
 def truncated(route: Route, *, partial: bool) -> str:
     return closed(_format(_copy()["site"]["truncated"], {"model": route.model}), partial)
 

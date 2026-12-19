@@ -49,4 +49,4 @@ __all__ = [
 # `processes.orphaned` are imported from their modules: they load the backends, which building a tool surface (it
 # imports this package) must not.
 __all__ += ["backends", "code", "egress", "environment", "foreground", "picker", "processes", "processes_tool",
-            "terminal"]
+            "spawn", "terminal"]

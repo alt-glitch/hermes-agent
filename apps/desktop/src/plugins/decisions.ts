@@ -7,6 +7,8 @@
  * explicit `false`s when no v2 record exists, as main migrates it.
  */
 
+import { s } from '@hermes/desktop-ipc'
+
 import type { KeyValue } from '../core/kv'
 import { createStore, type ReadStore } from '../core/store'
 
@@ -39,27 +41,20 @@ export type BuiltInFeature = keyof typeof BUILT_IN_FEATURES
 /** The features the Market lists. Radio has no build in this version yet; its stored choice is kept for it. */
 export const SHOWN_FEATURES: readonly BuiltInFeature[] = ['hermes-bots', 'kanban']
 
-const parse = (raw: string): unknown => {
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return null // a damaged record reads as no choices, as in main
-  }
-}
-
-/** Every explicit choice (absent = none). Values that are not booleans are not choices. */
+/** Every explicit choice (absent = none). Values that are not booleans are not choices; a damaged record
+ *  reads as no choices, as in main. */
 export const readDecisions = (kv: KeyValue): Readonly<Record<string, boolean>> => {
   const raw = kv.get(DECISIONS_KEY)
   if (raw !== null) {
-    const value = parse(raw)
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
-    return Object.fromEntries(Object.entries(value).filter(([, on]) => typeof on === 'boolean'))
+    const record = s.parseJsonText(s.jsonObject, raw)
+    if (!record.ok) return {}
+    return Object.fromEntries(
+      Object.entries(record.value).flatMap(([id, on]) => (typeof on === 'boolean' ? [[id, on]] : [])),
+    )
   }
   const legacy = kv.get(LEGACY_DISABLED_KEY)
-  const disabled = legacy === null ? null : parse(legacy)
-  return Array.isArray(disabled)
-    ? Object.fromEntries(disabled.filter(id => typeof id === 'string').map(id => [id, false]))
-    : {}
+  const disabled = legacy === null ? null : s.parseJsonText(s.someOf(s.string()), legacy)
+  return disabled?.ok ? Object.fromEntries(disabled.value.map(id => [id, false])) : {}
 }
 
 /** Whether each feature shows: the person's choice, else its default. */

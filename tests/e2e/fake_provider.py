@@ -12,13 +12,16 @@ identical.
 A script is a JSON list of steps. A request that carries `tools` (a main agent turn)
 consumes the next step; when the script is exhausted the reply is the text "done".
 Requests without tools (titles, summaries) get `aux_text` and consume nothing (or, with
-`serve(..., aux_step=...)`, that one step every time: `{"status": 500, "error": "..."}` fails them all).
+`serve(..., aux_step=...)`, that one step every time: `{"status": 500, "error": "..."}` fails them all;
+`aux_seen` is set when one arrives, `aux_ready` holds its reply until set).
 
 Usage reports 10 prompt tokens by default; `serve(..., measured=True)` (`--measured`) reports a
 deterministic size instead (UTF-8 bytes of the request's messages and tools over four), so an
 agent's context accounting sees a conversation grow as it would against a real provider. With
 `prefix_tokens=N` the system row and tools[] count as N tokens whatever their bytes, so two agents
-whose prompts differ see the same counts for the same conversation.
+whose prompts differ see the same counts for the same conversation. With `window=N` any request (an agent
+turn, a title, a summary) whose count is over N is refused as a real provider refuses it, a 400 naming the
+context length, and consumes no step.
 
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
@@ -30,9 +33,11 @@ Agents that run at once (a parent and the children it delegated to) race for ste
 is its brief), so each gets its own script. Steps are otherwise served in order.
 
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
-`"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
-and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream; a client that
-closes the stream meanwhile is noticed within 5 ms and the moment appended to `<log>.closed`).
+`"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning),
+`"chunks": [...]` (streamed as given, each a `data:` line, then `[DONE]`: a malformed stream from a broken
+provider or proxy) and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched
+mid-stream; a client that closes the stream meanwhile is noticed within 5 ms and the moment appended to
+`<log>.closed`).
 Any step may carry `delay` (seconds before the reply starts), `until` (a `threading.Event` the reply waits
 for, when the provider is served in-process: the test releases a turn it holds open), `finish` (the chat wire's
 `finish_reason`, e.g. `"length"` for a reply the output cap cut), `cached` (prompt tokens the
@@ -47,11 +52,21 @@ headers (lower-cased names).
 
 import argparse
 import json
+import re
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+# The first-contact note rides after the words of a profile's very first DM (`hermes.gateway.inbound.first_contact`,
+# proven against `main` in tests/differential/test_gateway_first_contact_vs_main.py); a test reading the words drops it.
+_FIRST_CONTACT = re.compile(r'\n\n<hermes-notice kind="first-contact"[^>]*>\n.*?\n</hermes-notice>', re.DOTALL)
+
+
+def words(text: str) -> str:
+    """A user message as the model got it, without the first-contact note."""
+    return _FIRST_CONTACT.sub("", text)
 
 
 def requests(log: Path) -> list[dict]:
@@ -70,8 +85,11 @@ def requests(log: Path) -> list[dict]:
 class Script:
     def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
                  prefix_tokens: int | None = None, aux_ready: threading.Event | None = None,
-                 aux_step: dict | None = None) -> None:
+                 aux_step: dict | None = None, window: int | None = None,
+                 aux_seen: threading.Event | None = None) -> None:
         self.steps = steps
+        self.window = window
+        self.aux_seen = aux_seen
         self.measured = measured
         self.prefix_tokens = prefix_tokens
         self.log = log
@@ -97,7 +115,12 @@ class Script:
         Ids count chat turns, not requests, so they do not depend on how many metadata
         probes an implementation makes first.
         """
+        if self.window is not None and (size := prompt_tokens(body, True, self.prefix_tokens)) > self.window:
+            return {"status": 400, "error": f"This model's maximum context length is {self.window} tokens. "
+                                            f"However, your messages resulted in {size} tokens."}, 0
         if not body.get("tools"):
+            if self.aux_seen is not None:
+                self.aux_seen.set()
             if self.aux_ready is not None and not self.aux_ready.wait(90):
                 raise TimeoutError("the test did not release the auxiliary reply")
             return self.aux_step or {"text": self.aux_text}, 0
@@ -160,6 +183,9 @@ def _cache(step: dict, prompt: int) -> tuple[int, int]:
 
 
 def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[dict]:
+    if (given := step.get("chunks")) is not None:
+        return list(given)
+
     def chunk(delta: dict, finish: str | None = None) -> dict:
         return {"id": f"chatcmpl-{seq}", "object": "chat.completion.chunk", "created": 0, "model": model,
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
@@ -322,10 +348,11 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
 
 def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0,
           measured: bool = False, prefix_tokens: int | None = None,
-          aux_ready: threading.Event | None = None, aux_step: dict | None = None) -> ThreadingHTTPServer:
+          aux_ready: threading.Event | None = None, aux_step: dict | None = None,
+          window: int | None = None, aux_seen: threading.Event | None = None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port),
                                  handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_ready,
-                                                    aux_step)))
+                                                    aux_step, window, aux_seen)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 

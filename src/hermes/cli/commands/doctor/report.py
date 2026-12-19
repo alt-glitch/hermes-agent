@@ -25,8 +25,8 @@ class Kind(enum.Enum):
     FAIL = ("✗", RED)
     INFO = ("→", CYAN)
     SECTION = ("◆", CYAN)
-    RAW = ("", "")
-    PROBES = ("", "")
+    RAW = ("", "raw")        # the second item only keeps the two glyph-less kinds distinct members
+    PROBES = ("", "probes")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,15 +45,23 @@ class Probed:
     rows: tuple[Line, ...]
     issues: tuple[str, ...] = ()
     count: bool = True
+    manual: tuple[str, ...] = ()   # issues no `--fix` can repair (the live probes' failures)
 
 
 @dataclass(slots=True)
 class Report:
-    """Rows in print order, `issues` (fixable with --fix in main) and `manual` ones."""
+    """Rows in print order, `issues` (fixable with --fix) and `manual` ones, and how many `--fix` repaired."""
 
     lines: list[Line] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
     manual: list[str] = field(default_factory=list)
+    fixed: int = 0
+    fixing: bool = False   # `--fix`: the closing summary counts repairs and drops the tip
+
+    def repaired(self, text: str, detail: str = "") -> None:
+        """A `--fix` repair that worked: its row, counted in the summary."""
+        self.ok(text, detail)
+        self.fixed += 1
 
     def ok(self, text: str, detail: str = "") -> None:
         self.lines.append(Line(Kind.OK, text, detail))
@@ -86,7 +94,7 @@ class Report:
 
     def defer(self, status: str, probes: Callable[[], Sequence[Probed]]) -> None:
         """Rows computed while printing (the network probes, the only part that waits), under a
-        *status* line shown while they run."""
+        *status* line shown while they run (none when it is empty)."""
         self.lines.append(Line(Kind.PROBES, status, probes=probes))
 
 
@@ -125,24 +133,32 @@ def render(report: Report, painter: Painter, out: TextIO | None = None) -> int:
 def _probes(line: Line, painter: Painter, report: Report, out: TextIO) -> None:
     """The status line stays up while the probes run; `\\r` clears it once their rows land."""
     assert line.probes is not None
-    out.write(f"  {painter(line.text, DIM)}")
-    out.flush()
+    if line.text:
+        out.write(f"  {painter(line.text, DIM)}")
+        out.flush()
     results = line.probes()
-    out.write("\r" + " " * 70 + "\r")
+    if line.text:
+        out.write("\r" + " " * 70 + "\r")
     for probed in results:
         out.write("".join(painter.row(row) + "\n" for row in probed.rows))
         if probed.count:
             report.issues.extend(probed.issues)
+        report.manual.extend(probed.manual)
 
 
 def _summary(report: Report, painter: Painter, out: TextIO) -> int:
     remaining = [*report.issues, *report.manual]
     numbered = "".join(f"  {i}. {issue}\n" for i, issue in enumerate(remaining, 1))
     lines = [""]
-    if remaining:
+    if report.fixing and report.fixed:
+        manual = painter(f" {len(remaining)} issue(s) require manual intervention.", YELLOW, BOLD) if remaining else ""
+        lines += [painter("─" * 60, GREEN), painter(f"  Fixed {report.fixed} issue(s).", GREEN, BOLD) + manual, ""]
+        if remaining:
+            lines.append(numbered)
+    elif remaining:
         lines += [painter("─" * 60, YELLOW), painter(f"  Found {len(remaining)} issue(s) to address:", YELLOW, BOLD),
                   "", numbered]
-        if report.issues:
+        if report.issues and not report.fixing:
             lines.append(painter("  Tip: run 'hermes doctor --fix' to auto-fix what's possible.", DIM))
     else:
         lines += [painter("─" * 60, GREEN), painter("  All checks passed! 🎉", GREEN, BOLD)]

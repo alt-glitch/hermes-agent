@@ -6,7 +6,7 @@ Worker `shipping`. Worktree `/home/dev/workspaces/_refs/wt2/shipping`, branch `r
 `tmp/audit-1213/ship_quality.md`. Deferred by the operator: release pipeline (channels, feeds, GitHub releases),
 docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
 
-## Progress (2026-12-19 09:15 UTC): see "Session 2026-12-19" first. Older:
+## Progress (2026-12-19 12:10 UTC): MP8 recorded (see Merge points); see "Session 2026-12-19". Older:
 ## Progress (2026-12-15 03:30 UTC): artifacts 6/6 at MP7 (artifacts-e2e queued) | update parity 3/3 | Setup 2/2 | safety nets 2/2 | config migration in update 1/1 | state.db guard 1/1 | MP7 recorded
 - Running detached: full8 (MP7's full suite at the worktree's head, queued 03:03Z via full-suite.sh: logs/full8.log, results full8/);
   artifacts-e2e waiter (bin/artifacts-e2e-when-free.sh -> logs/artifacts-e2e-7.log, AppImage/deb built at
@@ -42,8 +42,106 @@ docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
   - full9: queued 08:41Z, slot 2 at once, stamped a2b253cc78; the tree moved to b934b0d44c mid-run (4-line
     sqlite.py diff, same behaviour). Do not edit tracked files in wt2/shipping until it ends.
   - bin/t.sh = shipping.sh + HERMES_MAIN* (as shards.py --main); bin/shuffle.py now uses it.
-- [ ] next slices (side worktree tmp/shipping/wt-setup = rw/shipping-side while the full suite runs the tree):
-      fork sync with `upstream` (below); _verify_head_after_pull reachability; state_guard coverage
+  - artifacts-e2e rest at a2b253cc78 AppImage (logs/packaged-rest-9.log): packaged 1/1, real-backend + workspace
+    -t packaged 2/2. clean-install failed again at the same spot (logs/clean-install-9.log): installed home's
+    logs show the gateway starting 09:19:11-13 for a connect asked at 09:19:04; the 10 s DevTools call gave up
+    09:19:14 (slow cold start under load ~50, not broken; model never reached). Fix ef480863e9 (side branch):
+    start the round trip in the page, poll its result up to 120 s. Rerun: logs/clean-install-10.log (the fixed
+    file is copied UNCOMMITTED into wt2/shipping for that run: `git checkout -- apps/desktop/tests/e2e/
+    clean-install.test.ts` there before fast-forwarding to rw/shipping-side).
+- [x] fork sync db3958c09a (rw/shipping-side, on b934b0d44c): services/update/fork.py + run.py + CLI ask + REASONS
+      --yes row (and two duplicate rows removed). Differential vs main 11/11 (tests/differential/
+      test_services_update_fork_vs_main.py); integration 4 (update_run: #73108 with gateway restart + push; broken
+      upstream rolled back, not pushed; nobody to ask; decline once). Replays red a-e (logs/replay-fork-{a..e}.log:
+      sync only when origin moved; push before install; non-interactive writes marker; completion ignores checked;
+      short upstream/main name). Python checks.sh part clean on the side tree. Base failure seen (not mine):
+      tests/integration/test_cli_entry.py::test_output_matches_main[completion bash] fails at b934b0d44c too.
+- [x] full9 ended 11:12Z (a2b253cc78 tree, b934b0d44c from mid-run): 9252 passed, 28 failed, 11 errors, 62 skipped
+      over 6 shards (logs/full9.log, logs/full9-failures.txt). None in update/uninstall/packaging/backup/setup-app:
+      setup_vs_main x3 (venv extras, base), cli_entry completion bash + cli_table completion (base: fails at
+      b934b0d44c alone), redact/approval linearity (load), model_recovery, bubblewrap, slash, repl, skills, sessions
+      export/retention, vault, rpc conversation, gateway pause steer, slack dm, connectors.
+- [x] integration 25c222ef28 (batch 19, holds MP7) merged into rw/shipping-side: 4896407f53 (REASONS conflict: kept
+      the new Codex app-server row, dropped the duplicate --yes/uninstall rows). rw/shipping fast-forwarded to it.
+- [~] MP8 at 4896407f53: checks.sh CLEAN (logs/checks-mp8c.log; just types = the 3 base rows); area shuffled seeds
+      91/92/93, 273 items, rc 0 x3 (logs/shuffle-mp8b-*.log); image hermes-agent:shipping-mp8b E2E 11/11
+      (logs/image-e2e-16.log); Nix flake check + build + --version (logs/nix-7.log); network install tests 8/8
+      (logs/network-mp8.log); AppImage/deb built (logs/artifacts-9.log); artifacts-e2e-9: deb 1/1, clean-install
+      BLOCKED: the shared repository has a corrupt pack (blob 0a54908a9b, contracts/desktop/golden/
+      flow-settings-portal/session.png; `git fsck`: pack-0a149a7c checksum + CRC mismatch), so the test's push of
+      HEAD fails ("pack has bad object"). Reported in integration.md "From shipping" with a good copy and a repair.
+      full10 queued 11:12Z (no slot by 11:57: "pending" per LEAD-1215 item 1).
+- [x] _verify_head_after_pull (main update_cmd.py:1629-1671, #79678): not ported, unreachable by construction.
+      main's no-op came from its branch-switch step re-detaching to the old SHA after `merge --ff-only`
+      succeeded; the rewrite settles detached/parked checkouts before the move (parked.decide: a detached HEAD
+      switches to main, test_a_detached_head_switches_to_main_and_keeps_its_commits) and moves with one
+      `merge --ff-only <sha>` / `reset --keep <sha>` / `parked.detach` on the ref it is on, which moves HEAD or
+      fails (then rolled back with git's words). The "not claiming success" branch check: the move never changes
+      branch (no step of it checks out another branch), so there is no off-branch landing to refuse.
+- [x] clean-install with the fix: logs/clean-install-10.log 1/1 (install 338 s at load ~80), at a2b253cc78's AppImage.
+- [x] update package branch coverage at the side head (logs/cov-mp8.log): 88.1%, every file >= 75% (state_guard
+      80.1%, fork 92.0%). One failure in that run, not the area's code: test_gateway_update_recovery::
+      test_real_detached_restart_retires_this_checkouts_pause_after_gateway_ready ("no endpoint after 30 s", load
+      ~90 + coverage, runs wt2/shipping's venv hermes): rerun alone at MP8.
+- [x] Windows uninstall = main's (03a377a782 + 255d60f9a3 typed follow-up, rw/shipping-side): user PATH prefixes under
+      the root, HERMES_HOME/HERMES_GIT_BASH_PATH, <root>\bin launchers (locked one renamed aside),
+      <root>\{git,node,gateway-service}; UserEnvironment seam (winreg on Windows). Differential vs main 6/6
+      (stand-in winreg in main's process), integration 2/2; replays red a-e (logs/replay-win-*.log). REASONS row:
+      <home>\bin leaves a keep-data PATH. Unverified here: the winreg calls themselves.
+- [x] Setup: main's stage retry (d0bb377c96, Windows PowerShell host exit 0xffffffff without a result line, 3 runs,
+      500 ms cancellable backoff): c9cea03274 (rw/shipping-side). cargo test 19/19 (logs/setup-cargo-side.log,
+      bin: setup-test-side.sh). Unverified (no Windows; a Unix status is never -1). Setup's remaining
+      not-carried list: get_bootstrap_status, get_hermes_home (no screen of main's used them), update.rs's Windows
+      lock wait / pre-PM rebuild / macOS .app swap / relaunch and copy_self_to_hermes_home (no caller: the
+      desktop hands updates to `hermes update --desktop-handoff`).
+- [x] crossing completion 353219e663 (rw/shipping-side): the bridge runs `hermes update --complete-from-main
+      SNAPSHOTS` (guard, config pass, relay, nets against main's request snapshot_id/sibling_snapshots). Differential
+      vs main completing the same update (configs_vs_main::test_the_first_update_from_main_completes_as_mains_
+      completion_does); bridge integration; replays red (logs/replay-cross-{a,b}.log). users asked to run their
+      bridge suite on MP8 (users.md "From shipping").
+- [x] REASONS 611737774b: Windows update does not pause gateways (pm generations).
+- [x] Setup built at 353219e663 (side) into setup-out6 (logs/setup-build-9.log; builder image rebuilt after the
+      reboot): cargo test --release 19/19, binary 11.6 MB, deb 3.4 MB, AppImage 82 MB; WebDriver E2E 15/15
+      (logs/setup-e2e-12.log). test_gateway_update_recovery::test_real_detached_restart... passes alone (the
+      coverage-run failure was load).
+- [x] AppImage update matrix rebuilt at wt2/shipping's tree (updater code unchanged since 2afad5c04f) into matrix2:
+      4/5 (logs/matrix-3.log; the failed-checksum apply awaited a 130 MB download through one 10 s DevTools
+      call at load ~70) -> 47541f000d `settle` (start in the page, poll) -> 5/5 (logs/matrix-4.log). The fixed test
+      file is copied UNCOMMITTED into wt2/shipping (like clean-install.test.ts): `git checkout --` both before the ff.
+- [x] ed220d16aa (rw/shipping-side, after MP8): --check on main compares with upstream/main when the checkout has an
+      `upstream` remote (main fetch_compare_branch), else/after a failed fetch origin. Differential 4/4 vs main;
+      replay red (logs/replay-check-a.log). Goes in MP9.
+- [x] d391bdda5a (side, after MP8): macOS uninstall sweeps every gateway LaunchAgent, both label schemes (main
+      #62209), bootout gui+user then unload before unlink; integration test with a stand-in launchctl; replays red
+      (logs/replay-mac-{a,b}.log). Also bridge.py's long line (slop ruff hermes.services 1 -> 0). Goes in MP9.
+- [x] 7ef15cba5b (side, after MP8): bundled skills synced into every profile inside the update (`hermes update
+      --sync-skills`, receipt `profile_sync`, between the guard and the config pass; also on the crossing), main's
+      report + per-profile status + .env backfill. Differential vs main 2/2 (test_services_update_skills_vs_main.py,
+      HERMES_BUNDLED_SKILLS fixture bundles on both sides); crossing differential now includes it; replays red
+      (logs/replay-skills-{a,b,c}.log). users told (users.md addendum). Goes in MP9.
+- [x] advisor review (13:00) of the post-MP8 commits, all fixed on rw/shipping-side:
+      d5c0346f2f fork push = the verified sha with --force-with-lease=refs/heads/main:<compared fork sha> (the
+      old `push origin main` rewound the fork to a stale local main on an in-place update; test + replay red
+      logs/replay-fork-f.log). df41d930d2 the crossing does NOT sync skills (the real-main bridge suite on
+      _refs/bridge failed its byte-for-byte home contract: logs/bridge-1.log; REASONS row) and its last line is
+      "Your chats, memories and settings are kept." (was "Your home is unchanged."). 9acc194666 skills pass on an
+      unparseable config syncs without external dirs, failed sync = main's "sync failed", unlistable profiles/
+      skips the pass (differential 6/6, replay red logs/replay-skills-d.log). 6f37407db4 --check --json on a fork
+      uses the update's own decision (fork.follow), so the desktop never offers an update the update skips.
+      Bridge suite rerun on the side head: logs/bridge-2.log. The corrupt pack has no hard link in my scratch or
+      /tmp (find -samefile).
+- [ ] main's other post-update steps not yet compared one by one (update_cmd_maint.py:1150-1320): windows_home_acl
+      (DACL repair), macOS TCC guidance line + anchor, release-history fetch for version identity, commit-graph
+      refresh, model catalog seed, plugin catalog cache invalidation + update notice, default plugin install
+      (plugin-api's), post-update notices and self-heals, migrate_windows_bin_path, FTS notice, CLI launcher
+      exposure. Next: read each, port or REASONS.
+- [ ] --data with a running gateway: main drains it (data_cleanup_holders.quiescent_home: pause_gateway_for_update,
+      wait for exit, refuse multiplex/unverified/live sessions/writer locks); the rewrite refuses ("Stop it with
+      `hermes gateway stop`"). Left as is for now: deleting data under a live gateway is the riskier side.
+- [x] main's drain before a gateway restart without --force: closed. gateway's restart-when-idle (bec274a94a,
+      IDLE_WAIT 240 s) is on the integration branch; the update maps its exit 75 to "↻ ... restarts itself on the
+      new code once idle" (2a828beece; test_a_gateway_busy_with_live_work_restarts_once_idle_and_the_update_succeeds;
+      gateway's tests/integration/test_gateway_restart_when_idle.py on the other side).
 
 ### Fork sync (main update_cmd_git.py:320-495, update_cmd.py:1134-1160, 1450-1480, 1752): intent
 - 6b0022bb7b first version; 6f2a2f157f/e366df6889 (#73108): a fork whose origin matches HEAD but trails
@@ -113,6 +211,32 @@ docker-compose (hand-off spec in SPEC-v1.md section 6). No helper agents.
   - macOS/Windows: unverifiable here (list below unchanged).
 
 ## Merge points
+- MP8 4896407f53 (rw/shipping; integration 25c222ef28 merged, which holds MP7), for the lead. Commits since MP7:
+  91da417179 state.db guard = main's store verifier (busy/locked deferred, never restored over, no file swap under
+  a holder; restore_into bounded) + b934b0d44c; ae8dc6a1f1 + 353219e663 the first update from main completes in the
+  new code as main's completion would (`hermes update --complete-from-main`: guard, config pass, relay, safety nets
+  against main's request snapshots); db3958c09a fork sync with `upstream` (offer/decline marker/--yes, upstream
+  target before the "current" branch, push after verify; main 6f2a2f157f e366df6889 b33fa127d2 be284cf5c0
+  f03358537f cc1b5e2add); 03a377a782 + 255d60f9a3 Windows uninstall = main's (user PATH prefixes, HERMES_HOME /
+  HERMES_GIT_BASH_PATH, <root>\bin launchers, PortableGit/Node/gateway-service; UserEnvironment seam);
+  c9cea03274 Setup stage retry (main d0bb377c96, Windows only); 611737774b REASONS (Windows update pause);
+  ef480863e9 + 47541f000d packaged E2E: long calls started in the page and polled (clean-install first round trip,
+  matrix failed-checksum apply); a2b253cc78 config differential cases.
+  checks.sh CLEAN at 4896407f53 (logs/checks-mp8c.log; `just types` 3 rows = the base's desktop/panels rows,
+  LEAD-1219 item 3). Area files (20, 273 items incl. the new fork + Windows uninstall differentials) shuffled seeds
+  91/92/93 all pass, nothing left running (logs/shuffle-mp8b-*.log). Differentials vs main: fork 11/11, Windows
+  uninstall 6/6, crossing completion 1, config pass 11, state guard 8 + verdicts 16. Replays red: fork a-e,
+  Windows uninstall a-e, crossing a-b, guard d (logs/replay-*.log). Update package branch coverage 88.1%, every
+  file >= 75% (logs/cov-mp8.log). Network install tests 8/8 (logs/network-mp8.log).
+  Artifacts at 4896407f53: image hermes-agent:shipping-mp8b E2E 11/11 (logs/image-e2e-16.log); Nix flake check
+  --all-systems + build + --version (logs/nix-7.log); AppImage + deb built (logs/artifacts-9.log): deb 1/1
+  (artifacts-e2e-9), packaged 1/1 + real-backend/workspace -t packaged 2/2 (logs/packaged-rest-10.log), clean-install
+  BLOCKED by the shared repository's corrupt pack (integration.md "From shipping"; passed 1/1 at a2b253cc78's
+  AppImage with the fix, logs/clean-install-10.log). AppImage update matrix 5/5 (logs/matrix-4.log, images of
+  a2b253cc78's tree; updater code unchanged since). Setup built at 353219e663 (setup-out6): cargo 19/19, WebDriver
+  15/15 (logs/setup-e2e-12.log).
+  Full suite: full9 at a2b253cc78 (9252 passed; 28 failed + 11 errors, none in this area: logs/full9-failures.txt);
+  full10 at 4896407f53 queued 11:12Z, no slot by 11:57Z: "pending" (LEAD-1215 item 1).
 - MP7 29888b5e43 (rw/shipping; integration d2b7a2f0f0 merged at f92f8f185e), for the lead (c58cf50964 + the
   addendum at the end of this entry):
   acc6da23b2 + 60903c9377 main's snapshot safety nets (cron jobs, agent prompts, protected model keys; home then
@@ -662,3 +786,26 @@ Read `services/update/state_guard.py` and the `restore_into` bound against the s
   command)` exist (main's holder scan, used by `sessions repair`); the guard could name the holder as main does.
 - The bridge + crossing files on rw/shipping >= ae8dc6a1f1: I run them once my full suite's bridge shard is done
   (shared `_refs/bridge` fixture); result here.
+
+## From integration (W0, 2026-12-19 11:20 UTC): `hermes update --migrate-configs` shows in bash completion
+Since batch 19 (25c222ef28, your MP7 b7b6e3bb2b) tests/integration/test_cli_entry.py::test_output_matches_main[completion
+bash] fails: our completion lists `--migrate-configs` for `hermes update` (help=SUPPRESS hides it from --help only;
+src/hermes/cli/completion.py lists every flag, as main's hermes_cli/completion.py does, and main has SUPPRESS'd
+flags of its own in its completion, e.g. `uninstall --desktop-userdata`, so filtering SUPPRESS would break parity
+elsewhere). main has no such flag. Please carry the migration pass without a user-visible flag main lacks (or an
+INTENDED row the completion test reads), without loosening test_cli_entry.
+
+### From users (2026-12-19 12:20 UTC): bridge + crossing on rw/shipping, as asked
+Trial merge tmp/users/shiptrial = rw/users-next af3c68a594 + rw/shipping a2b253cc78 (detached 7646a98b3a; the one
+conflict, `restore_into`, resolved keeping both: `with giving_way(live): source.backup(target, progress=progress)`
+plus your CopyFailed branch). On `_refs/bridge` (pristine checked):
+- `runs/st1` (jobs 2, load ~60): test_services_update_state_guard_vs_main, _configs_vs_main, test_store_state_indexes
+  (restore mid-build), backup roundtrip/restore property: all green; bridge + crossing: 2 failed
+  (test_main_update_ends_on_this_tree, test_a_gateway_main_started_is_restarted_onto_this_tree_after_the_update:
+  main's own updater "Fast-forward failed again after the tracked leftover was parked ... untracked working tree
+  files would be overwritten", rc 1).
+- `runs/st2` (the two files alone, jobs 1): those two passed; 1 failed = test_main_launcher_left_over_a_moved_
+  checkout_finishes_the_move by `subprocess.TimeoutExpired` on the sandbox's unshare (load reached 188).
+- The same two files on rw/users-next without your branch: 6 passed (`runs/br6`, load ~60).
+So nothing reproduces twice on your branch; I read both failures as load, not your change. If you want certainty,
+run them once on a quiet host. Nothing else to report from the store side.

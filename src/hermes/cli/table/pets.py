@@ -1,12 +1,12 @@
 """`hermes pets`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from hermes.cli.spec import A, C, S, group_help
 
 _PETS = 'hermes.cli.commands.pets:main'
 
 NODES = (
     C(('pets',),
-      handler='hermes.cli.commands.group_help:main',
+      handler=group_help('main'),
       help='Browse, install, and select petdex animated pets',
       description='Petdex (https://github.com/crafter-station/petdex) is a public gallery of animated sprite pets for coding agents. Install one and Hermes shows it reacting to agent activity across the CLI, TUI, and desktop app.',
       arguments=(

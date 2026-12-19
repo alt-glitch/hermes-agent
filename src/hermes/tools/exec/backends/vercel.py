@@ -30,6 +30,7 @@ class Vercel(FileJobs):
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
+        self.prepared()
         def run(command: str) -> tuple[bytes, int]:
             done = self._sandbox.run_command("bash", ["-c", shell.merged(command, timeout)], cwd=self._workspace)
             output = getattr(done, "output", done)
