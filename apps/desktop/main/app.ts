@@ -53,6 +53,8 @@ import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTarget, menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
 import { uninstaller } from './uninstall-host.ts'
+import { StreamThrottle } from './stream-throttle.ts'
+import { linuxWayland } from './windows/hud.ts'
 import { Telemetry, telemetryHandlers } from './telemetry.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
@@ -154,6 +156,9 @@ export async function start(
     translucency: { ...look.support, state: look.translucency },
   })
   const telemetry = new Telemetry(app.getPath('userData'))
+  const streamThrottle = new StreamThrottle({
+    keepFullscreenPainting: linuxWayland(platform, process.env, process.argv),
+  })
   const windows: Windows = new Windows({
     platform,
     renderer,
@@ -178,7 +183,13 @@ export async function start(
       if (windows.main === null) deepLinks.reset()
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
-    onRendererGone: (windowId, reason) => telemetry.rendererGone(windowId, reason),
+    onRendererGone: (windowId, reason) => {
+      telemetry.rendererGone(windowId, reason)
+      // A dead page's last report would keep the dial and keep-awake on until quit; a reload reports again.
+      lifecycle.forgetWindow(windowId)
+      workChanged()
+    },
+    onAppWindow: window => streamThrottle.register(window),
   })
   const features = windowFeatures({
     windows,
@@ -373,6 +384,13 @@ export async function start(
     setTimeout(() => void updater.check(false), 10_000).unref()
   }
 
+  /** A window's turns changed: keep-awake while working and the chat windows' throttling ride them. */
+  function workChanged(): void {
+    const working = lifecycle.work.count > 0
+    keepAwake.apply(settings.get().keepAwake, working)
+    streamThrottle.update(working)
+  }
+
   function applySettings(): void {
     const current = settings.get()
     windows.applyZoom(current.zoomLevel)
@@ -451,7 +469,11 @@ export async function start(
           settingsChanged: applySettings,
           startAnyway: () => updateGate.startAnyway(),
           pinTheme: source => void look.pinTheme(source),
-          workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
+          workChanged,
+          voiceActive: (windowId, active) => {
+            const window = windows.window(windowId)
+            if (window !== null) streamThrottle.setVoiceActive(window, active)
+          },
         },
         {
           ...runtimeHandlers(

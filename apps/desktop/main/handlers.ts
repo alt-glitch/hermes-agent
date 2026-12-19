@@ -59,6 +59,8 @@ export interface HandlerContext {
   /** Persists the theme the renderer pinned (`native-theme.json`), for the next cold launch. */
   readonly pinTheme: (source: 'system' | 'light' | 'dark') => void
   readonly workChanged: () => void
+  /** A window's speech is reading the reply aloud (it keeps streaming while hidden). */
+  readonly voiceActive: (windowId: number, active: boolean) => void
 }
 
 const EXTERNAL = /^(https?|mailto):/i
@@ -124,7 +126,8 @@ function coreHandlers(
 
     'app.activeWork': (work, caller) => {
       if ('unsavedFiles' in work) return ctx.windows.reportEdits(caller.windowId, work.unsavedFiles)
-      ctx.lifecycle.reportWork(caller.windowId, work)
+      ctx.lifecycle.reportWork(caller.windowId, { count: work.count, titles: work.titles })
+      ctx.voiceActive(caller.windowId, work.voiceActive === true)
       ctx.workChanged()
     },
     'app.quit': () => ctx.lifecycle.requestQuit(),

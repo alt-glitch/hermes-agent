@@ -47,13 +47,13 @@ const CURSOR_POLL_MS = 60
 /** The point of the bar that lands under the cursor on a snap: the composer's centre. */
 const SNAP_ANCHOR_Y = 48
 
-/** What the window system lets the HUD do, from the platform and the Ozone backend Electron picks. */
-export function hudWindowing(
+/** Linux on native Wayland: the Ozone backend Electron picks (a flag, the hint, else the session). */
+export function linuxWayland(
   platform: NodeJS.Platform,
   env: Readonly<Record<string, string | undefined>>,
   argv: readonly string[],
-): HudWindowing {
-  if (platform !== 'linux') return { clickThrough: true, drag: 'main', cursorFeed: false }
+): boolean {
+  if (platform !== 'linux') return false
   const flag = (name: string): string | undefined =>
     argv
       .find(arg => arg.startsWith(`--${name}=`))
@@ -63,11 +63,22 @@ export function hudWindowing(
     flag('ozone-platform') ??
     flag('ozone-platform-hint') ??
     env['ELECTRON_OZONE_PLATFORM_HINT']?.toLowerCase()
-  const wayland =
+  return (
     requested === 'wayland' ||
     (requested !== 'x11' &&
       (env['XDG_SESSION_TYPE'] === 'wayland' ||
         (env['WAYLAND_DISPLAY'] !== undefined && env['DISPLAY'] === undefined)))
+  )
+}
+
+/** What the window system lets the HUD do, from the platform and the Ozone backend Electron picks. */
+export function hudWindowing(
+  platform: NodeJS.Platform,
+  env: Readonly<Record<string, string | undefined>>,
+  argv: readonly string[],
+): HudWindowing {
+  if (platform !== 'linux') return { clickThrough: true, drag: 'main', cursorFeed: false }
+  const wayland = linuxWayland(platform, env, argv)
   // X11 cannot take click-through back, so the HUD stays solid there; Wayland owns window moves.
   return wayland
     ? { clickThrough: true, drag: 'native', cursorFeed: true }

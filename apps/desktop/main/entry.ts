@@ -82,6 +82,9 @@ if (startup.platform === 'darwin') {
   }
 }
 
+// Renderers keep their process priority when hidden: throttling is decided per window (`stream-throttle.ts`).
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+
 const appendSwitch = ({ name, value }: Switch): void =>
   value === undefined ? app.commandLine.appendSwitch(name) : app.commandLine.appendSwitch(name, value)
 

@@ -58,6 +58,8 @@ export interface WindowsDeps {
   readonly onZoom: (level: number) => void
   /** A window's renderer went away (shared metrics count a crash, `telemetry.ts`). */
   readonly onRendererGone?: (windowId: number, reason: string) => void
+  /** An app window was made (its background throttling is a runtime dial: `stream-throttle.ts`). */
+  readonly onAppWindow?: (window: BrowserWindow) => void
 }
 
 /** Helper windows that render state the main window publishes. */
@@ -331,6 +333,7 @@ export class Windows {
     })
     const id = window.id
     if (app) this.#deps.look.born(window)
+    if (app) this.#deps.onAppWindow?.(window)
     this.#registry.add(window, role)
     if (policy.surface === 'overlay') this.#float(window, role.kind)
     this.#wire(window, role)

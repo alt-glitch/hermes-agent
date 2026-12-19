@@ -83,6 +83,8 @@ export const coreChannels = {
       s.object({
         count: s.number({ int: true, min: 0, max: 10_000 }),
         titles: s.array(s.string({ max: 500 }), { max: 50 }),
+        /** Speech is reading this window's reply aloud. */
+        voiceActive: s.optional(s.boolean),
       }),
     ),
   ),
