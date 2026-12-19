@@ -244,7 +244,7 @@ uncompressed transcript. An empty summary string is valid after a successful sav
 | `approval.request` / `approval.response` | `ApprovalRequest(session_id, request_id, command, description, keys)` / `ApprovalResponse(session_id, request_id, choice, decided_by)` | notify |
 | `question.open` / `question.close` (1.6) | `QuestionOpen(session_id, question_id, kind, prompt, questions: tuple[Asked(id, question, choices, multi_select)], name)` / `QuestionClose(session_id, question_id, kind, outcome)`: every wait on a person, whichever surface shows it; `kind` `approval` (after `approval.request`; `question_id` is its `request_id`), `clarify`, `secret` (the variable `name`; the value never reaches a plugin); `outcome` `answered`, `cancelled`, `timed_out`, `undelivered` | notify |
 | `stream.start` (1.6) | `StreamStart(session_id)`: a model call whose reply is shown as it is written starts (not for a one-shot run) | notify |
-| `tool.start` (1.6) | `ToolStart(session_id, call_id, name)`: a tool call starts, after every `tool.before` let it run; observing only, it can neither stop nor change the call | notify |
+| `tool.start` (1.6) | `ToolStart(session_id, call_id, name)`: a tool call starts, once every `tool.before`, hook script and approval let it run; observing only, it can neither stop nor change the call | notify |
 
 ## `hermes_plugin.platform`
 

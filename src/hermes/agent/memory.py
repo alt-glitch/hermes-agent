@@ -54,6 +54,8 @@ from hermes.tools.scheduling.replies import NO_RESPONSE, silent
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from hermes_plugin.hooks import ToolStart
+
     from hermes.agent.events import Event, EventSink
     from hermes.plugins import MemoryBinding
     from hermes.tools.registry.types import ToolHooks
@@ -493,6 +495,10 @@ class _Mirror:
 
     def before(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any]) -> tuple[Any, str]:
         return self.inner.before(session_id, call_id, name, args) if self.inner is not None else (None, "")
+
+    def start(self, event: ToolStart) -> None:
+        if self.inner is not None:
+            self.inner.start(event)
 
     def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,
               duration_ms: int) -> str | None:
