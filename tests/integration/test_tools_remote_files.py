@@ -299,11 +299,16 @@ def test_docker_host_path_mapping_is_lexical_and_honors_current_directory(tmp_pa
     assert peer._name(str(tmp_path / "external")) == str(tmp_path / "external")
 
 
-def test_reference_picker_uses_only_the_connected_terminals_filesystem(tmp_path: Path) -> None:
+@pytest.mark.parametrize("python", [True, False])
+def test_reference_picker_uses_only_the_connected_terminals_filesystem(tmp_path: Path, python: bool) -> None:
+    """The picker's completion and preview read the terminal's files, through the Python peer or, where there is no
+    Python, through shell commands, with the same answers."""
     from hermes.tools.files.routing import complete_remote, preview_remote
 
     ctx = _context(tmp_path)
     sandbox = tmp_path / "sandbox"
+    if not python:
+        _mount(ctx, sandbox, path=_shell_only(tmp_path))
     (sandbox / "remote notes.md").write_bytes(b"guest\x00data")
     (sandbox / "remote docs").mkdir()
     (sandbox / "remote docs/summary.md").touch()
@@ -323,6 +328,7 @@ def test_reference_picker_uses_only_the_connected_terminals_filesystem(tmp_path:
             preview_remote(ctx, selected, name, 24)
     with pytest.raises(PermissionError):
         preview_remote(replace(ctx, state=ConversationState()), selected, "remote notes.md", 24)
+    assert ctx.state.extra["exec.environment"].python_peer is python
     _mount(ctx, sandbox, python=False)
     assert complete_remote(ctx, selected, "re", "any", 10) == ()
     assert complete_remote(replace(ctx, state=ConversationState()), selected, "re", "any", 10) == ()

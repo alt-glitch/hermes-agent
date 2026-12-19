@@ -21,6 +21,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from hermes.tools.files import page
+from hermes.tools.files.completion import completion_plan, pick
 from hermes.tools.files.instruction_match import instruction
 from hermes.tools.files.worker import Guard
 
@@ -114,7 +115,7 @@ class _Resolved:
         return Path(posixpath.normpath(str(pure)))
 
 
-def _guard(request: Mapping[str, Any], run: Run) -> tuple[Guard, str]:
+def _guard(request: Mapping[str, Any], run: Run) -> tuple[Guard, str, str]:
     """The first exchange: what `worker.Guard.here` reads there, gathered by the shell, and what the request's path
     resolves to there (`d` directory, `f` regular file, `m` missing, `l` dangling link, `o` anything else)."""
     settings, marker = request["guard"], f"__HERMES_{uuid.uuid4().hex}"
@@ -142,14 +143,14 @@ def _guard(request: Mapping[str, Any], run: Run) -> tuple[Guard, str]:
         '    __hpair "$__a"; __hpair "${__a%/*}"; done',
         "}",
         *_emit(marker, 'printf %s "$HOME"', "__hhomes", "__hpairs",
-               f'__hk "$(__hr "$(__hkey {shlex.quote(raw)})")"'),
+               f'__hk "$(__hr "$(__hkey {shlex.quote(raw)})")"', 'printf %s "$__hp"'),
     ]
-    home, homes, pairs, kind = _sections(_run(run, _script(*lines)), marker)
+    home, homes, pairs, kind, profile = _sections(_run(run, _script(*lines)), marker)
     found = pairs.decode("utf-8", "surrogateescape").split("\0")[:-1]
     resolve = _Resolved(dict(zip(found[::2], found[1::2], strict=True)))
     there = tuple(dict.fromkeys(Path(h) for h in homes.decode("utf-8", "surrogateescape").split("\0")[:-1]))
     guard = Guard(settings, Path(home.decode("utf-8", "surrogateescape")), there, Path(cwd), resolve, instruction)
-    return guard, kind.decode("ascii", "replace").strip()
+    return guard, kind.decode("ascii", "replace").strip(), profile.decode("utf-8", "surrogateescape")
 
 
 def _read(path: Path, request: Mapping[str, Any], kind: str, run: Run) -> dict[str, Any]:
@@ -320,20 +321,106 @@ def _apply(path: Path, request: Mapping[str, Any], guard: Guard, run: Run) -> di
     return {"success": True, "version": _version(version) if "data" in request or destination else None}
 
 
+def _preview(path: Path, request: Mapping[str, Any], guard: Guard, run: Run) -> dict[str, Any]:
+    """`worker`'s preview: a file of the workspace itself (no link on the way, no hard link, not under a Hermes
+    home), whole up to *limit* or *length* bytes from *offset*."""
+    root = guard.resolve(guard.cwd)
+    named = root / _expanded(request["path"], guard.home)
+    if (not root.name or path != named or root not in path.parents
+            or any(home == path or home in path.parents for home in guard.homes)):
+        raise PermissionError
+    limit, offset, length = request["limit"], request.get("offset"), request.get("length", 0)
+    marker, q = f"__HERMES_{uuid.uuid4().hex}", shlex.quote(str(path))
+    if offset is None:
+        read = f"head -c {limit + 1} -- \"$__f\""
+    elif isinstance(offset, int) and isinstance(length, int) and 0 < length <= 1024 * 1024 and offset >= 0:
+        read = f"tail -c +{offset + 1} -- \"$__f\" | head -c {length}"
+    else:
+        raise ValueError("Invalid file range.")
+    lines = [
+        f"__f={q}",
+        'if [ -L "$__f" ]; then __k=L; elif [ ! -e "$__f" ]; then __k=A',
+        'elif [ -f "$__f" ]; then __k=F; else __k=O; fi',
+        'set -- $(__hv "$__f"); __size=${3:-0}',
+        f'[ "$__k" = F ] && [ "$__size" -gt {limit} ] && __k=S',
+        *_emit(marker, 'printf %s "$__k"', '__hv "$__f"',
+               'stat -c %h -- "$__f" 2>/dev/null || stat -f %l -- "$__f"', f'[ "$__k" = F ] && {read}',
+               '__hv "$__f"'),
+    ]
+    kind, before, links, data, after = _sections(_run(run, _script(*lines)), marker)
+    match kind:
+        case b"L":
+            return {"link": ""}
+        case b"A":
+            return {"absent": True}
+        case b"S":
+            return {"oversized": _version(before)[:4]}
+        case b"F":
+            pass
+        case _:
+            raise ValueError("Expected a regular file.")
+    version = _version(before)
+    if links.strip() != b"1":
+        raise PermissionError
+    if offset is not None and not offset <= version[2]:
+        raise ValueError("Invalid file range.")
+    if (offset is None and len(data) > limit) or _version(after) != version:
+        raise ValueError("File changed during read. Read it again.")
+    result = {"data": base64.b64encode(data).decode("ascii")}
+    return result if offset is None else {**result, "version": version}
+
+
+def _expanded(raw: str, home: Path) -> Path:
+    return home if raw == "~" else home / raw[2:] if raw.startswith("~/") else Path(raw)
+
+
+def _complete(path: Path, request: Mapping[str, Any], guard: Guard, profile: str, run: Run) -> dict[str, Any]:
+    """`worker`'s completion: one listing of the directory the prefix names (links and anything but folders and
+    regular files left out, the profiles folder never shown)."""
+    exclude = Path(profile) / "profiles"
+    planned = completion_plan(path, request["prefix"], request["kind"], exclude,
+                              lambda raw: _expanded(raw, guard.home))
+    if planned is None:
+        return {"items": []}
+    directory, shown, partial = planned
+    marker = f"__HERMES_{uuid.uuid4().hex}"
+    lines = [
+        f"__d={shlex.quote(str(directory))}",
+        "__hentries() { for __e in \"$__d\"/* \"$__d\"/.[!.]* \"$__d\"/..?*; do",
+        '  if [ -L "$__e" ]; then continue; elif [ -d "$__e" ]; then printf "d%s\\0" "${__e##*/}"',
+        '  elif [ -f "$__e" ]; then printf "f%s\\0" "${__e##*/}"; fi; done; }',
+        *_emit(marker, '[ -d "$__d" ] && __hr "$__d"', "[ -d \"$__d\" ] && __hentries"),
+    ]
+    resolved, listed = _sections(_run(run, _script(*lines)), marker)
+    if not resolved:
+        raise FileNotFoundError(f"No such directory: {directory}")
+    if request["kind"] and resolved.decode("utf-8", "surrogateescape").removesuffix("\n") != str(directory):
+        return {"items": []}
+    entries = ((row[1:], row[0] == "d") for row in listed.decode("utf-8", "surrogateescape").split("\0")[:-1]
+               if row[1:].isprintable() and directory / row[1:] != exclude)
+    return {"items": list(pick(entries, shown, partial, request["kind"], request["limit"]))}
+
+
 def respond(request: Mapping[str, Any], run: Run) -> dict[str, Any]:
     """`worker.respond` for *request*, through shell commands *run* there."""
     action = request["action"]
-    if action not in ("read", "snapshot", "apply"):
+    if action == "search":
         raise ValueError("This file operation needs Python 3.9 or newer inside the terminal environment.")
     settings = request["guard"]
     if action == "apply":
         settings = {**settings, "approved": request.get("approved") or []}
-    guard, kind = _guard({**request, "guard": settings}, run)
-    path = guard.path(request["path"], write=action != "read", entry=request.get("entry", False))
+    guard, kind, profile = _guard({**request, "guard": settings}, run)
+    path = guard.path(request["path"], write=action in ("snapshot", "apply"), entry=request.get("entry", False))
     if action == "read":
         result = _read(path, request, kind, run)
     elif action == "snapshot":
         result = {**_snapshot(path, request["limit"], run), "review": guard.review}
-    else:
+    elif action == "apply":
         result = _apply(path, request, guard, run)
+    elif action == "preview":
+        result = _preview(path, request, guard, run)
+    elif action == "complete":
+        result = _complete(path, request, guard, profile, run)
+    else:
+        raise ValueError("Unknown file operation.")
     return {"path": str(path), **result}
