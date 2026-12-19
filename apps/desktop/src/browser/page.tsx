@@ -9,6 +9,7 @@ import { Codicon } from '../ui/icon'
 import type { ChatTab } from '../panes/tabs'
 import { addressOf, popOut, type BrowserPage } from './tabs'
 import { guestDocument } from './guidance'
+import { openGuestMenu } from '../menus/edit-context'
 import './browser.css'
 
 const button = (icon: string, title: string, click: () => void, disabled = false) => (
@@ -109,6 +110,7 @@ export const BrowserView = ({
         if (url) page.location.set({ url, title: '' })
       }
     })
+    view.addEventListener('context-menu', event => openGuestMenu(view, event.params))
     view.addEventListener('devtools-opened', () => setTools(true))
     view.addEventListener('devtools-closed', () => setTools(false))
     view.addEventListener('console-message', event =>

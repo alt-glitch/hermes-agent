@@ -11,7 +11,14 @@ import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 
 import { loadTranslator } from '../../i18n/load'
-import { editEntries, hasEntries, type EditActions, type EditTarget } from '../../menus/edit-context'
+import {
+  editEntries,
+  guestTarget,
+  hasEntries,
+  type EditActions,
+  type EditTarget,
+  type GuestParams,
+} from '../../menus/edit-context'
 import type { MenuEntry } from '../../menus/menu'
 
 const t = await loadTranslator('en')
@@ -128,4 +135,46 @@ test('each row does what it says', () => {
     '—',
     'Select all',
   ])
+})
+
+test("a click in the in-app browser reads Chromium's verdicts; its dictionary is not offered yet", () => {
+  const params: GuestParams = {
+    x: 811,
+    y: 246,
+    linkURL: '',
+    srcURL: 'https://example.com/cat.png',
+    mediaType: 'none',
+    isEditable: true,
+    selectionText: '  ',
+    misspelledWord: 'helo',
+    dictionarySuggestions: ['hello'],
+    editFlags: { canCut: false, canCopy: false, canSelectAll: true },
+  }
+  const at = guestTarget(params)
+  expect(at).toEqual({
+    editable: null,
+    field: { selected: false, empty: false },
+    link: '',
+    onImage: false,
+    imageUrl: '',
+    selection: '',
+  })
+  const entries = editEntries(at, { word: 'helo', suggestions: ['hello'] }, actions, key => t.t(key), false)
+  expect(entries.map(entry => entry.key)).toEqual([
+    'spell-hello',
+    'separator-1',
+    'edit-cut',
+    'edit-copy',
+    'edit-paste',
+    'separator-2',
+    'edit-select-all',
+  ])
+  expect(
+    guestTarget({ ...params, isEditable: false, mediaType: 'image', selectionText: 'cat' }),
+  ).toMatchObject({
+    field: null,
+    onImage: true,
+    imageUrl: 'https://example.com/cat.png',
+    selection: 'cat',
+  })
 })

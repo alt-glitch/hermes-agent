@@ -21,6 +21,8 @@ import { useEffect, useState } from 'react'
 
 import { openLink } from '../app/open-link'
 import { useServices } from '../app/services'
+import { useStore } from '../core/react'
+import { createStore } from '../core/store'
 import type { MessageKey } from '../i18n/types'
 import { MenuEntries, MenuSurface, type MenuEntry } from './menu'
 import './edit-context.css'
@@ -92,6 +94,8 @@ export const editEntries = (
   spelling: Spelling | null,
   actions: EditActions,
   t: (key: MessageKey) => string,
+  /** Add to dictionary is offered (the page's session holds the dictionary). */
+  learn = true,
 ): MenuEntry[] => {
   const sections: MenuEntry[][] = []
   if (target.link !== '') {
@@ -149,13 +153,17 @@ export const editEntries = (
           label: suggestion,
           onSelect: () => actions.spell('replace', suggestion),
         })),
-        {
-          kind: 'item',
-          key: 'spell-add',
-          icon: 'book',
-          label: t('contextMenu.edit.addToDictionary'),
-          onSelect: () => actions.spell('learn', spelling.word),
-        },
+        ...(learn
+          ? [
+              {
+                kind: 'item' as const,
+                key: 'spell-add',
+                icon: 'book',
+                label: t('contextMenu.edit.addToDictionary'),
+                onSelect: () => actions.spell('learn', spelling.word),
+              },
+            ]
+          : []),
       ])
     const selected = field.selected
     sections.push(
@@ -223,17 +231,84 @@ const selectAllIn = (field: HTMLElement): void => {
   selection?.addRange(range)
 }
 
+/** The in-app browser's page under the pointer (an Electron `<webview>`). */
+export interface GuestView {
+  focus(): void
+  cut(): void
+  copy(): void
+  paste(): void
+  selectAll(): void
+  replaceMisspelling(word: string): void
+  inspectElement(x: number, y: number): void
+  getBoundingClientRect(): DOMRect
+}
+
+/** What the guest page reported for the click (the webview's `context-menu` params). */
+export interface GuestParams {
+  readonly x: number
+  readonly y: number
+  readonly linkURL: string
+  readonly srcURL: string
+  readonly mediaType: string
+  readonly isEditable: boolean
+  readonly selectionText: string
+  readonly misspelledWord: string
+  readonly dictionarySuggestions: readonly string[]
+  readonly editFlags: { readonly canCut: boolean; readonly canCopy: boolean; readonly canSelectAll: boolean }
+}
+
+/** A guest click as the menu reads it: Chromium's own verdicts stand in for the DOM's. */
+export const guestTarget = (params: GuestParams): EditTarget => ({
+  editable: null,
+  field: params.isEditable
+    ? { selected: params.editFlags.canCut || params.editFlags.canCopy, empty: !params.editFlags.canSelectAll }
+    : null,
+  link: params.linkURL,
+  onImage: params.mediaType === 'image',
+  imageUrl: params.mediaType === 'image' ? params.srcURL : '',
+  selection: params.selectionText.trim(),
+})
+
 interface Open {
   readonly x: number
   readonly y: number
   readonly target: EditTarget
+  /** Set when the click was in the in-app browser's page, with where it landed inside it. */
+  readonly guest: { readonly view: GuestView; readonly x: number; readonly y: number } | null
+  /** A guest's spelling comes with its click; a page's arrives later (`edit.spelling`). */
+  readonly spelling: Spelling | null
+}
+
+const opened = createStore<Open | null>(null)
+/** The window's zoom factor (Electron's 1.2 ** level), kept by the mounted menu from the settings. */
+let zoom = 1
+
+/**
+ * The browser pane hands its page's right-clicks here. `zoom` is the window's zoom factor: the
+ * params are window pixels scaled by it (main measured it: (901, 272) arrived as (811, 246) at 0.9).
+ */
+export const openGuestMenu = (view: GuestView, params: GuestParams): void => {
+  const x = params.x / zoom
+  const y = params.y / zoom
+  const rect = view.getBoundingClientRect()
+  opened.set({
+    x,
+    y,
+    target: guestTarget(params),
+    guest: { view, x: Math.max(0, Math.round(x - rect.left)), y: Math.max(0, Math.round(y - rect.top)) },
+    spelling:
+      params.isEditable && params.misspelledWord !== ''
+        ? { word: params.misspelledWord, suggestions: params.dictionarySuggestions }
+        : null,
+  })
 }
 
 /** Mounted once per window. */
 export const EditContextMenu = () => {
   const services = useServices()
   const { bridge, t } = services
-  const [open, setOpen] = useState<Open | null>(null)
+  const open = useStore(opened)
+  const setOpen = (next: Open | null): void => opened.set(next)
   const [spelling, setSpelling] = useState<Spelling | null>(null)
 
   useEffect(() => {
@@ -244,13 +319,22 @@ export const EditContextMenu = () => {
       if (!hasEntries(target)) return
       event.preventDefault()
       setSpelling(null)
-      setOpen({ x: event.clientX, y: event.clientY, target })
+      opened.set({ x: event.clientX, y: event.clientY, target, guest: null, spelling: null })
     }
     window.addEventListener('contextmenu', onContextMenu)
     const off = bridge.on('edit.spelling', setSpelling)
+    const level = (zoomLevel: number): void => {
+      zoom = 1.2 ** zoomLevel
+    }
+    void bridge.invoke('settings.get').then(
+      settings => level(settings.zoomLevel),
+      () => undefined,
+    )
+    const offZoom = bridge.on('settings.changed', settings => level(settings.zoomLevel))
     return () => {
       window.removeEventListener('contextmenu', onContextMenu)
       off()
+      offZoom()
     }
   }, [bridge])
 
@@ -264,14 +348,52 @@ export const EditContextMenu = () => {
       run()
     })
   }
-  const actions: EditActions = {
-    edit: action => afterClose(() => bridge.send('edit.run', { action })),
-    selectAll: () => afterClose(() => field !== null && selectAllIn(field)),
-    spell: (action, word) => afterClose(() => bridge.send('edit.spell', { action, word })),
-    copyText: text => bridge.send('clipboard.writeText', { text }),
-    openExternal: url => openLink(services, url),
+  const guest = open.guest
+  const actions: EditActions =
+    guest === null
+      ? {
+          edit: action => afterClose(() => bridge.send('edit.run', { action })),
+          selectAll: () => afterClose(() => field !== null && selectAllIn(field)),
+          spell: (action, word) => afterClose(() => bridge.send('edit.spell', { action, word })),
+          copyText: text => bridge.send('clipboard.writeText', { text }),
+          openExternal: url => openLink(services, url),
+        }
+      : {
+          // The webview's own commands act on its focused page: focus it first, after the menu closed.
+          edit: action =>
+            afterClose(() => {
+              guest.view.focus()
+              // A guest's picture section is not drawn: copying its pixels waits for main to reach it.
+              if (action !== 'copyImage') guest.view[action]()
+            }),
+          selectAll: () =>
+            afterClose(() => {
+              guest.view.focus()
+              guest.view.selectAll()
+            }),
+          spell: (action, word) =>
+            afterClose(() => (action === 'replace' ? guest.view.replaceMisspelling(word) : undefined)),
+          copyText: text => bridge.send('clipboard.writeText', { text }),
+          openExternal: url => openLink(services, url),
+        }
+  const entries = editEntries(
+    guest === null ? open.target : { ...open.target, onImage: false },
+    guest === null ? (field === null ? null : spelling) : open.spelling,
+    actions,
+    key => t.t(key),
+    // A guest's dictionary is its partition's: Add to dictionary waits for main to reach it.
+    guest === null,
+  )
+  if (guest !== null) {
+    if (entries.length > 0) entries.push({ kind: 'separator', key: 'separator-inspect' })
+    entries.push({
+      kind: 'item',
+      key: 'guest-inspect',
+      icon: 'inspect',
+      label: t.t('contextMenu.page.inspectElement'),
+      onSelect: () => guest.view.inspectElement(guest.x, guest.y),
+    })
   }
-  const entries = editEntries(open.target, field === null ? null : spelling, actions, key => t.t(key))
   return (
     <DropdownMenu.Root
       key={`${open.x},${open.y}`}
