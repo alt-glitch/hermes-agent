@@ -518,8 +518,9 @@ class World:
         owned = {key for chat in self.chats for key in chat["routes_touched"]}
         if len(touched) > 1 and (fresh := [key for key in touched if key not in owned]):
             touched = fresh
-        # Under load an earlier chat's route can also land during this turn, as a row no chat owns yet: this chat's
-        # route is the one naming the session this turn stored its messages in.
+        # Under load an earlier chat's row can be rewritten during this turn while this turn writes a row an earlier
+        # chat already owns (MP8: "matrix thread" touched alice's group row, its own conversation, and bob's): this
+        # chat's route is the one naming the session this turn stored its messages in.
         spoke = {key for key, count in after["spoken"].items() if count > before["spoken"].get(key, 0)}
         if len(touched) > 1 and (mine := [key for key in touched
                                           if f"{key.split('|', 1)[0]}|{_session_of(after['routes'][key])}" in spoke]):
