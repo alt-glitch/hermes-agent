@@ -90,9 +90,11 @@ def test_a_turn_reacts_types_replies_and_sends_its_file(gateway, tmp_path: Path)
     connector.wait(lambda: connector.hellos, timeout=60)
     connector.user_says("draw me a chart")
     connector.wait(lambda: ("react", "👍", "add") in _ops(connector), timeout=60)
-    ops = [op for op in _ops(connector) if op != ("typing",)]
-    assert ops == [("react", "👀", "add"), ("send", "Here is the chart."), ("send_media", "image", ""),
-                   ("react", "👀", "remove"), ("react", "👍", "add")]
+    ops = _ops(connector)   # reactions are never waited for: their order against the sends is not fixed
+    assert [op for op in ops if op[0] == "react"] == [("react", "👀", "add"), ("react", "👀", "remove"),
+                                                      ("react", "👍", "add")]
+    assert [op for op in ops if op[0] in ("send", "send_media")] == [("send", "Here is the chart."),
+                                                                     ("send_media", "image", "")]
     assert ("typing",) in _ops(connector)
     assert [(name, kind, data) for name, kind, data in connector.uploads.values()] == [
         ("chart.png", "image/png", PNG)]
