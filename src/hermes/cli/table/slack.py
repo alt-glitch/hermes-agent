@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hermes.cli.spec import A, Args, C, S
+from hermes.cli.spec import A, Args, C, S, handlers
 
 
 class Manifest(Args):
@@ -16,9 +16,11 @@ class Manifest(Args):
     agent_view: Annotated[bool, A('--agent-view', action='store_true', help="Emit Slack's Agent messaging experience (agent_view, app_home_opened + message.im) instead of the legacy assistant_view experience. This changes Slack's app messaging surface and cannot be reversed in Slack after applying the manifest.", mutex=2)]
 
 
+_slack = handlers('hermes.cli.commands.slack')
+
 NODES = (
     C(('slack',),
-      handler='hermes.cli.commands.slack:usage',
+      handler=_slack('usage'),
       help='Slack integration helpers (manifest generation, etc.)',
       description='Slack integration helpers for Hermes.',
       arguments=(
@@ -28,7 +30,7 @@ NODES = (
       help='Print or write a Slack app manifest with every gateway command registered as a native slash (/btw, /stop, /model, ...)',
       description='Generate a Slack app manifest that registers every gateway command in COMMAND_REGISTRY as a first-class Slack slash command (matching Discord and Telegram parity). Paste the output into Slack app config → Features → App Manifest → Edit, then Save. Reinstall the app if Slack prompts for it.',
       groups=(False, False, ),
-      handler='hermes.cli.commands.slack:manifest',
+      handler=_slack('manifest'),
       arguments=Manifest,
     ),
 )

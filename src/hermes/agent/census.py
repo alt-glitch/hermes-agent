@@ -92,10 +92,10 @@ def client_resource(home: Home, environ: Mapping[str, str]) -> m.Resource:
     except metadata.PackageNotFoundError:
         version = "unknown"
     os_name = "android" if is_termux(environ) else sys.platform
-    return m.resource(version, os_name, host.machine(), _install_method(home, environ))
+    return m.resource(version, os_name, host.machine(), install_method(home, environ))
 
 
-def _install_method(home: Home, environ: Mapping[str, str]) -> str:
+def install_method(home: Home, environ: Mapping[str, str]) -> str:
     """`main`'s `detect_install_method`: the code tree's `.install_method` stamp, the home's (a `docker`
     one only inside a container), the managed marker, a Nix store path, a git checkout, else `unknown`."""
     root = shipped_resources()

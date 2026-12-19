@@ -15,6 +15,7 @@ from typing import Any
 from hermes.core import home, units
 from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model.credentials import AuthSnapshot, Binding, RowStatus, credential_for
+from hermes.model.credentials.login import xai
 from hermes.model.custom_endpoints import NamedEndpoint
 from hermes.model.custom_endpoints import find as find_named
 from hermes.model.errors import ModelError
@@ -157,6 +158,10 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                     if name.lower() not in own) + request.headers
     if endpoint.host == "openrouter.ai":
         headers += response_cache_headers(_section(request.config, "openrouter"), environ)
+    # xAI's Grok Build proxy refuses a client without its headers (`main` de18c4b415); the user's own win.
+    taken = {name.lower() for name, _ in headers}
+    headers += tuple((name, value) for name, value in xai.grok_build_headers(endpoint.url).items()
+                     if name.lower() not in taken)
     if row.id == "bedrock" and purpose is Purpose.MAIN:  # main's side tasks on Bedrock send none
         quirks, headers = _guardrail(quirks, headers, request.config)
     local = is_local(endpoint)
