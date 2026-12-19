@@ -209,6 +209,7 @@ export const PortalComposer = (props: ComposerProps) => {
             initial={composer.draft}
             onChange={composer.changed}
             onKeyDown={composer.keyDown}
+            onLargePaste={attachments.pasteText}
             ref={editor}
           />
           {empty && !dictating && <PortalPlaceholder {...headline} />}

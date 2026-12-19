@@ -23,6 +23,7 @@ import {
   type Draft,
   type Segment,
 } from './draft'
+import { isLargePaste } from './large-paste'
 
 export interface EditorHandle {
   focus(): void
@@ -43,6 +44,8 @@ export interface EditorProps {
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
   /** What the box shows when it mounts (the draft kept while it was away, e.g. during dictation). */
   readonly initial: Draft
+  /** A paste too long to show inline (`isLargePaste`); true once it is taken as a file, else it goes inline. */
+  readonly onLargePaste?: (text: string) => boolean
 }
 
 const chipElement = (chip: Chip): HTMLElement => {
@@ -141,7 +144,7 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
   const box = useRef<HTMLDivElement>(null)
   const chips = useRef(new Map<string, Chip>())
   const current = useRef<Draft>(emptyDraft)
-  const { onChange, onKeyDown } = props
+  const { onChange, onKeyDown, onLargePaste } = props
 
   const remember = (draft: Draft): void => {
     for (const segment of draft.segments)
@@ -241,6 +244,7 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
         if (event.clipboardData.files.length > 0) return
         event.preventDefault()
         const text = event.clipboardData.getData('text/plain')
+        if (isLargePaste(text) && onLargePaste?.(text)) return
         if (text !== '') insertHere([{ kind: 'text', text }])
       }}
       ref={box}
