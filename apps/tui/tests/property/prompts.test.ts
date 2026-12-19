@@ -68,6 +68,7 @@ describe('prompt cards', () => {
                   turn: null,
                   queue: [],
                   held: false,
+                  lost: [],
                   prompts: open.map(prompt),
                   last_message: null,
                 },

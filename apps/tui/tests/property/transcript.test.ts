@@ -99,6 +99,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           },
     queue: [],
     held: false,
+    lost: [],
     prompts: [],
     last_message: null,
   })
