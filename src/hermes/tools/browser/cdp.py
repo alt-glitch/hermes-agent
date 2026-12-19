@@ -64,42 +64,37 @@ def call_once(url: str, method: str, params: Mapping[str, Any], target_id: str |
     from websockets.exceptions import WebSocketException
 
     try:
-        return _call_once(url, method, params, target_id, timeout, environ)
+        with connect(url, environ, timeout) as ws:
+            ids = itertools.count(1)
+
+            def send(request: dict[str, Any], what: str) -> dict[str, Any]:
+                call_id = next(ids)
+                ws.send(json.dumps({"id": call_id, **request}))
+                deadline = time.monotonic() + timeout
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError(f"Timed out {what}")
+                    message = json.loads(ws.recv(timeout=remaining))
+                    if message.get("id") == call_id:
+                        return message
+
+            request: dict[str, Any] = {"method": method, "params": dict(params or {})}
+            if target_id:
+                attached = send({"method": "Target.attachToTarget",
+                                 "params": {"targetId": target_id, "flatten": True}}, f"attaching to target {target_id}")
+                if "error" in attached:
+                    raise CdpError(f"Target.attachToTarget failed: {attached['error']}")
+                session = (attached.get("result") or {}).get("sessionId")
+                if not session:
+                    raise CdpError("Target.attachToTarget did not return a sessionId")
+                request["sessionId"] = session
+            reply = send(request, f"waiting for response to {method}")
+            if "error" in reply:
+                raise CdpError(f"CDP error: {reply['error']}")
+            return reply.get("result") or {}
     except WebSocketException as error:
         raise Disconnected(str(error)) from error
-
-
-def _call_once(url: str, method: str, params: Mapping[str, Any], target_id: str | None, timeout: float,
-               environ: Mapping[str, str]) -> dict[str, Any]:
-    with connect(url, environ, timeout) as ws:
-        ids = itertools.count(1)
-
-        def send(request: dict[str, Any], what: str) -> dict[str, Any]:
-            call_id = next(ids)
-            ws.send(json.dumps({"id": call_id, **request}))
-            deadline = time.monotonic() + timeout
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError(f"Timed out {what}")
-                message = json.loads(ws.recv(timeout=remaining))
-                if message.get("id") == call_id:
-                    return message
-
-        request: dict[str, Any] = {"method": method, "params": dict(params or {})}
-        if target_id:
-            attached = send({"method": "Target.attachToTarget", "params": {"targetId": target_id, "flatten": True}},
-                            f"attaching to target {target_id}")
-            if "error" in attached:
-                raise CdpError(f"Target.attachToTarget failed: {attached['error']}")
-            session = (attached.get("result") or {}).get("sessionId")
-            if not session:
-                raise CdpError("Target.attachToTarget did not return a sessionId")
-            request["sessionId"] = session
-        reply = send(request, f"waiting for response to {method}")
-        if "error" in reply:
-            raise CdpError(f"CDP error: {reply['error']}")
-        return reply.get("result") or {}
 
 
 @dataclass
