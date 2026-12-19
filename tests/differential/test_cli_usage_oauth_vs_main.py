@@ -1,5 +1,5 @@
-"""`hermes usage` for a ChatGPT (Codex) sign-in, through `main` and through this build, against a local stand-in
-for chatgpt.com and auth.openai.com (`test_model_auth_vs_main.StandIn`, reached through its `sitecustomize.py`
+"""`hermes usage` for a ChatGPT (Codex) or Claude sign-in, through `main` and through this build, against a local
+stand-in for chatgpt.com, auth.openai.com, api.anthropic.com and Anthropic's token endpoints (`test_model_auth_vs_main.StandIn`, reached through its `sitecustomize.py`
 shim: only each request's destination moves).
 
 Compared: stdout, stderr and the exit code, `auth.json` afterwards, what reached the stand-in (method, host,
@@ -26,7 +26,8 @@ pytestmark = requires_main
 USAGE = ("chatgpt.com", "/backend-api/wham/usage")
 TOKEN_URL = ("auth.openai.com", "/oauth/token")
 DIRECT = {"HTTPS_PROXY": "", "HTTP_PROXY": ""}
-HEADERS = ("authorization", "accept", "user-agent", "chatgpt-account-id", "x-openai-internal-codex-residency")
+HEADERS = ("authorization", "accept", "user-agent", "chatgpt-account-id", "x-openai-internal-codex-residency",
+           "anthropic-beta", "content-type")
 
 
 def token(account: str = "acct-1", *, exp: float = NOW + 86400, residency: str | None = None) -> str:
@@ -168,3 +169,63 @@ def test_the_usage_url_of_a_base(tmp_path: Path) -> None:
     done = subprocess.run([str(venv() / "bin" / "python"), "-c", script, json.dumps(BASES)], env=env, cwd=CHECKOUT,
                           capture_output=True, text=True, timeout=120, check=True)
     assert [account_usage.codex_usage_url(b) for b in BASES] == json.loads(done.stdout.strip().splitlines()[-1])
+
+
+# Anthropic ------------------------------------------------------------------------------------
+
+CLAUDE = ("api.anthropic.com", "/api/oauth/usage")
+CLAUDE_TOKEN = ("platform.claude.com", "/v1/oauth/token")
+CLAUDE_PAYLOAD = {
+    "five_hour": {"utilization": 0.42, "resets_at": "2026-01-01T00:00:00Z"},
+    "seven_day": {"utilization": 81.5, "resets_at": "2026-01-03T00:00:00+00:00"},
+    "seven_day_opus": {"utilization": 1, "resets_at": None},
+    "seven_day_sonnet": {"utilization": None},
+    "extra_usage": {"is_enabled": True, "used_credits": 3.5, "monthly_limit": 50, "currency": "EUR"},
+}
+
+
+def claude_home(**row: Any) -> dict[str, Any]:
+    pooled = {"id": "aaa001", "label": "pkce", "auth_type": "oauth", "priority": 0, "source": "manual:hermes_pkce",
+              "access_token": "sk-ant-oat01-old", "refresh_token": "sk-ant-ort01-old",
+              "expires_at_ms": int((NOW + 86400) * 1000), "base_url": "https://api.anthropic.com",
+              "request_count": 0, **row}
+    return {"home/auth.json": {"version": 1, "credential_pool": {"anthropic": [pooled]}},
+            "home/config.yaml": "model:\n  provider: anthropic\n"}
+
+
+def claude_usage(tmp_path: Path, files: dict[str, Any], usage: Recorder, refresh: Any = None,
+                 env: dict[str, str] | None = None) -> list[list[dict[str, str]]]:
+    prepare(tmp_path, files)
+    stand_in = StandIn()
+    stand_in.routes[CLAUDE] = usage
+    if refresh is not None:
+        stand_in.routes[CLAUDE_TOKEN] = refresh
+    both(tmp_path, ["usage"], stand_in, env={**DIRECT, **(env or {})})
+    main, new = usage.headers
+    assert new == main
+    return usage.headers
+
+
+def test_claude_windows_and_extra_usage(tmp_path: Path) -> None:
+    """Fractions read as percents, a missing utilization skipped, extra usage in its currency."""
+    seen = claude_usage(tmp_path, claude_home(), Recorder(ok(CLAUDE_PAYLOAD)))
+    assert seen[1] == [{"authorization": "Bearer sk-ant-oat01-old", "accept": "application/json",
+                        "user-agent": "claude-code/2.1.0", "anthropic-beta": "oauth-2025-04-20",
+                        "content-type": "application/json"}]
+
+
+def test_claude_401_renews_the_row_that_issued_the_token(tmp_path: Path) -> None:
+    renewed = ok({"access_token": "sk-ant-oat01-new", "refresh_token": "sk-ant-ort01-new", "expires_in": 3600})
+    seen = claude_usage(tmp_path, claude_home(), Recorder(ok({}, 401), ok(CLAUDE_PAYLOAD)), refresh=renewed)
+    assert [h["authorization"] for h in seen[1]] == ["Bearer sk-ant-oat01-old", "Bearer sk-ant-oat01-new"]
+
+
+def test_claude_401_without_refresh_material_is_reported(tmp_path: Path) -> None:
+    claude_usage(tmp_path, claude_home(refresh_token=""), Recorder(ok({}, 401)))
+
+
+def test_claude_401_on_an_environment_token_is_reported(tmp_path: Path) -> None:
+    """A token from the environment belongs to whoever set it: it is never renewed here."""
+    files = {"home/config.yaml": "model:\n  provider: anthropic\n"}
+    seen = claude_usage(tmp_path, files, Recorder(ok({}, 401)), env={"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-env"})
+    assert [h["authorization"] for h in seen[1]] == ["Bearer sk-ant-oat01-env"]

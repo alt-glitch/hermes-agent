@@ -340,10 +340,17 @@ def _env_seeds(provider: str, rows: list[Any], sources: Sources) -> list[Seed]:
         if isinstance(r, dict) and (s := str(r.get("source") or "")).startswith("env:") and s[4:].strip() not in names
     ]
     return [
-        Seed(f"env:{name}", {"auth_type": "api_key", "access_token": value, "base_url": base, "label": name})
+        Seed(f"env:{name}", {"auth_type": pool_auth_type(provider, value), "access_token": value, "base_url": base,
+                             "label": name})
         for name in names
         if (value := sources.env(name))
     ]
+
+
+def pool_auth_type(provider: str, token: str, stated: str = "api_key") -> str:
+    """`main`'s `_normalize_pool_auth_type`: a Claude OAuth token (`sk-ant-oat...`) is an OAuth row whatever it
+    came in as (an `ANTHROPIC_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` seeds one)."""
+    return "oauth" if provider == "anthropic" and token.startswith("sk-ant-oat") else stated
 
 
 def _custom_seeds(provider: str, sources: Sources) -> list[Seed]:

@@ -6,13 +6,14 @@ profile's `.env`, the credential pool, `auth.json`) and asks the provider's acco
 or no usage endpoint for that provider (`has_usage` tells which). OpenRouter's credits and key quota are fetched;
 an Anthropic API key answers with `main`'s "only for OAuth-backed accounts" snapshot. A ChatGPT (Codex) sign-in's
 windows come from the Codex backend with the workspace its token names; a token due for renewal is renewed first
-and a 401 renews it once and asks again, as `main`'s fetch does. Anthropic OAuth windows are not fetched yet: a
-configured Claude sign-in raises `NotReady`.
+and a 401 renews it once and asks again, as `main`'s fetch does. A Claude sign-in's windows come from Anthropic's
+OAuth usage endpoint; a 401 renews exactly the sign-in that issued the token (never an environment token) and
+asks again.
 """
 
 import dataclasses
 import datetime
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import httpx
 
@@ -21,8 +22,9 @@ from hermes.core.config.views import ModelSection
 from hermes.core.endpoint import Endpoint
 from hermes.model import AuthSnapshot, AuthStore, RouteError, RouteRequest, resolve
 from hermes.model.client import proxy_for
-from hermes.model.credentials.login import codex
-from hermes.model.credentials.oauth import Places, RefreshError, refresh
+from hermes.model.credentials import seed
+from hermes.model.credentials.login import anthropic, codex
+from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, refresh
 from hermes.model.credentials.query import credential_for
 
 # `main`'s built-in fetchers and its OpenCode Go provider plugin's usage hook.
@@ -104,7 +106,74 @@ def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object
             "Anthropic account limits are only available for OAuth-backed Claude accounts."))
     if provider == "openai-codex":
         return _codex(store, places, key, base_url, environ, transport)
+    if provider == "anthropic":
+        sources = seed.Sources(environ, config, places.home, places.user_home, places.keychain)
+        return _anthropic(store, places, sources, key,
+                          lambda: _credential(provider, environ, config, store.read())[0], transport)
     raise NotReady(provider)
+
+
+ANTHROPIC_USAGE = "https://api.anthropic.com/api/oauth/usage"
+_ANTHROPIC_WINDOWS = (("five_hour", "Current session"), ("seven_day", "Current week"), ("seven_day_opus", "Opus week"),
+                      ("seven_day_sonnet", "Sonnet week"))
+
+
+def _anthropic(store: AuthStore, places: Places, sources: seed.Sources, key: str, again: Callable[[], str],
+               transport: httpx.BaseTransport | None) -> Snapshot:
+    """The Claude plan's windows and extra usage (`main`'s `_fetch_anthropic_account_usage`). On a 401 the sign-in
+    that issued *key* is renewed once (a token from the environment or without refresh material is not); when
+    none holds *key* any more another process renewed it, and *again* (the route read anew) gives its successor."""
+    environ = sources.environ
+    proxy = proxy_for(Endpoint.parse(ANTHROPIC_USAGE), environ)
+    with httpx.Client(timeout=units.seconds(15), verify=tls.context(environ), trust_env=False, transport=transport,
+                      proxy=proxy.request_url if proxy and transport is None else None) as client:
+
+        def ask(bearer: str) -> httpx.Response:
+            return client.get(ANTHROPIC_USAGE, headers={
+                "Authorization": f"Bearer {bearer}", "Accept": "application/json", "Content-Type": "application/json",
+                "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-code/2.1.0"})
+
+        response = ask(key)
+        if response.status_code == 401 and (renewed := _renewed_anthropic(store, places, sources, key, again)):
+            response = ask(renewed)
+        response.raise_for_status()
+        body = response.json() or {}
+    payload = body if isinstance(body, Mapping) else {}
+    windows = []
+    for field, label in _ANTHROPIC_WINDOWS:
+        window = payload.get(field)
+        window = window if isinstance(window, Mapping) else {}
+        used = _number(window.get("utilization"))
+        if used is None:
+            continue
+        windows.append(Window(label, used * 100 if used <= 1 else used, _moment(window.get("resets_at"))))
+    extra = payload.get("extra_usage")
+    extra = extra if isinstance(extra, Mapping) else {}
+    spent, limit = _number(extra.get("used_credits")), _number(extra.get("monthly_limit"))
+    details = ()
+    if extra.get("is_enabled") and spent is not None and limit is not None:
+        details = (f"Extra usage: {spent:.2f} / {limit:.2f} {extra.get('currency') or 'USD'}",)
+    return Snapshot("anthropic", "oauth_usage_api", _now(), windows=tuple(windows), details=details)
+
+
+def _renewed_anthropic(store: AuthStore, places: Places, sources: seed.Sources, stale: str,
+                       again: Callable[[], str]) -> str | None:
+    """`main`'s `_refresh_anthropic_usage_token`: a successor for the refused *stale* token, or None. The pool is
+    read as `main`'s `load_pool` leaves it (the environment's and other programs' logins seeded as rows)."""
+    issuer = next((row for row in seed.load(store, "anthropic", sources) if row.secret.reveal() == stale), None)
+    if issuer is None:
+        current = again().strip()
+        return current if current != stale and _anthropic_oauth(current) else None
+    if not issuer.is_oauth or not issuer.refresh_token:
+        return None
+    try:
+        # A row that mirrors the sign-in (Claude Code's file) renews the sign-in itself, as `hermes auth refresh` does.
+        mirrored = bool(anthropic.SPEC.mirror) and issuer.source == anthropic.SPEC.mirror
+        ref = GrantRef("anthropic", None if mirrored else issuer.id)
+        renewed = refresh(store, ref, force=True, failed_access_token=stale, places=places)
+    except RefreshError:
+        return None
+    return renewed.access_token if renewed.access_token and renewed.access_token != stale else None
 
 
 # The Codex backend's published windows by `limit_window_seconds` (5 h and 7 days); else by position.
