@@ -147,7 +147,8 @@ def test_main_s_refusals_no_package_manager_a_sandboxed_screen_and_another_viewe
     monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + str(_bin(tmp_path / "with-apt")))
     (app.services.home.path / "config.yaml").write_text("terminal:\n  backend: docker\n")
     sandboxed = display.install_plan(call, Empty())
-    assert sandboxed.refusal == "This terminal sandbox cannot host Screen here. Its desktop must run inside the sandbox."
+    assert sandboxed.refusal == ("This terminal sandbox cannot host Screen here. "
+                                 "Its desktop must run inside the sandbox.")
     with pytest.raises(Fail, match="inside the sandbox"):
         display.install(call, StartDisplayInstall(password=PASSWORD))
     assert display.status(call, Empty()).blocker == sandboxed.refusal
@@ -180,9 +181,10 @@ def test_an_install_out_of_time_ends_its_whole_group_and_frees_the_profile(tmp_p
     """main 04f490c17e / 004b43f15c: past its time the package manager's whole group is ended and the profile's slot is
     free again for the next install."""
     folder = _bin(tmp_path)
-    # The package manager's own child (dpkg) is what must not survive: it holds the pipe and the dpkg lock.
-    (folder / "apt-get").write_text('#!/bin/sh\necho started\n'
-                                    '/bin/sh -c \'echo $$ > "$1/child"; read -r _ < "$1/hold"\' child "${0%/*}" &\nwait\n')
+    # The package manager's own child (dpkg) is what must not survive, even one that ignores TERM: it holds the
+    # pipe and the dpkg lock (main 8b0774550a: the cleanup waits for the whole group, not the leader).
+    child_script = '\'trap "" TERM; echo $$ > "$1/child"; read -r _ < "$1/hold"\''
+    (folder / "apt-get").write_text(f'#!/bin/sh\necho started\n/bin/sh -c {child_script} child "${{0%/*}}" &\nwait\n')
     os.mkfifo(folder / "hold")
     home = tmp_path / "home"
     home.mkdir()

@@ -213,8 +213,8 @@ class Installer:
                 _end_group(proc)
 
     def _drain(self, out: IO[bytes], stop: Stop, limit: Seconds) -> bool:
-        """Lines until EOF (True), or until *limit* passed or a stop (False). Polled, never a blocking read: a root-owned
-        package manager no signal of ours reaches keeps the pipe open (main's `_drain_until`)."""
+        """Lines until EOF (True), or until *limit* passed or a stop (False). Polled, never a blocking read: a
+        root-owned package manager no signal of ours reaches keeps the pipe open (main's `_drain_until`)."""
         buffer, deadline = b"", time.monotonic() + limit
         with selectors.DefaultSelector() as selector:
             selector.register(out.fileno(), selectors.EVENT_READ)
@@ -245,11 +245,26 @@ def _flock(path: Path) -> IO[str] | None:
 
 
 def _end_group(proc: subprocess.Popen[bytes]) -> None:
-    """TERM first so dpkg can finish its transaction, KILL after the grace (main's `_kill_group`). As non-root neither
-    reaches a root-owned child, which is why the drain never waits on EOF."""
+    """TERM first so dpkg can finish its transaction, KILL after the grace; done when the whole group is gone, not
+    only its leader (main's `_kill_group`, 8b0774550a). As non-root neither reaches a root-owned child, which is why
+    the drain never waits on EOF."""
     for sig, grace in ((signal.SIGTERM, TERM_GRACE), (signal.SIGKILL, seconds(1))):
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, sig)
+        deadline = time.monotonic() + grace
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=grace)
+        while _group_alive(proc.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not _group_alive(proc.pid):
             return
+
+
+def _group_alive(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True   # a root-owned member is still there
+    return True
