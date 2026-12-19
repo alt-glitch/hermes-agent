@@ -13,7 +13,7 @@ import hermes.plugins as plugins
 from hermes.core import fs
 from hermes.core.json import JsonValue
 from hermes.services import install
-from hermes.services.update import configs, skills, state_guard
+from hermes.services.update import configs, skills, state_guard, windows_acl
 from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, Saved, mode_of, siblings
 from hermes.services.update.parked import Policy
 from hermes.services.update.restore import restore
@@ -90,7 +90,7 @@ def main(ctx: Context) -> int:
         snapshot=backup.take if backup is not None else None,
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
         maintenance=lambda say: _maintenance(home, backup.saved if backup is not None else None, say),
-        checks=lambda say: _state_guard(home, backup.saved if backup is not None else None, say),
+        checks=lambda say: _after_move(home, backup.saved if backup is not None else None, say),
         ask=_ask if _interactive(args) else None,
     )
     if getattr(args, "desktop_handoff", False):
@@ -123,7 +123,7 @@ def _complete_from_main(home: Home, environ: Mapping[str, str], snapshots: str) 
     except (ValueError, AttributeError) as error:
         print(f"✗ --complete-from-main: {error}", file=sys.stderr)
         return 2
-    _state_guard(home, saved, _say)
+    _after_move(home, saved, _say)
     code = configs.every_profile(home, environ, _say)
     _maintenance(home, saved, _say)
     return code
@@ -220,6 +220,13 @@ def _maintenance(home: Home, saved: Saved | None, say: Callable[[str], None]) ->
     migrate_profiles(home)
     if saved is not None:
         restore(home.root, home.path, saved, say)
+
+
+def _after_move(home: Home, saved: Saved | None, say: Callable[[str], None]) -> None:
+    """`main`'s first post-update steps, in its order: an elevated Windows update gives the person back access
+    to their home (`windows_home_acl`), then the state.db guard."""
+    windows_acl.repair_home(home.path, say)
+    _state_guard(home, saved, say)
 
 
 def _state_guard(home: Home, saved: Saved | None, say: Callable[[str], None]) -> None:
