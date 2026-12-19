@@ -9,14 +9,14 @@ scaled from a random context window.
 
 from pathlib import Path
 
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
 from hermes.tools import Budget, ToolContext, fit_batch, result_chars
-from hermes.tools.registry.spillover import PERSISTED_TAG
+from hermes.tools.registry.spillover import PERSISTED_TAG, cap
 from hermes.tools.registry.types import ConversationState, Status, ToolOutcome
 
 SAVED = f"{PERSISTED_TAG}\nThis tool result was too large (300,000 characters, 293.0 KB).\nFull output saved to: /x\n"
@@ -32,6 +32,7 @@ def _ctx(home: Path, window: int | None) -> ToolContext:
 
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(texts=results, settled=st.integers(0, 250_000), window=windows)
+@example(texts=["y" * 1962], settled=14039, window=4000)   # kept whole: its notice would be longer (area run 19-12)
 def test_fitting_a_batch_never_adds_and_stops_only_when_nothing_shrinks(tmp_path: Path, texts: list[str],
                                                                        settled: int, window: int | None) -> None:
     ctx = _ctx(tmp_path, window)
@@ -47,8 +48,9 @@ def test_fitting_a_batch_never_adds_and_stops_only_when_nothing_shrinks(tmp_path
         if original == SAVED:
             assert outcome.content == SAVED
     if after > room:
-        # Over the room only when every result still whole is no longer than its notice would be: a
-        # 1,500-character preview, a few lines and the saved file's path.
-        notice = 1_500 + 400 + len(str(tmp_path))
-        for original, outcome in zip(texts, fitted, strict=True):
-            assert outcome.content.startswith(PERSISTED_TAG) or len(original) <= notice
+        # Over the room only when every result still whole is no longer than its notice would be (the notice
+        # itself, as `cap` writes it for that call: its length follows the saved file's path, so a bound guessed
+        # from the temporary directory's name was wrong by a few characters on longer paths).
+        for i, (original, outcome) in enumerate(zip(texts, fitted, strict=True)):
+            notice = cap(original, "terminal", f"c{i}", 0, tmp_path)
+            assert outcome.content.startswith(PERSISTED_TAG) or len(original) <= len(notice)
