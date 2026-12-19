@@ -54,7 +54,7 @@ class World:
             "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
             # the default plugins were offered once and taken away, so a conversation's start (main's default-plugin
             # pass) leaves config.yaml as it is and the tests that compare it see only what the UI wrote
-            + "".join(f"{line}\n" for line in ["_default_plugins_enabled:", *(f"  - {name}" for name in shipped_defaults())]))
+            "_default_plugins_enabled:\n" + "".join(f"  - {name}\n" for name in shipped_defaults()))
         (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON", *IDE_VARIABLES))}
         # TMPDIR: the active-session file is made here, so the test can see it come and go.
