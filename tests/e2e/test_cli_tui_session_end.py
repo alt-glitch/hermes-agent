@@ -43,9 +43,6 @@ def test_new_then_quit_end_each_conversation_with_mains_reasons(tmp_path: Path) 
     assert _ended(tmp_path / "home") == [("cli", "new_session", True), ("cli", "cli_close", True)]
 
 
-@pytest.mark.xfail(strict=True, reason="main reopens the conversation /resume opens (cli_commands_mixin "
-                   "`reopen_session`), so leaving it again stamps it again; this server reopens a row only when "
-                   "its next message runs (plans/terminal-v1.md, asked of core)")
 def test_resume_then_quit_stamps_the_one_left_and_reopens_the_one_resumed(tmp_path: Path) -> None:
     for session in chat(tmp_path, [{"text": "Hello there, friend."}, {"text": "Second answer."}]):
         term = session.term
