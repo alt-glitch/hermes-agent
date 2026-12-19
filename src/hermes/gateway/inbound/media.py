@@ -215,7 +215,13 @@ _VIDEO_EXTS = frozenset({".mp4", ".mov", ".avi", ".mkv", ".webm", ".3gp"})
 _IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
 _TAG = re.compile(r"""[`"'*_]{0,3}MEDIA:\s*(?P<path>`[^`\n]+`|"[^"\n]+"|'[^'\n]+'|(?:~/|/|[A-Za-z]:[/\\])[^\s`"']+)"""
                   r"""[`"'*_]{0,3}""")
-_PROTECTED = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`|^>.*$", re.DOTALL | re.MULTILINE)
+_FENCED = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
+_INLINE = re.compile(r"`[^`\n]*`")
+_QUOTED = re.compile(r"^>.*$", re.MULTILINE)
+# A JSON string value (after `:`, `,`, `{` or `[`) that names a bare path after `MEDIA:`: stored tool-result
+# text the model echoed, never a directive (`main` `_mask_json_string_media`, e8827ef704, #34375).
+_JSON_VALUE = re.compile(r'(?<=[:,{\[])\s*"((?:[^"\\\n]|\\.)*)"')
+_BARE_TAG = re.compile(r"MEDIA:\s*(?:~/|/|[A-Za-z]:[/\\])")
 LONG_REPLY_CAPTION = "📎 Long reply: the full text is attached."
 
 
@@ -231,11 +237,12 @@ def directives(text: str, *, home: Home, policy: Policy) -> tuple[list[Directive
     `[[as_document]]` sends every file as a document."""
     voice, as_document = "[[audio_as_voice]]" in text, "[[as_document]]" in text
     cleaned = text.replace("[[audio_as_voice]]", "").replace("[[as_document]]", "")
-    protected = [m.span() for m in _PROTECTED.finditer(cleaned)]
+    protected = _protected(cleaned, home, policy)
     found: list[Directive] = []
     spans: list[tuple[int, int]] = []
     for match in _TAG.finditer(cleaned):
-        if any(start <= match.start() < end for start, end in protected):
+        at = match.start() + match.group(0).index("MEDIA:")   # the tag itself, not a quote or mark before it
+        if any(start <= at < end for start, end in protected):
             continue
         raw = match.group("path").strip("`\"'")
         spans.append(match.span())
@@ -251,6 +258,23 @@ def directives(text: str, *, home: Home, policy: Policy) -> tuple[list[Directive
     if spans and not found:
         cleaned = (cleaned + "\nAn attachment was missing or could not be shared.").strip()
     return found, cleaned if (spans or voice or as_document) else text
+
+
+def _protected(text: str, home: Home, policy: Policy) -> list[tuple[int, int]]:
+    """Where a `MEDIA:` tag is an example or stored text, not a directive (`main`'s `_mask_protected_spans` and
+    `_mask_json_string_media`, #35695, #34375): fenced code, quoted lines, JSON string values naming a bare path,
+    and inline code, but for a whole tag in inline code whose file may be sent (models write paths as code) and the
+    backticked path of a tag (`MEDIA: `/p``)."""
+    spans = [m.span() for m in _FENCED.finditer(text)] + [m.span() for m in _QUOTED.finditer(text)]
+    for code in _INLINE.finditer(text):
+        if re.search(r"MEDIA:\s*$", text[max(0, code.start() - 20):code.start()]):
+            continue
+        inner = code.group(0)[1:-1].strip()
+        if inner.upper().startswith("MEDIA:") and policy.resolve(inner[6:].strip().strip("`\"'"), home) is not None:
+            continue
+        spans.append(code.span())
+    spans += [m.span(1) for m in _JSON_VALUE.finditer(text) if _BARE_TAG.search(m.group(1))]
+    return spans
 
 
 def _kind(path: Path, *, voice: bool, document: bool) -> MediaKind:
