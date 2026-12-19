@@ -16,11 +16,12 @@
 
 import { randomUUID } from 'node:crypto'
 import { readlink, stat } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import type { TerminalExit, TerminalOutput, TerminalStart } from '@hermes/desktop-ipc'
 import type { Child, ChildRegistry } from '../children.ts'
 import type { Logger } from '../log.ts'
 import { run } from './git/run.ts'
-import { canonical } from './paths.ts'
+import { lexical } from './paths.ts'
 import type { FromHost, ToHost } from './pty-protocol.ts'
 import type { ShellSpec } from './shell.ts'
 
@@ -251,16 +252,20 @@ export class Terminals {
     return terminal !== undefined && terminal.windowId === windowId ? terminal : null
   }
 
+  /**
+   * Where a local shell starts, as main's safeTerminalCwd: the folder as the user named it (`~`
+   * expanded, symlinks kept, so the prompt shows their path), a file's own folder, else home.
+   */
   async #cwd(asked: string | undefined): Promise<string> {
     const requested = asked ?? this.#deps.projectDir?.() ?? undefined
     if (requested === undefined) return this.#deps.home
+    const cwd = lexical(requested, this.#deps.home)
     try {
-      const cwd = await canonical(requested, this.#deps.home)
-      if ((await stat(cwd)).isDirectory()) return cwd
+      return (await stat(cwd)).isDirectory() ? cwd : dirname(cwd)
     } catch {
       // Gone: the home folder, as a new terminal window would.
+      return this.#deps.home
     }
-    return this.#deps.home
   }
 
   #ensureHost(): { readonly child: Child; readonly port: HostPort } {

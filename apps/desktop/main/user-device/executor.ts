@@ -7,6 +7,7 @@
  */
 
 import { execFile, spawn } from 'node:child_process'
+import { msysGuards } from '../workspace/shell.ts'
 
 /** The last this many bytes of output are kept; earlier output is dropped and `truncated` set. */
 export const DEVICE_EXEC_OUTPUT_CAP = 1024 * 1024
@@ -197,9 +198,6 @@ export function deviceExecEnv(
     const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
     env[pathKey] = [cuaDriverDir, env[pathKey]].filter(Boolean).join(delimiter)
   }
-  if (isWindows) {
-    if (!Object.hasOwn(env, 'MSYS_NO_PATHCONV')) env['MSYS_NO_PATHCONV'] = '1'
-    if (!Object.hasOwn(env, 'MSYS2_ARG_CONV_EXCL')) env['MSYS2_ARG_CONV_EXCL'] = '*'
-  }
+  msysGuards(env, isWindows)
   return env
 }

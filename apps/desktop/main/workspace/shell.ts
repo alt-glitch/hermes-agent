@@ -47,7 +47,8 @@ export function shellSpec(file: string): ShellSpec {
 
 export function resolveShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): ShellSpec {
   const windows = platform === 'win32'
-  const override = (env['HERMES_DESKTOP_SHELL'] ?? (windows ? '' : (env['SHELL'] ?? ''))).trim()
+  // An empty setting is no setting (main reads them with `||`).
+  const override = (env['HERMES_DESKTOP_SHELL'] || (windows ? '' : env['SHELL']) || '').trim()
   if (override !== '') {
     const found = executable(override) ? override : onPath(override, env, windows)
     if (found !== null) return shellSpec(found)
@@ -60,6 +61,17 @@ export function resolveShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform):
     )
   }
   return shellSpec(['/bin/zsh', '/bin/bash', '/bin/sh'].find(executable) ?? '/bin/sh')
+}
+
+/**
+ * Git Bash (MSYS) rewrites a slash-led native flag such as `tasklist /FI` into a path. On Windows a
+ * shell gets both opt-outs unless the user set them (main 0f6554792f, #101826; the Python terminal
+ * tool sets the same defaults).
+ */
+export function msysGuards(env: NodeJS.ProcessEnv, windows: boolean): void {
+  if (!windows) return
+  if (!Object.hasOwn(env, 'MSYS_NO_PATHCONV')) env['MSYS_NO_PATHCONV'] = '1'
+  if (!Object.hasOwn(env, 'MSYS2_ARG_CONV_EXCL')) env['MSYS2_ARG_CONV_EXCL'] = '*'
 }
 
 /**
@@ -82,12 +94,14 @@ export function terminalEnv(
     if (key === 'NO_COLOR' || key === 'FORCE_COLOR' || key === 'COLORFGBG') continue
     env[key] = value
   }
-  // glibc refuses the bare "UTF-8" macOS accepts; reuse the user's LANG there, else C.UTF-8.
-  env['LC_CTYPE'] = base['LC_CTYPE'] ?? (platform === 'darwin' ? 'UTF-8' : (base['LANG'] ?? 'C.UTF-8'))
+  // glibc refuses the bare "UTF-8" macOS accepts; reuse the user's LANG there, else C.UTF-8. An
+  // empty variable is unset here, as in main's terminalLcCtype.
+  env['LC_CTYPE'] = base['LC_CTYPE'] || (platform === 'darwin' ? 'UTF-8' : base['LANG'] || 'C.UTF-8')
   env['TERM'] = 'xterm-256color'
   env['COLORTERM'] = 'truecolor'
   env['TERM_PROGRAM'] = 'Hermes'
   env['TERM_PROGRAM_VERSION'] = version
   env['HERMES_DESKTOP_TERMINAL'] = '1'
+  msysGuards(env, platform === 'win32')
   return env
 }
