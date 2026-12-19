@@ -19,7 +19,7 @@ from hermes.cli.context import NotBuilt
 from hermes.core import tls
 from hermes.core.config.store import Config
 from hermes.core.paths import expand_user
-from hermes.core.platform import is_termux
+from hermes.core.platform import container_in, is_termux
 from hermes.gateway import commands as gateway
 from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
 from hermes.tools.exec import BACKENDS
@@ -72,11 +72,7 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (on Windows: the gateway autostart rows)")
     if _wal_reset_vulnerable(sqlite3.sqlite_version_info):
         raise NotBuilt("hermes doctor (with a SQLite that has the WAL-reset bug: its repair hint)")
-    from hermes.core.platform import is_container
-
-    if is_container():
-        raise NotBuilt("hermes doctor (in a container: the image's install rows)")
-    backend = terminal_backend(f)
+    backend = checked_backend(f)
     if backend not in ("local", "docker", "modal", "managed_modal", "ssh") and not _serves_terminal(f):
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
     if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
@@ -93,9 +89,16 @@ def terminal_backend(f: Facts) -> str:
     return str(chosen or f.env_value("TERMINAL_ENV") or f.section("terminal").get("backend") or "").strip() or "local"
 
 
+def checked_backend(f: Facts) -> str:
+    """The backend whose rows doctor shows: inside a container anything but docker is taken as local (`main`'s
+    `_check_terminal_backend`: docker-in-docker is not set up by default)."""
+    backend = terminal_backend(f)
+    return "local" if backend != "docker" and container_in(f.environ) else backend
+
+
 def _plugin_terminal_rows(r: Report, f: Facts) -> None:
     """main's `_check_plugin_backend`: the selected plugin backend's own doctor rows."""
-    if terminal_backend(f) in BACKENDS or terminal_backend(f) == "managed_modal":
+    if checked_backend(f) in BACKENDS or checked_backend(f) == "managed_modal":
         return
     plugins = Plugins.open(f.home, f.env)
     try:
@@ -499,12 +502,17 @@ def _docker(r: Report, f: Facts, search: Search) -> None:
 
     binary = docker_binary(f.env, lambda name: which(name, search))
     runtime = "Podman" if binary and "podman" in os.path.basename(binary).lower() else "Docker"
+    contained = container_in(f.environ)
+    if contained and terminal_backend(f) != "docker":
+        # main: no docker-in-docker by default, so the local backend is meant (an explicit docker one is checked)
+        r.info("Running inside a container — using local terminal backend (docker-in-docker is not configured "
+               "by default)")
     if terminal_backend(f) != "docker":
         if binary:
             r.ok(runtime, "(optional)")
         elif _termux(f):
             r.info("Docker backend is not available inside Termux (expected on Android)")
-        else:
+        elif not contained:   # the line above already says why there is none
             r.warn("Docker/Podman not found", "(optional)")
         return
     if not binary:
@@ -525,7 +533,7 @@ def _ssh(r: Report, f: Facts, search: Search) -> None:
     `ssh <user>@<host> echo ok` (5 s to connect) answers within 15 s."""
     from hermes.core.platform import which
 
-    if terminal_backend(f) != "ssh":
+    if checked_backend(f) != "ssh":
         return
     settings = policy(Config(f.config, f.written), f.env)
     if not settings.ssh_host:

@@ -444,3 +444,37 @@ def test_doctor_ssh_backend_matches_main(name: str, tmp_path: Path) -> None:
     calls = [(root / "u" / "ssh-calls").read_text() if (root / "u" / "ssh-calls").exists() else ""
              for root in (ours, theirs)]
     assert calls[0] == calls[1]
+
+
+CONTAINER_HOMES = {
+    "local": "",
+    "ssh": "terminal:\n  backend: ssh\n  ssh_host: box.example.test\n",
+    "docker": "terminal:\n  backend: docker\n",
+}
+
+
+@pytest.mark.parametrize("name", list(CONTAINER_HOMES))
+def test_doctor_in_a_container_matches_main(name: str, tmp_path: Path) -> None:
+    """Inside a container (here: KUBERNETES_SERVICE_HOST, which both builds read as one): any backend but docker
+    is taken as local, with main's one-line explanation; an explicit docker backend is checked. A stand-in
+    `docker` on PATH answers `version` (main's launcher would otherwise find the host's own)."""
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    (tmp_path / "bin" / "docker").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "bin" / "docker").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin"), "KUBERNETES_SERVICE_HOST": "10.0.0.1"}
+    seeded = prepare(tmp_path / "seeded", {"config.yaml": CONTAINER_HOMES[name]} if CONTAINER_HOMES[name] else {})
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    assert new[2] != 69, new[1]
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    rows = [[re.sub(r"^  \d+\. ", "  N. ", line) for line in out.replace(str(root), "<ROOT>").splitlines()
+             if any(word in line for word in ("container", "Docker", "Podman", "SSH"))]
+            for out, root in ((new[0], ours), (old[0], theirs))]
+    assert rows[0] == rows[1], "\n".join(new[0].split("─" * 60)[-1:] + ["----- main:"] + old[0].split("─" * 60)[-1:])
