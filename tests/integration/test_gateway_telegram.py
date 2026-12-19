@@ -68,9 +68,13 @@ def world(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path, Path]]]
         return standin, home, log
 
     yield start
-    for proc in procs:
+    for proc in procs:   # every gateway ends here, also one that ignores the stop (LEAD-1215 item 7)
         proc.terminate()
-        proc.wait(timeout=20)
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=20)
     for close in reversed(closers):
         close()
 
