@@ -57,8 +57,7 @@ if TYPE_CHECKING:
     from hermes.tools import ConversationState
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.browser.vault.sources import Sessions
-    from hermes.tools.desktop.screen import Display
-    from hermes.tools.desktop.screen.install import Installer
+    from hermes.tools.desktop.screen import Display, Installer
     from hermes.tools.mcp import Hub
     from hermes.tools.mcp.signins import SignIns
     from hermes.tools.toolsets import Selection

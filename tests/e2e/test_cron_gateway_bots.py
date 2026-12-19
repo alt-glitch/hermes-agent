@@ -140,6 +140,28 @@ def _bot_chat(home: Path) -> list[tuple[Any, ...]]:
                   " WHERE s.title = 'Bot Chat' ORDER BY m.id")
 
 
+def _server_stream_replay(home: Path) -> list[dict[str, Any]]:
+    """Every event the gateway's server stream still holds, as a desktop that follows it from the start reads them."""
+    from websockets.sync.client import connect
+
+    from tests.integration.test_gateway_profiles import hermes
+
+    address = json.loads(hermes(home, "gateway", "attach", "--json").stdout.strip().splitlines()[-1])
+    events = []
+    with connect(address["url"], subprotocols=address["protocols"], open_timeout=5) as websocket:
+        websocket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                                   "params": {"client": "desktop", "protocol": 1}}))
+        epoch = json.loads(websocket.recv(timeout=5))["result"]["epoch"]
+        websocket.send(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session.follow",
+                                   "params": {"session": None, "epoch": epoch, "after": 0}}))
+        while True:
+            frame = json.loads(websocket.recv(timeout=10))
+            if frame.get("id") == 2:
+                return events
+            if frame.get("method") == "event":
+                events.append(frame["params"]["event"])
+
+
 def _model_calls(log: Path) -> int:
     lines = log.read_text().splitlines() if log.exists() else []
     return sum(1 for line in lines if json.loads(line)["body"].get("tools"))
@@ -212,6 +234,8 @@ def test_each_target_that_is_not_a_chat_gets_the_run_once(world: dict[str, Any])
                        f'{{"display_name":"routine room:{ROOM}","id":"cron:job0rm000004","kind":"user"}}', 1,
                        f'{{"text":"{ANSWER}","thread_id":"cron-{digest[:24]}"}}')]
     assert _query(home / "state.db", "SELECT next_seq FROM hosted_rooms WHERE room_id = ?", ROOM) == [(2,)]
+    # An open page of the group heard of the post by push (main's groups.changed): the server stream's replay.
+    assert {"kind": "groups.changed", "room_ids": [ROOM]} in _server_stream_replay(home)
     calls = _model_calls(world["log"])
     assert calls == len(JOBS) + 2   # each run, then each Bot Chat's answer
 

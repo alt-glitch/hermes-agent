@@ -24,14 +24,15 @@ from typing import TYPE_CHECKING
 from hermes.core.config.store import Config
 from hermes.core.config.views import BotDesktopSection
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.tools.desktop.screen.install import Installer, InstallRefused, running_as_root
 from hermes.tools.desktop.screen.process import DisplayError, MissingPackages, Process
 from hermes.tools.desktop.screen.resources import Memory, memory
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
 
-__all__ = ["Display", "DisplayError", "Memory", "MissingPackages", "agent_action", "check_placement", "memory",
-           "options"]
+__all__ = ["Display", "DisplayError", "InstallRefused", "Installer", "Memory", "MissingPackages", "agent_action",
+           "check_placement", "memory", "options", "running_as_root"]
 
 class _Displays:
     """The agent screen of each profile in this process: the desktop's viewer (the RPC server) and the agent's

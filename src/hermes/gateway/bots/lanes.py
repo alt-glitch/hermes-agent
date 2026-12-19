@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cron.deliver import BOT_CHAT, INBOX, ROOM, Report, Sent, Target
+from hermes.rpc import events as ev
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -121,4 +122,6 @@ async def _room(home: Home, peers: Peers, target: Target, report: Report) -> Sen
         return Sent(False, f"{where} delivery failed: {refused}")
     log.info("Job '%s': %s Group Chat %s (seq %s)", report.job_id,
              "already posted this run to" if repeated else "posted to", address.room, seq)
+    if not repeated:   # an open page of the group shows the post now (main's groups.changed)
+        app.services.streams.emit(None, ev.GroupsChanged(room_ids=(address.room,)))
     return Sent(True)

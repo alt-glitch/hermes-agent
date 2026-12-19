@@ -200,7 +200,7 @@ class Installer:
                 proc.stdin.write(payload)
             proc.stdin.close()
         try:
-            if self._drain(proc.stdout, stop, time.monotonic() + self._timeout):
+            if self._drain(proc.stdout, stop, self._timeout):
                 return proc.wait()
             _end_group(proc)
             self._line("install stopped" if stop.stopped else
@@ -212,10 +212,10 @@ class Installer:
             if proc.poll() is None:
                 _end_group(proc)
 
-    def _drain(self, out: IO[bytes], stop: Stop, deadline: float) -> bool:
-        """Lines until EOF (True), or until the deadline or a stop (False). Polled, never a blocking read: a root-owned
+    def _drain(self, out: IO[bytes], stop: Stop, limit: Seconds) -> bool:
+        """Lines until EOF (True), or until *limit* passed or a stop (False). Polled, never a blocking read: a root-owned
         package manager no signal of ours reaches keeps the pipe open (main's `_drain_until`)."""
-        buffer = b""
+        buffer, deadline = b"", time.monotonic() + limit
         with selectors.DefaultSelector() as selector:
             selector.register(out.fileno(), selectors.EVENT_READ)
             while not stop.stopped:

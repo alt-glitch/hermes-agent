@@ -14,7 +14,7 @@ from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.tools.desktop import screen
-from hermes.tools.desktop.screen.install import Installer, InstallRefused, running_as_root
+from hermes.tools.desktop.screen import Installer, InstallRefused, running_as_root
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services

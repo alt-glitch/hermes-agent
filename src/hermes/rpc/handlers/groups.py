@@ -123,23 +123,31 @@ def groups(call: Call[Services], params: m.Empty) -> m.Groups:
 def create(call: Call[Services], params: m.CreateGroup) -> Group:
     with _access(call, create=True) as (host, book):
         host.check_members(params.members)
-        return book.create(params.room_id, params.name, params.members)
+        created = book.create(params.room_id, params.name, params.members)
+        host.notify()   # every client's list and open pages read again (main's groups.changed)
+        return created
 
 
 def rename(call: Call[Services], params: m.RenameGroup) -> Group:
-    with _access(call) as (_, book):
-        return book.rename(params.room_id, params.revision, params.name)
+    with _access(call) as (host, book):
+        renamed = book.rename(params.room_id, params.revision, params.name)
+        host.notify()
+        return renamed
 
 
 def replace_members(call: Call[Services], params: m.EditGroupMembers) -> Group:
     with _access(call) as (host, book):
         host.check_members(params.members)
-        return book.replace_members(params.observed, params.request, params.members)
+        edited = book.replace_members(params.observed, params.request, params.members)
+        host.notify()
+        return edited
 
 
 def configure(call: Call[Services], params: m.EditGroupSettings) -> Group:
-    with _access(call) as (_, book):
-        return book.configure(params.observed, params.request, params.settings)
+    with _access(call) as (host, book):
+        configured = book.configure(params.observed, params.request, params.settings)
+        host.notify()
+        return configured
 
 
 def disband(call: Call[Services], params: GroupVersion) -> m.Ok:
@@ -332,8 +340,10 @@ def replica_page(call: Call[Services], params: ReadReplicaPage) -> ReplicaPage:
 
 
 def replicate(call: Call[Services], params: ReplicaPage) -> Ingested:
-    with _replica(call, create=True) as (_, book):
-        return book.replicate(params)
+    with _replica(call, create=True) as (host, book):
+        ingested = book.replicate(params)
+        host.notify()   # an open page of the copy reads the new events
+        return ingested
 
 
 def replica_state(call: Call[Services], params: ReplicaOf) -> ReplicaState:
