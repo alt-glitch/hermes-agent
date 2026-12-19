@@ -177,7 +177,9 @@ class _PricedPrefix:
         digest.update(b"]")
         return json.dumps({"base_count": self.count, "base_prefix_fp": digest.hexdigest(),
                            "base_last_role": self.role, "base_last_fp": self.last,
-                           "prompt_tokens": usage.input_tokens, "completion_tokens": usage.output_tokens,
+                           # the whole prompt, as `main`'s anchor (`usage.prompt_tokens`): the cache's part included
+                           "prompt_tokens": usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens,
+                           "completion_tokens": usage.output_tokens,
                            "answer_fp": answer})
 
 
@@ -619,12 +621,16 @@ class SessionFilter:
     min_messages: int = 0
     include_archived: bool = False
     listable_only: bool = True
+    include_hidden: bool = False
+    local_rows: bool = True        # a surface's name also admits the gateway's `local` rows it created
 
     def query(self, *, limit: int = 1, sort: Sort = "activity") -> SessionQuery:
-        """Listable only: one row per conversation of its own (`Standalone`), hidden rows left out; otherwise
-        every stored row, hidden ones too."""
+        """Listable only: one row per conversation of its own (`Standalone`), hidden rows left out unless
+        *include_hidden*; otherwise every stored row, hidden ones too."""
         filters: list[Filter] = [Standalone()] if self.listable_only else [Hidden(None)]
-        filters.append(Sources(self.sources, local=True) if self.sources else Sources((), exclude=True))
+        if self.listable_only and self.include_hidden:
+            filters.append(Hidden(None))
+        filters.append(Sources(self.sources, local=self.local_rows) if self.sources else Sources((), exclude=True))
         if self.exclude_sources:
             filters.append(Sources(self.exclude_sources, exclude=True))
         if self.min_messages > 0:

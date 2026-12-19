@@ -14,11 +14,12 @@ OWN = Group[Host]({"skin": terminal.skin})
 SPEECH = Group[SlashHost]({"voice": voice.voice, "wake": voice.wake})
 
 TABLE = bind(SlashHost).table(
-    Surface.CLI, groups.BASE, groups.STOP, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE, groups.REPORTS,
+    Surface.CLI, groups.BASE, groups.STOP, groups.STEER, groups.TERMINAL, groups.REVIEW, groups.REWIND, groups.QUEUE,
+    groups.REPORTS,
     groups.CONFIG, groups.CONTEXT, groups.TOOLSETS, groups.PLATFORMS, groups.APPROVALS, groups.PAUSE, groups.REPL_FORMS,
     OWN, SPEECH,
     # Built for the terminal UI only (`RpcHost`): this REPL is being deleted (plans/terminal-v1.md).
-    refused={name: NOT_BUILT for name in ("tools", "bg", "diff", "init")})
+    refused={name: NOT_BUILT for name in ("tools", "bg", "diff", "init", "btw", "refine", "reload")})
 
 __all__ = ["TABLE"]
 

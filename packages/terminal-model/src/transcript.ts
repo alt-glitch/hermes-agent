@@ -316,6 +316,7 @@ export class Transcript {
         if (event.state !== null) this.adopt(event.state)
         return true
       case 'config.changed':
+      case 'bot_relay.outbox.pending':
       case 'history.rewound':
       case 'notice':
       case 'plugin.event':

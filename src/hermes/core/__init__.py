@@ -18,6 +18,8 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `config`: the config schema as data, `config.yaml` edits by node span, `EnvFile`, the effective
   layers, `ConfigStore` (locked read-modify-write, secret routing) and the migration ladder.
 - `endpoint`: `Endpoint` (one URL identity) and `ProviderId` (one provider alias table).
+- `silence`: a reply that is only a silence marker (`[SILENT]`, `NO_REPLY`, ...), or closes with one: what a
+  delivery door hands on (`delivered`).
 - `text`: `strip_ansi` and the display sanitizers, `split_message` (fence-aware, never over limit).
 - `redact`: `Redactor`, `Redacted` and `cap` (truncation takes only redacted text).
 - `i18n`: the user-facing strings in the user's language (`Strings`, `locales/<lang>.yaml`).
@@ -40,6 +42,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
   `skins/<name>.yaml` first.
 - `program`: a code-mode execute_code program as a value (`Program`, its `ProgramCall`s and their states),
   declared for every surface; the tools' execute_code produces it.
+- `offered`: the skill commands a server last offered, per scope, and what `/reload skills` found against them.
 - `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
   every surface; the agent's delegation produces it.
 
@@ -68,6 +71,7 @@ __all__ = [
     "log_tail",
     "media_delivery",
     "metrics",
+    "offered",
     "owner",
     "paths",
     "platform",
@@ -77,6 +81,7 @@ __all__ = [
     "scalars",
     "scope",
     "secret",
+    "silence",
     "skins",
     "text",
     "tls",

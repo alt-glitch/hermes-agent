@@ -119,6 +119,7 @@ class SessionRow:
     branch_parent: str | None = None    # visible conversation the user forked
     reasoning: str | None = None
     first_branch_message: str | None = None
+    cache_write_tokens: int = 0         # prompt tokens written to the provider's cache (apart from input_tokens)
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,10 +228,10 @@ _FORK_BOUNDARY = """CASE WHEN json_valid(r.model_config) THEN
 _ROWS_SQL = f"""
 WITH RECURSIVE page(id, ord) AS MATERIALIZED ({{page}}),
 {lineage.members_walk("SELECT id FROM page")},
-agg(root, messages, input, output, cache_read, reasoning, calls, cost, activity) AS (
+agg(root, messages, input, output, cache_read, reasoning, calls, cost, activity, cache_write) AS (
     SELECT lm.root, SUM(m.message_count), SUM(m.input_tokens), SUM(m.output_tokens), SUM(m.cache_read_tokens),
            SUM(m.reasoning_tokens), SUM(m.api_call_count), SUM(COALESCE(m.actual_cost_usd, m.estimated_cost_usd)),
-           MAX({lineage.freshest("m")})
+           MAX({lineage.freshest("m")}), SUM(m.cache_write_tokens)
     FROM lineage_members lm JOIN sessions m ON m.id = lm.id GROUP BY lm.root)
 SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.started_at,
        COALESCE(agg.activity, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
@@ -245,7 +246,8 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
        CASE WHEN instr(tip.model_config, '"_reasoning"') > 0 THEN tip.model_config END,
        CASE WHEN r.parent_session_id IS NOT NULL AND instr(r.model_config, '"_branched_from"') > 0 THEN
             CASE WHEN {_FORK_BOUNDARY} >= 0 THEN ({_PREVIEW} AND m.id > {_FORK_BOUNDARY} ORDER BY m.id LIMIT 1)
-            ELSE ({_PREVIEW} AND m.timestamp >= r.started_at - 0.001 ORDER BY m.timestamp, m.id LIMIT 1) END END
+            ELSE ({_PREVIEW} AND m.timestamp >= r.started_at - 0.001 ORDER BY m.timestamp, m.id LIMIT 1) END END,
+       COALESCE(agg.cache_write, 0)
 FROM page JOIN sessions r ON r.id = page.id
 JOIN sessions tip ON tip.id = (SELECT t.id FROM lineage_members lm JOIN sessions t ON t.id = lm.id
                                WHERE lm.root = r.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
@@ -268,12 +270,12 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
      ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars,
-     unread, project, branch_parent, config, branch_start) = row
+     unread, project, branch_parent, config, branch_start, cache_write) = row
     return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
                       cache_read, reasoning, calls, cost, prompt_chars or None, bool(unread), project, branch_parent,
                       pinned_effort(decode_metadata(config) or {}, model, provider) if config else None,
-                      (_preview(branch_start) or None) if branch_parent else None)
+                      (_preview(branch_start) or None) if branch_parent else None, cache_write)
 
 
 def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:

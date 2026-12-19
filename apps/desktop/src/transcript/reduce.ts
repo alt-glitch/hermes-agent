@@ -477,6 +477,7 @@ const applyEvent = (t: Transcript, event: Event): Transcript => {
     // The server stream's events and plugin events say nothing about one transcript.
     case 'sessions.changed':
     case 'config.changed':
+    case 'bot_relay.outbox.pending':
     case 'plugin.event':
     case 'delegation.changed':
     case 'process.changed':

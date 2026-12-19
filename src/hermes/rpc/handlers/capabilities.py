@@ -27,14 +27,14 @@ from hermes.core.config.views import MemorySection
 from hermes.core.i18n import Strings
 from hermes.core.json import JsonObject
 from hermes.core.scalars import parse_bool
-from hermes.plugins import MemoryState, memory_backends, profile_skill_dirs
+from hermes.plugins import MemoryState, memory_backends, plugin_commands, profile_skill_dirs
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files, dictation, projects, sessions, settings, voice, wake
 from hermes.rpc.handlers import slash as _slash
 from hermes.rpc.server import Call, Fail, Handlers, ParamPath
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 from hermes.slash import registry, split
-from hermes.slash.skills import bundle_commands, command_entries, explicit_command
+from hermes.slash.skills import bundle_commands, command_entries, described, explicit_command, scope
 from hermes.tools.knowledge.skills import (
     ESSENTIAL_SKILLS,
     TIER_EXTERNAL,
@@ -460,17 +460,26 @@ def _command_folder(call: Call[Services], params: m.CommandScope | m.RunCommand)
 
 
 def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
-    listed = _slash.listed(_strings(call.services.home)[0])
+    strings, environ, _config = _strings(call.services.home)
+    listed = _slash.listed(strings)
     cwd = _command_folder(call, params)
+    # The enabled plugins' commands, under `main`'s catalog heading (tui_gateway command_discovery).
+    builtin = frozenset(name for command in registry().commands for name in command.names)
+    plugins = (Command(name=row.name, description=row.description or "Plugin command", aliases=row.aliases,
+                       args=row.args, category="Plugin commands")
+               for row in plugin_commands(call.services.home, environ, cwd, builtin))
     settings, catalog = skill_catalog(call.services.home, cwd=cwd)
-    descriptions = {key: entry.record.index_description()
-                    for key, entry in command_entries(settings, catalog, "cli").items()}
+    entries = command_entries(settings, catalog, "cli")
+    # What `/reload skills` later compares with: the skill commands this client was offered (`main`'s
+    # `commands.catalog` publishes them the same way).
+    call.services.skills_offered.offer(scope(settings, "cli"), described(entries))
+    descriptions = {key: entry.record.index_description() for key, entry in entries.items()}
     if selector := explicit_command(settings, catalog, "cli"):
         descriptions.setdefault("/skill", selector.description)
     descriptions.update({key: b.description for key, b in bundle_commands(settings.home, settings.environ).items()})
     extra = (Command(name=key[1:], description=description, category="Skills")
              for key, description in sorted(descriptions.items()))
-    return m.Commands(commands=(*listed, *extra))
+    return m.Commands(commands=(*listed, *plugins, *extra))
 
 
 def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:

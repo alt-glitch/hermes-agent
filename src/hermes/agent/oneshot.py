@@ -17,8 +17,10 @@ from typing import Any
 
 from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
 from hermes.agent.session import Session, SessionOptions
+from hermes.core.estop import Estop, paused_reply
 from hermes.core.home import Home
 from hermes.core.ids import new_local_session_id
+from hermes.core.json import JsonObject
 from hermes.model import RouteError
 from hermes.store import HistoryMissing
 from hermes.tools.knowledge.skills.preload import Unavailable
@@ -45,6 +47,14 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         return 1
     tally = _Tally()
     with session:
+        if (held := paused_reply(Estop.of(home))) is not None:
+            # `hermes pause` holds new turns on every surface (`main`'s gateway refuses the one-shot's turn so): the
+            # notice on stdout, nothing sent, exit 2 as for any turn that did not complete.
+            _write_usage(options.usage_file, _held_report(session.id, held))
+            session.finish("closed")
+            sys.stdout.write(f"{held}\n")
+            sys.stdout.flush()
+            return 2
         result = session.run_turn(prompt, tally)
         _write_usage(options.usage_file, tally.report(session, result))
         session.finish("closed")   # the one-shot's conversation ends with its process (plugins' session.end)
@@ -137,6 +147,18 @@ class _Tally:
         if failed:
             report["failure"] = result.error.split(": ", 1)[-1] if result.failure is None else _failure(result)
         return report
+
+
+# `main`'s report keys (hermes_cli/oneshot.py `_USAGE_KEYS`), each null when no turn ran.
+_USAGE_KEYS = ("estimated_cost_usd", "cost_status", "cost_source", "input_tokens", "output_tokens", "cache_read_tokens",
+               "cache_write_tokens", "reasoning_tokens", "total_tokens", "api_calls", "model", "provider", "session_id",
+               "completed", "partial", "interrupted", "turn_exit_reason")
+
+
+def _held_report(session_id: str, notice: str) -> JsonObject:
+    """`main`'s report for a turn the pause refused: no counters, not completed, failed with the notice."""
+    return {**dict.fromkeys(_USAGE_KEYS), "session_id": session_id, "completed": False, "interrupted": False,
+            "failed": True, "service_tier": None, "failure": notice}
 
 
 def _failure(result: TurnResult) -> str:

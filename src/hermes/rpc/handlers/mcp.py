@@ -15,7 +15,7 @@ from hermes.rpc import mcp_types as mt
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.tools.mcp import commands
+from hermes.tools.mcp import commands, signins
 from hermes.tools.mcp.config import Context, ToolFilter, parse, server_enabled
 from hermes.tools.mcp.manage import McpTarget, validate
 
@@ -34,6 +34,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MCP_REMOVE)(remove)
     handlers.add(m.MCP_PROBE)(probe)
     handlers.add(m.MCP_LOGIN)(login)
+    handlers.add(m.MCP_LOGIN_POLL)(login_poll)
+    handlers.add(m.MCP_LOGIN_CANCEL)(login_cancel)
     handlers.add(m.MCP_LOGOUT)(logout)
     handlers.add(m.MCP_SET_KEY)(set_key)
     handlers.add(m.MCP_STATUS)(status)
@@ -218,17 +220,40 @@ def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
                        next_step=checked.next_step, resources=checked.resources, prompts=checked.prompts)
 
 
-def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
+def _signins(services: Services) -> signins.SignIns:
+    with services.mcp_signins_lock:
+        if services.mcp_signins is None:
+            services.mcp_signins = signins.SignIns()
+        return services.mcp_signins
 
+
+def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
+    """Start a browser sign-in held by id (`main`'s mcp.servers.oauth.start): the desktop opens `url` and polls the
+    id, so a refused or abandoned sign-in comes back with its reason."""
     home = call.services.home
     _local(call.services.home)
     cfg = _connection(home, params, config_files.environ(home))
     if not cfg.oauth or not cfg.url:
         raise Fail("unsupported", "Only HTTP servers configured for OAuth can sign in.")
     try:
-        return mt.McpLogin(url=commands.sign_in(home, cfg))
+        session, url = _signins(call.services).start(cfg.name, lambda: commands.sign_in(home, cfg))
+    except signins.Busy as busy:
+        raise Fail("conflict", str(busy)) from None
     except (OSError, ValueError):
         raise Fail("unsupported", "Could not start OAuth. Check the server URL and sign-in settings.") from None
+    return mt.McpLogin(url=url, session=session)
+
+
+def _outcome(poll: signins.Poll) -> mt.McpSignIn:
+    return mt.McpSignIn(status=poll.outcome, error=poll.error)
+
+
+def login_poll(call: Call[Services], params: mt.McpSignInRef) -> mt.McpSignIn:
+    return _outcome(_signins(call.services).poll(params.session, params.name))
+
+
+def login_cancel(call: Call[Services], params: mt.McpSignInRef) -> mt.McpSignIn:
+    return _outcome(_signins(call.services).cancel(params.session, params.name))
 
 
 def logout(call: Call[Services], params: mt.McpRef) -> m.Ok:

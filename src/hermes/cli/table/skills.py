@@ -119,6 +119,8 @@ _hub = handlers('hermes.cli.commands.skills.hub')
 _bundled = handlers('hermes.cli.commands.skills.bundled')
 _transfer = handlers('hermes.cli.commands.skills.transfer')
 
+_project = handlers('hermes.cli.commands.skills.project')
+
 NODES = (
     C(('skills',),
       handler=_skills('usage'),
@@ -129,11 +131,11 @@ NODES = (
     )),
     C(('skills', 'trust'),
       help='Trust a project so its repo-local skills (./.hermes/skills, ./.agents/skills) load',
-      handler='hermes.cli.commands.skills.project:trust',
+      handler=_project('trust'),
       arguments=SkillsProject),
     C(('skills', 'untrust'),
       help='Revoke project-skill trust for a repo',
-      handler='hermes.cli.commands.skills.project:untrust',
+      handler=_project('untrust'),
       arguments=SkillsUntrust),
     C(('skills', 'browse'),
       help='Browse all available skills (paginated)',
@@ -206,6 +208,7 @@ NODES = (
       help='Publish a skill to a registry',
       arguments=SkillsPublish),
     C(('skills', 'snapshot'),
+      handler=_skills('snapshot_usage'),
       help='Export/import skill configurations',
       arguments=(
         S(dest='snapshot_action'),
@@ -219,6 +222,7 @@ NODES = (
       handler=_transfer('restore'),
       arguments=SkillsImport),
     C(('skills', 'tap'),
+      handler=_skills('tap_usage'),
       help='Manage skill sources',
       arguments=(
         S(dest='tap_action'),

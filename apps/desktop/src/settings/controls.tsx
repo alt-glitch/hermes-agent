@@ -37,6 +37,8 @@ export const Toggle = ({
 export interface ChoiceOption {
   readonly value: string
   readonly label: string
+  /** Listed but not choosable (main's `disabledOptions`: a backend that cannot run on this machine). */
+  readonly disabled?: boolean
 }
 
 /** The empty string cannot be a Radix item value; it stands for "unset". */
@@ -83,7 +85,12 @@ export const Choice = ({
       <Select.Content className="s-choice-menu" position="popper" sideOffset={4}>
         <Select.Viewport>
           {options.map(option => (
-            <Select.Item className="s-choice-item" key={option.value} value={option.value || EMPTY}>
+            <Select.Item
+              className="s-choice-item"
+              disabled={option.disabled === true}
+              key={option.value}
+              value={option.value || EMPTY}
+            >
               <Select.ItemText>{option.label}</Select.ItemText>
             </Select.Item>
           ))}

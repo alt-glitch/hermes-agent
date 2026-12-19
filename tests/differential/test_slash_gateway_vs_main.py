@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from intended import as_intended
 from main_home import Gateway as MainGateway
 from main_home import TelegramStandIn, ensure_sites, main_python
 from main_tree import launcher, requires_main
@@ -72,12 +73,14 @@ class Chat:
         return self.shown()[before:before + answers]
 
 
-def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None) -> str:
+def _config(provider: Any, standin: TelegramStandIn, main: bool, extra: dict[str, Any] | None = None,
+            block: dict[str, Any] | None = None) -> str:
+    """The side's config.yaml; *block* goes into its Telegram block (`main`'s `platforms.telegram.extra`)."""
     port = provider.server_address[1]
     model = {"provider": "custom", "default": "fake-model", "base_url": f"http://127.0.0.1:{port}/v1"}
     telegram = ({"platforms": {"telegram": {"enabled": True, "extra": {
-        "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot"}}}} if main
-        else {"telegram": {"base_url": standin.url}})
+        "base_url": f"{standin.url}/bot", "base_file_url": f"{standin.url}/file/bot", **(block or {})}}}} if main
+        else {"telegram": {"base_url": standin.url, **(block or {})}})
     return json.dumps({"model": model, **telegram, **(extra or {})}, indent=2) + "\n"   # JSON is YAML
 
 
@@ -88,7 +91,8 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
     closers: list[Callable[[], None]] = []
 
     def start(main: bool, script: list[dict[str, Any]] = SCRIPT, config: dict[str, Any] | None = None,
-              environ: dict[str, str] | None = None) -> Chat:
+              environ: dict[str, str] | None = None, *, block: dict[str, Any] | None = None,
+              home_channel: bool = True, soul: str | None = None, files: dict[str, str] | None = None) -> Chat:
         base = tmp_path / ("main" if main else "new")
         home = base / "home"
         home.mkdir(parents=True)
@@ -96,10 +100,15 @@ def started(tmp_path: Path) -> Iterator[Callable[..., Chat]]:
         closers.append(standin.close)
         provider = fake_provider.serve([dict(step) for step in script], base / "requests.jsonl")
         closers.append(lambda: (provider.shutdown(), provider.server_close()))
-        (home / "config.yaml").write_text(_config(provider, standin, main, config))
+        (home / "config.yaml").write_text(_config(provider, standin, main, config, block))
+        if soul is not None:
+            (home / "SOUL.md").write_text(soul + "\n", encoding="utf-8")
+        for name, text in (files or {}).items():   # left in the home before the gateway starts
+            (home / name).write_text(text, encoding="utf-8")
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake-key-for-tests\nTELEGRAM_BOT_TOKEN={TOKEN}\n"
                                    f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_REQUIRE_MENTION=false\n"
-                                   f"TELEGRAM_HOME_CHANNEL={USER}\nHERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
+                                   + (f"TELEGRAM_HOME_CHANNEL={USER}\n" if home_channel else "")
+                                   + "HERMES_TELEGRAM_DISABLE_FALLBACK_IPS=1\n")
         if main:
             ensure_sites()
             gateway = MainGateway(base, home, environ or {})
@@ -189,9 +198,9 @@ def test_approvals_and_plan_answer_as_mains_gateway(chats: Callable[..., Chat]) 
     assert shown[True][2] == ["Approval mode: off (persistent profile setting)."]
     assert shown[True][5] == ["Planning: add tests", "Second answer."]
     assert shown[False] == shown[True]
-    # The first turn differs on purpose here: main appends its first-message onboarding note
-    # (agent/onboarding.py), which the rewrite does not have yet (reported to the gateway workstream).
-    assert asked[False][-1] == asked[True][-1] and asked[True][-1].startswith("[/plan — plan mode]")
+    # Every turn, the first with main's first-message onboarding note (agent/onboarding.py) in the intended envelope.
+    assert asked[False] == [as_intended(text) for text in asked[True]]
+    assert asked[True][-1].startswith("[/plan — plan mode]")
 
 
 LONG = "words to fold " * 300   # long turns, so a summary is smaller than what it replaces (as main_home.py does)
@@ -334,6 +343,28 @@ def test_usage_and_context_answer_as_mains_gateway(reports: dict[bool, list[list
         [[_estimates_masked(text) for text in theirs[n]] for n in reads]
 
 
+@pytest.fixture(scope="module")
+def cached(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, list[str]]:
+    """One turn whose provider reports cache reads and writes (an Anthropic-like prompt cache), then `/usage`."""
+    root = tmp_path_factory.mktemp("slash-gateway-cached")
+    shown: dict[bool, list[str]] = {}
+    for main in (True, False):
+        with started(root / ("main" if main else "new")) as start:
+            chat = start(main, [{"text": "Hello there, friend.", "cached": 3, "cache_write": 5}])
+            chat.say("hello")
+            chat.idle()
+            shown[main] = chat.say("/usage")
+    return shown
+
+
+def test_usage_counts_the_whole_prompt_with_cache_writes_as_main(cached: dict[bool, list[str]]) -> None:
+    """The prompt total and the session total hold the cache's reads and writes (`main`'s session_prompt_tokens);
+    the uncached input alone is the input row."""
+    theirs, ours = cached[True], cached[False]
+    assert "\nInput tokens: 2\nOutput tokens: 5\nTotal: 15\n" in theirs[0]   # 10 prompt (3 read, 5 written) + 5
+    assert [_estimates_masked(text) for text in ours] == [_estimates_masked(text) for text in theirs]
+
+
 @pytest.mark.xfail(reason="WAITING (agent): the context estimates, files and skills listed above", strict=True)
 def test_usage_and_context_estimates_match_mains_gateway(reports: dict[bool, list[list[str]]]) -> None:
     assert reports[False][:6] == reports[True][:6]
@@ -465,25 +496,18 @@ def test_init_in_a_chat_asks_as_main_does(initialised: Any) -> None:
     assert f"generate an AGENTS.md project-instructions file for the project at: {work}\n" in asked[0]
     assert ours[0] == said[0]
     assert [prompt.replace(str(ours_work), "$DIR") for prompt in ours_asked] == \
-        [_first_contact_cut(prompt).replace(str(work), "$DIR") for prompt in asked]
+        [as_intended(prompt).replace(str(work), "$DIR") for prompt in asked]
 
 
 # main appends its first-contact note to a chat's very first message (gateway/run_turn_prepare.py
-# `_hmwa_first_contact_notes`, agent/onboarding.py); the rewrite's gateway has none yet (plans/gateway-v1.md,
-# "First-contact onboarding note"): the /init row compares the prompt without it, the row below with it.
+# `_hmwa_first_contact_notes`, agent/onboarding.py); the rewrite carries it in the notice envelope (`intended`).
 FIRST_CONTACT = "\n\n[System note: This is the user's very first message ever."
 
 
-def _first_contact_cut(prompt: str) -> str:
-    return prompt.split(FIRST_CONTACT, 1)[0]
-
-
-@pytest.mark.xfail(reason="WAITING (gateway, plans/gateway-v1.md 'First-contact onboarding note'): main's note on "
-                          "a chat's first message", strict=True)
 def test_init_as_a_chats_first_message_carries_mains_first_contact_note(initialised: Any) -> None:
     (_, asked, _), (_, ours_asked, _) = initialised[True], initialised[False]
     assert FIRST_CONTACT in asked[0]
-    assert FIRST_CONTACT in ours_asked[0]
+    assert '<hermes-notice kind="first-contact"' in ours_asked[0]
 
 
 @pytest.fixture(scope="module")
@@ -527,8 +551,6 @@ def test_kanban_usage_errors_in_a_chat_are_marked_as_in_main(boards: Any) -> Non
     assert theirs[3][0].startswith("⚠ /kanban usage error\n") and ours[3][0].startswith("⚠ /kanban usage error\n")
 
 
-@pytest.mark.xfail(reason="WAITING: `hermes curator status` prints the rewrite's words, not main's "
-                          "(tests/differential/test_slash_terminal_vs_main.py CLI_CURATOR)", strict=True)
 def test_curator_in_a_chat_reads_as_mains_gateway(boards: Any) -> None:
     assert boards[False][0][4] == boards[True][0][4]
 
@@ -699,3 +721,123 @@ def test_stop_in_a_chat_ends_its_background_processes_as_main_does(chats: Callab
     assert shown[True] == (["⚡ Stopped. You can continue this session.\nAlso stopped 1 background process(es) this "
                             "chat started."], [])
     assert shown[False] == shown[True]
+
+
+SAVE = {"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [
+    {"action": "add", "content": "Likes green tea."}]}}]}
+
+
+def test_refine_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/refine [focus]` in a chat: before anything is said there is nothing to refine; after a turn the review
+    starts at once, with automatic reviews off (main #87250), and what it saved comes to the chat when done."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, SAVE, {"text": "Saved."}],
+                     {"auxiliary": {"background_review": {"enabled": False}}})
+        shown[main] = [chat.say("/refine")]
+        chat.say("I like green tea.")
+        chat.idle()
+        shown[main].append(chat.say("/refine remember my drinks", answers=2))
+    assert shown[True][1][0] == ("⚗ Reviewing this conversation in the background (focus: remember my drinks) — any "
+                                 "memory/skill updates will be reported when done.")
+    assert shown[True][1][1].startswith("💾 Self-improvement review: ")
+    assert shown[False] == shown[True]
+
+
+def test_btw_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/btw <question>` in a chat: without a question its usage; before anything is said, send it as a message
+    instead; after a turn it is acknowledged at once and answered from a snapshot of the conversation, as a message
+    of its own (`main`'s `_handle_btw_command`)."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, {"text": "It was in main.py."}])
+        shown[main] = [chat.say("/btw"), chat.say("/btw which file was it?")]
+        chat.say("The error is in main.py.")
+        chat.idle()
+        shown[main].append(chat.say("/btw which file was it?", answers=2))
+    assert shown[True][2][0] == ('💬 Side question: "which file was it?"\nAnswering from a snapshot of this '
+                                 "conversation — the current work continues.")
+    assert shown[True][2][1].startswith('💬 /btw: "which file was it?"\n\n')
+    assert shown[False] == shown[True]
+
+
+def test_bg_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/bg <prompt>` (`/background`) in a chat: without a prompt its usage; with one, the task starts at once as a
+    conversation of its own and its answer comes to the chat under main's header (`_handle_background_command`,
+    gateway/run_background.py). The task's id is each side's own."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "The logs are quiet."}])
+        shown[main] = [chat.say("/bg"), chat.say("/bg summarize the logs", answers=2)]
+        shown[main][1][0] = re.sub(r"(?m)^Task ID: bg_\w+$", "Task ID: $TASK", shown[main][1][0])
+    assert shown[True][1] == ['🔄 Background task started: "summarize the logs"\nTask ID: $TASK\nYou can keep '
+                              "chatting — results will appear when done.",
+                              '✅ Background task complete\nPrompt: "summarize the logs"\n\nThe logs are quiet.']
+    assert shown[False] == shown[True]
+
+
+def _skill(home: Path, name: str, about: str) -> None:
+    folder = home / "skills" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {about}\n---\n\n# {name}\n\nDo the thing.\n")
+
+
+def test_reload_skills_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """`/reload skills` rescans the profile's skills and says what was added or removed since the gateway last
+    looked, and the count; the next message carries main's "[USER INITIATED SKILLS RELOAD: ...]" note to the model
+    (in the notice envelope, words kept). Bare `/reload` lists its subcommands."""
+    shown, asked = {}, {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}, {"text": "Again."}])
+        shown[main] = [chat.say("/reload"), chat.say("hello")]
+        chat.idle()
+        shown[main].append(chat.say("/reload skills"))
+        _skill(chat.home, "tea-brewer", "Brew green tea at the right heat.")
+        shown[main].append(chat.say("/reload skills"))
+        shown[main].append(chat.say("/reload skills"))
+        shutil.rmtree(chat.home / "skills" / "tea-brewer")
+        shown[main].append(chat.say("/reload skills"))
+        chat.say("and now?")
+        chat.idle()
+        asked[main] = chat.asked()[-1]
+    assert shown[True][3] == ["🔄 Skills Reloaded\n\n\u2795 Added Skills:\n    - tea-brewer: Brew green tea at the "
+                              "right heat.\n\n📚 40 skill(s) available"]
+    assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nRemoved Skills:\n    - tea-brewer: ")
+    assert shown[False] == shown[True]
+    assert asked[False] == as_intended(asked[True])
+
+
+@pytest.mark.xfail(strict=True, reason="WAITING (gateway, plans/gateway-v1.md 'From slash' 2026-12-19): main's "
+                   "Telegram menu lists the skill commands when the gateway connects (telegram_menu_commands), and "
+                   "that scan is what a first /reload skills compares with; the rewrite's menu lists no skills, so "
+                   "nothing was offered and the first reload finds no change")
+def test_a_first_reload_finds_a_skill_added_since_the_gateway_started(chats: Callable[..., Chat]) -> None:
+    """A skill installed while the gateway runs is found by the first `/reload skills`: it compares with the
+    commands the gateway offered when it started, not with the reload's own scan."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}])
+        chat.say("hello")
+        chat.idle()
+        _skill(chat.home, "tea-brewer", "Brew green tea at the right heat.")
+        shown[main] = chat.say("/reload skills")
+    assert shown[True] == ["🔄 Skills Reloaded\n\n\u2795 Added Skills:\n    - tea-brewer: Brew green tea at the right "
+                           "heat.\n\n📚 40 skill(s) available"]
+    assert shown[False] == shown[True]
+
+
+def test_a_reload_before_the_chats_first_message_reaches_the_model(chats: Callable[..., Chat]) -> None:
+    """`/reload skills` before the chat has said anything: the note still rides on its first message (main keeps
+    it by the chat, not by a conversation)."""
+    shown, asked = {}, {}
+    for main in (True, False):
+        chat = chats(main, [{"text": "Noted."}])
+        shown[main] = [chat.say("/reload skills")]
+        _skill(chat.home, "tea-brewer", "Brew green tea at the right heat.")
+        shown[main].append(chat.say("/reload skills"))
+        chat.say("hello")
+        chat.idle()
+        asked[main] = chat.asked()[-1]   # main's first-contact note rides on it too (intended.py)
+    assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nAdded Skills:\n    - tea-brewer: ")
+    assert shown[False] == shown[True]
+    assert asked[False] == as_intended(asked[True])
