@@ -133,7 +133,11 @@ describe('window placement', () => {
   test('a new instance window cascades onto a display', () => {
     fc.assert(
       fc.property(anyRect, appLayout, (source, areas) => {
-        const placed = cascaded(source, areas, 'linux')
+        const placed = cascaded(
+          source,
+          areas.map(area => ({ workArea: area, bounds: area })),
+          'linux',
+        )
         // Without a place the window system centres it, which is on screen by definition.
         if (placed.x === undefined || placed.y === undefined) return
         expect(areas.some(a => within({ x: placed.x ?? 0, y: placed.y ?? 0, ...placed }, a))).toBe(true)

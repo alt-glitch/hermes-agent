@@ -23,6 +23,7 @@ import type {
   WindowRole,
 } from '@hermes/desktop-ipc'
 import { BROWSER_SIZE, cascaded, defaultBounds, restoredBounds } from './geometry.ts'
+import type { Screen } from './geometry.ts'
 import type { Bounds, Rect } from './geometry.ts'
 import { errorPageUrl } from './error-page.ts'
 import { push } from './ipc.ts'
@@ -73,6 +74,7 @@ const CLOSE_GRACE_MS = 1500
 const SESSION_SIZE = 900
 
 export const workAreas = (): Rect[] => screen.getAllDisplays().map(d => d.workArea)
+const screens = (): Screen[] => screen.getAllDisplays().map(({ workArea, bounds }) => ({ workArea, bounds }))
 
 /** Brings a window to the front with the keyboard, restoring it if minimized. */
 export function focusWindow(window: BrowserWindow): void {
@@ -132,7 +134,7 @@ export class Windows {
     const bounds =
       saved === null
         ? defaultBounds(screen.getPrimaryDisplay().workArea)
-        : restoredBounds(saved, workAreas(), this.#deps.platform)
+        : restoredBounds(saved, screens(), this.#deps.platform)
     const window = this.open({ kind: 'main' }, bounds)
     this.#main = window
     if (saved?.isMaximized) window.maximize()
@@ -194,7 +196,7 @@ export class Windows {
     const from = source !== null && !source.isDestroyed() ? source : this.#main
     const bounds: Bounds =
       from !== null && !from.isDestroyed()
-        ? cascaded(from.getBounds(), workAreas(), this.#deps.platform)
+        ? cascaded(from.getBounds(), screens(), this.#deps.platform)
         : defaultBounds(screen.getPrimaryDisplay().workArea)
     return this.open({ kind: 'instance', profile }, bounds)
   }

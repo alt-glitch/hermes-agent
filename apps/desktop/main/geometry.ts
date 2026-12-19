@@ -66,34 +66,77 @@ const overlap = (a: Rect, b: Rect): { width: number; height: number } => ({
   height: Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y),
 })
 
+/** A display as the window placement sees it: where windows may go, and the whole screen. */
+export interface Screen {
+  readonly workArea: Rect
+  readonly bounds: Rect
+}
+
+/** Legacy snapshots carry no full-screen flag: only bounds within this many pixels of a screen count. */
+const LEGACY_EXACT = 2
+
+/**
+ * The work area a Windows snapshot taken in full screen belongs to, or null. Windows saves
+ * full-screen bounds as normal ones, leaving no restore-down size (main window-state.ts
+ * staleFullscreenWorkArea): a snapshot flagged at save time recovers on the work area it covers;
+ * an older one, saved before the flag, only when it is exactly a display's work area or bounds, so
+ * a window the user sized to 90-something percent is never touched.
+ */
+function staleFullScreen(saved: WindowGeometry, screens: readonly Screen[]): Rect | null {
+  if (saved.isMaximized || saved.x === null || saved.y === null) return null
+  // As saved (never smaller than the main window's minimum), before any display caps it.
+  const rect: Rect = {
+    x: saved.x,
+    y: saved.y,
+    width: Math.max(MAIN_MIN.width, saved.width),
+    height: Math.max(MAIN_MIN.height, saved.height),
+  }
+  if (saved.boundsCapturedFullScreen) {
+    return (
+      screens.find(({ workArea }) => {
+        const o = overlap(rect, workArea)
+        return o.width > 0 && o.height > 0
+      })?.workArea ?? null
+    )
+  }
+  const exact = (r: Rect): boolean =>
+    Math.abs(rect.x - r.x) <= LEGACY_EXACT &&
+    Math.abs(rect.y - r.y) <= LEGACY_EXACT &&
+    Math.abs(rect.width - r.width) <= LEGACY_EXACT &&
+    Math.abs(rect.height - r.height) <= LEGACY_EXACT
+  return screens.find(({ workArea, bounds }) => exact(workArea) || exact(bounds))?.workArea ?? null
+}
+
 export function restoredBounds(
   saved: WindowGeometry,
-  workAreas: readonly Rect[],
+  screens: readonly Screen[],
   platform: NodeJS.Platform,
 ): Bounds {
+  const workAreas = screens.map(screen => screen.workArea)
   const capWidth = Math.max(MAIN_MIN.width, ...workAreas.map(a => a.width))
   const capHeight = Math.max(MAIN_MIN.height, ...workAreas.map(a => a.height))
   let width = clamp(saved.width, MAIN_MIN.width, capWidth)
   let height = clamp(saved.height, MAIN_MIN.height, capHeight)
   if (saved.x === null || saved.y === null) return { width, height }
   const rect: Rect = { x: saved.x, y: saved.y, width, height }
-  // Windows saves full-screen bounds as normal ones; give such a window a windowed shape again.
-  if (platform === 'win32' && saved.boundsCapturedFullScreen && !saved.isMaximized) {
-    const area = workAreas.find(a => {
-      const o = overlap(rect, a)
-      return o.width > 0 && o.height > 0
-    })
-    if (area !== undefined) {
-      return {
-        width: clamp(Math.round(area.width * RECOVERED_RATIO), MAIN_MIN.width, area.width),
-        height: clamp(Math.round(area.height * RECOVERED_RATIO), MAIN_MIN.height, area.height),
-      }
+  // Only on Windows, where the broken transition happens: a tiling window manager's or the user's
+  // near-full-screen layout elsewhere stays as it was.
+  const stale = platform === 'win32' ? staleFullScreen(saved, screens) : null
+  if (stale !== null) {
+    return {
+      width: clamp(Math.round(stale.width * RECOVERED_RATIO), MAIN_MIN.width, stale.width),
+      height: clamp(Math.round(stale.height * RECOVERED_RATIO), MAIN_MIN.height, stale.height),
     }
   }
-  const area = workAreas.find(a => {
-    const o = overlap(rect, a)
-    return o.width >= MIN_VISIBLE && o.height >= MIN_VISIBLE
-  })
+  // The work area holding most of the window (main matchingWorkArea), with a grab's worth on each axis.
+  let area: Rect | undefined
+  let most = 0
+  for (const candidate of workAreas) {
+    const o = overlap(rect, candidate)
+    if (o.width < MIN_VISIBLE || o.height < MIN_VISIBLE || o.width * o.height <= most) continue
+    area = candidate
+    most = o.width * o.height
+  }
   if (area === undefined) return { width, height }
   width = clamp(width, MAIN_MIN.width, area.width)
   height = clamp(height, MAIN_MIN.height, area.height)
@@ -246,7 +289,7 @@ export function cursorInWindow(cursor: Point, bounds: Rect, zoom: number): Point
 }
 
 /** A new instance window steps down and right of the one it came from, then lands like a restored main window. */
-export function cascaded(source: Rect, workAreas: readonly Rect[], platform: NodeJS.Platform): Bounds {
+export function cascaded(source: Rect, screens: readonly Screen[], platform: NodeJS.Platform): Bounds {
   return restoredBounds(
     {
       x: source.x + CASCADE,
@@ -256,7 +299,7 @@ export function cascaded(source: Rect, workAreas: readonly Rect[], platform: Nod
       isMaximized: false,
       boundsCapturedFullScreen: false,
     },
-    workAreas,
+    screens,
     platform,
   )
 }
