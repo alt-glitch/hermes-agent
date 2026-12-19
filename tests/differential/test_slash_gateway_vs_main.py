@@ -45,8 +45,10 @@ class Chat:
         self.home = log.parent / "home"
 
     def asked(self) -> list[str]:
-        """The newest user message of each turn the model was asked (requests with tools)."""
-        bodies = [json.loads(line)["body"] for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        """The newest user message of each turn the model was asked (requests with tools). Only whole lines: the
+        provider may be writing the next one while this reads (a torn line failed MP9's area run)."""
+        text = self.log.read_text() if self.log.exists() else ""
+        bodies = [json.loads(line)["body"] for line in text[:text.rfind("\n") + 1].splitlines()]
         return [next(m["content"] for m in reversed(b["messages"]) if m["role"] == "user")
                 for b in bodies if b.get("tools")]
 
