@@ -198,6 +198,7 @@ class Served:
     reactions: Reactions | None = None
     started: float = field(default_factory=time.monotonic)
     held: tuple[Reply, str] | None = None   # the final reply, held until the turn ends to carry the footer
+    held_files: list[media.Directive] = field(default_factory=list)   # the final reply's files, sent after it
 
 
 def _to_bot(served: Served) -> bool:
@@ -425,18 +426,31 @@ class Feed:
             files.insert(0, media.Directive(path, MediaKind.DOCUMENT))
             text = ""
             served.shown = True
+        final = not has_calls and message.display_kind not in ("failed_turn", "hidden")
+        if final and files and self.runtime.footer(served.target.chat).enabled:
+            # `main` sends a final reply's pictures after its words, the footer under the words when they had not
+            # gone out yet, else on the last picture's caption (#74547): both wait for the turn's end
+            await self._release(served, "")
+            served.held_files = files
+            for directive in files:
+                served.speech.sent.add(directive.path)
+            files = []
+            if not text:
+                return
         if text:
             reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
-            final = not has_calls and not files and message.display_kind not in ("failed_turn", "hidden")
-            if final and not reply.parts and self.runtime.footer(served.target.chat).enabled:
+            if (final and not reply.parts and not self.streaming.enabled
+                    and self.runtime.footer(served.target.chat).enabled):
                 # `main` appends the footer to the final reply it sends: hold it for the turn's end (an earlier
-                # reply held so goes out as it was)
-                await self._release(served, "")
+                # reply held so goes out as it was). Streamed, the reply has gone out by then and the footer
+                # follows it on its own (`send_trailing_footer`), even where a draft previewed it.
+                if not served.held_files:
+                    await self._release(served, "")
                 served.held, served.shown, served.speech.reply = (reply, text), True, text
                 return
             if await reply.show(text, final=True):
                 served.shown = True
-                if not has_calls and not files and message.display_kind not in ("failed_turn", "hidden"):
+                if final and not files:
                     served.speech.reply = text
             elif reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
@@ -525,13 +539,27 @@ class Feed:
         if served is not None and served.reactions is not None:
             self._react(served, None)   # stopped: neither done nor failed (`main`: CANCELLED clears it)
 
-    async def _release(self, served: Served, footer: str) -> None:
-        """Show the reply held for the footer, with *footer* under it when there is one."""
-        if served.held is None:
-            return
-        (reply, text), served.held = served.held, None
-        if not await reply.show(f"{text}\n\n{footer}" if footer else text, final=True) and reply.failed:
-            await self._say(served, texts.DELIVERY_FAILED)
+    async def _release(self, served: Served, footer: str) -> bool:
+        """Show the reply held for the footer, with *footer* under it when there is one, then the files held with
+        it; a footer the words did not carry rides the last picture's caption where the platform's caption holds
+        it (`main`'s `footer_onto_photo_caption`). True when *footer* went out with them."""
+        held, files, served.held, served.held_files = served.held, served.held_files, None, []
+        carried = False
+        if held is not None:
+            reply, text = held
+            carried = bool(footer)
+            if not await reply.show(f"{text}\n\n{footer}" if footer else text, final=True) and reply.failed:
+                await self._say(served, texts.DELIVERY_FAILED)
+        limit = self.runtime.caption_chars(served.target.chat.platform)
+        pictures = [n for n, directive in enumerate(files) if directive.kind is MediaKind.IMAGE]
+        captioned = (pictures[-1] if footer and not carried and pictures and limit is not None
+                     and len(footer) <= limit else None)
+        for n, directive in enumerate(files):
+            caption = footer if n == captioned else None
+            if await self._send_file(served, directive, caption):
+                served.shown = True
+                carried = carried or caption is not None
+        return carried
 
     async def _footer(self, served: Served, usage: Usage) -> str:
         """The footer line for a turn that answered, "" when it is off or has nothing to show (`main`
@@ -563,12 +591,13 @@ class Feed:
         if served.typing is not None:
             served.typing.cancel()
         await self._show_progress(served)
-        footer, held = "", served.held is not None
+        footer, carried = "", False
         try:
-            footer = await self._footer(served, usage) if outcome == "answered" and served.shown else ""
+            shown = served.shown or bool(served.held_files)
+            footer = await self._footer(served, usage) if outcome == "answered" and shown else ""
         finally:   # the footer never costs the reply it goes under
-            await self._release(served, footer)
-        if footer and not held:   # the reply streamed (or went as files): `main` sends the footer on its own
+            carried = await self._release(served, footer)
+        if footer and not carried:   # the reply streamed (or went as files): `main` sends the footer on its own
             await self._say(served, footer)
         bubble = served.progress.bubble
         if (outcome == "answered" and bubble is not None

@@ -224,12 +224,13 @@ def wait(check: Callable[[], Any], timeout: float = 90, what: str = "") -> Any:
 
 
 class TelegramStandIn(telegram_standin.StandIn):
-    """The Bot API stand-in, also reading python-telegram-bot's form-encoded bodies and answering
-    `sendMessage` with the `date` and `from` a Bot API `Message` carries (PTB requires them)."""
+    """The Bot API stand-in, also reading python-telegram-bot's form-encoded bodies (and its uploads, as the base
+    reads them) and answering each send with the `date` and `from` a Bot API `Message` carries (PTB requires
+    them)."""
 
     def _api(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         answer = super()._api(method, params)
-        if method == "sendMessage" and answer.get("ok"):
+        if method in telegram_standin._SENDS and answer.get("ok"):
             answer["result"] |= {"date": int(time.time()), "from": self.me,
                                  "chat": {"id": int(params["chat_id"]), "type": "private"}}
         return answer
@@ -253,7 +254,9 @@ class TelegramStandIn(telegram_standin.StandIn):
                             params[name] = json.loads(value)
                         except ValueError:
                             params[name] = value
-                elif not kind.startswith("multipart/") and raw:
+                elif kind.startswith("multipart/"):   # an upload: its file part kept as (filename, bytes)
+                    params = telegram_standin._params(kind, raw)
+                elif raw:
                     params = json.loads(raw)
                 self._answer(200, standin._api(self.path[len(prefix):], params))
 

@@ -24,6 +24,7 @@ from hermes.core.config import layers
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.estop import Estop, paused_reply
 from hermes.core.ids import InvalidId
+from hermes.gateway import platforms
 from hermes.gateway import texts as texts
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
@@ -315,6 +316,13 @@ class Runtime:
         """The chat platform's runtime footer settings as config.yaml says them now (a saved `/footer` applies to
         the next reply)."""
         return footers.settings(self._user_config(), chat.platform)
+
+    @staticmethod
+    def caption_chars(platform: str) -> int | None:
+        """How long a picture's caption can be on *platform* (`main`'s `media_caption_limit`); None when its
+        pictures take no caption the footer may ride."""
+        spec = platforms.BY_NAME.get(platform)
+        return spec.caption_chars if spec is not None else None
 
     def _user_config(self) -> Mapping[str, Any] | None:
         """The profile's own config tree, read again only when config.yaml changed (its mtime and size); None
