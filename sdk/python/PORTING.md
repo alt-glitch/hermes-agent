@@ -111,6 +111,7 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `agent.redact` | `plugin.redact` |
 | `agent.auxiliary_client`, `ctx.llm` | `plugin.complete` |
 | `pm.ensure`, `pm.uv_launcher` | `plugin.program("node" \| "uv")` |
+| `ctx.turn_client()`, `ctx.active_clients()` / `ctx.session_viewers()`, `ctx.turn_origin()` (who sent the turn, who sits at a client, what Hermes started it for) | (1.6) `TurnEnd.client`, `TurnEnd.present` (`Client(kind, idle_seconds, can_alert)` per connected client; None where Hermes cannot tell), `TurnEnd.origin`; read them in your `turn.end` handler. Per-session viewers are not offered: `present` lists every connection |
 | `cron.plugin_api.ensure_named_job`, `agent_scheduling_allowed` | (1.6) `plugin.cron.ensure(name, ...)`, `plugin.cron.scheduling_allowed()` (the plugin's own profile; no `home=`) |
 | `hermes_cli.chat_launch.hermes_command` | `ctx.hermes` |
 | `gateway.platforms.base.BasePlatformAdapter`, `gateway.platforms.event`, `gateway.config` | `hermes_plugin.platform` (`Adapter`, `Inbound`, `Outbound`, `SendResult`, `AdapterCaps`, `PlatformSetup`) |
