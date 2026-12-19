@@ -26,3 +26,15 @@ def sniff(data: bytes) -> str | None:
         if brands & {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"}:
             return "image/heic"
     return None
+
+
+def extension(kind: str) -> str:
+    """The extension a downloaded picture of type *kind* is named with (`main`'s Discord
+    `_image_ext_from_content_type` and Slack `_IMAGE_CT_EXTS`): jpg, gif, webp, else png."""
+    if "jpeg" in kind or "jpg" in kind:
+        return "jpg"
+    if "gif" in kind:
+        return "gif"
+    if "webp" in kind:
+        return "webp"
+    return "png"

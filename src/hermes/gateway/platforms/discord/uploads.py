@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.i18n import Strings
-from hermes.core.image_bytes import sniff
+from hermes.core.image_bytes import extension, sniff
 from hermes.gateway.platforms.discord.format import forum_title
 from hermes.gateway.platforms.discord.rest import Rest, refusal
 from hermes.gateway.platforms.http_client import Reply, write
@@ -115,17 +115,6 @@ async def pictures(rest: Rest, channel_id: str, items: tuple[OutFile, ...], base
         answer = await write(rest.call("POST", f"/channels/{channel_id}/messages", body=payload, files=files,
                                        timeout=120.0))
     return _sent(answer, ", ".join(name for name, _, _ in files.values()))
-
-
-def extension(kind: str) -> str:
-    """A downloaded picture's extension from its type (`main`'s `_image_ext_from_content_type`)."""
-    if "jpeg" in kind or "jpg" in kind:
-        return "jpg"
-    if "gif" in kind:
-        return "gif"
-    if "webp" in kind:
-        return "webp"
-    return "png"
 
 
 def _sent(answer: Reply | SendResult, name: str) -> SendResult:

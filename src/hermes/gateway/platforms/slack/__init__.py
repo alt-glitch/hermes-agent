@@ -36,6 +36,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.image_bytes import extension, sniff
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, ReactionObserver, Sink
 from hermes.gateway.platforms import approval_card
@@ -58,6 +59,8 @@ from hermes.gateway.types import (
     MediaRef,
     OutApproval,
     Outbound,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -85,11 +88,12 @@ _MESSAGES = ("message", "app_mention")   # a mention arrives as both, with one t
 _REACTIONS = ("reaction_added", "reaction_removed")
 _TS = re.compile(r"^\d+\.\d+$")
 _KEEP = 5000
+PICTURES = 10   # files one `files_upload_v2` shares as one message (`main`'s chunk)
 CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.CHARS, edit=True, delete=True, typing=True, typing_every=4.0,
                    reactions=True, threads=True, buttons=True, max_parts=20, command_prefix="!",
                    inline_text_files=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
-                                    MediaKind.VIDEO}), image_links=ImageLinks.FILE)
+                                    MediaKind.VIDEO}), image_links=ImageLinks.FILE, pictures=PICTURES)
 
 
 class SlackAdapter:
@@ -246,7 +250,10 @@ class SlackAdapter:
         if out.file is None and not out.buttons and out.target.reply_to and out.target.reply_to in self._slash:
             return await self._ephemeral(self._slash.pop(out.target.reply_to), out.text)
         if out.file is not None:
-            return await self._send_file(out)
+            return await self._send_files(out, (out.file,), out.file.caption or out.text or None)
+        if isinstance(out.native, OutPictures):
+            files = tuple(item for item in out.native.items if isinstance(item, OutFile))
+            return await self._send_files(out, files, "\n".join(f.caption for f in files if f.caption) or None)
         card = out.native if isinstance(out.native, OutApproval) else None
         text = APPROVAL_FALLBACK.format(command=card.command[:100]) if card is not None else to_mrkdwn(out.text)
         if not text.strip():
@@ -321,18 +328,22 @@ class SlackAdapter:
         result = await self._write("chat.postEphemeral", space.token, {"channel": channel, "user": user, "text": text})
         return SendResult.ok(None) if result.outcome.value == "ok" else result
 
-    async def _send_file(self, out: Outbound) -> SendResult:
-        assert out.file is not None
-        path = Path(out.file.path)
-        try:
-            data = await asyncio.to_thread(path.read_bytes)
-        except OSError as error:
-            return SendResult.refused(f"cannot read {path.name}: {error}")
+    async def _send_files(self, out: Outbound, files: tuple[OutFile, ...], caption: str | None) -> SendResult:
+        """*files* as one message with *caption* as its text. A picture the reply linked is named
+        `image_<n>.<ext>` (its place among the message's files, its type from its bytes), a file by its own
+        name, as `main` named them (`adapter_image_batch.collect_image_uploads`)."""
+        named: list[tuple[str, bytes]] = []
+        for file in files:
+            path = Path(file.path)
+            try:
+                data = await asyncio.to_thread(path.read_bytes)
+            except OSError as error:
+                return SendResult.refused(f"cannot read {path.name}: {error}")
+            kind = sniff(data) or "image/png"
+            named.append((f"image_{len(named)}.{extension(kind)}" if file.url else path.name, data))
         space, channel = await self._place(out.target.chat)
-        caption = out.file.caption or out.text or None
         try:
-            found = await self.api.upload(space.token, filename=path.name, data=data, channel=channel,
-                                          thread_ts=self._thread(out.target),
+            found = await self.api.upload(space.token, files=named, channel=channel, thread_ts=self._thread(out.target),
                                           comment=to_mrkdwn(caption) if caption else None)
         except NotSent as error:
             return SendResult.refused(str(error))
@@ -340,8 +351,8 @@ class SlackAdapter:
             return SendResult.unknown(str(error))
         except SlackError as error:
             return SendResult.refused(str(error), retry_after=error.retry_after, gone=error.code in GONE)
-        files = found.get("files") or [{}]
-        return SendResult.ok(str(files[0].get("id") or "") or None)
+        shared = found.get("files") or [{}]
+        return SendResult.ok(str(shared[0].get("id") or "") or None)
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Slack replies stream by edits")

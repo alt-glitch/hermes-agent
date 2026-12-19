@@ -19,10 +19,8 @@ cached file, the rewrite's `fetch`).
 
 Kept out (`PENDING`): `threads` and `buttons`, see there.
 
-Different on purpose, and asserted: a picture the reply links is downloaded and attached on both sides;
-`main` names it `image_<n>.<ext>` (its place in the reply's batch), the rewrite by the URL's file name
-(`main`'s Matrix and Mattermost rule, one rule for every platform). `received` reads `main`'s batch name
-on a `linked` case as the URL's file name.
+A reply's pictures (`pictures`) go as one message per ten on both sides, its text the first caption, a linked
+picture downloaded and named `image_<n>.<ext>` (its place among the message's files), a file by its name.
 """
 
 import asyncio
@@ -38,7 +36,7 @@ from typing import Any
 
 from tests.integration.discord_standin import DM, StandIn
 
-from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, approval, file, linked
+from capabilities.harness import DELETE, EDIT, FILES, REACT, TYPING, Rig, Step, approval, file, linked, pictures
 from hermes.core.secret import Secret
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings, ReplyTarget
 from hermes.gateway.platforms.discord import DiscordAdapter, create
@@ -68,6 +66,8 @@ CASES = {
     "outbound:video": file("video", "clip.mp4"),
     "outbound:document": file("document", "report.pdf"),
     "outbound:animation": linked("dance.gif", "a dance"),
+    "outbound:pictures": pictures(("photo.png", "a chart"), ("dance.gif", ""), "photo.jpg", ("photo.jpg", "a cat")),
+    "outbound:pictures:twelve": pictures(*[("photo.png", f"chart {n}") for n in range(12)]),
     "edit": EDIT,
     "delete": DELETE,
     "typing": TYPING,
@@ -184,8 +184,6 @@ def received(standin: StandIn, step: Step) -> list[dict[str, Any]]:
                 entry["files"] = [(a["filename"], a["content_type"],
                                    hashlib.sha256(files[a["url"].split("/attachments/")[1]]).hexdigest()[:16])
                                   for a in message["attachments"]]
-                if step.op == "linked":
-                    entry = _batch_named(entry, step.args["name"])
         if step.op == "approval" and "body" in entry:
             entry["body"] = _card(entry["body"])
         if out and entry == out[-1] and path.endswith("/typing"):
@@ -202,19 +200,6 @@ def _card(body: dict[str, Any]) -> dict[str, Any]:
                                    if (k, v) != ("disabled", False)} for b in row["components"]]}
             for row in body.get("components", ())]
     return body | ({"embeds": embeds} if embeds else {}) | ({"components": rows} if rows else {})
-
-
-_BATCH_NAME = re.compile(r"image_\d+\.(?:png|jpg|gif|webp)")
-
-
-def _batch_named(entry: dict[str, Any], name: str) -> dict[str, Any]:
-    def named(value: str) -> str:
-        return name if _BATCH_NAME.fullmatch(value) else value
-
-    body = entry.get("body", {})
-    if "attachments" in body:
-        body = {**body, "attachments": [{**a, "filename": named(a["filename"])} for a in body["attachments"]]}
-    return {**entry, "body": body, "files": [(named(n), mime, data) for n, mime, data in entry.get("files", [])]}
 
 
 class _Home:

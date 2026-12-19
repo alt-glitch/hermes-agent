@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.config.store import Config
-from hermes.core.image_bytes import sniff
+from hermes.core.image_bytes import extension, sniff
 from hermes.gateway.types import (
     AdapterCaps,
     ImageLinks,
@@ -209,17 +209,6 @@ def file_name(url: str, kind: str) -> str:
     return name
 
 
-def extension(content_type: str) -> str:
-    """A downloaded picture's extension (`main`'s Discord `_image_ext_from_content_type`)."""
-    if "jpeg" in content_type or "jpg" in content_type:
-        return "jpg"
-    if "gif" in content_type:
-        return "gif"
-    if "webp" in content_type:
-        return "webp"
-    return "png"
-
-
 class Sent(enum.Enum):
     PICTURE = "picture"     # the platform shows it as a picture (or animation)
     LINK = "link"           # its alt text and URL went as a message
@@ -241,7 +230,7 @@ async def send(image: Linked, target: ReplyTarget, caps: AdapterCaps, write: Wri
         mode = ImageLinks.FILE if MediaKind.IMAGE in caps.files else ImageLinks.TEXT
     path = await fetcher.fetch(image) if mode is ImageLinks.FILE and MediaKind.IMAGE in caps.files else None
     if path is not None:
-        file = OutFile(str(path), MediaKind.IMAGE, caption)
+        file = OutFile(str(path), MediaKind.IMAGE, caption, url=image.url)
         sent = await write(Outbound(target, key=f"image:{image.url}", file=file))
         if not _plainly_refused(sent):
             return _fate(sent)
