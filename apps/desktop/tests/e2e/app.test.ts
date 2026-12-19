@@ -629,7 +629,7 @@ describe('quitting', () => {
     try {
       const trayPage = await trayless.firstPage()
       await trayPage.eval(`window.hermes.invoke('settings.set', { minimizeToTray: true })`)
-      await trayPage.eval(`window.hermes.send('window.control', { action: 'close' })`)
+      await trayPage.evalEnding(`window.hermes.send('window.control', { action: 'close' })`)
       expect(await trayless.exited).toBe(0)
       expect(JSON.parse(readFileSync(join(trayless.userData, 'minimize-to-tray.json'), 'utf8'))).toEqual({
         enabled: true,

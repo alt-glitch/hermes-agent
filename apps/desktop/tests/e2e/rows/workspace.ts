@@ -386,7 +386,7 @@ export const workspaceRows = (d: () => Driver): Rows => {
           `window.hermes.send('git.worktreeUsage', { request: ${JSON.stringify(request)}, uses: [] })`,
         )
       } finally {
-        await peer.eval("window.hermes.send('window.control', { action: 'close' })")
+        await peer.evalEnding("window.hermes.send('window.control', { action: 'close' })")
         await windowGone(d().app, 'instance')
       }
       expect(await closing).toContain('every chat window')

@@ -81,7 +81,7 @@ export const windowRows = (d: () => Driver): Rows => ({
     await d().invoke('window.openBrowser', { tabId: 'tab-7' })
     const browser = await pageOf(d().app, 'browser')
     expect(await browser.eval('window.hermes.boot.window')).toEqual({ kind: 'browser', tabId: 'tab-7' })
-    await browser.eval(`window.hermes.send('window.control', { action: 'close' })`)
+    await browser.evalEnding(`window.hermes.send('window.control', { action: 'close' })`)
     await gone(d().app, 'browser')
   },
   'window.browserClosed': async () => {
@@ -95,7 +95,7 @@ export const windowRows = (d: () => Driver): Rows => ({
     await d().invoke('window.openInstance', { profile: 'work' })
     const instance = await pageOf(d().app, 'instance')
     expect(await instance.eval('window.hermes.boot.window')).toEqual({ kind: 'instance', profile: 'work' })
-    await instance.eval(`window.hermes.send('window.control', { action: 'close' })`)
+    await instance.evalEnding(`window.hermes.send('window.control', { action: 'close' })`)
     await gone(d().app, 'instance')
   },
   'window.relay': async () => {
