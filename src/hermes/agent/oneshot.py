@@ -20,6 +20,7 @@ from hermes.agent.session import Session, SessionOptions
 from hermes.core.estop import Estop, paused_reply
 from hermes.core.home import Home
 from hermes.core.ids import new_local_session_id
+from hermes.core.json import JsonObject
 from hermes.model import RouteError
 from hermes.store import HistoryMissing
 from hermes.tools.knowledge.skills.preload import Unavailable
@@ -154,7 +155,7 @@ _USAGE_KEYS = ("estimated_cost_usd", "cost_status", "cost_source", "input_tokens
                "completed", "partial", "interrupted", "turn_exit_reason")
 
 
-def _held_report(session_id: str, notice: str) -> dict[str, Any]:
+def _held_report(session_id: str, notice: str) -> JsonObject:
     """`main`'s report for a turn the pause refused: no counters, not completed, failed with the notice."""
     return {**dict.fromkeys(_USAGE_KEYS), "session_id": session_id, "completed": False, "interrupted": False,
             "failed": True, "service_tier": None, "failure": notice}
