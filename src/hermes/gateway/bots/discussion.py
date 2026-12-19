@@ -168,6 +168,7 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
                 continue
             if outcome is None:
                 await asyncio.to_thread(book.defer, turn)
+                host.changed(room)
                 return
             await asyncio.to_thread(book.finish, turn, text=outcome[0], error=outcome[1])
             host.changed(room)
@@ -213,6 +214,7 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
             host.runs.pop(room, None)
         if answer is None:
             await asyncio.to_thread(book.defer, turn)
+            host.changed(room)
             return
         text, error = answer
         await asyncio.to_thread(book.finish, turn, text=text, error=error)
@@ -226,8 +228,6 @@ async def _guarded(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
         log.warning("Group unavailable: %s", error)
     except Exception:
         log.exception("Group worker failed")
-    finally:
-        host.changed(room)   # held, paused, done or failed: what the page shows has moved
 
 
 async def drive(host: LocalGroups, cwd: str) -> None:

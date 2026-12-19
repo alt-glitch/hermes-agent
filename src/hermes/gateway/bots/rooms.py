@@ -231,7 +231,7 @@ class LocalGroups:
             authority = _authority(self.home.root)
         owner = f"uid:{os.getuid()}" if os.name != "nt" else _windows_owner()
         return RoomBook(self.db, owner, authority, self.limits,
-                        grant_expiry=lambda grant: grants.hard_expiry(grant, time.time()))
+                        grant_expiry=lambda grant: grants.hard_expiry(grant, time.time()), paused=self.changed)
 
     def register_peer(self, book: RoomBook, params: RegisterRoomMember) -> RoomMemberRegistered:
         return peer_seats.register(book, params, PeerClient)

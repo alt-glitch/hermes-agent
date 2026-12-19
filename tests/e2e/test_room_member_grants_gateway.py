@@ -364,6 +364,14 @@ def _moved(stream: Any, room: str, seconds: float) -> bool:
     return False
 
 
+def _changes(stream: Any, seconds: float) -> list[dict[str, Any]]:
+    """Every `groups.changed` on the desktop's server stream within *seconds* (waits them all out)."""
+    found, deadline = [], time.monotonic() + seconds
+    while (left := deadline - time.monotonic()) > 0:
+        found += _server_events(stream, "groups.changed", left)
+    return found
+
+
 def _log(home: Path) -> dict[str, Any]:
     return _rpc(home, "groups.log", room_id="room-across")["result"]
 
@@ -447,11 +455,13 @@ def _owed(home: Path) -> list[tuple[Any, ...]]:
         return db.execute("SELECT member_id, held FROM hosted_room_owed_revokes").fetchall()
 
 
-def test_a_turn_its_member_s_computer_lost_is_held_discarded_and_disband_gives_the_grant_back(gateway,
-                                                                                             tmp_path) -> None:
-    """main: a member gateway that restarted mid-turn no longer knows the run, so the home holds the turn; Discard
-    first makes sure the attempt never runs there (close or stop, adf8ecd5d4); Disband turns every route's grant into
-    a revoke the home owes and pays it at the member's gateway (8eb5ea845a)."""
+def test_a_turn_its_member_s_computer_lost_ends_a_held_one_is_discarded_and_disband_gives_the_grant_back(
+        gateway, tmp_path) -> None:
+    """main: a member gateway that restarted mid-turn lost the run (main's member reports it `unknown`; this one no
+    longer has it but still maps the attempt's key to it), so the turn ends as interrupted there. A turn held while
+    the member's computer was away is Discarded once it is back, which first closes the attempt's key there so it
+    never starts (adf8ecd5d4). Disband turns every route's grant into a revoke the home owes and pays it at the
+    member's gateway (8eb5ea845a)."""
     from tests.e2e import fake_provider
 
     model = fake_provider.serve([RM, {"text": "never published"}], tmp_path / "requests.jsonl")
@@ -468,22 +478,35 @@ def test_a_turn_its_member_s_computer_lost_is_held_discarded_and_disband_gives_t
         assert member_client.proc is not None
         member_client.proc.terminate()   # the member's computer restarts while its run waits on the approval
         member_client.proc.wait(timeout=30)
-        gateway(MEMBER, again=member_side)
+        member_side = gateway(MEMBER, model.server_address[1], again=member_side)
+        log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
+        assert [(e["kind"], e["text"]) for e in log["events"]] == [
+            ("message.user", "@scout please tidy the temp folder"), ("turn.failed", "Agent could not reply.")]
+
+        # Away when the next turn is sent: held. Back, Discard closes the attempt's key there; it never runs.
+        member_side[0].proc.terminate()
+        member_side[0].proc.wait(timeout=30)
+        latest = log["group"]
+        _rpc(home, "groups.send", room_id="room-across", epoch=latest["epoch"], revision=latest["revision"],
+             request="ask-again", text="@scout are you back?")
         held = _until(lambda: (lambda a: a if a.get("held") else None)(_log(home)["activity"] or {}))
         assert (held["member"], held["attempt"]) == ("scout", 1)
+        back, _ = gateway(MEMBER, model.server_address[1], again=member_side)
         assert _rpc(home, "groups.discard", room_id="room-across", task=held["task"], attempt=1)["result"] == {
             "ok": True}
         log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
-        assert [(e["kind"], e["text"]) for e in log["events"]] == [
-            ("message.user", "@scout please tidy the temp folder"), ("turn.deferred", "Turn deferred"),
+        assert [(e["kind"], e["text"]) for e in log["events"]][2:] == [
+            ("message.user", "@scout are you back?"), ("turn.deferred", "Turn deferred"),
             ("turn.cancelled", "Discarded")]
+        assert back.call("POST", "/v1/room-members/runs/close", {"task_id": held["task"], "execution_generation": 1},
+                         grant=granted["grant"]) == (200, {"object": "hermes.room_member.run_close", "closed": True})
 
         latest = _log(home)["group"]
         version = {k: latest[k] for k in ("room_id", "epoch", "revision", "latest")}
         assert _rpc(home, "groups.disband", **version)["result"] == {"ok": True}
         assert _links(home) == []
         _until(lambda: _owed(home) == [])   # paid at the member's gateway
-        assert member_client.call("GET", "/v1/room-members/capabilities", grant=granted["grant"]) == (403, RENEW)
+        assert back.call("GET", "/v1/room-members/capabilities", grant=granted["grant"]) == (403, RENEW)
     finally:
         model.shutdown()
         model.server_close()
@@ -540,6 +563,41 @@ def test_a_member_whose_access_ended_is_seated_again_and_retry_finds_its_run_aga
         # One run: the model was asked for the tool call, then again with its result, in one conversation.
         asked = [r for r in fake_provider.requests(tmp_path / "requests.jsonl") if r["body"].get("tools")]
         assert len(asked) == 2 and any(m.get("role") == "tool" for m in asked[1]["body"]["messages"])
+    finally:
+        model.shutdown()
+        model.server_close()
+
+
+def test_retry_runs_a_turn_held_while_the_member_s_computer_was_away_once_it_is_back(gateway, tmp_path) -> None:
+    """main `_retry_deferred`: the held attempt is admitted under its own key when Retry finds the member's gateway
+    answering, and the member's reply is published as usual."""
+    from tests.e2e import fake_provider
+
+    model = fake_provider.serve([{"text": "Scout: here now."}], tmp_path / "requests.jsonl")
+    try:
+        member_side = gateway(MEMBER, model.server_address[1])
+        member_client, member = member_side
+        _home_client, home = gateway("approvals:\n  mode: manual\n")
+        group, granted = _registered(home, member)
+        assert _register(home, granted)["result"]["registered"] is True
+        assert member_client.proc is not None
+        member_client.proc.terminate()
+        member_client.proc.wait(timeout=30)
+        with _server_stream(home) as stream:
+            _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
+                 request="ask-scout", text="@scout are you there?")
+            assert _moved(stream, "room-across", 60)   # the turn was held
+            held = _until(lambda: (lambda a: a if a.get("held") else None)(_log(home)["activity"] or {}))
+            # Held, the group stays quiet: the driver looks again every few seconds but nothing moved.
+            assert _changes(stream, 7) == []
+        gateway(MEMBER, model.server_address[1], again=member_side)
+        assert _rpc(home, "groups.retry", room_id="room-across", task=held["task"], attempt=1)["result"] == {
+            "ok": True}
+        log = _until(lambda: (lambda log: log if not log["pending"] else None)(_log(home)))
+        assert [(e["kind"], e["text"]) for e in log["events"]] == [
+            ("message.user", "@scout are you there?"), ("turn.deferred", "Turn deferred"),
+            ("message.member", "Scout: here now."), ("turn.settled", "")]
+        assert len(fake_provider.requests(tmp_path / "requests.jsonl")) == 1   # one run, never two
     finally:
         model.shutdown()
         model.server_close()

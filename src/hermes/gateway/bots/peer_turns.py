@@ -248,17 +248,19 @@ def check_retry(book: RoomBook, turn: Discussion | Routing, member: GroupMember)
                 from error
 
 
-def _read(book: RoomBook, run: PeerRun) -> Outcome | str:
+def _read(book: RoomBook, run: PeerRun) -> Outcome | Closed | str:
     """The run's outcome once it ended, else its status now (a transient failure reads as still running)."""
     try:
         status = run.client.run(run.grant, run.receipt)
     except PeerError as error:
         if error.retryable:
             return "unreachable"
+        if error.status == 404 and error.code == "run_not_found":
+            return _missing(run)
         if error.code in GRANT_CODES:   # the member's gateway took the seat back: it needs seating again
             book.route_status(run.receipt.room_id, run.receipt.member_id, "needs_reauthorization")
         log.info("Group turn %s held: its run cannot be read (%s)", run.task, error)
-        return None   # the member gateway lost the run (restarted) or no longer accepts the grant
+        return None   # it no longer accepts the grant
     run.status = status
     state = status.get("status")
     if state == "unknown":
@@ -275,6 +277,23 @@ def _read(book: RoomBook, run: PeerRun) -> Outcome | str:
     if state in TERMINAL:
         return "", NOT_COMPLETED
     return str(state)
+
+
+def _missing(run: PeerRun) -> Outcome | Closed:
+    """The member's gateway holds no run under this receipt. Asked by the attempt's key (never replaying it): a key
+    it still maps to that run means it restarted during the turn and lost it, which ends the turn (main's member
+    reports such a run `unknown` and the home settles it interrupted); a key it closes now never ran (main
+    `_close_missing_peer_run`); anything else holds the turn."""
+    try:
+        closed = run.client.close_admission(run.grant, run.receipt)
+    except PeerError as error:
+        log.info("Group turn %s held: its lost run cannot be looked up (%s)", run.task, error)
+        return None
+    if closed.get("closed") is True:
+        return CLOSED
+    if str(closed.get("run_id") or "") == run.receipt.run_id:
+        return "", RESTARTED
+    return None
 
 
 async def answer(book: RoomBook, turn: Discussion | Routing, member: GroupMember, prompt: str,

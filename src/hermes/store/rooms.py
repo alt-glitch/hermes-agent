@@ -647,8 +647,11 @@ def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEv
 class RoomBook:
     def __init__(self, db: Database, owner: str, authority: str,
                  limits: DiscussionLimits = DiscussionLimits(),
-                 grant_expiry: Callable[[str], float] = lambda _grant: float("inf")) -> None:
+                 grant_expiry: Callable[[str], float] = lambda _grant: float("inf"),
+                 paused: Callable[[RoomId], None] = lambda _room: None) -> None:
         self.db = db
+        self.paused = paused
+        """Told after a discussion over its limits was paused here (the driver's look, not a client's change)."""
         self.owner = owner
         self.authority = authority
         self.grant_expiry = grant_expiry
@@ -1141,14 +1144,17 @@ class RoomBook:
         return self.finish(turn, discarded=True)
 
     def next_turn(self, room: RoomId) -> Discussion | Routing | None:
-        def plan(conn: sqlite3.Connection) -> Discussion | Routing | None:
+        def plan(conn: sqlite3.Connection) -> Discussion | Routing | _Bound | None:
             turn = self._next(conn, room)
             if isinstance(turn, _Bound):
                 # A lower limit may take effect on restart before the next member speaks.
                 self._pause(conn, room, turn)
-                return None
             return turn
-        return self.db.write(plan)
+        turn = self.db.write(plan)
+        if isinstance(turn, _Bound):
+            self.paused(room)
+            return None
+        return turn
 
     def claim_router(self, turn: Routing) -> Routing | None:
         """Reserve a paid auto-routing call across gateway processes, without holding a write lock during it."""
