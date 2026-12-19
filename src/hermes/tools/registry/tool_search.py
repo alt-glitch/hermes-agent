@@ -651,10 +651,13 @@ def _one_at_a_time(calls: list[_Call]) -> str:
 # --- argument validation for a blind call ---------------------------------------------------------
 
 
-def validate(name: str, args: dict[str, Any], served: Mapping[str, Any], own: Any) -> str | None:
+def validate(name: str, args: dict[str, Any], served: Mapping[str, Any], own: Any,
+             rules: Mapping[str, object] | None = None) -> str | None:
     """A deferred tool is called blind (its schema unseen), so its arguments are checked here against
-    the schema tool_describe serves: required names first, then JSON Schema on the coerced copy."""
-    params = served.get("parameters")
+    the schema tool_describe serves, with the *rules* it could not carry (a root `oneOf`) put back:
+    required names first, then JSON Schema on the coerced copy. *own* is a built-in's registered
+    parameters, whose upper bounds its handler clamps (None: nothing is waived)."""
+    params = dict(rules) if rules is not None else served.get("parameters")
     if not isinstance(params, dict):
         return None
     hint = "Retry tool_call with 'arguments' matching the parameters schema above."

@@ -298,10 +298,14 @@ def _with_stamp(world: World, name: str, *, live: bool) -> Path:
     return co
 
 
-def _home(case: Case, world: World, root: Path, side: str) -> Path:
+def _home(case: Case, world: World, root: Path, side: str, *, installed: bool = True) -> Path:
+    """The home *root* reports against; *installed*: the installer or `hermes update` put this root's install
+    folder in it (`installs/<id>/`, PM's state), where the report keeps its cache."""
     home = world.base / "homes" / f"{case.name}-{side}"
     home.mkdir(parents=True)
     iid = install_id(str(root))
+    if installed:
+        (home / "installs" / iid).mkdir(parents=True)
     if case.config:
         (home / "config.yaml").write_text(case.config.replace("{id}", iid))
     for rel, text in case.files.items():
@@ -379,6 +383,19 @@ def test_warm_stamp_runs_no_git_and_matches(world: World) -> None:
                           check=False)
     assert (warm.returncode, warm.stdout) == (0, cold.stdout), warm.stderr
     assert (home / "installs" / install_id(str(root)) / "version-stamp.json").is_file()
+
+
+def test_a_report_writes_nothing_into_a_home_this_root_is_not_installed_in(world: World) -> None:
+    """A checkout run against a home that holds no install of it (another machine's copy, a source checkout):
+    the report computes every fact and keeps none, neither the stamp nor the update check's cache."""
+    case = Case("foreign", _ahead_behind(1, 1))
+    root = case.tree(world)
+    home = _home(case, world, root, "new", installed=False)
+    (home / "config.yaml").write_text("model: x\n")
+    before = sorted(p.relative_to(home) for p in home.rglob("*"))
+    first, again = run_new(root, home, world, case), run_new(root, home, world, case)
+    assert first.returncode == 0 and first.stdout == again.stdout, first.stderr
+    assert sorted(p.relative_to(home) for p in home.rglob("*")) == before
 
 
 def test_dirty_is_as_of_the_last_refresh(world: World) -> None:

@@ -21,8 +21,10 @@ from pathlib import Path
 from typing import Final
 
 from hermes.core.json import JsonValue
+from hermes.core.units import byte_count
 from hermes.services.backup import take_snapshot, write_archive
 from hermes.services.backup.commands import shown, size_text
+from hermes.services.update.state_guard import after_snapshot
 
 PREFIX: Final = "pre-update-"
 SNAPSHOT_KEEP: Final = 1
@@ -73,6 +75,22 @@ class Saved:
     archive: Path | None
 
 
+@dataclass(slots=True)
+class PreUpdate:
+    """One update's backup: taken before any code moves (`take`), kept for the checks after it (`saved`)."""
+
+    root: Path
+    home: Path
+    mode: Mode
+    keep: int
+    environ: Mapping[str, str]
+    saved: Saved | None = None
+
+    def take(self, say: Callable[[str], None]) -> str | None:
+        self.saved = save(self.root, self.home, self.mode, self.keep, say, self.environ)
+        return self.saved.snapshot
+
+
 def siblings(root: Path, invoking: Path) -> list[tuple[str, Path]]:
     """(name, home) of every other profile of the install: the root (`default`) and each `profiles/<name>`."""
     found: list[tuple[str, Path]] = []
@@ -99,6 +117,7 @@ def save(
     except (OSError, sqlite3.Error, ValueError) as error:  # said below, and the update goes on
         taken, detail = None, f" ({error})"
     if taken:
+        after_snapshot(home, taken, say, max_bytes=byte_count(MAX_FILE))
         say(f"◆ Pre-update snapshot: {taken}")
     others: dict[str, str] = {}
     for name, sibling in siblings(root, home):
@@ -162,4 +181,4 @@ def _prune(folder: Path, keep: int) -> None:
         old.unlink(missing_ok=True)
 
 
-__all__ = ["DEFAULT_KEEP", "Mode", "Saved", "mode_of", "save", "siblings"]
+__all__ = ["DEFAULT_KEEP", "Mode", "PreUpdate", "Saved", "mode_of", "save", "siblings"]

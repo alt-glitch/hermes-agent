@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from hermes.core.config.store import Unreadable
 from hermes.core.platform import is_termux, managed_system
 from hermes.core.profiles.ownership import marker
+from hermes.gateway.process.startup_watchdog import StartupWatchdog
 from hermes.gateway.service import legacy, login, systemd
 
 if TYPE_CHECKING:
@@ -41,6 +42,18 @@ class Invocation(Protocol):
 
 def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
     """`hermes gateway run`; *upgrade*: how a served profile's config.yaml is brought to this build's schema."""
+    # Armed before the gateway is imported: a deadlock while importing or claiming is in scope. Whatever way this
+    # returns, it stands down: a run that never reached the event loop (refused, parked under s6) must not leave
+    # a thread that later ends the process.
+    startup = StartupWatchdog.arm(ctx.home.path, ctx.environ)
+    try:
+        return _run(ctx, upgrade, startup)
+    finally:
+        if startup is not None:
+            startup.disarm()
+
+
+def _run(ctx: Invocation, upgrade: Upgrade | None, startup: StartupWatchdog | None) -> int:
     from hermes.gateway.process.serve import Options
     from hermes.gateway.process.serve import run as serve
     from hermes.gateway.service import s6
@@ -50,7 +63,8 @@ def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
                   or getattr(args, "external_supervisor", False) or ctx.environ.get("HERMES_S6_SUPERVISED_CHILD")
                   or ctx.environ.get("HERMES_GATEWAY_NO_SUPERVISE", "").lower() in ("1", "true", "yes"))
     if not foreground and s6.managed(ctx.home):
-
+        if startup is not None:
+            startup.disarm()   # this process only parks: s6 runs the gateway
         result = start(ctx)
         if result:
             return result
@@ -59,7 +73,7 @@ def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
                       quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)),
                       upgrade=upgrade)
-    return serve(ctx.home, ctx.environ, options)
+    return serve(ctx.home, ctx.environ, options, startup=startup)
 
 
 def running(home: Home) -> ProcessId | None:

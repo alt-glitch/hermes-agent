@@ -69,8 +69,11 @@ BRACKETED_PASTE = 2004 << 5  # pyte stores private (DEC ?) modes shifted left by
 
 # Makes the child a session leader that owns the pty as its controlling terminal, so ^C and ^Z
 # typed into raw-off modes become signals and the child sees a real tty, then execs the command.
+# The program gets the terminal as its controlling one and Ctrl-C's default action, as a shell in a terminal gives
+# it: a test run started as a background job (`pytest ... &`) has SIGINT ignored, and that is inherited.
 _LAUNCH = (
-    "import fcntl, os, sys, termios; os.setsid(); fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
+    "import fcntl, os, signal, sys, termios; os.setsid(); fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
+    "signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); "
     "os.execvpe(sys.argv[1], sys.argv[1:], os.environ)"
 )
 

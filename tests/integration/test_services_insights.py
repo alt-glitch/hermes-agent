@@ -14,15 +14,12 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 import pytest
+from tests.integration.rpc_slash import TABLE, terminal_host
 
-from hermes.core.home import Home
-from hermes.core.i18n import Strings
-from hermes.slash import Surface, dispatch
+from hermes.slash import dispatch
 from hermes.store.sessions import open_state
 
 NEW = Path(sys.executable).parent / "hermes"
@@ -239,41 +236,15 @@ def test_a_sub_cent_total_keeps_four_places(tmp_path: Path) -> None:
     assert "  Estimated:          ~$0.0002\n" in out
 
 
-class _Host:
-    """The terminal's side of `/insights`: a home and the English strings."""
-
-    surface = Surface.CLI
-    busy = False
-    session_id = None
-
-    def __init__(self, home: Path) -> None:
-        self.home = Home.at(home)
-        self.config: Mapping[str, Any] = {}
-        self.environ: Mapping[str, str] = {"HOME": str(home.parent)}
-        self.strings = Strings("en")
-        self.cwd = home
-
-    def messages(self) -> tuple[Mapping[str, Any], ...]:
-        return ()
-
-    def setting(self, name: str) -> Any:
-        return None
-
-    def set_setting(self, name: str, value: Any) -> None:
-        return None
-
-
 def test_the_terminal_slash_command_shows_the_same_page(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`/insights 36500` and `/insights --days 36500` print what `hermes insights --days 36500` prints;
-    a bad `--days` is one line."""
-    from hermes.cli.slash import TABLE
-
+    """`/insights 36500` and `/insights --days 36500` in the terminal UI print what `hermes insights --days 36500`
+    prints; a bad `--days` is one line."""
     monkeypatch.setenv("TZ", "UTC")
     time.tzset()
-    host = _Host(home)
-    for line in ("/insights 36500", "/insights --days 36500"):
-        assert dispatch(line, host, TABLE).plain() + "\n" == PAGE
-    assert dispatch("/insights --days soon", host, TABLE).plain() == "  Invalid --days value: soon"
+    with terminal_host(home, session=None) as host:
+        for line in ("/insights 36500", "/insights --days 36500"):
+            assert dispatch(line, host, TABLE).plain() + "\n" == PAGE
+        assert dispatch("/insights --days soon", host, TABLE).plain() == "  Invalid --days value: soon"
 
 
 def test_reading_a_snapshot_without_the_assistant_index_has_the_same_report(home: Path) -> None:

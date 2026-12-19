@@ -7,6 +7,21 @@ from hermes.cli.spec import A, Args, C, S, handlers
 _manage = handlers('hermes.cli.commands.profile.manage')
 _identity = handlers('hermes.cli.commands.profile.identity')
 _archive = handlers('hermes.cli.commands.profile.archive')
+_distribution = handlers('hermes.cli.commands.profile.distribution')
+
+
+class ProfileInstall(Args):
+    source: Annotated[str, A('source', help='Distribution source (git URL or local directory)')]
+    install_name: Annotated[str | None, A('--name', help='Override profile name (default: read from manifest)', metavar='NAME', dest='install_name')]
+    alias: Annotated[bool, A('--alias', action='store_true', help='Create a shell wrapper alias for the installed profile')]
+    force: Annotated[bool, A('--force', action='store_true', help='Overwrite an existing profile of the same name (user data preserved)')]
+    yes: Annotated[bool, A('-y', '--yes', action='store_true', help='Skip manifest preview confirmation')]
+
+
+class ProfileUpdate(Args):
+    profile_name: Annotated[str, A('profile_name', help='Profile to update')]
+    force_config: Annotated[bool, A('--force-config', action='store_true', help='Also overwrite config.yaml (normally preserved to keep user overrides)')]
+    yes: Annotated[bool, A('-y', '--yes', action='store_true', help='Skip confirmation')]
 
 
 class ProfileInfo(Args):
@@ -112,25 +127,17 @@ NODES = (
         A('--name', help='Profile name (default: inferred from archive)', metavar='NAME', dest='import_name'),
     )),
     C(('profile', 'install'),
+      handler=_distribution('install_profile'),
       help='Install a profile distribution from a git URL or local directory',
       description='Install a Hermes profile distribution. SOURCE can be a git URL (github.com/user/repo, https://..., git@...) or a local directory containing distribution.yaml at its root.',
-      arguments=(
-        A('source', help='Distribution source (git URL or local directory)'),
-        A('--name', help='Override profile name (default: read from manifest)', metavar='NAME', dest='install_name'),
-        A('--alias', action='store_true', help='Create a shell wrapper alias for the installed profile'),
-        A('--force', action='store_true', help='Overwrite an existing profile of the same name (user data preserved)'),
-        A('-y', '--yes', action='store_true', help='Skip manifest preview confirmation'),
-    )),
+      arguments=ProfileInstall),
     C(('profile', 'update'),
+      handler=_distribution('update_profile'),
       help='Re-pull a distribution and apply updates (user data preserved)',
       description='Fetch the distribution from its recorded source and overwrite distribution-owned files (SOUL.md, mcp.json) and the skills and cron jobs the distribution ships; skills or cron jobs you added yourself stay in place. User data (memories, sessions, auth, .env) is never touched. config.yaml is preserved unless --force-config is passed.',
-      arguments=(
-        A('profile_name', help='Profile to update'),
-        A('--force-config', action='store_true', help='Also overwrite config.yaml (normally preserved to keep user overrides)'),
-        A('-y', '--yes', action='store_true', help='Skip confirmation'),
-    )),
+      arguments=ProfileUpdate),
     C(('profile', 'info'),
-      handler='hermes.cli.commands.profile.distribution:info_profile',
+      handler=_distribution('info_profile'),
       help="Show a profile's distribution manifest (version, requirements, source)",
       arguments=ProfileInfo),
 )

@@ -171,6 +171,12 @@ class ServerConfig:
     raw: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     @property
+    def own_deadline(self) -> float | None:
+        """The call budget the entry sets itself (`timeout`), None when it relies on the default: only an explicit
+        one outlasts a round's deadline (`main` f30020ed5e registers `config.get("timeout")`)."""
+        return self.timeout if self.raw.get("timeout") is not None else None
+
+    @property
     def identity(self) -> str:
         """Digest of everything a live connection was built from."""
         keys = ("transport", "command", "args", "env", "cwd", "url", "headers", "ssl_verify", "client_cert", "oauth",

@@ -7,6 +7,10 @@ windows, its head and tail joined by `EXCERPT_JOINT`. The markers below are `mai
 """
 
 import re
+import sqlite3
+from dataclasses import dataclass
+
+from hermes.core.ids import SessionId
 
 INVOKED = "[IMPORTANT: The user has invoked the "
 AUTO_LOADED = '[IMPORTANT: The "'
@@ -86,3 +90,23 @@ def _auto_typed(text: str) -> str:
         cut = tail.find(close)
         tail = tail[cut + len(close):].lstrip() if cut >= 0 else ""
     return tail.strip()
+
+
+@dataclass(frozen=True, slots=True)
+class Scaffolded:
+    """A titled session whose first user row is a `/skill` invocation or an auto-load: its title was made from
+    the skill's body, not the request."""
+    session_id: SessionId
+    title: str
+    content: str
+
+
+def scaffolded_sessions(conn: sqlite3.Connection, limit: int) -> list[Scaffolded]:
+    """`main`'s `list_skill_scaffolded_sessions`: newest started first, at most *limit*."""
+    rows = conn.execute(
+        "SELECT s.id, s.title, m.content FROM sessions s JOIN messages m ON m.id = ("
+        " SELECT m2.id FROM messages m2 WHERE m2.session_id = s.id AND m2.role = 'user' AND m2.content IS NOT NULL"
+        " ORDER BY m2.timestamp, m2.id LIMIT 1)"
+        " WHERE s.title IS NOT NULL AND (m.content LIKE ? OR m.content LIKE ?) ORDER BY s.started_at DESC LIMIT ?",
+        (INVOKED + "%", AUTO_LOADED + "%", int(limit))).fetchall()
+    return [Scaffolded(SessionId(str(i)), str(title), str(content)) for i, title, content in rows]

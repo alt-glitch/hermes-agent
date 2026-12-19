@@ -17,6 +17,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import pytest
 
@@ -26,7 +27,7 @@ from hermes.store.catalog import Catalog
 from hermes.store.db import Database
 from hermes.store.queries import Archived, SessionQuery, pinned_first, query
 from hermes.store.records import MessageRecord, SessionRecord
-from hermes.store.session_rows import Before, MessageQuery, read_messages
+from hermes.store.session_rows import Before, Listing, MessageQuery, list_sessions, read_messages
 from hermes.store.sessions import SessionFilter, SessionReader, SessionStore, insert_message, insert_session, open_state
 
 SESSIONS = 6000     # past `queries.TOP_FROM`, where a list reads the freshest first
@@ -60,9 +61,9 @@ def _session(conn: sqlite3.Connection, ident: str, at: float, rows: int, parent:
     return at
 
 
-@pytest.fixture(scope="module")
-def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Database]:
-    db = open_state(tmp_path_factory.mktemp("scale"))
+def build_home(folder: Path) -> Database:
+    """The home every budget here assumes, in *folder* (also the server's home in `test_rpc_scale_budgets`)."""
+    db = open_state(folder)
     store = SessionStore(db)
 
     def write(conn: sqlite3.Connection) -> None:
@@ -86,6 +87,12 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Database]:
                                                 (f"chat {i}", f"c{i:02d}-0")))
     # `main` appends without stamping: the stamp of every other session is its start, behind its messages.
     db.write(lambda conn: conn.execute("UPDATE sessions SET last_activity_at = started_at WHERE rowid % 2 = 0"))
+    return db
+
+
+@pytest.fixture(scope="module")
+def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Database]:
+    db = build_home(tmp_path_factory.mktemp("scale"))
     yield db
     db.close()
 
@@ -141,6 +148,26 @@ def test_the_sidebars_first_page_reads_the_freshest_not_every_conversation(home:
     assert cost.repeated <= 30, cost
 
 
+def test_a_sidebar_with_pins_reads_its_pins_not_every_conversation(home: Database) -> None:
+    """The first page holds every pinned conversation by activity: the pinned rows are read by their flag, not
+    found by computing every conversation's activity and keeping the pinned ones."""
+    pinned = ("s00010", "s00500", "s01000", "s02000", "long-a", "c03-0")  # c03-0: a compressed conversation's root
+    marks = ",".join("?" * len(pinned))
+    home.write(lambda conn: conn.execute(f"UPDATE sessions SET pinned = 1 WHERE id IN ({marks})", pinned))
+    try:
+        cost, (rows, after) = measure(home, lambda: home.read(lambda conn: pinned_first(conn, SIDEBAR)))
+    finally:
+        home.write(lambda conn: conn.execute(f"UPDATE sessions SET pinned = 0 WHERE id IN ({marks})", pinned))
+    shown = [row.id for row in rows]
+    assert set(shown[:len(pinned)]) == set(pinned) and len(shown) == len(pinned) + 50, shown
+    assert after is not None
+    assert cost.scans == ()
+    # Steps are SQLite's instructions, not time: this build ~2,450; every conversation's activity ranked to find
+    # the pins (the whole-table query): ~5,300 here, and it grows with the home.
+    assert cost.steps <= 3_700, cost
+    assert cost.repeated <= 30, cost
+
+
 def test_a_deep_sidebar_page_costs_its_own_rows(home: Database) -> None:
     _, after = home.read(lambda conn: pinned_first(conn, SIDEBAR))
     for _ in range(30):
@@ -193,6 +220,18 @@ def test_the_gateways_message_pages_read_each_segment_down_its_own_index(home: D
         limit=50, latest=True, bound=Before(oldest.id))))
     assert len(page.rows) == 50
     assert cost.steps <= 100, cost          # this build ~20; sorting: ~210
+
+
+def test_the_gateways_session_list_costs_a_fixed_number_of_statements_per_page(home: Database) -> None:
+    """`GET /api/sessions` (the gateway's list, `main`'s offset paging): a page's statements do not grow with its rows
+    or its depth. Each page reads the whole sessions table once, as `main`'s does, so the steps are not budgeted
+    here; check.py times it on the scale fixture (budgets.json `GET /api/sessions`)."""
+    for offset in (0, 1950):
+        cost, rows = measure(home, lambda offset=offset: list_sessions(home, Listing(limit=50, offset=offset)))
+        assert len(rows) == 50
+        # This build: 9 statements on the first page (its pins and lineage), 3 below it; none repeated.
+        assert cost.statements <= 12 and cost.repeated <= 2, (offset, cost)
+        assert cost.scans == ()
 
 
 def test_a_command_line_listing_costs_a_fixed_number_of_statements(home: Database) -> None:

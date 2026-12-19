@@ -60,6 +60,17 @@ CREDENTIAL_DIRS: Final = (
 )
 CONNECTOR_DOWNLOADS: Final = "downloads/connectors"
 
+# What the user or a tool hands the agent as a file: a sandboxed terminal (docker) sees these directories of the
+# profile home, read-only, at the same place under `SANDBOX_HOME`, so a path the agent is given opens there too
+# (`main` terminal_backends/credential_files.py `_CACHE_DIRS`: #69575 images, #76577 attachments, #110174
+# composer pastes; and `cache/terminal-output`, where a long command's whole output is saved).
+SANDBOX_STAGING: Final = (
+    "attachments", "images", "composer-pastes", "cache/documents", "cache/images", "cache/audio", "cache/videos",
+    "cache/screenshots", "cache/web", "cache/delegation", "cache/spillover", "cache/pruned", "cache/generated",
+    "cache/terminal-output",
+)
+SANDBOX_HOME: Final = "/root/.hermes"
+
 
 def config_yaml(home: os.PathLike[str] | str) -> HomePath:
     return home_path(home, CONFIG_YAML)

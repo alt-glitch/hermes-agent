@@ -61,7 +61,7 @@ def _path(raw: str, ctx: ToolContext, review: Review, *, entry: bool) -> Path:
     if blocked := write_block_error(raw, resolved, ctx, review) or read_block_error(raw, resolved, ctx):
         raise ValueError(blocked)
     if entry:
-        name = ctx.cwd / expand(raw, ctx)
+        name = ctx.workdir / expand(raw, ctx)
         entry_path = name.parent.resolve() / name.name
         if entry_path != resolved and (blocked := write_block_error(raw, entry_path, ctx, review)):
             raise ValueError(blocked)
@@ -83,7 +83,7 @@ def _targets(operations: list[Operation], ctx: ToolContext, review: Review) -> l
         target = _target(op, ctx, review)
         for raw in (op.path, op.destination):
             if raw and detached:
-                name = ctx.cwd / expand(raw, ctx)
+                name = ctx.workdir / expand(raw, ctx)
                 if ((op.kind == Kind.UPDATE and name.parent.resolve() / name.name in detached)
                         or any(parent in detached for parent in name.parents)):
                     raise ValueError(f"Patch depends on a symlink removed by an earlier operation: {raw}")
