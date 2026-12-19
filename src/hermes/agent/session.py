@@ -705,11 +705,14 @@ class Session:
     def compaction_preview(self, keep: int | None = None, *, spoken: bool = False) -> Preview:
         """`/compress --preview`: what `compact(keep=)` would take now, changing nothing. The request's size
         is the whole request's estimate (the terminal UI's and desktop's figure); *spoken* counts only the
-        person's and the model's words, as `main`'s chats preview it."""
+        person's and the model's words, as `main`'s chats preview it: a user row as stored, without what rides
+        on the model's copy only (a first-contact note, recalled memory), which `main` keeps in `api_content`."""
         rows = self.transcript.messages
         if spoken:
-            rows = tuple({"role": r["role"], "content": r["content"]} for r in rows
-                         if r.get("role") in ("user", "assistant") and r.get("content"))
+            said = ({"role": r["role"],
+                     "content": wire.stored(m).content if isinstance(m, UserMessage) else r["content"]}
+                    for r, m in zip(rows, self.transcript.typed, strict=True))
+            rows = tuple(r for r in said if r["role"] in ("user", "assistant") and r["content"])
             return partial_preview(rows, rough_rows(rows, self._compaction.policy.image_cost, held=False), keep)
         tokens = request_tokens(self.transcript.system, rows, self.surface.tools, self._compaction.policy.image_cost)
         return partial_preview(rows, tokens, keep)
