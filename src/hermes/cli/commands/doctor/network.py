@@ -97,6 +97,7 @@ OPENROUTER_STATUS = {
 class Answer:
     status: int | None = None  # the HTTP status, None when the request failed
     error: str = ""
+    body: str = ""             # an HTTP error's body (its start)
 
 
 def refuse_unbuilt(f: Facts) -> None:
@@ -107,10 +108,8 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (with Azure Entra ID sign-in: its probe)")
     anthropic_base = f.env_value("ANTHROPIC_BASE_URL") or (
         str(model.get("base_url") or "") if str(model.get("provider") or "").strip().lower() == "anthropic" else "")
-    if any(f.env_value(name) for name in ANTHROPIC_KEYS) or anthropic_base.strip():
-        key = next((f.env_value(n) for n in ANTHROPIC_KEYS if f.env_value(n)), "")
-        if anthropic_base.strip() or not key.startswith("sk-ant-api"):
-            raise NotBuilt("hermes doctor (with an Anthropic gateway or sign-in token: its probe)")
+    if anthropic_base.strip():
+        raise NotBuilt("hermes doctor (with an Anthropic gateway: its probe)")
     for _label, names, _url, base_env, _models in KEYED:
         base = f.env_value(base_env) if base_env else ""
         if any(f.env_value(n) for n in names) and ("googleapis.com" in base or base.rstrip("/").endswith("/anthropic")
@@ -158,7 +157,11 @@ class Http:
             with self.opener.open(request, timeout=10) as response:
                 return Answer(response.status)
         except urllib.error.HTTPError as error:
-            return Answer(error.code)
+            try:
+                body = error.read(4096).decode("utf-8", "replace")
+            except OSError:
+                body = ""
+            return Answer(error.code, body=body)
         except urllib.error.URLError as error:
             return Answer(None, str(error.reason))
         except (OSError, ValueError) as error:
@@ -226,7 +229,17 @@ def _anthropic(f: Facts, http: Http) -> Probed:
     key = next((f.env_value(n) for n in ANTHROPIC_KEYS if f.env_value(n)), "")
     if not key:
         return _skipped()
-    answer = http.get("https://api.anthropic.com/v1/models", {"anthropic-version": "2023-06-01", "x-api-key": key})
+    from hermes.model.wire import anthropic
+
+    token = anthropic.oauth_key(key)
+    headers = ({"anthropic-version": "2023-06-01", "Authorization": f"Bearer {key}",
+                "anthropic-beta": ",".join((*anthropic.BETAS, *anthropic.OAUTH_BETAS))}
+               if token else {"anthropic-version": "2023-06-01", "x-api-key": key})
+    answer = http.get("https://api.anthropic.com/v1/models", headers)
+    if token and answer.status == 400 and "long context beta" in answer.body.lower() \
+            and "not yet available" in answer.body.lower():
+        # main asks once more without the 1M-context beta, which its list for this probe never holds
+        answer = http.get("https://api.anthropic.com/v1/models", headers)
     if answer.status is None:
         return _row(Kind.WARN, name, f"({answer.error})")
     if answer.status == 200:

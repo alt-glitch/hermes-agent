@@ -190,9 +190,14 @@ def thinking_route(route: Route) -> str:
 
 def oauth(route: Route) -> bool:
     """A Claude subscription token (not a Console API key) on Anthropic's own API: Claude Code identity."""
-    key = route.api_key.reveal()
     if not (route.provider == "anthropic" or route.endpoint.host == "api.anthropic.com"):
         return False
+    return oauth_key(route.api_key.reveal())
+
+
+def oauth_key(key: str) -> bool:
+    """`main`'s `_is_oauth_token`: a subscription or setup token (sk-ant-oat*, a JWT, cc-*), sent as a Bearer token;
+    the Console key families (sk-ant-api/usr/svc/admin) are x-api-key keys. Unknown sk-ant-* prefixes are tokens."""
     if not key or key.startswith(("sk-ant-api", "sk-ant-usr", "sk-ant-svc", "sk-ant-admin")):
         return False
     return key.startswith(("sk-ant-", "eyJ", "cc-"))
