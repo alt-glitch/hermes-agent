@@ -60,6 +60,7 @@ from hermes.model import (
     resolve,
     supported_efforts,
 )
+from hermes.model.routing import fallback_ready
 from hermes.plugins import (
     bind_memory,
     left_out,
@@ -331,9 +332,21 @@ def _session_route(home: Home, config: Config, options: SessionOptions, environ:
         try:
             # As on main, history follows the profile's configured destination: the user's own config.yaml
             # (or the administrator's overlay) names it, never the stored row, so a moved endpoint resumes.
-            return resolve(_route_request(config, saved), environ, auth=auth, table=table), saved
+            stored = resolve(_route_request(config, saved), environ, auth=auth, table=table)
         except RouteError:
             log.warning("Saved session route unavailable. Using the configured model.")
+        else:
+            if fallback_ready(stored) or stored.quirks.mint is not None:
+                return stored, saved
+            # main re-resolves a stored provider's credentials and, when there are none here, keeps the ambient
+            # route "so the session still opens" (`_restore_session_model`): a home whose old chats ran on a
+            # provider it has no key or login for any more resumes them on the one it is set up with.
+            configured = resolve(_route_request(config, options), environ, auth=auth, table=table)
+            if configured.provider == stored.provider:
+                return stored, saved
+            log.warning("Saved session provider %s has no credentials here. Using the configured model.",
+                        stored.provider)
+            return configured, options
     return resolve(_route_request(config, options), environ, auth=auth, table=table), options
 
 

@@ -249,6 +249,30 @@ def test_a_restore_into_the_live_file_lands_mid_build_and_the_build_finishes_on_
     assert _missing(home) == ()
 
 
+def test_indexes_another_server_built_while_this_one_settled_are_left_and_nothing_is_said(home: Path) -> None:
+    """Two servers on one home (a terminal UI beside the gateway) each look at `start` and build after `SETTLE`;
+    the one that begins after the other finished finds both there, and tells no one it is indexing."""
+    said: list[IndexProgress] = []
+    looked: list[bool] = []
+
+    def busy() -> bool:   # asked as the build begins: the other server has just finished meanwhile
+        if not looked:
+            with closing(sqlite3.connect(home / "state.db", isolation_level=None)) as other:
+                for _name, statement in INDEXES:
+                    other.execute(statement)
+            looked.append(True)
+        return False
+
+    build = IndexBuild(home / "state.db", busy=busy, report=said.append, settle=NOW)
+    try:
+        assert build.start()
+        assert build.wait(WAIT)
+    finally:
+        build.close()
+    assert looked and said == []
+    assert _missing(home) == ()
+
+
 def test_a_busy_server_never_builds_and_closing_stops_the_wait(home: Path) -> None:
     said: list[IndexProgress] = []
     asked = threading.Semaphore(0)
