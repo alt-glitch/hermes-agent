@@ -5,6 +5,46 @@ Worker `scale`. Worktree `/home/dev/workspaces/_refs/wt2/scale`, branch `rw/scal
 Standing brief `briefs/WORKER-v1.md`. Restarted after a power cut (2026-12-13); first run left only shape.py + copies.
 
 ## Merge points
+- MP10 = rw/scale cd03ac52f5 (2026-12-19 12:15 UTC; integration still 25c222ef28, checked) = MP9 c869d589b7 + three bench-only commits (no product or test
+  change): 92006ad655 the RPC driver opens the longest chat as the desktop does (context meter + page together;
+  budget = the page's own 800 ms), reports reply bytes, windows by the monotonic stamp; 3647ad2771 check.py removes
+  the rows a desktop run adds (19 runs had left 15 x 200k replies on the longest chat's newest page: 2.84 MB).
+  NUMBERS on the restored fixture at 3647ad2771 (runs/final13, load ~50): DESKTOP 0 breaches: cold start 6.4 s, open
+  the longest chat 1.46 s (final12's 3.66 s was those leftovers + the meter wait), scroll back 71 pages 25.8 s / 256
+  elements, 200k reply 4.7 s (worst stall 317 ms), click-around settled 392 ms. RPC: 1 breach, the new action: open
+  as the desktop does 1,007 ms vs the page alone 12 ms (the page waits behind the meter's whole-history read on the
+  store's one connection; handed to users + slash 11:30). cd03ac52f5: that action keeps its statement/full-scan
+  budgets and reports its ms (no ceiling until the fix lands: a ceiling red at every head hid real regressions).
+  Checks: checks.sh at 3647ad2771 ALL CLEAN but the 3 known base `just types` rows (logs/checks15.txt; cd03ac52f5
+  changes budgets.json only). restored() verified: no FTS hit for the deleted replies ("modonu": 0). Full suite:
+  full4 (queued from wt2/scale-open at c869d589b7: same Python as MP10) is its evidence.
+- MP9 = rw/scale-next c869d589b7 (2026-12-19 11:30 UTC; supersedes MP8, which landed in batch 19; contains integration
+  25c222ef28 via rw/scale 09813d8f01, a clean merge). Lands: de32dc1046 test_turn_scale_budgets (a tool loop in a
+  resumed 2,000-row chat writes only its 26 rows and costs the store what a short chat's does; main #92231 replayed
+  red) + the tracer's monotonic stamp (the host's wall clock stepped back ~0.9 s mid-run); bb0e67fb60 store: a sidebar
+  page no longer reads every session (odd-stamp lookup on main's activity index, size probe instead of COUNT; all
+  179 later pages on fx-3000b 2.8-2.9 s -> 2.0-2.1 s warm); 26b1e2b50a/867511b8a5/7805f003b8/c869d589b7 budgets:
+  full `sessions` scans recorded, scans read off EXPLAIN bytecode (an aliased `SCAN m` was invisible), rows per chat
+  page bounded, reads take no write lock and answer while another process writes.
+  Checks: checks.sh at c869d589b7 ALL CLEAN but the 3 known base `just types` rows (logs/checks14.txt); at 09813d8f01
+  the same (logs/checks13.txt). Area (37 store/session/CLI files + rpc/turn budgets + users' state_indexes and
+  open budget + attach suites + compat upgrade e2e) at 09813d8f01: 800 passed, 0 failed/skipped, exit 0
+  (logs/area10.log); the 3 test files changed since pass at c869d589b7. Subsystem pass: five main fix commits
+  replayed red (016ba66176, 32ca0c4591, a8215d9a75, 8bef4ccb93, e3cc0ca0cb), branch coverage 78% (queries 80,
+  lineage 93, catalog 71), three shuffled single-process runs 22/22, 0 threads, nothing left running.
+  Full suite: pending (LEAD-1215 item 1); the Python change is one query module (queries.py, 2 statements).
+  FINAL NUMBERS at 09813d8f01 (= integration 25c222ef28 + scale's queries.py; load ~50): runs/final11 (rpc, cli,
+  gateway, tui: 0 breaches) + runs/final12 (desktop alone: 1 breach). RPC: hello 3.2 s cold, first sidebar page
+  427 ms / 12 statements, all 180 pages 33.4 s (final10 41.4 s), keystrokes 33-390 ms / 57, common word 478 ms,
+  message search 46 ms / 26, longest chat newest page 306 ms / 6, scroll back 72 pages 2.2 s, clicks 10-79 ms / 8.
+  CLI: list 923 ms / 17, --all --limit 2000 1.28 s / 18. Gateway: /health 3.2 s, /api/sessions 1.0 s / 10, latest
+  page 285 ms / 4, 72 older pages 2.2 s / 304, 40 offset pages 15.0 s (whole-table query a page, as main). TUI:
+  newest reply on screen 4.7 s, 40 Page Ups 4.1 s. DESKTOP: cold start 7.0 s, chat list to the end 244 s (828
+  clicks, 6,540 chats, 33 rows mounted), keystrokes 502-1,178 ms, scroll back 72 pages 28.7 s (256 thread elements),
+  200k reply 6.5 s (worst stall 1,468 ms), click-around settled 141 ms; BREACH: open the longest chat 3,655 ms > 3,000
+  (its page waits behind the context meter's whole-history read on the store's one connection: handed to users +
+  slash, 11:30 entries). FIRST OPEN at the same head (first-open4; both indexes dropped on fx-3000b): cold start
+  8.4 s, chat list at 30/70/100 s, "updating" never shown, both indexes built beside use (128.8 s + 20.8 s).
 - MP8 = rw/scale 511287578f (2026-12-15 03:45 UTC; = rw/scale-next; supersedes MP7..MP5; contains integration
   d2b7a2f0f0). MP7 031199999a + integration d2b7a2f0f0 merged (952f0607d7, clean; just install) + 511287578f:
   tests/integration/test_rpc_scale_budgets.py (6 budgets: statements per call through `hermes.rpc --stdio`,
@@ -158,7 +198,7 @@ Lists read one page of rows from the query service; a chat opens on its newest t
 output shows its end state until opened; nothing loads everything. Repeatable benchmark script with budgets that
 fails on regression. Owners: users (store, query service), desktop-v1 (chat, windowing), terminal-v1.
 
-## Checklist (progress board; updated 2026-12-15 02:30 UTC)
+## Checklist (progress board; updated 2026-12-19 12:00 UTC)
 1. [x] Fixture generator `scripts/bench/scale` (store's own write path; operator's shape as counts; fx-3000b =
        12,011 + 1,955 sessions, 975k messages, 5.4 GB).
 2. [x] Benchmarks on all five surfaces (RPC, CLI, gateway, TUI, desktop), rewrite vs main where main opens it;
@@ -168,11 +208,14 @@ fails on regression. Owners: users (store, query service), desktop-v1 (chat, win
 4. [x] Budgets as regression tests: check.py + budgets.json (all surfaces, wall time, by hand on fx-3000b);
        test_store_scale_budgets.py (9 exact store budgets, + a sidebar with pins); test_rpc_scale_budgets.py (6:
        statements per call through the real server incl. message search). rw/scale-next 511287578f.
-5. [~] Merge points: MP1 + MP4 landed (batches 12, 14). MP8 511287578f recorded (supersedes MP5-MP7, not landed).
-6. [~] First open with users' index build: DONE on the trial merge MP8 + users MP13 (rw/scale-trial-mp13
-       dcc1405999; fx-3000b, both indexes dropped): cold start 6.0 s, chat list at 30/70/100 s, "updating" never
-       shown, indexes built in the background (129 s + 7 s); CLI-only home and RPC during the build measured
-       (02:24 / 03:10 lines). LEFT: when MP8 + MP13 land in integration, merge and rerun final-run.sh there.
+5. [~] Merge points: MP1, MP4, MP8 landed (batches 12, 14, 19). MP9 rw/scale-next c869d589b7 recorded (not landed;
+       full suite full4 queued).
+6. [x] First open with users' index build AT THE REAL HEAD (first-open4, 09813d8f01 = integration 25c222ef28 +
+       scale): cold start 8.4 s, chat list throughout, "updating" never shown, indexes built beside use. When
+       users' rw/users-next (SETTLE=60 s before a build) lands: rerun scripts/first-open4.sh to confirm.
+8. [~] Handed off 2026-12-19, open with their owners: core-v1 KEEP_OPEN 8 vs main 128/1 h; desktop-v1 tool output
+       previews (main ff763deed2); users pinned partial index + reader pool (one connection serializes reads);
+       slash context meter loads every row. When each lands: rerun the matching bench/budget, tighten the budget.
 7. [x] full3 (full suite at MP7 031199999a): 8814 passed; 36 failed + 11 errors all ENV/load/base (MP7 line).
 
 ## Shape (counts only, from scratch copies; shape.py)
@@ -601,3 +644,91 @@ and gateway-served chats now compact first; the desktop keeps the agent's gate (
 - SLIP, repaired: `git stash pop` in wt2/scale popped ANOTHER worker's stash (refs/stash is shared by every
   worktree: stash@{0} "WIP on rw/plugins-v1"); it conflicted, so git kept the entry; the file was restored from
   HEAD, the stash list is unchanged. Never use git stash in a shared repo.
+- 09:40 MP9 evidence RUNNING in wt2/scale at de32dc1046 (scripts/mp9.sh: checks.sh -> logs/checks11.txt, area ->
+  logs/area8.log). DO NOT edit wt2/scale until it ends; new work goes on in wt2/scale-open (rw/scale-next,
+  fast-forwarded to de32dc1046). checks11 so far: `just types` 3 rows over = the known base rows (LEAD-1219 item 3).
+- 09:50 bb0e67fb60 (rw/scale-next): a sidebar page no longer reads every session. Found in final10's click-around
+  trace: `_UNSTAMPED` (sessions with an odd stamp) was a full `sessions` scan per page (3-15 ms warm at 12k) and the
+  size check a COUNT(*) (78 ms cold). Now three ranges of main's idx_sessions_effective_activity + an OFFSET probe.
+  Budget home: first page 2,229 -> 1,596 steps, deep page 1,651 -> 1,017. Test records full `sessions` scans:
+  deep page none (red on the old query). LEFT: the pinned lookup `SELECT id FROM sessions WHERE pinned = 1` still
+  scans (529 ms cold on fx-3000b, 6-17 ms warm): needs a partial index (`ON sessions(id) WHERE pinned = 1` or
+  similar) through users' index builder (state_indexes, MP13): do it after MP13 lands, or hand to users.
+  Click-around also shows each clicked chat's whole history read (SELECT ... WHERE session_id = ? AND active = 1
+  ORDER BY id). CORRECTED 12:15: that is the status bar's context meter (shell/portal/context-meter.tsx:68
+  `session.context_breakdown` -> handlers/sessions.py:194 `stored_context` -> `load_tip`), not an agent resume
+  (89ddb8efb1: server reads never open a conversation). It fires once a chat's header or rows arrive and again on
+  every revision (each turn end), so it is per click and per turn, not main's resume parity. Handed to slash/users.
+- 10:00 26b1e2b50a (rw/scale-next = rw/scale now): RPC budgets record full `sessions` scans too (deep page, search,
+  message search, open, page back, click: none; first page <= 1 = the pinned lookup). Red with the old odd-stamp
+  query. Paired in-process on fx-3000b (scripts/pages_pair.py, warm, load ~60): all 179 later pages 2.79-2.90 s ->
+  2.04-2.12 s. Handed to users (users.md "From scale" 09:55): partial index for `pinned = 1` in state_indexes.
+  Killed the de32dc1046 area run at 36% (superseded); wt2/scale fast-forwarded to 26b1e2b50a; MP9 evidence rerun:
+  scripts/mp9.sh -> logs/checks12.txt, logs/area9.log. checks11 at de32dc1046: all clean except the 3 known
+  `just types` base rows.
+- 10:16 INTEGRATION LANDED batch 19 (25c222ef28): scale MP8 511287578f + users MP13 2d8b5c1ff9 in.
+  Killed the area9 run (26b1e2b50a, superseded). Merged 25c222ef28 into rw/scale -> 09813d8f01 (clean; just install
+  rc 0). Scale budgets (store 9, rpc 6, turn 3) + users' state_indexes + store_open_budget + store query property:
+  all green on the merge. RUNNING detached (setsid): scripts/mp9c.sh = builds -> checks.sh (logs/checks13.txt) +
+  area (logs/area10.log) -> final11 five surfaces on fx-3000b (runs/final11, logs/final11.log) -> first-open4
+  (fx-3000b, both indexes dropped, desktop from wt2/scale; logs/first-open4.log, runs/first-open4). Progress in
+  logs/mp9c.log. DO NOT edit wt2/scale until it ends. Then record MP9 = 09813d8f01 (contains 25c222ef28).
+  Item 6 (first open with users' index build at the real head) = first-open4.
+- 10:10 FOUND, handed to core-v1 ("From scale" 10:10): engine KEEP_OPEN = 8 vs main's gateway agent cache 128 / 1 h
+  idle. Round-robin through one server (tmp/scale/scripts/turn_rr.py, 600-row chats): 6 chats 17 rows read a turn;
+  16 chats 627 rows a turn (whole history re-read, agent re-assembled every message), wall 2-4x.
+- 10:23 867511b8a5 (rw/scale-next, on 26b1e2b50a; merge into rw/scale after mp9c): the budgets' full-scan
+  check missed aliased tables (EXPLAIN QUERY PLAN says `SCAN m` for `messages m`): now read off EXPLAIN bytecode
+  (table b-tree cursor rewound + stepped). Mutation `m.session_id || '' = ?` in _NEWEST_SHOWN: red in both files
+  (old check: green). Found: a search keystroke reads every session's title (title LIKE '%x%': main's match, no index
+  can serve a substring): accepted, stated in the test.
+- 10:34 rw/scale-next (wt2/scale-open, merged with rw/scale 09813d8f01 + just install): 7805f003b8 RPC rows
+  budgets (open 110, page back 60-111, click 18; <= 250) + main replays 32ca0c4591 (whole-lineage page: store 777
+  steps, red) and a8215d9a75 (offset paging: store 1,416 steps + RPC rows, red); c869d589b7 reads take no write
+  lock and answer while another process holds it (replays main 8bef4ccb93: sidebar via db.write -> red).
+  MAIN REPLAYS for the scale slice so far: 016ba66176 (#92231), 32ca0c4591, a8215d9a75, 8bef4ccb93 = 4 of 5.
+  Seen: a read outwaiting the busy timeout answers "internal" where main says busy (3a0e7df799): users', not filed yet.
+  GAP vs main being measured: main sends tool output as a 2,048-char preview on page loads with Show all
+  (ff763deed2, HADESK-352); the rewrite sends every tool row whole in sessions.messages.
+- 10:36 Tool-preview gap measured and handed to desktop-v1 ("From scale" 10:35): longest chat 12.4 MB
+  content (8.6 MB tool); page median 131 KB -> 38 KB with 2,048-char previews; scroll back 12.4 -> 6.0 MB; home: tool
+  rows 84% of 2.6 GB, 192,289 over 2,048 chars. REST already has main's grammar (gateway-api); RPC/desktop do not.
+- 10:37 5th main replay: e3cc0ca0cb (stamp compression ancestors at write time, drop list-time walk): a
+  lineage walk per session in lineage.roots_of -> sidebar first/pins/deep page, search keystroke, gateway list, CLI
+  list (store) and first/deep page, search, message search (RPC) all red (265-2,332 statements); restored.
+  MAIN REPLAYS for the scale slice: 016ba66176, 32ca0c4591, a8215d9a75, 8bef4ccb93, e3cc0ca0cb = 5.
+- 10:53 SUBSYSTEM PASS (scale budgets + store queries) on rw/scale-next c869d589b7 (merged 25c222ef28):
+  branch coverage (coverage 7.18 from tmp/users/covsite, in-process store tests; tmp/scale/cov/report.txt): queries.py
+  80%, lineage.py 93%, catalog.py 71% (scale's functions: _freshest_first all but 1 line, _pinned all but 4,
+  _newest_shown all but the no-index fallback line), total 78% (target 75%). Three shuffled single-process runs (seeds
+  11/22/33, tmp/scale/shuffle, the 4 files, 22 tests): 22 passed each, 0 threads alive, no process left. Five main
+  replays: line above.
+- 11:18 FULL SUITE queued from wt2/scale-open at c869d589b7 (MP9): full-suite.sh -> tmp/scale/full4,
+  logs/full4.out (queue: 13 waiting/running). DO NOT edit wt2/scale-open until it ends; new work in wt2/scale after the
+  bench chain (mp9c) ends.
+- 11:37 final11 (09813d8f01, all five surfaces, logs/final11.log): 0 breaches, but its desktop part and
+  first-open4 ran beside my own checks.sh (checks14): desktop rerun alone = final12: 1 breach, open the longest chat
+  3,655 ms > 3,000: the chat's page waits behind `session.context_breakdown`'s whole-history read (1.17 s cold) on
+  the store's one connection. Pipelined repro (scripts/queue_behind.py): page alone 64-296 ms, behind the meter
+  176-1,184 ms. Handed to users (reader pool, as main 8bef4ccb93) and slash (the meter's load_tip): "From scale" 11:30.
+  FIRST OPEN AT THE REAL HEAD (first-open4, 09813d8f01 = integration 25c222ef28 + scale; fx-3000b both indexes
+  dropped): cold start 8.4 s to the first clickable chat; the chat list at 30/70/100 s, "updating" never shown; the
+  desktop's server built both indexes beside use (timestamp 128.8 s, uid 20.8 s), both present after. Item 6 DONE.
+- 11:51 TRIAL (never a merge point): rw/scale-trial-next 73fa65fcc4 = rw/scale 3647ad2771 + rw/users-next
+  d4138daf28 (SETTLE=60 s before a build; clean merge; just install; budgets + state_indexes green), in wt2/scale.
+  RUNNING scripts/first-open5.sh (fx-3000b, both indexes dropped, desktop from the trial; logs/first-open5.log; the
+  run's rows removed after). Switch wt2/scale back to rw/scale when it ends (git checkout rw/scale).
+- 11:59 FIRST OPEN WITH users-next (SETTLE=60 s), trial 73fa65fcc4 (logs/first-open5.log, runs/first-open5):
+  cold start 5.3 s; the chat list at 30/70/100 s, never "updating"; the build began 61.1 s after start (as designed),
+  timestamp index 141 s, uid 12 s, both present after; meanwhile chat list to the end 214 s (817 clicks), keys
+  309-1,067 ms, open longest 0.84 s, scroll back 72 pages 29.0 s, 200k reply 5.2 s (stall 78 ms), click-around
+  settled 0 ms: no step slower than at the indexed head (final13). Fixture rows restored. wt2/scale back on rw/scale
+  3647ad2771 (just install). Told users.
+- NEXT (for the resumed worker, 2026-12-19 12:05): (1) full4 (queued from wt2/scale-open at c869d589b7; logs/full4.out,
+  tmp/scale/full4; `grep scale-open _refs/locks/full-suite.log` shows when it got a slot): classify failures against
+  integration's latest full run, record under MP10. Do not edit wt2/scale-open until it ends. (2) Answers to today's
+  hand-offs, each with its check: users pinned index -> tighten `len(every_session) <= 1` to `== ()` in both budget
+  files; users reader pool or slash meter -> rpc_bench "open longest chat as the desktop does" under 800 ms (put "ms": 800 back on it in budgets.json; add a
+  test then); desktop-v1 tool previews -> a page-bytes budget in test_rpc_scale_budgets; core KEEP_OPEN -> rerun
+  scripts/turn_rr.py (16 chats: rows per turn should drop to ~17). (3) When integration lands MP10 and users-next:
+  merge, rerun final-run.sh + first-open5.sh at that head. Nothing needs the operator.

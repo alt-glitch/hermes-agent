@@ -256,3 +256,20 @@ def test_after_a_recreate_a_directory_that_went_with_the_container_does_not_stra
         ctx.state.close()
         for cid in _containers(profile):
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+def test_a_listed_credential_file_is_mounted_and_a_store_is_not(tmp_path: Path) -> None:
+    """Item 51 (`main` terminal_backends/credential_files.py): `terminal.credential_files` mounts each listed file
+    read-only at the same place under the container's `/root/.hermes`; a store the agent may not read is refused."""
+    ctx = _context(tmp_path, "  container_persistent: false\n  docker_network: false\n"
+                             "  credential_files: [secrets/svc.json, .env]\n")
+    home = Path(os.fspath(ctx.home))
+    (home / "secrets").mkdir()
+    (home / "secrets" / "svc.json").write_text('{"svc": 1}')
+    (home / ".env").write_text("OPENAI_API_KEY=sk-not-for-sandboxes\n")
+    try:
+        shown = run(ctx, command="cat /root/.hermes/secrets/svc.json; test -e /root/.hermes/.env && echo LEAKED; "
+                                 "(echo x >> /root/.hermes/secrets/svc.json) 2>/dev/null || echo read-only")
+        assert shown["output"] == '{"svc": 1}read-only', shown
+    finally:
+        ctx.state.close()

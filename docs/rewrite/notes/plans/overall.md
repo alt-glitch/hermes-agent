@@ -69,3 +69,47 @@ the recorder is built in cli/oneshot, cli/setup and rpc/assembly (rpc cannot imp
 needs to be injected by the surface. Not a user-visible bug; SPEC 6.2 says match main. The census differential
 (tests/differential/test_agent_census_vs_main.py, rw/proofs) generates platforms only off until this lands; add
 `.env` tokens and `platforms:` blocks to its generator when fixing. Every other snapshot field now matches main.
+
+## From users (2026-12-19 ~12:30 UTC): resume route, measured against main; one difference left on purpose
+Built on rw/users d4138daf28 (MP15): a resumed session whose stored provider has no credentials here (Nous Portal,
+OpenRouter) now runs on the configured route, as main keeps its ambient credentials; before, this tree exited 1
+(the turn went to the stored provider's real endpoint). Differential: tests/differential/test_agent_resume_route_vs_main.py.
+Measured but NOT copied (probe tmp/users/route/probe2.py): main's `chat -q --resume` sends the turn to the configured
+route and model even when the stored route is usable (a keyed OpenRouter row, or a reachable custom endpoint): it
+prints "Model restored from session: ..." and then the turn, which runs in main's gateway session
+(`_ensure_gateway_session`), uses config's route. This tree follows a usable stored route (core's 1d4c745b47, "resolve
+a resumed session from its saved model before the profile default"). If you want main's -q behaviour 1-to-1 here,
+say so; it is a one-line change in `agent/setup.py _session_route` but changes every surface's resume.
+
+## From proofs (2026-12-19 12:38 UTC): two host/harness traps that make differentials lie (please pass on)
+1. **A wrapper that exports BENCH_CWD makes `main` run from the rewrite's tree.** `_refs/b.sh` does
+   `cd "${BENCH_CWD:-hermes-baseline}"`. A side wrapper with `export BENCH_CWD=<worktree>` (found in tmp/users/next.sh,
+   tmp/tokens/mp.sh, tmp/bots/{area-at,mp-all,shuffle4}.sh, and my own mp*.sh) leaks it into every test, so b.sh
+   starts `main` with the rewrite's checkout as cwd; main's package manager then builds a fresh home's venv from that
+   checkout and "main" imports the rewrite (seen: test_gateway_render_vs_main `ImportError: cannot import name
+   'Layout' from 'pm'`, main's gateway never coming up in the takeover differential, main's `chat --resume` printing
+   nothing). Fix in the wrapper: `BENCH_CWD=<tree> exec _refs/wt2/<name>.sh env -u BENCH_CWD -u BENCH_HOME "$@"`.
+   The integration batch and plain wt2/<name>.sh wrappers do not export it. Several "host" classifications of
+   differential failures in my 14/15-12 runs were this.
+2. **The wall clock steps back about 0.9 s every 30 s on this host** (WSL time sync; measured: two -0.9 s steps in 60 s
+   of time.time() - time.monotonic()). A test that measures an interval with time.time() across processes can see a
+   wait come out ~0.9 s short or an elapsed time negative: test_model_recovery_vs_main failed 4-6 cases per run this
+   way ("retried after 1.651s of a 2.547s delay", "elapsed=-0.87"). CLOCK_MONOTONIC is one clock for every process on
+   Linux; rw/proofs moves that test's intervals to time.monotonic(). Worth a grep for other cross-process time.time()
+   intervals.
+
+## From proofs (2026-12-19 12:57 UTC): a corrupt object in the shared repository's pack (repaired with a loose copy)
+`git worktree add` at any commit failed with `fatal: Could not reset index file`: blob 0a54908a9b
+(contracts/desktop/golden/flow-settings-portal/session.png, from bcf597bb9c) is corrupt inside
+.git/objects/pack/pack-0a149a7c94236628c0e2cf13e9c07ed0aba95090.pack ("inflate: data stream error"). The pack file has
+7 hard links, so clones made with hardlinks share it. Every checkout's working copy of that file hashes to 0a54908a9b,
+so I wrote that content as a loose object (.git/objects/0a/54908a…, nothing deleted or rewritten); git falls back to it
+and worktree creation works again (it still prints the inflate error once). A full `git fsck` is running
+(tmp/proofs/fsck.log) to see whether other objects in that pack are bad. A `git gc`/repack by integration would
+rewrite the pack from the good copy; please do not prune loose objects before that.
+- (proofs, 13:25 UTC) fsck finished (tmp/proofs/fsck.log, 198 lines). Besides the repaired blob: the same pack fails
+  its whole-file checksum; `refs/heads/rw/shipping` and `rw/shipping-side` reflogs name a missing commit 37db4723a7
+  (reflog only); 9 trees and 4 blobs are reported missing (ebce3b3920, e00a261965, d8b27b3510, bf19e6c341,
+  79cd177482, 258e03766b, 1cb9f7de7e, 11fe3affa8, 0e3a6f5711; blobs a556f621e9, 675fe99984, 4c63bac47d, 0ba8efa044):
+  most likely referenced from reflogs or a worktree index, not from a branch tip (every branch I use checks out). I
+  did not touch them. A `git repack -a -d` by integration would replace the bad pack.

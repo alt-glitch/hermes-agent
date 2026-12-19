@@ -79,7 +79,8 @@ def platform_state(home: Path, platform: str) -> str:
 
 
 def user_texts(log: Path) -> list[str]:
-    """What the model was handed as the user's turn, one per main-agent request, oldest first."""
+    """What the model was handed as the user's turn, one per main-agent request, oldest first (without the
+    first-contact note)."""
     if not log.exists():
         return []
     found: list[str] = []
@@ -92,5 +93,6 @@ def user_texts(log: Path) -> list[str]:
             continue
         users = [m for m in body.get("messages", []) if m.get("role") == "user"]
         content = users[-1]["content"] if users else ""
-        found.append(content if isinstance(content, str) else " ".join(p.get("text", "") for p in content))
+        text = content if isinstance(content, str) else " ".join(p.get("text", "") for p in content)
+        found.append(fake_provider.words(text))
     return found

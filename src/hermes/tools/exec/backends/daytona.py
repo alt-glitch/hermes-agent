@@ -26,6 +26,7 @@ class Daytona(FileJobs):
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
+        self.prepared()
         def run(command: str) -> tuple[bytes, int]:
             done = self._sandbox.process.exec("bash -c " + shlex.quote(shell.merged(command, timeout)),
                                               timeout=int(timeout) + 10)

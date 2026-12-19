@@ -28,6 +28,9 @@ from hermes.agent import images as _images
 from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.compacting import Compaction
+from hermes.agent.compaction.partial import Preview
+from hermes.agent.compaction.partial import preview as partial_preview
+from hermes.agent.compaction.policy import request_tokens, rough_rows
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
@@ -78,7 +81,7 @@ from hermes.core.json import JsonObject
 from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.proc import Lease, acquire
 from hermes.core.profiles.ownership import ProfileOwner, require_local
-from hermes.model import Cancel, ChatRequest, Reason, Route
+from hermes.model import Cancel, Cancelled, ChatRequest, Reason, Route
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.store import (
     ChatColumns,
@@ -199,6 +202,10 @@ class SessionOptions:
     # a one-shot or a child never reviews.
     background_review: bool = True
     curator: CuratorTask | None = None  # standalone skill review, outside user history
+    # `main`'s session hygiene before each turn (`Compaction.hygiene`): a turn its gateway runtime admits (a
+    # chat, the API server, `-z` and `chat -q`) first compacts a history at 85% of the window, however rough
+    # the figure. The terminal UI and the desktop run the agent's own gate alone, as `main`'s do.
+    hygiene: bool = False
     # Where the conversation's shared metrics go (`hermes.store.metrics.Metrics`); who dispatched it
     # (None: read from `source`). A delegated child inherits both, as delegated.
     metrics: Recorder = DISCARD
@@ -481,6 +488,11 @@ class Session:
             if isinstance(asking, Asking):
                 self._showing = Showing(asking, Cancel())
             self._turns += 1
+            if self._setup.options.hygiene:
+                try:
+                    self.surface = self._compaction.hygiene(self.surface, emit, cancel)
+                except Cancelled:
+                    pass   # a Stop during the summary: the turn below keeps the message and ends interrupted
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
                                                             desktop=desktop, user_device=device,
@@ -532,6 +544,7 @@ class Session:
             self.last_stop = self._cancel.stop if self._cancel is not None else None
             self._cancel = self._live = None
             self._emit = _ignore
+            self.transcript.bound(0)   # hygiene's cut holds for one turn: the next decides again
             if lease is not None:
                 lease.release()
             self._lock.release()
@@ -667,10 +680,10 @@ class Session:
         hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None, *,
-                cancel: Cancel | None = None) -> CompactionReport:
+                cancel: Cancel | None = None, keep: int | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
-        (`/compress <topic>`) is what the summary should keep in full. Raises `SessionBusy` while a
-        turn runs."""
+        (`/compress <topic>`) is what the summary should keep in full; *keep* (`/compress here [N]`) the
+        exchanges kept verbatim after it. Raises `SessionBusy` while a turn runs."""
         require_local(self._setup.owner)
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
@@ -679,7 +692,7 @@ class Session:
             lease = self._lease()
             self._cancel = cancel or Cancel()
             sink = self._meter.watch(_serialized(on_event) if on_event else _ignore)
-            report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel)
+            report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel, keep)
             if report.outcome in ("compacted", "fallback"):
                 self._readings = [None, None]
         finally:
@@ -688,6 +701,21 @@ class Session:
                 lease.release()
             self._lock.release()
         return report
+
+    def compaction_preview(self, keep: int | None = None, *, spoken: bool = False) -> Preview:
+        """`/compress --preview`: what `compact(keep=)` would take now, changing nothing. The request's size
+        is the whole request's estimate (the terminal UI's and desktop's figure); *spoken* counts only the
+        person's and the model's words, as `main`'s chats preview it: a user row as stored, without what rides
+        on the model's copy only (a first-contact note, recalled memory), which `main` keeps in `api_content`."""
+        rows = self.transcript.messages
+        if spoken:
+            said = ({"role": r["role"],
+                     "content": wire.stored(m).content if isinstance(m, UserMessage) else r["content"]}
+                    for r, m in zip(rows, self.transcript.typed, strict=True))
+            rows = tuple(r for r in said if r["role"] in ("user", "assistant") and r["content"])
+            return partial_preview(rows, rough_rows(rows, self._compaction.policy.image_cost, held=False), keep)
+        tokens = request_tokens(self.transcript.system, rows, self.surface.tools, self._compaction.policy.image_cost)
+        return partial_preview(rows, tokens, keep)
 
     def steer(self, text: str, *, uid: str | None = None, uploads: Sequence[Upload] = (),
               pictures: Sequence[Path] = ()) -> bool:

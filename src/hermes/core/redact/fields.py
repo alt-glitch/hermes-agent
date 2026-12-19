@@ -118,6 +118,8 @@ def assignments(text: str) -> Iterator[Hit]:
         value = text[istart:iend]
         if not value or value == key or not should_redact_assignment(key, value, check_keyword=True):
             continue
+        if starts_with_mask(text[istart:min(le, istart + 64)]):  # a mask is at most 52 characters
+            continue  # an earlier mask whose kept tail ends in punctuation (``Noneou...one;``) is not a new value
         if key.lower() in _COMMAND_KEYS and rx(_INI_SECTION, _M).search(text, 0, m.start()):
             continue  # under an INI section (an AWS profile) it names a helper command
         if not (env or cfg):  # spaced config: the value must end its line and read as config

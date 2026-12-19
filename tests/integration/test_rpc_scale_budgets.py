@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.integration.test_store_scale_budgets import LONG, build_home
+from tests.integration.test_store_scale_budgets import LONG, MESSAGES, build_home, full_scans
 
 REPO = Path(__file__).resolve().parents[2]
 HOOK = REPO / "scripts" / "bench" / "scale" / "hook"
@@ -42,6 +42,9 @@ class Calls:
     repeated: int                    # the most any one statement shape ran
     scans: tuple[str, ...]           # full scans of messages or a full-text table
     result: Any
+    every_session: tuple[str, ...] = ()   # full scans of `sessions`
+    rows: int = 0                    # rows the call's statements returned to the server
+    writes: int = 0                  # statements that write (or take the file's write lock)
 
 
 class Traced:
@@ -72,9 +75,9 @@ class Traced:
                 return frame["result"]
 
     def action(self, name: str, run: Callable[[], Any]) -> Any:
-        start = time.time()
+        start = time.monotonic()
         result = run()
-        self.windows.append((name, start, time.time(), result))
+        self.windows.append((name, start, time.monotonic(), result))
         return result
 
     def close(self) -> None:
@@ -95,18 +98,20 @@ def _shape(sql: str) -> str:
     return re.sub(r"\(\s*\?(\s*,\s*\?)+\s*\)", "(?…)", " ".join(sql.split()))
 
 
-def _scans(db: Path, events: list[dict[str, Any]]) -> tuple[str, ...]:
+def _writes(sql: str) -> bool:
+    return sql.lstrip().upper().startswith(("BEGIN IMMEDIATE", "BEGIN EXCLUSIVE", "INSERT", "UPDATE", "DELETE",
+                                             "REPLACE", "CREATE", "DROP", "ALTER"))
+
+
+def _scans(db: Path, events: list[dict[str, Any]], table: str = MESSAGES) -> tuple[str, ...]:
     found = []
     with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
         for event in events:
             sql, args = event["sql"], event["args"]
             if not sql.lstrip().upper().startswith(("SELECT", "WITH")) or not isinstance(args, list | dict):
                 continue
-            if isinstance(args, list) and any(isinstance(a, str) and a.endswith("…") for a in args):
-                continue  # the tracer kept only the start of a long argument
-            for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}", args):
-                if re.match(r"SCAN (messages|messages_fts\w*)\b(?! USING| VIRTUAL TABLE INDEX)", row[3]):
-                    found.append(f"{row[3]}: {sql[:120]}")
+            # An argument the tracer cut short still binds: a plan does not read the values it is given.
+            found += full_scans(conn, sql, args, table)
     return tuple(found)
 
 
@@ -140,16 +145,31 @@ def calls(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[Calls]]:
             server.action("click a chat", lambda r=row: (server.call("sessions.get", {"session": r["id"]}),
                                                          server.call("sessions.messages", {"session": r["id"],
                                                                                            "limit": 50}))[1])
+        # Another process in the middle of a write (a turn storing its rows, an import): reads answer from the
+        # file as it was, never queue behind it (`main` 8bef4ccb93 moved its listing reads off the writer for this).
+        with closing(sqlite3.connect(home / "state.db", timeout=1, isolation_level=None)) as holder:
+            holder.execute("BEGIN IMMEDIATE")
+            holder.execute("UPDATE sessions SET title = title WHERE id = 's00001'")
+            try:
+                server.action("while another writes", lambda: (
+                    server.call("sessions.list", SIDEBAR), server.call("sessions.query", SEARCH),
+                    server.call("sessions.get", {"session": "long-c2"}),
+                    server.call("sessions.messages", {"session": "long-c2", "limit": 50}))[3])
+            finally:
+                holder.execute("ROLLBACK")
     finally:
         server.close()
     events = [json.loads(line) for f in trace.glob("*.jsonl") for line in f.read_text().splitlines() if line]
     assert any(e["db"] == "state.db" for e in events), "the tracer saw no statement: every budget would pass"
     costs: dict[str, list[Calls]] = {}
     for name, start, end, result in server.windows:
-        mine = [e for e in events if start <= e["t"] <= end and e["db"] == "state.db"]
+        mine = [e for e in events if start <= e["mono"] <= end and e["db"] == "state.db"]
         shapes = Counter(_shape(e["sql"]) for e in mine)
         costs.setdefault(name, []).append(Calls(len(mine), max(shapes.values(), default=0),
-                                                _scans(home / "state.db", mine), result))
+                                                _scans(home / "state.db", mine), result,
+                                                _scans(home / "state.db", mine, "sessions"),
+                                                sum(e["rows"] for e in mine),
+                                                sum(1 for e in mine if _writes(e["sql"]))))
     return costs
 
 
@@ -158,20 +178,23 @@ def test_the_sidebars_first_page_costs_its_pins_and_its_page(calls: dict[str, li
     sessions = cost.result["sessions"]
     assert {row["id"] for row in sessions[:len(PINNED)]} == set(PINNED) and len(sessions) == len(PINNED) + 50
     assert cost.scans == ()
+    assert len(cost.every_session) <= 1, cost   # the pinned lookup (`pinned = 1`, no index yet: plans/users.md)
     assert cost.statements <= 24 and cost.repeated <= 4, cost   # this build 12, at most 2 of one shape
 
 
 def test_a_deep_sidebar_page_costs_its_own_rows(calls: dict[str, list[Calls]]) -> None:
     [cost] = calls["a deep sidebar page"]
     assert len(cost.result["sessions"]) == 50
-    assert cost.scans == ()
+    assert cost.scans == () and cost.every_session == (), cost
     assert cost.statements <= 20 and cost.repeated <= 3, cost   # this build 9, none repeated twice
 
 
 def test_a_search_keystroke_costs_its_page(calls: dict[str, list[Calls]]) -> None:
     [cost] = calls["a search keystroke"]
     assert len(cost.result["rows"]) == 50
-    assert cost.scans == ()
+    # A title is matched anywhere in it (`title LIKE '%deploy%'`, as `main` matches it): that reads every session's
+    # title once a keystroke, and no index can answer it. Messages are read through the full-text index only.
+    assert cost.scans == (), cost
     # One snippet per row shown (50) and a few statements per chunk of matches: this build 70, 50 of one shape.
     assert cost.statements <= 50 + 40 and cost.repeated <= 50, cost
 
@@ -179,7 +202,7 @@ def test_a_search_keystroke_costs_its_page(calls: dict[str, list[Calls]]) -> Non
 def test_a_message_search_costs_its_page(calls: dict[str, list[Calls]]) -> None:
     [cost] = calls["message search"]
     assert len(cost.result["hits"]) == 20    # the verb's default page
-    assert cost.scans == ()
+    assert cost.scans == () and cost.every_session == (), cost
     # One snippet per hit (20): this build 26, 20 of one shape.
     assert cost.statements <= 20 + 20 and cost.repeated <= 20, cost
 
@@ -187,18 +210,33 @@ def test_a_message_search_costs_its_page(calls: dict[str, list[Calls]]) -> None:
 def test_a_long_chat_opens_and_pages_back_at_a_pages_cost(calls: dict[str, list[Calls]]) -> None:
     [opened] = calls["open a long chat"]
     assert len(opened.result["messages"]) == 50 and opened.result["more"]
-    assert opened.scans == ()
+    assert opened.scans == () and opened.every_session == (), opened
     assert opened.statements <= 18 and opened.repeated <= 4, opened   # this build 9, at most 3 of one shape
+    # Rows the server read for it: the page and the lookups beside it (this build 110). An older page read by
+    # skipping every newer row (`main` before a8215d9a75) reads 1,000 rows at this depth.
+    assert opened.rows <= 250, opened
     pages = calls["a page back"]
     assert sum(len(p.result["messages"]) for p in pages) == 20 * 50 < LONG
     for cost in pages:
-        assert cost.scans == ()
+        assert cost.scans == () and cost.every_session == (), cost
         assert cost.statements <= 18 and cost.repeated <= 4, cost   # this build 9 a page, at most 2 of one shape
+        assert cost.rows <= 250, cost                               # this build 60-111 a page
 
 
 def test_clicking_around_costs_each_chat_its_newest_page(calls: dict[str, list[Calls]]) -> None:
     clicks = calls["click a chat"]
     assert len(clicks) == 10
     for cost in clicks:
-        assert cost.scans == ()
+        assert cost.scans == () and cost.every_session == (), cost
         assert cost.statements <= 20 and cost.repeated <= 4, cost   # this build 10, at most 3 of one shape
+        assert cost.rows <= 250, cost                               # this build 18 (short chats)
+
+
+def test_reads_never_write_so_never_wait_for_a_writer(calls: dict[str, list[Calls]]) -> None:
+    """A sidebar page, a search, opening and paging a chat and clicking around take no write lock, and answer while
+    another process holds it (a reader that wrote would wait out the busy timeout, then fail)."""
+    for name, costs in calls.items():
+        for cost in costs:
+            assert cost.writes == 0, (name, cost)
+    [held] = calls["while another writes"]
+    assert held.result["messages"] and held.statements > 0, held

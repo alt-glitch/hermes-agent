@@ -42,6 +42,7 @@ closing = " To avoid this in future, add a backup provider with `hermes fallback
 [site]
 limit_resets = "\n\nLimit resets at {at} (in {wait})."
 context_overflow = "This conversation has grown too long for {model} to read, and Hermes couldn't shrink it enough automatically. Start a new session with /new (your history is kept), or try /compress once more. Switching to a model with a bigger context window also works."
+local_processing_error = "Hermes hit an internal error while handling the model's reply and stopped this turn. Your message is saved. Send `continue` to try again, or start a new session with /new. If it happens again, run `hermes doctor` and share the error details.\n\nDetails: {detail}"
 truncated = "The model's reply was cut off before it finished (it hit its output length limit), so Hermes didn't run the incomplete action. Nothing was changed. Send `continue`, ask for the work in smaller steps, or raise max_tokens for this model."
 
 # How the copy names a provider (`main`'s `hermes_cli.models._PROVIDER_LABELS`); any other provider

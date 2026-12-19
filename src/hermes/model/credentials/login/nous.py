@@ -62,6 +62,7 @@ INFERENCE = "https://inference-api.nousresearch.com/v1"
 WELCOME = "https://welcome-api.nousresearch.com/v1"
 CLIENT_ID = "hermes-cli"
 INVOKE, CLOUD = "inference:invoke", "cloud_agents:manage"
+BILLING = "billing:manage"  # Remote Spending: buy credits, change the plan (main NOUS_BILLING_MANAGE_SCOPE)
 INFERENCE_HOSTS = frozenset({"inference-api.nousresearch.com", "welcome-api.nousresearch.com"})
 SKEW = 120
 DEAD_CODES = frozenset({"invalid_grant", "invalid_token", "refresh_token_reused"})
