@@ -76,6 +76,12 @@ test('portal: a reopened chat previews a long tool output and Show all reads it 
     // Read whole by the reader's own ask, the row paints far more (main's 512k for an expanded row).
     expect(whole).toContain('5999\\n6000')
     expect(whole).not.toContain('more characters truncated')
+    // Closed and opened again, the row stays as read (main keeps the expansion per row).
+    await window.click('.work-tool .scaffold-button')
+    await window.waitFor(`!document.querySelector('.work-tool .work-tool-output')`, 'the line closed')
+    await window.click('.work-tool .scaffold-button')
+    await window.waitFor(`!!document.querySelector('.work-tool .work-tool-output')`, 'the line open again')
+    expect(await window.eval<string>(OUTPUT)).not.toContain('more characters truncated')
 
     // Copy on a preview reads the row whole first: the clipboard gets all of it, never the preview.
     await reopen(window)

@@ -219,7 +219,9 @@ const resultOf = (message: Message, call: ToolCallId): string | null =>
 const ToolOutput = ({ tool, result }: { readonly tool: ToolView; readonly result: string }) => {
   const { t, bridge } = useServices()
   const live = useContext(ThreadSession)
-  const [expanded, setExpanded] = useState(false)
+  // Read whole by the reader (Show all, Copy): kept for the row while the thread lives, as main keeps it per row.
+  const [read, setExpanded] = useDisclosure(`${tool.key}/whole`)
+  const expanded = read === true
   const [copy, setCopy] = useState<'idle' | 'failed'>('idle')
   const onCopy = async () => {
     let text: string | null = result
