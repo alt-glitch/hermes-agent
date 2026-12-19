@@ -2714,9 +2714,10 @@ class CommandPick:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CommandEffect:
     """What only the client can do after a command. `value`: the text for `draft`, the setting's
-    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes."""
+    name for `setting`, the new title for `new_session`, "delete" for an `exit` that deletes; `commands`: the
+    commands offered changed (`/reload skills`), so the client lists them again (`commands.list`)."""
 
-    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft"]
+    kind: Literal["exit", "new_session", "clear", "redraw", "setting", "draft", "commands"]
     value: str = ""
 
 

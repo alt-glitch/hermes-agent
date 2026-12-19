@@ -20,7 +20,6 @@ from hermes.gateway.process.updates import marker
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
 from hermes.slash import Surface, bind, groups
-from hermes.slash.table import NOT_BUILT
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -54,12 +53,21 @@ class GatewayHost(ServerHost):
         self.inbound = inbound
         # a line for the chat that sent the command, later and from any thread (`chat_commands._deliverer`)
         self.deliver: Callable[[str], None] | None = None
+        self.side_source = platform
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
     @property
     def busy(self) -> bool:
         return self._running
+
+    def later(self, text: str) -> None:
+        """A line for the chat that sent the command, as its own message (`deliver`); a host with no chat to send to
+        (a skill check) shows it on the conversation's stream."""
+        if self.deliver is not None:
+            self.deliver(text)
+        else:
+            super().later(text)
 
     def direct_message(self) -> bool:
         """`main`'s paired-DM rule for /login: a private chat with an id, not on ntfy, raft or a2a."""
@@ -123,10 +131,8 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
                                 groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
-                                elsewhere=CHAT,
-                                # A background run's answer needs the gateway to deliver turns it did not
-                                # start (asked in plans/gateway-v1.md); built for the terminal UI.
-                                refused={"bg": NOT_BUILT})
+                                groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
+                                elsewhere=CHAT)
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:

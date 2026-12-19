@@ -19,6 +19,7 @@ from hermes.core.background import OutputChunk, Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.core.estop import Estop, paused_reply
 from hermes.core.metrics import DISCARD, Recorder
+from hermes.core.offered import Offered
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.program import Program
 from hermes.core.units import Seconds
@@ -96,6 +97,8 @@ class Services:
     # MCP browser sign-ins started in this process (handlers/mcp.py); created on first use.
     mcp_signins: SignIns | None = None
     mcp_signins_lock: threading.Lock = field(default_factory=threading.Lock)
+    # The skill commands this server last offered, per surface and folder: what `/reload skills` compares with.
+    skills_offered: Offered = field(default_factory=Offered)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
