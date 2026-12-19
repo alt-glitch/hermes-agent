@@ -481,6 +481,7 @@ class TerminalSection(Section):
     __slots__ = (
         "auto_source_bashrc",
         "backend",
+        "background_on_timeout",
         "client_env_passthrough",
         "container_cpu",
         "container_disk",
@@ -554,6 +555,7 @@ class TerminalSection(Section):
         ("docker_snap_compat", "docker_snap_compat", None),
         ("docker_shared_container_key", "docker_shared_container_key", None),
         ("persistent_shell", "persistent_shell", None),
+        ("background_on_timeout", "background_on_timeout", None),
     )
     backend: str
     modal_mode: str
@@ -591,6 +593,7 @@ class TerminalSection(Section):
     docker_snap_compat: bool
     docker_shared_container_key: str
     persistent_shell: bool
+    background_on_timeout: bool
 
 
 class WebSection(Section):
