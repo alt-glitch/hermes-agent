@@ -125,6 +125,7 @@ export class Conversation {
         break
       case 'config.changed':
       case 'history.rewound':
+      case 'prompt.progress': // tern answers a clarify whole; a lock another client made closes it the same way
       case 'process.output':
       case 'message.committed':
       case 'message.started':
