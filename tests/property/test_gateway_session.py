@@ -193,8 +193,10 @@ class Profile:
                 or any(not f.queue.empty() for f in runtime.feeds.values()))
             claims = [] if runtime is None else [runtime.app.services.live.session(key).claim for key in runtime.feeds]
             with self.world.lock:
+                # a stopped turn still winding down is not parked: the next input starts when it returns
                 parked = self.world.in_body == len(self.world.waiting) and all(
-                    claim is None or claim.job.text in self.world.waiting for claim in claims)
+                    claim is None or (claim.job.text in self.world.waiting and not claim.job.cancel.is_set)
+                    for claim in claims)
             busy = busy or (not holding and runtime is not None and runtime.bursts.held)
             stable = stable + 1 if parked and not busy else 0
             if stable >= 4:
