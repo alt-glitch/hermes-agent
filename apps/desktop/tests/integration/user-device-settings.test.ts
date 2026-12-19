@@ -11,7 +11,7 @@ import { join, win32 } from 'node:path'
 import { userDeviceAgentKey, userDeviceDeclaration } from '@hermes/desktop-ipc'
 
 import { type DescriptorHost, detectDeviceFacts, shellPath } from '../../main/user-device/descriptor.ts'
-import { findOnPath } from '../../main/user-device/index.ts'
+import { findOnPath, UserDevices } from '../../main/user-device/index.ts'
 import { USER_DEVICE_SETTINGS_FILE, UserDeviceStore } from '../../main/user-device/settings.ts'
 
 const root = mkdtempSync(join(process.env['DESKTOP_TEST_TMP'] ?? tmpdir(), 'user-device-'))
@@ -204,4 +204,35 @@ test('a declaration names the Off agents of that connection only; findOnPath hon
   expect(findOnPath('tool', { Path: `${dir};C:\\x` }, true, file => file === join(dir, 'tool.CMD'))).toBe(
     join(dir, 'tool.CMD'),
   )
+})
+
+test("a removed connection's agents lose their settings, saved, and every window hears it", async () => {
+  const dir = userData()
+  const pushed: unknown[] = []
+  const devices = await UserDevices.open({
+    userData: dir,
+    hermesHome: join(dir, 'home'),
+    appVersion: '1.0.0',
+    platform: 'linux',
+    env: {},
+    broadcast: state => pushed.push(state.agents),
+    log: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: () => undefined,
+      flush: () => undefined,
+    },
+    host: toolsDirs => host({ toolsDirs, isFile: file => file === '/bin/bash' }),
+  })
+  await devices.setMode({ connection: 'box', profile: 'work' }, 'off')
+  await devices.setMode({ connection: null, profile: 'work' }, 'always')
+  await devices.forgetConnection('box')
+  expect(devices.state().agents).toEqual({ '["local","work"]': 'always' })
+  expect(saved(dir)['agents']).toEqual({ '["local","work"]': 'always' })
+  expect(pushed.at(-1)).toEqual({ '["local","work"]': 'always' })
+  // Nothing saved for a connection with no settings: no write, no push.
+  const pushes = pushed.length
+  await devices.forgetConnection('never-saved')
+  expect(pushed.length).toBe(pushes)
 })

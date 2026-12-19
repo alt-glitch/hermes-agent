@@ -347,7 +347,10 @@ export async function start(
     },
     onStatus: status => windows.broadcast('backend.changed', status),
     onExit: profile => windows.broadcast('backend.exited', { profile, code: null, signal: null }),
-    forgetProfile: id => settings.activeProfile.forgetGateway(id),
+    // A removed connection's remembered profile, and its agents' "Execution on this computer" settings and grants.
+    forgetProfile: async id => {
+      await Promise.all([settings.activeProfile.forgetGateway(id), userDevices.forgetConnection(id)])
+    },
     onConnections: view => {
       pdfs.generation(view.generation)
       windows.broadcast('connections.changed', view)
