@@ -23,11 +23,12 @@ class FakeWindow implements ThrottledWindow {
   minimized = false
   fullScreen = false
   destroyed = false
-  /** The last value given to setBackgroundThrottling; null before any. */
-  throttling: boolean | null = null
+  /** The page's background throttling: on for a new window (Electron's default), then the last value set. */
+  throttling = true
   readonly #listeners = new Map<Event, (() => void)[]>()
   readonly webContents = {
     isDestroyed: () => this.destroyed,
+    getBackgroundThrottling: () => this.throttling,
     setBackgroundThrottling: (allowed: boolean) => {
       this.throttling = allowed
     },
