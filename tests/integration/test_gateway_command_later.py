@@ -12,14 +12,15 @@ from tests.integration.waiting import until_async
 
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
-from hermes.gateway.delivery.feed import Later
+from hermes.gateway.delivery.feed import Later, Say
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.gateway.process.assembly import start, stop
 from hermes.gateway.types import ChatRef, ChatType, MediaKind, Outbound, ReplyTarget, SendResult
 
 
 def _sent(tmp_path: Path, act: str) -> list[Outbound]:
-    """Each write the chat got after the command's deliverer did *act* (`result:<text>` or `file`)."""
+    """Each write the chat got after the command's deliverer did *act* (`result:<text>`, `file`, or `early`: a line
+    given before the command's own reply is said, then the reply)."""
 
     async def scenario() -> list[Outbound]:
         writes: list[Outbound] = []
@@ -34,6 +35,14 @@ def _sent(tmp_path: Path, act: str) -> list[Outbound]:
             await until_async(lambda: runtime.platforms["loopback"].identity is not None)
             feed = runtime.feed(SessionId("s-later"))
             later = Later(asyncio.get_running_loop(), feed, ReplyTarget(ChatRef("loopback", "c1", ChatType.DM)))
+            if act == "early":   # a fast /btw answer: ready while the command's reply is still being said
+                await asyncio.to_thread(later.line, "💬 /btw: the answer")   # from the command's thread, as in use
+                feed.push(Say(later.target, "💬 Thinking about it on the side..."))
+                done = feed.pushed + 1
+                later.replied()
+                await until_async(lambda: feed.handled >= done)
+                return writes
+            later.replied()   # the command's own reply is out
             done = feed.pushed + 1
             if act == "file":
                 later.file(tmp_path / "export.md", "Session export: export.md")
@@ -77,6 +86,13 @@ def test_a_file_goes_as_a_document_with_its_caption(tmp_path: Path) -> None:
     assert writes[0].file is not None and writes[0].file.caption == "Session export: export.md"
 
 
+def test_a_line_ready_before_the_commands_reply_follows_it(tmp_path: Path) -> None:
+    """`main` answers the command first and sends what it finishes as a later message (`/btw`'s ack, then its
+    answer), however fast the answer is."""
+    assert [text for text, _, _ in _shown(_sent(tmp_path, "early"))] == [
+        "💬 Thinking about it on the side...", "💬 /btw: the answer"]
+
+
 def _retried(tmp_path: Path, *, rewrite: bool, words: str = "") -> tuple[list[bytes], list[str]]:
     """A reply's `MEDIA:` file whose first send is refused (a platform hiccup), rewritten meanwhile when *rewrite*:
     the bytes each attempt that reached the platform read, and the chat's texts. With *words* the reply says them
@@ -114,6 +130,7 @@ def _retried(tmp_path: Path, *, rewrite: bool, words: str = "") -> tuple[list[by
             await until_async(lambda: runtime.platforms["loopback"].identity is not None)
             feed = runtime.feed(SessionId("s-later"))
             later = Later(asyncio.get_running_loop(), feed, ReplyTarget(ChatRef("loopback", "c1", ChatType.DM)))
+            later.replied()   # the command's own reply is out
             done = feed.pushed + 1
             later.result("", f"{words}\nMEDIA:{chart}" if words else f"MEDIA:{chart}", "")
             await until_async(lambda: feed.handled >= done, timeout=60)
