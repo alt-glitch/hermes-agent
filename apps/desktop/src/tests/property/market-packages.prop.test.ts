@@ -24,6 +24,7 @@ const agent = id.map((name): PluginInfo => ({
   tools: [],
   capabilities: [],
   settings: [],
+  desktop_page: '',
 }))
 const offer = id.map((name): PluginOffer => ({
   id: name,
