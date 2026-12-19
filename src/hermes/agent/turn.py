@@ -798,7 +798,8 @@ def _run_together(turn: Turn, state: _State, group: Sequence[ToolCall], limit: u
                 cancel.set(Stop.by(StopIssuer.TIMED_OUT, f"{name} timed out after {limit:.1f}s"))
                 text = deadline.timed_out(name, limit)
                 if answered.by_turn():
-                    after_hooks(turn.tools, name, call.id, args, text, Status.TIMED_OUT, units.to_millis(limit))
+                    after_hooks(replace(turn.tools, call_id=call.id), name, args, text, Status.TIMED_OUT,
+                                units.to_millis(limit))
                 runs.append(Ran(ToolOutcome(text, Status.TIMED_OUT, deferred_tool=name if name != call.name else None),
                                 0, False, limit))
     jobs.close(units.seconds(0) if any(end is None for end in ended) else None)
