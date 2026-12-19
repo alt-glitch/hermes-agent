@@ -1047,3 +1047,49 @@ def test_worktree_answers_as_mains_terminal_ui(sides: Any, tmp_path: Path) -> No
     assert answers[True][4] == "  removed feature\n  1 action(s) done."
     assert answers[False][4] == "  removed feature\n  deleted branch feature\n  2 action(s) done."
     assert answers[False][:4] + answers[False][5:] == answers[True][:4] + answers[True][5:]
+
+
+def test_save_writes_the_stored_record_mains_terminal_ui_writes(sides: Any) -> None:
+    """`/save` after a turn taken back with `/undo`: the file holds the stored conversation as main's terminal UI
+    server saves it (`session.save`: load_save_snapshot, json): the same fields, the same messages (the undone
+    turn left out) with their active/compacted marks, and timings over the same rows. Row values that differ by
+    run (ids, times, ports, prompt hashes) are not compared."""
+    saved: dict[bool, dict[str, Any]] = {}
+    for main in (True, False):
+        side, _home, _log = sides(main, [*SCRIPT, {"text": "Fourth answer."}])
+        side.turn("hello")
+        side.turn("and again")
+        side.settled()
+        side.command("/undo")
+        side.turn("third one")
+        side.settled()
+        if main:
+            path = Path(side.server.call("session.save", {"session_id": side.session})["result"]["file"])
+        else:
+            text = shown(main, side.command("/save"))[0]
+            assert text.startswith("conversation saved to: "), text
+            path = Path(text.removeprefix("conversation saved to: "))
+        saved[main] = json.loads(path.read_text())
+    theirs, ours = saved[True], saved[False]
+    assert sorted(ours) == sorted(theirs)
+
+    def rows(record: dict[str, Any]) -> list[tuple[Any, ...]]:
+        return [(m["role"], m["content"], m["active"], m["compacted"], sorted(m)) for m in record["messages"]]
+
+    assert rows(ours) == rows(theirs)
+    assert [m["content"] for m in ours["messages"]] == ["hello", "Hello there, friend.", "third one", "Third answer."]
+    assert ours["message_count"] == theirs["message_count"] == 4
+    counted = ("source", "available", "complete", "message_timestamps", "role_counts", "tool_result_count",
+               "tool_calls_emitted")
+    assert {k: ours["timings"][k] for k in counted} == {k: theirs["timings"][k] for k in counted}
+    assert sorted(ours["timings"]) == sorted(theirs["timings"])
+
+    def steps(record: dict[str, Any]) -> list[tuple[Any, ...]]:
+        """Each interval by the saved messages it joins (row ids are each store's own numbering; the gaps are
+        this run's clock)."""
+        place = {m["id"]: n for n, m in enumerate(record["messages"])}
+        return [(place[i["from_message_id"]], place[i["to_message_id"]], i["from_role"], i["to_role"], sorted(i))
+                for i in record["timings"]["intervals"]]
+
+    assert steps(ours) == steps(theirs)
+    assert [step[:2] for step in steps(ours)] == [(0, 1), (1, 2), (2, 3)]   # the undone turn's rows are skipped
