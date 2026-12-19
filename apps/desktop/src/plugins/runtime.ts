@@ -2,7 +2,18 @@
  * approval. Reload competes with neither an earlier scan nor a stale review. */
 import type { WindowBasics } from '../app/services'
 import { createStore, type ReadStore } from '../core/store'
-import { discover, readCandidate, reviewKey, storageKey, type Candidate } from './discovery'
+import {
+  discover,
+  discoverPages,
+  isAgentPage,
+  merged,
+  readCandidate,
+  readPage,
+  reviewKey,
+  storageKey,
+  type Candidate,
+} from './discovery'
+import type { WireClient } from '@hermes/wire'
 import { slotKey, type Notice, type Slot } from './messages'
 import { launch, type Sandbox } from './sandbox'
 import { watchPlugins } from './watch'
@@ -47,10 +58,21 @@ interface Runtime extends Pick<WindowBasics, 'prefs' | 'writePrefs'> {
   navigate?(id: string, path: string, slots: readonly Slot[]): void
 }
 
+/** The connected Hermes' desktop pages, or none while it is away (a disk plugin still loads). */
+const pagesOf = async (connected: ReadStore<boolean>, client: () => Promise<WireClient>) => {
+  if (!connected.get()) return []
+  try {
+    return await discoverPages(await client())
+  } catch {
+    return []
+  }
+}
+
 export const createDesktopPlugins = (
   { bridge, prefs, writePrefs, navigate }: Pick<WindowBasics, 'bridge' | 'prefs' | 'writePrefs' | 'navigate'>,
   connected: ReadStore<boolean>,
   toasts: Pick<Toasts, 'show'>,
+  client: () => Promise<WireClient>,
 ) =>
   createRuntime({
     prefs,
@@ -61,8 +83,11 @@ export const createDesktopPlugins = (
       const target = pluginTarget(id, path, slots)
       if (target) navigate(target)
     },
-    scan: () => discover(bridge),
-    read: ({ id, path }) => readCandidate(bridge, id, path),
+    scan: async () => merged(await discover(bridge), await pagesOf(connected, client)),
+    read: async candidate =>
+      isAgentPage(candidate)
+        ? readPage(await client(), candidate.id)
+        : readCandidate(bridge, candidate.id, candidate.path),
     bundle: async () => (await import('virtual:desktop-plugin-frame')).default,
     launch,
     observe: (inventory, refresh) => watchPlugins(bridge, inventory, refresh),
@@ -239,7 +264,11 @@ export const createRuntime = (io: Runtime) => {
     start() {
       const token = Symbol()
       owner = token
-      const unwatch = connected.subscribe(gateway)
+      // The connected Hermes' desktop pages come and go with it.
+      const unwatch = connected.subscribe(() => {
+        gateway()
+        void reconcile()
+      })
       const stopWatching = io.observe?.(state, () => void reconcile())
       const off = prefs.subscribe(() => {
         let changed = false
