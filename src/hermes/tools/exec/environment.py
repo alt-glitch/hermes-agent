@@ -333,9 +333,14 @@ def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Envir
     return env
 
 
+def device_environment(ctx: ToolContext, call: DeviceCall) -> Environment:
+    """The environment *call* (a `device="user"` call on *ctx*'s conversation) runs in: its login snapshot taken."""
+    return _device(ctx, call, policy(ctx.config, ctx.environ))
+
+
 def device_backend(ctx: ToolContext, call: DeviceCall) -> DeviceBackend:
     """The backend *call* (a `device="user"` call on *ctx*'s conversation) runs on."""
-    backend = _device(ctx, call, policy(ctx.config, ctx.environ)).backend
+    backend = device_environment(ctx, call).backend
     if not isinstance(backend, DeviceBackend):
         raise TypeError("the device slot holds another backend")
     return backend

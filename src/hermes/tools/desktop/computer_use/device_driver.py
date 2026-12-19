@@ -28,7 +28,8 @@ from hermes.core.json import JsonObject, JsonValue
 from hermes.core.units import Seconds, seconds
 from hermes.model import Cancel
 from hermes.tools.device.backend import DeviceBackend
-from hermes.tools.device.route import DeviceRoute
+from hermes.tools.exec import shell
+from hermes.tools.exec.environment import Environment
 
 DRIVER = "cua-driver"
 SHOT_MAX_BYTES = 32 * 1024 * 1024
@@ -63,19 +64,26 @@ class Shell(Protocol):
 
 class DeviceShell:
     """The user's computer through the Desktop's `device.exec`, as one `device="user"` call reaches it: its grant
-    (the backend carries it on this thread), its Stop, scripts started in the computer's temp dir."""
+    (the backend carries it on this thread), its Stop, and the terminal's device environment there."""
 
-    def __init__(self, backend: DeviceBackend, route: DeviceRoute, cancel: Cancel) -> None:
-        self._backend, self._route, self._cancel = backend, route, cancel
-        self._cwd = route.device.temp_dir or "/tmp"
+    def __init__(self, env: Environment, backend: DeviceBackend, cancel: Cancel) -> None:
+        self._env, self._backend, self._cancel = env, backend, cancel
+        self._cwd = backend.route.device.temp_dir or "/tmp"
 
     def run(self, script: str, *, timeout: Seconds, stdin: str | None = None) -> Ran:
-        done = self._backend.run(script, cwd=self._cwd, timeout=timeout, stop=lambda: self._cancel.is_set,
-                                 stdin=None if stdin is None else stdin.encode())
-        return Ran(done.returncode, (done.output + done.stderr).decode("utf-8", "replace"))
+        """*script* as the terminal runs a command there (`main`'s `execute(cwd=temp_dir)`): in the user's login
+        environment (the device slot's snapshot) and their computer's temp dir, not where the app starts commands."""
+        marker = shell.new_marker()
+        with self._env.lock:
+            wrapped = shell.foreground(script, self._cwd, marker, self._env.snapshot, save=False)
+            done = self._backend.run(wrapped, cwd=self._cwd, timeout=timeout, stop=lambda: self._cancel.is_set,
+                                     stdin=None if stdin is None else stdin.encode())
+        _, output = shell.split_marker((done.output + done.stderr).decode("utf-8", "replace"), marker)
+        return Ran(done.returncode, output)
 
     def can_run_unasked(self) -> bool:
-        return self._route.grants.standing() is not None and self._route.connected()
+        route = self._backend.route
+        return route.grants.standing() is not None and route.connected()
 
 
 class FetchError(RuntimeError):

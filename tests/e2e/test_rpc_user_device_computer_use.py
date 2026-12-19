@@ -8,6 +8,7 @@ driver there and brings the screenshot of the user's window back to the conversa
 """
 
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -54,13 +55,22 @@ class Desktop(conversation.Peer):
         self._send(json.dumps({"jsonrpc": "2.0", "id": key, "result": result}))
 
 
+def _serving(pid: str, temp_dir: Path) -> bool:
+    """Whether process *pid* is a cua-driver daemon serving on a socket under *temp_dir*."""
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    return b"serve" in argv and any(a.startswith(str(temp_dir).encode() + b"/hcua-") for a in argv)
+
+
 @pytest.fixture
 def computer(tmp_path: Path, display: str) -> Iterator[Computer]:
     root = tmp_path / "laptop"
     (root / ".tmp").mkdir(parents=True)
     env = {"PATH": f"{DRIVER.parent}:/usr/bin:/bin", "HOME": str(root), "DISPLAY": display, "LANG": "C.UTF-8",
            "CUA_DRIVER_RS_TELEMETRY_ENABLED": "0"}
-    machine = Computer(str(root / ".tmp"), env)
+    machine = Computer(str(root), env)   # the app starts each command in the declared cwd, not the temp dir
     window = subprocess.Popen(["xmessage", "-geometry", "300x120+40+40", "Hello from the laptop"], env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
@@ -76,7 +86,8 @@ def test_a_capture_on_the_users_screen_asks_once_and_shows_the_model_that_screen
     capture = {"tool_calls": [{"name": "computer_use", "arguments": {"action": "capture", "device": "user"}}]}
     describe = {"tool_calls": [{"name": "tool_describe", "arguments": {"names": ["computer_use"]}}]}
     home, log = world([describe, capture, {"text": "I can see your screen."}])
-    root = Path(computer.cwd).parent
+    root = Path(computer.cwd)
+    temp_dir = root / ".tmp"
     env = conversation.environ(home) | {"HERMES_CUA_DRIVER_CMD": str(DRIVER)}   # this host has a driver too
     env.pop("DISPLAY", None)                                                       # but no screen
     proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--ws", "127.0.0.1:0"], stdout=subprocess.PIPE,
@@ -88,7 +99,7 @@ def test_a_capture_on_the_users_screen_asks_once_and_shows_the_model_that_screen
         socket = connect(ready["url"], subprotocols=protocols, open_timeout=5)
         desktop = Desktop(socket.send, lambda timeout: str(socket.recv(timeout=timeout)), computer)
         desktop.call("hello", {"protocol": 1, "client": "desktop", "desktop": DEVICE_METHODS})
-        device = _device(root) | {"temp_dir": computer.cwd, "computer_use": True}
+        device = _device(root) | {"temp_dir": str(temp_dir), "computer_use": True}
         assert desktop.call("device.declare", {"device": device}) == {"ok": True}
         desktop.call("session.follow", {"session": "cu-1"})
         desktop.call("turn.send", {"session": "cu-1", "request": "cu-1-a", "text": "look at my screen",
@@ -99,6 +110,9 @@ def test_a_capture_on_the_users_screen_asks_once_and_shows_the_model_that_screen
         assert methods[-1] == "device.release" and "device.exec" in methods
         authorize = desktop.asked[0][1]
         assert (authorize["tool"], authorize["summary"]) == ("computer_use", "Use your screen: capture")
+        # The driver runs where main's execute(cwd=temp_dir) puts it: the computer's temp dir, in its login shell.
+        daemons = [pid for pid in os.listdir("/proc") if pid.isdigit() and _serving(pid, temp_dir)]
+        assert daemons and all(os.readlink(f"/proc/{pid}/cwd") == str(temp_dir) for pid in daemons)
         execs = [args["command"] for method, args in desktop.asked if method == "device.exec"]
         assert any(" serve --no-permissions-gate --permission-mode standard " in c for c in execs)
         requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
@@ -111,6 +125,61 @@ def test_a_capture_on_the_users_screen_asks_once_and_shows_the_model_that_screen
         png = Path(captured["screenshot_path"]).read_bytes()   # fetched back from the user's computer
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
         assert (int.from_bytes(png[16:20]), int.from_bytes(png[20:24])) == (300, 120)
+        socket.close()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+REFUSALS = {
+    "no-driver-there": ({"computer_use": False}, None, "device=\"user\" is not available for computer_use"),
+    "turned-off": ({"computer_use": True}, "off", "turned off \"Execution on this computer\""),
+    "no-computer": (None, None, "device=\"user\" is not available for computer_use"),
+}
+
+
+@pytest.mark.parametrize("case", list(REFUSALS))
+def test_a_users_screen_call_that_cannot_go_there_never_reaches_this_hosts_screen(
+        world: Any, tmp_path: Path, case: str) -> None:
+    """A computer without cua-driver, a computer turned Off, no computer at all: the call is refused in main's
+    words, nothing is asked of the Desktop, and this host's driver (a stand-in that records being started) never
+    runs."""
+    declared, mode, words = REFUSALS[case]
+    started = tmp_path / "host-driver-started"
+    host_driver = tmp_path / "host-cua-driver"
+    host_driver.write_text(f"#!/bin/sh\ntouch {started}\nexit 1\n")
+    host_driver.chmod(0o755)
+    capture = {"tool_calls": [{"name": "computer_use", "arguments": {"action": "capture", "device": "user"}}]}
+    home, log = world([{"text": "Hello."}, capture, {"text": "I cannot."}])
+    root = tmp_path / "laptop"
+    (root / ".tmp").mkdir(parents=True)
+    env = conversation.environ(home) | {"HERMES_CUA_DRIVER_CMD": str(host_driver)}
+    proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--ws", "127.0.0.1:0"], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env, cwd=home)
+    try:
+        assert proc.stdout is not None
+        ready = json.loads(proc.stdout.readline())
+        protocols = [Subprotocol("hermes.wire.v1"), Subprotocol(f"hermes.token.{ready['token']}")]
+        socket = connect(ready["url"], subprotocols=protocols, open_timeout=5)
+        desktop = Desktop(socket.send, lambda timeout: str(socket.recv(timeout=timeout)), Computer(str(root), {}))
+        desktop.call("hello", {"protocol": 1, "client": "desktop", "desktop": DEVICE_METHODS})
+        if declared is not None:
+            device = _device(root) | {"temp_dir": str(root / ".tmp")} | declared
+            assert desktop.call("device.declare", {"device": device}) == {"ok": True}
+        desktop.call("session.follow", {"session": "cu-2"})
+        desktop.call("turn.send", {"session": "cu-2", "request": "cu-2-a", "text": "hello",
+                                   "create": {"source": "desktop", "cwd": str(tmp_path)}})
+        assert desktop.until("turn.finished", timeout=120)["event"]["outcome"] == "answered"
+        if mode is not None:   # turned Off once the chat has the computer
+            assert desktop.call("device.declare", {"device": {"device_id": "laptop-0001", "mode": mode}}) == {
+                "ok": True}
+        desktop.call("turn.send", {"session": "cu-2", "request": "cu-2-b", "text": "look at my screen"})
+        assert desktop.until("turn.finished", timeout=120)["event"]["outcome"] == "answered"
+        requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+        answered = json.loads(requests[-1]["messages"][-1]["content"])["error"]
+        assert words in answered, answered
+        assert desktop.asked == []
+        assert not started.exists()
         socket.close()
     finally:
         proc.terminate()

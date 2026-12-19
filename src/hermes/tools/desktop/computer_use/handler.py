@@ -23,7 +23,8 @@ from hermes.core import fs, units
 from hermes.core.scalars import parse_bool
 from hermes.tools.desktop.computer_use.cua import Capture, Cua, DriverMissing, Element, Result, parse_keys
 from hermes.tools.desktop.computer_use.device_driver import DeviceDriver, DeviceShell, Shell
-from hermes.tools.exec.environment import device_backend
+from hermes.tools.device.backend import DeviceBackend
+from hermes.tools.exec.environment import device_environment
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
@@ -418,7 +419,10 @@ def _on_device(ctx: ToolContext, desktop: Desktop) -> Cua | str:
     call = ctx.device_call
     assert call is not None
     device, on = call.route.device, desktop.device
-    on.shell = DeviceShell(device_backend(ctx, call), call.route, ctx.cancel)
+    env = device_environment(ctx, call)
+    if not isinstance(env.backend, DeviceBackend):
+        return _dump({"error": "computer_use backend unavailable: the user's computer is not connected to this chat"})
+    on.shell = DeviceShell(env, env.backend, ctx.cancel)
     if on.cua is None:
         try:
             on.cua = Cua(ctx, DeviceDriver(on.current_shell, device.temp_dir, windows=device.windows))
