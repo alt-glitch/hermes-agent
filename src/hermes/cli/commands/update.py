@@ -110,7 +110,9 @@ def _complete_from_main(home: Home, environ: Mapping[str, str], snapshots: str) 
     done by this tree (the bridge runs it with the new launcher): the state.db guard, every profile's config
     pass, the Relay migration, then the safety nets, against the pre-update snapshots `main`'s updater took
     (its completion request's `snapshot_id` and `sibling_snapshots`, passed as
-    `{"snapshot": ID | null, "siblings": {NAME: ID}}`). Exit 1: the invoking profile's config migration is owed."""
+    `{"snapshot": ID | null, "siblings": {NAME: ID}}`). Exit 1: the invoking profile's config migration is owed.
+    Not the bundled skills: the new code syncs them at its first start (gateway, terminal, RPC server), so the
+    crossing itself leaves the person's files as `main` left them unless a step here finds something due."""
     try:
         given = json.loads(snapshots)
         snapshot, others = given.get("snapshot"), given.get("siblings") or {}
@@ -121,7 +123,6 @@ def _complete_from_main(home: Home, environ: Mapping[str, str], snapshots: str) 
         print(f"✗ --complete-from-main: {error}", file=sys.stderr)
         return 2
     _state_guard(home, saved, _say)
-    skills.every_profile(home, environ, _say)
     code = configs.every_profile(home, environ, _say)
     _maintenance(home, saved, _say)
     return code

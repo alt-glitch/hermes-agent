@@ -140,7 +140,7 @@ def test_the_new_tree_installs_and_answers(tmp_path: Path, monkeypatch: pytest.M
     code, _result = _complete(moved, tmp_path, monkeypatch, no_gateway_restart=False)
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "Hermes now runs the new codebase" in out and "Your home is unchanged." in out
+    assert "Hermes now runs the new codebase" in out and "Your chats, memories and settings are kept." in out
     assert "✓ Gateway restarted on the new version" in out  # by the new launcher, `main`'s gateway included
     assert "pm.environments.boot" in (moved.root / ".hermes" / "bin" / "hermes").read_text()
     assert not (moved.home / ".update_exit_code").exists()  # only a chat `/update` reads it

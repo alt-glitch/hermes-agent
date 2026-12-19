@@ -176,7 +176,7 @@ def _orig_head(tree: Tree) -> str | None:
 def _finish(request: Request, result_path: Path, outcome: Outcome, say: Say, rolled_back: Outcome | None) -> int:
     tree = Tree(request.root)
     if outcome.ok:
-        say(f"✓ Hermes now runs the new codebase ({tree.short()}). Your home is unchanged.")
+        say(f"✓ Hermes now runs the new codebase ({tree.short()}). Your chats, memories and settings are kept.")
         code = 0
     elif rolled_back is not None and rolled_back.ok:
         say("")
