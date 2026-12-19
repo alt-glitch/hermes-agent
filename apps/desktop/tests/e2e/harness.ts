@@ -120,6 +120,25 @@ export class Page {
     return result.result?.value as T
   }
 
+  /**
+   * Like `eval`, for a promise that may outlast one DevTools call (a backend's cold start, a download): starts
+   * it in the page, then polls its outcome for up to `ms`. A rejection is thrown here with the page's words.
+   */
+  async settle<T = unknown>(expression: string, ms: number, what: string): Promise<T> {
+    const slot = `__settled${this.#next++}`
+    await this.eval(
+      `window.${slot} = null; Promise.resolve(${expression}).then(` +
+        `value => (window.${slot} = { value }), error => (window.${slot} = { error: String(error) })); true`,
+    )
+    const settled = await until(
+      async () => await this.eval<{ value?: T; error?: string } | null>(`window.${slot}`),
+      ms,
+      what,
+    )
+    if (settled.error !== undefined) throw new Error(settled.error)
+    return settled.value as T
+  }
+
   /** One DevTools protocol call on this target. */
   async call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     const id = this.#next++

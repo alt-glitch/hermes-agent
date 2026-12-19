@@ -137,19 +137,8 @@ async function launch(source: string, feed: string | null): Promise<Running> {
       page.eval<T>(
         `window.hermes.invoke(${[channel, ...(payload === undefined ? [] : [payload])].map(v => JSON.stringify(v)).join(', ')})`,
       ),
-    settle: async <T>(channel: string, ms: number) => {
-      await page.eval(
-        `window.__settled = null; window.hermes.invoke(${JSON.stringify(channel)}).then(` +
-          `value => (window.__settled = { value }), error => (window.__settled = { error: String(error) })); true`,
-      )
-      const settled = await until(
-        async () => await page.eval<{ value?: T; error?: string } | null>('window.__settled'),
-        ms,
-        channel,
-      )
-      if (settled.error !== undefined) throw new Error(settled.error)
-      return settled.value as T
-    },
+    settle: <T>(channel: string, ms: number) =>
+      page.settle<T>(`window.hermes.invoke(${JSON.stringify(channel)})`, ms, channel),
   }
 }
 

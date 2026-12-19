@@ -19,11 +19,16 @@ afterAll(() => {
   for (const cleanup of cleanups) cleanup()
 })
 
+/** One connect and turn. The first starts the backend (cold under load), longer than one DevTools call may take. */
+function roundTrip(page: Page, question: string): Promise<RoundTrip> {
+  return page.settle<RoundTrip>(wireRoundTrip(question), 90_000, `the round trip for ${question}`)
+}
+
 /** Two connects in a row: each must open its own socket (a ticket opens one handshake). */
 async function twoRoundTrips(page: Page): Promise<void> {
-  const first = await page.eval<RoundTrip>(wireRoundTrip('first question'))
+  const first = await roundTrip(page, 'first question')
   expect(first).toEqual({ ok: true, protocol: 1, reply: 'first answer' })
-  const second = await page.eval<RoundTrip>(wireRoundTrip('second question'))
+  const second = await roundTrip(page, 'second question')
   expect(second).toEqual({ ok: true, protocol: 1, reply: 'second answer' })
 }
 
@@ -67,10 +72,14 @@ test.skipIf(!available)(
       'the backend-exited push',
     )
     expect(exited).toEqual([{ profile: 'default', code: null, signal: null }])
-    const recycled = await page.eval<{ ok: boolean }>("window.hermes.invoke('backend.recycle', {})")
+    const recycled = await page.settle<{ ok: boolean }>(
+      "window.hermes.invoke('backend.recycle', {})",
+      90_000,
+      'the backend restart',
+    )
     expect(recycled.ok).toBe(true)
     expect(backend.serverPid()).not.toBe(first)
-    const again = await page.eval<RoundTrip>(wireRoundTrip('third question'))
+    const again = await roundTrip(page, 'third question')
     expect(again).toEqual({ ok: true, protocol: 1, reply: 'third answer' })
     page.close()
   },
