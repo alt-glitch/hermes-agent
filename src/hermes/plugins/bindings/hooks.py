@@ -10,7 +10,7 @@ import dataclasses
 import logging
 import queue
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -154,14 +154,21 @@ def _notify_curator(home: Home, owner: ProfileOwner, folder: Path, dry_run: bool
 def notify_session_end(home: Home, environ: Mapping[str, str], session_id: SessionId, reason: str) -> None:
     """`session.end` for a conversation that ended while no Session of it was open (a chat's `/new` after the
     server put the conversation away), delivered before this returns."""
-    if not has_any(home):
+    notify_sessions_end(home, environ, (session_id,), reason)
+
+
+def notify_sessions_end(home: Home, environ: Mapping[str, str], session_ids: Iterable[SessionId], reason: str) -> None:
+    """`notify_session_end` for each of *session_ids* (a prune's), the profile's plugins opened once."""
+    ids = tuple(session_ids)
+    if not ids or not has_any(home):
         return
     with closing(Plugins.open(home, environ)) as plugins:
         if not plugins.any_hooks:
             return
         hooks = plugins.hooks()
-        for plugin_id, ref in hooks.handlers.get("session.end", ()):
-            hooks._call(plugin_id, ref, "session.end", SessionEnd(session_id, reason))
+        for session_id in ids:
+            for plugin_id, ref in hooks.handlers.get("session.end", ()):
+                hooks._call(plugin_id, ref, "session.end", SessionEnd(session_id, reason))
 
 
 class ToolHookBridge:

@@ -25,6 +25,7 @@ from hermes.plugins.bindings.env import mcp_servers
 # the rest of the host (or the SDK).
 _WHERE = {
     "notify_curator": "bindings.hooks", "notify_session_end": "bindings.hooks",
+    "notify_sessions_end": "bindings.hooks",
     "create_with_memory": "bindings.profile_memory", "notify_memory_renamed": "bindings.profile_memory",
     "MemoryBinding": "bindings.memory", "bind_memory": "bindings.memory", "memory_sources": "bindings.memory",
     "MemoryBackend": "bindings.memory", "MemoryState": "bindings.memory", "memory_backends": "bindings.memory",
@@ -84,8 +85,9 @@ __all__ = [
     "memory_backends",
     "memory_sources",
     "notify_curator",
-    "notify_session_end",
     "notify_memory_renamed",
+    "notify_session_end",
+    "notify_sessions_end",
     "open_delegation",
     "platform_specs",
     "plugin_commands",
@@ -121,7 +123,7 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.blueprints import automation_blueprints
     from hermes.plugins.bindings.delegation import delegation_rows, open_delegation
     from hermes.plugins.bindings.gateway import platform_specs
-    from hermes.plugins.bindings.hooks import notify_curator, notify_session_end
+    from hermes.plugins.bindings.hooks import notify_curator, notify_session_end, notify_sessions_end
     from hermes.plugins.bindings.memory import (
         MemoryBackend,
         MemoryBinding,

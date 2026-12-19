@@ -13,7 +13,7 @@ from hermes.cli.commands.sessions import (
 )
 from hermes.core import liveness
 from hermes.core.profiles.ownership import ProfileOwner
-from hermes.plugins import notify_session_end
+from hermes.plugins import notify_sessions_end
 from hermes.rpc import maintenance
 from hermes.store import holders, retention
 from hermes.store.session_dump import SessionMatch
@@ -186,8 +186,7 @@ def _commit(ctx: Context[SessionsArchive] | Context[SessionsPrune], criteria: Se
         if not isinstance(policy, retention.Archive):
             # main fires `on_session_delete` once the prune commits; an archive hides rows and ends nothing here
             # (the SDK's `session.end` has no archive reason, and an archived session ended before).
-            for ident in removed.ids:
-                notify_session_end(ctx.home, ctx.environ, ident, "deleted")
+            notify_sessions_end(ctx.home, ctx.environ, removed.ids, "deleted")
         return report(len(removed.ids), removed.routes, removed.skipped)
 
     return _with_store(ctx, action, commit)
