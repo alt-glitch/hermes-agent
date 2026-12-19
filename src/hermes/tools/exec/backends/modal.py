@@ -41,6 +41,7 @@ class ModalDirect(FileJobs):
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
+        self.prepared()
         def call() -> tuple[bytes, int]:
             proc = self._sandbox.exec("bash", "-c", shell.merged(script, timeout), timeout=int(timeout) + 10)
             if stdin is not None:
