@@ -13,7 +13,7 @@ import hermes.plugins as plugins
 from hermes.core import fs
 from hermes.core.json import JsonValue
 from hermes.services import install
-from hermes.services.update import configs, state_guard
+from hermes.services.update import configs, skills, state_guard
 from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, Saved, mode_of, siblings
 from hermes.services.update.parked import Policy
 from hermes.services.update.restore import restore
@@ -33,6 +33,8 @@ def main(ctx: Context) -> int:
         return plugins.prepare_every_profile(home, environ, lambda line: print(line, flush=True))
     if getattr(args, "migrate_configs", False):
         return configs.every_profile(home, environ, _say)
+    if getattr(args, "sync_skills", False):
+        return skills.every_profile(home, environ, _say)
     if getattr(args, "complete_from_main", None):
         return _complete_from_main(home, environ, args.complete_from_main)
     root = install.executing_root()
@@ -119,6 +121,7 @@ def _complete_from_main(home: Home, environ: Mapping[str, str], snapshots: str) 
         print(f"✗ --complete-from-main: {error}", file=sys.stderr)
         return 2
     _state_guard(home, saved, _say)
+    skills.every_profile(home, environ, _say)
     code = configs.every_profile(home, environ, _say)
     _maintenance(home, saved, _say)
     return code

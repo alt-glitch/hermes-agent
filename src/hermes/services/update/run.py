@@ -4,7 +4,7 @@
     upstream's (`fork`) -> (current: done) -> park local edits -> move the checkout ->
     the new tree's own `pm install` -> its launcher answers -> a fork's origin catches up with upstream ->
     restore local edits -> every profile's state.db
-    checked (one damaged restored from this update's snapshot) -> the new tree migrates
+    checked (one damaged restored from this update's snapshot) -> the new tree syncs its bundled skills and migrates
     every profile's config -> the profiles' post-update maintenance (relay, then the safety nets) -> the new
     tree prepares enabled plugins' packages -> restart a running gateway -> receipt
 
@@ -44,6 +44,7 @@ class Phase(Enum):
     INSTALL = "install"
     VERIFY = "verify"
     RESTORE_EDITS = "restore_edits"
+    SKILLS = "profile_sync"
     CONFIG = "config_migration"
     MAINTENANCE = "post_update_maintenance"
     PLUGINS = "plugin_dependencies"
@@ -274,6 +275,7 @@ def _complete(run: Run, receipt: Receipt, say: Say) -> None:
     first. None of them fails the update."""
     if run.checks is not None:
         run.checks(say)
+    receipt.step(Phase.SKILLS, run.tree.sync_skills(run.home, run.environ, say))
     receipt.step(Phase.CONFIG, run.tree.migrate_configs(run.home, run.environ, say))
     if run.maintenance is not None:
         try:

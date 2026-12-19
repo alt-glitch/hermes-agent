@@ -225,6 +225,10 @@ home = pathlib.Path({home!r})
 snapshot = update_cmd_maint._run_pre_update_backup(argparse.Namespace(no_backup=False, backup=False))
 {damage}
 update_cmd_maint._verify_and_restore_state_dbs_post_update(snapshot)
+print()
+print("→ Syncing bundled skills...")
+update_cmd_maint._print_bundled_skills_sync_report()
+update_cmd_maint._sync_profiles_after_update()
 try:
     update_cmd_config._check_and_apply_config_migration(assume_yes=False, gateway_mode=False,
                                                         pre_update_snapshot_id=snapshot)
@@ -245,13 +249,18 @@ def test_the_first_update_from_main_completes_as_mains_completion_does(tmp_path:
     """At the crossing `main`'s updater takes the pre-update snapshots, then hands its completion to this tree
     (the bridge), which runs `hermes update --complete-from-main` with those snapshots. Against `main` completing
     the same update itself (its state.db guard, every profile's migration and the safety nets): the same screen,
-    jobs lost in the update window restored in the home and the sibling, and the same configs."""
+    jobs lost in the update window restored in the home and the sibling, and the same configs. Both read the bundled
+    skills from one small bundle (`HERMES_BUNDLED_SKILLS`: the two trees ship different skills)."""
+    bundle = tmp_path / "bundle" / "notes" / "alpha"
+    bundle.mkdir(parents=True)
+    (bundle / "SKILL.md").write_text("---\nname: alpha\ndescription: alpha for the test\n---\n\nalpha\n")
     files = {"config.yaml": _PROTECTED, "cron/jobs.json": _JOBS, "profiles/alpha/config.yaml": _PROTECTED,
              "profiles/alpha/cron/jobs.json": _JOBS}
     main_user, ours_user = tmp_path / "main", tmp_path / "ours"
     main_home, home = _home(main_user, files), _home(ours_user, files)
     base = {"LC_ALL": "C.UTF-8", "NO_COLOR": "1", "TZ": "UTC", "TERM": "dumb", "COLUMNS": "100",
-            "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"}
+            "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+            "HERMES_BUNDLED_SKILLS": str(tmp_path / "bundle")}
 
     def main_env(user: Path, at: Path) -> dict[str, str]:
         return environment() | base | {"BENCH_HOME": str(at), "BENCH_CWD": str(user), "HOME": str(user),

@@ -178,10 +178,13 @@ def test_the_new_code_prepares_plugin_packages_before_the_gateway_restarts(setup
         code, out = _update(tree, home)
         assert code == 0, out
         calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
-        assert calls == [" --ignore-user-config config path", f"{home} update --migrate-configs",
-                         f"{home} update --prepare-plugins", f"{home} gateway restart --detach"], calls
+        assert calls == [" --ignore-user-config config path", f"{home} update --sync-skills",
+                         f"{home} update --migrate-configs", f"{home} update --prepare-plugins",
+                         f"{home} gateway restart --detach"], calls
         receipt = json.loads(next((home / "logs" / "update_receipts").glob("update_*.json")).read_text())
         assert [s["ok"] for s in receipt["steps"] if s["name"] == "plugin_dependencies"] == [True]
+        assert [s["name"] for s in receipt["steps"]].index("profile_sync") < [
+            s["name"] for s in receipt["steps"]].index("config_migration")
     finally:
         gateway.kill()
         gateway.wait()
@@ -823,7 +826,9 @@ def test_the_new_code_migrates_every_profile_before_the_safety_nets(setup: tuple
     # main's order: the state.db guard, then the config pass
     assert lines.index("✓ Code updated!") < lines.index("state.db checked") < lines.index("drop-jobs-on-migrate")
     calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
-    assert calls[:2] == [" --ignore-user-config config path", f"{home} update --migrate-configs"], calls
+    # main's order: the bundled skills (profile_sync), then the config pass
+    assert calls[:3] == [" --ignore-user-config config path", f"{home} update --sync-skills",
+                         f"{home} update --migrate-configs"], calls
     assert "drop-jobs-on-migrate" in lines  # the child's own lines, unindented (main's screen)
     restored = next(i for i, line in enumerate(lines) if "lost jobs during this update" in line)
     finished = next(i for i, line in enumerate(lines) if "Update complete" in line)
