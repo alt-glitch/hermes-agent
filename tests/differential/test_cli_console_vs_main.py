@@ -161,3 +161,22 @@ def test_console_sessions_without_a_history(tmp_path: Path) -> None:
     assert (ran.out, ran.err, ran.code) == (
         "No sessions found.\nTotal sessions: 0\nListable sessions: 0\nTotal messages: 0\n", "", 0)
     assert not (root / "h" / "state.db").exists()
+
+
+def test_console_answers_a_confirmed_commands_own_question(tmp_path: Path) -> None:
+    """After the console's yes, a family command's own question is answered for it (`memory reset` gets
+    `--yes`, `main`'s `_apply_confirmed_defaults`): the stores are emptied with no second prompt; a no leaves them."""
+    seen = {}
+    for side in ("main", "new"):
+        root = tmp_path / _DIR[side]
+        memories = root / "h" / "memories"
+        memories.mkdir(parents=True)
+        (memories / "MEMORY.md").write_text("the user likes tea\n")
+        (memories / "USER.md").write_text("name: Sam\n")
+        typed = "memory reset --target user\nn\nmemory reset\ny\nexit\n"
+        out, code = _on_a_terminal(side, root, typed)
+        seen[side] = (out, code, sorted(p.name for p in memories.iterdir()),
+                      {p.name: p.read_text() for p in memories.iterdir()})
+    assert seen["new"] == seen["main"]
+    assert seen["new"][1] == 0 and "Cancelled." in seen["new"][0]
+    assert "the user likes tea" not in "".join(seen["new"][3].values()), "the confirmed reset did not run"
