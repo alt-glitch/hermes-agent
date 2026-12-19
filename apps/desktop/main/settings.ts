@@ -17,6 +17,7 @@
  * | `data-url-read-max.json` | `maxMb` (1-4096, default 16) | `dataUrlReadMaxMb` |
  */
 
+import { statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { s } from '@hermes/desktop-ipc'
 import type { DesktopSettings, KeepAwake } from '@hermes/desktop-ipc'
@@ -34,6 +35,20 @@ export interface WindowGeometry {
   readonly height: number
   readonly isMaximized: boolean
   readonly boundsCapturedFullScreen: boolean
+}
+
+/**
+ * The default project folder only while it is still a folder: a deleted one reads as none, so new
+ * chats and terminals fall back as main's readDefaultProjectDir makes them (the file keeps the
+ * path; choosing the folder again, or recreating it, brings it back).
+ */
+const existingFolder = (dir: string | null): string | null => {
+  if (dir === null) return null
+  try {
+    return statSync(dir).isDirectory() ? dir : null
+  } catch {
+    return null
+  }
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
@@ -131,7 +146,7 @@ export class Settings {
       zoomLevel: this.#zoom.get(),
       backgroundPrestage: this.#prestage.get(),
       disableF12: this.#disableF12.get(),
-      projectDir: this.#projectDir.get(),
+      projectDir: existingFolder(this.#projectDir.get()),
       dataUrlReadMaxMb: this.#dataUrlMax.get(),
     }
   }

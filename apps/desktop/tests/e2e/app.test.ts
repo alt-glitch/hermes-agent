@@ -418,7 +418,8 @@ describe('the app', () => {
     'settings.get': async () => {
       expect(await invoke('settings.get')).toEqual({
         minimizeToTray: false,
-        keepAwake: 'off',
+        // main's default where nobody chose (4bc2efbeb3)
+        keepAwake: 'while-working',
         zoomLevel: 0,
         backgroundPrestage: true,
         disableF12: false,

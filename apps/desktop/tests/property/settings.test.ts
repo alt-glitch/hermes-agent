@@ -27,6 +27,12 @@ const fresh = (): string => {
 afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
 })
+/** Folders that exist, for the default project folder (a missing one reads as none). */
+const projects = fresh()
+const workA = join(projects, 'a')
+const workB = join(projects, 'b')
+const code = join(projects, 'code')
+for (const folder of [workA, workB, code]) mkdirSync(folder)
 
 type Counters = Readonly<Record<string, number>>
 
@@ -64,7 +70,7 @@ describe('settings store', () => {
         zoomLevel: fc.integer({ min: -90, max: 90 }).map(n => n / 10),
         backgroundPrestage: fc.boolean(),
         disableF12: fc.boolean(),
-        projectDir: fc.constantFrom(null, '/work/a', '/work/b'),
+        projectDir: fc.constantFrom(null, workA, workB),
         dataUrlReadMaxMb: fc.integer({ min: 1, max: 4096 }),
       },
       { requiredKeys: [] },
@@ -116,7 +122,7 @@ describe('settings store', () => {
       JSON.stringify({ profile: 'work', defaultRoute: { connectionId: null, profile: 'work' } }),
     )
     writeFileSync(join(dir, 'disable-f12.json'), JSON.stringify({ on: true }, null, 2))
-    writeFileSync(join(dir, 'project-dir.json'), JSON.stringify({ dir: '/home/me/code' }, null, 2))
+    writeFileSync(join(dir, 'project-dir.json'), JSON.stringify({ dir: code }, null, 2))
     writeFileSync(join(dir, 'data-url-read-max.json'), JSON.stringify({ maxMb: 64 }, null, 2))
     const settings = new Settings(dir)
     expect(settings.get()).toEqual({
@@ -125,7 +131,7 @@ describe('settings store', () => {
       zoomLevel: 0.5,
       backgroundPrestage: false,
       disableF12: true,
-      projectDir: '/home/me/code',
+      projectDir: code,
       dataUrlReadMaxMb: 64,
     })
     expect(settings.window.get()).toEqual({
@@ -156,6 +162,25 @@ describe('settings store', () => {
     await first.markKeepAwakeOffered()
     expect(new Settings(other).keepAwakeOffered).toBe(true)
     expect(new Settings(other).get().keepAwake).toBe('while-working')
+  })
+
+  test('a default project folder deleted since it was chosen reads as none, and back when it returns', () => {
+    // main readDefaultProjectDir: a folder that is not there falls through to the next candidate
+    // (HERMES_DESKTOP_CWD, home); otherwise a new chat starts in a folder the backend refuses.
+    const dir = fresh()
+    const gone = join(projects, 'gone')
+    mkdirSync(gone)
+    writeFileSync(join(dir, 'project-dir.json'), JSON.stringify({ dir: gone }))
+    const settings = new Settings(dir)
+    expect(settings.get().projectDir).toBe(gone)
+    rmSync(gone, { recursive: true })
+    expect(settings.get().projectDir).toBeNull()
+    writeFileSync(gone, 'a file, not a folder')
+    expect(settings.get().projectDir).toBeNull()
+    rmSync(gone)
+    mkdirSync(gone)
+    expect(settings.get().projectDir).toBe(gone)
+    expect(JSON.parse(readFileSync(join(dir, 'project-dir.json'), 'utf8'))).toEqual({ dir: gone })
   })
 
   test('garbage files read as the defaults instead of failing the start', () => {
