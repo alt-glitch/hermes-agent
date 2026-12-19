@@ -62,6 +62,18 @@ export type * from './features/telemetry.ts'
 export type * from './features/uninstall.ts'
 export { UNINSTALL_MODES } from './features/uninstall.ts'
 export type * from './features/mcp-oauth.ts'
+export type * from './features/user-device.ts'
+export {
+  agentUserDeviceMode,
+  DEFAULT_USER_DEVICE_MODE,
+  DEVICE_CANNOT_RUN,
+  DEVICE_NOT_THIS,
+  DEVICE_REFUSED,
+  parseAgentKey,
+  USER_DEVICE_MODES,
+  userDeviceAgentKey,
+  userDeviceDeclaration,
+} from './features/user-device.ts'
 export type { Infer, JsonRecord, Parsed, Schema } from './schema.ts'
 export * as s from './schema.ts'
 export { groupIntent } from './group.ts'

@@ -45,6 +45,7 @@ import { telemetryChannels } from './features/telemetry.ts'
 import { notifyChannels } from './features/notify.ts'
 import { uninstallChannels } from './features/uninstall.ts'
 import { mcpOAuthChannels } from './features/mcp-oauth.ts'
+import { userDeviceChannels } from './features/user-device.ts'
 
 const fileFilters = s.optional(
   s.array(
@@ -268,6 +269,7 @@ export const channels = {
   ...notifyChannels,
   ...uninstallChannels,
   ...mcpOAuthChannels,
+  ...userDeviceChannels,
 } as const
 
 export type Channels = typeof channels

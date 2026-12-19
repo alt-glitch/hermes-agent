@@ -27,7 +27,7 @@ import type { BootFacts } from '@hermes/desktop-ipc'
 
 const ROOT = join(import.meta.dir, '../../../..')
 /** Guessed plus missing rows. Lowered as rows are read, tested or built; never raised. */
-const UNPROVEN_AT_MOST = 67
+const UNPROVEN_AT_MOST = 58
 
 const bootKeys = {
   window: true,

@@ -275,15 +275,15 @@ hermes:updates:prestage:get	merged	ipc:settings.get	read:main electron/updater/p
 hermes:updates:prestage:set	merged	ipc:settings.set	read:main electron/updater/prestage-controller.ts:298	As updates:prestage:get.
 hermes:updates:progress	merged	ipc:updates.changed	read:main electron/main.ts:3353	Download progress is UpdateStatus downloading.percent.
 hermes:updates:status	kept	ipc:updates.changed	read:main electron/updater/prestage-controller.ts:280	Same.
-hermes:user-device:authorize	missing		-	As user-device:state.
-hermes:user-device:cancel	missing		-	As user-device:state.
-hermes:user-device:changed	missing		-	As user-device:state.
-hermes:user-device:exec	missing		-	As user-device:state.
-hermes:user-device:forget-agent	missing		-	As user-device:state.
-hermes:user-device:grant	missing		-	As user-device:state.
-hermes:user-device:release	missing		-	As user-device:state.
-hermes:user-device:set-mode	missing		-	As user-device:state.
-hermes:user-device:state	missing		-	main runs an agent's commands on this computer from the desktop (electron/user-device/: authority, executor, settings, descriptor; ipc.ts:120-182) when the backend is on another machine; the wire carries device.declare and device.authorize/exec/cancel/release (contract.ts). The rewrite has no executor, authority or consent yet (desktop-v1.md item 50 lists it missing); wire:display.* (a remote display) is not this.
+hermes:user-device:authorize	kept	ipc:userDevice.authorize	test:apps/desktop/tests/property/user-device-authority.test.ts	Off: denied {reason: off}; Always: a session grant; Ask: {ask: true} for the consent card; another device id 4404. Judged for the profile the backend named.
+hermes:user-device:cancel	kept	ipc:userDevice.cancel	test:apps/desktop/tests/property/user-device-authority.test.ts	Only the chat whose grant started the command may cancel it.
+hermes:user-device:changed	kept	ipc:userDevice.changed	test:apps/desktop/tests/e2e/rows/user-device.ts	Pushed to every window after a saved change, so each re-declares on its connections.
+hermes:user-device:exec	kept	ipc:userDevice.exec	test:apps/desktop/tests/integration/user-device-executor.test.ts	Only on a live grant minted for that agent and chat; bash -c in the directory (126 when missing), stdin, combined output tail-capped at 1 MiB, timeout 124 and cancel 130 end the process group, background jobs do not hold the answer, secrets stripped from the env (main executor.ts, ipc.ts deviceExecEnv).
+hermes:user-device:forget-agent	kept	ipc:userDevice.forgetAgent	test:apps/desktop/tests/property/user-device-authority.test.ts	A deleted agent's setting goes; a renamed one's follows it (main ipc.ts forget-agent).
+hermes:user-device:grant	kept	ipc:userDevice.grant	test:apps/desktop/tests/property/user-device-authority.test.ts	The person allowed the card: a once (2 min) or session (12 h) grant for that agent's chat; refused when Off.
+hermes:user-device:release	kept	ipc:userDevice.release	test:apps/desktop/tests/property/user-device-authority.test.ts	Only the grant's own agent and chat may release it.
+hermes:user-device:set-mode	kept	ipc:userDevice.setMode	test:apps/desktop/tests/property/user-device-authority.test.ts	Saved first, then applied (a change revokes that agent's grants; Off stops its commands), then pushed to every window (userDevice.changed).
+hermes:user-device:state	kept	ipc:userDevice.state	test:apps/desktop/tests/integration/user-device-settings.test.ts	main user-device/ipc.ts: each agent's setting and the computer's facts (descriptor.ts: OS and version, bash or Git Bash, shell-form home and temp, cua-driver); user-device.json is main's file and key format.
 hermes:version	merged	boot:version	read:main electron/main.ts hermes:version	The app version is a boot fact (ipc/boot.ts version).
 hermes:vscode-theme:fetch	kept	ipc:appearance.fetchTheme	read:main electron/main.ts:16759	Same.
 hermes:vscode-theme:search	kept	ipc:appearance.searchThemes	read:main electron/main.ts:16764	Same.

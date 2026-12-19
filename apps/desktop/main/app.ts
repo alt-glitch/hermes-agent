@@ -72,6 +72,7 @@ import { TrayMode } from './tray.ts'
 import { electronToast, notifyWindows } from './notify/electron.ts'
 import { Notifier } from './notify/notifier.ts'
 import { McpOAuthCallbacks } from './mcp-oauth.ts'
+import { UserDevices } from './user-device/index.ts'
 import { AmbientClaims } from './notify/ambient.ts'
 import { linuxNotifier } from './notify/linux.ts'
 import { toggleDevTools, Windows } from './windows.ts'
@@ -265,6 +266,15 @@ export async function start(
   let power: Power | null = null
   // One environment for every Hermes child; its PATH gains the login shell's once that answers.
   const childEnv: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: startup.hermesHome }
+  const userDevices = await UserDevices.open({
+    userData: app.getPath('userData'),
+    hermesHome: startup.hermesHome,
+    appVersion: app.getVersion(),
+    platform,
+    env: childEnv,
+    broadcast: state => windows.broadcast('userDevice.changed', state),
+    log,
+  })
   const widenPath = async (): Promise<void> => {
     const path = await loginShellPath(children, process.env['SHELL'])
     if (path !== null) childEnv['PATH'] = mergePath(path, childEnv['PATH'] ?? '', ':')
@@ -539,6 +549,7 @@ export async function start(
           ...browser.handlers,
           ...notifier.handlers(),
           ...mcpOAuth.handlers(),
+          ...userDevices.handlers(),
           ...uninstaller({
             platform,
             stamp,
@@ -602,6 +613,7 @@ export async function start(
   lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('notifications', () => linuxToasts?.dispose())
   lifecycle.onTeardown('mcp-oauth', () => mcpOAuth.close())
+  lifecycle.onTeardown('user-device', () => userDevices.close())
   lifecycle.onTeardown('updates', () => updater.stop())
   lifecycle.onTeardown('log', () => log.flush())
 
