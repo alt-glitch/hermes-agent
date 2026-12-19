@@ -14,6 +14,22 @@ import pytest
 _MAIN_TREES = ("hermes-baseline", "baseline-home", "main-store", "hermes_cli.main", "hermes_cli/process_supervisor.sh")
 
 
+def _program(command: list[str]) -> list[str]:
+    """What a process runs: its executable and the script or module it was started with, not the arguments it
+    was given (a rewrite process whose arguments name main's checkout is still the rewrite's, and still a leak)."""
+    program, rest = command[:1], iter(command[1:])
+    for argument in rest:
+        if argument == "-c":   # inline code: the interpreter alone says what runs
+            break
+        if argument == "-m":
+            program.append(next(rest, ""))
+            break
+        if not argument.startswith("-"):
+            program.append(argument)
+            break
+    return program
+
+
 @pytest.fixture(autouse=True)
 def _mains_daemons_stopped(request: pytest.FixtureRequest):
     """A comparison that ran `main` on its own home stops what `main` left running there when it ends, so it never
@@ -28,9 +44,10 @@ def _mains_daemons_stopped(request: pytest.FixtureRequest):
         try:
             if process.uids().real != os.getuid():
                 continue
-            command = " ".join(process.cmdline())
+            program = _program(process.cmdline())
             home = process.environ().get("HERMES_HOME")
-            if home and Path(home).is_relative_to(root) and any(part in command for part in _MAIN_TREES):
+            mains = any(part in path for path in program for part in _MAIN_TREES)
+            if home and Path(home).is_relative_to(root) and mains:
                 daemons += [process, *process.children(recursive=True)]   # its MCP servers, its tools
                 process.terminate()
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
