@@ -193,3 +193,48 @@ def test_doctor_checks_a_side_task_on_gemini_as_main_does(tmp_path: Path, google
         rows[side] = [line.strip() for line in done.stdout.splitlines() if "auxiliary" in line]
     assert rows["ours"] == rows["main"]
     assert any("vision→gemini@generativelanguage.googleapis.com" in line for line in rows["main"]), rows["main"]
+
+
+ERRORS = {
+    "invalid key": (400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "API key not valid. Please "
+                                    "pass a valid API key.", "details": [{
+                                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                                        "reason": "API_KEY_INVALID"}]}}),
+    "free tier spent": (429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "You exceeded your "
+                                        "current quota. Quota exceeded for metric: generativelanguage.googleapis.com/"
+                                        "generate_content_free_tier_requests, limit: 20"}}),
+    "no such model": (404, {"error": {"code": 404, "status": "NOT_FOUND",
+                                      "message": "models/gemini-2.5-flash is not found for API version v1beta."}}),
+    "permission": (403, {"error": {"code": 403, "status": "PERMISSION_DENIED",
+                                   "message": "Generative Language API has not been used in project 123 before."}}),
+}
+
+
+# A model Google does not serve: `main` retried the 404 three times and called it "temporarily unavailable"; here
+# the first paragraph names the model and the fix (REASONS.md, "Gemini 404"). Google's words and the closing as main.
+NO_SUCH_MODEL = "Model '{model}' isn't available on Gemini API key. Pick a different model with /model (or `hermes " \
+                "model` in a terminal)."
+
+
+@pytest.mark.parametrize("model", ["gemini-2.5-flash", "gemini-3.8-flash"])
+@pytest.mark.parametrize("case", sorted(ERRORS))
+def test_googles_refusals_reach_the_user_as_main_words_them(tmp_path: Path, google: StandIn, model: str,
+                                                              case: str) -> None:
+    """A refusal from Google on generateContent (2.x) or Interactions (3+): the same exit code and words as main's:
+    the reason's own lead (a 400 that rejects the key is a key problem), then Google's whole one-liner with its fix
+    after "Provider said:" (main's GeminiAPIError summary, not "HTTP <status>: " and a 300-character cut)."""
+    google.api_keys = {GEMINI_KEY}
+    seen = {}
+    for side in ("main", "ours"):
+        home = home_for(tmp_path / side, model, env=f"GEMINI_API_KEY={GEMINI_KEY}\n",
+                        extra="fallback_providers: []\n")
+        google.replies = [ERRORS[case]] * 8
+        done = run(side, home, google, "-z", "Hello")
+        seen[side] = (done.returncode, done.stdout.strip())
+    if case == "no such model":
+        code, text = seen["main"]
+        lead, rest = text.split("\n\n", 1)
+        assert lead.startswith("Gemini API key didn't answer after 3 attempts"), lead
+        seen["main"] = (code, f"{NO_SUCH_MODEL.format(model=model)}\n\n{rest}")
+    assert "Provider said: Gemini HTTP" in seen["main"][1]
+    assert seen["ours"] == seen["main"]

@@ -304,16 +304,31 @@ _REASONS = {401: "auth", 403: "auth_permanent", 402: "billing", 404: "model_not_
 
 def _failure(error: GeminiAPIError) -> ProviderError:
     """main's classified Google error in Hermes' recovery words: the policy's own failover reason, retry and
-    fallback verdict (error_policy `error_from_decision`); an unclassified HTTP error by its status."""
+    fallback verdict (error_policy `error_from_decision`); an unclassified HTTP error by its status, a 400 that
+    rejects the key as auth (main's error_classifier.py:1594: `API_KEY_INVALID` or its words). The error's own
+    one-liner (status, Google's words, the fix) is what the user reads, as main's api_error_summary.py:211."""
     details = error.details if isinstance(error.details, dict) else {}
     reason = str(details.get("failover_reason") or "") if details.get("kind") else ""
     if reason not in REASONS:
         reason = _REASONS.get(error.status_code or 0, "format_error" if error.status_code == 400 else "unknown")
+        if error.status_code == 400 and _rejects_the_key(error, details):
+            reason = "auth"
     if not details.get("kind"):
-        return ProviderError(str(error), reason=reason, status=error.status_code, retry_after=error.retry_after)
+        return ProviderError(str(error), reason=reason, status=error.status_code, retry_after=error.retry_after,
+                             as_is=True)
     return ProviderError(str(error), reason=reason, retryable=bool(details.get("retryable")),
                          fallback=bool(details.get("should_fallback")), status=error.status_code,
-                         retry_after=error.retry_after)
+                         retry_after=error.retry_after, as_is=True)
+
+
+_KEY_REJECTED = ("api key not valid", "api_key_invalid")
+
+
+def _rejects_the_key(error: GeminiAPIError, details: dict[str, Any]) -> bool:
+    """main's 400-as-auth rule for Google: the ErrorInfo reason `API_KEY_INVALID` (the words can be a bare "Bad
+    Request", #150942) or the words of one."""
+    words = f"{error} {details.get('message') or ''}".lower()
+    return details.get("reason") == "API_KEY_INVALID" or any(phrase in words for phrase in _KEY_REJECTED)
 
 
 def stream(call: ProviderCall) -> Iterator[dict[str, Any]]:
