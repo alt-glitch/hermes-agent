@@ -85,6 +85,7 @@ class Report:
     provenance: dict[str, str] = field(default_factory=dict)  # name -> the source that set it
     conflicts: list[str] = field(default_factory=list)
     earlier: Mapping[str, str] = field(default_factory=dict)   # what an earlier overlay of this home supplied
+    unknown: tuple[str, ...] = ()   # names in `secrets.sources` that are no source here (a plugin's, a typo)
 
     def in_effect(self, environ: Mapping[str, str]) -> dict[str, str]:
         """Every name whose value in *environ* is one a source supplied: what it applied here, and what an earlier
@@ -96,8 +97,9 @@ class Report:
         return earlier | supplied | {name: environ[name] for name in self.provenance if name in environ}
 
     def startup_lines(self) -> list[str]:
-        """What `main` prints on stderr when a process first applies the sources (hermes_cli/env_loader.py)."""
-        lines: list[str] = []
+        """What `main` prints on stderr when a process first applies the sources (hermes_cli/env_loader.py), the
+        unknown names first (`main` logs that warning while it orders the sources; twice, once is enough)."""
+        lines = [unknown_line(self.unknown)] if self.unknown else []
         for o in self.sources:
             if o.applied:
                 lines.append(f"  {o.label}: applied {len(o.applied)} secret{'s' if len(o.applied) != 1 else ''}")
@@ -110,7 +112,8 @@ class Report:
 
     def warnings(self) -> list[str]:
         """One plain line per problem, for the log and the status commands."""
-        lines = [f"{o.label}: {o.fetched.error}" for o in self.sources if o.fetched.error]
+        lines = [unknown_line(self.unknown)] if self.unknown else []
+        lines += [f"{o.label}: {o.fetched.error}" for o in self.sources if o.fetched.error]
         lines += [f"{o.label}: {w}" for o in self.sources for w in o.fetched.warnings]
         return lines + self.conflicts
 
@@ -566,6 +569,19 @@ SOURCES = (Source("bitwarden", "Bitwarden Secrets Manager", "bulk", lambda s: s.
            Source("command", "Command helper", "bulk", lambda s: s.command, lambda _s: "", _command, _COMMAND_HINTS))
 
 
+def unknown(section: SecretsSection) -> tuple[str, ...]:
+    """The names `secrets.sources` lists that are no source of this build. A previous-API plugin's source (`main`'s
+    `register_secret_source`) is one: such plugins never load here (`hermes plugins doctor` says so)."""
+    known = {s.name for s in SOURCES}
+    return tuple(n for n in section.sources if isinstance(n, str) and n not in known)
+
+
+def unknown_line(names: tuple[str, ...]) -> str:
+    """`main`'s warning for them (agent/secret_sources/registry.py `_ordered_enabled_sources`)."""
+    return (f"secrets.sources names unknown source(s): {', '.join(names)} "
+            f"(known: {', '.join(s.name for s in SOURCES)})")
+
+
 def enabled(section: SecretsSection) -> list[Source]:
     """The enabled sources, `secrets.sources` order first, then registration order."""
     first = [n for n in section.sources if isinstance(n, str)]
@@ -581,10 +597,10 @@ def _profile(home: Path) -> str:
 def overlay(home: Path, section: SecretsSection, environ: Mapping[str, str]) -> tuple[dict[str, str], Report]:
     """*environ* (the launch environment with `.env` over it) with the enabled sources applied, and what happened."""
     env = dict(environ)
-    report = Report()
     sources = enabled(section)
     if not sources:
-        return env, report
+        return env, Report()
+    report = Report(unknown=unknown(section))
     preserve = preserved(section)
     profile = _profile(home) if section.profile_alias else ""
     ordered = [s for s in sources if s.shape == "mapped"] + [s for s in sources if s.shape == "bulk"]

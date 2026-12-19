@@ -214,7 +214,11 @@ def queue_app(call: Call[ServerQueue]) -> Reply:
 
 
 def _ascii_position(token: str) -> bool:
-    return token.isascii() and token.isdigit()
+    """`main`'s terminal UI `indexToken`: ASCII digits making a safe integer (anything else is a prompt word)."""
+    return token.isascii() and (n := number(token)) is not None and n <= _SAFE_INTEGER
+
+
+_SAFE_INTEGER = 2**53 - 1   # JavaScript's Number.MAX_SAFE_INTEGER
 
 
 def _clip(text: str) -> str:

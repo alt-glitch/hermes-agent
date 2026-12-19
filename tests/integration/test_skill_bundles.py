@@ -4,21 +4,46 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
-from tests.integration.test_cli_slash_store import Host
+from tests.integration.rpc_slash import TABLE as TERMINAL
+from tests.integration.rpc_slash import terminal_host
 from tests.integration.test_rpc_settings import Client
 from tests.integration.test_session_preload import profile, skill
 
 from hermes.agent import Session, SessionOptions
-from hermes.cli.slash import TABLE as TERMINAL
 from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.types import ChatRef, ChatType, Inbound, ReplyTarget, Sender, ids
-from hermes.slash import Effect, dispatch
+from hermes.slash import Effect, Host, Surface, dispatch
 from hermes.slash.skills import bundles, chat_command, invocation
+
+
+@dataclass
+class _SkillHost:
+    """What a skill command reads of its host (`slash.skills.chat_command`): the profile, its folder, settings."""
+
+    path: Path
+    config: Mapping[str, Any] = field(default_factory=dict)
+    surface: Surface = Surface.CLI
+
+    @property
+    def home(self) -> Home:
+        return Home.at(self.path)
+
+    @property
+    def cwd(self) -> Path:
+        return self.path
+
+    @property
+    def environ(self) -> Mapping[str, str]:
+        return {"HOME": str(self.path.parent)}
 
 
 def cli(home: Path, *args: str, text: str = "") -> subprocess.CompletedProcess[str]:
@@ -80,10 +105,10 @@ def test_bundle_wins_its_slug_tracks_same_size_edits_and_rechecks_permissions(tm
     path.write_text(template.format("trip"))
     (folder / "broken.yaml").write_text("skills: [")
     (folder / "new.yaml").write_text(template.format("trip"))
-    host = Host(tmp_path, "s1")
-    assert "/trail" in dispatch("/bundles", host, TERMINAL).plain()
-    assert dispatch("/new", host, TERMINAL).effect is not Effect.SKILL
-    reply = dispatch("/trail walk", host, TERMINAL)
+    with terminal_host(tmp_path, environ=env) as host:   # the terminal UI's table, as commands.run dispatches
+        assert "/trail" in dispatch("/bundles", host, TERMINAL).plain()
+        assert dispatch("/new", host, TERMINAL).effect is not Effect.SKILL
+        reply = dispatch("/trail walk", host, TERMINAL)
     assert reply.effect is Effect.SKILL and reply.payload == "/trail walk"
     assert not (tmp_path / "skills/.usage.json").exists()
     with Session.open(home, environ=env, cwd=tmp_path, options=SessionOptions(platform="desktop")) as session:
@@ -158,10 +183,10 @@ def test_replay_keeps_authorized_skill_intent_separate_from_plain_text(tmp_path:
 def test_a_builtin_keeps_its_command_and_the_skill_has_an_explicit_route(tmp_path: Path) -> None:
     home, env = profile(tmp_path)
     skill(home, "help", "Include the house style.")
-    host = Host(tmp_path, "s1")
-    assert dispatch("/help", host, TERMINAL).effect is not Effect.SKILL
     line = "/skill help My question"
-    reply = dispatch(line, host, TERMINAL)
+    with terminal_host(tmp_path, environ=env) as host:
+        assert dispatch("/help", host, TERMINAL).effect is not Effect.SKILL
+        reply = dispatch(line, host, TERMINAL)
     assert reply.effect is Effect.SKILL and reply.payload == line
     assert not (home.path / "skills/.usage.json").exists()
     with Session.open(home, environ=env, cwd=tmp_path) as session:
@@ -207,7 +232,7 @@ def test_queued_bundle_or_explicit_operation_cannot_be_retargeted(tmp_path: Path
     path.parent.mkdir()
     path.write_text("skills: [plain, help]\ninstruction: Before.\n")
     key, args = ("/skill", "help test") if change == "selector" else ("/carry", "test")
-    checked = chat_command(Host(tmp_path, "s1"), "loopback", key, args)
+    checked = chat_command(cast(Host, _SkillHost(tmp_path)), "loopback", key, args)
     assert checked and checked.revision and not checked.problem
     if change == "selector":
         skill(home, "skill", "Replacement selector.")
