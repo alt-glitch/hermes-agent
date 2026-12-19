@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.differential.test_plugins_google_ai_ultra_vs_main import google as google  # noqa: F401 (fixture)
+from tests.differential.test_plugins_google_ai_ultra_vs_main import google as google
 from tests.differential.test_plugins_google_ai_ultra_vs_main import mains_home, run
 from tests.integration.google_standin import StandIn, call_reply, content_call_reply
 
