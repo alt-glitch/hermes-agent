@@ -174,6 +174,7 @@ class Reply:
     buttons: Buttons = ()          # under the last part
     wanted: int = 0
     origin: Origin | None = None   # a scheduled job's delivery (`Outbound.origin`)
+    error: str | None = None       # what the platform said when it did not take the last part sent
 
     async def show(self, text: str, *, final: bool) -> bool:
         """Make the chat show *text* as this reply. True when every part is known to be shown."""
@@ -247,6 +248,8 @@ class Reply:
         text = POSSIBLE_DUPLICATE + want if self.uncertain and replace else want
         result = await self.lane.write(lambda: self.lane.adapter.send(self._out(text, index)), self.target.chat)
         part = Part(want, result.outcome, result.message_id)
+        if result.outcome is not Outcome.OK:
+            self.error = result.error
         if replace:
             self.parts[index] = part
         else:

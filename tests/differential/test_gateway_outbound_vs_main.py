@@ -6,6 +6,7 @@ gateway runs on either side: the send must not need one."""
 import asyncio
 import json
 import os
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -41,13 +42,17 @@ def _home(base: Path, standin: TelegramStandIn, main: bool, env: str) -> Path:
     return home
 
 
-def _sides(tmp_path: Path, target: str, message: str, env: str) -> dict[bool, tuple[dict[str, Any], list[Any]]]:
-    """Per side: (the result, the Bot API calls other than getMe)."""
+def _sides(tmp_path: Path, target: str, message: str, env: str, *,
+           refuse: dict[str, Any] | None = None) -> dict[bool, tuple[dict[str, Any], list[Any]]]:
+    """Per side: (the result, the Bot API calls other than getMe). *refuse*: Telegram's answer to every
+    `sendMessage`."""
     ensure_sites()
     seen: dict[bool, tuple[dict[str, Any], list[Any]]] = {}
     for main in (True, False):
         base = tmp_path / ("main" if main else "new")
         standin = StandIn(TOKEN)
+        if refuse is not None:
+            standin.refusals["sendMessage"] = deque([refuse] * 8)
         try:
             home = _home(base, standin, main, env)
             if main:
@@ -67,7 +72,12 @@ def _ours(home: Path, target: str, message: str) -> dict[str, Any]:
     environ = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_", "BENCH_"))}
     sent = asyncio.run(outbound.send(Home.at(home), environ, target, message))
     if isinstance(sent, outbound.Refused):
-        return {"error": sent.error}
+        failed: dict[str, Any] = {"error": sent.error}
+        if sent.delivery is not None:
+            failed["delivery"] = sent.delivery
+        if sent.delivered:
+            failed["delivered_message_ids"] = list(sent.delivered)
+        return {**failed, "retryable": True} if sent.retryable else failed
     result: dict[str, Any] = {"success": True, "platform": sent.platform, "chat_id": sent.chat_id,
                               "message_id": sent.message_id}
     if (note := sent.note()) is not None:
@@ -132,11 +142,21 @@ def test_a_send_that_cannot_go_says_why_as_main_does(tmp_path: Path, target: str
     assert seen[False][1] == seen[True][1] == []
 
 
-def test_a_file_named_in_the_message_goes_as_mains(tmp_path: Path) -> None:
-    """`MEDIA:<path>`: the file is sent as the platform's kind for it, with the words."""
+@pytest.mark.parametrize("words", ["Here is the chart.", "Here is the **weekly** chart."])
+def test_a_file_named_in_the_message_goes_as_mains(tmp_path: Path, words: str) -> None:
+    """`MEDIA:<path>`: the file is sent as the platform's kind for it, with the words as its caption (formatted as
+    Telegram shows a reply)."""
     chart = tmp_path / "chart.png"
     chart.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
-    seen = _sides(tmp_path, "telegram:4242", f"Here is the chart.\nMEDIA:{chart}", f"TELEGRAM_BOT_TOKEN={TOKEN}\n")
+    seen = _sides(tmp_path, "telegram:4242", f"{words}\nMEDIA:{chart}", f"TELEGRAM_BOT_TOKEN={TOKEN}\n")
     assert seen[True][0]["success"] is True, seen[True][0]
     assert [name for name, _ in seen[False][1]] == [name for name, _ in seen[True][1]]
     assert seen[False][1] == seen[True][1]
+
+
+def test_a_refused_send_says_what_telegram_said(tmp_path: Path) -> None:
+    """The platform's own reason reaches the caller (a script reading `error`)."""
+    refused = {"ok": False, "error_code": 400, "description": "Bad Request: chat not found"}
+    seen = _sides(tmp_path, "telegram:4242", "hello", f"TELEGRAM_BOT_TOKEN={TOKEN}\n", refuse=refused)
+    assert "error" in seen[True][0], seen[True][0]
+    assert seen[False][0] == seen[True][0]

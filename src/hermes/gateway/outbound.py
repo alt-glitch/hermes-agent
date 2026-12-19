@@ -19,6 +19,7 @@ import re
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Literal
 
 from hermes.core.config.env import EnvFile
 from hermes.core.home import Home
@@ -29,7 +30,7 @@ from hermes.gateway.delivery import files
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.inbound import media
 from hermes.gateway.process.serve import load_config, profile_environ
-from hermes.gateway.types import ChatRef, ChatType, MediaKind, ReplyTarget, ids
+from hermes.gateway.types import ChatRef, ChatType, MediaKind, Outcome, ReplyTarget, ids
 from hermes.plugins import Plugins, has_any, platform_specs
 
 log = logging.getLogger("hermes.gateway.outbound")
@@ -63,9 +64,17 @@ class Delivered:
 
 @dataclass(frozen=True, slots=True)
 class Refused:
-    """Nothing (or not everything) was sent, and why, in `main`'s words."""
+    """Nothing (or not everything) was sent, and why, in `main`'s words. *delivery*, for a send the platform did not
+    take (`main`'s `DeliveryOutcome`): `none` (refused: safe to retry), `uncertain` (it may have landed unseen) or
+    `partial` (*delivered* names the messages that landed); None when nothing was tried."""
 
     error: str
+    delivery: Literal["none", "uncertain", "partial"] | None = None
+    delivered: tuple[str, ...] = ()
+
+    @property
+    def retryable(self) -> bool:
+        return self.delivery == "none"
 
 
 class _Unresolved(Exception):
@@ -226,6 +235,15 @@ def _caption(text: str, found: list[media.Directive], platform: str, lane: Lane)
     return words
 
 
+def _refused(spec: PlatformSpec, reply: Reply) -> Refused:
+    """The words did not all go: the platform's reason, as `main`'s standalone senders word it, and what landed."""
+    landed = tuple(str(part.message_id) for part in reply.parts if part.outcome is Outcome.OK and part.message_id)
+    unknown = any(part.outcome is Outcome.UNKNOWN for part in reply.parts)
+    delivery = "partial" if landed else "uncertain" if unknown else "none"
+    return Refused(f"{spec.label} send failed: {reply.error or 'the platform did not confirm the message'}"[:900],
+                   delivery, landed)
+
+
 async def _deliver(home: Home, spec: PlatformSpec, configured: PlatformSettings, chat: tuple[str, str | None],
                    text: str, found: list[media.Directive], used_home: bool, *, silent: bool) -> Delivered | Refused:
     try:
@@ -253,7 +271,7 @@ async def _deliver(home: Home, spec: PlatformSpec, configured: PlatformSettings,
         if text.strip():
             reply = Reply(lane, target, key=f"send:{time.monotonic_ns()}", silent=silent)
             if not await reply.show(text, final=True):
-                return Refused("Adapter send failed: the platform did not confirm the message")
+                return _refused(spec, reply)
             message_id = next((str(part.message_id) for part in reversed(reply.parts) if part.message_id), None)
         elif not found:
             return Refused("No deliverable text or media remained after processing MEDIA tags")
