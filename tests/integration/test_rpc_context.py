@@ -16,6 +16,7 @@ from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.handlers.sessions import context_breakdown
 from hermes.rpc.server import Call, Connection
 from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state, sessions
+from hermes.store.db import Database
 
 
 def test_idle_context_separates_measured_occupancy_from_frozen_categories(tmp_path: Path) -> None:
@@ -78,7 +79,8 @@ def test_compaction_between_prompt_and_history_reads_never_mixes_context(
         call = Call(Connection(send=lambda _: None), app.services)
         params = methods.SessionRef(session=session_ref("meter"))
         reader = app.services.catalog.db
-        changes = reader.read(lambda conn: conn.total_changes)
+        # The writer's connection: reads run on readers of their own (`Database.read`), which cannot write.
+        changes = reader.maintain(lambda conn: conn.total_changes)
         before = context_breakdown(call, params)
         read = sessions._messages
 
@@ -92,12 +94,15 @@ def test_compaction_between_prompt_and_history_reads_never_mixes_context(
         after = context_breakdown(call, params)
         assert before != after
         assert during == before
-        assert reader.read(lambda conn: (conn.total_changes, conn.in_transaction)) == (changes, False)
+        assert reader.maintain(lambda conn: (conn.total_changes, conn.in_transaction)) == (changes, False)
 
 
 def test_tip_and_exact_reads_respect_a_callers_read_only_transaction(tmp_path: Path) -> None:
-    with closing(open_state(tmp_path)) as db:
-        db.write(_chat)
+    with closing(open_state(tmp_path)) as written:
+        written.write(_chat)
+    # A store over one connection the caller holds in a read-only transaction, as `inspect_history`'s snapshot is.
+    with closing(sqlite3.connect(tmp_path / "state.db", isolation_level=None, check_same_thread=False)) as conn:
+        db = Database(tmp_path / "state.db", conn)
         store = SessionStore(db)
         db.read(lambda conn: conn.execute("PRAGMA query_only=ON"))
         db.read(lambda conn: conn.execute("BEGIN"))
