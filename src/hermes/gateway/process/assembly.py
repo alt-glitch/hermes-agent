@@ -257,8 +257,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                 down[spec.name] = served
         else:
             served.voice = voice
-            if isinstance(served.adapter, VoiceChannels):   # left on its own: the chat's spoken replies end
-                served.adapter.on_left(partial(_voice_left, voice))
+            if isinstance(served.adapter, VoiceChannels):
+                served.adapter.on_idle(partial(_voice_idle, voice))
             if isinstance(served.adapter, ObservesReactions):
                 served.adapter.observe_reactions(partial(_reacted, runtime.hooks))
             runtime.platforms[spec.name] = served
@@ -272,9 +272,14 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     return runtime
 
 
-async def _voice_left(voice: ChatVoice, chat: ChatRef) -> None:
-    """The bot left a voice channel on its own (`main`'s `_handle_voice_timeout_cleanup`): spoken replies off."""
+async def _voice_idle(voice: ChatVoice, chat: ChatRef) -> bool:
+    """Nothing has played in the voice channel bound to *chat* for a while (`main`'s `_voice_timeout_handler`):
+    with its spoken replies off the bot stays; otherwise they go off and the bot leaves
+    (`_handle_voice_timeout_cleanup`)."""
+    if await asyncio.to_thread(voice.mode, chat, explicit=True) == "off":
+        return False
     await asyncio.to_thread(voice.set, chat, "off")
+    return True
 
 
 async def _reacted(hooks: Hooks, context: dict[str, Any]) -> None:

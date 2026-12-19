@@ -2,10 +2,13 @@
 is in, bound to the text channel they typed `/voice channel` in, and the replies spoken there play in it.
 
 discord.py owns the voice protocol (the voice WebSocket, UDP, Opus, and DAVE end-to-end encryption through
-davey); a reply's audio file is played with ffmpeg (`FFmpegPCMAudio`). One voice connection per server. A
-connection with nothing played for `voice_channel_inactivity_timeout_seconds` (300; 0 never) is left, with
-`main`'s notice in the bound text channel, and the gateway is told (`on_left`) so the chat's spoken replies
-go back to off. Nothing here listens: see `HearsVoice`.
+davey); a reply's audio file is encoded to Opus by ffmpeg (`FFmpegOpusAudio`, so no system libopus is
+needed, where `main`'s `FFmpegPCMAudio` needed one) after `main`'s 200 ms of lead silence
+(`voice_fx.lead_silence_ms`), so the voice socket's warm-up does not clip the first word. One voice
+connection per server. With nothing played for `voice_channel_inactivity_timeout_seconds` (300; 0 never) the
+gateway is asked (`on_idle`): unless the chat's spoken replies are off already (then the bot stays, as
+`main`'s did), the bot leaves with `main`'s notice in the bound text channel. Nothing here listens: see
+`HearsVoice`.
 """
 
 import asyncio
@@ -19,7 +22,7 @@ import discord
 
 from hermes.core.platform import which
 from hermes.gateway.adapter import Joined as JoinedVoice
-from hermes.gateway.adapter import JoinFailed, JoinRefusal, VoiceInfo, VoiceJoin, VoiceLeft
+from hermes.gateway.adapter import JoinFailed, JoinRefusal, VoiceIdle, VoiceInfo, VoiceJoin
 from hermes.gateway.platforms import audio_length
 from hermes.gateway.platforms.discord.chats import Chats
 from hermes.gateway.platforms.discord.rest import Bot
@@ -30,6 +33,7 @@ log = logging.getLogger("hermes.gateway.platforms.discord")
 IDLE = 300.0               # `main`'s VOICE_TIMEOUT
 PLAYBACK_FLOOR = 120.0     # `main`'s PLAYBACK_TIMEOUT: the least a clip is waited for
 PLAYBACK_PADDING = 30.0    # `main`'s PLAYBACK_TIMEOUT_PADDING over the clip's own length
+LEAD_SILENCE_MS = 200      # `main`'s voice_fx.lead_silence_ms
 
 type Notify = Callable[[str, str], Awaitable[None]]
 """Posts a text (the second argument) in a text channel (the first): the inactivity notice."""
@@ -46,19 +50,21 @@ class Voice:
     """The adapter's voice connections, one per server, each bound to the text chat that asked for it."""
 
     def __init__(self, bot: Bot, chats: Chats, notify: Notify, *, idle: float = IDLE,
-                 playback_floor: float = PLAYBACK_FLOOR, left_notice: str = "") -> None:
+                 playback_floor: float = PLAYBACK_FLOOR, lead_silence_ms: int = LEAD_SILENCE_MS,
+                 left_notice: str = "") -> None:
         self.bot = bot
         self.chats = chats
         self.notify = notify
         self.idle = idle
         self.playback_floor = playback_floor
+        self.lead_silence_ms = lead_silence_ms
         self.left_notice = left_notice
         self._bound: dict[int, _Bound] = {}
         self._locks: dict[int, asyncio.Lock] = {}
-        self._left: VoiceLeft | None = None
+        self._idle: VoiceIdle | None = None
 
-    def on_left(self, listener: VoiceLeft) -> None:
-        self._left = listener
+    def on_idle(self, listener: VoiceIdle) -> None:
+        self._idle = listener
 
     async def _guild(self, chat: ChatRef) -> int | None:
         if chat.is_dm:
@@ -155,17 +161,23 @@ class Voice:
                 log.warning("discord: voice playback failed: %s", error)
             loop.call_soon_threadsafe(done.set)
 
+        lead = f"-af adelay={self.lead_silence_ms}:all=1" if self.lead_silence_ms > 0 else None
         try:
-            while bound.client.is_playing():   # the previous clip ends first (`main` waited for it)
+            waited = 0.0
+            while bound.client.is_playing() and waited < limit:   # the previous clip ends first (`main`)
                 await asyncio.sleep(0.1)
-            bound.client.play(discord.FFmpegPCMAudio(path, executable=ffmpeg), after=after)
+                waited += 0.1
+            if bound.client.is_playing():
+                log.warning("discord: the previous voice clip still plays after %.0f s; stopped", limit)
+                bound.client.stop()
+            bound.client.play(discord.FFmpegOpusAudio(path, executable=ffmpeg, options=lead), after=after)
             try:
                 await asyncio.wait_for(done.wait(), timeout=limit)
             except TimeoutError:
                 log.warning("discord: voice playback took longer than %.0f s; stopped", limit)
                 bound.client.stop()
             return True
-        except (discord.ClientException, OSError) as error:
+        except (discord.DiscordException, OSError) as error:   # not connected, Opus not available
             log.warning("discord: cannot play in the voice channel: %s", error)
             return False
         finally:
@@ -180,12 +192,13 @@ class Voice:
 
     async def _expire(self, guild_id: int) -> None:
         await asyncio.sleep(self.idle)
+        bound = self._bound.get(guild_id)
+        if bound is None or (self._idle is not None and not await self._idle(bound.chat)):
+            return   # spoken replies are off: `main` stayed in the channel (and its timer stopped)
         chat = await self._disconnect(guild_id)
         if chat is None:
             return
         log.info("discord: left the voice channel of server %s after %.0f s without playing", guild_id, self.idle)
-        if self._left is not None:
-            await self._left(chat)
         if self.left_notice:
             await self.notify(chat.chat_id, self.left_notice)
 

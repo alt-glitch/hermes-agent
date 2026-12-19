@@ -39,8 +39,8 @@ if TYPE_CHECKING:
     from hermes.gateway.listener.server import Handler
 
 __all__ = ["Adapter", "Command", "Factory", "Fatal", "HearsVoice", "JoinFailed", "JoinRefusal", "Joined",
-           "ObservesReactions", "PlatformSpec", "ReactionObserver", "Sink", "VoiceChannels", "VoiceInfo", "VoiceJoin",
-           "VoiceLeft"]
+           "ObservesReactions", "PlatformSpec", "ReactionObserver", "Sink", "VoiceChannels", "VoiceIdle", "VoiceInfo",
+           "VoiceJoin"]
 
 
 class Bound(Protocol):
@@ -120,15 +120,16 @@ class VoiceInfo:
 
     name: str
     members: tuple[str, ...]
-type VoiceLeft = Callable[[ChatRef], Awaitable[None]]
-"""Hears that the bot left the voice channel bound to a text chat on its own (the inactivity timeout)."""
+type VoiceIdle = Callable[[ChatRef], Awaitable[bool]]
+"""Asked when nothing has played in the voice channel bound to a text chat for the inactivity timeout: True,
+the bot leaves (the gateway has turned the chat's spoken replies off); False, it stays (they were off)."""
 
 
 @runtime_checkable
 class VoiceChannels(Protocol):
     """An adapter whose platform has voice channels (Discord): `/voice channel` puts the bot in the one the
     person is in, bound to the text chat they typed in, and the chat's spoken replies play there
-    (`main`'s `join_voice_channel`, `play_tts`)."""
+    (`main`'s `join_voice_channel`, `play_tts`); `on_idle` is asked before it leaves on its own."""
 
     async def join_voice(self, chat: ChatRef, user: UserId | None) -> VoiceJoin: ...
 
@@ -146,7 +147,7 @@ class VoiceChannels(Protocol):
         could not be played (the reply's audio then goes as a file)."""
         ...
 
-    def on_left(self, listener: VoiceLeft) -> None: ...
+    def on_idle(self, listener: VoiceIdle) -> None: ...
 
 
 @runtime_checkable

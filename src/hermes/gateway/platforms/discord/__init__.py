@@ -29,11 +29,11 @@ import datetime
 import hashlib
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.i18n import Strings
-from hermes.gateway.adapter import Command, Fatal, Sink, VoiceInfo, VoiceJoin, VoiceLeft
+from hermes.gateway.adapter import Command, Fatal, Sink, VoiceIdle, VoiceInfo, VoiceJoin
 from hermes.gateway.platforms import approval_card
 from hermes.gateway.platforms.discord import commands as _commands
 from hermes.gateway.platforms.discord import uploads, voice
@@ -101,7 +101,8 @@ ORANGE = 0xE67E22              # discord.Color.orange()
 
 class DiscordAdapter:
     def __init__(self, rest: Rest, socket: Socket, chats: Chats, joined: Joined, policy: Policy, *,
-                 voice_idle: float = voice.IDLE) -> None:
+                 voice_idle: float = voice.IDLE, playback_floor: float = voice.PLAYBACK_FLOOR,
+                 lead_silence_ms: int = voice.LEAD_SILENCE_MS) -> None:
         self.rest = rest
         self.socket = socket
         self.chats = chats
@@ -122,7 +123,8 @@ class DiscordAdapter:
         self._opening = asyncio.Lock()
         self._reacted: dict[str, str] = {}
         self.strings = Strings()
-        self.voice = voice.Voice(socket.bot, chats, self._notify, idle=voice_idle,
+        self.voice = voice.Voice(socket.bot, chats, self._notify, idle=voice_idle, playback_floor=playback_floor,
+                                 lead_silence_ms=lead_silence_ms,
                                  left_notice=self.strings("platform.discord.voice.left_inactivity"))
 
     # --- connection ------------------------------------------------------------------------------
@@ -166,8 +168,8 @@ class DiscordAdapter:
     async def speak(self, chat: ChatRef, path: str) -> bool:
         return await self.voice.play(chat, path)
 
-    def on_left(self, listener: VoiceLeft) -> None:
-        self.voice.on_left(listener)
+    def on_idle(self, listener: VoiceIdle) -> None:
+        self.voice.on_idle(listener)
 
     async def _notify(self, channel_id: str, text: str) -> None:
         result = await self._post(channel_id, {"content": text, "allowed_mentions": {"parse": []}})
@@ -573,6 +575,7 @@ def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
     if not token:
         raise Fatal("Discord needs DISCORD_BOT_TOKEN")
     policy = Policy.read(settings.extra, settings.secrets)
+    extra, fx = settings.extra, settings.extra.get("voice_fx")
     proxy = (settings.env("DISCORD_PROXY") or settings.env("HTTPS_PROXY") or settings.env("https_proxy")
              or settings.env("ALL_PROXY") or settings.env("all_proxy"))
     intents = GUILDS | GUILD_VOICE_STATES | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
@@ -580,14 +583,17 @@ def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
     bot = Bot(token, intents, str(settings.extra.get("api_url") or API).rstrip("/"), proxy=proxy)
     rest = Rest(bot)
     return DiscordAdapter(rest, Socket(bot, members=policy.members_intent), Chats(rest),
-                          Joined(home.path / "discord_threads.json"), policy, voice_idle=_seconds(
-                              settings.extra.get("voice_channel_inactivity_timeout_seconds"), voice.IDLE))
+                          Joined(home.path / "discord_threads.json"), policy,
+                          voice_idle=_whole(extra.get("voice_channel_inactivity_timeout_seconds"), voice.IDLE, 0),
+                          playback_floor=_whole(extra.get("voice_playback_timeout_seconds"), voice.PLAYBACK_FLOOR, 1),
+                          lead_silence_ms=int(_whole(fx.get("lead_silence_ms") if isinstance(fx, Mapping) else None,
+                                                     voice.LEAD_SILENCE_MS, 0)))
 
 
-def _seconds(value: object, default: float) -> float:
-    """A whole number of seconds from config (`main`'s `_load_discord_int_config`: at least 0)."""
+def _whole(value: object, default: float, least: int) -> float:
+    """A whole number from config, at least *least* (`main`'s `_load_discord_int_config`)."""
     try:
-        return float(max(0, int(str(value)))) if value not in (None, "") else default
+        return float(max(least, int(str(value)))) if value not in (None, "") else default
     except ValueError:
         return default
 
