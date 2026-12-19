@@ -23,6 +23,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.background import Process
@@ -70,6 +71,48 @@ class Say:
     text: str
     done: asyncio.Future[None] | None = None
     buttons: Buttons = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+    """An answer the agent produced outside a turn (a `/background` run's), in the session's order: its `MEDIA:`
+    files go out after the text as a turn's final reply sends them; *header* leads what text is left, and *empty*
+    stands in when there is neither text nor a file (`main`'s gateway/run_background.py)."""
+
+    target: ReplyTarget
+    header: str
+    text: str
+    empty: str
+
+
+@dataclass(frozen=True, slots=True)
+class File:
+    """One file for the chat as a document, with its caption, in the session's order (`main`'s `/save` export)."""
+
+    target: ReplyTarget
+    path: Path
+    caption: str
+
+
+@dataclass(frozen=True, slots=True)
+class Later:
+    """What a chat command sends its chat after its reply, from any thread (a `/btw` answer, a `/background` result,
+    a `/save` export): through the conversation's feed, in its order, to that chat, whatever turn runs then."""
+
+    loop: asyncio.AbstractEventLoop
+    feed: Feed
+    target: ReplyTarget
+
+    def line(self, text: str) -> None:
+        self.loop.call_soon_threadsafe(self.feed.push, Say(self.target, text))
+
+    def result(self, header: str, text: str, empty: str) -> None:
+        """An answer the agent produced: its files after the text (`Result`)."""
+        self.loop.call_soon_threadsafe(self.feed.push, Result(self.target, header, text, empty))
+
+    def file(self, path: Path, caption: str) -> None:
+        """One file as a document with *caption* (`File`)."""
+        self.loop.call_soon_threadsafe(self.feed.push, File(self.target, path, caption))
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,12 +172,15 @@ def text_of(message: Message) -> str:
     return "".join(part.text for part in message.parts if isinstance(part, TextPart))
 
 
+type Item = ev.Event | Say | Result | File | Retarget
+
+
 class Feed:
     def __init__(self, runtime: Runtime, session: SessionId, streaming: Streaming) -> None:
         self.runtime = runtime
         self.session = session
         self.streaming = streaming
-        self.queue: asyncio.Queue[ev.Event | Say | Retarget] = asyncio.Queue()
+        self.queue: asyncio.Queue[Item] = asyncio.Queue()
         self.turns: dict[str, Served] = {}
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
@@ -156,7 +202,7 @@ class Feed:
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
-    def push(self, item: ev.Event | Say | Retarget) -> None:
+    def push(self, item: Item) -> None:
         if isinstance(item, ev.TurnStarted):
             self.started_at = time.time()   # as it happens, not when the queue reaches it (the grace window)
         self.pushed += 1
@@ -197,13 +243,13 @@ class Feed:
             self._stepped.set()
             self._stepped = asyncio.Event()
 
-    async def _handle(self, item: ev.Event | Say | Retarget) -> None:
+    async def _handle(self, item: Item) -> None:
         if isinstance(item, Retarget):
             served = self.turns.get(item.turn)
             if served is not None:
                 served.target = item.target
             return
-        if not isinstance(item, Say):
+        if not isinstance(item, Say | Result | File):
             for listener in list(self.listeners):
                 listener(item)
             if self.runtime.hooks.hooks:
@@ -213,6 +259,12 @@ class Feed:
                 lane = self.runtime.lane(target.chat)
                 if lane is not None:
                     await Reply(lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text, final=True)
+            case Result(target, header, text, empty):
+                await self._result(target, header, text, empty)
+            case File(target, path, caption):
+                lane = self.runtime.lane(target.chat)
+                if lane is not None:
+                    await self._attach(lane, target, media.Directive(path, MediaKind.DOCUMENT), caption)
             case ev.TurnStarted(turn=turn, request=request):
                 self._turn_started(turn, request)
             case ev.MessageStarted(turn=turn, message=message):
@@ -340,19 +392,39 @@ class Feed:
                 served.shown = True
 
     async def _send_file(self, served: Served, directive: media.Directive, caption: str | None) -> bool:
+        return await self._attach(served.lane, served.target, directive, caption)
+
+    async def _attach(self, lane: Lane, target: ReplyTarget, directive: media.Directive, caption: str | None) -> bool:
         """One file as the platform sends that kind (a document where it has no such kind)."""
-        caps = served.lane.caps
+        caps = lane.caps
         kind = directive.kind if directive.kind in caps.files else MediaKind.DOCUMENT
+        failed = Reply(lane, target, key=f"say:{time.monotonic_ns()}")
         if kind not in caps.files:
-            await self._say(served, texts.MEDIA_FAILED.format(kind=directive.kind.value))
+            await failed.show(texts.MEDIA_FAILED.format(kind=directive.kind.value), final=True)
             return False
-        out = Outbound(served.target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
-        result = await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
+        out = Outbound(target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
+        result = await lane.write(lambda: lane.adapter.send(out), target.chat)
         if result.outcome is not Outcome.OK:
-            log.warning("%s: sending %s failed: %s", served.target.chat.platform, directive.path, result.error)
-            await self._say(served, texts.MEDIA_FAILED.format(kind=kind.value))
+            log.warning("%s: sending %s failed: %s", target.chat.platform, directive.path, result.error)
+            await failed.show(texts.MEDIA_FAILED.format(kind=kind.value), final=True)
             return False
         return True
+
+    async def _result(self, target: ReplyTarget, header: str, text: str, empty: str) -> None:
+        """`main`'s background delivery: the text with its header, else the empty words when no file either, then
+        each file."""
+        lane = self.runtime.lane(target.chat)
+        if lane is None:
+            return
+        files: list[media.Directive] = []
+        if "MEDIA:" in text or "[[" in text:
+            files, text = await asyncio.to_thread(media.directives, text, home=self.runtime.home,
+                                                  policy=self.runtime.settings.media)
+        if text.strip() or not files:
+            words = header + text if text.strip() else header + empty
+            await Reply(lane, target, key=f"say:{time.monotonic_ns()}").show(words, final=True)
+        for directive in files:
+            await self._attach(lane, target, directive, None)
 
     async def _prompt(self, prompt: Prompt) -> None:
         served = self.turns.get(prompt.turn)

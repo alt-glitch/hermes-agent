@@ -17,7 +17,6 @@ import datetime
 import logging
 import secrets
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +24,7 @@ from hermes.core.background import ProcId
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.ids import SessionId
 from hermes.gateway.config import HomeChannel
-from hermes.gateway.delivery.feed import Say
+from hermes.gateway.delivery.feed import Later
 from hermes.gateway.inbound import slash_host
 from hermes.gateway.slash_access import policy, shown
 from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
@@ -290,15 +289,9 @@ class Commands:
                                                         running=running, deliver=self._deliverer(route.session, target))
         await rt.say(route.session, target, answer + suffix)
 
-    def _deliverer(self, session: SessionId, target: ReplyTarget) -> Callable[[str], None]:
-        """A line for the chat that sent a command, sent later from any thread (a `/btw` answer, a `/background`
-        result): it goes through the conversation's feed, in its order, to that chat, whatever turn runs then."""
-        loop, feed = asyncio.get_running_loop(), self.runtime.feed(session)
-
-        def deliver(text: str) -> None:
-            loop.call_soon_threadsafe(feed.push, Say(target, text))
-
-        return deliver
+    def _deliverer(self, session: SessionId, target: ReplyTarget) -> Later:
+        """What the command sends the chat that sent it, later and from any thread (`feed.Later`)."""
+        return Later(asyncio.get_running_loop(), self.runtime.feed(session), target)
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
                      suffix: str = "") -> None:
