@@ -7,7 +7,7 @@ Stdlib only, so building `tools[]` imports no handler module.
 import enum
 import importlib
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,7 +111,7 @@ class Answered:
         self._by_turn = self._by_call = False
 
     @contextmanager
-    def by_call(self) -> Iterator[bool]:
+    def by_call(self) -> Generator[bool]:
         """Held while the call's own after hooks run; whether they may (the turn has not answered it)."""
         with self._lock:
             mine = not self._by_turn
