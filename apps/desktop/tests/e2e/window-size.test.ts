@@ -48,7 +48,7 @@ test('onboarding shrinks the window for the setup chat, gives the old size back,
   expect(h1).toBeLessThanOrEqual(1000)
 
   // Quit while onboarding has the window: the app-chosen size is not the user's placement.
-  await d.send('app.quit')
+  await d.quit()
   expect(await first.exited).toBe(0)
   const file = join(first.userData, 'window-state.json')
   // No file at all is fine too: nothing was saved.

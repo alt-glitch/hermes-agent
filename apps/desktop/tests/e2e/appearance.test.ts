@@ -91,7 +91,7 @@ describe('the window look on Linux', () => {
     const themeFile = join(first.app.userData, 'native-theme.json')
     await until(() => (existsSync(themeFile) ? true : null), 5000, 'native-theme.json')
     expect(JSON.parse(readFileSync(themeFile, 'utf8'))).toEqual({ themeSource: 'dark' })
-    await first.send('app.quit')
+    await first.quit()
     expect(await first.app.exited).toBe(0)
     const second = await launch(first.app.dir)
     const after = await second.page.eval<{ dark: boolean }>('window.hermes.boot')

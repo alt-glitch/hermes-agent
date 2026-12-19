@@ -77,6 +77,13 @@ export async function until<T>(
   }
 }
 
+/** The page went away (its window closed, the app quit) before it answered `what`. */
+export class PageClosed extends Error {
+  constructor(what: string) {
+    super(`the page closed before replying to ${what}`)
+  }
+}
+
 /** A page of the running app, driven over the DevTools protocol. */
 export class Page {
   readonly url: string
@@ -98,8 +105,7 @@ export class Page {
     // A page that goes away (its window closed, the app quit) answers nothing more: say so now
     // rather than after the reply timeout.
     socket.addEventListener('close', () => {
-      for (const { reject, what } of this.#pending.values())
-        reject(new Error(`the page closed before replying to ${what}`))
+      for (const { reject, what } of this.#pending.values()) reject(new PageClosed(what))
       this.#pending.clear()
     })
   }
@@ -128,6 +134,19 @@ export class Page {
       throw new Error(result.exceptionDetails.exception?.description ?? 'evaluation failed')
     }
     return result.result?.value as T
+  }
+
+  /**
+   * Evaluates an expression that ends this page (a quit). Its reply may never leave the app: the
+   * page can close first, which DevTools does not order after the reply. Either counts; the caller
+   * proves the effect (the app exited, and with what code).
+   */
+  async evalEnding(expression: string): Promise<void> {
+    try {
+      await this.eval(expression)
+    } catch (error) {
+      if (!(error instanceof PageClosed)) throw error
+    }
   }
 
   /** One DevTools protocol call on this target. */
@@ -364,6 +383,11 @@ export class Driver {
   constructor(app: App, page: Page) {
     this.app = app
     this.page = page
+  }
+
+  /** The page asks the app to quit (`app.quit`); the caller awaits `app.exited`. */
+  quit(): Promise<void> {
+    return this.page.evalEnding(`window.hermes.send('app.quit')`)
   }
 
   invoke<T>(channel: string, params?: unknown): Promise<T> {

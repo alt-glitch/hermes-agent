@@ -578,7 +578,7 @@ describe('quitting', () => {
       )
       expect(alive(ensurePid)).toBe(true)
       const before = slow.descendants()
-      await slowPage.eval(`window.hermes.send('app.quit')`)
+      await slowPage.evalEnding(`window.hermes.send('app.quit')`)
       const started = performance.now()
       expect(await slow.exited).toBe(0)
       console.log(`quit with a starting backend took ${Math.round(performance.now() - started)} ms`)
@@ -622,7 +622,7 @@ describe('quitting', () => {
         ok: false,
         failure: { kind: 'start-failed', message: 'The stand-in backend refused to start.', retryable: true },
       } as never)
-      await failingPage.eval(`window.hermes.send('app.quit')`)
+      await failingPage.evalEnding(`window.hermes.send('app.quit')`)
       expect(await failing.exited).toBe(0)
     } finally {
       await failing.kill()

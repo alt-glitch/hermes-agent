@@ -64,7 +64,7 @@ async function launch(
 }
 
 async function quit(app: App, page: Page): Promise<void> {
-  await page.eval(`window.hermes.send('app.quit')`)
+  await page.evalEnding(`window.hermes.send('app.quit')`)
   expect(await app.exited).toBe(0)
 }
 

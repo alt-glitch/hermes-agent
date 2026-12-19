@@ -306,7 +306,7 @@ describe('the windows beyond the main one', () => {
       enabled: true,
       shortcut: 'Control+Shift+K',
     })
-    await main.send('app.quit')
+    await main.quit()
     expect(await first.exited).toBe(0)
 
     const second = await launch(first.dir)
@@ -357,7 +357,7 @@ describe('the windows beyond the main one', () => {
     const kinds = ['main', 'session', 'instance', 'browser', 'pet', 'quick-entry', 'hud']
     for (const kind of kinds) await pageOf(app, kind)
     const before = app.descendants()
-    await main.send('app.quit')
+    await main.quit()
     expect(await app.exited).toBe(0)
     await until(
       () => (before.filter(alive).length === 0 ? true : null),

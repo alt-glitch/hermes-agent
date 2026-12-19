@@ -178,7 +178,7 @@ describe('workspace', () => {
     )
     const everything = running.descendants()
     expect(everything.length).toBeGreaterThan(5)
-    await d.send('app.quit')
+    await d.quit()
     expect(await running.exited).toBe(0)
     await until(() => (everything.every(pid => !alive(pid)) ? true : null), 5000, 'every process gone').catch(
       () => undefined,

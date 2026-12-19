@@ -51,7 +51,7 @@ test('closing the window hides it to the tray, quit still quits, and a restart k
     expect(first.process.exitCode).toBeNull()
     expect(await d.invoke<TrayStatus>('tray.status')).toEqual({ enabled: true, available: true })
 
-    await d.send('app.quit')
+    await d.quit()
     expect(await first.exited).toBe(0)
 
     second = await App.launch({ dir: first.dir, env })
