@@ -12,8 +12,10 @@ import hermes.plugins as plugins
 from hermes.core import fs
 from hermes.core.json import JsonValue
 from hermes.services import install
-from hermes.services.update.backups import DEFAULT_KEEP, Mode, mode_of, save
+from hermes.services.update import configs, state_guard
+from hermes.services.update.backups import DEFAULT_KEEP, Mode, PreUpdate, mode_of, siblings
 from hermes.services.update.parked import Policy
+from hermes.services.update.restore import restore
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -28,6 +30,8 @@ def main(ctx: Context) -> int:
     args, home, environ = ctx.args, ctx.home, ctx.environ
     if getattr(args, "prepare_plugins", False):
         return plugins.prepare_every_profile(home, environ, lambda line: print(line, flush=True))
+    if getattr(args, "migrate_configs", False):
+        return configs.every_profile(home, environ, _say)
     root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
     if getattr(args, "install_id", False):
@@ -61,6 +65,7 @@ def main(ctx: Context) -> int:
     current = install.version(facts)[0]
     if args.check:
         return service.check(tree, channel, branch, current, _say, as_json=getattr(args, "json", False))
+    backup = _backup(args, home, environ)
     run = service.Run(
         tree=tree,
         home=home.path,
@@ -76,9 +81,10 @@ def main(ctx: Context) -> int:
         environ=environ,
         label=lambda: install.version(install.refresh(facts.root, home, environ))[0],
         argv=tuple(sys.argv[1:]),
-        snapshot=_snapshot(args, home, environ),
+        snapshot=backup.take if backup is not None else None,
         parked=Policy.of(_updates(home), switch_branch=args.switch_branch),
-        maintenance=lambda _say: migrate_profiles(home),
+        maintenance=lambda say: _maintenance(home, backup, say),
+        checks=lambda say: _state_guard(home, backup, say),
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -163,9 +169,25 @@ def _updates(home: Home) -> dict[str, JsonValue]:
     return updates if isinstance(updates, dict) else {}
 
 
-def _snapshot(
-    args: object, home: Home, environ: Mapping[str, str]
-) -> Callable[[Callable[[str], None]], str | None] | None:
+def _maintenance(home: Home, backup: PreUpdate | None, say: Callable[[str], None]) -> None:
+    """Once the new code answers: `main`'s relay migration, then its snapshot safety nets (cron jobs, agent
+    prompts, model settings put back from this update's own snapshots)."""
+    migrate_profiles(home)
+    if backup is not None and backup.saved is not None:
+        restore(home.root, home.path, backup.saved, say)
+
+
+def _state_guard(home: Home, backup: PreUpdate | None, say: Callable[[str], None]) -> None:
+    """`main`'s post-update state.db guard: the invoking home ("default home", `main`'s label), then each sibling,
+    each against this update's own snapshot of it (none when the backup was off: a damaged one is only said)."""
+    saved = backup.saved if backup is not None else None
+    others = saved.siblings if saved is not None else {}
+    state_guard.guard([("default home", home.path, saved.snapshot if saved is not None else None),
+                       *((f"profile {name}", path, others.get(name)) for name, path in siblings(home.root, home.path))],
+                      say)
+
+
+def _backup(args: object, home: Home, environ: Mapping[str, str]) -> PreUpdate | None:
     """`updates.pre_update_backup` (quick, the default; full; off; `main`'s legacy booleans) under `--no-backup`
     / `--backup`: what `hermes.services.update.backups` saves before any code moves, or None when off."""
     updates = _updates(home)
@@ -178,4 +200,4 @@ def _snapshot(
         return None
     keep = updates.get("backup_keep", DEFAULT_KEEP)
     keep = keep if isinstance(keep, int) and not isinstance(keep, bool) else DEFAULT_KEEP
-    return lambda say: save(home.root, home.path, mode, keep, say, environ).snapshot
+    return PreUpdate(home.root, home.path, mode, keep, environ)

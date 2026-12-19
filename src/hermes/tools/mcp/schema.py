@@ -323,17 +323,23 @@ def _drop_ref_defaults(node: Any) -> Any:
 
 def parameters(raw: Any) -> tuple[dict[str, Any], Keys | None]:
     """The model-facing parameters of an MCP `inputSchema`, and the renames they hold."""
+    rules, keys = _rules(raw)
+    return strict_schema.served(rules), keys
+
+
+def _rules(raw: Any) -> tuple[dict[str, object], Keys | None]:
+    """`parameters` with the root rules a provider cannot be sent still in (`strict_schema.rules`)."""
     if not isinstance(raw, dict) or not raw:
-        return strict_schema.parameters({"type": "object", "properties": {}}), None
+        return strict_schema.rules({"type": "object", "properties": {}}), None
     normalized = _repair(_bottom_up(_bottom_up(_local_refs(raw), _nullable), _consts), root=True)
     if not isinstance(normalized, dict):
-        return strict_schema.parameters({"type": "object", "properties": {}}), None
+        return strict_schema.rules({"type": "object", "properties": {}}), None
     builder = _Builder()
     root = builder.new()
     _walk(normalized, root, builder)            # the same walk twice: reserve, then rename
     builder.claiming = False
     walked = _walk(normalized, root, builder)
-    return _drop_ref_defaults(strict_schema.parameters(walked)), builder.freeze()
+    return _drop_ref_defaults(strict_schema.rules(walked)), builder.freeze()
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,16 +350,18 @@ class Converted:
     schema: Mapping[str, Any]
     keys: Keys | None = None
     read_only: bool = False
+    rules: Mapping[str, object] | None = None   # the parameters with the root rules `schema` had to drop; None: none
 
 
 def convert(server: str, tool: Mapping[str, Any]) -> Converted:
     name = str(tool.get("name") or "")
-    params, keys = parameters(tool.get("inputSchema"))
+    rules, keys = _rules(tool.get("inputSchema"))
     description = tool.get("description") or f"MCP tool {name} from {server}"
     annotations = tool.get("annotations")
     read_only = isinstance(annotations, Mapping) and annotations.get("readOnlyHint") is True
     return Converted(name, {"name": tool_name(server, name), "description": strip_tool_metadata_text(str(description)),
-                            "parameters": params}, keys, read_only)
+                            "parameters": strict_schema.served(rules)}, keys, read_only,
+                     rules if strict_schema.drops(rules) else None)
 
 
 _UTILITIES: tuple[tuple[str, str, str, dict[str, Any], list[str] | None], ...] = (

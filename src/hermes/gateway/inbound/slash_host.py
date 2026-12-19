@@ -95,7 +95,8 @@ CHAT = frozenset({"start", "stop", "new", "queue", "steer", "approve", "deny", "
 TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, groups.REVIEW, groups.CHAT_REWIND,
                                 groups.CHAT_WORKFLOWS, groups.CHAT_SETTINGS, groups.CHAT_COMPRESS,
                                 groups.CHAT_PERSONALITY, groups.CHAT_INFO,
-                                groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_DIFF, groups.CHAT_PAUSE, groups.CHAT_INIT,
+                                groups.CHAT_REPORTS, groups.CHAT_ROLLBACK, groups.CHAT_AGENTS, groups.CHAT_DIFF,
+                                groups.CHAT_PAUSE, groups.CHAT_INIT,
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 elsewhere=CHAT,
                                 # A background run's answer needs the gateway to deliver turns it did not

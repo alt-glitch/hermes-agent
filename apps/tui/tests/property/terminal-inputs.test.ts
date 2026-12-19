@@ -53,6 +53,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   let session: Json = null
   let frame = ''
   let seq = 0
+  let serverSeq = 0
   const subscriptions = { deny: false, hold: false, left: [] as Json[], current: () => session }
   const io = lineTransport(raw => {
     const r = parseJson(raw)
@@ -63,7 +64,10 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
     if (method === 'hello')
       return reply({ protocol: 1, home, profile: 'default', epoch: 'epoch', pid: 1, server_version: 'test' })
     if (method === 'session.follow') {
-      session = field(params, 'session') ?? null
+      // The server's own stream (session null) is followed beside the conversation's.
+      const followed = field(params, 'session') ?? null
+      if (followed === null) return reply({ epoch: 'epoch', head: 0 })
+      session = followed
       if (subscriptions.deny)
         return io.push(
           JSON.stringify({
@@ -180,7 +184,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       JSON.stringify({
         jsonrpc: '2.0',
         method: 'event',
-        params: { session: owner, epoch: 'epoch', seq: ++seq, event },
+        params: { session: owner, epoch: 'epoch', seq: owner === null ? ++serverSeq : ++seq, event },
       }) + '\n',
     )
   const attach = async () => {
@@ -264,6 +268,25 @@ test('a lost send receipt keeps text and file ids together and requires one deli
   expect(t.frame()).not.toContain('Alt+K')
 })
 
+test('a resend the server answers unknown (lost with a server that died) says so and is not retried', async () => {
+  // harness 34: the turn was stored and never answered; resent with the same id it is never run again
+  const t = await start()
+  t.send('lost one')
+  const params = t.calls.at(-1)
+  if (params === undefined) throw new Error('Missing send')
+  const request = field(params, 'request')
+  await t.reconnect()
+  expect(t.frame()).toContain('Alt+K')
+  t.key('k', true)
+  await tick()
+  await t.reply({ request: request ?? null, status: 'unknown', turn: null, duplicate: true })
+  expect(t.journal()).toHaveLength(0)
+  expect(t.frame()).toContain('Hermes stopped while answering this')
+  expect(t.frame()).not.toContain('Alt+K')
+  t.key('up') // what the notice says: ↑ brings the message back to send as a new one
+  expect(t.frame()).toMatch(/❯ lost one/)
+})
+
 test('Alt+K stays available if the retry cannot be journaled', async () => {
   const t = await start()
   t.send('waiting')
@@ -282,6 +305,23 @@ test('Alt+K stays available if the retry cannot be journaled', async () => {
   expect(t.calls.at(-1)).toBe(params)
   expect(t.frame()).toContain('Alt+K')
   expect(t.journal().map(input => field(input, 'text'))).toEqual(['waiting'])
+})
+
+test("a notice on the server's own stream is said once in the chat on screen", async () => {
+  // users' first-open index build tells clients on the server stream (EventFrame.session null).
+  const t = await start()
+  const notice = {
+    kind: 'notice',
+    id: 'index-build',
+    level: 'info',
+    text: 'Hermes is indexing this profile.',
+  }
+  t.emit({ kind: 'reset', state: null }, null) // a follow's first frame
+  t.emit(notice, null)
+  await tick()
+  t.emit(notice, null)
+  await tick()
+  expect(t.frame().split('Hermes is indexing this profile.')).toHaveLength(2)
 })
 
 test('an attachment reply cannot land in a newly opened chat', async () => {
@@ -457,7 +497,7 @@ test('after rapid navigation a delayed subscription cannot show a private prompt
     queue: [{ request: newRequestId(), text: 'current queue', mode: 'queue', attachments: [], held: false }],
   })
   expect(t.frame()).toContain('current queue')
-  t.app.stop()
+  void t.app.stop()
   expect(t.subscriptions.left).toEqual([t.session, old, newest])
 })
 

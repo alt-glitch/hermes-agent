@@ -13,12 +13,15 @@ world-readable argv (`main` d10ef89ee5)."""
 
 import os
 import re
+import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core import layout
 from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJobs
 from hermes.tools.exec.egress import daemon, sandbox
@@ -38,10 +41,13 @@ class Docker(FileJobs):
     scratch = "/tmp"
 
     def __init__(self, binary: str, container: str, *, client_env: Mapping[str, str], forward: tuple[str, ...],
-                 skill_env: Mapping[str, str], keep: bool, isolated: bool, home: str = "/root") -> None:
+                 skill_env: Mapping[str, str], keep: bool, isolated: bool, home: str = "/root",
+                 provision: Callable[[], str] | None = None) -> None:
         self._docker, self.container, self._env, self._forward, self._keep = binary, container, dict(client_env), \
             forward, keep
         self._skill_env = skill_env
+        self._provision = provision     # finds this conversation's container again, or makes a new one
+        self._revived, self._reviving = 0, threading.Lock()   # revivals so far; one revival at a time
         self.caps = Capabilities(isolated=isolated, host_files=False, pty=False, stdin=False)
         self.home = home
 
@@ -56,18 +62,37 @@ class Docker(FileJobs):
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
-        started = time.monotonic()
+        started, seen = time.monotonic(), self._revived
         done = self._exec(script, timeout, stop, stdin)
-        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE) \
-                and not self._running():
-            # The daemon refused the exec (the container stopped): the command never ran, so it runs once more after
-            # a start. A command that printed those words itself, in a running container, is its own result.
-            if _call([self._docker, "start", self.container], self._env, 30)[0] != 0:
-                raise BackendDegraded(f"the Docker container {self.container[:12]} is gone")
-            done = self._exec(script, timeout, stop, stdin)
+        if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE):
+            # The daemon refused the exec (the container stopped or was removed): the command never ran, so it runs
+            # once more in a restarted or new container, and says so. A command that printed those words itself, in
+            # a running container nobody revived meanwhile, is its own result. Another caller (a background job's
+            # poll) may have revived it while this exec was refused.
+            with self._reviving:
+                if self._revived == seen:
+                    if self._running():
+                        return done
+                    self._revive()
+                    self._revived += 1
+            done = replace(self._exec(script, timeout, stop, stdin), recreated=True)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
-            return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
+            return replace(done, timed_out=True)
         return done
+
+    def _revive(self) -> None:
+        """Start the stopped container, else find or make this conversation's container again (`main`
+        `_recreate_container`, a49a9d79b3). Raises `BackendDegraded` when neither works."""
+        gone = self.container
+        if _call([self._docker, "start", gone], self._env, 30)[0] == 0:
+            return
+        if self._provision is None:
+            raise BackendDegraded(f"the Docker container {gone[:12]} is gone")
+        try:
+            self.container = self._provision()
+        except BackendError as exc:
+            raise BackendDegraded(f"the Docker container {gone[:12]} is gone and no new one could be made: "
+                                  f"{exc}") from None
 
     def _running(self) -> bool:
         """The daemon's word on the container (`docker inspect`), never a command's output."""
@@ -173,7 +198,10 @@ def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tu
     for volume in policy.docker_volumes:
         argv += ["-v", os.path.expanduser(volume) if volume.startswith("~") else volume]
     if (skills := setup.home / "skills").is_dir():
-        argv += ["-v", f"{skills}:/root/.hermes/skills:ro"]
+        argv += ["-v", f"{skills}:{layout.SANDBOX_HOME}/skills:ro"]
+    for name in layout.SANDBOX_STAGING:   # what the agent is handed opens inside too (`environment.in_sandbox`)
+        (staged := setup.home / name).mkdir(parents=True, exist_ok=True)
+        argv += ["-v", f"{staged}:{layout.SANDBOX_HOME}/{name}:ro"]
     argv += [*egress.volumes, *egress.hosts]
     argv += [a for name in container_env for a in ("-e", name)]
     return [*argv, *policy.docker_extra_args, policy.docker_image, "sleep", "infinity"]
@@ -190,13 +218,18 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
     egress, container_env = _egress(policy, setup, forward)
     labels = _labels(policy, setup, egress)
     cwd = "/workspace" if policy.docker_mount_cwd_to_workspace else "/root"
-    container = _existing(binary, env, labels, policy)
-    if container is None:
+
+    def provision() -> str:
+        """The labelled container (started if stopped), else a new one."""
+        if (found := _existing(binary, env, labels, policy)) is not None:
+            return found
         argv = _run_argv(binary, policy, setup, labels, cwd, env, egress, container_env)
         code, out = _call(argv, {**env, **container_env}, 600)
         if code != 0:
             raise BackendError(f"docker run failed: {out[-800:]}")
-        container = out.splitlines()[-1].strip()
+        return out.splitlines()[-1].strip()
+
+    container = provision()
     Path(setup.scratch).mkdir(parents=True, exist_ok=True)
     return Docker(binary, container, client_env=env, forward=forward, skill_env=setup.skill_env,
-                  keep=policy.container_persistent, isolated=not docker_host_access(policy))
+                  keep=policy.container_persistent, isolated=not docker_host_access(policy), provision=provision)

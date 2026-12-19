@@ -43,11 +43,50 @@ def terminal_guard(args: Mapping[str, object], ctx: ToolContext) -> Request | No
     return Request(Kind.COMMAND, command, isolated=not on_device and isolated(ctx.config, ctx.environ))
 
 
+def terminal_floor(args: Mapping[str, object], ctx: ToolContext) -> float | None:
+    """How long a `terminal` call blocks (`main`'s `_terminal_deadline_floor`): a foreground command its `timeout`,
+    else `terminal.timeout`; a background one, or a timeout over the foreground cap (sent to the background), returns
+    at once."""
+    if args.get("background"):
+        return None
+    raw = args.get("timeout")
+    try:
+        requested = int(raw) if isinstance(raw, (int, float, str)) and raw else 0
+    except ValueError:
+        requested = 0
+    try:
+        chosen = policy(ctx.config, ctx.environ)
+    except PolicyError:
+        return None
+    if requested > chosen.max_foreground_timeout:
+        return None
+    return float(requested) if requested > 0 else float(chosen.timeout)
+
+
+def process_floor(args: Mapping[str, object], ctx: ToolContext) -> float | None:
+    """How long a `process_manage` call blocks (`main`'s `process_deadline_floor`): only `wait` does, for its
+    `timeout` capped at `terminal.timeout`, or that cap when it asks for none."""
+    if args.get("action") != "wait":
+        return None
+    try:
+        cap = float(policy(ctx.config, ctx.environ).timeout)
+    except PolicyError:
+        cap = 180.0
+    raw = args.get("timeout")
+    if raw is None:
+        return cap
+    try:
+        requested = float(raw) if isinstance(raw, (int, float, str)) and not isinstance(raw, bool) else cap
+    except ValueError:
+        return cap
+    return min(requested, cap) if requested > 0 else None
+
+
 def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("terminal", "terminal", s["terminal"], handler="hermes.tools.exec.terminal:terminal",
                  available=terminal_available, render=render_terminal, max_result_chars=100_000,
-                 guard=terminal_guard),
+                 guard=terminal_guard, deadline_floor=terminal_floor),
         ToolSpec("process_manage", "terminal", s["process_manage"],
-                 handler="hermes.tools.exec.processes_tool:process_manage"),
+                 handler="hermes.tools.exec.processes_tool:process_manage", deadline_floor=process_floor),
     )
