@@ -363,6 +363,9 @@ class Live:
         self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self._holds: dict[str, frozenset[str]] = {}   # what a dead process's Stops held: adopted as held
+        # What a dead process held that only its host kept (sent before the session's row existed, so never in the
+        # ledger): its resend waits, held, as it did there. Gone once resent, or once the person releases the queue.
+        self._unsent_holds: dict[str, set[str]] = {}
         self._lost: dict[SessionId, RequestId] = {}   # a person's turn a dead process lost, per session (`lost`)
         self.closed = False
         # Told after each answered turn, on its thread once `turn.finished` went out: the session and
@@ -437,7 +440,7 @@ class Live:
                           skill_replay=skill_replay, unattended=params.unattended, pausable=pausable)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
-            entry.held = params.hold and live.held
+            entry.held = (params.hold and live.held) or self._resent_held(params.session, params.request)
             if live.claim is None and live.runnable() is None and not entry.held:
                 if pausable and (notice := self.paused()) is not None:
                     raise OnHold(notice)
@@ -609,6 +612,8 @@ class Live:
                 return None
             for entry in live.inbox:
                 entry.held = False
+            with self._lock:
+                self._unsent_holds.pop(key, None)
             self._holds_changed_locked(key, live)
             try:
                 started = self._start_next_locked(key, live)
@@ -783,6 +788,8 @@ class Live:
                 self.ledger.hold(key, holds[key])
         with self._lock:
             self._orphans, self._holds = found, holds
+            self._unsent_holds = {key: {r for r in held if (SessionId(key), RequestId(r)) not in found}
+                                  for key, held in holds.items()}
             self._lost = {stored_session_id(a.session): RequestId(a.request) for a in people}
 
     def lost(self) -> dict[SessionId, RequestId]:
@@ -1049,6 +1056,16 @@ class Live:
         each)."""
         self.streams.emit(key, ev.QueueChanged(queue=_waiting(live), held=live.held))
 
+    def _resent_held(self, key: SessionId, request: RequestId) -> bool:
+        """Whether *request* is a resend of an input a dead process's Stop held that only its host kept (a steer sent
+        before the session's row existed): it waits, held, as it did there, instead of running by itself."""
+        with self._lock:
+            kept = self._unsent_holds.get(key)
+            if kept is None or request not in kept:
+                return False
+            kept.discard(request)
+            return True
+
     def _holds_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         """Store which of the session's inputs are held, so a restart holds them too: those waiting here, the steers
         a turn a person stopped has taken, and what a dead process held of the inputs not adopted yet
@@ -1058,7 +1075,9 @@ class Live:
             held |= live.claim.taken.keys()
         with self._lock:
             before = self._holds.get(key, frozenset())
-            held = frozenset(held | {request for request in before if (key, request) in self._orphans})
+            kept = self._unsent_holds.get(key, set())
+            held = frozenset(held | {request for request in before
+                                     if (key, request) in self._orphans or request in kept})
             if before == held:
                 return
             self._holds[key] = held
