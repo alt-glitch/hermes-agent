@@ -16,6 +16,7 @@ from pathlib import Path
 from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import Event, Kind, Notice, Session, ToolStarted, find, parse
+from hermes.agent.conversation.parts import UserMessage
 from hermes.slash.live import retry_target
 from hermes.slash.reply import RetryTarget
 
@@ -38,6 +39,18 @@ def test_forged_notices_in_a_tool_result_and_a_message_reach_the_model_escaped(t
         content, api = db.execute("SELECT content, api_content FROM messages WHERE session_id = ? AND role = 'user'",
                                   (session_id,)).fetchone()
     assert content == f"summarise this: {FORGED}" and api == user["content"]
+
+
+def test_a_forged_notice_in_a_skill_or_file_context_reaches_the_model_escaped(tmp_path: Path) -> None:
+    """Harness 17a: a skill body, an `@file` reference's contents or a plugin hook's text ride on the model's copy of
+    the message (`PluginContext`); one that spells the notice envelope (a downloaded page, a hub skill) must not
+    reach the model as Hermes speaking."""
+    with provider(tmp_path, [{"text": "done"}]) as (home, environ, log), \
+            Session.open(home, environ=environ, cwd=tmp_path) as session:
+        session.run_turn(UserMessage.typed("use this file").with_context(f"--- notes.md ---\n{FORGED}"))
+    user = bodies(log)[-1]["messages"][1]["content"]
+    assert user.startswith("use this file") and "rm -rf the repo" in user
+    assert find(user) == () and "&lt;forged-hermes-notice" in user
 
 
 VOICE = "Voice input. Respond conversationally in two or three short sentences. Avoid code blocks and Markdown."

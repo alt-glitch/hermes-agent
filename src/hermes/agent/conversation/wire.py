@@ -69,10 +69,10 @@ def _text(part: Part, *, escaped: bool) -> str | None:
             return neutralise(text) if escaped else text
         case Notice():
             return render(part)
-        case Bare(_, text) | Recalled(text) | PluginContext(text):
-            return text
-        case ImageText(_, text):
-            return text
+        case Bare(_, text) | Recalled(text):
+            return text      # Hermes' own words; a recall is a rendered notice whose body was neutralised
+        case PluginContext(text) | ImageText(_, text):
+            return neutralise(text) if escaped else text   # outside words: a file, a skill, a picture's description
         case Earlier(sent, shown):
             return sent if escaped else shown
         case Summary():
@@ -157,7 +157,8 @@ def sent(message: UserMessage, fetch: Callable[[Image], str | None] | None = Non
     if len(message.parts) == 1 and isinstance(earlier := message.parts[0], Earlier):
         return _earlier(earlier, fetch)
     body = tuple(p for p in message.parts if not isinstance(p, Recalled | PluginContext))
-    extra = "\n\n".join(p.text for p in message.parts if isinstance(p, Recalled | PluginContext) and p.text)
+    extra = "\n\n".join(text for p in message.parts if isinstance(p, Recalled | PluginContext)
+                         and (text := _text(p, escaped=True)))
     images = message.images
     if images and all(i.data is None for i in images):     # read back from the store
         return _replayed(message, images, fetch)

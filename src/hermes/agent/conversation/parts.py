@@ -73,14 +73,17 @@ class Bare:
 
 @dataclass(frozen=True, slots=True)
 class Recalled:
-    """What memory recalled for this turn, as fenced for the model: the model's copy only."""
+    """What memory recalled for this turn, as fenced for the model (a rendered `Kind.MEMORY` notice, its body
+    neutralised there): the model's copy only."""
 
     text: str
 
 
 @dataclass(frozen=True, slots=True)
 class PluginContext:
-    """A skill or plugin's context for the model's copy of this user message only."""
+    """A skill or plugin's context for the model's copy of this user message only (a skill body, an `@file`
+    reference's contents, a plugin hook's text): outside words, escaped like `Typed` where they spell the notice
+    tag."""
 
     text: str
     skill_revision: str | None = None
