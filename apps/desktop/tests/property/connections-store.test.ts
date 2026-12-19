@@ -43,6 +43,7 @@ type Op = { readonly op: 'save'; readonly hold: number } | { readonly op: 'remov
 
 /** Retries a change refused as busy; the label is popped only once a remove is acknowledged. */
 const SCRIPT_LOOP = `
+const JITTER_MS = 4 * (typeof STALE_MS === 'number' ? STALE_MS : 2)
 const kept = []
 let writes = 0
 for (const step of JSON.parse(script)) {
@@ -61,7 +62,7 @@ for (const step of JSON.parse(script)) {
     } catch (error) {
       if (!String(error).includes('busy')) throw error
       // Jitter, so two writers that keep breaking each other's stale locks drift apart.
-      await new Promise(resolve => setTimeout(resolve, Math.random() * 8))
+      await new Promise(resolve => setTimeout(resolve, Math.random() * JITTER_MS))
     }
   }
 }
@@ -79,10 +80,21 @@ const remove = label => store.update(r => removeEntry(r, label))
 ${SCRIPT_LOOP}`
 
 /** Read-modify-writes through the lock that hold it for \`hold\` ms, with a 2 ms stale limit. */
+/**
+ * The stale limit of the stale-break property, and its holds: longer than the limit, so each writer
+ * breaks the other's lock mid change. The guarantee is "no writer replaces the file once its lock is
+ * taken" up to how long the writer can be descheduled between its last ownership check and its
+ * rename (a lock directory has no fencing; main's Python writer has the same window). At 2 ms a
+ * loaded host (load 55-65, desktop-host's shuffled runs) stalls longer than that inside the window,
+ * so the limit is 10 ms here (10 s in the app) and the holds past it.
+ */
+const STALE_MS = 10
+
 const SLOW_WRITER = `
+const STALE_MS = ${STALE_MS}
 import { readDoc, replaceDoc, withLock } from ${JSON.stringify(join(ROOT, 'main', 'shared-file.ts'))}
 const [file, , name, script] = process.argv.slice(1)
-const timing = { waitMs: 5000, staleMs: 2, pollMs: 1 }
+const timing = { waitMs: 5000, staleMs: STALE_MS, pollMs: 1 }
 const change = (apply, hold) => withLock(file, async stillOurs => {
   const { doc, corrupt } = readDoc(file)
   const items = { ...(doc?.items ?? {}) }
@@ -121,7 +133,10 @@ const script = (maxHold: number) =>
       hold:
         maxHold === 0
           ? fc.constant(0)
-          : fc.oneof({ weight: 3, arbitrary: fc.constant(0) }, fc.integer({ min: 3, max: maxHold })),
+          : fc.oneof(
+              { weight: 3, arbitrary: fc.constant(0) },
+              fc.integer({ min: maxHold / 2 + 1, max: maxHold }),
+            ),
     }) as fc.Arbitrary<Op>,
     { minLength: 5, maxLength: 25 },
   )
@@ -156,7 +171,7 @@ describe('saved connections store: concurrent writers', () => {
 
   test('T18: a writer whose lock was broken as stale never replaces the file', async () => {
     await fc.assert(
-      fc.asyncProperty(script(6), script(6), async (a, b) => {
+      fc.asyncProperty(script(STALE_MS * 2), script(STALE_MS * 2), async (a, b) => {
         const dir = fresh()
         const file = join(dir, 'gateway-connections.json')
         const [one, two] = await Promise.all([
