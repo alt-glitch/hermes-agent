@@ -36,6 +36,7 @@ import { chime, completionSound } from '../notify/sounds'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createChatAlerts } from '../notify/chats'
 import { offerKeepAwake } from '../notify/keep-awake-offer'
+import { announceRemoteDisplay } from '../notify/remote-display'
 import { createF12, type F12 } from '../windows/f12'
 import { openChat } from '../menus/session-actions'
 import { chatName } from '../sessions/title'
@@ -523,6 +524,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   desktop?.attach(services)
   if (chatWindow) chatAlerts.listen()
   if (deps.bridge.boot.window.kind === 'main') offerKeepAwake(deps.bridge, toasts, window.translator)
+  if (deps.bridge.boot.window.kind === 'main')
+    announceRemoteDisplay(deps.bridge.boot, toasts, window.translator)
   window.bridge.on('git.worktreeCheck', request => {
     const uses = backends.connection === 'local' ? worktreeUsers(services) : null
     window.bridge.send('git.worktreeUsage', { request, uses })

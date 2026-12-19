@@ -38,7 +38,7 @@ import { buildHandlers } from './handlers.ts'
 import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
 import type { LaunchRemedy, Outcome, Plan } from './launch-remedy.ts'
-import { SWITCH, writeRecord } from './launch-remedy.ts'
+import { remoteDisplayReason, SWITCH, writeRecord } from './launch-remedy.ts'
 import { GatewayService } from './gateway-service.ts'
 import { findInstaller, pinOf, RuntimeInstaller, runtimeHandlers } from './install.ts'
 import type { Launch } from './instance.ts'
@@ -142,6 +142,13 @@ export async function start(
   // The theme the user pinned, before the first window takes its backing from it.
   nativeTheme.themeSource = look.themeSource
   const desktopPlugins = join(startup.hermesHome, 'desktop-plugins')
+  // main's REMOTE_DISPLAY_REASON: the override first, both ways.
+  const remoteDisplay =
+    startup.gpu === 'on'
+      ? null
+      : startup.gpu === 'off'
+        ? 'override (HERMES_DESKTOP_DISABLE_GPU)'
+        : remoteDisplayReason(platform, process.env)
   const facts = (role: WindowRole): BootFacts => ({
     window: role,
     platform,
@@ -154,6 +161,7 @@ export async function start(
     titleBar: platform === 'darwin' ? 'native' : 'custom',
     flags: { local: startup.args.local, freshInstall: startup.args.freshInstall },
     translucency: { ...look.support, state: look.translucency },
+    remoteDisplay,
   })
   const telemetry = new Telemetry(app.getPath('userData'))
   const streamThrottle = new StreamThrottle({

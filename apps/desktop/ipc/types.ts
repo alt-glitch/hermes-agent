@@ -45,6 +45,11 @@ export interface BootFacts {
    * Main always sends it; optional so a stand-in bridge without it reads as unsupported.
    */
   readonly translucency?: TranslucencySupport & { readonly state: Translucency }
+  /**
+   * Why the GPU is off for a display that is not this machine's (SSH, X forwarding, Remote Desktop),
+   * or null; with HERMES_DESKTOP_DISABLE_GPU on, the override. Optional for a stand-in bridge.
+   */
+  readonly remoteDisplay?: string | null
 }
 
 /** Which window a renderer is, and what it shows; each kind is opened by main only. */

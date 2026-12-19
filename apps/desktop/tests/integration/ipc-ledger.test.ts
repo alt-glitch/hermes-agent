@@ -27,7 +27,7 @@ import type { BootFacts } from '@hermes/desktop-ipc'
 
 const ROOT = join(import.meta.dir, '../../../..')
 /** Guessed plus missing rows. Lowered as rows are read, tested or built; never raised. */
-const UNPROVEN_AT_MOST = 279
+const UNPROVEN_AT_MOST = 278
 
 const bootKeys = {
   window: true,
@@ -41,6 +41,7 @@ const bootKeys = {
   titleBar: true,
   flags: true,
   translucency: true,
+  remoteDisplay: true,
 } as const satisfies Record<keyof BootFacts, true>
 
 const VERDICTS = ['kept', 'merged', 'not-needed', 'missing'] as const

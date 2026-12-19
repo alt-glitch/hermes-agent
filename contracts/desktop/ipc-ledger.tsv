@@ -88,7 +88,7 @@ hermes:gateway-service:changed	kept	ipc:gatewayService.changed	guess	Same.
 hermes:gateway-service:get	kept	ipc:gatewayService.status	guess	Same.
 hermes:gateway-service:set	kept	ipc:gatewayService.set	guess	Same.
 hermes:gateway:ws-url-for	merged	ipc:backend.connect	guess	As hermes:connection.
-hermes:get-remote-display-reason	missing		-	main tells the renderer why it runs on a remote display (software rendering); not traced yet.
+hermes:get-remote-display-reason	merged	boot:remoteDisplay	test:apps/desktop/tests/differential/remote-display.test.ts	Why the GPU is off for a remote display is a boot fact (main's detectRemoteDisplay, same reasons); the main window says it once per launch (src/notify/remote-display.ts).
 hermes:git:baseBranchList	merged	ipc:git.branches	guess	Branch lists are one call.
 hermes:git:branchList	kept	ipc:git.branches	guess	Same.
 hermes:git:branchSwitch	kept	ipc:git.switch	guess	Same.

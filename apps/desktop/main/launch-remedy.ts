@@ -170,15 +170,28 @@ export function parseRecord(value: unknown): RemedyRecord | null {
   }
 }
 
-/** A session on a display that is not this machine's: no GPU worth trying. */
-export function isRemoteDisplay(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean {
-  if (platform === 'win32') return (env['SESSIONNAME'] ?? '').toUpperCase().startsWith('RDP-')
-  if (platform !== 'linux') return false
-  // X forwarded over SSH shows up as a display on localhost; a local one has no host part.
-  const forwarded =
-    (env['SSH_CONNECTION'] ?? '') !== '' && /^(localhost|127\.0\.0\.1):\d+/.test(env['DISPLAY'] ?? '')
-  return forwarded || (env['XRDP_SESSION'] ?? '') !== ''
+/**
+ * Why this session's display is not this machine's (no GPU worth trying), or null (main's
+ * `detectRemoteDisplay`; the page says it once per launch). Linux: started from SSH, which can
+ * forward the display (only there: macOS and Windows apps inherit SSH variables while showing
+ * locally, main eb49b8920a), a DISPLAY with a host part (`localhost:10.0`; a local server is
+ * `:0`; WSLg is local), or an xrdp session; Windows: a Remote Desktop session.
+ */
+export function remoteDisplayReason(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | null {
+  const set = (name: string): boolean => (env[name] ?? '') !== ''
+  if (platform === 'linux') {
+    if (set('SSH_CONNECTION') || set('SSH_CLIENT') || set('SSH_TTY')) return 'ssh-session'
+    const display = env['DISPLAY'] ?? ''
+    if (display.includes(':') && display.split(':')[0] !== '') return `x11-forwarding (DISPLAY=${display})`
+    if (set('XRDP_SESSION')) return 'xrdp (XRDP_SESSION)'
+  }
+  const session = env['SESSIONNAME'] ?? ''
+  if (platform === 'win32' && /^rdp-/i.test(session)) return `rdp (SESSIONNAME=${session})`
+  return null
 }
+
+export const isRemoteDisplay = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean =>
+  remoteDisplayReason(platform, env) !== null
 
 export const REMEDY_FILE = 'launch-remedy.json'
 

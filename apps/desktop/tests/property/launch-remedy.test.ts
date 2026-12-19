@@ -15,7 +15,7 @@
 
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { GPU_GRACE_MS, LaunchRemedy, plan } from '../../main/launch-remedy.ts'
+import { GPU_GRACE_MS, LaunchRemedy, plan, remoteDisplayReason } from '../../main/launch-remedy.ts'
 import type { LaunchFacts, RemedyRecord, Signal } from '../../main/launch-remedy.ts'
 
 type Step = Signal | { readonly kind: 'crash' }
@@ -108,4 +108,24 @@ test('the launch-remedy ladder keeps its rules over any history', () => {
       ],
     },
   )
+})
+
+test('a remote display is named as main names it; SSH variables mean remote only on Linux (eb49b8920a)', () => {
+  expect(remoteDisplayReason('linux', { SSH_CONNECTION: '10.0.0.2 5 10.0.0.1 22', DISPLAY: ':0' })).toBe(
+    'ssh-session',
+  )
+  expect(remoteDisplayReason('darwin', { SSH_CONNECTION: '10.0.0.2 5 10.0.0.1 22' })).toBeNull()
+  expect(remoteDisplayReason('win32', { SSH_TTY: '/dev/pts/1', SESSIONNAME: 'Console' })).toBeNull()
+  expect(remoteDisplayReason('win32', { SSH_TTY: '/dev/pts/1', SESSIONNAME: 'RDP-Tcp#7' })).toBe(
+    'rdp (SESSIONNAME=RDP-Tcp#7)',
+  )
+  expect(remoteDisplayReason('linux', { DISPLAY: 'localhost:10.0' })).toBe(
+    'x11-forwarding (DISPLAY=localhost:10.0)',
+  )
+  // A local X server, and WSLg (local, GPU-accelerated).
+  expect(remoteDisplayReason('linux', { DISPLAY: ':0' })).toBeNull()
+  expect(
+    remoteDisplayReason('linux', { DISPLAY: ':0', WAYLAND_DISPLAY: 'wayland-0', WSL_DISTRO_NAME: 'Ubuntu' }),
+  ).toBeNull()
+  expect(remoteDisplayReason('linux', { DISPLAY: ':10', XRDP_SESSION: '1' })).toBe('xrdp (XRDP_SESSION)')
 })
