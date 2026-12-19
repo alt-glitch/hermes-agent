@@ -5,6 +5,7 @@ Descriptors are counted in `/proc/self/fd` (each SQLite connection holds the dat
 is Linux-only; the in-flight reads are threads waiting on an event, never a sleep.
 """
 
+import contextlib
 import os
 import sqlite3
 import threading
@@ -23,10 +24,8 @@ def _opened(path: Path) -> int:
     """How many descriptors this process holds on the file at *path* (one per SQLite connection)."""
     count = 0
     for fd in os.listdir("/proc/self/fd"):
-        try:
+        with contextlib.suppress(OSError):  # closed while listed
             count += os.readlink(f"/proc/self/fd/{fd}") == str(path)
-        except OSError:  # closed while listed
-            pass
     return count
 
 
