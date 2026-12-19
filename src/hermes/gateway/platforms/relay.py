@@ -45,6 +45,7 @@ _LIMIT = 1024 * 1024
 # A connector whose descriptor has no `supported_ops` predates it and takes these (main's relay contract §2);
 # any other op is used only where a descriptor advertises it.
 LEGACY_OPS = frozenset({"send", "edit", "typing", "follow_up"})
+DEFAULT_LIMIT = 4096   # a descriptor's `max_message_length` of 0 or garbage (main's descriptor.from_json)
 
 
 class _Upgrade(connect):
@@ -197,7 +198,9 @@ class Relay:
             name, length = _text(descriptor.get("platform")), descriptor.get("max_message_length")
             if name not in waiting or descriptor.get("contract_version") != 1:
                 raise Fatal("Team Gateway did not confirm the configured platforms or protocol.")
-            if not isinstance(length, int) or length < 16:
+            if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
+                length = DEFAULT_LIMIT   # "no limit" or garbage: the contract's default, so replies can be cut
+            if length < 16:
                 raise Fatal("Team Gateway did not advertise a valid message limit.")
             waiting.remove(name)
             limits.append(length)
@@ -205,7 +208,9 @@ class Relay:
         # One lane serves every fronted platform: text must fit whichever owns the reply, and a preview is
         # edited (or a message deleted) only where every connector sender can.
         names = list(self._descriptors)
-        self.caps = AdapterCaps(max_len=min(limits), length=Length.UTF16, threads=True, typing=True,
+        utf16 = any(d.get("len_unit") == "utf16" for d in self._descriptors.values())
+        self.caps = AdapterCaps(max_len=min(limits), length=Length.UTF16 if utf16 else Length.CHARS, threads=True,
+                                typing=True,
                                 edit=all(self._edits(n) for n in names),
                                 delete=all("delete" in self._ops(n) for n in names))
 
