@@ -87,10 +87,12 @@ class StandIn:
             return message_id
 
     def user_sends(self, kind: str, data: bytes, *, mime: str | None, name: str | None, caption: str = "",
-                   chat: int = 111, user: int = 111, extension: str = "") -> int:
+                   chat: int = 111, user: int = 111, extension: str = "", sticker: dict[str, Any] | None = None
+                   ) -> int:
         """A user's file as Telegram sends one: *kind* is the message field (`voice`, `audio`, `video`,
         `document`, `sticker`), the object carrying a `file_id` the bot fetches through `getFile`, whose
-        `file_path` ends in *extension*."""
+        `file_path` ends in *extension*. *sticker*: fields of a sticker over the defaults (a still one,
+        emoji 😀, its own `file_unique_id`), e.g. the same `file_unique_id` again, a `set_name`."""
         with self.lock:
             message_id = self.next_message
             self.next_message += 1
@@ -107,7 +109,7 @@ class StandIn:
             if kind in ("video", "sticker"):
                 item |= {"width": 512, "height": 512}
             if kind == "sticker":
-                item |= {"type": "regular", "is_animated": False, "is_video": False, "emoji": "😀"}
+                item |= {"type": "regular", "is_animated": False, "is_video": False, "emoji": "😀"} | (sticker or {})
             message: dict[str, Any] = {
                 "message_id": message_id, "date": int(time.time()), kind: item,
                 "from": {"id": user, "is_bot": False, "first_name": "Alice"},

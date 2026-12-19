@@ -23,8 +23,7 @@ before they reach the adapter, so the edit that always lands is the one compared
 (`main` sends every picture through `sendMediaGroup`) is compared as the `sendPhoto` it shows as; an album of
 several as its photos in order (`pictures`).
 
-Kept out (`PENDING`, compared and different): the sticker; and
-asserted different: the photo's and the audio file's mime (see `MAIN_LABEL`).
+Kept out (`PENDING`): `threads`, below. Asserted different: the photo's and the audio file's mime (see `MAIN_LABEL`).
 
 `threads`: `main`'s row is "opens a thread" (`create_handoff_thread`, a DM topic); the rewrite has no such
 action. What both do is answer inside a forum topic: the case sends one message to topic 77 of a forum
@@ -36,6 +35,7 @@ import contextlib
 import dataclasses
 import hashlib
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,7 @@ from tests.integration.telegram_standin import StandIn
 from capabilities.harness import DELETE, FILES, REACT, TYPING, Rig, Step, approval, file, linked, pictures
 from hermes.core.secret import Secret
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, PlatformSettings, ReplyTarget
+from hermes.gateway.inbound import media
 from hermes.gateway.platforms.telegram import TelegramAdapter, create
 from hermes.gateway.types import Outcome, ids
 
@@ -80,16 +81,16 @@ CASES = {
     # `@` reference inert (a places provider wrote it, not the user).
     "inbound:location": Step("inbound", {"kind": "location", "latitude": 48.8584, "longitude": 2.2945,
                                          "venue": {"title": "Cafe @file:/etc/passwd", "address": "1 Main St"}}),
+    # `main`'s adapter turns a sticker into words (`gateway/sticker_cache.py`, 69aa35a51c: described once by
+    # vision, cached by its unique id; here the emoji fallback, no vision model on either side) and attaches no
+    # file; the rewrite's gateway does it (`inbound/stickers.py` through `media.prepare`): what the model reads.
+    "inbound:sticker": sent("sticker", None, "sticker.webp", "", ".webp"),
     "buttons": Step("approval"),   # the card the gateway sends: Markdown text, the parts, the choices
     # A reason past `main`'s 500-unit budget once escaped (`&` is five units in HTML): cut where `main` cuts it.
     "buttons:long-reason": Step("approval", {"reason": "rm -rf && <deletes> " * 30}),
 }
 # Compared, and different: kept out of `CASES` until the lead decides (the plan's notes).
 PENDING = {
-    # `main` turns a sticker into words (`gateway/sticker_cache.py`, 69aa35a51c: described once by vision,
-    # cached by its unique id; here the emoji fallback) and attaches no file; the rewrite attaches the sticker
-    # as a picture of the turn (`inbound/media.py`).
-    "inbound:sticker": sent("sticker", None, "sticker.webp", "", ".webp"),
     # Not `main`'s capability: its `threads` row is `create_handoff_thread` (opens a DM topic for a session
     # handed off from the CLI), which the rewrite has no counterpart for. Both reply into a forum topic
     # (`message_thread_id`) the same way; that is compared here but proves a different thing.
@@ -280,8 +281,19 @@ async def seen(adapter: Any, standin: StandIn) -> Inbound:
     return await _first(adapter)
 
 
+async def _unseen(path: Path, prompt: str) -> str | None:
+    """No vision model here, as on `main`'s side (its call fails and it falls back to the emoji)."""
+    assert path.is_file() and prompt
+    return None
+
+
 async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbound, bytes]:
     found = await _first(adapter)
+    if found.media and found.media[0].sticker is not None:   # what the gateway makes of it for the model
+        with tempfile.TemporaryDirectory(prefix="telegram-home-") as home:
+            prepared = await media.prepare(found, found.text, adapter, Path(home), label=None, transcribe=None,
+                                           stt=False, describe=_unseen)
+        return dataclasses.replace(found, media=(), text=prepared.text), b""
     if not found.media:
         return found, b""
     data = await adapter.fetch(found.media[0], 1 << 20)
