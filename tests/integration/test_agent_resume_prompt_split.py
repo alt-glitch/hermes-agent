@@ -120,3 +120,42 @@ def test_a_prompt_rebuilt_on_resume_is_split_at_its_own_stable_head(tmp_path: Pa
     assert len(first) == len(rebuilt) == len(fresh) == 2
     assert "careful reviewer" not in first[0] and rebuilt[0] == fresh[0]   # cut at the rebuilt prompt's own head
     assert replayed == rebuilt                                             # and kept there on the next resume
+
+
+def test_a_prompt_rebuilt_for_a_model_switch_also_settles_a_pending_refresh(tmp_path: Path) -> None:
+    """A /model switch rebuilds the prompt on resume (`reprompt`). An operator's `hermes sessions refresh-prompts`
+    pending then is satisfied by that rebuild: the next plain resume replays the stored prompt and does not rebuild
+    it again (seen as SOUL.md's later edit not reaching the model), as a refresh's own rebuild is replayed."""
+    home_dir, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
+    home_dir.mkdir()
+    work.mkdir()
+    server = fake_provider.serve([{"text": t} for t in "abc"], log)
+    try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: anthropic\n  default: claude-sonnet-4-6\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}\n"
+            "auxiliary:\n  background_review:\n    enabled: false\n")
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir),
+               "ANTHROPIC_API_KEY": "sk-ant-api03-test"}
+        home = Home.at(home_dir)
+        (home_dir / "SOUL.md").write_text("You are Ada.\n")
+        with Session.open(home, environ=env, cwd=work, options=SessionOptions(source="cli")) as session:
+            session.run_turn("one")
+            sid = session.id
+        refreshed = subprocess.run([str(Path(sys.executable).with_name("hermes")), "sessions", "refresh-prompts"],
+                                   env=env, cwd=work, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                   timeout=120)
+        assert refreshed.returncode == 0, refreshed.stderr
+        (home_dir / "SOUL.md").write_text("You are Ada, a careful reviewer.\n")
+        with Session.resume(home, sid, environ=env, reprompt=True) as session:
+            session.run_turn("two")
+        (home_dir / "SOUL.md").write_text("You are Ada, who now answers in verse.\n")
+        with Session.resume(home, sid, environ=env) as session:
+            session.run_turn("three")
+    finally:
+        server.shutdown()
+        server.server_close()
+    bodies = [r["body"] for r in map(json.loads, log.read_text().splitlines()) if r["body"].get("tools")]
+    _first, switched, replayed = ("".join(block["text"] for block in body["system"]) for body in bodies)
+    assert "careful reviewer" in switched
+    assert replayed == switched and "verse" not in replayed

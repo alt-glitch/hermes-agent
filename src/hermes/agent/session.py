@@ -370,10 +370,15 @@ class Session:
             setup = _open.with_mcp(setup, cwd.resolve(), opening)
             prefix = None
             if reprompt and adopt is None:
+                # The rebuilt prompt also satisfies an operator's pending refresh (read before the build), so the
+                # next plain resume does not rebuild it once more (`hermes sessions refresh-prompts`).
+                epoch = setup.store.db.read(lambda conn: prompt_refresh.requested(conn, sid))
                 pinned = _open.pin(setup, sid, cwd.resolve(), stored.started_at or time.time(), time.time())
                 surface, prefix = pinned.surface, pinned.prefix
                 stored = replace(stored, system_prompt=pinned.prompt, tool_surface=pinned.tools_document)
                 store.repin(sid, pinned.prompt, pinned.tools_document, len(prefix or ""))
+                if epoch:
+                    prompt_refresh.repin(setup.store.db, sid, pinned.prompt, epoch, len(prefix or ""))
             elif adopt is None:
                 fresh = _open.surface(setup, sid)
                 surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
