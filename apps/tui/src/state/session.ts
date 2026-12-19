@@ -328,6 +328,14 @@ export class SessionState {
         if (!this.closed.has(event.prompt.id) && !this.prompts.some(p => p.id === event.prompt.id))
           this.prompts = [...this.prompts, event.prompt]
         return
+      case 'prompt.progress':
+        this.prompts = this.prompts.map(p =>
+          p.id === event.prompt && p.kind === 'clarify'
+            ? { ...p, locked: { ...p.locked, [event.question]: event.answer } }
+            : p,
+        )
+        this.store.revision++
+        return
       case 'prompt.closed': {
         this.closed.add(event.prompt)
         const call = this.prompts.find(p => p.id === event.prompt)?.call ?? null

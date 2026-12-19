@@ -24,6 +24,7 @@ import type {
   MessagePage,
   PromptClosed,
   PromptOpened,
+  PromptProgress,
   RequestId,
   SessionId,
   ToolFinished,
@@ -306,7 +307,16 @@ const finishTurn = (t: Transcript, event: TurnFinished): Transcript => {
   })
 }
 
-const promptEvent = (t: Transcript, event: PromptOpened | PromptClosed): Transcript => {
+const promptEvent = (t: Transcript, event: PromptOpened | PromptProgress | PromptClosed): Transcript => {
+  if (event.kind === 'prompt.progress') {
+    // One question answered on its own (`turn.lock_answer`): it stands however the prompt closes.
+    const prompts = t.prompts.map(p =>
+      p.id === event.prompt && p.kind === 'clarify'
+        ? { ...p, locked: { ...p.locked, [event.question]: event.answer } }
+        : p,
+    )
+    return { ...t, prompts }
+  }
   if (event.kind === 'prompt.opened') {
     const id = event.prompt.id
     if (t.closed.has(id) || t.prompts.some(p => p.id === id)) return t
@@ -461,6 +471,7 @@ const applyEvent = (t: Transcript, event: Event): Transcript => {
     case 'tool.finished':
       return toolEvent(t, event)
     case 'prompt.opened':
+    case 'prompt.progress':
     case 'prompt.closed':
       return promptEvent(t, event)
     // The server stream's events and plugin events say nothing about one transcript.

@@ -321,6 +321,7 @@ export class Transcript {
       case 'plugin.event':
       case 'prompt.closed':
       case 'prompt.opened':
+      case 'prompt.progress':
       case 'queue.changed':
       case 'session.updated':
       case 'sessions.changed':

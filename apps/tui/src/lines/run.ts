@@ -60,6 +60,7 @@ export class LinePrinter {
       case 'message.started':
       case 'plugin.event':
       case 'prompt.closed':
+      case 'prompt.progress':
       case 'queue.changed':
       case 'reasoning.delta':
       case 'reset':
