@@ -10,6 +10,7 @@ kept every profile's routes in the launch home's `state.db`, scoped by the launc
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import secrets
@@ -19,6 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config import session_reset
 from hermes.core.home import account_home
 from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
@@ -121,6 +123,8 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
 
     if note := left_out_notice(tree):
         log.warning("%s", note)
+    if (retired := session_reset.retired_policy(tree)) and not session_reset.plugin_enabled(tree):
+        log.warning("Profile %s: %s", home.profile.name, session_reset.notice(*retired))   # main run_startup
 
     scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
     down: dict[str, str] = {}
@@ -356,7 +360,13 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, sett
                     label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
                     reactions=spec.reactions if _reactions_on(configured) else None,
                     thread_follows=spec.thread_follows, updates=spec.updates,
-                    display=display.resolve(user, spec.name, spec.tier, spec.display, configured.secrets))
+                    display=display.resolve(user, spec.name, spec.tier, spec.display, configured.secrets),
+                    display_of=functools.partial(_display_of, spec.name, spec.tier, spec.display, configured.secrets))
+
+
+def _display_of(platform: str, tier: str, overrides: Mapping[str, Any], environ: Mapping[str, str],
+                user: Mapping[str, Any]) -> display.Display:
+    return display.resolve(user, platform, tier, overrides, environ)
 
 
 def _reactions_on(configured: Any) -> bool:

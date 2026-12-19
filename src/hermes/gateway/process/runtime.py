@@ -16,6 +16,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Callable, Coroutine, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,7 @@ from hermes.core.ids import InvalidId
 from hermes.gateway import texts as texts
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
+from hermes.gateway.delivery import footer as footers
 from hermes.gateway.delivery.display import Display
 from hermes.gateway.delivery.feed import Feed, Retarget, Say
 from hermes.gateway.delivery.voice import ChatVoice
@@ -65,6 +67,7 @@ from hermes.store.db import StoreError
 from hermes.store.delegations import DelegationLedger
 
 if TYPE_CHECKING:
+    from hermes.agent import Session
     from hermes.core.home import Home
     from hermes.core.i18n import Strings
     from hermes.gateway.adapter import Adapter
@@ -73,6 +76,8 @@ if TYPE_CHECKING:
     from hermes.tools.media.stt import HomeSpeech
 
 log = logging.getLogger("hermes.gateway")
+# Set while a known bot's message is handled: the gateway's own words are not sent to it (`_process`).
+_TO_BOT: ContextVar[bool] = ContextVar("gateway_message_from_bot", default=False)
 
 ACK_EVERY = 30.0
 
@@ -105,6 +110,9 @@ class Platform:
     home_env: str | None = None
     label: str = ""
     display: Display = field(default_factory=Display)
+    # how this platform's display settings read a config tree (`display.resolve` with its own rows), so a saved
+    # change (chat `/verbose`) applies to the next message without a restart; None: `display` stays as built
+    display_of: Callable[[Mapping[str, Any]], Display] | None = None
     lock: str = "token"          # what names the bot for the one-holder lock (`PlatformSpec.lock`)
     lock_env: str | None = None
     reactions: tuple[str, str, str] | None = None   # (working, done, failed), when this platform shows them
@@ -215,6 +223,7 @@ class Runtime:
     # A restart found the gateway idle (`process.serve`): a message from now on stays in the ledger and
     # the next process sends it (`replay`), so no turn starts only to be stopped by the restart.
     closing: bool = False
+    _config: tuple[tuple[int, int] | None, Mapping[str, Any] | None] = (None, None)   # config.yaml's stamp, tree
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 
@@ -295,8 +304,38 @@ class Runtime:
         return served.lane if served is not None else None
 
     def display(self, chat: ChatRef) -> Display:
+        """The chat platform's display settings as config.yaml says them now: `main` reads them per message, so a
+        chat's `/verbose` (saved to `display.platforms.<platform>.tool_progress`) takes effect on the next one."""
         served = self.for_chat(chat)
-        return served.display if served is not None else Display()
+        if served is None:
+            return Display()
+        user = self._user_config()
+        return served.display_of(user) if served.display_of is not None and user is not None else served.display
+
+    def footer(self, chat: ChatRef) -> footers.Footer:
+        """The chat platform's runtime footer settings as config.yaml says them now (a saved `/footer` applies to
+        the next reply)."""
+        return footers.settings(self._user_config(), chat.platform)
+
+    def _user_config(self) -> Mapping[str, Any] | None:
+        """The profile's own config tree, read again only when config.yaml changed (its mtime and size); None
+        when it has never been read here and cannot be (the platforms keep the display they were built with)."""
+        path = self.home.path / "config.yaml"
+        try:
+            info = path.stat()
+            stamp: tuple[int, int] | None = (info.st_mtime_ns, info.st_size)
+        except OSError:
+            stamp = None
+        seen, user = self._config
+        if stamp == seen and (user is not None or stamp is None):
+            return user
+        try:
+            user = ConfigStore(self.home.path).load(lookup=self.environ.get).user
+        except (Unreadable, OSError) as error:
+            log.warning("%s: %s (display settings unchanged)", path, error)
+            return user
+        self._config = (stamp, user)
+        return user
 
     def typing_on(self, chat: ChatRef) -> bool:
         served = self.for_chat(chat)
@@ -432,6 +471,17 @@ class Runtime:
 
     async def _process(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
                        command: bool) -> None:
+        """Handle one admitted message. Nothing the gateway writes on its own reaches a known bot (`main`
+        bot_peer_notices, #137027: a bot peer reads each message as a new turn, so a busy ack, a command's answer or
+        a refusal sent to it starts a turn there whose reply starts one here); the model's reply is all it gets."""
+        token = _TO_BOT.set(inbound.sender.is_bot)
+        try:
+            await self._processing(served, inbound, target, request, text, command)
+        finally:
+            _TO_BOT.reset(token)
+
+    async def _processing(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
+                          command: bool) -> None:
         route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
         if not await self._accept_route(route, [request], target):
             return
@@ -447,7 +497,9 @@ class Runtime:
             return
         answered = Answered.NO
         if not events and not self.bursts.holding(route.session):
-            answered = await self._answer_prompt(route.session, served, inbound, target, text)
+            answered = await self.commands.answer_pick(served, inbound, target, route.session, text)
+            if answered is Answered.NO:
+                answered = await self._answer_prompt(route.session, served, inbound, target, text)
         if answered is Answered.YES:
             self.ledger.bind([request], route.session, None)
             return
@@ -639,8 +691,9 @@ class Runtime:
             if self.closing:   # restarting: the next process sends it from the ledger
                 return None
             self.feed(route.session)
+            yolo = await asyncio.to_thread(self._restore_yolo, route)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
-                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd,
+                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd, yolo=yolo is True,
                                           project_files=not self._skips_context_files(inbound.chat.platform)),
                         skill=skill,
                         attachments=tuple(AttachmentId(a) for a in attachments), hold=hold)
@@ -670,6 +723,25 @@ class Runtime:
             self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
         return receipt
+
+    def _restore_yolo(self, route: Route) -> bool | None:
+        """The chat's stored `/yolo` bypass, applied to its conversation before each message, as `main` restores
+        the routing entry's value at every turn (`restore_gateway_yolo`: off included, so a restart never
+        revives a bypass the chat turned off); None, nobody toggled it, leaves the conversation as it is. A
+        conversation not open yet gets it when it is opened (a stored one) or created (`NewSession.yolo`)."""
+        on = self.router.yolo(route.key)
+        if on is None:
+            return None
+        engine = self.app.services.engine
+
+        def apply(session: Session) -> None:
+            session.tool_state.approvals.yolo = on
+
+        if (opened := engine.peek(route.live_session)) is not None:
+            apply(opened)
+        elif self.app.services.catalog.get(route.live_session) is not None:
+            engine.use(route.live_session, apply)
+        return on
 
     def _skips_context_files(self, platform: str) -> bool:
         """`gateway.platforms.<platform>.skip_context_files`: this platform's conversations read no project
@@ -731,7 +803,11 @@ class Runtime:
         return await Reply(served.lane, target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
 
     async def say(self, session: SessionId | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
-        """Write *text* to the chat; in the session's order when there is one."""
+        """Write *text* to the chat; in the session's order when there is one. Not while handling a known bot's
+        message (`_process`)."""
+        if _TO_BOT.get():
+            log.info("not telling a bot in %s: %s", target.chat.chat_id, text[:80])
+            return
         if session is None:
             served = self.for_chat(target.chat)
             if served is not None:

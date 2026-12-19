@@ -43,7 +43,7 @@ def dispatch[H: Host](line: str, host: H, table: Table[H], *, counted: Callable[
         if (replacement := found.replacement(word)) is not None:
             count("unknown")
             return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
-        if (answered := _plugin_command(word, args, host, picked)) is not None:
+        if (answered := plugin_command(word, args, host, picked)) is not None:
             count("plugin")
             return answered
         unregistered = _unregistered(word, args, host)
@@ -108,7 +108,7 @@ _CONFIRM_WORDS = {"1": "once", "once": "once", "approve": "once", "yes": "once",
                   "3": "cancel", "cancel": "cancel", "nevermind": "cancel", "no": "cancel", "n": "cancel"}
 
 
-def _plugin_command(word: str, args: str, host: Host, picked: Sequence[str] | None) -> Reply | None:
+def plugin_command(word: str, args: str, host: Host, picked: Sequence[str] | None) -> Reply | None:
     """An enabled plugin's `/command` (`hermes.plugins`); None when no plugin owns *word*. A profile with no
     plugin folder costs one listdir."""
     from hermes.plugins import has_any

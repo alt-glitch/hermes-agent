@@ -11,6 +11,7 @@ it; `/new` starts a new conversation (and the legacy `sessions/sessions.json` mi
 
 import json
 import os
+import re
 import signal
 import socket
 import sqlite3
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ruamel.yaml import YAML
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -105,7 +107,7 @@ def gateway(tmp_path: Path) -> Iterator[Gateway]:
     def start(steps: list[dict[str, Any]], config: str, environ: dict[str, str]) -> tuple[Chat, Path]:
         extra.update(environ)
         home, log = tmp_path / "home", tmp_path / "requests.jsonl"
-        home.mkdir()
+        home.mkdir(exist_ok=True)   # a test may lay files in it first (a plugin `main` installed)
         server = fake_provider.serve(steps, log)
         servers.append(server)
         (home / "config.yaml").write_text(
@@ -421,6 +423,50 @@ def test_stop_ends_the_background_processes_this_chat_started(gateway, tmp_path:
     assert _answered(chat, chat.send("/stop"))["text"] == "No active task to stop."
 
 
+def _route_yolo(home: Path, toggle: bool) -> None:
+    """Write a chat's `/yolo` on its route as `main` stores it (gateway/session.py `SessionEntry.to_dict`)."""
+    with sqlite3.connect(home / "state.db") as db:
+        changed = db.execute("UPDATE gateway_routing SET entry_json = json_set(entry_json, '$.yolo', json(?),"
+                             " '$.yolo_toggle', json(?))", ("true" if toggle else "false",) * 2).rowcount
+    assert changed == 1
+
+
+def test_a_chats_yolo_on_its_route_holds_across_restarts_off_included(gateway, tmp_path: Path) -> None:
+    """`main` keeps a chat's `/yolo` on its routing entry (`yolo_toggle`) and restores it before every turn
+    (`restore_gateway_yolo`, off included): a home that had the bypass on in `main` runs a flagged command without
+    asking after the upgrade; turned off, the same command is asked about again."""
+    doomed = tmp_path / "doomed"
+    remove = {"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {doomed}"}}]}
+    chat, _log = gateway([{"text": "hello"}, remove, {"text": "removed"}, remove, {"text": "asked"}],
+                         "approvals:\n  mode: manual\n  timeout: 5\n")
+    chat.send("hi")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "hello")
+    home = tmp_path / "home"
+    for proc in gateway.procs:
+        proc.terminate()
+        proc.wait(timeout=20)
+
+    doomed.mkdir()
+    _route_yolo(home, True)
+    chat = gateway.relaunch()
+    chat.send("remove it", message="after-first-restart")   # a new connection numbers from m1 again
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "removed")
+    assert not doomed.exists()
+    assert not [f for f in chat.frames if f["op"] == "send" and f.get("buttons")]
+    gateway.procs[-1].terminate()
+    gateway.procs[-1].wait(timeout=20)
+
+    doomed.mkdir()
+    _route_yolo(home, False)
+    chat = gateway.relaunch()
+    chat.send("remove it again", message="after-second-restart")
+    card = chat.until(lambda f: f["op"] == "send" and bool(f.get("buttons")))
+    assert any(data.startswith("ea:once:") for row in card["buttons"] for _label, data in row)
+    chat.send("/deny")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "asked")
+    assert doomed.exists()
+
+
 def test_tool_progress_lines_then_the_answer(gateway) -> None:
     """A platform of `main`'s high display tier shows each tool call as a progress line (one
     message, edited as calls accumulate), the terminal command as a code block, before the answer."""
@@ -436,6 +482,131 @@ def test_tool_progress_lines_then_the_answer(gateway) -> None:
     assert progress[-1]["text"] == "💻 terminal\n```\necho hi\n```\n📖 Reading notes.txt"
     assert len({f["message_id"] for f in progress}) == 1
     assert chat.said()[-1] == "all done"
+
+
+def test_a_saved_display_change_applies_to_the_next_message(gateway, tmp_path: Path) -> None:
+    """`main` reads the display settings per message: what a chat's `/verbose` saves
+    (`display.platforms.<platform>.tool_progress`) shows on the next turn, no restart."""
+    call = {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
+    chat, _log = gateway([call, {"text": "first"}, call, {"text": "second"}], "display:\n  tool_progress: 'off'\n")
+    chat.send("one")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "first")
+    assert not [f for f in chat.frames if f["op"] in ("send", "edit") and f["text"].startswith("💻")]
+    config, yaml = tmp_path / "home" / "config.yaml", YAML()
+    tree = yaml.load(config.read_text())
+    tree["display"]["platforms"] = {"loopback": {"tool_progress": "all"}}
+    with config.open("w") as out:
+        yaml.dump(tree, out)
+    chat.send("two")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "second")
+    progress = [f for f in chat.frames if f["op"] in ("send", "edit") and f["text"].startswith("💻")]
+    assert progress and progress[0]["text"] == "💻 terminal\n```\necho hi\n```"
+
+
+DELEGATION = """\
+plugins:
+  enabled: [advanced-delegation]
+delegation:
+  model: helper-model
+  backends:
+    model_map:
+      options:
+        - {name: fast, description: Cheap and quick., provider: openrouter, model: google/gemini-3-flash-preview}
+      default: fast
+"""
+
+
+def _delegation(gateway: Gateway, tmp_path: Path, steps: list[dict[str, Any]] | None = None) -> Chat:
+    """A chat on a home with the shipped advanced-delegation port, whose `/delegation` asks (`ask_choice`)."""
+    previous = tmp_path / "home" / "plugins" / "advanced-delegation"   # what `main` installed
+    previous.mkdir(parents=True)
+    (previous / "plugin.yaml").write_text("name: advanced-delegation\nversion: 1.2.1\nkind: standalone\n")
+    chat, _log = gateway(steps or [], DELEGATION)
+    return chat
+
+
+def _said_next(chat: Chat, text: str) -> str:
+    seen = len(chat.said())
+    chat.send(text)
+    chat.until(lambda _f: len(chat.said()) > seen)
+    return chat.said()[seen]
+
+
+def test_a_command_that_asks_is_asked_in_the_chat_and_runs_with_the_answers(gateway, tmp_path: Path) -> None:
+    """`main` asks a plugin command's choice in a chat as a clarify question (gateway/plugin_command_choice.py:
+    the numbered list answered by a typed reply) and the command goes on with the answer; one question at a time."""
+    chat = _delegation(gateway, tmp_path)
+    first = _said_next(chat, "/delegation")
+    assert first.startswith("❓ Delegation mode: Default. Switch to:\n  1. Default (current)")
+    assert "\n  2. Model routes" in first
+    assert "Reply with the number, the option text, or your own answer." in first
+    seen = len(chat.said())
+    chat.send("7")   # an out-of-range number: no answer, the question waits for another try (nothing said)
+    chat.send("2")
+    chat.until(lambda _f: len(chat.said()) > seen)
+    assert chat.said()[seen].startswith("❓ Use Model routes from:\n  1. ")
+    done = _said_next(chat, "1")
+    assert done.startswith("Delegation mode: Model routes, saved. It takes effect from the next session")
+    saved = YAML(typ="safe").load((tmp_path / "home" / "config.yaml").read_text())
+    assert saved["delegation"]["backend"] == "model_map"
+
+
+def test_skip_cancels_a_commands_question_with_its_own_words(gateway, tmp_path: Path) -> None:
+    chat = _delegation(gateway, tmp_path)
+    assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
+    assert _said_next(chat, "skip").startswith("Delegation mode: Default\n  1. Default")   # its typed listing
+    assert "backend" not in YAML(typ="safe").load((tmp_path / "home" / "config.yaml").read_text())["delegation"]
+
+
+def test_words_leave_a_commands_question_and_a_command_leaves_it_waiting(gateway, tmp_path: Path) -> None:
+    """Words that pick nothing are the user moving on, as `main` reads them (its clarify intercept withdraws the
+    question, `ask_choice` returns None and the command falls back to its typed listing): the words go on as a
+    message. A command is no answer and leaves the question waiting (`main` run_inbound `_hm_clarify_reply`)."""
+    chat = _delegation(gateway, tmp_path, [{"text": "noted"}])
+    assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
+    seen = len(chat.said())
+    chat.send("what is delegation for?")
+    chat.until(lambda _f: len(chat.said()) >= seen + 2)
+    assert chat.said()[seen].startswith("Delegation mode: Default\n  1. Default")
+    assert chat.said()[seen + 1] == "noted"
+    assert _said_next(chat, "/delegation").startswith("❓ Delegation mode: Default. Switch to:")
+    assert not _said_next(chat, "/status").startswith("❓")   # one message
+    assert _said_next(chat, "2").startswith("❓ Use Model routes from:\n  1. ")
+
+
+def test_the_runtime_footer_goes_under_the_final_reply(gateway) -> None:
+    """`display.runtime_footer` (off by default) puts `main`'s footer under the turn's final reply, in the same
+    message (gateway/runtime_footer.py): the platform's own section over the global one, the model without its
+    vendor, the context occupancy; a reply with tool calls before it carries none."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "true"}}], "text": "looking"},
+             {"text": "done"}, {"text": "again"}]
+    config = ("display:\n  interim_assistant_messages: true\n  runtime_footer:\n    enabled: true\n"
+              "  platforms:\n    loopback:\n      runtime_footer:\n        fields: [model, context_pct, nothing]\n")
+    chat, _log = gateway(steps, config)
+    chat.send("go")
+    final = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("done"))
+    assert re.fullmatch(r"done\n\nfake-model · \d+%", final["text"]), final["text"]
+    assert [f["text"] for f in chat.frames if f["op"] == "send" and f["text"].startswith("looking")] == ["looking"]
+    chat.send("more")
+    again = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("again"))
+    assert re.fullmatch(r"again\n\nfake-model · \d+%", again["text"]), again["text"]
+
+
+def test_a_known_bot_gets_the_models_reply_and_nothing_else(gateway) -> None:
+    """A bot peer reads each message as a new turn (`main` bot_peer_notices, #137027): a command's answer, progress
+    lines and the footer sent to it would start turns there whose replies start turns here. A person in the same
+    chat still gets them."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "true"}}]}, {"text": "for the bot"},
+             {"text": "for the person"}]
+    chat, _log = gateway(steps, "display:\n  tool_progress: all\n  runtime_footer:\n    enabled: true\n"
+                                "    fields: [model]\n")
+    chat.send("/status", bot=True)
+    chat.send("go", bot=True, user="peer-bot")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "for the bot")
+    assert [f["text"] for f in chat.frames if f["op"] == "send"] == ["for the bot"]
+    chat.send("and you?")
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith("for the person"))
+    assert chat.said()[-1] == "for the person\n\nfake-model"
 
 
 def test_typing_indicator_off_sends_no_typing(gateway) -> None:

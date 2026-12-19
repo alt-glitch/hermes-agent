@@ -53,6 +53,7 @@ class PluginToolset:
     label: str
     tools: tuple[str, ...] = ()
     default_platforms: frozenset[str] | None = None  # None: on by default wherever it is not default-off
+    description: str = ""   # its plugin's description (`main` lists it in `GET /v1/toolsets`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +107,8 @@ class Table:
         *plugins* replaces the bundled plugin toolsets when given."""
         data = json.loads(_DATA.read_text(encoding="utf-8"))
         core = CORE_TOOLS
-        bundled = tuple(PluginToolset(p["key"], p["label"], tuple(p["tools"])) for p in data["plugin_toolsets"])
+        bundled = tuple(PluginToolset(p["key"], p["label"], tuple(p["tools"]), description=p.get("description", ""))
+                        for p in data["plugin_toolsets"])
         return cls(
             core=core,
             toolsets=MappingProxyType({k: _toolset(core, v) for k, v in data["toolsets"].items()}),

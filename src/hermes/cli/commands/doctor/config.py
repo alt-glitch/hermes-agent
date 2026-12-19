@@ -21,6 +21,7 @@ from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.context import NotBuilt
 from hermes.core.config import migrations, schema, upgrade
+from hermes.core.config.session_reset import notice, plugin_enabled, retired_policy
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.yaml import Document
 from hermes.core.endpoint import Endpoint, ProviderId
@@ -85,7 +86,6 @@ XAI_RETIRED = {  # model -> (replacement, reasoning_effort to keep its behaviour
     "grok-4-1-fast-non-reasoning": ("grok-4.3", "none"), "grok-code-fast-1": ("grok-4.3", None),
     "grok-3": ("grok-4.3", None), "grok-imagine-image-pro": ("grok-imagine-image-quality", None),
 }
-RESET_PLUGIN = "hermes-session-reset-policy"
 MISPLACED_ROOT = ("base_url", "api_key", "rate_limit_delay", "api_mode")
 # main's camelCase spellings in a legacy `custom_providers` entry, read as their snake_case keys.
 CAMEL = {"apiKey": "api_key", "baseUrl": "base_url", "apiMode": "api_mode", "keyEnv": "key_env",
@@ -789,25 +789,15 @@ def xai_retirement(r: Report, f: Facts) -> None:
 
 def session_reset(r: Report, f: Facts) -> None:
     r.section("Session Reset (timers removed Sep 7, 2026)")
-    found = None
-    for path, block in (("session_reset", f.config.get("session_reset")),
-                        ("gateway.session_reset", f.section("gateway").get("session_reset"))):
-        mode = str(block.get("mode") or "").strip().lower() if isinstance(block, dict) else ""
-        if mode in ("idle", "daily", "both"):
-            found = (path, mode)
-            break
+    found = retired_policy(f.config)
     if found is None:
         r.ok("No idle/daily session_reset policy configured")
         return
-    enabled = f.section("plugins").get("enabled")
-    if isinstance(enabled, list) and RESET_PLUGIN in enabled:
+    if plugin_enabled(f.config):
         raise NotBuilt("hermes doctor (with the session reset plugin enabled)")
-    path, mode = found
-    move = "" if path == "session_reset" else " (move the block to top-level session_reset first)"
-    notice = (f"{path}.mode: {mode} is no longer applied: gateway conversations reset only on /new or /reset. "
-              f"To keep idle/daily resets, run `hermes plugins install {RESET_PLUGIN}`{move}.")
-    r.warn(notice)
-    r.manual.append(notice)
+    text = notice(*found)
+    r.warn(text)
+    r.manual.append(text)
 
 
 def dashboard_sign_in(r: Report, f: Facts) -> None:

@@ -23,12 +23,16 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.background import Process
 from hermes.core.ids import SessionId
+from hermes.core.media_delivery import Checked
+from hermes.core.paths import user_home
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
+from hermes.gateway.delivery import footer as footers
 from hermes.gateway.delivery import render
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.voice import TurnSpeech
@@ -46,9 +50,10 @@ from hermes.gateway.types import (
     PlatformMessageId,
     ReplyTarget,
     Sender,
+    SendResult,
 )
 from hermes.rpc import events as ev
-from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
+from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart, Usage
 from hermes.tools.approval.policy import timeout_of
 
 if TYPE_CHECKING:
@@ -70,6 +75,65 @@ class Say:
     text: str
     done: asyncio.Future[None] | None = None
     buttons: Buttons = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+    """An answer the agent produced outside a turn (a `/background` run's), in the session's order: its `MEDIA:`
+    files go out after the text as a turn's final reply sends them; *header* leads what text is left, and *empty*
+    stands in when there is neither text nor a file (`main`'s gateway/run_background.py)."""
+
+    target: ReplyTarget
+    header: str
+    text: str
+    empty: str
+
+
+@dataclass(frozen=True, slots=True)
+class File:
+    """One file for the chat as a document, with its caption, in the session's order (`main`'s `/save` export)."""
+
+    target: ReplyTarget
+    path: Path
+    caption: str
+
+
+@dataclass(slots=True)
+class Later:
+    """What a chat command sends its chat after its reply, from any thread (a `/btw` answer, a `/background` result,
+    a `/save` export): through the conversation's feed, in its order, to that chat, whatever turn runs then.
+
+    A line or result given before the command's own reply is out waits for `replied()` (`main` answers the command
+    first and sends what it finished as a later message); a file goes at once (`main`'s `/save` sends the export
+    before its reply)."""
+
+    loop: asyncio.AbstractEventLoop
+    feed: Feed
+    target: ReplyTarget
+    held: list[Say | Result] | None = field(default_factory=list)   # touched on the loop only
+
+    def line(self, text: str) -> None:
+        self.loop.call_soon_threadsafe(self._push, Say(self.target, text))
+
+    def result(self, header: str, text: str, empty: str) -> None:
+        """An answer the agent produced: its files after the text (`Result`)."""
+        self.loop.call_soon_threadsafe(self._push, Result(self.target, header, text, empty))
+
+    def replied(self) -> None:
+        """The command's own reply is said (on the loop): what waited goes now, in order, and the rest at once."""
+        waiting, self.held = self.held or [], None
+        for item in waiting:
+            self.feed.push(item)
+
+    def _push(self, item: Say | Result) -> None:
+        if self.held is None:
+            self.feed.push(item)
+        else:
+            self.held.append(item)
+
+    def file(self, path: Path, caption: str) -> None:
+        """One file as a document with *caption* (`File`)."""
+        self.loop.call_soon_threadsafe(self.feed.push, File(self.target, path, caption))
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,10 +187,20 @@ class Served:
     drafts: Drafts = Drafts.UNTRIED
     progress: Progress = field(default_factory=Progress)
     reactions: Reactions | None = None
+    started: float = field(default_factory=time.monotonic)
+    held: tuple[Reply, str] | None = None   # the final reply, held until the turn ends to carry the footer
+
+
+def _to_bot(served: Served) -> bool:
+    """The turn answers a known bot (the platform's bot flag, or its `allow_bots` opt-in)."""
+    return served.requester is not None and served.requester.is_bot
 
 
 def text_of(message: Message) -> str:
     return "".join(part.text for part in message.parts if isinstance(part, TextPart))
+
+
+type Item = ev.Event | Say | Result | File | Retarget
 
 
 class Feed:
@@ -134,7 +208,7 @@ class Feed:
         self.runtime = runtime
         self.session = session
         self.streaming = streaming
-        self.queue: asyncio.Queue[ev.Event | Say | Retarget] = asyncio.Queue()
+        self.queue: asyncio.Queue[Item] = asyncio.Queue()
         self.turns: dict[str, Served] = {}
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
@@ -156,7 +230,7 @@ class Feed:
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
-    def push(self, item: ev.Event | Say | Retarget) -> None:
+    def push(self, item: Item) -> None:
         if isinstance(item, ev.TurnStarted):
             self.started_at = time.time()   # as it happens, not when the queue reaches it (the grace window)
         self.pushed += 1
@@ -197,13 +271,13 @@ class Feed:
             self._stepped.set()
             self._stepped = asyncio.Event()
 
-    async def _handle(self, item: ev.Event | Say | Retarget) -> None:
+    async def _handle(self, item: Item) -> None:
         if isinstance(item, Retarget):
             served = self.turns.get(item.turn)
             if served is not None:
                 served.target = item.target
             return
-        if not isinstance(item, Say):
+        if not isinstance(item, Say | Result | File):
             for listener in list(self.listeners):
                 listener(item)
             if self.runtime.hooks.hooks:
@@ -213,6 +287,12 @@ class Feed:
                 lane = self.runtime.lane(target.chat)
                 if lane is not None:
                     await Reply(lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text, final=True)
+            case Result(target, header, text, empty):
+                await self._result(target, header, text, empty)
+            case File(target, path, caption):
+                lane = self.runtime.lane(target.chat)
+                if lane is not None:
+                    await self._attach(lane, target, media.Directive(path, MediaKind.DOCUMENT), caption)
             case ev.TurnStarted(turn=turn, request=request):
                 self._turn_started(turn, request)
             case ev.MessageStarted(turn=turn, message=message):
@@ -233,9 +313,11 @@ class Feed:
                 self.prompts.pop(prompt, None)
                 self.clarified.pop(prompt, None)
             case ev.TurnStopping(turn=turn):
+                if (stopping := self.turns.get(turn)) is not None:
+                    await self._release(stopping, "")
                 self._fence(turn)
-            case ev.TurnFinished(turn=turn, request=request, outcome=outcome, error=error):
-                await self._finished(turn, request, outcome, error)
+            case ev.TurnFinished(turn=turn, request=request, outcome=outcome, error=error, usage=usage):
+                await self._finished(turn, request, outcome, error, usage)
             case ev.Notice(level=level, text=text):
                 await self._notice(level, text)
             case ev.ProcessChanged(process=process):
@@ -270,7 +352,7 @@ class Feed:
     async def _tool(self, turn: str, name: str, arguments: str) -> None:
         """A progress line for the call, where the platform shows them (`display.tool_progress`)."""
         served = self.turns.get(turn)
-        if served is None:
+        if served is None or _to_bot(served):
             return
         display = self.runtime.display(served.target.chat)
         if display.tool_progress == "off" or not served.lane.caps.edit:   # `main`: no edits, no progress
@@ -327,6 +409,13 @@ class Feed:
             served.shown = True
         if text:
             reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
+            final = not has_calls and not files and message.display_kind not in ("failed_turn", "hidden")
+            if final and not reply.parts and self.runtime.footer(served.target.chat).enabled:
+                # `main` appends the footer to the final reply it sends: hold it for the turn's end (an earlier
+                # reply held so goes out as it was)
+                await self._release(served, "")
+                served.held, served.shown, served.speech.reply = (reply, text), True, text
+                return
             if await reply.show(text, final=True):
                 served.shown = True
                 if not has_calls and not files and message.display_kind not in ("failed_turn", "hidden"):
@@ -340,19 +429,53 @@ class Feed:
                 served.shown = True
 
     async def _send_file(self, served: Served, directive: media.Directive, caption: str | None) -> bool:
-        """One file as the platform sends that kind (a document where it has no such kind)."""
-        caps = served.lane.caps
+        return await self._attach(served.lane, served.target, directive, caption)
+
+    async def _attach(self, lane: Lane, target: ReplyTarget, directive: media.Directive, caption: str | None) -> bool:
+        """One file as the platform sends that kind (a document where it has no such kind), and only as it was when it
+        was checked: a retry after a refusal re-checks it, and a file rewritten meanwhile is not sent (harness item 65;
+        `main` reopens the path on each attempt and sends whatever is there)."""
+        caps = lane.caps
         kind = directive.kind if directive.kind in caps.files else MediaKind.DOCUMENT
+        failed = Reply(lane, target, key=f"say:{time.monotonic_ns()}")
         if kind not in caps.files:
-            await self._say(served, texts.MEDIA_FAILED.format(kind=directive.kind.value))
+            await failed.show(texts.MEDIA_FAILED.format(kind=directive.kind.value), final=True)
             return False
-        out = Outbound(served.target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
-        result = await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
+        try:
+            checked = await asyncio.to_thread(Checked.of, directive.path)
+        except OSError as error:
+            log.warning("%s: reading %s to send it failed: %s", target.chat.platform, directive.path, error)
+            await failed.show(texts.MEDIA_FAILED.format(kind=kind.value), final=True)
+            return False
+        out = Outbound(target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
+
+        async def send() -> SendResult:
+            if not await asyncio.to_thread(checked.unchanged):
+                return SendResult.refused("the file changed after it was checked")
+            return await lane.adapter.send(out)
+
+        result = await lane.write(send, target.chat)
         if result.outcome is not Outcome.OK:
-            log.warning("%s: sending %s failed: %s", served.target.chat.platform, directive.path, result.error)
-            await self._say(served, texts.MEDIA_FAILED.format(kind=kind.value))
+            log.warning("%s: sending %s failed: %s", target.chat.platform, directive.path, result.error)
+            await failed.show(texts.MEDIA_FAILED.format(kind=kind.value), final=True)
             return False
         return True
+
+    async def _result(self, target: ReplyTarget, header: str, text: str, empty: str) -> None:
+        """`main`'s background delivery: the text with its header, else the empty words when no file either, then
+        each file."""
+        lane = self.runtime.lane(target.chat)
+        if lane is None:
+            return
+        files: list[media.Directive] = []
+        if "MEDIA:" in text or "[[" in text:
+            files, text = await asyncio.to_thread(media.directives, text, home=self.runtime.home,
+                                                  policy=self.runtime.settings.media)
+        if text.strip() or not files:
+            words = header + text if text.strip() else header + empty
+            await Reply(lane, target, key=f"say:{time.monotonic_ns()}").show(words, final=True)
+        for directive in files:
+            await self._attach(lane, target, directive, None)
 
     async def _prompt(self, prompt: Prompt) -> None:
         served = self.turns.get(prompt.turn)
@@ -411,7 +534,30 @@ class Feed:
         if served is not None and served.reactions is not None:
             self._react(served, None)   # stopped: neither done nor failed (`main`: CANCELLED clears it)
 
-    async def _finished(self, turn: str, request: str, outcome: str, error: str | None) -> None:
+    async def _release(self, served: Served, footer: str) -> None:
+        """Show the reply held for the footer, with *footer* under it when there is one."""
+        if served.held is None:
+            return
+        (reply, text), served.held = served.held, None
+        if not await reply.show(f"{text}\n\n{footer}" if footer else text, final=True) and reply.failed:
+            await self._say(served, texts.DELIVERY_FAILED)
+
+    async def _footer(self, served: Served, usage: Usage) -> str:
+        """The footer line for a turn that answered, "" when it is off or has nothing to show (`main`
+        `_hmwa_runtime_footer_line`)."""
+        settings = self.runtime.footer(served.target.chat)
+        if not settings.enabled or _to_bot(served):
+            return ""
+        try:
+            info = await asyncio.to_thread(self.runtime.app.services.engine.info, live_session(self.session), None)
+        except (KeyError, OSError):
+            return ""
+        home = user_home(self.runtime.environ)
+        return footers.line(settings.fields, model=info.model, context_tokens=usage.context_tokens,
+                            context_window=info.context_window, cwd=Path(info.cwd) if info.cwd else None,
+                            seconds=time.monotonic() - served.started, home=Path(home) if home else None)
+
+    async def _finished(self, turn: str, request: str, outcome: str, error: str | None, usage: Usage) -> None:
         served = self.turns.pop(turn, None)
         self.messages = {m: t for m, t in self.messages.items() if t != turn}
         if served is None:
@@ -426,6 +572,11 @@ class Feed:
         if served.typing is not None:
             served.typing.cancel()
         await self._show_progress(served)
+        footer = await self._footer(served, usage) if outcome == "answered" and served.shown else ""
+        if served.held is not None:
+            await self._release(served, footer)
+        elif footer:   # the reply streamed (or went as files): `main` sends the footer as a message of its own
+            await self._say(served, footer)
         bubble = served.progress.bubble
         if (outcome == "answered" and bubble is not None
                 and self.runtime.display(served.target.chat).cleanup_progress):
@@ -460,7 +611,7 @@ class Feed:
         while a turn runs (compaction progress) stays in the log, as `main`'s chat filter kept it,
         unless `compression.progress_notices` is on."""
         served, text = self.last, text.strip()
-        if served is None or not text:
+        if served is None or not text or _to_bot(served):
             return
         display = self.runtime.display(served.target.chat)
         if level == "info" and self.turns:
@@ -480,7 +631,7 @@ class Feed:
         platform's `display.background_process_notifications` (`main`'s process watcher). One the model is told
         about (`notify`) is reported by the model's own turn, so the chat gets no separate line."""
         served = self.last
-        if served is None or not process.finished or process.notify:
+        if served is None or not process.finished or process.notify or _to_bot(served):
             return
         text = render.process_finished(process, self.runtime.display(served.target.chat).processes)
         if text:
@@ -491,6 +642,8 @@ class Feed:
             text, final=True)
 
     async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
+        if _to_bot(served):   # a known bot gets the model's reply and nothing else (`main` bot_peer_notices)
+            return
         await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,
                                                                                                         final=True)
 

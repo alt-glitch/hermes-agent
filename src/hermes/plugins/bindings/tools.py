@@ -7,7 +7,7 @@ and reported, never an override (`main` gated overrides and was bypassed twice: 
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -83,18 +83,23 @@ def plugin_toolsets(plugins: Plugins) -> tuple[PluginToolset, ...]:
     from hermes.tools.toolsets import PluginToolset
 
     keys: dict[str, list[str]] = {}
-    for _entry, tool in plugins.each_enabled(lambda m: m.tools):
+    described: dict[str, str] = {}
+    for entry, tool in plugins.each_enabled(lambda m: m.tools):
         keys.setdefault(tool.toolset, []).append(tool.name)
-    return tuple(PluginToolset(key, key, tuple(names)) for key, names in keys.items())
+        assert entry.manifest is not None
+        described.setdefault(tool.toolset, entry.manifest.description)   # the first plugin that names it
+    return tuple(PluginToolset(key, key, tuple(names), description=described[key]) for key, names in keys.items())
 
 
-def plugin_table(home: Home, environ: Mapping[str, str]) -> Table:
-    """Expose shipped rows once, plus toolsets from this profile's enabled plugins."""
+def plugin_table(home: Home, environ: Mapping[str, str], *, registered: Iterable[tuple[str, str]] = ()) -> Table:
+    """Expose shipped rows once, plus toolsets from this profile's enabled plugins. *registered*: the
+    `(toolset, tool)` pairs of the spec rows, so a toolset lists the tools that register into it."""
     from hermes.plugins.runtime.discover import has_any
     from hermes.plugins.runtime.host import Plugins
     from hermes.tools.toolsets import Table
 
-    table = Table.load()
+    registered = tuple(registered)
+    table = Table.load(registered=registered)
     if not has_any(home):
         return table
     host = Plugins.open(home, environ)
@@ -103,7 +108,7 @@ def plugin_table(home: Home, environ: Mapping[str, str]) -> Table:
         extra = [t for t in plugin_toolsets(host) if t.key not in bundled]
     finally:
         host.close()
-    return Table.load(plugins=(*table.plugins, *extra)) if extra else table
+    return Table.load(registered=registered, plugins=(*table.plugins, *extra)) if extra else table
 
 
 def _browser_mask(ctx: ToolContext, text: str) -> str:

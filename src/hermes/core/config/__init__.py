@@ -23,6 +23,7 @@ __all__ = [
     "schema",
     "secret_refs",
     "section",
+    "session_reset",
     "store",
     "table",
     "upgrade",

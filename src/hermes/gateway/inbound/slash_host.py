@@ -10,21 +10,23 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.views import KanbanSection
 from hermes.gateway.inbound.routing import live_session
+from hermes.gateway.keys import single_principal
 from hermes.gateway.process.updates import marker
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
-from hermes.slash import Surface, bind, groups
+from hermes.slash import Effect, Surface, bind, dispatch, groups, plugin_command, split
 
 if TYPE_CHECKING:
+    from hermes.gateway.delivery.feed import Later
     from hermes.gateway.process.runtime import Runtime
     from hermes.gateway.types import Inbound
-    from hermes.slash.reply import Confirm
+    from hermes.slash.reply import Confirm, Pick, Reply
     from hermes.slash.skills import ChatSkill
 
 _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
@@ -51,9 +53,12 @@ class GatewayHost(ServerHost):
         self._runtime = runtime
         self.admin = admin   # the sender may change profile-wide settings (`slash_access`, main's re-check)
         self.inbound = inbound
-        # a line for the chat that sent the command, later and from any thread (`chat_commands._deliverer`)
+        # what the command sends the chat that sent it, later and from any thread (`feed.Later`): a line, an answer
+        # the agent produced (its files after its text), a file as a document
         self.deliver: Callable[[str], None] | None = None
         self.side_source = platform
+        self.deliver_result: Callable[[str, str, str], None] | None = None
+        self.send_file: Callable[[Path, str], None] | None = None
         self.set_setting("page_size", _PAGE.get(platform, 20))
         self.set_setting("busy_input_mode", runtime.settings.busy_mode)
 
@@ -104,6 +109,32 @@ class GatewayHost(ServerHost):
         updates.start(launch, marker(inbound.chat, inbound.sender.id, key, inbound.message_id,
                                      self._runtime.home.profile.name))
 
+    def chat_yolo(self) -> bool:
+        """Whether this chat's `/yolo` bypass is on: stored on its route, or on in its open conversation (`main`'s
+        `_handle_yolo_command` reads both: after a restart only the stored flag is set)."""
+        if self.inbound is None:
+            return False
+        key = self._runtime.router.resolve(self.inbound.chat, self.inbound.sender)
+        opened = self._session is not None and self._services.engine.peek(self._session)
+        return self._runtime.router.yolo(key) is True or bool(opened and opened.tool_state.approvals.yolo)
+
+    def set_chat_yolo(self, on: bool) -> None:
+        """Turn this chat's `/yolo` bypass *on* or off: stored on its route first (a restart keeps it, and a turn
+        restoring meanwhile never revives what is being turned off), then on its open conversation (`main`'s
+        `toggle_session_yolo`). The route is made when the chat has none yet (a first-message `/yolo`)."""
+        if self.inbound is None:
+            return
+        route = self._runtime.router.route(self.inbound.chat, self.inbound.sender, self.inbound.message_id)
+        self._runtime.router.set_yolo(route.key, on)
+        if (opened := self._services.engine.peek(route.live_session)) is not None:
+            opened.tool_state.approvals.yolo = on
+
+    def single_principal(self) -> bool:
+        """Whether this chat's conversation is its sender's alone, so a session-wide bypass reaches nobody else
+        (`keys.single_principal`; `main` refuses `/yolo` on in a shared chat)."""
+        return self.inbound is not None and single_principal(self.inbound.chat, self.inbound.sender,
+                                                             self._runtime.router.policy)
+
     def subscribe(self, task: str, board: str | None) -> bool:
         """`main`'s gateway `_kanban_auto_subscribe`: this chat follows a card created from it (notify and wake),
         unless `kanban.auto_subscribe_on_create` is off; a subscription it already has keeps its delivery mode."""
@@ -152,18 +183,39 @@ def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, 
     return chat_command(host, platform, "/" + name, args)
 
 
-def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
-        *, running: bool, admin: bool = False,
-        deliver: Callable[[str], None] | None = None) -> tuple[str, str | None, Confirm | None]:
-    """The reply to the command, a message to send as the chat's next turn (`/retry`, a setup
-    question), and the question to ask before a destructive command runs. *deliver* sends the chat a line
-    later (what a command finishes after its reply)."""
-    from hermes.slash import Effect, dispatch
+type Ran = tuple[str, str | None, Confirm | None, Pick | None]
 
+
+def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
+        *, running: bool, admin: bool = False, deliver: Later | None = None,
+        picked: Sequence[str] | None = None) -> Ran:
+    """The reply to the command, a message to send as the chat's next turn (`/retry`, a setup
+    question), the question to ask before a destructive command runs, and the choice it needs before it can answer.
+    *deliver* sends the chat what the command finishes after its reply. *picked*: the chat asks a command's
+    choices (`slash.Pick`) and these are the answers so far; None: a command that would ask answers as if
+    cancelled."""
+    host = _host(runtime, inbound, session, running=running, admin=admin, deliver=deliver)
+    return _ran(dispatch(text, host, TABLE, picked=picked), inbound.chat.platform)
+
+
+def run_plugin(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
+               *, running: bool, admin: bool = False, deliver: Later | None = None,
+               picked: Sequence[str] | None = None) -> Ran | None:
+    """`run` for an enabled plugin's `/command` (`main` dispatches a plugin's registered commands in chats); None
+    when no plugin owns the word."""
+    host = _host(runtime, inbound, session, running=running, admin=admin, deliver=deliver)
+    word, args = split(text)
+    reply = plugin_command(word, args, host, picked)
+    return None if reply is None else _ran(reply, inbound.chat.platform)
+
+
+def _host(runtime: Runtime, inbound: Inbound, session: SessionId, *, running: bool, admin: bool,
+          deliver: Later | None) -> GatewayHost:
     runtime.app.services.engine.modules.load()
     chat = inbound.chat
     host = GatewayHost(runtime, chat.platform, session, running=running, admin=admin, inbound=inbound)
-    host.deliver = deliver
+    if deliver is not None:
+        host.deliver, host.deliver_result, host.send_file = deliver.line, deliver.result, deliver.file
     host.environ = {
         **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
         "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",
@@ -171,9 +223,13 @@ def run(runtime: Runtime, inbound: Inbound, session: SessionId, text: str,
         "HERMES_SESSION_USER_ID": (inbound.sender.id if inbound.sender else None) or "",
         "HERMES_SESSION_SCOPE_ID": chat.scope_id or "",
     }
-    reply = dispatch(text, host, TABLE)
+    return host
+
+
+def _ran(reply: Reply, platform: str) -> Ran:
     seed = reply.payload if reply.effect is Effect.SUBMIT else None
-    return mentions(reply.plain().strip("\n"), chat.platform), seed, reply.confirm
+    pick = reply.pick if reply.effect is Effect.PICK else None
+    return mentions(reply.plain().strip("\n"), platform), seed, reply.confirm, pick
 
 
 def mentions(text: str, platform: str) -> str:
