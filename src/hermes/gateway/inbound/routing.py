@@ -229,6 +229,31 @@ class Router:
                 self.routes.end(old, RESET_REASON, at)
             return old, self._make(key, chat, sender, message_id, fresh_reset=True)
 
+    def yolo(self, key: str) -> bool | None:
+        """The chat's `/yolo` bypass as its route stores it: on, off, or None when nobody toggled it (the launch
+        policy holds). `main`'s tri-state `yolo_toggle`; a route written before it has only `yolo`, whose False also
+        meant "never toggled", so only its True counts (gateway/session.py `SessionEntry.from_dict`)."""
+        stored = self.routes.get(self.scope, key)
+        if stored is None:
+            return None
+        if "yolo_toggle" in stored:
+            toggle = stored["yolo_toggle"]
+            return toggle if isinstance(toggle, bool) else None
+        return True if stored.get("yolo") is True else None
+
+    def set_yolo(self, key: str, on: bool | None) -> bool:
+        """Store the chat's `/yolo` bypass on its route (`main`'s `set_session_yolo`), so a restart keeps it; False
+        when the chat has no route."""
+        with self._lock:
+            stored = self.routes.get(self.scope, key)
+            if stored is None:
+                return False
+            changed = {**stored, "yolo": on is True, "yolo_toggle": on,
+                       "updated_at": datetime.datetime.now().isoformat()}
+            self.routes.put(self.scope, key, changed, datetime.datetime.now().timestamp())
+            self._write_mirror()
+            return True
+
     def _fill_origin(self, key: str, stored: dict[str, Any], chat: ChatRef, sender: Sender) -> None:
         """A route saved without its origin gets the first chat that uses it (`main` does the same,
         gateway/session.py:1157), so a later collision under its label can be told apart."""

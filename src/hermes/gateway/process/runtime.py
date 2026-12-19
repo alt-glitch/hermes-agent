@@ -65,6 +65,7 @@ from hermes.store.db import StoreError
 from hermes.store.delegations import DelegationLedger
 
 if TYPE_CHECKING:
+    from hermes.agent import Session
     from hermes.core.home import Home
     from hermes.core.i18n import Strings
     from hermes.gateway.adapter import Adapter
@@ -638,8 +639,9 @@ class Runtime:
             if self.closing:   # restarting: the next process sends it from the ledger
                 return None
             self.feed(route.session)
+            yolo = await asyncio.to_thread(self._restore_yolo, route)
             send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
-                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd,
+                        create=NewSession(source=inbound.chat.platform, cwd=self.cwd, yolo=yolo is True,
                                           project_files=not self._skips_context_files(inbound.chat.platform)),
                         skill=skill,
                         attachments=tuple(AttachmentId(a) for a in attachments), hold=hold)
@@ -669,6 +671,25 @@ class Runtime:
             self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
         return receipt
+
+    def _restore_yolo(self, route: Route) -> bool | None:
+        """The chat's stored `/yolo` bypass, applied to its conversation before each message, as `main` restores
+        the routing entry's value at every turn (`restore_gateway_yolo`: off included, so a restart never
+        revives a bypass the chat turned off); None, nobody toggled it, leaves the conversation as it is. A
+        conversation not open yet gets it when it is opened (a stored one) or created (`NewSession.yolo`)."""
+        on = self.router.yolo(route.key)
+        if on is None:
+            return None
+        engine = self.app.services.engine
+
+        def apply(session: Session) -> None:
+            session.tool_state.approvals.yolo = on
+
+        if (opened := engine.peek(route.live_session)) is not None:
+            apply(opened)
+        elif self.app.services.catalog.get(route.live_session) is not None:
+            engine.use(route.live_session, apply)
+        return on
 
     def _skips_context_files(self, platform: str) -> bool:
         """`gateway.platforms.<platform>.skip_context_files`: this platform's conversations read no project

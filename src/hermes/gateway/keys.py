@@ -111,6 +111,26 @@ def session_key(chat: ChatRef, sender: Sender, policy: KeyPolicy, profile: str) 
     return address(chat, sender, policy).label(profile)
 
 
+# DM "chats" every caller shares (one inbox per platform), and chat types whose one sender id stands for any caller.
+_BROADCAST_DM = frozenset({"ntfy", "raft", "a2a"})
+_NON_PERSONAL = frozenset({"webhook"})
+
+
+def single_principal(chat: ChatRef, sender: Sender, policy: KeyPolicy) -> bool:
+    """Whether the chat's conversation belongs to *sender* alone, so its session-wide security state (the `/yolo`
+    bypass) reaches nobody else (`main`'s `is_single_principal_session`: the key's isolation rules, plus the chats
+    keyed per chat that are not one person's)."""
+    if chat.shared or chat.chat_type.value in _NON_PERSONAL:
+        return False
+    participant = sender.id_alt or sender.id
+    if chat.is_dm:
+        return chat.platform not in _BROADCAST_DM and bool(chat.chat_id or participant)
+    if not participant:
+        return False
+    thread = chat.thread_id or chat.prospective_thread_id
+    return policy.group_per_user and (policy.thread_per_user or not thread)
+
+
 def isolates_sender(chat: ChatRef, policy: KeyPolicy) -> bool:
     """Whether the sender's id is part of the conversation's identity."""
     return address(chat, Sender(ids.user_id("-")), policy).participant is not None

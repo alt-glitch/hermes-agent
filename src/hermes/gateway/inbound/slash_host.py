@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.config.views import KanbanSection
 from hermes.gateway.inbound.routing import live_session
+from hermes.gateway.keys import single_principal
 from hermes.gateway.process.updates import marker
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
@@ -93,6 +94,32 @@ class GatewayHost(ServerHost):
         key = self._runtime.router.resolve(inbound.chat, inbound.sender)
         updates.start(launch, marker(inbound.chat, inbound.sender.id, key, inbound.message_id,
                                      self._runtime.home.profile.name))
+
+    def chat_yolo(self) -> bool:
+        """Whether this chat's `/yolo` bypass is on: stored on its route, or on in its open conversation (`main`'s
+        `_handle_yolo_command` reads both: after a restart only the stored flag is set)."""
+        if self.inbound is None:
+            return False
+        key = self._runtime.router.resolve(self.inbound.chat, self.inbound.sender)
+        opened = self._session is not None and self._services.engine.peek(self._session)
+        return self._runtime.router.yolo(key) is True or bool(opened and opened.tool_state.approvals.yolo)
+
+    def set_chat_yolo(self, on: bool) -> None:
+        """Turn this chat's `/yolo` bypass *on* or off: stored on its route first (a restart keeps it, and a turn
+        restoring meanwhile never revives what is being turned off), then on its open conversation (`main`'s
+        `toggle_session_yolo`). The route is made when the chat has none yet (a first-message `/yolo`)."""
+        if self.inbound is None:
+            return
+        route = self._runtime.router.route(self.inbound.chat, self.inbound.sender, self.inbound.message_id)
+        self._runtime.router.set_yolo(route.key, on)
+        if (opened := self._services.engine.peek(route.live_session)) is not None:
+            opened.tool_state.approvals.yolo = on
+
+    def single_principal(self) -> bool:
+        """Whether this chat's conversation is its sender's alone, so a session-wide bypass reaches nobody else
+        (`keys.single_principal`; `main` refuses `/yolo` on in a shared chat)."""
+        return self.inbound is not None and single_principal(self.inbound.chat, self.inbound.sender,
+                                                             self._runtime.router.policy)
 
     def subscribe(self, task: str, board: str | None) -> bool:
         """`main`'s gateway `_kanban_auto_subscribe`: this chat follows a card created from it (notify and wake),

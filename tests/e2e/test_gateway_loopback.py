@@ -421,6 +421,50 @@ def test_stop_ends_the_background_processes_this_chat_started(gateway, tmp_path:
     assert _answered(chat, chat.send("/stop"))["text"] == "No active task to stop."
 
 
+def _route_yolo(home: Path, toggle: bool) -> None:
+    """Write a chat's `/yolo` on its route as `main` stores it (gateway/session.py `SessionEntry.to_dict`)."""
+    with sqlite3.connect(home / "state.db") as db:
+        changed = db.execute("UPDATE gateway_routing SET entry_json = json_set(entry_json, '$.yolo', json(?),"
+                             " '$.yolo_toggle', json(?))", ("true" if toggle else "false",) * 2).rowcount
+    assert changed == 1
+
+
+def test_a_chats_yolo_on_its_route_holds_across_restarts_off_included(gateway, tmp_path: Path) -> None:
+    """`main` keeps a chat's `/yolo` on its routing entry (`yolo_toggle`) and restores it before every turn
+    (`restore_gateway_yolo`, off included): a home that had the bypass on in `main` runs a flagged command without
+    asking after the upgrade; turned off, the same command is asked about again."""
+    doomed = tmp_path / "doomed"
+    remove = {"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {doomed}"}}]}
+    chat, _log = gateway([{"text": "hello"}, remove, {"text": "removed"}, remove, {"text": "asked"}],
+                         "approvals:\n  mode: manual\n  timeout: 5\n")
+    chat.send("hi")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "hello")
+    home = tmp_path / "home"
+    for proc in gateway.procs:
+        proc.terminate()
+        proc.wait(timeout=20)
+
+    doomed.mkdir()
+    _route_yolo(home, True)
+    chat = gateway.relaunch()
+    chat.send("remove it", message="after-first-restart")   # a new connection numbers from m1 again
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "removed")
+    assert not doomed.exists()
+    assert not [f for f in chat.frames if f["op"] == "send" and f.get("buttons")]
+    gateway.procs[-1].terminate()
+    gateway.procs[-1].wait(timeout=20)
+
+    doomed.mkdir()
+    _route_yolo(home, False)
+    chat = gateway.relaunch()
+    chat.send("remove it again", message="after-second-restart")
+    card = chat.until(lambda f: f["op"] == "send" and bool(f.get("buttons")))
+    assert any(data.startswith("ea:once:") for row in card["buttons"] for _label, data in row)
+    chat.send("/deny")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "asked")
+    assert doomed.exists()
+
+
 def test_tool_progress_lines_then_the_answer(gateway) -> None:
     """A platform of `main`'s high display tier shows each tool call as a progress line (one
     message, edited as calls accumulate), the terminal command as a code block, before the answer."""
