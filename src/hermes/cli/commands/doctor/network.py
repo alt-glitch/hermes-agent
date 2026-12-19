@@ -12,6 +12,7 @@ import concurrent.futures
 import errno
 import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -115,8 +116,6 @@ def refuse_unbuilt(f: Facts) -> None:
         if any(f.env_value(n) for n in names) and ("googleapis.com" in base or base.rstrip("/").endswith("/anthropic")
                                                    or (base_env == "AZURE_FOUNDRY_BASE_URL")):
             raise NotBuilt("hermes doctor (a provider probe on an Anthropic, Azure or Google surface)")
-        if any(f.env_value(n).startswith("sk-kimi-") for n in names) or "api.kimi.com" in base:
-            raise NotBuilt("hermes doctor (with a Kimi Code key: its probe)")
 
 
 def connectivity(r: Report, f: Facts) -> None:
@@ -246,8 +245,13 @@ def _keyed(f: Facts, http: Http, name: str, names: tuple[str, ...], default: str
     if not has_models:
         return Probed((Line(Kind.OK, label, "(key configured)"),))
     base = f.env_value(base_env) if base_env else ""
+    if not base and key.startswith("sk-kimi-"):
+        base = KIMI_CODE   # a Kimi Code key is asked on its own OpenAI-compatible surface (main's _apikey_request)
+    kimi = _host_is(base, "api.kimi.com")
+    if kimi and base.rstrip("/").endswith("/coding"):
+        base = base.rstrip("/") + "/v1"   # /coding alone has no /models
     url = base.rstrip("/") + "/models" if base else default
-    headers = {"Authorization": f"Bearer {key}"}
+    headers = {"Authorization": f"Bearer {key}", **({"User-Agent": "claude-code/0.1.0"} if kimi else {})}
     answer = http.get(url or "", headers)
     if name == "Alibaba/DashScope" and not base and answer.status == 401:
         answer = http.get("https://dashscope.aliyuncs.com/compatible-mode/v1/models", headers)
@@ -258,6 +262,15 @@ def _keyed(f: Facts, http: Http, name: str, names: tuple[str, ...], default: str
     if answer.status == 200:
         return Probed((Line(Kind.OK, label),))
     return Probed((Line(Kind.WARN, label, f"(HTTP {answer.status})"),))
+
+
+KIMI_CODE = "https://api.kimi.com/coding/v1"
+
+
+def _host_is(url: str, domain: str) -> bool:
+    """main's base_url_host_matches: the URL's host is *domain* or under it."""
+    host = (urllib.parse.urlsplit(url if "://" in url else f"//{url}").hostname or "").rstrip(".")
+    return bool(host) and (host == domain or host.endswith("." + domain))
 
 
 def _github(f: Facts, http: Http) -> Probed:
