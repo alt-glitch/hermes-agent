@@ -1833,6 +1833,12 @@ DISPLAY_RELEASE = Method("display.lease.release", dt.DisplayChange, dt.DisplaySt
                          "Hand this display back to the agent.", Lane.WRITE)
 DISPLAY_PASTE = Method("display.paste", dt.DisplayPaste, Ok, "Paste plain text while holding control.", Lane.WRITE)
 DISPLAY_INPUT = Method("display.input", dt.DisplayInput, Ok, "Send input while holding control.", Lane.WRITE)
+DISPLAY_INSTALL_PLAN = Method("display.installPlan", Empty, dt.DisplayInstallPlan,
+                              "What installing the Screen's packages on the gateway host would run.")
+DISPLAY_INSTALL = Method("display.install", dt.StartDisplayInstall, dt.DisplayInstallPlan,
+                         "Install the Screen's packages on the gateway host.", Lane.WRITE)
+DISPLAY_INSTALL_LOG = Method("display.installLog", dt.ReadDisplayInstall, dt.DisplayInstallLog,
+                             "Read the Screen install's output.")
 
 
 # Profiles.
@@ -3106,7 +3112,8 @@ METHODS: tuple[Method, ...] = (
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
-    DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
+    DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE, DISPLAY_INSTALL_PLAN, DISPLAY_INSTALL,
+    DISPLAY_INSTALL_LOG,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, BOTS_DELIVERIES, BOT_RELAY_ROSTER, BOT_RELAY_DRAIN, BOT_RELAY_DELIVER,
     BOT_RELAY_REPLY, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST,
     GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD, GROUPS_RETRY, GROUPS_DISCARD, GROUPS_APPROVE,

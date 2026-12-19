@@ -24,13 +24,14 @@ from typing import TYPE_CHECKING
 from hermes.core.config.store import Config
 from hermes.core.config.views import BotDesktopSection
 from hermes.core.profiles.ownership import ProfileOwner
-from hermes.tools.desktop.screen.process import DisplayError, Process
+from hermes.tools.desktop.screen.process import DisplayError, MissingPackages, Process
 from hermes.tools.desktop.screen.resources import Memory, memory
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
 
-__all__ = ["Display", "DisplayError", "Memory", "agent_action", "memory", "options"]
+__all__ = ["Display", "DisplayError", "Memory", "MissingPackages", "agent_action", "check_placement", "memory",
+           "options"]
 
 class _Displays:
     """The agent screen of each profile in this process: the desktop's viewer (the RPC server) and the agent's
@@ -66,7 +67,9 @@ class _Displays:
 DISPLAYS = _Displays()
 
 
-def _placement(config: Config, environ: Mapping[str, str]) -> None:
+def check_placement(config: Config, environ: Mapping[str, str]) -> None:
+    """Refused (DisplayError) when this profile's Screen cannot run on this gateway host: a bad placement setting, or a
+    terminal sandbox, whose desktop would have to run inside it."""
     from hermes.tools.exec import PolicyError, policy
 
     settings = config.view(BotDesktopSection)
@@ -86,9 +89,11 @@ def _placement(config: Config, environ: Mapping[str, str]) -> None:
 
 
 def options(config: Config, environ: Mapping[str, str], *, resources: Memory | None = None) -> tuple[int, int, float]:
-    _placement(config, environ)
-    if sys.platform != "linux" or not shutil.which("Xvfb", path=os.defpath):
+    check_placement(config, environ)
+    if sys.platform != "linux":
         raise DisplayError("Screen needs a Linux gateway with Xvfb, libXtst and Pillow XCB support.")
+    if not shutil.which("Xvfb", path=os.defpath):
+        raise MissingPackages("Screen needs a Linux gateway with Xvfb, libXtst and Pillow XCB support.")
     settings = config.view(BotDesktopSection)
     invalid = {issue.path for issue in settings.problems}
     size = settings.geometry
@@ -313,7 +318,7 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
     """A driver started on one display must never silently migrate to another."""
     # Resolve policy before considering liveness. A stopped Screen cannot make the
     # user's terminal boundary disappear.
-    _placement(ctx.config, ctx.environ)
+    check_placement(ctx.config, ctx.environ)
     if ctx.state.profile_owner is None:
         ctx.state.profile_owner = ProfileOwner.bind(ctx.home.path)
     owner = ctx.state.profile_owner

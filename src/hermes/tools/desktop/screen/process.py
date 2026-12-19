@@ -17,6 +17,10 @@ class DisplayError(RuntimeError):
     """A recoverable Screen startup, ownership or transport error."""
 
 
+class MissingPackages(DisplayError):
+    """This Linux host lacks the Screen's own packages (Xvfb, XTest): `display.install` can add them."""
+
+
 class Process:
     def __init__(self, width: int, height: int) -> None:
         self.width, self.height = width, height

@@ -1,4 +1,5 @@
-"""A Screen belongs to the authenticated gateway profile. Only its lease holder may send input."""
+"""A Screen belongs to the authenticated gateway profile. Only its lease holder may send input. Its packages can be
+installed on the gateway host from the pane (main's `display.install`)."""
 
 import base64
 import json
@@ -13,6 +14,7 @@ from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.tools.desktop import screen
+from hermes.tools.desktop.screen.install import Installer, InstallRefused, running_as_root
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -29,15 +31,22 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.DISPLAY_INPUT)(send)
     handlers.add(m.DISPLAY_PASTE)(paste)
     handlers.add(m.DISPLAY_DETACH)(detach)
+    handlers.add(m.DISPLAY_INSTALL_PLAN)(install_plan)
+    handlers.add(m.DISPLAY_INSTALL)(install)
+    handlers.add(m.DISPLAY_INSTALL_LOG)(install_log)
+
+
+def _viewer(call: Call[Services]) -> None:
+    # The socket's profile binding grants access. Loopback constrains transport,
+    # never identity: an authenticated user may also reach it through a tunnel.
+    if not (call.connection.authenticated_socket and call.connection.loopback):
+        raise Fail("unsupported", "Screen requires an authenticated gateway on loopback or through a secure tunnel.")
 
 
 @contextmanager
 def _access(call: Call[Services]) -> Generator[screen.Display]:
     conn, services = call.connection, call.services
-    # The socket's profile binding grants access. Loopback constrains transport,
-    # never identity: an authenticated user may also reach it through a tunnel.
-    if not (conn.authenticated_socket and conn.loopback):
-        raise Fail("unsupported", "Screen requires an authenticated gateway on loopback or through a secure tunnel.")
+    _viewer(call)
     with services.screen_lock:
         if services.screen is None:
             if problem := services.profile_owner.problem():
@@ -74,19 +83,21 @@ def _status(display: screen.Display, call: Call[Services]) -> dt.DisplayStatus:
     ours = display.human is call.connection
     # A running screen has already been allocated. Avoid polling procfs on every live frame.
     resources = screen.memory() if process is None else None
-    blocker = None
+    blocker, installable = None, False
     if resources is not None:
         try:
             _options(call, resources)
         except Unreadable:
             blocker = "Check config.yaml before choosing the Screen host."
+        except screen.MissingPackages as error:
+            blocker, installable = str(error), True
         except screen.DisplayError as error:
             blocker = str(error)
     return dt.DisplayStatus(generation=display.generation, running=bool(process),
                             control="agent" if display.human is None else "self" if ours else "other",
                             width=process.width if process else 0, height=process.height if process else 0,
                             blocker=blocker, memory_available_mb=resources.available_mb if resources else None,
-                            memory_limit_mb=resources.limit_mb if resources else None)
+                            memory_limit_mb=resources.limit_mb if resources else None, installable=installable)
 
 
 def status(call: Call[Services], params: m.Empty) -> dt.DisplayStatus:
@@ -180,3 +191,51 @@ def paste(call: Call[Services], params: dt.DisplayPaste) -> m.Ok:
         if display.send("paste " + base64.b64encode(data).decode("ascii")) != "ok":
             raise Fail("unsupported", "Pasting on this private display requires Tk on the gateway.")
         return m.Ok()
+
+
+# Installing the Screen's packages on the gateway host (main's tui_gateway/methods_display.py `display.install`).
+
+def _installer(call: Call[Services]) -> Installer:
+    _viewer(call)
+    services = call.services
+    with services.screen_lock:
+        if services.screen_install is None:
+            services.screen_install = Installer(services.home.path, config_files.environ(services.home),
+                                                root=running_as_root())
+        return services.screen_install
+
+
+def _placement_refusal(call: Call[Services]) -> str | None:
+    """main refuses the gateway-host install when the profile's screen lives in the terminal's sandbox."""
+    env = config_files.environ(call.services.home)
+    try:
+        screen.check_placement(config_files.store(call.services.home).load(lookup=env.get), env)
+    except Unreadable:
+        return "Check config.yaml before choosing the Screen host."
+    except screen.DisplayError as error:
+        return str(error)
+    return None
+
+
+def install_plan(call: Call[Services], params: m.Empty) -> dt.DisplayInstallPlan:
+    installer = _installer(call)
+    found = installer.plan()
+    return dt.DisplayInstallPlan(command=found.command, needs_password=found.needs_password,
+                                 refusal=_placement_refusal(call) or found.refusal,
+                                 running=installer.progress(0).running)
+
+
+def install(call: Call[Services], params: dt.StartDisplayInstall) -> dt.DisplayInstallPlan:
+    installer = _installer(call)
+    if refusal := _placement_refusal(call):
+        raise Fail("unsupported", refusal)
+    try:
+        found = installer.start(params.password)
+    except InstallRefused as refused:
+        raise Fail("conflict", str(refused)) from None
+    return dt.DisplayInstallPlan(command=found.command, needs_password=found.needs_password, running=True)
+
+
+def install_log(call: Call[Services], params: dt.ReadDisplayInstall) -> dt.DisplayInstallLog:
+    progress = _installer(call).progress(params.after)
+    return dt.DisplayInstallLog(lines=progress.lines, next=progress.next, running=progress.running, code=progress.code)

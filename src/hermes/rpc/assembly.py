@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from hermes.tools.bots.message import BotDoor
     from hermes.tools.browser.vault.sources import Sessions
     from hermes.tools.desktop.screen import Display
+    from hermes.tools.desktop.screen.install import Installer
     from hermes.tools.mcp import Hub
     from hermes.tools.mcp.signins import SignIns
     from hermes.tools.toolsets import Selection
@@ -86,6 +87,8 @@ class Services:
     pet_studio: Studio | None = None
     screen: Display | None = None
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
+    screen_install: Installer | None = None
+    """The Screen packages' install on this host (handlers/display.py); created on first use, under screen_lock."""
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
     kanban: Reconciled = field(default_factory=Reconciled)
@@ -108,6 +111,7 @@ LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessi
                    "bots.get", "bots.open", "bots.deliveries",
                    "bots.activity", "display.status", "display.start", "display.stop", "display.frame",
                    "display.detach", "display.input", "display.paste", "display.lease.acquire", "display.lease.release",
+                   "display.installPlan", "display.install", "display.installLog",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
 
 
@@ -169,6 +173,8 @@ class App:
         with self.services.screen_lock:
             if self.services.screen:
                 self.services.screen.close()
+            if self.services.screen_install:
+                self.services.screen_install.close()
         self.services.engine.close()
         self.services.state.close()
         self.services.metrics.close()
