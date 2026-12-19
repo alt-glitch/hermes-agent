@@ -53,7 +53,8 @@ def _fork(route: Route, surface: ToolSurface, messages: list[Mapping[str, Any]],
     messages = [*messages, {"role": "user", "content": text("fork", "prompt") + text("fork", "question").format(
         question=question)}]
     for _ in range(MAX_REQUESTS):
-        reply = complete(route, ChatRequest(tuple(messages), surface.tools), environ, cancel=cancel)
+        reply = complete(route, ChatRequest(tuple(messages), surface.tools, hosted=surface.hosted), environ,
+                         cancel=cancel)
         if not reply.tool_calls:
             return reply.text.strip()
         calls = [{"id": c.id, "type": "function",

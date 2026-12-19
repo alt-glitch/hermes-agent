@@ -251,7 +251,8 @@ class Turn:
 
     def chat(self) -> ChatRequest:
         messages = self.transcript.wire(instructions=self.instructions)
-        return ChatRequest(messages, self.surface.tools, session_id=self.session_id, system_prefix=self.system_prefix)
+        return ChatRequest(messages, self.surface.tools, session_id=self.session_id, system_prefix=self.system_prefix,
+                           hosted=self.surface.hosted)
 
     def call(self, request: ChatRequest, cancel: Cancel | None = None) -> AssistantTurn:
         """One model call; the model layer waits, refreshes, rotates and falls back as needed."""

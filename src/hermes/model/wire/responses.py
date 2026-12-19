@@ -120,7 +120,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     side_task = route.purpose is Purpose.AUXILIARY
     instructions, messages = _split_system(request.messages, side_task)
     replay = not (backend.foundry and _ends_on_tool_run(messages))
-    tools, aliases = wire_tools(route, request.tools)
+    tools, aliases = wire_tools(route, request.tools, request.hosted)
     items = to_input(messages, backend, model, replay=replay, names={name: alias for alias, name in aliases.items()})
     body: dict[str, Any] = {"model": model, "instructions": instructions, "store": False, "input": items or (
         [{"type": "message", "role": "user", "content": ""}] if side_task else [])}
@@ -283,21 +283,29 @@ def _reasoning_fields(route: Route, backend: Backend, model: str, replay: bool) 
 # Tools -----------------------------------------------------------------------------------------
 
 
-def wire_tools(route: Route, tools: Iterable[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, str]]:
+def wire_tools(route: Route, tools: Iterable[Mapping[str, Any]],
+               hosted: frozenset[str] = frozenset()) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Chat-shaped tools as Responses function tools, and `{wire alias: name}` for every reserved
-    name renamed on this route (the accumulator maps replies back)."""
+    name renamed on this route (the accumulator maps replies back). A *hosted* `web_search` on the Codex
+    backend is OpenAI's server-side search instead, last (`main`'s 1:1 swap, never an additional grant)."""
     backend = Backend.of(route)
+    native = backend.codex and "web_search" in hosted
     converted = []
     for tool in tools:
         fn: Mapping[str, Any] = tool["function"] if isinstance(tool.get("function"), Mapping) else {}
         name = fn.get("name")
         if not isinstance(name, str) or not name.strip():
             continue
+        if native and name == "web_search":
+            continue
         parameters = fn.get("parameters", {"type": "object", "properties": {}})
         converted.append({"type": "function", "name": name, "description": fn.get("description", ""),
                           "strict": fn["strict"] if isinstance(fn.get("strict"), bool) else False,
                           "parameters": _xai_schema(parameters) if backend.xai else parameters})
-    return _alias(converted, _reserved(route, backend))
+    out, aliases = _alias(converted, _reserved(route, backend))
+    if native and any(t.get("function", {}).get("name") == "web_search" for t in tools):
+        out.append({"type": "web_search"})
+    return out, aliases
 
 
 def _reserved(route: Route, backend: Backend) -> tuple[str, ...]:

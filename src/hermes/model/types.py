@@ -118,6 +118,9 @@ class ChatRequest:
     response_format: Mapping[str, Any] | None = None
     # The prompt-cache marker lifetime, "5m" or "1h" (`hermes.model.cache_tier.marker_ttl` decides it).
     cache_ttl: str = "5m"
+    # Names in `tools` the provider runs itself where the route hosts them (`ToolSurface.hosted`: `web_search` on
+    # Codex); a wire that hosts one sends its built-in in its place, every other wire sends the client tool.
+    hosted: frozenset[str] = frozenset()
 
 
 def join(endpoint: Endpoint, suffix: str) -> str:

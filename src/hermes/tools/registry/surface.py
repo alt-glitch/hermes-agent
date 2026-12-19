@@ -56,6 +56,8 @@ class ToolSurface:
     search: tool_search.SearchConfig = field(default_factory=tool_search.SearchConfig)
     late: Callable[[], tuple[ToolSpec, ...]] | None = field(default=None, compare=False)
     delegation_backend: str = "default"    # the delegation backend delegate_task was built from (pinned with it)
+    # Listed tools the provider runs itself on this route (`hosted`): the wire sends its own built-in in their place.
+    hosted: frozenset[str] = frozenset()
     names: frozenset[str] = field(init=False)
     wire: str = field(init=False, repr=False, compare=False)
 
@@ -118,6 +120,8 @@ class ToolSurface:
         pin: dict[str, Any] = {"version": version, "tools": list(self.tools)}
         if self.delegation_backend != "default":  # main's key: the session routes on it
             pin["delegation_backend"] = self.delegation_backend
+        if self.hosted:
+            pin["hosted"] = sorted(self.hosted)
         return json.dumps(pin)
 
     def pinned(self, text: str) -> ToolSurface:
@@ -130,8 +134,22 @@ class ToolSurface:
         tools = tuple(item if isinstance(item, dict) else by_name[item]
                       for item in pinned or () if isinstance(item, dict) or item in by_name)
         backend = saved.get("delegation_backend") if isinstance(saved, dict) else None
+        hosted = saved.get("hosted") if isinstance(saved, dict) else None
+        names = frozenset(tool_search.fn_name(t) for t in tools)
         return replace(self, tools=tools, delegation_backend=backend if isinstance(backend, str) and backend
-                       else "default")
+                       else "default",
+                       hosted=frozenset(h for h in hosted if h in names) if isinstance(hosted, list) else frozenset())
+
+
+def hosted(ctx: SurfaceContext, listed: frozenset[str]) -> frozenset[str]:
+    """The listed client tools the provider runs itself, decided once with the surface: `web_search` on the Codex
+    Responses route when web search is set to `openai-native` (`main`'s 1:1 swap for OpenAI's server-side search,
+    agent/transports/codex.py `_alias_wire_tools`). Any other setting keeps the client tool."""
+    pin = str(ctx.config.get(("web", "search_backend")) or "").strip().lower()
+    backend = pin or str(ctx.config.get(("web", "backend")) or "").strip().lower()
+    if ctx.provider == "openai-codex" and backend == "openai-native" and "web_search" in listed:
+        return frozenset({"web_search"})
+    return frozenset()
 
 
 def available(specs: list[ToolSpec], ctx: SurfaceContext) -> list[ToolSpec]:
@@ -194,6 +212,7 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
                                                    **{s.name: s.toolset for s in extra}}),
                         registered=frozenset(table) | {s.name for s in extra},
                         late=offer.late if offer is not None else None, delegation_backend=ctx.delegation.backend)
+    plain = replace(plain, hosted=hosted(ctx, plain.names))
     if (not names and not extra) or search.enabled == "off":  # an empty selection reaches nothing: no bridge
         return plain
     hidden = {name for name, spec in by_name.items() if tool_search.is_deferrable(name, spec.toolset, search.defer)}

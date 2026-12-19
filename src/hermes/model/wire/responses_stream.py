@@ -68,7 +68,7 @@ class Accumulator:
 
     @classmethod
     def for_route(cls, route: Route, request: ChatRequest) -> Accumulator:
-        return cls(aliases=wire_tools(route, request.tools)[1], issuer=Backend.of(route).issuer,
+        return cls(aliases=wire_tools(route, request.tools, request.hosted)[1], issuer=Backend.of(route).issuer,
                    model=wire_model(route.model))
 
     def feed(self, event: Mapping[str, Any]) -> list[Delta]:
