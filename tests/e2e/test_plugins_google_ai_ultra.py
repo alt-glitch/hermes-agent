@@ -259,15 +259,21 @@ def test_a_refused_code_exchange_stores_nothing(tmp_path: Path, google: StandIn)
 def test_a_revoked_grant_drops_the_account_and_status_says_the_session_expired(tmp_path: Path,
                                                                               google: StandIn) -> None:
     """main: a refresh answered invalid_grant removes the account (a 7-day grant ended or was revoked); the next
-    status tells the person to sign in again instead of claiming a sign-in."""
+    status tells the person to sign in again instead of claiming a sign-in. The turn itself ends with the key lead
+    and Google's own words naming the command that signs in again (main stopped on an error of its own there: "Something
+    went wrong and I couldn't finish this reply", REASONS.md "Google AI Ultra sign-in revoked"); the refusal of the
+    refresh goes to the profile's log, not the terminal (as every log line of a command)."""
     google.expires_in = 30
     home = root_with_plugin(tmp_path)
     assert sign_in(home, google).returncode == 0
     google.live_refresh = "1//revoked-elsewhere"
     turn = run(home, google, "-z", "Hi.")
     assert turn.returncode != 0 and "Hello from Gemini." not in turn.stdout
-    said = turn.stdout + turn.stderr
-    assert "Your Google AI Ultra session has expired or was revoked (invalid_grant)." in said
+    assert turn.stdout.startswith("Google AI Ultra plan rejected your API key, so the model can't be reached.")
+    assert ("Provider said: Your Google Account session expired or was rejected. Refreshing your sign-in; if this "
+            "continues, run `hermes auth add google-ai-ultra` to sign in again.") in turn.stdout
+    assert "Your Google AI Ultra session has expired or was revoked (invalid_grant)." in (
+        home / "logs" / "agent.log").read_text()
     assert json.loads((home / "credentials" / "google_accounts.json").read_text())["accounts"] == {}
     shown = run(home, google, "auth", "status", "google-ai-ultra").stdout.strip()
     assert shown == ("google-ai-ultra: session expired for ultra.user@example.com (Google sign-in grants expire "
