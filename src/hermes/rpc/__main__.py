@@ -39,6 +39,12 @@ def main(argv: list[str] | None = None) -> int:
 
     home = resolve(os.environ, args.profile)
     set_process_home(home)
+    # The home's layout and its SOUL.md, as `main`'s first config load gives every server it starts
+    # (hermes_cli/config.py ensure_hermes_home -> _ensure_default_soul_md) and this tree's CLI gives its own.
+    from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+    from hermes.core.home import initialize
+
+    initialize(home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
     if args.ensure:
         from hermes.rpc.commands import gateway_ensure
 
