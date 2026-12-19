@@ -43,7 +43,7 @@ from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import maintenance, turns
 from hermes.rpc.handlers.processes import profile_folder_refusal
-from hermes.rpc.handlers.records import message_ref
+from hermes.rpc.handlers.records import message_ref, session_ref
 from hermes.rpc.handlers.sessions import compact_now, rewind_through, stored_context
 from hermes.rpc.server import Fail
 from hermes.rpc.types import Command, NoticeId, RequestId, SessionId
@@ -503,7 +503,7 @@ class RpcHost(ServerHost):
         if self._session is not None:
             _name, prompt = personality.resolve(name or "none", Config(dict(self.config)))
             row = self._services.catalog.get(self._session)   # the next message is keyed by the conversation's root
-            key = SessionId(row.id) if row is not None else self._session
+            key = session_ref(row.id) if row is not None else self._session
             self._services.engine.note_next(key, personality_switched(prompt))
 
 
