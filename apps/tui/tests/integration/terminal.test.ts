@@ -955,6 +955,25 @@ test("main's retired names point at /verbose; /verbose density switches compact 
   await waitFor(pty, 'details: tool results in full')
 }, 60_000)
 
+test('/battery says what this machine reads and keeps the read-out on for the next launch; /statusbar battery too', async () => {
+  const { pty, world } = await start('battery', [])
+  await waitFor(pty, '● ')
+  // this host has no battery: main's words for that (the backend reads it through psutil, as main does)
+  await type(pty, '/battery status\r')
+  await waitFor(pty, 'battery indicator off — no battery detected on this machine')
+  await type(pty, '/statusbar battery on\r')
+  await waitFor(pty, 'battery indicator on')
+  const config = join(world.home, 'config.yaml')
+  for (const deadline = Date.now() + 10_000; !/battery: true/.test(readFileSync(config, 'utf8'));) {
+    if (Date.now() > deadline) throw new Error(readFileSync(config, 'utf8'))
+    await Bun.sleep(50)
+  }
+  await type(pty, '/battery sideways\r')
+  await waitFor(pty, 'usage: /statusbar battery [on|off|status]')
+  await type(pty, '/battery\r')
+  await waitFor(pty, 'battery indicator off')
+}, 60_000)
+
 test('/mouse turns mouse tracking off and on (main: a terminal keeps its own selection with it off)', async () => {
   const { pty } = await start('mouse', [])
   await waitFor(pty, '● ')

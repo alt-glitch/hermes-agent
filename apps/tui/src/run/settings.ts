@@ -47,6 +47,8 @@ export interface Settings {
   /** `display.status_bar.fields` (main's and the classic bar's key): which status-line segments show; null when
    * the profile lists none (every one shows). Unknown names are kept; only membership is asked. */
   readonly statusFields: ReadonlySet<string> | null
+  /** `display.battery` (main's `/statusbar battery`): this machine's battery first on the status line. */
+  readonly battery: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   focus: false,
   reports: null,
   statusFields: null,
+  battery: false,
 }
 
 const KEYS = [
@@ -91,6 +94,7 @@ const KEYS = [
   'display.bell_on_complete',
   'display.bell_on_prompt',
   'display.status_bar',
+  'display.battery',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -126,6 +130,7 @@ export async function readSettings(client: WireClient): Promise<Settings> {
       bellOnPrompt: read.values['display.bell_on_prompt'] === true,
     },
     statusFields: statusFields(read.values['display.status_bar']),
+    battery: read.values['display.battery'] === true || read.values['display.battery'] === 'on',
   }
 }
 

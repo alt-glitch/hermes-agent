@@ -4,7 +4,7 @@
  * only: the live UI, the headless frame writer and the tests all call it.
  */
 
-import type { Prompt } from '@hermes/wire'
+import type { Battery, Prompt } from '@hermes/wire'
 import type { Unit } from '../model/composer'
 import type { SessionState } from '../state/session'
 import type { Line, Span, Style } from '../text/styled'
@@ -88,6 +88,8 @@ export interface ScreenInput {
   readonly inline?: boolean
   /** `display.status_bar.fields`: the status-line segments to show; null or absent: every one. */
   readonly statusFields?: ReadonlySet<string> | null
+  /** This machine's battery when the read-out is on (`display.battery`) and has a reading: first on the line. */
+  readonly battery?: Battery | null
 }
 
 export interface Screen {
@@ -188,7 +190,12 @@ function statusLine(input: ScreenInput): Line {
     ...(children > 0 ? [plural(children, 'agent')] : []),
   ].join(' · ')
   const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
+  // main's battery read-out is the first, pinned, element of the status bar (appChrome.tsx), coloured by its level
+  const battery = input.battery && ok('battery') ? input.battery : null
   const left = [
+    ...(battery === null
+      ? []
+      : [sp(`${batteryLabel(battery)} `, { fg: batteryColor(battery, t) }), sp('│ ', { fg: t.muted })]),
     sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
     sp(input.model, { fg: t.text }),
     ...(ok('context_pct') || ok('context_detail') ? gauge(ctx, input.window ?? null, t) : []),
@@ -219,6 +226,30 @@ function statusLine(input: ScreenInput): Line {
 }
 
 const lineWidth = (line: Line): number => line.reduce((n, x) => n + textWidth(x.text), 0)
+
+/** main's batteryLabel: a bolt while charging, else a battery. */
+function batteryLabel(b: Battery): string {
+  return `${b.plugged === true ? '⚡' : '🔋'} ${b.percent ?? '--'}%`
+}
+
+/** main's batteryColor: a full or charging battery is good, then warn, bad, critical by level; unknown is muted. */
+function batteryColor(b: Battery, t: Theme): string {
+  switch (b.category) {
+    case 'good':
+      return t.ok
+    case 'warn':
+    case 'bad':
+      return t.warn
+    case 'critical':
+      return t.error
+    case 'dim':
+      return t.muted
+    default: {
+      const _exhaustive: never = b.category
+      return _exhaustive
+    }
+  }
+}
 
 /** The status line's data segments after the essentials, in main's order of priority, with the width each needs. */
 function tail(

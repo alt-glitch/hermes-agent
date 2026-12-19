@@ -30,6 +30,7 @@ import { nextDetails, type LayoutOptions } from '../transcript/layout'
 import type { Key } from './key'
 import type { Over } from '../ui/root'
 import { Asking, type Told } from './asking'
+import { BatteryWatch } from './battery'
 import { epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
 import { Menu } from './menu'
 import { clientCommand, palette, type ClientHost } from './commands'
@@ -41,6 +42,7 @@ import { Confirm } from './confirm'
 import { pressed, SPOKEN_GUIDANCE, Voice } from './voice'
 import { Wake } from './wake'
 import { DEFAULT_SETTINGS, indicatorFrames, readProfile, type Settings } from './settings'
+import { ConfigIO } from './config-io'
 import { asError, errorMessage } from '../errors'
 import { LaunchLatency, trace } from './trace'
 import { connectionNotes, notices, over } from './frame'
@@ -131,6 +133,15 @@ export class TerminalApp {
     idle: () => !this.voice.engaged && this.session.turn.kind === 'idle' && !this.stopped,
   })
   private settings: Settings = DEFAULT_SETTINGS
+  private readonly battery = new BatteryWatch(
+    () => this.backend.client,
+    () => this.render(),
+  )
+  private readonly config = new ConfigIO(
+    () => this.backend.client,
+    why => this.note('error', why),
+    () => this.readProfile(),
+  )
   private drawn: Screen | null = null
   private readonly selecting = new MouseSelection({
     screen: () => this.drawn,
@@ -232,20 +243,9 @@ export class TerminalApp {
       this.overlays.menu(new Confirm(ask, () => void this.updateWork(ask.onYes())))
     },
     strings: () => this.strings,
-    setting: async key => {
-      const read = await this.backend.client.call('config.get', { keys: [key] }).catch(() => null)
-      return read?.values[key]
-    },
-    save: async (key, value) => {
-      try {
-        await this.backend.client.call('config.set', { changes: { [key]: value } })
-      } catch (error) {
-        this.note('error', errorMessage(error))
-        return false
-      }
-      await this.readProfile()
-      return true
-    },
+    setting: key => this.config.read(key),
+    save: (key, value) => this.config.save(key, value),
+    battery: () => ({ watch: this.battery, on: this.settings.battery }),
     reply: n => nthReply(this.session.store, n),
     copy: text => this.chrome.copy(text),
     cycleDetails: level => this.cycleDetails(level),
@@ -353,10 +353,10 @@ export class TerminalApp {
     if (this.stopped) return
     if (profile.strings !== null) this.strings = profile.strings
     this.settings = profile.settings
+    this.battery.enable(profile.settings.battery)
     this.reports.config = profile.settings.reports
     const indicator = indicatorFrames(profile.settings.indicator, faces(this.strings))
-    // The launch's profile turns mouse tracking off (`/mouse off` kept it), never on. Later reads leave it to
-    // `/mouse`: a read its own save started could land after the next `/mouse` and undo it.
+    // The launch's profile turns mouse tracking off, never on; later reads leave it to `/mouse` (a race with its save).
     if (!this.profileRead && !profile.settings.mouse) this.chrome.mouse?.(false)
     if (!this.profileRead && profile.settings.wake) this.wake.want() // main's wake.start at start-up
     this.profileRead = true
@@ -597,8 +597,7 @@ export class TerminalApp {
   private async interrupt(hold = true): Promise<void> {
     const turn = this.session.turn
     if (turn.kind !== 'running') return
-    // A person's stop holds what they queued: nothing they typed starts by itself after it (harness 33). Talking
-    // over the answer does not: what they say is the next message.
+    // A person's stop holds what they queued (harness 33); talking over the answer does not: it is the next message.
     await this.backend.client
       .call('turn.interrupt', { session: this.session.id, turn: turn.id, hold })
       .catch(() => null)
@@ -772,6 +771,7 @@ export class TerminalApp {
       busyMode: this.settings.busyMode,
       inline: this.launch.inline,
       statusFields: this.settings.statusFields,
+      battery: this.battery.shown(),
       voice: this.voice.label(),
     })
     this.drawn = s

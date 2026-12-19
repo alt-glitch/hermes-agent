@@ -7,6 +7,7 @@
 import type { Command, Json } from '@hermes/wire'
 import { dailyNumber, fortune, type Strings } from '../strings'
 import { formatBytes, heapDump, memoryReport } from './diagnostics'
+import type { BatteryWatch } from './battery'
 import type { Voice } from './voice'
 import type { Wake } from './wake'
 import { INDICATOR_STYLES } from './settings'
@@ -48,6 +49,8 @@ export interface ClientHost {
   compact(on?: boolean): boolean
   /** Focus view on, off, or (undefined) as it is; whether it is now on. */
   focus(on?: boolean): boolean
+  /** The status line's battery read-out (`display.battery`) and whether it is on. */
+  battery(): { readonly watch: BatteryWatch; readonly on: boolean }
   /** Run *line* through the registry (`commands.run`), as if this terminal did not draw it. */
   forward(line: string): Promise<void>
   find(text: string): void
@@ -113,6 +116,28 @@ function density(host: ClientHost, word: string): void {
   const now = host.compact(on)
   host.note('info', s.t('slashCmd.core.density.state', now ? 'on' : 'off'))
   void host.save('display.tui_compact', now) // main's `/density` keeps it (config.set density)
+}
+
+/** `/battery [on|off|toggle|status]` (main's `/statusbar battery`): the read-out first on the status line. */
+async function battery(host: ClientHost, word: string): Promise<void> {
+  const s = host.strings()
+  const mode = word.toLowerCase()
+  const { watch, on } = host.battery()
+  const state = on ? 'on' : 'off'
+  if (mode === 'status' || mode === 'show') {
+    const now = await watch.read()
+    if (now === null) return host.note('info', s.t('slashCmd.core.battery.state', state))
+    return host.note(
+      'info',
+      now.available && now.percent !== null
+        ? s.t('slashCmd.core.battery.statusLive', state, now.plugged === true ? '⚡' : '🔋', now.percent)
+        : s.t('slashCmd.core.battery.statusNoBattery', state),
+    )
+  }
+  const next = mode === '' || mode === 'toggle' ? !on : mode === 'on' ? true : mode === 'off' ? false : null
+  if (next === null) return host.note('info', s.t('slashCmd.core.battery.usage'))
+  if (await host.save('display.battery', next))
+    host.note('info', s.t('slashCmd.core.battery.state', next ? 'on' : 'off'))
 }
 
 /** `/verbose focus [on|off|status]` (main's focusCommand): only your prompts and the final answers. */
@@ -228,6 +253,22 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
       ),
     )
   }),
+  battery: command(
+    'toggle a color-coded battery indicator in the status bar [on|off|status]',
+    (host, word) => battery(host, word),
+    '[on|off|status]',
+  ),
+  statusbar: command(
+    'the status line: battery [on|off|status], indicator [kaomoji|emoji|unicode|ascii]',
+    (host, args) => {
+      const [word = '', ...rest] = args.split(/\s+/)
+      const sub = word.toLowerCase()
+      if (sub === 'battery' || sub === 'indicator') return CLIENT[sub]?.run(host, rest.join(' '))
+      return host.forward(`/statusbar ${args}`.trimEnd())
+    },
+    '[battery [on|off|status] | indicator [kaomoji|emoji|unicode|ascii]]',
+    ['sb'],
+  ),
   indicator: command(
     'pick the busy indicator: kaomoji (default), emoji, unicode (braille), or ascii',
     async (host, word) => {
