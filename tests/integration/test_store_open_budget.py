@@ -36,3 +36,16 @@ def test_an_up_to_date_state_db_is_checked_in_a_flat_number_of_statements(tmp_pa
     ran = _pass(tmp_path)
     assert sum(ran.values()) <= BUDGET, ran.most_common(5)
     assert max(ran.values()) <= REPEATS, ran.most_common(3)
+
+
+def test_the_check_never_opens_a_full_text_index(tmp_path: Path) -> None:
+    """The columns are read for the declared tables only: reading a full-text table's columns connects it, and one
+    whose own tables are damaged would fail the open (then send the file to repair) where the per-table reads
+    never touched it. Searching is what reports such an index, not opening the store."""
+    open_state(tmp_path).close()
+    path = tmp_path / "state.db"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("DROP TABLE messages_fts_config")   # the base index can no longer be connected
+    with closing(sqlite3.connect(path, isolation_level=None)) as conn:
+        report = upgrade(path, plan(path), backup_dir=None, conn=conn)
+    assert not report.changed
