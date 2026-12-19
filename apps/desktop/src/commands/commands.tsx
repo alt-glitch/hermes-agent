@@ -32,7 +32,7 @@ import { UpdatePanel } from '../updates/updates'
 import { focusFromWorkspace } from '../workspace/selection'
 import { WorktreeDialog } from '../workspace/worktree-dialog'
 import { Palette } from './palette'
-import { composerTakesKey, typedChar, typeIntoComposer } from './type-to-focus'
+import { composerTakesKey, pasteIntoComposer, typedChar, typeIntoComposer } from './type-to-focus'
 import { FindBar } from './find-bar'
 import type { FindRequest } from './find'
 import {
@@ -282,10 +282,13 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       if (command === 'open-folder') layer.run('workspace.openFolder')
       if (command === 'open-updates') layer.run('cc.update')
     })
+    const onPaste = (event: ClipboardEvent) => pasteIntoComposer(event, services.route.get())
     globalThis.addEventListener('keydown', onKey)
+    globalThis.addEventListener('paste', onPaste)
     return () => {
       off()
       globalThis.removeEventListener('keydown', onKey)
+      globalThis.removeEventListener('paste', onPaste)
     }
   }, [layer, services])
 }

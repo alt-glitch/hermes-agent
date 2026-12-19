@@ -57,13 +57,18 @@ export const typedChar = (event: KeyboardEvent): string | null =>
     ? null
     : event.key
 
+/** Whatever owns its keys and its paste where `target` is: a text field, a page drawn instead of the chats,
+ * anything open over the chat, a terminal (main composerFocusBlockedBySurface, isEditableTarget). */
+const ownsInput = (target: EventTarget | null, route: Route): boolean =>
+  editable(target) ||
+  (route.kind === 'page' && placementOf(route.page) !== 'chat') ||
+  document.querySelector(OVERLAY) !== null ||
+  (target instanceof Element && target.closest('.workspace-xterm, .workspace-terminal') !== null)
+
 /** Whether the press may go to the composer instead of where it landed. */
 export const composerTakesKey = (event: KeyboardEvent, route: Route): boolean => {
   const { target } = event
-  if (event.defaultPrevented || editable(target)) return false
-  if (route.kind === 'page' && placementOf(route.page) !== 'chat') return false
-  if (document.querySelector(OVERLAY) !== null) return false
-  if (target instanceof Element && target.closest('.workspace-xterm, .workspace-terminal')) return false
+  if (event.defaultPrevented || ownsInput(target, route)) return false
   const activates =
     target instanceof Element && target !== document.body && target.closest(ACTIVATES) !== null
   return !((event.key === 'Enter' || event.key === ' ') && activates)
@@ -85,4 +90,19 @@ export const typeIntoComposer = (text: string): boolean => {
   // The editor reads what an input event leaves in the box, as for a key typed there.
   if (text !== '') document.execCommand('insertText', false, text)
   return true
+}
+
+/**
+ * Paste-to-focus (main paste-to-focus.ts, 34e4ca14e8): a paste on the chat's chrome is the composer's paste,
+ * with the caret at its end: its own handlers take it (images and files attach, a long text goes as a file,
+ * text goes in). The clipboard is only readable during the event, so it is handed on at once.
+ */
+export const pasteIntoComposer = (event: ClipboardEvent, route: Route): void => {
+  const data = event.clipboardData
+  if (data === null || event.defaultPrevented || ownsInput(event.target, route)) return
+  if (!typeIntoComposer('')) return
+  event.preventDefault()
+  document
+    .querySelector(COMPOSER)
+    ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
 }

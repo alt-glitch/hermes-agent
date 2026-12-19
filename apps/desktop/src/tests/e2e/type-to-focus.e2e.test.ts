@@ -2,7 +2,8 @@
  * Type-to-focus (main lib/keybinds/composer-focus-keys.ts, app/hooks/use-keybinds.ts): a printable key no
  * command takes, pressed on the chat's chrome, focuses the composer and is its first character; `/` (the
  * soft composer.focus) types itself. A control keeps the Space it activates with, and an open menu keeps
- * its keys. The words reach the server: the draft took them, not only the box.
+ * its keys. The words reach the server: the draft took them, not only the box. A paste on the chrome is the
+ * composer's paste (main paste-to-focus.ts).
  */
 
 import { expect, test } from 'bun:test'
@@ -69,6 +70,41 @@ test('portal: typing on the chat chrome writes into the composer; controls and m
       await app.waitFor("!!document.querySelector('[role=menu]')", 'the chat menu')
       await key(app, 'x')
       expect(await app.eval<string>(boxText)).toBe('q/')
+    })
+  } finally {
+    world.close()
+  }
+}, 120_000)
+
+/** Ctrl+V as the keyboard gives it: the system clipboard and Chromium's paste command, wherever the focus is. */
+const paste = async (app: AppWindow, text: string): Promise<void> => {
+  await app.eval(`navigator.clipboard.writeText(${JSON.stringify(text)}).then(() => true)`)
+  const v = { key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2 }
+  await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...v, commands: ['paste'] })
+  await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...v })
+}
+
+// main paste-to-focus.ts (34e4ca14e8): a paste on the chrome is the composer's paste, by its own rules.
+test('portal: a paste with nothing focused lands in the composer, a long one as its file', async () => {
+  const world = await World.create([{ text: 'Read it.' }])
+  try {
+    const app = await world.launch()
+    await guard(world, app, 'paste-to-focus', async () => {
+      await app.waitFor(`!!document.querySelector(${JSON.stringify(TEXTBOX)})`, 'the composer')
+      await app.eval('(document.activeElement?.blur(), true)')
+      await paste(app, 'Shipping notes for Friday')
+      await app.waitFor(`${inBox} && ${boxText} === 'Shipping notes for Friday'`, 'the paste in the composer')
+      await app.eval(`(document.querySelector(${JSON.stringify(TEXTBOX)}).blur(), true)`)
+      await paste(app, 'Quarterly figures, line by line. '.repeat(100))
+      await app.waitFor(
+        `[...document.querySelectorAll('.composer-attachment-label')].some(e => e.innerText === 'Pasted content (3.2 KB)')`,
+        'the long paste as a file',
+      )
+      expect(await app.eval<string>(boxText)).toBe('Shipping notes for Friday')
+      await app.press('Enter')
+      await app.waitFor(has('Read it.'), 'the reply')
+      const request = world.requests().find(({ body }) => body['stream'] === true)
+      expect(JSON.stringify(request?.body['messages']).includes('Shipping notes for Friday')).toBe(true)
     })
   } finally {
     world.close()
