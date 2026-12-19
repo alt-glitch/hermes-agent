@@ -117,10 +117,10 @@ class AccountVoices:
     refused: Literal["", "unauthorized", "unreachable"] = ""
 
 
-def account_voices(own: Mapping[str, Any], key: str, environ: Mapping[str, str]) -> AccountVoices:
-    """The account's voices for a settings picker (main's /api/audio/elevenlabs/voices: `GET /v1/voices`). Only
-    voice metadata leaves; the key stays here."""
-    base = str(own.get("base_url") or "https://api.elevenlabs.io").rstrip("/")
+def account_voices(base_url: str, key: str, environ: Mapping[str, str]) -> AccountVoices:
+    """The account's voices for a settings picker (main's /api/audio/elevenlabs/voices: `GET /v1/voices`), from
+    `tts.elevenlabs.base_url` ("" = ElevenLabs). Only voice metadata leaves; the key stays here."""
+    base = (base_url.strip() or "https://api.elevenlabs.io").rstrip("/")
     try:
         response = Http(environ, timeout=10.0).get(base + "/v1/voices", raise_for_status=False,
                                                    headers={"xi-api-key": key, "accept": "application/json"})

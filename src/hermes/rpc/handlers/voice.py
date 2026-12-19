@@ -16,8 +16,7 @@ from hermes.rpc import voice_types as vt
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail
 from hermes.tools.media.stt import HomeSpeech
-from hermes.tools.media.tts import spoken_text, strip_reasoning
-from hermes.tools.media.tts.voices import account_voices
+from hermes.tools.media.tts import account_voices, spoken_text, strip_reasoning
 from hermes.tools.net import Http, HttpError, TooLarge
 
 if TYPE_CHECKING:
@@ -94,7 +93,8 @@ def elevenlabs_voices(call: Call[Services], params: m.Empty) -> vt.ElevenLabsVoi
         return vt.ElevenLabsVoices(available=False, voices=(), error="")
     tts = config_files.read(home).user.get("tts")
     own = tts.get("elevenlabs") if isinstance(tts, dict) else None
-    found = account_voices(own if isinstance(own, dict) else {}, key, environ)
+    base_url = own.get("base_url") if isinstance(own, dict) else None
+    found = account_voices(base_url if isinstance(base_url, str) else "", key, environ)
     check_owner(call)
     return vt.ElevenLabsVoices(available=not found.refused, error=found.refused,
                                voices=tuple(vt.ElevenLabsVoice(voice_id=i, label=label) for i, label in found.voices))
