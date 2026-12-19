@@ -347,8 +347,3 @@ def _confirm(prompt: str, *, declined: str = "Cancelled.", unattended: str | Non
     print(declined)
     return 0
 
-
-def _plugin_hooks(ctx: Context[object]) -> str | None:
-    """Installed plugins hear about deletes; this build has no plugin hooks yet."""
-    plugins = ctx.home.path / "plugins"
-    return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None

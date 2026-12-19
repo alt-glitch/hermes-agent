@@ -132,3 +132,39 @@ def test_deleting_from_the_command_line_tells_the_plugins_once(tmp_path: Path) -
     assert heard(home)[len(ended):] == [[first, "deleted"]]
     with closing(sqlite3.connect(home / "state.db")) as db:
         assert {row[0] for row in db.execute("SELECT id FROM sessions")} == {second}
+
+
+def test_pruning_tells_the_plugins_and_archiving_tells_them_nothing(tmp_path: Path) -> None:
+    """`hermes sessions prune` and `archive` in a profile with plugins (both refused as "not in this build"
+    before): a prune deletes and each removed conversation's plugins hear `deleted`, as main fires
+    `on_session_delete`; an archive hides an ended conversation and says nothing (it ended before, and the SDK's
+    `session.end` has no archive reason: REASONS)."""
+    home, env, model = profile(tmp_path, 3)
+    hermes = str(Path(sys.executable).with_name("hermes"))
+
+    def run(*argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([hermes, *argv], env=env, cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=120, check=False)
+
+    try:
+        for _ in range(3):
+            assert run("-z", "Hi.").returncode == 0
+    finally:
+        model.shutdown()
+        model.server_close()
+    ended = heard(home)
+    first, second, third = (sid for sid, _reason in ended)
+    with closing(sqlite3.connect(home / "state.db")) as db, db:
+        db.execute("UPDATE sessions SET title = 'old notes' WHERE id = ?", (third,))
+        db.execute("UPDATE sessions SET title = 'hide me' WHERE id = ?", (second,))
+        db.execute("UPDATE sessions SET ended_at = started_at + 1, end_reason = 'cli_close'")   # what prune takes
+    archived = run("sessions", "archive", "--title", "hide me", "--yes")
+    assert archived.returncode == 0, archived.stdout + archived.stderr
+    assert archived.stdout.startswith("Archived 1 session(s).")
+    assert heard(home) == ended
+    pruned = run("sessions", "prune", "--title", "old notes", "--yes")
+    assert pruned.returncode == 0, pruned.stdout + pruned.stderr
+    with closing(sqlite3.connect(home / "state.db")) as db:
+        left = {row[0] for row in db.execute("SELECT id FROM sessions")}
+    assert left == {first, second}, pruned.stdout
+    assert heard(home)[len(ended):] == [[third, "deleted"]]

@@ -275,6 +275,7 @@ def prune(call: Call[Services], params: m.PruneSessions) -> m.Pruned:
         raise Fail("unsupported", str(error)) from None
     retention.remove_transcripts(services.profile_owner, SessionStore(services.state), set(result.ids))
     for ident in result.ids:
+        services.engine.ended(session_ref(ident), "deleted")   # plugins' session.end, as `main`'s on_session_delete
         services.devices.release(session_ref(ident))   # its route to the user's computer (`main` 295d4d1aaa)
         services.streams.emit(None, ev.SessionsChanged(session=session_ref(ident), change="deleted"))
     return m.Pruned(deleted=len(result.ids), routing_deleted=result.routes, skipped=result.skipped)
