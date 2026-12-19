@@ -6,7 +6,27 @@ Worker `plugins`. Worktree `/home/dev/workspaces/_refs/wt2/plugins-v1`, branch `
 Older plans (design still in force): `plans/plugins.md` (API 1 design, R2 decisions), `plans/tools.md`.
 A fresh agent resumes from this file plus `git log rw/plugins-v1`.
 
-## RESUME HERE (01:35: MP5 RECORDED landable at a97cb88c9d; mp tree free; see Merge points)
+## RESUME HERE (session 2026-12-19 08:40- UTC; read this block first)
+- 09:50 MP8 RECORDED at d5c30230ce (question.open/close + desktop question pings). Next: connector follow-up reply
+  (main device/continuation.py: a pending device request schedules a one-shot cron job `hermes-mobile-device-access-
+  <request_id>` in 1m, deliver push, toolsets [mobile_device], via cron.plugin_api.ensure_named_job; the port has
+  bridge.defer_reply/reply_due/mark_reply but never schedules: a pending answer is silently lost). Needs a plugin
+  cron seam (plugin.cron.ensure(name, ...)). Presence quieting: needs desktop-v1 to report client idle (main
+  gateway/session_presence.py) + an RPC/engine fact: cross-worker, deferred.
+- Host rebooted 19-12 08:34 (LEAD-1219). rw/plugins-v1 = 5dd476f121 clean; integration still d2b7a2f0f0.
+- MP7 area10 classified 08:50 (quiet host, load <1): every area10 failure passes alone at 5dd476f121
+  (advanced_delegation show/presets, memory_config_writes, fallback chain, setup_secrets, memory_provider trivial);
+  REPL [slash-confirm] failed once then passed alone (cli-v1's known flake, base on 70dbfef6fe). MP7 = LANDABLE.
+- mp13 full suite QUEUED 08:49 detached at 5dd476f121 (runs/mp13.txt, homes runs/mp13; two slots busy with users
+  and shipping). Do NOT move wt2/plugins-v1-mp until mp13 ends. Waiter pids 233117/233124 (full-suite.sh).
+- checks.sh rerun at 5dd476f121 with `just types` (LEAD-1219 item 3): ALL CLEAN except integration's three renderer
+  rows (casts 45>42, record 15>11, jsonParse 9>8 = panels/desktop, not mine) (runs/checks-5dd4-types.txt).
+- Next (advisor 08:55): connector seams plugin-api deferred, taken myself as additive events (told plugin-api.md):
+  1 human-input event (clarify/sudo/secret -> phone), 2 presence quieting + cron origin, 3 continuation (device
+  result after the turn ended), 4 Live Activity (owned poster thread, injected clock). Then device file tools without
+  python3 on the user's computer (main needs only a POSIX shell).
+
+## Older resume (01:35: MP5 RECORDED landable at a97cb88c9d; see Merge points)
 ## (session 2026-12-14 22:30 - 2026-12-15 00:25 UTC; read this block first)
 - SESSION 2026-12-15 01:15-: 2770e3b881 skills.sh/GitHub identifiers the index lists install from the index's
   folder (resolved_github_id, repo/path, then main's slug/generic/root discovery for skills.sh rows only):
@@ -25,7 +45,20 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   search, failed ones not retried; one folder deep; ./_ skipped; fm name/description/tags), `--source hermes-index`
   searches the index (was empty), named registries list no index rows. Search differential +5 cases (main's GitHub
   API stand-in lists exactly 5 tap skills); replays 5/5 red (tmp/plugins-v1/replay-github/result.txt).
-- Connector proof: no honest branch figure (subprocess gateway tests break stderr-exact asserts under coverage:
+- 9aa6a0170d connector bridge differential (72 requests + key reuse = main's bridge 2.0.3). Connector branch
+  coverage 65% -> 78% (bridge 48 -> 88; cov/branch-coverage-connector-bridge.txt). Replays: the catalog clone is
+  one squashed commit (no fix history), so 5 of main's guards taken out instead, 5/5 red
+  (tmp/plugins-v1/replay-bridge/result.txt). Proof sets now: secrets, skills search, skills index install,
+  device (replays 6/6, 87%, shuffle5), real-profile (replays 6/6, 78%, shuffle5), connector (5/5 guards, 78%).
+  Connector shuffle x3 (5 files incl. the bridge differential): 3x0 failed, 0 threads, 0 leftover pids (runs/shuffle6/summary.txt).
+- 498bd5342f (after the MP6 freeze -> MP7) official optional skills on live main (main 4227336677): search lists
+  folders this install lacks (GitHub tree, 1 h memo .hub/index-cache/official_optional_dirs.json), install reads the
+  folder at that tree, live stubs install upstream as trusted; the official source is asked first by the
+  identifier's last segment (main's order: `skills-sh/x/y/pdf` installs official `pdf`); stubs named by upstream
+  folder. Index-install differential 12 cases, search differential asserts the live row; replays 5/5 red
+  (tmp/plugins-v1/replay-live/result.txt). 9aa6a0170d (tests only) also goes to MP7.
+- RPC SkillOffer trust: main's desktop declares trust_level in its types but no component renders it: no gap.
+- (superseded by 9aa6a0170d) Connector proof: no honest branch figure (subprocess gateway tests break stderr-exact asserts under coverage:
   revisit with cov-area.sh, which no longer sets `source` and so prints no CoverageWarning); replays: catalog clone
   is one squashed commit, so main's fix history for it is in main's repo only if the plugin lived there.
 - (done 01:35) MP5 recorded landable at a97cb88c9d; area8 classified; mp11 waiter stopped (full suite pending,
@@ -35,8 +68,9 @@ A fresh agent resumes from this file plus `git log rw/plugins-v1`.
   does; two same-named folders in one repo could install the other one (hub_index.target / hub_sources.fetch:348).
   Also: gateway/api/sessions.py:336 deletes sessions without releasing a device route (gateway process holds none
   today; same class as the auto-prune residual).
-- Next, in order (advisor 01:40): skills.sh install by resolved_github_id (differential, two same-named folders);
-  proof sets for device / connector / real-profile browsing; left-out suites rerun at head; then GitHub-API search for `--source github` (main's GitHubSource with its default taps,
+- Next (03:00): classify area9 + record MP6 (full suite pending per LEAD-1215 if mp12 has no slot); connector
+  shuffle x3; then MP7 (= 9aa6a0170d + 498bd5342f + whatever follows). Done this session: index install, proof sets,
+  left-out rerun, GitHub-API search, live official skills. Older list: for `--source github` (main's GitHubSource with its default taps,
   skipped while the index answers); RPC SkillOffer `trust` (wire field, desktop shows main's trust badge) if
   desktop-v1 wants it; device routes of sessions pruned by the maintenance process; connector M2b items waiting on
   plugin-api (Outbound.origin asked 20:15, no answer yet).
@@ -325,14 +359,61 @@ profile, secrets, left-out tests)
 
 ## Merge points (newest first)
 
-- **MP6 CANDIDATE = rw/plugins-v1 2ce02e82e0** (frozen 02:12 in wt2/plugins-v1-mp, branch rw/plugins-v1-mp6; integration
-  e9b9db51cf merged clean as 55f75938a4; `just install` + `just tui build` 0 there). = MP5 a97cb88c9d + 2770e3b881
-  (index-directed skills install, main 76019320fb...) + 7c2eee0941 (`--source github` = main's GitHub taps,
-  `--source hermes-index`) + 2ce02e82e0 (typed IndexEntry) + bada54c049 (real-profile platform differential) +
-  7abca6da79 (left-out memory data + Codex runtime REASONS row). checks.sh at 2ce02e82e0 ALL CLEAN
-  (runs/checks-head.txt). PENDING: area9 (133 files, runs/area-2ce0-{0,1,2}.log, done marker runs/area-2ce0.done)
-  and full run mp12 (queued 02:12, runs/mp12.txt; LEAD-1215 item 1: if no slot by ~03:00 record as full suite
-  pending). Do not move wt2/plugins-v1-mp until both end.
+- **MP8 = rw/plugins-v1 d6b4724c40 (moved 10:40 from d5c30230ce: + 959355b419 terminal/TUI sessions ping too with main's batch shape, d6b4724c40 lint), LANDABLE after MP7 (recorded 19-12 ~09:50; contains MP7 5dd476f121; integration
+  still d2b7a2f0f0, nothing to merge).** Adds: c5cbf2d7b6 plugin API 1.6 `question.open` / `question.close` (every
+  wait on a person: approval, clarify, secret; the answer never reaches a plugin; = main's on_human_input_* and
+  on_session_prompt*; previous-API diagnosis maps those four hooks; refused below api 1.6) and the mobile connector
+  pinging the phone for a desktop session's clarify card ("Question", first question + options + multi-select line,
+  answer_mode text) and secret prompt ("Secret needed"), nothing for a terminal session's (main's rules);
+  d5c30230ce hermes_plugin.hooks imported at module top in agent/plugin_hooks.py (late_import 59 -> 51, below
+  baseline 57). Checks: checks.sh at d5c30230ce: ALL CLEAN except integration's 3 renderer rows from `just types`
+  (runs/checks-d5c3.txt). Tests: tests/differential/test_plugins_mobile_prompts_vs_main.py 3/3 (vs main's connector),
+  tests/integration/test_plugins_question_hooks.py 3/3; neighbours (agent plugin hooks e2e, curator, previous-API,
+  mobile push + push platform differentials, mobile connector, skill setup, rpc conversation) all pass. Mutations:
+  no question.open from core -> red; any-surface gate -> red (tmp/plugins-v1/replay-questions/result.txt). Full
+  suite: pending (mp13 queued for MP7).
+  What a user can now do: a desktop user away from the computer gets a phone notification when the agent asks a
+  question or needs a key, as with main.
+  959355b419 (advisor: main's CLI, TUI and desktop are all `local` gateway viewers asking the clarify batch as one
+  request): cli/tui/desktop sessions ping, payload = main's batch preview (question_id + answer_mode text), secret
+  prompt redacted; differential: desktop + tui clarify, secret, main's messaging-platform rule (main side only:
+  loopback, the only scriptable chat platform, runs its turns as "cli"). Checks at d6b4724c40: slop 0 rose, type
+  rows 0, ty/ruff clean (TS untouched since checks-d5c3.txt).
+  Known differences: the phone cannot answer a prompt from the notification here (no app connection to the
+  gateway's prompt API; same for approvals since M2a); browser-vault prompts (login, password, one-time code) ask
+  through Secret, so they ping "Secret needed" with their description where main sends "Input needed" lines
+  (vault.code / vault.save_login): Secret carries no purpose to tell them apart.
+
+- **MP7 = rw/plugins-v1 5dd476f121, LANDABLE (area10 classified 19-12 08:50: all pass alone on a quiet host, slash-confirm = cli-v1's flake; full suite mp13 queued 08:49, pending per LEAD-1215 item 1; checks.sh with just types 19-12: only integration's 3 renderer rows, runs/checks-5dd4-types.txt)** (frozen 03:55 in wt2/plugins-v1-mp, branch rw/plugins-v1-mp7; integration
+  d2b7a2f0f0 merged clean; `just install` + `just tui build` 0). SUPERSEDES MP6: do NOT land 2ce02e82e0 alone (its
+  `--source github` read 29 taps one after another with no deadline: 33 s cold at load 150). = MP6 + 9aa6a0170d
+  (connector bridge differential) + 498bd5342f (official optional skills on live main; official asked first by
+  name) + 14a415f099/4a442b862a (taps read at once within main's 30 s, every failure remembered; main's
+  official_optional_dirs.json format). checks.sh ALL CLEAN at 5dd476f121 (runs/checks-head.txt). PENDING: area10
+  (134 files: runs/area-5dd4-{0,1,2}.log, marker runs/area-5dd4.done). Full suite: pending per LEAD-1215 item 1
+  (not queued: the host is at load 120-210 and two slots are busy). Then record and tell W0.
+  Bubblewrap classification (for MP6 and MP7): every failure is the 5 s bwrap probe timing out on either side (our
+  port's "probe timed out after 5 s" in 2 diffs, main's missing `terminal` in 4, main exit 2 once); the probe takes
+  0.00 s when the host is quiet; teardown leftovers are probe processes. Host, not this branch.
+
+- **(superseded by MP7 at 03:55: do not land alone) MP6 = rw/plugins-v1 2ce02e82e0 (recorded 03:30 UTC 15-12; branch rw/plugins-v1-mp6 in wt2/plugins-v1-mp;
+  integration e9b9db51cf merged clean as 55f75938a4; `just install` + `just tui build` 0).** = MP5 a97cb88c9d +
+  2770e3b881 (skills.sh/GitHub identifiers the index lists install from the index's folder, main 76019320fb
+  f8d479b69b b6058d755b d2c05341fc 429f966018) + 7c2eee0941 (`--source github` = main's GitHub taps, `--source
+  hermes-index` searches the index) + 2ce02e82e0 (typed IndexEntry) + bada54c049 (real-profile platform
+  differential) + 7abca6da79 (left-out memory data survives; Codex app-server REASONS row). Checks: checks.sh ALL
+  CLEAN at 2ce02e82e0 (runs/checks-head.txt). Area9 (133 files, 3 processes, load 100-130; runs/area-2ce0-*.log):
+  shards 0 and 2 clean; shard 1 only bubblewrap differential (8 F + 4 teardown E: main's side lost `terminal` when
+  its 5 s bwrap probe timed out, the leftovers named are those probe processes) and core_redact linearity x3.
+  Rerun alone at load 150-210 failed more of the same (everything timing-bound fails at that load); this branch's
+  diff against integration touches no bubblewrap, exec or redact file (skills, secrets, rpc sessions/turns/skill_hub
+  handlers, tests only), and W0 batch 17 saw the same classes. Full suite PENDING (LEAD-1215 item 1: mp12 queued
+  02:12, no slot in 65 min, waiter stopped 03:17); the integration batch run is the evidence. Proof: index-install
+  replays 5/5, search replays 5/5, branch coverage device 87 / real-profile 78, shuffle5 3x0 failed 0 leaks.
+  What a user can now do: install a skills.sh skill the index resolved and get that folder, not a same-named
+  decoy; `hermes skills search --source github` finds the curated GitHub taps' skills as main does; the desktop's
+  hermes-index filter lists the index. Known differences: `skills update` of a skills.sh install still looks the
+  skill up by name (main's update does too).
 
 - **MP5 = rw/plugins-v1 a97cb88c9d, LANDABLE (recorded 01:35 UTC 15-12; branch rw/plugins-v1-mp5 in
   wt2/plugins-v1-mp; base integration b7ff34b396, already merged).** Checks: checks.sh ALL CLEAN (runs/checks-a97c.txt).
@@ -570,7 +651,7 @@ kanban, slop/type rows and load flakes; none in code this branch touched (classi
       (consent-off cleanup), #95549 (channels before stable), pin fails closed. Open: the Desktop Settings row
       (stub) needs main's real_browser_profile_blocker on an RPC method (asked desktop-v1 23:20); macOS/Windows
       default detection is ported but only Linux is exercised here.
-- [~] 1Password/Bitwarden secret sources (rw/plugins-v1, uncommitted at ~00:40 then committed): new package
+- [x] (complete since MP4/MP5: 16 `hermes secrets` commands, start-up report, outages, `command` source, TTY prompts; proof replays 8/8, 79%, shuffle3) 1Password/Bitwarden secret sources (history below): new package
       `hermes.secrets` (layer 2, boundaries.toml; owner plugins): main's apply_all precedence (preserve_existing >
       override_existing > mapped > bulk, first claim wins with a conflict line, bootstrap token and launch-only
       keys protected, FOO_<PROFILE> alias), Bitwarden through the one `bws` runner (moved to
@@ -589,8 +670,9 @@ kanban, slop/type rows and load flakes; none in code this branch touched (classi
       `skills publish --to github` (main's fork/branch/upload/PR; ClawHub = website). Differential tests:
       test_skills_well_known_vs_main (5), test_skills_registries_vs_main (7), test_skills_publish_vs_main (3);
       e2e test_skills_publish (6). Replay: ClawHub `?owner=` for an ambiguous slug (#104117) red when removed.
-      Not done: live per-registry search fan-out (main queries ClawHub/LobeHub/browse.sh APIs when the index has
-      no hit, `_INDEX_MISS_FALLBACK_IDS`); bare-slug install falling through to ClawHub.
+      Since done: registry fan-out on an index miss and --source registries (MP5), short names, index-directed
+      install (MP6), GitHub taps search, live official optional skills (MP7). Left: `skills update` of a skills.sh
+      install looks the skill up by name (main's update does too).
 
 ### 4. Proof per area (replays x5, branch coverage vs 75%, 3 shuffled runs)
 - Replays: disk-cleanup 5/5 red (17d55a2032 3b6b0e24e4 33f3d96b99 b3946bb032 0631710ae4); ClawHub #104117 red.
@@ -632,7 +714,7 @@ Proof plan: differential on generated two-profile installs (main's tool via b.sh
 for the ack, the teammate's Bot Chat row (prefixed text) and the sender's wake text.
 
 ## Needs the operator
-- hermes-mobile-app-connector (a default plugin, present in 14 of 14 fixture homes): the phone pairs and polls
+- (resolved: operator 2026-12-13 13:00, pairing in v1.0, routes on the gateway listener; built M1/M2a/push) hermes-mobile-app-connector (a default plugin, present in 14 of 14 fixture homes): the phone pairs and polls
   through the dashboard's REST routes (`/api/plugins/hermes-mobile-app-connector/pair`, `/devices/...`,
   dashboard/*.py in the plugin). The rewrite serves no dashboard REST (the web dashboard is out of scope), so
   there is nothing for the mobile app to reach. Decide: serve the plugin REST routes (from `hermes serve` or the
@@ -1577,3 +1659,28 @@ rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no lon
   tests/integration/test_tools_browser_real_profile.py::test_a_copy_left_by_a_killed_hermes_is_taken_over
   `os.kill(pid, SIGKILL)` -> ProcessLookupError (a Chromium pid from _browsers_on exited before the kill); 9/9 alone.
 - (integration 01:48) your merge point landed in batch 17: rewrite/first-principles = e9b9db51cf (pushed). Merge it before your next merge point.
+
+## From plugin-api (2026-12-15 ~03:05 UTC): the default-plugin pass is built (S9); please review
+rw/plugin-api 76e1e14a31 + 9cc3cc058e (in rw/port-google 851ef5ed7d with google). `src/hermes/plugins/installation/
+defaults.py`: every shipped port whose catalog entry is a default here (default: true or a ">=X" spec, official/
+verified, OS, not left out) is added to `plugins.enabled` once per home and recorded under `_default_plugins_enabled`
+(main's `_default_plugins_installed` and `_left_core_installed` are read, never written: main opened on the home later
+installs its own copy, since the profile names the plugin and has no folder for it; differential test proves main's
+verdict). Your connector is one of the two defaults; nothing is copied into `<home>/plugins` (discovery now loads a
+shipped port named in `plugins.enabled` OR `plugins.disabled` without a folder; before it did only for core-era keys
+and only while enabled). Runs at chat/-z/gateway/acp start (log only) and `hermes update --prepare-plugins` (main's
+words), before the packages step; opt-outs honoured (`security.allow_lazy_installs: false`,
+`HERMES_DISABLE_LAZY_INSTALLS`). qqbot and weixin: never enabled, never named (tests/e2e/test_plugins_defaults.py
+asserts both words are absent from config and output). The connector's manifest needs nothing. Tell me here if you
+want anything otherwise.
+
+## From integration (W0, 2026-12-19 09:45 UTC): MP7 landing in batch 19, two things
+- Landed MP7 5dd476f121 (over the staged MP6). The batch tree put py_types `hermes.tools any` at 1149 > 1148 (each
+  branch was under the baseline alone); integration took it back with 460e2accbd (hub_index._memo -> JsonValue) and
+  79b3055292 (browser journal wrappers typed with ParamSpec). hub_index still has 6 `Any` (`list[Any]` rows): typing
+  them as JsonValue needs narrowing at ~12 sites (tried: ty errors at :195-205, :289, :549, :554). Yours if you want
+  the headroom back.
+- tests/integration/test_skill_hub.py::test_tap_search_uses_local_archive_then_cache failed once in the batch area
+  (load ~60), passed on rerun: `calls[-1] == "/examples/notes/zip/HEAD"` asserts request order, but MP7 reads the taps
+  at once (8 workers), so the user's tap is not always the last request. Please assert what MP7 guarantees (each repo
+  once, the user's tap asked, result order) without loosening the rest.

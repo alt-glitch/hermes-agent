@@ -8,6 +8,8 @@ import hashlib
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 from tests.e2e import fake_provider
@@ -77,3 +79,44 @@ def test_a_prompt_repinned_elsewhere_is_never_split_at_a_stale_length(tmp_path: 
     bodies = [r["body"] for r in map(json.loads, log.read_text().splitlines()) if r["body"].get("tools")]
     assert len(bodies[0]["system"]) == 2                                   # the live split
     assert [block["text"] for block in bodies[1]["system"]] == [repinned]   # whole, never cut at the old length
+
+
+def test_a_prompt_rebuilt_on_resume_is_split_at_its_own_stable_head(tmp_path: Path) -> None:
+    """`hermes sessions refresh-prompts` after SOUL.md changed: the resumed conversation rebuilds its prompt
+    (`main`'s prompt refresh) and splits it at the rebuilt prompt's stable head, the same head a new conversation
+    on that SOUL.md sends, never at the length the old prompt measured; the next resume replays that split."""
+    home_dir, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
+    home_dir.mkdir()
+    work.mkdir()
+    server = fake_provider.serve([{"text": t} for t in "abcd"], log)
+    try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: anthropic\n  default: claude-sonnet-4-6\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}\n"
+            "auxiliary:\n  background_review:\n    enabled: false\n")
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir),
+               "ANTHROPIC_API_KEY": "sk-ant-api03-test"}
+        home = Home.at(home_dir)
+        (home_dir / "SOUL.md").write_text("You are Ada.\n")
+        with Session.open(home, environ=env, cwd=work, options=SessionOptions(source="cli")) as session:
+            session.run_turn("one")
+            sid = session.id
+        (home_dir / "SOUL.md").write_text("You are Ada, a careful reviewer who reads every line twice.\n")
+        refreshed = subprocess.run([str(Path(sys.executable).with_name("hermes")), "sessions", "refresh-prompts"],
+                                   env=env, cwd=work, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                   timeout=120)
+        assert refreshed.returncode == 0, refreshed.stderr
+        with Session.resume(home, sid, environ=env) as session:
+            session.run_turn("two")
+        with Session.resume(home, sid, environ=env) as session:
+            session.run_turn("three")
+        with Session.open(home, environ=env, cwd=work, options=SessionOptions(source="cli")) as session:
+            session.run_turn("new")
+    finally:
+        server.shutdown()
+        server.server_close()
+    bodies = [r["body"] for r in map(json.loads, log.read_text().splitlines()) if r["body"].get("tools")]
+    first, rebuilt, replayed, fresh = ([block["text"] for block in body["system"]] for body in bodies)
+    assert len(first) == len(rebuilt) == len(fresh) == 2
+    assert "careful reviewer" not in first[0] and rebuilt[0] == fresh[0]   # cut at the rebuilt prompt's own head
+    assert replayed == rebuilt                                             # and kept there on the next resume

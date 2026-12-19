@@ -102,7 +102,7 @@ def tool_end(status: Status, *, stopped: bool = False) -> ToolEnd:
     match status:
         case Status.OK:
             return "succeeded"
-        case Status.ERROR:
+        case Status.ERROR | Status.TIMED_OUT:
             return "failed"
         case Status.INVALID | Status.UNKNOWN_TOOL | Status.DENIED:
             return "refused"

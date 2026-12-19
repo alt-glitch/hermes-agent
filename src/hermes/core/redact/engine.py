@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Any
 
 from hermes.core.redact import fields, shapes, views
-from hermes.core.redact.shapes import BLOCK, EXACT, FULL, PARTIAL, ExactSecrets, Hit
+from hermes.core.redact.shapes import BLOCK, EXACT, FULL, NO_CODES, PARTIAL, ExactSecrets, Hit, OneTimeCodes
 from hermes.core.redact.vocab import (
     BLOCK_TEXT,
     VENDOR_LITERALS,
@@ -100,15 +100,17 @@ def _identity(text: str) -> views.View:
 
 class Redactor:
     """``Redactor(policy, exact_secrets)``: ``exact_secrets`` items are values or
-    ``(value, placeholder)`` pairs; ``patterns`` adds vendor token grammars (plugin-registered)."""
+    ``(value, placeholder)`` pairs; ``patterns`` adds vendor token grammars (plugin-registered); ``codes``
+    the one-time codes current for this output (``OneTimeCodes``), masked as whole runs only."""
 
-    __slots__ = ("exact", "literals", "patterns", "policy")
+    __slots__ = ("codes", "exact", "literals", "patterns", "policy")
 
     def __init__(self, policy: RedactPolicy = RedactPolicy(), exact_secrets: Iterable[str | tuple[str, str]] = (),
-                 *, patterns: Iterable[str] = ()) -> None:
+                 *, patterns: Iterable[str] = (), codes: OneTimeCodes = NO_CODES) -> None:
         extra = tuple(p for p in patterns if p not in VENDOR_PATTERNS)
         self.policy = policy
         self.exact = ExactSecrets(exact_secrets)
+        self.codes = codes  # one-time codes current for this output: whole runs only
         self.patterns = VENDOR_PATTERNS + extra
         self.literals = VENDOR_LITERALS + tuple(literal_prefix(p) for p in extra)
 
@@ -123,6 +125,8 @@ class Redactor:
             return []
         decoded = views.build(text, joined=False) if views.has_special(text) else _identity(text)
         found: list[Hit] = list(self.exact.hits(text, decoded)) if self.exact else []
+        if self.codes:
+            found += self.codes.hits(text, decoded)
         if not (mode.force or self.policy.enabled):
             return found
         joined = views.build(text, joined=True) if shapes.joined_view_needed(text, self.literals) else None
@@ -265,7 +269,8 @@ class Redactor:
         except ValueError:  # an int too long to print has no text to check
             return "***"
         keyed = isinstance(key, str)
-        if not (keyed and is_numeric_secret_key(key)) and not any(v == literal for v, _ in self.exact.pairs):
+        if (not (keyed and is_numeric_secret_key(key)) and not any(v == literal for v, _ in self.exact.pairs)
+                and literal not in self.codes.values):
             return value
         field = (json.dumps(key, ensure_ascii=False) + ": " if keyed else "") + literal
         return value if self.redact(field, mode) == field else "***"

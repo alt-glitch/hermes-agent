@@ -30,6 +30,8 @@ from hermes.rpc.handlers.records import session_of, session_ref
 from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
+from hermes.store.kanban import Reconciled
+from hermes.store.state_indexes import IndexBuild, IndexProgress, Phase
 
 if TYPE_CHECKING:
     from hermes.agent import CompactionReport
@@ -70,6 +72,8 @@ class Services:
     attachments: Attachments
     version: str
     metrics: Metrics
+    indexes: IndexBuild
+    """This server builds the store's own indexes on a file an older Hermes wrote, beside its work."""
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
     bots: BotHost | None = None
@@ -79,6 +83,8 @@ class Services:
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
     local_models: LocalModels | None = None
     local_models_lock: threading.Lock = field(default_factory=threading.Lock)
+    kanban: Reconciled = field(default_factory=Reconciled)
+    """The kanban boards this server has opened up to date: a poll or a view of one checks its schema once."""
     devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))  # routes to the users' computers
     # Password managers unlocked in this process (handlers/vault.py); created on first use.
     vault_sessions: Sessions | None = None
@@ -140,6 +146,7 @@ class App:
     dispatcher: Dispatcher[Services]
 
     def close(self) -> None:
+        self.services.indexes.close()
         live = self.services.live
         live.close()
         live.join(timeout=10)
@@ -215,9 +222,10 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path), describe=describe)
+    indexes = IndexBuild(state.path, busy=lambda: bool(live.working()), report=partial(_indexing, streams))
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
-                        engine=agent, attachments=attachments, version=_version(), metrics=metrics,
+                        engine=agent, attachments=attachments, version=_version(), metrics=metrics, indexes=indexes,
                         devices=devices)
     live.after_answered = goal_loop.after_turn(services, notice)
     estop = Estop.of(home)
@@ -235,9 +243,27 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     if recover:
         live.recover()
     local_models.autostart(services)
+    indexes.start()
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
                             services.streams, before=lambda method: modules.before(method.name))
     return App(services, dispatcher)
+
+
+def _indexing(streams: Streams, progress: IndexProgress) -> None:
+    """What a person is told about the store's index build, on the server's own stream: when it starts, when it
+    ends, and if it fails (the rest goes to the log)."""
+    match progress.phase:
+        case Phase.STARTED:
+            text, level = ("Hermes is indexing this profile's chat history once, so the session list and long chats "
+                           "open fast. Chats work meanwhile; lists may be slower until it is done."), "info"
+        case Phase.DONE:
+            text, level = f"Chat history index done in {progress.elapsed:.0f} s.", "info"
+        case Phase.FAILED:
+            text, level = (f"Hermes could not index this profile's chat history ({progress.detail}). Everything "
+                           "works; the session list and long chats open more slowly."), "warning"
+        case Phase.BUILDING | Phase.PAUSED:
+            return
+    streams.emit(None, ev.Notice(id=NoticeId(uuid.uuid4().hex), level=level, text=text))
 
 
 class _Engine:
@@ -305,6 +331,9 @@ class _Engine:
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         return self._loaded().processes(key)
+
+    def open_keys(self) -> tuple[SessionId, ...]:
+        return self._engine.open_keys() if self._engine else ()
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         return None if self._engine is None else self._engine.stop_process(key, process)

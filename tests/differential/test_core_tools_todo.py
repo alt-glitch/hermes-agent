@@ -1,6 +1,7 @@
 """The `todo_list` tool answers what `main`'s answers, call for call, and the list it keeps renders
 the same post-compaction row and restores from a snapshot the same way."""
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -89,14 +90,30 @@ def _ctx(root: Path) -> ToolContext:
                        session_id="s", platform="cli", state=ConversationState())
 
 
+def _intended(args: dict[str, Any], theirs: str) -> str:
+    """`main`'s answer as the rewrite means to give it (REASONS row "`todo` given more than 256 items"): a list
+    that asked for more than the cap gains `dropped`, every other byte `main`'s. Only replacing calls reach the cap
+    in these scenarios; the count asked is the distinct ids, as both sides keep the last item per id."""
+    given = args.get("todos")
+    if args.get("merge") or not isinstance(given, list):
+        return theirs
+    asked = len({item.get("id") if isinstance(item, dict) else None for item in given})
+    if asked <= 256:
+        return theirs
+    words = (f"The list holds at most 256 items: kept the first 256 of {asked}, dropped {asked - 256}. "
+             "Finish or remove items before adding more.")
+    assert theirs.endswith("}")
+    return f"{theirs[:-1]}, \"dropped\": {json.dumps(words, ensure_ascii=False)}}}"
+
+
 @requires_baseline
 def test_todo_calls_answer_what_main_does(tmp_path: Path) -> None:
     theirs = run_baseline(MAIN, {"scenarios": SCENARIOS, "snapshots": SNAPSHOTS}, home=str(tmp_path / "main-home"))
     for name, calls in SCENARIOS.items():
         ctx = _ctx(tmp_path)
         ours = [todo_list(args, ctx) for args in calls]
-        for i, (got, want) in enumerate(zip(ours, theirs[name]["results"], strict=True)):
-            assert got == want, (name, i)
+        for i, (args, got, want) in enumerate(zip(calls, ours, theirs[name]["results"], strict=True)):
+            assert got == _intended(args, want), (name, i)
         assert board(ctx.state).injection_text() == theirs[name]["injection"], name
     for (todos, revision), (want_read, want_injection) in zip(SNAPSHOTS, theirs["__restored__"], strict=True):
         ctx = _ctx(tmp_path)

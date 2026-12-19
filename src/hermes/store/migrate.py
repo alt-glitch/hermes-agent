@@ -53,9 +53,6 @@ class Step:
     # A chunked step does a bounded part of its work per transaction and runs again while it is
     # still needed, so a large file never holds the write lock for one long rewrite.
     chunked: bool = False
-    # Whether the file is copied before it runs. A step that changes no row (an index made from the rows)
-    # has nothing to undo: copying a large file for it would cost the user a long first start for nothing.
-    copy: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +68,6 @@ class Ledger:
 class NoBackup(enum.Enum):
     NOT_REQUESTED = enum.auto()
     NO_ROOM = enum.auto()
-    NOT_NEEDED = enum.auto()     # every step that ran changes no row (`Step.copy`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,8 +150,9 @@ def _lock_of(path: Path) -> str:
 
 def running(directory: Path) -> bool:
     """Whether a process is upgrading a store file in *directory* now (it holds that file's upgrade lock). The
-    first open after an update can rebuild a large history's indexes for minutes: whoever waits on a start that
-    opens these files tells that wait from a stuck start by asking this."""
+    first open after an update can run a long step on a large history (`main`'s full-text rebuild, a copy of the
+    file before a step that changes rows): whoever waits on a start that opens these files tells that wait from a
+    stuck start by asking this."""
     return any(probe_held(lock) for lock in directory.glob("*.upgrade.lock"))
 
 
@@ -181,8 +178,22 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
     if not due(conn, plan.steps):
         return UpgradeReport(path, (), NoBackup.NOT_REQUESTED, start, start)
     label = "upgrade" if start is None else f"upgrade-from-{start}"
-    wanted = backup_dir is not None and _copy_due(conn, plan.steps)
-    copy = backup(path, conn, backup_dir, label) if backup_dir is not None and wanted else None
+    copy = backup(path, conn, backup_dir, label) if backup_dir is not None else None
+    applied = _apply(conn, plan, start, copy)
+    skipped = NoBackup.NOT_REQUESTED if backup_dir is None else NoBackup.NO_ROOM
+    return UpgradeReport(path, applied, copy or skipped, start, plan.version(conn))
+
+
+def upgrade_private(path: Path, conn: sqlite3.Connection, plan: Plan) -> None:
+    """Run the plan's missing steps on *conn*, a private copy of the file at *path* that only the
+    caller sees (a command that only looks reads an older file this way): no lock, no backup, and
+    the file at *path* is never opened."""
+    start = _check_version(path, conn, plan)
+    if due(conn, plan.steps):
+        _apply(conn, plan, start, None)
+
+
+def _apply(conn: sqlite3.Connection, plan: Plan, start: int | None, copy: Path | None) -> tuple[str, ...]:
     applied: list[str] = []
     # Rows are carried over as the file holds them: an orphan row an older Hermes left must not
     # make a table rebuild fail (foreign keys cannot be switched inside a transaction).
@@ -197,22 +208,7 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
                     break
     finally:
         conn.execute(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}")
-    skipped = NoBackup.NOT_REQUESTED if backup_dir is None else NoBackup.NO_ROOM if wanted else NoBackup.NOT_NEEDED
-    return UpgradeReport(path, tuple(applied), copy or skipped, start, plan.version(conn))
-
-
-def _copy_due(conn: sqlite3.Connection, steps: Sequence[Step]) -> bool:
-    """Whether a step that changes rows is due. A probe can read what an earlier step adds: one that cannot
-    run yet counts as due (a copy too many is harmless; one too few is not)."""
-    for step in steps:
-        if not step.copy:
-            continue
-        try:
-            if step.needed(conn):
-                return True
-        except sqlite3.Error:
-            return True
-    return False
+    return tuple(applied)
 
 
 def _run_step(conn: sqlite3.Connection, plan: Plan, step: Step, start: int | None, copy: Path | None) -> bool:

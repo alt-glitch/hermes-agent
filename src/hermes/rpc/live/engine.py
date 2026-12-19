@@ -130,7 +130,7 @@ log = logging.getLogger("hermes.rpc.agent")
 
 KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
-                                     "truncated": "truncated", "interrupted": "interrupted"}
+                                     "truncated": "truncated", "interrupted": "interrupted", "refused": "failed"}
 
 
 def _unavailable(what: Literal["attachment", "skill", "context"], words: str) -> Ended:
@@ -403,6 +403,11 @@ class AgentEngine:
         """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""
         opened = self._opened(key)
         return None if opened is None else stop_process(opened.session.tool_state, process, "user")
+
+    def open_keys(self) -> tuple[SessionId, ...]:
+        """The conversations this server holds open now (`/agents` lists their running processes)."""
+        with self._lock:
+            return tuple(self._open)
 
     def _opened(self, key: SessionId) -> _Open | None:
         with self._lock:
