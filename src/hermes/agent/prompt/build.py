@@ -66,7 +66,8 @@ def build_with_index(inputs: PromptInputs, extras: Extras | None = None) -> tupl
     facts = Facts.of(inputs, extras.oneshot, extras.toolsets, extras.now, extras.context_length,
                      extras.pass_session_id, extras.skip_context_files, extras.skip_memory, load_soul=extras.load_soul)
     index = _skills_index(facts, extras)
-    files: list[ContextFile] | None = [] if extras.explain_files and not facts.skip_context_files else None
+    # Kept whenever asked: a chat that reads no project files still carries the home's SOUL.md, which /context names.
+    files: list[ContextFile] | None = [] if extras.explain_files else None
     sections = _assemble(facts, extras, index.text if index else "", files)
     text = "\n\n".join(s.text for s in sections)
     return PromptSnapshot(text=text, sections=sections, meta=_meta(facts), files=tuple(files or ()),
