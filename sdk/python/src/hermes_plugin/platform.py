@@ -239,12 +239,23 @@ class Choice:
 
 
 @dataclass(frozen=True, slots=True)
+class Resolution:
+    """How a press settled an approval card: the `decision` it made (None: the card was no longer waiting,
+    so nothing ran) and the display name of who pressed (`by`; None when the platform gave none)."""
+
+    decision: Decision | None
+    by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class OutApproval:
     """An approval card's parts, worded by the gateway, for an adapter that draws the card in its
     platform's own markup and controls (`main` rendered the card per platform). `Outbound.text` carries
     the same card as Markdown and `Outbound.buttons` the same choices for every other adapter.
     `deadline`: the line saying the command will not run without an answer (None: the approval does not
-    expire). `choices`: the answers offered, in order."""
+    expire). `choices`: the answers offered, in order. `resolved`: set when a press settled the card; the
+    gateway then edits the card's message with it (or, where the platform cannot edit, sends it), no buttons
+    offered, and the adapter shows the outcome as its platform did (`main` edited the card, or answered it)."""
 
     header: str
     command: str
@@ -252,6 +263,7 @@ class OutApproval:
     reason: str
     deadline: str | None = None
     choices: tuple[Choice, ...] = ()
+    resolved: Resolution | None = None
 
 
 class ImageLinks(enum.StrEnum):

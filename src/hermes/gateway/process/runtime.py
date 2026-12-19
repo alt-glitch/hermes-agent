@@ -27,7 +27,7 @@ from hermes.gateway import texts as texts
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.delivery.display import Display
-from hermes.gateway.delivery.feed import Feed, Retarget, Say
+from hermes.gateway.delivery.feed import Feed, Resolved, Retarget, Say
 from hermes.gateway.delivery.voice import ChatVoice
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.hooks import Hooks
@@ -46,7 +46,18 @@ from hermes.gateway.process.supervisor import Link, LinkState
 from hermes.gateway.process.updates import Updates
 from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.slash_access import identities, policy
-from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, MediaKind, PlatformMessageId, ReplyTarget, Sender
+from hermes.gateway.types import (
+    Buttons,
+    ChatRef,
+    Decision,
+    Identity,
+    Inbound,
+    MediaKind,
+    PlatformMessageId,
+    ReplyTarget,
+    Resolution,
+    Sender,
+)
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.types import (
@@ -787,6 +798,8 @@ class Runtime:
                 return Answered.YES
             await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt_id),
                                     ApprovalAnswer(decision=decision))
+            if prompt is not None:   # a press: its card shows what it came to (`main` edited it)
+                feed.push(Resolved(prompt_id, target, Resolution(Decision(decision), inbound.sender.name)))
             return Answered.YES
         if isinstance(question, ClarifyPrompt):
             return await self._clarified(session, served, inbound, target, feed, question, text)
@@ -887,8 +900,8 @@ class Runtime:
             await self.commands.answer_confirm(served, inbound, target, choice, ident)
             return
         feed = self.feeds.get(session)
-        if feed is None or ident not in feed.prompts:
-            await self.say(session, target, texts.APPROVAL_EXPIRED)
+        if feed is None or ident not in feed.prompts:   # its card, where still held, says so (else a line does)
+            self.feed(session).push(Resolved(ident, target, Resolution(None, inbound.sender.name)))
             return
         question, _, _ = feed.prompts[ident]
         if not isinstance(question, ApprovalPrompt) or choice not in question.choices:

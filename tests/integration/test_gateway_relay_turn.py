@@ -122,9 +122,11 @@ def _prompts(connector: Connector) -> list[dict[str, Any]]:
 
 def test_an_approval_is_a_prompt_and_a_press_answers_it(gateway, tmp_path: Path) -> None:
     """The model runs `rm -rf` on a directory: the approval card reaches the chat as a `prompt` (main's base card,
-    the four choices as options); the person's press (`prompt_response`) answers it and the command runs. A second
-    press of the same prompt, a press of a sibling gateway's prompt and one of this gateway's prompt ids it never
-    sent are each consumed (acknowledged, never read as a message); the last is told main's "no longer waiting"."""
+    the four choices as options); the person's press (`prompt_response`) answers it, the chat is told "✅ Approved
+    once" (main's relay ack) and the command runs. A second press of the same prompt, a press of a sibling gateway's
+    prompt and one of this gateway's prompt ids it never sent are each consumed (acknowledged, never read as a
+    message); the last is told main's "no longer waiting". Another person's press after the answer is told it
+    expired (REASONS: main ignores it)."""
     target = tmp_path / "work" / "victim"
     target.mkdir(parents=True)
     connector, _home = gateway([{"tool_calls": [{"name": "terminal", "arguments": {"command": f"rm -rf {target}"}}]},
@@ -145,13 +147,19 @@ def test_an_approval_is_a_prompt_and_a_press_answers_it(gateway, tmp_path: Path)
     connector.user_presses(prompt["prompt_id"], "once", press="p1")
     connector.wait(lambda: ("send", "Removed.") in _ops(connector), timeout=60)
     assert not target.exists()
+    connector.wait(lambda: ("send", "✅ Approved once") in _ops(connector), timeout=60)   # main's relay ack
     nonce = prompt["prompt_id"].split(".")[0]
     connector.user_presses(prompt["prompt_id"], "once", press="p2")   # a double tap
     connector.user_presses("abcdef.00000000" if nonce != "abcdef" else "fedcba.00000000", "deny", press="p3")
     connector.user_presses(f"{nonce}.00000000", "deny", press="p4")   # ours, but never sent
     connector.wait(lambda: {"b-p1", "b-p2", "b-p3", "b-p4"} <= set(connector.acks), timeout=60)
-    expired = "⌛ That prompt is no longer waiting for an answer. Send your reply as a normal message."
-    connector.wait(lambda: ("send", expired) in _ops(connector), timeout=60)
+    stale = "⌛ That prompt is no longer waiting for an answer. Send your reply as a normal message."
+    connector.wait(lambda: ("send", stale) in _ops(connector), timeout=60)
+    # someone else (their own conversation in this DM), after the answer: the gateway's line
+    connector.user_presses(prompt["prompt_id"], "deny", user="u2", press="p5")
+    late = "⌛ Approval expired"
+    connector.wait(lambda: ("send", late) in _ops(connector), timeout=60)
     sends = [op for op in _ops(connector) if op[0] == "send"]
-    assert sends.count(("send", expired)) == 1 and sends[-1] == ("send", expired)
+    assert [sends.count(("send", t)) for t in ("✅ Approved once", stale, late, "Removed.")] == [1, 1, 1, 1]
+    assert sends[-2:] == [("send", stale), ("send", late)]
     assert len(_prompts(connector)) == 1

@@ -71,6 +71,7 @@ from telegram.warnings import PTBDeprecationWarning
 from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool, parse_float
 from hermes.core.secret import Secret
+from hermes.gateway import texts
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms import approval_card
@@ -97,6 +98,7 @@ from hermes.gateway.types import (
     OutPictures,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
     SendResult,
     Settle,
@@ -486,8 +488,11 @@ class TelegramAdapter:
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         chat, number = out.target.chat.chat_id, int(message_id)
-        result = await self._write(
-            lambda _thread: lambda: self.bot.edit_message_text(to_html(out.text), chat, number, parse_mode="HTML"),
+        body = to_html(out.text)
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            body = resolved_html(out.native, out.native.resolved)
+        result = await self._write(   # no reply_markup: the edit takes a pressed card's buttons away
+            lambda _thread: lambda: self.bot.edit_message_text(body, chat, number, parse_mode="HTML"),
             lambda _thread: lambda: self.bot.edit_message_text(to_plain(out.text), chat, number),
             None)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
@@ -572,6 +577,14 @@ def approval_html(card: OutApproval) -> str:
     text = (f"⚠️ <b>{html.escape(card.header)}</b>\n\n<pre>{html.escape(card.command)}</pre>\n\n"
             f"{html.escape(card.reason_label)}: {html.escape(reason)}")
     return text + (f"\n\n{html.escape(card.deadline)}" if card.deadline else "")
+
+
+def resolved_html(card: OutApproval, resolution: Resolution) -> str:
+    """A pressed card as `main`'s Telegram redrew it (`edit_keeping_prompt`): the card without its deadline line,
+    then "— " and what the press came to; only that line where the card would no longer fit one message."""
+    line = html.escape(texts.resolution_line(resolution, _ENGLISH))
+    body = f"{approval_html(dataclasses.replace(card, deadline=None))}\n\n— {line}"
+    return body if Length.UTF16.measure(body) <= CAPS.max_len else line
 
 
 def approval_buttons(card: OutApproval) -> Buttons:

@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from hermes.gateway.types import Button, Buttons, Choice, Decision, OutApproval
+from hermes.gateway.types import Button, Buttons, Choice, Decision, OutApproval, Resolution
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -128,6 +128,24 @@ def approval_buttons_card(command: str, reason: str, window: str | None) -> str:
     card = (f"⚠️ **{parts.header}**\n\n```\n{parts.command}\n```\n\n"
             f"{parts.reason_label}: {parts.reason[:500]}")
     return card + (f"\n\n{parts.deadline}" if parts.deadline else "")
+
+
+def resolution_line(resolution: Resolution, labels: Strings) -> str:
+    """What a pressed card says it came to (`main`'s Telegram words: `platform.telegram.approval.resolved_*` "by"
+    the presser's first name; a card no longer waiting: `expired_detail`)."""
+    if resolution.decision is None:
+        return labels("platform.telegram.approval.expired_detail",
+                      label=labels("platform.telegram.approval.expired"))
+    return labels("platform.telegram.approval.resolved_by_user",
+                  label=labels(f"platform.telegram.approval.resolved_{resolution.decision.value}"),
+                  user=resolution.by or labels("platform.telegram.user_fallback"))
+
+
+def resolved_card(card: OutApproval, resolution: Resolution, labels: Strings) -> str:
+    """A pressed card as Markdown (`main`'s Telegram `edit_keeping_prompt`): the card without its deadline line,
+    then "— " and what it came to."""
+    body = approval_buttons_card(card.command, card.reason, None)
+    return f"{body}\n\n— {resolution_line(resolution, labels)}"
 
 
 def clarify_card(question: str, choices: Sequence[str]) -> str:

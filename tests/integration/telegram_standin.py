@@ -155,6 +155,19 @@ class StandIn:
             self.next_update += 1
             self.lock.notify_all()
 
+    def user_presses(self, message_id: int, data: str, *, chat: int = 111, user: int = 111) -> None:
+        """A user's press of an inline button under the bot's message *message_id* (a `callback_query`)."""
+        with self.lock:
+            sent = self.messages.get((str(chat), message_id), {})
+            message = {"message_id": message_id, "date": int(time.time()), "text": sent.get("text", ""),
+                       "from": {"id": self.me["id"], "is_bot": True, "first_name": "Hermes"},
+                       "chat": {"id": chat, "type": "private", "first_name": "Alice"}}
+            query = {"id": f"q{self.next_update}", "chat_instance": "ci", "data": data, "message": message,
+                     "from": {"id": user, "is_bot": False, "first_name": "Alice"}}
+            self.updates.append({"update_id": self.next_update, "callback_query": query})
+            self.next_update += 1
+            self.lock.notify_all()
+
     def replay(self, message_id: int) -> None:
         """Telegram sends an update it already sent again (as after an unacknowledged poll)."""
         with self.lock:

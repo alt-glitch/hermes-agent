@@ -44,6 +44,7 @@ from hermes.gateway.types import (
     OutFile,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
     SendResult,
     ids,
@@ -67,6 +68,11 @@ ANSWERED = 256   # presses remembered, so a double tap or a redelivered press ac
 CMD_BUDGET = 1500   # main's RelayAdapter._EA_CMD_BUDGET: the approval card's command preview, in the chat's units
 # platform.relay.prompt_expired: a press on a prompt this gateway made that no longer waits
 PROMPT_EXPIRED = "⌛ That prompt is no longer waiting for an answer. Send your reply as a normal message."
+# main's _EXEC_APPROVAL_LABELS: what the chat is told once a press settled an approval (the connector's prompt
+# message cannot be edited across platforms); a press on a card no longer waiting: prompt_resolvers' words
+RESOLVED = {Decision.ONCE: "✅ Approved once", Decision.SESSION: "✅ Approved for session",
+            Decision.ALWAYS: "✅ Approved permanently", Decision.DENY: "❌ Denied"}
+RESOLVED_LATE = "⌛ Approval expired — no command was waiting."
 _STYLES = {"once": "primary", "deny": "danger", "cancel": "danger"}   # main's _EA_ACTION_STYLES and slash confirm's
 _OPTION = re.compile(r"(?:ea|sc):([A-Za-z0-9_-]{1,32}):.+")   # the gateway's approval and confirm buttons
 
@@ -373,6 +379,8 @@ class Relay:
     async def send(self, out: Outbound) -> SendResult:
         if out.file is not None:
             return await self._send_file(out, out.file)
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            return await self._resolved(out, out.native.resolved)
         if out.buttons and "prompt" in self._ops(out.target.chat.platform):
             return await self._prompt(out, out.buttons)
         action: dict[str, object] = {"op": "send", "chat_id": out.target.chat.chat_id, "content": out.text}
@@ -412,6 +420,12 @@ class Relay:
         if result.outcome is not Outcome.OK:   # a card never drawn must not take a later press as its answer
             self._prompts.pop(prompt, None)
         return result
+
+    async def _resolved(self, out: Outbound, resolution: Resolution) -> SendResult:
+        """What a press came to, said in the chat after the card (`main`'s relay acks)."""
+        text = RESOLVED_LATE if resolution.decision is None else RESOLVED[resolution.decision]
+        chat = out.target.chat
+        return await self._outbound(chat, {"op": "send", "chat_id": chat.chat_id, "content": text})
 
     async def _card(self, out: Outbound, card: OutApproval) -> tuple[str, list[Button]]:
         """`main`'s base approval card for *card* (`render_exec_approval`) and the buttons it offers."""
@@ -572,6 +586,9 @@ class Relay:
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         chat = out.target.chat
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:   # a prompt is never edited
+            result = await self._resolved(out, out.native.resolved)
+            return SendResult.ok(message_id) if result.outcome is Outcome.OK else result
         if not self._edits(chat.platform):
             return SendResult.refused("Team Gateway cannot edit messages on this platform.")
         result = await self._outbound(chat, {"op": "edit", "chat_id": chat.chat_id, "message_id": message_id,

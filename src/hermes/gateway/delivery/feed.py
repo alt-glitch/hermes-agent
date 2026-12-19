@@ -22,7 +22,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from hermes.core.background import Process
@@ -45,6 +45,7 @@ from hermes.gateway.types import (
     OutFile,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
     SendResult,
 )
@@ -61,6 +62,7 @@ PROGRESS_EVERY = 1.5   # the progress message is edited at most this often (`mai
 # The background review's line (`hermes.agent.review`), told apart by its text as `main`'s own Discord
 # adapter tells it apart (`plugins/platforms/discord/adapter.py:227`).
 REVIEW = re.compile(r"^\s*💾\s*Self-improvement review:")
+CARDS = 64   # approval cards kept to redraw once pressed (a press after the question closed still finds its card)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +73,15 @@ class Say:
     text: str
     done: asyncio.Future[None] | None = None
     buttons: Buttons = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Resolved:
+    """A press settled the approval card of *prompt* (or found it no longer waiting): the card shows the outcome."""
+
+    prompt: str
+    target: ReplyTarget
+    resolution: Resolution
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,11 +146,12 @@ class Feed:
         self.runtime = runtime
         self.session = session
         self.streaming = streaming
-        self.queue: asyncio.Queue[ev.Event | Say | Retarget] = asyncio.Queue()
+        self.queue: asyncio.Queue[ev.Event | Say | Retarget | Resolved] = asyncio.Queue()
         self.turns: dict[str, Served] = {}
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
         self.prompts: dict[str, tuple[Prompt, ReplyTarget, Sender | None]] = {}
+        self.cards: dict[str, Reply] = {}   # approval cards with buttons, by prompt, newest last (`CARDS`)
         # a clarify's answers so far, by prompt: its questions are put one at a time, as `main` does in chats
         self.clarified: dict[str, dict[str, str | tuple[str, ...] | None]] = {}
         self.listeners: list[Callable[[ev.Event], None]] = []
@@ -157,7 +169,7 @@ class Feed:
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
-    def push(self, item: ev.Event | Say | Retarget) -> None:
+    def push(self, item: ev.Event | Say | Retarget | Resolved) -> None:
         if isinstance(item, ev.TurnStarted):
             self.started_at = time.time()   # as it happens, not when the queue reaches it (the grace window)
         self.pushed += 1
@@ -198,11 +210,14 @@ class Feed:
             self._stepped.set()
             self._stepped = asyncio.Event()
 
-    async def _handle(self, item: ev.Event | Say | Retarget) -> None:
+    async def _handle(self, item: ev.Event | Say | Retarget | Resolved) -> None:
         if isinstance(item, Retarget):
             served = self.turns.get(item.turn)
             if served is not None:
                 served.target = item.target
+            return
+        if isinstance(item, Resolved):
+            await self._resolved(item)
             return
         if not isinstance(item, Say):
             for listener in list(self.listeners):
@@ -391,9 +406,12 @@ class Feed:
                 limit = timeout_of(section if isinstance(section, Mapping) else {})
                 window = (texts.approval_window(limit, self.runtime.labels)
                           if prompt.expires_at is not None else None)
-                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
-                                buttons=texts.approval_rows(choices),
-                                approval=texts.approval_parts(prompt.detail, prompt.title, window, choices))
+                self.cards[prompt.id] = await self._say(
+                    served, texts.approval_buttons_card(prompt.detail, prompt.title, window),
+                    buttons=texts.approval_rows(choices),
+                    approval=texts.approval_parts(prompt.detail, prompt.title, window, choices))
+                while len(self.cards) > CARDS:
+                    self.cards.pop(next(iter(self.cards)))
             case ApprovalPrompt():
                 card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
                 await self._say(served, card)
@@ -514,9 +532,31 @@ class Feed:
             text, final=True)
 
     async def _say(self, served: Served, text: str, *, buttons: Buttons = (),
-                   approval: OutApproval | None = None) -> None:
-        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons,
-                    approval=approval).show(text, final=True)
+                   approval: OutApproval | None = None) -> Reply:
+        reply = Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons,
+                      approval=approval)
+        await reply.show(text, final=True)
+        return reply
+
+    async def _resolved(self, item: Resolved) -> None:
+        """The pressed card redrawn with what the press came to and no buttons (`main` edited it in place):
+        edited where the platform edits, else the outcome sent after it. A card no longer held (pressed before,
+        or before a restart) that was no longer waiting gets the gateway's "expired" line instead."""
+        reply = self.cards.pop(item.prompt, None)
+        card = reply.approval if reply is not None else None
+        if reply is None or card is None or not reply.parts:
+            lane = self.runtime.lane(item.target.chat)
+            if item.resolution.decision is None and lane is not None:
+                await Reply(lane, item.target, key=f"say:{time.monotonic_ns()}").show(texts.APPROVAL_EXPIRED,
+                                                                                       final=True)
+            return
+        drawn = replace(card, resolved=item.resolution)
+        if reply.lane.caps.edit:
+            reply.buttons, reply.approval = (), drawn
+            await reply.show(texts.resolved_card(card, item.resolution, self.runtime.labels), final=True)
+            return
+        await Reply(reply.lane, item.target, key=f"say:{time.monotonic_ns()}", approval=drawn).show(
+            texts.resolution_line(item.resolution, self.runtime.labels), final=True)
 
     def _next_flush(self) -> float | None:
         dues = [s.progress.updated + PROGRESS_EVERY for s in self.turns.values() if s.progress.due]
