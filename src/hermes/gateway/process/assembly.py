@@ -44,6 +44,7 @@ from hermes.gateway.delivery import display
 from hermes.gateway.delivery.voice import ChatVoice, speech
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.hooks import Hooks
+from hermes.gateway.inbound import slash_host
 from hermes.gateway.inbound.access import Access
 from hermes.gateway.inbound.first_contact import FirstContacts
 from hermes.gateway.inbound.ledger import Ledger
@@ -466,6 +467,10 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
 
     token = served.settings.secret(served.lock_env) if served.lock_env else served.settings.token
     commands = command_menu(name, runtime.tree, labels)
+    try:   # what a chat's first `/reload skills` compares with (`main` scans as it publishes the menu)
+        await asyncio.to_thread(slash_host.offer_skills, runtime, name)
+    except (OSError, ValueError) as error:
+        log.warning("%s: the skill commands could not be listed: %s", name, error)
     failure = await supervise(name, served.adapter, sink, token=token, locks=lock_dir(environ),
                               hidden=served.settings.credentials,
                               commands=commands, connected=connected, lock=served.lock, link=served.link,

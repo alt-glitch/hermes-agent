@@ -15,12 +15,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.views import KanbanSection
+from hermes.core.i18n import Strings
 from hermes.gateway.inbound.routing import live_session
 from hermes.gateway.keys import single_principal
 from hermes.gateway.process.updates import marker
 from hermes.rpc.handlers.slash import ServerHost
 from hermes.rpc.types import SessionId
 from hermes.slash import Effect, Surface, bind, dispatch, groups, plugin_command, split
+from hermes.slash.skills import offered_view
 
 if TYPE_CHECKING:
     from hermes.gateway.delivery.feed import Later
@@ -43,8 +45,6 @@ class GatewayHost(ServerHost):
 
     def __init__(self, runtime: Runtime, platform: str, session: SessionId, *, running: bool,
                  admin: bool = False, inbound: Inbound | None = None) -> None:
-        from hermes.core.i18n import Strings
-
         environ = _environ(runtime)
         super().__init__(runtime.app.services, live_session(session), environ, runtime.tree,
                          Strings.for_profile(runtime.home.path, runtime.tree, environ), Surface.GATEWAY,
@@ -164,6 +164,17 @@ TABLE = bind(GatewayHost).table(Surface.GATEWAY, groups.BASE, groups.STOP, group
                                 groups.CHAT_SUBCOMMANDS, groups.CHAT_BILLING, groups.CHAT_LOGIN,
                                 groups.REFINE, groups.CHAT_ASIDE, groups.CHAT_BACKGROUND, groups.CHAT_RELOAD,
                                 elsewhere=CHAT)
+
+
+def offer_skills(runtime: Runtime, platform: str) -> None:
+    """Record the skill commands *platform*'s chats are offered as the gateway connects it: `main` scans them when it
+    publishes the platform's command menu, and a chat's first `/reload skills` compares with that scan, so a skill
+    installed since the gateway started is "Added" (`agent/skill_commands.py` `reload_skills`)."""
+    environ = {**_environ(runtime), "HERMES_SESSION_PLATFORM": platform}
+    cwd = Path(runtime.cwd) if runtime.cwd else runtime.home.path   # a chat's folder (GatewayHost)
+    host = ServerHost(runtime.app.services, None, environ, runtime.tree,
+                      Strings.for_profile(runtime.home.path, runtime.tree, environ), Surface.GATEWAY, cwd)
+    runtime.app.services.skills_offered.offer(*offered_view(host, cwd))
 
 
 def skill_check(runtime: Runtime, platform: str, session: SessionId, name: str, args: str) -> ChatSkill | None:

@@ -809,10 +809,6 @@ def test_reload_skills_in_a_chat_answers_as_mains_gateway(chats: Callable[..., C
     assert asked[False] == as_intended(asked[True])
 
 
-@pytest.mark.xfail(strict=True, reason="WAITING (gateway, plans/gateway-v1.md 'From slash' 2026-12-19): main's "
-                   "Telegram menu lists the skill commands when the gateway connects (telegram_menu_commands), and "
-                   "that scan is what a first /reload skills compares with; the rewrite's menu lists no skills, so "
-                   "nothing was offered and the first reload finds no change")
 def test_a_first_reload_finds_a_skill_added_since_the_gateway_started(chats: Callable[..., Chat]) -> None:
     """A skill installed while the gateway runs is found by the first `/reload skills`: it compares with the
     commands the gateway offered when it started, not with the reload's own scan."""
