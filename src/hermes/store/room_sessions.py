@@ -12,7 +12,7 @@ from hermes.core.clock import Instant
 from hermes.core.ids import SessionId
 from hermes.store import lineage
 from hermes.store.db import Database
-from hermes.store.rooms import Group, Refused, compact
+from hermes.store.rooms import Group, InstallId, MemberId, Refused, RoomId, compact
 from hermes.store.sessions import RETIRED_PREFIX
 
 
@@ -60,7 +60,7 @@ def member_session(db: Database, group: Group, *, host: str, profile: str) -> Se
     return db.write(ensure)
 
 
-def remote_member_session(db: Database, *, home_install_id: str, room_id: str, member_id: str,
+def remote_member_session(db: Database, *, home_install_id: InstallId, room_id: RoomId, member_id: MemberId,
                           profile: str) -> SessionId:
     """The hidden conversation a group hosted on another install runs this profile's turns in (main's hosted member
     session, `api_server_room_dispatch._ensure_hosted_member_session`): one per room seat, titled as the room's local
