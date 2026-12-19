@@ -69,6 +69,11 @@ MAX_BODY = 3 * 1024 * 1024
 # platform.whatsapp.approve_button / deny_button
 APPROVAL_LABELS: Final = {Decision.ONCE: "✅ Approve", Decision.DENY: "❌ Deny"}
 BODY_MAX: Final = 1024   # interactive.body.text
+# platform.whatsapp.approved / denied / approval_expired: the answer to a tap (a message cannot be edited);
+# Approve is the card's "once" (main offers no session or always tier here)
+RESOLVED: Final = {Decision.ONCE: "✅ Approved.", Decision.SESSION: "✅ Approved.", Decision.ALWAYS: "✅ Approved.",
+                   Decision.DENY: "❌ Denied.",
+                   None: "⌛ Approval expired — command was not run (already timed out or resolved elsewhere)."}
 RETRY = Wait(2.0)   # Graph names no wait; `main` backed off 2 s before resending
 _RATE_CODES = frozenset({4, 613, 80007, 130429, 131048, 131056})
 _KIND = {MediaKind.IMAGE: "image", MediaKind.STICKER: "image", MediaKind.VIDEO: "video", MediaKind.VOICE: "audio",
@@ -216,7 +221,9 @@ class WhatsAppCloudAdapter:
             return await self._message(out, "image", block)
         text = render(out.text)
         buttons = out.buttons
-        if isinstance(out.native, OutApproval):
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            text, buttons = RESOLVED[out.native.resolved.decision], ()
+        elif isinstance(out.native, OutApproval):
             text, buttons = approval_card_of(out.native, text)
         if buttons:
             return await self._message(out, "interactive", _interactive(text, buttons))

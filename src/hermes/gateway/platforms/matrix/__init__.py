@@ -62,6 +62,7 @@ from hermes.gateway.types import (
     OutPictures,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
     SendResult,
     Settle,
@@ -79,6 +80,8 @@ log = logging.getLogger("hermes.gateway.platforms.matrix")
 POLL_MS = 30_000
 TYPING_MS = 30_000
 REDACT_AFTER = 5.0
+APPROVAL_EXPIRED = ("This approval prompt has expired. Run the command again if you still want to approve "
+                    "it.")   # platform.matrix.approval.expired
 KEPT = 512
 PICTURES = 100   # `main` numbered a reply's whole batch of pictures, one message each
 E2EE_REQUIRED = ("Matrix end-to-end encryption (MATRIX_E2EE_MODE=required) is not available in this version of "
@@ -116,6 +119,7 @@ class MatrixAdapter:
         self._lost: dict[str, tuple[str, str, dict[str, Any]]] = {}     # write key -> (room, txn, content)
         self._reacted: dict[str, str] = {}                               # message -> the bot's reaction event
         self._choices: dict[str, tuple[ChatRef, dict[str, str]]] = {}   # message -> (chat, emoji -> data)
+        self._seeded: dict[str, list[str]] = {}   # message -> the reactions the bot seeded on it (event ids)
 
     # --- connection ------------------------------------------------------------------------------
 
@@ -403,8 +407,27 @@ class MatrixAdapter:
         self._choices[message_id] = (chat, {outbound.key(emoji): data for emoji, data in choices.items()})
         while len(self._choices) > KEPT:
             del self._choices[next(iter(self._choices))]
+        seeded = self._seeded.setdefault(message_id, [])
+        while len(self._seeded) > KEPT:
+            del self._seeded[next(iter(self._seeded))]
         for emoji in choices:
-            await self._reaction(chat.chat_id, message_id, emoji)
+            if made := await self._reaction(chat.chat_id, message_id, emoji):
+                seeded.append(made)
+
+    async def _resolved(self, out: Outbound, message_id: str, resolution: Resolution) -> SendResult:
+        """A pressed card as `main`'s Matrix settled it: its words left as they are, the bot's seeded reactions
+        redacted a little later (the presser's own stays); a card no longer waiting also gets `main`'s expiry
+        note in reply to it (`_expire_matrix_approval_prompt`)."""
+        chat = out.target.chat
+        self._choices.pop(message_id, None)
+        for reaction in self._seeded.pop(message_id, []):
+            self._background(self._redact_later(chat.chat_id, reaction))
+        if resolution.decision is not None:
+            return SendResult.ok(message_id)
+        content = message_html.content(APPROVAL_EXPIRED, room_mentions=self.options.room_mentions)
+        outbound.relate(content, ids.platform_message_id(message_id), chat.thread_id)
+        result = await self._put(chat.chat_id, "m.room.message", content, "")
+        return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
     async def _put(self, room: str, kind: str, content: dict[str, Any], key: str,
                    ident: str | None = None) -> SendResult:
@@ -464,6 +487,8 @@ class MatrixAdapter:
         return SendResult.refused("Matrix shows no drafts")
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            return await self._resolved(out, message_id, out.native.resolved)
         fresh = message_html.content(out.text, room_mentions=self.options.room_mentions)
         content: dict[str, Any] = {"msgtype": "m.text", "body": f"* {fresh['body']}", "m.new_content": fresh}
         if "m.mentions" in fresh:
