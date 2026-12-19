@@ -34,6 +34,36 @@ def test_main_update_ends_on_this_tree(install: Install, tmp_path: Path) -> None
     assert changed(before, user_data(install.home)) == []
 
 
+def test_the_crossing_migrates_every_profiles_config_so_the_first_command_writes_nothing(
+        install: Install, tmp_path: Path) -> None:
+    """A home `main` left one config format behind (v56, with the old 250 cap v57 removes), and a sibling
+    profile the same: the crossing runs this tree's config pass, as `main`'s completion migrates every profile
+    inside the update (`update_cmd_config.py`), so the first command after it has nothing left to migrate.
+    (Before the bridge ran the pass, the crossing left it to the first `hermes config show`, which wrote
+    `config.yaml.bak-*` and `.env.bak-*` there: users' crossing of a real multi-profile home, 19-12.)"""
+    behind = "\ndelegation:\n  max_iterations: 250\n"
+    config = install.home / "config.yaml"
+    text = config.read_text(encoding="utf-8")
+    assert "\n_config_version: 57\n" in text
+    config.write_text(text.replace("\n_config_version: 57\n", "\n_config_version: 56\n", 1) + behind,
+                      encoding="utf-8")
+    sibling = install.home / "profiles/alpha"
+    sibling.mkdir(parents=True)
+    (sibling / "config.yaml").write_text("_config_version: 56" + behind, encoding="utf-8")
+    publish(install, tmp_path, break_lock=False)
+    update = install.hermes("update", "-y")
+    assert update.returncode == 0, update.stdout + update.stderr
+    assert "Hermes now runs the new codebase" in update.stdout
+    for where in (config, sibling / "config.yaml"):
+        migrated = where.read_text(encoding="utf-8")
+        assert "\n_config_version: 57\n" in "\n" + migrated, where
+        assert "max_iterations: 250" not in migrated, where
+    before = user_data(install.home)
+    shown = install.hermes("config", "show", timeout=600)
+    assert shown.returncode == 0, shown.stdout + shown.stderr
+    assert changed(before, user_data(install.home)) == []
+
+
 def test_failed_install_puts_main_back(install: Install, tmp_path: Path) -> None:
     publish(install, tmp_path, break_lock=True)
     before = user_data(install.home)
