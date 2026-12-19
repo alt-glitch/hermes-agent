@@ -15,6 +15,7 @@ import {
   type MemberId,
   type PeerRoute,
   type Profile,
+  type RoomId,
   type RoomLink,
 } from '@hermes/wire'
 
@@ -178,4 +179,57 @@ const reasonOf = (error: unknown): string => {
   )
     return String(error.data.reason)
   return error instanceof Error ? error.message : String(error)
+}
+
+/** main's uniqueGroupChatName: the name, else the name with " 2", " 3"... (64 characters at most). */
+export const uniqueGroupName = (base: string, taken: ReadonlySet<string>): string => {
+  if (!taken.has(base)) return base
+  for (let n = 2; n < 100; n++) {
+    const suffix = ` ${n}`
+    const candidate = base.slice(0, 64 - suffix.length) + suffix
+    if (!taken.has(candidate)) return candidate
+  }
+  return base
+}
+
+export interface StartedAgain {
+  readonly group: Group
+  /** Members of the new group that did not join; the original is kept while any did not. */
+  readonly unjoined: readonly Unjoined[]
+  /** The original ended (disbanded) once every member of the new one joined. */
+  readonly ended: boolean
+  /** Why the original could not be disbanded, when every member joined. */
+  readonly disbandError: string
+}
+
+/** main's startAgainWithout: a new group of the other members (under `room`, the same id on a retry), each pinned
+ *  member seated again there; only when all joined does the original end. Earlier messages are not copied. */
+export const startAgainWithout = async (
+  sockets: PeerSockets,
+  home: RelayClient,
+  original: Group,
+  leaving: string,
+  next: { readonly room: RoomId; readonly name: string },
+  candidates: readonly PeerCandidate[],
+  /** The original's discussion in progress, if any: stopped before it is disbanded. */
+  discussion?: string,
+): Promise<StartedAgain> => {
+  const members = original.members.filter(member => (member.peer?.member_id ?? member.profile) !== leaving)
+  const group = await home.call('groups.create', { room_id: next.room, name: next.name, members })
+  const unjoined = await seatPeers(sockets, home, group, candidates)
+  if (unjoined.length) return { group, unjoined, ended: false, disbandError: '' }
+  try {
+    let version: Group = original
+    if (discussion) {
+      await home.call('groups.stop', { room_id: original.room_id, epoch: original.epoch, discussion })
+      // The stop wrote to the group: disband the version it left.
+      const read = { room_id: original.room_id, after: original.latest, epoch: original.epoch }
+      version = (await home.call('groups.log', read)).group
+    }
+    const { room_id, epoch, revision, latest } = version
+    await home.call('groups.disband', { room_id, epoch, revision, latest })
+    return { group, unjoined, ended: true, disbandError: '' }
+  } catch (error) {
+    return { group, unjoined, ended: false, disbandError: reasonOf(error) }
+  }
 }

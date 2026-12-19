@@ -5,7 +5,7 @@ import { parseId, type PeerRoute } from '@hermes/wire'
 import { RENEW_AGAIN_S, RENEW_BEFORE_S, renewalsDue } from '../../bots/group-peers'
 
 const route = fc.record({
-  member: fc.constantFrom('ana', 'ben', 'cy', 'dee'),
+  member: fc.constantFrom(...['ana', 'ben', 'cy', 'dee'].flatMap(name => parseId('MemberId', name) ?? [])),
   status: fc.constantFrom('ready', 'needs_reauthorization', 'unavailable', 'missing'),
   left: fc.option(fc.integer({ min: -3600, max: 2 * 86400 }), { nil: null }),
   tried: fc.option(fc.integer({ min: 0, max: 3 * RENEW_AGAIN_S }), { nil: null }),
@@ -21,7 +21,7 @@ test('a group seats again by itself only the members main renews, at most once p
       fc.integer({ min: 1e9, max: 2e9 }),
       (rows, now) => {
         const routes: PeerRoute[] = rows.map(row => ({
-          member_id: parseId('MemberId', row.member) ?? fc.pre(false),
+          member_id: row.member,
           status: row.status,
           renew_by: row.left === null ? null : now + row.left,
         }))

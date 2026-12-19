@@ -108,7 +108,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
 
   const stale = !!readError || behind(log)
   const delivery = useGroupRecovery(room, log, pending || stale)
-  const peers = usePeerSeats(log?.group ?? null, log?.peers ?? NO_ROUTES, reload)
+  const peers = usePeerSeats(log?.group ?? null, log?.peers ?? NO_ROUTES, reload, log?.pending[0])
   const { draft, change } = delivery
   const picker = useRef<HTMLInputElement>(null)
   const sendable = !!draft.trim() || delivery.files.length > 0
@@ -356,7 +356,14 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                       <small className="group-lead">{t.t('plugins.hermesBots.canonical.leadBadge')}</small>
                     )}
                 </button>
-                {m.peer && <PeerState member={m} peers={peers} t={t} />}
+                {m.peer && (
+                  <PeerState
+                    member={m}
+                    peers={peers}
+                    t={t}
+                    canLeave={group.local && group.members.length > 2}
+                  />
+                )}
               </span>
             ))}
           </div>
@@ -748,7 +755,20 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
 }
 
 /** A member on another computer that has not joined, lost its access, or was away: why, and Retry (main's rows). */
-const PeerState = ({ member, peers, t }: { member: GroupMember; peers: PeerSeats; t: Translator }) => {
+const PeerState = ({
+  member,
+  peers,
+  t,
+  canLeave,
+}: {
+  member: GroupMember
+  peers: PeerSeats
+  t: Translator
+  /** main offers it only while the group would keep two members. */
+  canLeave: boolean
+}) => {
+  const [leaving, setLeaving] = useState(false)
+  const [failure, setFailure] = useState('')
   const id = memberId(member)
   const status = peers.routes.get(id)?.status ?? 'missing'
   const reason = peers.failed.get(id)
@@ -777,6 +797,32 @@ const PeerState = ({ member, peers, t }: { member: GroupMember; peers: PeerSeats
       >
         {t.t('common.retry')}
       </Button>
+      {canLeave && (
+        <Button size="xs" variant="ghost" type="button" onClick={() => setLeaving(true)}>
+          {t.t('plugins.hermesBots.canonical.peerStartWithout', { name })}
+        </Button>
+      )}
+      {leaving && (
+        <ConfirmDialog
+          open
+          onOpenChange={open => {
+            if (!open) setLeaving(false)
+          }}
+          title={t.t('plugins.hermesBots.canonical.peerStartWithout', { name })}
+          description={t.t('plugins.hermesBots.canonical.peerStartWithoutConfirm')}
+          confirmLabel={t.t('plugins.hermesBots.canonical.peerStartWithout', { name })}
+          busyLabel={t.t('plugins.hermesBots.canonical.peerStartWithout', { name })}
+          failedLabel={failure}
+          onConfirm={async () => {
+            try {
+              await peers.startWithout(member)
+            } catch (error) {
+              setFailure(describe(error))
+              throw error
+            }
+          }}
+        />
+      )}
     </small>
   )
 }

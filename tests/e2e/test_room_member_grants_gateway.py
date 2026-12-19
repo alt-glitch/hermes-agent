@@ -526,7 +526,18 @@ def test_disband_finishes_while_the_member_s_computer_is_away_and_owes_its_grant
     assert member_client.proc is not None
     member_client.proc.terminate()
     member_client.proc.wait(timeout=30)
-    version = {k: group[k] for k in ("room_id", "epoch", "revision", "latest")}
+    # A turn for it now reaches nothing: held, and the member shows as away (main's `unavailable` route).
+    _rpc(home, "groups.send", room_id="room-across", epoch=group["epoch"], revision=group["revision"],
+         request="ask-scout", text="@scout are you there?")
+    held = _until(lambda: (lambda a: a if a.get("held") else None)(_log(home)["activity"] or {}))
+    assert held["member"] == "scout"
+    log = _log(home)
+    assert [p["status"] for p in log["peers"]] == ["unavailable"]
+    # Stop ends the discussion here even though the member's computer cannot confirm it; then Disband finishes.
+    assert _rpc(home, "groups.stop", room_id="room-across", epoch=group["epoch"],
+                discussion=log["pending"][0])["result"] == {"ok": True}
+    latest = _until(lambda: (lambda page: page if not page["pending"] else None)(_log(home)))["group"]
+    version = {k: latest[k] for k in ("room_id", "epoch", "revision", "latest")}
     assert _rpc(home, "groups.disband", **version)["result"] == {"ok": True}
     assert _links(home) == [] and _owed(home) == [("scout", 0)]   # kept until its gateway answers
     # Handed in after the end: refused, and owed back too, unprobed.

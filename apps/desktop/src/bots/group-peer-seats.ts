@@ -5,11 +5,13 @@
  * member's own connection (`seatPeer`); the grant only passes through this window.
  */
 
-import type { Group, GroupMember, PeerRoute } from '@hermes/wire'
+import { parseId, type Group, type GroupMember, type PeerRoute, type RoomId } from '@hermes/wire'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useServices } from '../app/services'
-import { peerCandidates, renewalsDue, seatPeer } from './group-peers'
+import { useStore } from '../core/react'
+import { useCommands } from '../commands/commands'
+import { peerCandidates, renewalsDue, seatPeer, startAgainWithout, uniqueGroupName } from './group-peers'
 import { windowRelayHost } from './relay-host'
 
 export interface PeerSeats {
@@ -19,14 +21,22 @@ export interface PeerSeats {
   readonly failed: ReadonlyMap<string, string>
   readonly seating: ReadonlySet<string>
   retry(member: GroupMember): void
+  /** main's "Start new group chat without": throws (with the reason) when nothing was started. */
+  startWithout(member: GroupMember): Promise<void>
 }
 
 export const usePeerSeats = (
   group: Group | null,
   routes: readonly PeerRoute[],
   reload: () => void,
+  discussion?: string,
 ): PeerSeats => {
-  const { bridge, backends } = useServices()
+  const { bridge, backends, t, toasts } = useServices()
+  const { bots } = useCommands()
+  // The stored list itself: a selector that maps it would answer a new array each read and never settle.
+  const listed = useStore(bots.groups.state, state => state.value?.groups)
+  // The new group's id for each member left out, kept until it ends the original: a retry reuses it.
+  const intents = useRef(new Map<string, { room: RoomId; name: string }>())
   const pinned = !!group?.members.some(member => member.peer)
   const sockets = useMemo(
     () => (pinned ? windowRelayHost(bridge, backends) : null),
@@ -86,7 +96,40 @@ export const usePeerSeats = (
     if (due && local) void seat(due.split('\0'))
   }, [due, local, seat])
 
+  const startWithout = async (member: GroupMember) => {
+    const room = current.current
+    if (!sockets || !room) return
+    const leaving = member.peer?.member_id ?? member.profile
+    const known = intents.current.get(leaving)
+    const id = known?.room ?? parseId('RoomId', crypto.randomUUID())
+    if (!id) return
+    const intent = known ?? {
+      room: id,
+      name: uniqueGroupName(room.name, new Set([room.name, ...(listed ?? []).map(row => row.name)])),
+    }
+    intents.current.set(leaving, intent)
+    const home = await backends.client()
+    const candidates = await peerCandidates(sockets, backends.connection)
+    const started = await startAgainWithout(sockets, home, room, leaving, intent, candidates, discussion)
+    void bots.groups.load(backends.home())
+    if (started.ended) {
+      intents.current.delete(leaving)
+    } else {
+      const reason = started.unjoined.length
+        ? started.unjoined.map(row => `@${row.member.handle} (${row.reason})`).join(', ') +
+          ' ' +
+          t.t('plugins.hermesBots.canonical.peerStartWithoutRetry')
+        : started.disbandError || t.t('plugins.hermesBots.canonical.disbandUnconfirmed')
+      toasts.show({
+        kind: 'warning',
+        message: t.t('plugins.hermesBots.canonical.peerStartWithoutKept', { reason }),
+      })
+    }
+    bots.group(started.group.room_id)
+  }
+
   return {
+    startWithout,
     routes: new Map(routes.map(route => [route.member_id, route])),
     failed,
     seating,

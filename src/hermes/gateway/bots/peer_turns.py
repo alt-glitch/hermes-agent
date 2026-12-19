@@ -178,10 +178,14 @@ def _admitted(book: RoomBook, turn: Discussion | Routing, member: GroupMember, p
                 raise PeerError("peer did not return a run id", ambiguous=True)
             receipt = book.save_remote_run(
                 replace(attempt, run_id=run_id, session_id=session_id(turn.group.room_id, link.target_profile)))
+        if link.status == "unavailable":   # main: the next dispatch checks availability again
+            book.route_status(turn.group.room_id, member.member_id, "ready")
     except PeerError as error:
         client.close()
         if error.code in GRANT_CODES:
             book.route_status(turn.group.room_id, member.member_id, "needs_reauthorization")
+        elif error.retryable and not error.ambiguous:   # nothing reached its gateway: main's `unavailable`
+            book.route_status(turn.group.room_id, member.member_id, "unavailable")
         log.info("Group turn %s held: the member's gateway did not admit it (%s)", turn.run_request, error)
         return None
     return PeerRun(client, grant, receipt, time.time())

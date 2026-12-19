@@ -845,14 +845,10 @@ test('portal: an agent here asks an agent on another saved machine and is woken 
   })
 }, 300_000)
 
-test('portal: a new group seats an agent on another saved machine, which answers there', async () => {
-  // main's canonical-group-peers.ts: the group is hosted here; the other machine's gateway lends its agent
-  // (groups.roomLink, then groups.peer.invite there and groups.peer.register here) and runs its turns.
-  const w = await World.create([{ text: 'unused' }], { aux: 'Teams' })
-  world = w
-  const lab = await World.create([{ when: 'in a group chat', text: 'Lab agent: Green Shoots.' }], {
-    aux: 'Titles',
-  })
+/** Another saved machine ("Lab") whose gateway lends its agent to groups hosted here: its gateway runs with a
+ *  RoomLink endpoint, and this machine's connections list names it. */
+const labMachine = async (w: World, script: Parameters<typeof World.create>[0]): Promise<World> => {
+  const lab = await World.create(script, { aux: 'Titles' })
   machines.push(lab)
   const api = await freePort()
   appendFileSync(
@@ -870,7 +866,6 @@ test('portal: a new group seats an agent on another saved machine, which answers
     http_origin: string
     token: string
   }
-  createPeers(w, ['work'])
   writeFileSync(
     join(w.home, 'gateway-connections.json'),
     JSON.stringify({
@@ -891,6 +886,16 @@ test('portal: a new group seats an agent on another saved machine, which answers
       ],
     }),
   )
+  return lab
+}
+
+test('portal: a new group seats an agent on another saved machine, which answers there', async () => {
+  // main's canonical-group-peers.ts: the group is hosted here; the other machine's gateway lends its agent
+  // (groups.roomLink, then groups.peer.invite there and groups.peer.register here) and runs its turns.
+  const w = await World.create([{ text: 'unused' }], { aux: 'Teams' })
+  world = w
+  const lab = await labMachine(w, [{ when: 'in a group chat', text: 'Lab agent: Green Shoots.' }])
+  createPeers(w, ['work'])
   const app = await w.launch()
   await guard(w, app, 'group-peer', async () => {
     await click(app, '.group-create')
@@ -917,6 +922,58 @@ test('portal: a new group seats an agent on another saved machine, which answers
       lab.requests().filter(r => JSON.stringify(r.body).includes('a title for the spring plan')).length,
     ).toBe(1)
     expect(w.requests().filter(r => r.body['tools'])).toHaveLength(0)
+  })
+}, 300_000)
+
+test('portal: a group starts again without an agent whose machine went away', async () => {
+  // main's canonical-group-peer-join.tsx: a member another machine serves that is away shows why, and "Start new
+  // group chat without" makes a group of the others; the original ends once its discussion is stopped.
+  const w = await World.create([{ text: 'unused' }], { aux: 'Teams' })
+  world = w
+  const lab = await labMachine(w, [{ text: 'unused' }])
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-again', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Across')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await app.waitFor(
+      '!!document.querySelector(\'.group-peer input[value="lab/default"]:not([disabled])\')',
+      "the lab's agent, ready to join",
+      60_000,
+    )
+    await click(app, '.group-peer input[value="lab/default"]')
+    await click(app, '.group-editor button[type=submit]')
+    await app.waitFor("!!document.querySelector('.group-compose textarea')", 'the new group', 30_000)
+    const stopped = spawnSync(HERMES, ['gateway', 'stop'], {
+      cwd: lab.dir,
+      env: { ...process.env, HOME: lab.dir, HERMES_HOME: lab.home },
+      timeout: 60_000,
+    })
+    expect(stopped.status).toBe(0)
+    await fill(app, '.group-compose textarea', '@hermes are you there?')
+    await click(app, '.group-compose button')
+    // The turn is held and the lab's agent shows as away, with the way out.
+    await app.waitFor(
+      "!!document.querySelector('.group-peer-state button[data-variant=ghost]')",
+      'the away row with Start again without',
+      120_000,
+    )
+    await click(app, '.group-peer-state button[data-variant=ghost]')
+    await click(app, '.app-dialog-footer button[data-variant=danger]')
+    await app.waitFor(
+      "document.querySelector('.group-page h2')?.textContent === 'Across 2'",
+      'the new group without the lab agent',
+      60_000,
+    )
+    // The new group has the two agents here; the original ended.
+    expect(await app.eval("document.querySelectorAll('.group-members .group-member').length")).toBe(2)
+    await app.waitFor(
+      "[...document.querySelectorAll('.group-row span')].map(n => n.textContent).join('|') === 'Across 2'",
+      'the original gone from the list',
+      30_000,
+    )
   })
 }, 300_000)
 
