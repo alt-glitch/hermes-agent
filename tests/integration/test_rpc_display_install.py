@@ -9,16 +9,18 @@ from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
 
+import psutil
 import pytest
 from tests.integration.waiting import until
 
 from hermes.core.home import Home
+from hermes.core.units import seconds
 from hermes.rpc import assembly
 from hermes.rpc.display_types import DisplayInstallLog, ReadDisplayInstall, StartDisplayInstall
 from hermes.rpc.handlers import display
 from hermes.rpc.methods import Empty
 from hermes.rpc.server import Call, Connection, Fail
-from hermes.tools.desktop.screen.install import LOCK, PACKAGES, Installer, InstallRefused
+from hermes.tools.desktop.screen.install import LOCK, PACKAGES, Installer, InstallRefused, Plan, plan
 
 pytestmark = pytest.mark.platforms("linux")
 
@@ -164,3 +166,35 @@ def test_the_screen_says_when_its_packages_can_be_installed(app: assembly.App) -
     missing = shutil.which("Xvfb", path=os.defpath) is None
     assert status.installable is missing
     assert (status.blocker == "Screen needs a Linux gateway with Xvfb, libXtst and Pillow XCB support.") is missing
+
+
+def test_hermes_running_as_root_installs_without_sudo(tmp_path: Path) -> None:
+    """main 5b1089a19c: as root the command carries no sudo and nothing asks for a password."""
+    environ = {"PATH": str(_bin(tmp_path))}
+    assert plan(environ, root=True) == Plan(command=COMMAND, needs_password=False, refusal=None)
+    assert plan(environ, root=False).command == f"sudo {COMMAND}"
+    assert plan(environ, root=True, platform="darwin").refusal == "Screen runs on Linux gateway hosts only."
+
+
+def test_an_install_out_of_time_ends_its_whole_group_and_frees_the_profile(tmp_path: Path) -> None:
+    """main 04f490c17e / 004b43f15c: past its time the package manager's whole group is ended and the profile's slot is
+    free again for the next install."""
+    folder = _bin(tmp_path)
+    (folder / "apt-get").write_text('#!/bin/sh\necho $$ > "${0%/*}/pid"\necho started\nread -r _ < "${0%/*}/hold"\n')
+    os.mkfifo(folder / "hold")
+    home = tmp_path / "home"
+    home.mkdir()
+    installer = Installer(home, {"PATH": str(folder)}, root=False, timeout=seconds(1))
+    try:
+        installer.start(PASSWORD)
+        ended = until(lambda: (lambda p: p if not p.running else None)(installer.progress(0)), timeout=60)
+        assert ended.code == -9 and ended.lines[-1].startswith("install timed out after 1s")
+        assert "started" in ended.lines
+        pid = int((folder / "pid").read_text())
+        assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+        installer.start(PASSWORD)   # the slot is free again
+        until(lambda: "started" in installer.progress(0).lines)
+        (folder / "hold").write_text("go\n")
+        assert until(lambda: (lambda p: p if not p.running else None)(installer.progress(0))).code == 0
+    finally:
+        installer.close()
