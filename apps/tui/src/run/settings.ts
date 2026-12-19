@@ -6,7 +6,14 @@ import { Strings } from '../strings'
 import type { Theme } from '../view/theme'
 import { skinnedWith } from '../view/skin'
 import { DAY, NIGHT } from '../views/palette'
-import { DEFAULT_RECORD_KEY, recordKey, type RecordKey } from './voice'
+import {
+  DEFAULT_RECORD_KEY,
+  DEFAULT_VOICE,
+  recordKey,
+  voiceSettings,
+  type RecordKey,
+  type VoiceSettings,
+} from './voice'
 import type { ReportConfig } from './reports'
 
 export interface Settings {
@@ -16,6 +23,10 @@ export interface Settings {
   readonly theme: 'auto' | 'light' | 'dark'
   /** `voice.record_key`: what starts and ends a take in voice mode. */
   readonly recordKey: RecordKey
+  /** `voice.auto_tts`, `auto_tts_mode`, `submit_mode`, `stop_phrases`, `barge_in`: what a take and a reply do. */
+  readonly voice: VoiceSettings
+  /** `wake_word.enabled` for a terminal surface (`wake_word.surface` auto, cli or tui): arm at start. */
+  readonly wake: boolean
   /** `display.busy_input_mode`: a message sent while a turn runs waits in the queue (main's terminal-UI default
    * when the profile does not set it), interrupts the turn, or steers it. */
   readonly busyMode: BusyMode
@@ -33,12 +44,17 @@ export interface Settings {
   /** `display.program_status`, `display.program_resume` (main: on), `display.bell_on_complete`,
    * `display.bell_on_prompt` (off); null until a config read succeeds, so nothing is reported before. */
   readonly reports: ReportConfig | null
+  /** `display.status_bar.fields` (main's and the classic bar's key): which status-line segments show; null when
+   * the profile lists none (every one shows). Unknown names are kept; only membership is asked. */
+  readonly statusFields: ReadonlySet<string> | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   confirmDestructive: true,
   theme: 'auto',
   recordKey: DEFAULT_RECORD_KEY,
+  voice: DEFAULT_VOICE,
+  wake: false,
   busyMode: 'queue',
   indicator: 'kaomoji',
   reasoning: 'expanded',
@@ -47,12 +63,20 @@ export const DEFAULT_SETTINGS: Settings = {
   compact: false,
   focus: false,
   reports: null,
+  statusFields: null,
 }
 
 const KEYS = [
   'approvals.destructive_slash_confirm',
   'display.tui_theme',
   'voice.record_key',
+  'voice.auto_tts',
+  'voice.auto_tts_mode',
+  'voice.submit_mode',
+  'voice.stop_phrases',
+  'voice.barge_in',
+  'wake_word.enabled',
+  'wake_word.surface',
   'display.busy_input_mode',
   'display.tui_status_indicator',
   'display.show_reasoning',
@@ -66,6 +90,7 @@ const KEYS = [
   'display.program_resume',
   'display.bell_on_complete',
   'display.bell_on_prompt',
+  'display.status_bar',
 ]
 
 export async function readSettings(client: WireClient): Promise<Settings> {
@@ -76,6 +101,14 @@ export async function readSettings(client: WireClient): Promise<Settings> {
     confirmDestructive: read.values['approvals.destructive_slash_confirm'] !== false,
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
     recordKey: recordKey(read.values['voice.record_key']),
+    wake: wakeAtStart(read.values['wake_word.enabled'], read.values['wake_word.surface']),
+    voice: voiceSettings(
+      read.values['voice.auto_tts'],
+      read.values['voice.auto_tts_mode'],
+      read.values['voice.submit_mode'],
+      read.values['voice.stop_phrases'],
+      read.values['voice.barge_in'],
+    ),
     busyMode: busyMode(
       read.explicit.includes('display.busy_input_mode') ? read.values['display.busy_input_mode'] : null,
     ),
@@ -92,7 +125,16 @@ export async function readSettings(client: WireClient): Promise<Settings> {
       bellOnComplete: read.values['display.bell_on_complete'] === true,
       bellOnPrompt: read.values['display.bell_on_prompt'] === true,
     },
+    statusFields: statusFields(read.values['display.status_bar']),
   }
+}
+
+/** main Ink's normalizeStatusBarFields: a non-empty list of names, lowercased; anything else is null. */
+function statusFields(bar: Json | undefined): ReadonlySet<string> | null {
+  const raw = isJsonObject(bar) ? bar['fields'] : undefined
+  if (!Array.isArray(raw)) return null
+  const names = raw.map(v => String(v).trim().toLowerCase()).filter(Boolean)
+  return names.length > 0 ? new Set(names) : null
 }
 
 /** main's tui_gateway `_display_mouse_tracking`: a bool (false: off) or a mode (`off`, else on); default on. */
@@ -161,4 +203,10 @@ export function indicatorFrames(style: IndicatorStyle, faces: readonly string[])
       return _exhaustive
     }
   }
+}
+
+/** `wake_word.enabled` for a terminal surface: the terminal arms the listener at start (main's `Plan.of`). */
+function wakeAtStart(enabled: Json | undefined, surface: Json | undefined): boolean {
+  const where = typeof surface === 'string' ? surface.trim().toLowerCase() : ''
+  return enabled === true && ['', 'auto', 'cli', 'tui'].includes(where)
 }

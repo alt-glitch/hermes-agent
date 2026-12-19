@@ -10,6 +10,7 @@ Board identity, moves and worker identity live in `hermes.kanban`.
 - ``dispatch``: a dispatcher pass. ``worker``: the detached session for an adopted task.
 """
 
+import contextlib
 import sqlite3
 import sys
 from collections.abc import Callable
@@ -54,13 +55,15 @@ class Invocation(Protocol):
     def args(self) -> Namespace: ...
 
 
-def _command(verb: Callable[[Request], int]) -> Callable[[Invocation], int]:
-    """Resolve the board under the same lock that protects an archive or rename."""
+def _command(verb: Callable[[Request], int], *, look: bool = False) -> Callable[[Invocation], int]:
+    """Resolve the board under the same lock that protects an archive or rename. *look*: the verb only
+    reads; it takes no lock and reads a private copy of the board, so nothing is written into the home
+    (a board renamed under it reads as missing, as after the rename)."""
     def command(ctx: Invocation) -> int:
         profile = ctx.environ.get("HERMES_PROFILE") or ctx.home.profile.name
-        request = request_of(ctx.home, ctx.environ, ctx.args, profile)
+        request = request_of(ctx.home, ctx.environ, ctx.args, profile, look=look)
         try:
-            with request.boards.lock():
+            with contextlib.nullcontext() if look else request.boards.lock():
                 return verb(request)
         except (OSError, sqlite3.Error, StoreError, BoardError, Unreadable) as error:
             print(f"kanban: {error}", file=sys.stderr)
@@ -83,10 +86,10 @@ def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, work
 decompose_command = specify_command
 tail_command = watch_command
 init_command = _command(cards.action(cards.init))
-assignees_command = _command(cards.action(cards.assignees))
-show_command = _command(cards.action(cards.show))
-context_command = _command(cards.action(cards.show))
-log_command = _command(cards.action(cards.log))
+assignees_command = _command(cards.action(cards.assignees), look=True)
+show_command = _command(cards.action(cards.show), look=True)
+context_command = _command(cards.action(cards.show), look=True)
+log_command = _command(cards.action(cards.log), look=True)
 notify_command = _command(cards.action(notify.command))
 attach_command = _command(cards.action(cards.files))
 attachments_command = _command(cards.action(cards.files))
@@ -100,10 +103,10 @@ request_changes_command = _command(cards.action(lifecycle.review))
 reopen_review_command = _command(cards.action(lifecycle.reopen))
 schedule_command = _command(cards.action(lifecycle.schedule))
 promote_command = _command(cards.action(lifecycle.promote))
-list_command = _command(lambda request: list_tasks(request, print))
-stats_command = _command(lambda request: stats(request, print))
+list_command = _command(lambda request: list_tasks(request, print), look=True)
+stats_command = _command(lambda request: stats(request, print), look=True)
 swarm_command = _command(cards.action(swarm.command))
-boards_list_command = _command(lambda request: list_boards(request, print))
+boards_list_command = _command(lambda request: list_boards(request, print), look=True)
 boards_create_command = _command(board_verbs.create_command)
 boards_export_command = _command(transfer.export_command)
 boards_import_command = _command(transfer.import_command)
@@ -129,9 +132,9 @@ block_command = _command(verbs.block_command)
 reclaim_command = _command(verbs.reclaim_command)
 repair_command = _command(maintenance.repair_command)
 gc_command = _command(maintenance.gc_command)
-diagnostics_command = _command(diagnostics.command)
+diagnostics_command = _command(diagnostics.command, look=True)
 reassign_command = _command(verbs.reassign_command)
-runs_command = _command(verbs.runs_command)
+runs_command = _command(verbs.runs_command, look=True)
 
 
 __all__ = [

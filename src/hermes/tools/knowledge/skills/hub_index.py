@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write, write_json
+from hermes.core.json import JsonValue
 from hermes.core.units import Seconds, seconds
 from hermes.tools.knowledge.skills import hub_registries, hub_search, hub_sources
 from hermes.tools.knowledge.skills.hub_sources import (
@@ -300,7 +301,7 @@ def _indexed(rows: Iterable[Any], text: str, official: frozenset[str], most: int
     return [offer for _, _, offer in scored[:most]]
 
 
-def _memo(cache: Path, fetch: Callable[[], bytes]) -> Any:
+def _memo(cache: Path, fetch: Callable[[], bytes]) -> JsonValue:
     """A registry's catalog in the shared index cache for an hour (`main`'s _memo_json); None when it cannot be read
     and nothing fresh is cached."""
     with suppress(OSError, ValueError):
@@ -328,7 +329,8 @@ def _browse_sh(local: Path, text: str, http: Http, endpoints: Endpoints, most: i
         if not isinstance(item, dict):
             continue
         slug, name = str(item.get("slug") or ""), str(item.get("name") or "")
-        tags = item.get("tags") if isinstance(item.get("tags"), list) else []
+        raw_tags = item.get("tags")
+        tags = raw_tags if isinstance(raw_tags, list) else []
         if not _matches(text, name, item.get("title", ""), item.get("description", ""), item.get("hostname", ""),
                         item.get("category", ""), tags) or not slug or not name:
             continue

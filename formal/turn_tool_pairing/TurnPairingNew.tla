@@ -15,20 +15,35 @@
 (*    the head user turn; it never cuts into, or appends after, an open   *)
 (*    round. It may run at any point, including while a call is pending.  *)
 (* Same faults, bounds, rows and invariants as TurnPairingOld.            *)
+(*  - Segmented: a round of three calls runs in the planner's segments    *)
+(*    (`hermes.tools.registry.rounds.plan`): the first two together, the  *)
+(*    third only after both are answered; a stop between or inside        *)
+(*    segments still leaves exactly one result per call.                  *)
+(*  - Deadline: the concurrent segment's deadline may pass (harness 36,   *)
+(*    `main`'s timeouts.tools.concurrent_batch). Every call of it still   *)
+(*    without a result is answered "timed out" at once; a running one is *)
+(*    left to finish and its late result is refused; one not started     *)
+(*    never starts. The turn goes on.                                     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxRounds,   \* tool rounds in the turn (1 or 2)
-          Concurrent   \* TRUE: a round of two parallel-safe calls runs as a concurrent batch
+          Concurrent,  \* TRUE: a round's parallel-safe calls run as a concurrent batch
+          Segmented,   \* TRUE: three calls a round, a concurrent segment of two then one alone
+          Deadline,    \* TRUE: the concurrent segment's deadline may pass (DeadlinePasses)
+          LateAppends  \* mutant: a late result is appended after its call was answered "timed out"
 
-ASSUME MaxRounds \in 1..2 /\ Concurrent \in BOOLEAN
+ASSUME MaxRounds \in 1..2 /\ Concurrent \in BOOLEAN /\ Segmented \in BOOLEAN /\ Deadline \in BOOLEAN
+ASSUME LateAppends \in BOOLEAN
 
-Calls == 1..(2 * MaxRounds)
-CallsOf(r) == {2 * r - 1, 2 * r}
+K == IF Segmented THEN 3 ELSE 2          \* calls per round
+Calls == 1..(K * MaxRounds)
+CallsOf(r) == (K * (r - 1) + 1)..(K * r)
+Pos(c) == c - K * ((c - 1) \div K)      \* 1..K: the call's place in its round
 Kinds == {"U", "A", "C", "R", "S", "Q"}
-Verdicts == {"none", "real", "error", "notRun", "unknown"}
-Row == [k : Kinds, c : 0..(2 * MaxRounds), v : Verdicts]
-MaxLen == 3 + 4 * MaxRounds
+Verdicts == {"none", "real", "error", "notRun", "unknown", "timedOut"}
+Row == [k : Kinds, c : 0..(K * MaxRounds), v : Verdicts]
+MaxLen == 3 + (K + 2) * MaxRounds
 
 UserRow == [k |-> "U", c |-> 0, v |-> "none"]
 TextRow == [k |-> "A", c |-> 0, v |-> "none"]
@@ -47,6 +62,9 @@ VARIABLES phase,        \* Phase: "Ready" | "Request" | "Tools" | "Exited"
 vars == <<phase, outcome, t, round, conc, ex, used>>
 
 -----------------------------------------------------------------------------
+\* Two calls of one round may run at once: the whole round in a plain concurrent batch; only the first
+\* segment (places 1 and 2) when segmented.
+Together(c, d) == conc /\ (~Segmented \/ (Pos(c) <= 2 /\ Pos(d) <= 2))
 HasResult(c) == \E i \in 1..Len(t) : t[i].k = "R" /\ t[i].c = c
 RoundCalls == IF round = 0 THEN {} ELSE CallsOf(round)
 Pending == {c \in RoundCalls : ~HasResult(c)}
@@ -63,11 +81,8 @@ Append1(row) == Append(t, row)
 
 \* The turn scope's exit: one synthetic result per pending call, in call order.
 Synthetic(c) == IF ex[c] = "idle" THEN "notRun" ELSE "unknown"
-CloseRound(r) ==
-  LET a == 2 * r - 1
-      b == 2 * r
-  IN (IF a \in Pending THEN <<ResultRow(a, Synthetic(a))>> ELSE <<>>)
-     \o (IF b \in Pending THEN <<ResultRow(b, Synthetic(b))>> ELSE <<>>)
+Ordered(S) == [i \in 1..Cardinality(S) |-> CHOOSE c \in S : Cardinality({d \in S : d < c}) = i - 1]
+CloseRound(r) == LET open == Ordered(Pending) IN [i \in 1..Len(open) |-> ResultRow(open[i], Synthetic(open[i]))]
 \* A tool-result tail gets the closing assistant row, so the next user row alternates.
 Closed(s) == IF Len(s) > 0 /\ s[Len(s)].k = "R" THEN Append(s, TextRow) ELSE s
 
@@ -101,7 +116,7 @@ ProviderReturnsToolCalls(par, bad) ==
        /\ Legal(CallRow(r))
        /\ round' = r
        \* an unknown tool name is answered through append like any result
-       /\ t' = IF bad THEN t \o <<CallRow(r), ResultRow(2 * r, "error")>> ELSE Append1(CallRow(r))
+       /\ t' = IF bad THEN t \o <<CallRow(r), ResultRow(K * r, "error")>> ELSE Append1(CallRow(r))
   /\ conc' = (par /\ ~bad /\ Concurrent)
   /\ used' = IF bad THEN used \cup {"invalidName"} ELSE used
   /\ phase' = "Tools" /\ outcome' = "Continue"
@@ -130,19 +145,31 @@ UserInterrupts ==
 ToolStarts(c) ==
   /\ phase = "Tools" /\ InTurn
   /\ c \in Pending /\ ex[c] = "idle"
-  /\ conc \/ \A d \in RoundCalls : d < c => HasResult(d)
+  /\ \A d \in RoundCalls : (d < c /\ ~Together(c, d)) => HasResult(d)
   /\ ex' = [ex EXCEPT ![c] = "running"]
   /\ UNCHANGED <<phase, outcome, t, round, conc, used>>
 
 \* The executor offers the result to the Transcript; if the call was already closed the
 \* append is refused and nothing is replaced.
+TimedOut(c) == \E i \in 1..Len(t) : t[i] = ResultRow(c, "timedOut")
 ToolReturns(c, v) ==
   /\ ex[c] = "running"
   /\ v = "error" => "toolRaises" \notin used
   /\ ex' = [ex EXCEPT ![c] = "done"]
   /\ used' = IF v = "error" THEN used \cup {"toolRaises"} ELSE used
-  /\ t' = IF phase # "Exited" /\ Legal(ResultRow(c, v)) THEN Append1(ResultRow(c, v)) ELSE t
+  /\ t' = IF phase # "Exited" /\ (Legal(ResultRow(c, v)) \/ (LateAppends /\ TimedOut(c)))
+           THEN Append1(ResultRow(c, v)) ELSE t
   /\ UNCHANGED <<phase, outcome, round, conc>>
+
+\* The concurrent segment's deadline passes while one of its calls runs: each of its calls still without a result
+\* is answered "timed out", in call order (`agent/turn.py` `_run_together`). Nothing waits for the running ones.
+SegmentCalls == {c \in Pending : ~Segmented \/ Pos(c) <= 2}
+DeadlinePasses ==
+  /\ Deadline /\ phase = "Tools" /\ InTurn /\ conc /\ "deadline" \notin used
+  /\ \E c \in SegmentCalls : ex[c] = "running"
+  /\ LET late == Ordered(SegmentCalls) IN t' = t \o [i \in 1..Len(late) |-> ResultRow(late[i], "timedOut")]
+  /\ used' = used \cup {"deadline"}
+  /\ UNCHANGED <<phase, outcome, round, conc, ex>>
 
 RoundCompletes ==
   /\ phase = "Tools" /\ InTurn /\ round > 0 /\ Pending = {}
@@ -185,6 +212,7 @@ Next ==
   \/ \E c \in Calls : ToolStarts(c)
   \/ \E c \in Calls, v \in {"real", "error"} : ToolReturns(c, v)
   \/ UserInterrupts
+  \/ DeadlinePasses
   \/ RoundCompletes
   \/ PersistFails
   \/ CompressorRuns
@@ -205,7 +233,8 @@ TypeOK ==
   /\ round \in 0..MaxRounds
   /\ conc \in BOOLEAN
   /\ ex \in [Calls -> {"idle", "running", "done"}]
-  /\ used \subseteq {"interrupt", "apiError", "truncate", "invalidName", "toolRaises", "persistFail", "compress"}
+  /\ used \subseteq {"interrupt", "apiError", "truncate", "invalidName", "toolRaises", "persistFail", "compress",
+                    "deadline"}
 
 RunAfter(s, i) == {j \in (i + 1)..Len(s) : \A m \in (i + 1)..j : s[m].k = "R"}
 InOwnRun(s, j) == \E i \in 1..(j - 1) : s[i].k = "C" /\ s[j].c \in CallsOf(s[i].c) /\ j \in RunAfter(s, i)
@@ -218,4 +247,9 @@ EveryCallAnsweredOnce ==
   /\ \A j \in 1..Len(t) : (t[j].k = "R" /\ t[j].v = "notRun") => ex[t[j].c] = "idle"
 
 ValidPrefixAtExit == phase = "Exited" => Paired(t)
+
+\* Harness item 3: a call that started never overtook an earlier call it does not share a segment with (that
+\* call had its result first), so a read after a write sees the write.
+NoCallOvertakes == \A c \in RoundCalls : ex[c] # "idle" =>
+                     \A d \in RoundCalls : (d < c /\ ~Together(c, d)) => HasResult(d)
 =============================================================================

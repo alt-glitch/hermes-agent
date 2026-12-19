@@ -167,6 +167,22 @@ async function update(): Promise<void> {
   show('success')
 }
 
+/** "Open logs": the log's folder in the file manager; a failure is said under the button. */
+async function openLogs(): Promise<void> {
+  const button = element('open-logs')
+  const problem = element('open-logs-error')
+  problem.hidden = true
+  if (button instanceof HTMLButtonElement) button.disabled = true
+  try {
+    await tauri.invoke('open_log_dir')
+  } catch (error) {
+    problem.textContent = String(error)
+    problem.hidden = false
+  } finally {
+    if (button instanceof HTMLButtonElement) button.disabled = false
+  }
+}
+
 async function openDesktop(): Promise<void> {
   const problem = element('open-error')
   problem.hidden = true
@@ -209,3 +225,4 @@ element('cancel').addEventListener('click', () => {
 })
 element('retry').addEventListener('click', () => void (updating ? update() : install()))
 element('open-desktop').addEventListener('click', () => void openDesktop())
+element('open-logs').addEventListener('click', () => void openLogs())

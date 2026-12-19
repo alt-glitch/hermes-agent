@@ -19,6 +19,11 @@ import { UNCONFIRMED_PREFIX } from '../model/queue'
 import type { SessionState } from '../state/session'
 import type { Seed } from '../launch'
 
+/** A resent message the server had and died while answering (`Receipt` `unknown`); after main's TUI's "Hermes
+ * stopped unexpectedly … (the reply in progress was lost)". */
+const LOST =
+  'Hermes stopped while answering this · it was not run again · ↑ then enter sends it as a new message'
+
 // History supplies a server attachment token, filename and media type, but no byte count.
 type DraftFile = Pick<Attachment, 'id' | 'name' | 'mime'> & { readonly size?: number }
 
@@ -192,6 +197,7 @@ export class ChatInputs {
     files: readonly DraftFile[],
     replaces: RequestId | null,
     prepared = text,
+    guidance?: string,
   ): PendingInput {
     return {
       request: newRequestId(),
@@ -202,6 +208,7 @@ export class ChatInputs {
       createdAt: this.journal.stamp(),
       replaces,
       ...(files.length ? { attachments: files.map(file => file.id) } : {}),
+      ...(guidance ? { guidance } : {}),
     }
   }
 
@@ -217,7 +224,13 @@ export class ChatInputs {
    * draft left as typed) with the attached files. `retry` resends the input the last attempt kept. `prepared`
    * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both.
    */
-  async send(create: NewSession, retry = false, literal?: string, prepared?: string): Promise<void> {
+  async send(
+    create: NewSession,
+    retry = false,
+    literal?: string,
+    prepared?: string,
+    guidance?: string,
+  ): Promise<void> {
     if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
       return
@@ -228,10 +241,11 @@ export class ChatInputs {
     }
     const item = retry
       ? this.pending.values().next().value
-      : this.item(literal ?? this.draft.text(), this.attached, null, prepared)
+      : this.item(literal ?? this.draft.text(), this.attached, null, prepared, guidance)
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null
+    let lost = false
     try {
       await deliver(this.journal, this.journal.home, item, {
         clear: () => {
@@ -248,11 +262,16 @@ export class ChatInputs {
             mode: this.busyMode(),
             create,
             ...(item.attachments ? { attachments: item.attachments } : {}),
+            ...(item.guidance ? { guidance: item.guidance } : {}),
           })
           if (receipt.request !== item.request) throw new Error('Receipt belongs to another submission')
+          lost = receipt.status === 'unknown'
         },
         confirmed: () => {
           this.pending.delete(item.request)
+          // the server had it, and died while it ran: it is not run again (what it did is unknown), so the person
+          // decides whether to send it again, as a new message (harness 34; main fences such a turn `unknown`)
+          if (lost) this.error = LOST
         },
         failed: error => {
           this.pending.set(item.request, item)

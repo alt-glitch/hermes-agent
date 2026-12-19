@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main
+from pty_pair import stop_daemons
 
 NEW = Path(sys.executable).parent / "hermes"
 CAPTURE = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8", "TZ": "UTC", "PATH": "/usr/bin:/bin"}
@@ -166,8 +167,13 @@ def run(argv: list[str], env: dict[str, str], new: bool, stdin: str | None = Non
         base = environment()
         command, cwd = [str(hermes()), *argv], CHECKOUT
         env = dict(env, **{k: base[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
-    done = subprocess.run(command, env=env, cwd=cwd, input=stdin, stdin=subprocess.DEVNULL if stdin is None else None,
-                          capture_output=True, text=True, timeout=120, check=False)
+    try:
+        done = subprocess.run(command, env=env, cwd=cwd, input=stdin,
+                              stdin=subprocess.DEVNULL if stdin is None else None,
+                              capture_output=True, text=True, timeout=120, check=False)
+    finally:
+        if not new and env.get("HERMES_HOME"):
+            stop_daemons(Path(env["HERMES_HOME"]))   # what `main` left behind it (a slow host keeps it alive)
     return done.stdout, done.stderr, done.returncode
 
 

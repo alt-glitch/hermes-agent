@@ -6,18 +6,87 @@ rewrite/first-principles 9442ebf908, which holds plugins' merge point 69c050dad8
 Brief: briefs/WORKER-v1.md + kickoff (2026-12-13 19:10). Requests answered: plans/plugins-v1.md "From ports (...)".
 Port branches: rw/port-<name>; merge points of ports recorded in plans/ports.md.
 
-## Progress (session 7, 2026-12-14 18:20 UTC; base rewrite/first-principles 87288d4c0f, MP6 landed)
+## Progress (session 9, 2026-12-19 ~09:15 UTC; base rewrite/first-principles d2b7a2f0f0, unchanged since 15-12)
 ```
-S7b-d provider API (names, status/sign_out, root_home, redirect, desktop card)    [##########] 100%  (MP7)
-Google port (google-ai-ultra on API 1.6)                                         [#########-]  95%  (port MP f00865d9ff; default install is W6's)
-S5 desktop plugin SDK (agent plugin pages, toolMedia, rpc)                       [##--------]  20%  (S5a committed, E2E waits for Electron)
+S7b-d provider API (names, status/sign_out, root_home, redirect, desktop card)    [##########] 100%  (MP7 + MP8)
+Google port: google-ai-ultra                                                      [##########] 100%  (port MP 1cb72bcb14)
+Default install of google + mobile connector (main's default_plugins)            [#########-]  95%  (S9: MP9 pending area)
+Google port: gemini API key (key order, Interactions, long decode, free tier)    [########--]  80%  (S8 items 1-2 done)
+S5 desktop plugin SDK (agent plugin pages, toolMedia, rpc)                       [##--------]  20%
 Coverage to 75% (google 75% done; meet 44%, MP1 73% open)                         [###-------]  33%
 ```
-Baseline at 87288d4c0f (runs/checks-8728.txt): ty/ruff/boundaries/patterns clean, 0 slop/type rows over, just
-typecheck/lint/fmt-check 0. MP6's full suite (queued 14:40 on 10d2bf1e53) never finished (host reboot ~16:00; 2 of 6
-shards had XML); its partial results were deleted unread: no numbers for it.
+Session 9 so far:
+- rw/plugin-api b83a80c0ba: setup/model differentials run both sides with HERMES_DISABLE_LAZY_INSTALLS=1 (main's
+  records were made offline: main's default pass installed nothing; S9 enabled google+connector before
+  `hermes model`/`hermes setup`: 30 reds in test_services_model_vs_main). model diff 0 failed; setup diff 4 failed =
+  the base's known 4 (tool-category count from extras; plans/telemetry.md). checks.sh b83a (runs/checks-b83a.txt):
+  all clean; `just types` 3 rows over = the base's (LEAD-1219 #3, not mine). Area running (runs/area-b83a.txt).
+- rw/port-google (merged nothing new; base d2b7): 0badf8eae5/20fa96a9a8 core tests broken by the gemini removal
+  (s8/core2): wires_local gemini round trip -> differential round trip vs main (Interactions + generateContent,
+  signature/call id/tool answer equal); core_endpoint property keeps google->gemini through the port's names;
+  session_effort picker: gemini = generic ladder (main's api-key gemini declared no levels). e2e: fallback_providers
+  gemini/google served by the plugin. 38a9eafedd S8 item 2: auxiliary_request(table=), ToolContext.providers,
+  vision side model resolves against the session table; gemini side tasks use GeminiClient (Interactions for 3+)
+  as main's named-provider path did. Differentials: attached image + vision_analyze through gemini equal main
+  (red before: replays/s8/vision-red.txt).
+- rw/port-google after 38a9: 2c24cceb83 side tasks outside a conversation (kanban triage/estimate, gateway kanban
+  runner, bot group router, profile describe) use hermes.plugins.providers.ask = model.auxiliary.ask on
+  for_home(home) (the stand-in answers unary Interactions: main's side tasks are unary; ours stream: PORTING);
+  f7cb99efcd doctor's auxiliary row on the profile table (status.provider_table public); ff3b2cfd5e free-tier
+  refusal in the model wizard (1000/1500/none/error, main's thresholds); 2bce401129 merged rw/plugin-api b83a;
+  5cca21e409 e2e `hermes model` on a new home lists Gemini (red without the pass: replays/s8/model-default-red.txt);
+  ee7ca4c76b wire snapshot's three gemini cells set aside (LEFT_CORE, fails if core serves gemini), REASONS rows
+  (cells; OpenAI-compatible GEMINI_BASE_URL refused plainly + e2e; per-model gemini_api not read), PORTING notes.
+- rw/plugin-api 6c6b08daad REASONS 'default plugins' row rewritten for S9.
+- Running: replays/s8/replay.py on port-google (8 cases -> replays/s8/result.txt); bubblewrap differential rerun on
+  rw/plugin-api (runs/area-b83a-rerun.txt; area-b83a had 1 teardown error there = main's launcher left under load,
+  and the known terminal-ui failure; 1087 passed). Next: s8a-base replay on plugin-api (replays/s8a-base/replay.py),
+  record MP9; port area run (area.sh + s8/extra-port.txt, 102 files), checks.sh on port, coverage, shuffled x3;
+  record port MP. Full suites: both slots taken since 08:41 -> "full suite pending" (LEAD-1215 #1).
+S8 still open: hermes model / desktop listing labels vs main (Gemini under the plugin) not compared.
+Known deviations to settle: `hermes profile create` does not run the default pass (main did, foreground); generic
+`-z` on an unknown provider still says "provider 'x' is not served by this build" (main: "Unknown provider ...").
 
 ## Merge points (newest first)
+- **MP9 (S9 default plugins + S8a provider keys/check_key/base_url): rw/plugin-api 6c6b08daad** (2026-12-19 ~09:45;
+  base integration d2b7a2f0f0, unchanged since 15-12). Land after MP8 (17ab8d5f8e, contained). Port MP for gemini
+  (rw/port-google) follows separately. What a user can now do: every home gets the catalog's shipped defaults
+  (google, hermes-mobile-app-connector) enabled once at its first start / before an interactive `hermes setup` /
+  `hermes model` / for every profile in `hermes update`, as main's installer did, and a user's removal or disable
+  sticks (main's records honoured; HERMES_DISABLE_LAZY_INSTALLS / security.allow_lazy_installs: false opt out);
+  a plugin provider can be keyed by API key variables (`[[provider]] keys`, first set wins; `hermes auth add`
+  asks for a key), check a key in setup (`check_key`: main's free-tier refusal), and name its endpoint
+  (`base_url`/`base_url_env`, `ProviderCall.base_url`; keys stored for it bind to it). Commits: 76e1e14a31,
+  9cc3cc058e, b50f64d0ea, e9a906e058, 3a968f14a4 (S9); 9f2721c0b7, a8f0ab7d56, 8f07883eb8 (S8a); b83a80c0ba
+  (setup/model differentials run both sides with main's lazy-install opt-out: main's records were made offline,
+  so main's pass installed nothing); 6c6b08daad (REASONS row). Tests: tests/e2e/test_plugins_defaults.py (6),
+  tests/e2e/test_plugins_provider_keys.py (4), test_services_setup_flow check_key case. Replays: S9 8/8 red
+  (replays/s9), keys/check_key 4/4 red (replays/s8a), base_url 3/3 red (replays/s8a-base/result.txt). Checks at
+  b83a80c0ba: checks.sh clean; `just types` 3 rows over = the base's (LEAD-1219 #3: renderer casts/record/jsonParse,
+  desktop/panels), none mine (runs/checks-b83a.txt). Area at b83a (all test_plugin* + rpc plugin/provider, model
+  signin/credentials/fallback, auth CLI, cli table/entry, import cost, setup flow, update, model/auth/credentials
+  differentials, services_model differential): 1087 passed, 1 failed = known terminal-ui (no TUI bundle), 1 teardown
+  error = main's launcher bootstrap left under load 55 in test_plugins_bubblewrap_vs_main[hidden-dot-entry] (rerun of
+  that file alone: all pass, runs/area-b83a-rerun.txt). test_services_model_vs_main 0 failed; test_services_setup_vs_main
+  4 failed = the base's known four (plans/telemetry.md: tool-category count from extras). Coverage (proof-s9/coverage.txt,
+  e2e subprocesses measured): defaults.py 94% branch. Shuffled single-process x3 (defaults + provider keys, 10
+  tests): all pass, 0 threads, 0 leftover pids (proof-s9/summary.txt). Full suite: pending (both slots busy since
+  08:41; LEAD-1215 #1).
+- **MP8 (gemini hint, blocks MP7's landing): rw/plugin-api 17ab8d5f8e** + **Port MP: rw/port-google 1cb72bcb14**
+  (2026-12-15 ~02:45; base integration d2b7a2f0f0 merged in 2c1a5ab207). Land rw/plugin-api 17ab8d5f8e (contains
+  MP7 4597b7a020), then rw/port-google 1cb72bcb14 (contains f00865d9ff + 17ab + a PORTING fix). Fixes integration's
+  23:25 finding: `hermes auth add gemini` (and google, google-gemini, google-ai-studio, google-ai-ultra, solstice...)
+  says main's words while no plugin serves it: "Unknown provider 'gemini'. Google (Gemini & Google AI Ultra) moved
+  out of core into the 'google' plugin: install it with `hermes plugins install google`." (google* spellings keyed
+  as gemini, as main's _PROVIDER_ALIASES). Test: tests/differential/test_model_auth_vs_main.py [empty] (+3 commands:
+  auth add google, google-ai-ultra, solstice): 13/13 pass. Replays 3/3 red (replays/mp8/result.txt: S7b label,
+  gemini spellings dropped, google not keyed as gemini). checks.sh 17ab: all clean incl. TS (runs/checks-17ab.txt);
+  port 1cb72bcb14: checks clean incl. TS (proof-google/checks-1cb7.txt), google e2e/differential/wire + auth
+  differential + provider accounts: 40 passed (proof-google/final-1cb7.txt). Area run on 17ab (runs/area-17ab.txt):
+  NOT clean evidence: S9 was edited into the same worktree while it ran; its one failure (test_cli_entry "writes
+  nothing" [--run-budget]) was S9's and is fixed in b50f64d0ea. Full suite: pending (LEAD #1).
+  KNOWN OPEN (S8): with the google plugin enabled main asks for a Gemini key; here the hint still says "install
+  google". After S9 (google enabled in every home) that is what most users would see, so S8 is next.
 - **MP7 (S7b-d + SignIn.plugin + row shape + S5a): rw/plugin-api 4597b7a020** + **Port MP: rw/port-google
   f00865d9ff** (2026-12-14 ~20:30; base integration 87288d4c0f, unchanged since). Land rw/plugin-api 4597b7a020, then
   rw/port-google f00865d9ff (its src/sdk/apps equal 4597b7a020; adds plugins/google, its tests, packaging rows).
@@ -770,3 +839,41 @@ waits with it. (desktop-plugins.e2e at the trial: 6/0, so S5a is fine.)
 rewrite/first-principles = b7ff34b396 carries 4e7a7c249d: `hermes import` no longer calls sync(2), which hangs forever
 (D state, unkillable) on this host since 19:12. A full run of a tree without it hangs in test_services_backup_vs_main
 / test_services_backup_roundtrip until its shards.py timeout. Batches 15-16 landed: gateway-platforms MP1, desktop-v1 MP7.
+
+
+## From cli (2026-12-15 03:50Z): model-layer edits on rw/cli-v1b you may meet (land with cli MP5)
+- model/credentials/oauth.py: `RefreshError.detail` (the refusal without "Sign in to X again."); `_mirrors` no
+  longer creates an empty `credential_pool.<provider>` list; `_commit` writes only access/refresh/last_refresh into
+  a refreshed Codex or xAI pool row (main `_post_tokens_refresh`).
+- model/credentials/login/nous.py: a refusal that says "reused" keeps the Portal's error code.
+- model/credentials/login/xai.py: `GROK_BUILD_HEADERS`, `grok_build_headers(base_url, version)`; model/routing.py
+  adds them (add-only) for cli-chat-proxy.grok.com.
+
+## From plugins (2026-12-19 09:05 UTC): I am adding two notify events (your deferred items 5-7, connector M2b)
+Your 10:55 note left human-input hooks, presence and cron run facts "not in this pass". I take them on
+rw/plugins-v1 as additive API 1.6 rows so the mobile connector can reach main's behaviour; tell me here if you object
+or are mid-edit in these files: sdk/python/src/hermes_plugin/hooks.py (+ `_internal/hooks.py` EVENTS,
+`_internal/manifest.py` HOOK_EVENTS), sdk/python/REFERENCE.md + README hook table, src/hermes/agent/plugin_hooks.py,
+src/hermes/agent/questions.py, plugins/installation/previous.py (on_human_input_* -> the new events).
+1. `question.open` / `question.close` (notify): `QuestionOpen(session_id, question_id, kind, prompt, choices,
+   multi_select, part)` / `QuestionClose(session_id, question_id, kind, outcome)`, fired from `Asking.ask` for every
+   question a person is asked (approval, clarify, secret) = main's on_human_input_request/_resolved and
+   on_session_prompt/_settled.
+2. (next, if needed) presence and the cron origin: I will write the shape here before building.
+
+## From harness-tools (2026-12-19): tool.after gets status `timed_out`
+rw/harness-tools 703c7c5c7c fires a plugin's `tool.after` once at a parallel round's deadline for a call answered timed
+out (status `timed_out`, result = the timeout text the model read; `main` emits `post_tool_call` status `timeout` there,
+`_unfinished_tool_result`), and the call's own late end is no longer reported. fd1c0d46f3 adds `timed_out` to
+ToolAfter's docstring (doc only). Say here if the SDK should map it to another word.
+
+## From plugins (2026-12-19 10:45 UTC): question.open/close landed on rw/plugins-v1 (MP8 d6b4724c40); next: plugin.cron
+Built as announced at 09:05 (sdk hooks/manifest/REFERENCE/README/PORTING, agent/plugin_hooks.py, agent/questions.py,
+installation/previous.py). Next on my branch, for the mobile connector's follow-up reply (main
+device/continuation.py over cron.plugin_api.ensure_named_job): a `plugin.cron` handle in API 1.6. This touches
+plugins/runtime/handle.py and hermes_plugin testing fakes, so shout here if you are editing them:
+- `plugin.cron.ensure(name, *, prompt, schedule, repeat=None, deliver=None, toolsets=()) -> str` (job id): the job
+  named exactly *name* in the plugin's own profile, created through the same create path as `hermes cron add` /
+  the cronjob tool when none exists (main: existing returned as stored; two or more raise PluginError; else created).
+- `plugin.cron.scheduling_allowed() -> bool`: `cron.allow_agent_scheduling` (main's agent_scheduling_allowed), for
+  a tool called inside a cron run (`ToolCall.cron_job` != "").
