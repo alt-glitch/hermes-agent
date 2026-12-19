@@ -502,7 +502,9 @@ class RpcHost(ServerHost):
         super().use_personality(name)
         if self._session is not None:
             _name, prompt = personality.resolve(name or "none", Config(dict(self.config)))
-            self._services.engine.note_next(self._session, personality_switched(prompt))
+            row = self._services.catalog.get(self._session)   # the next message is keyed by the conversation's root
+            key = SessionId(row.id) if row is not None else self._session
+            self._services.engine.note_next(key, personality_switched(prompt))
 
 
 TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.TERMINAL, groups.REVIEW,
