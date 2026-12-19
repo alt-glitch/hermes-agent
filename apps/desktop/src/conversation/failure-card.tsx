@@ -194,7 +194,7 @@ const ActionButton = ({
   readonly variant: 'primary' | 'link'
 }) => {
   const services = useServices()
-  const { t, bridge, navigate, workspace, clock } = services
+  const { t, bridge, navigate, workspace } = services
   const tab = useChatTab()
   const live = useContext(ThreadSession)
   const rerun = useContext(RerunContext)
@@ -223,15 +223,9 @@ const ActionButton = ({
     case 'retry':
       return again === null ? null : button(t.t('assistant.thread.errorRetry'), again)
     case 'retry_at_reset':
-      // A scheduled retry needs a clock that outlives the card; until then the reset time is in the body.
-      return surface?.resetsAt === undefined || again === null
-        ? null
-        : scheduledRetryDelayMs(surface.resetsAt, clock()) === null
-          ? null
-          : button(
-              t.t('assistant.thread.errorRetryAtResetShort', { time: resetClock(surface.resetsAt) }),
-              again,
-            )
+      // main schedules one Retry at the reset with a countdown; a card the windowed thread unmounts
+      // would drop that timer, so this window offers the plain Retry beside it (the body names the time).
+      return null
     case 'update_api_key':
       return button(t.t('assistant.thread.errorUpdateApiKey'), settings('providers', 'keys'))
     case 'sign_in_again':
