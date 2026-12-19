@@ -35,6 +35,17 @@ INPUT_METHODS = frozenset({"turn.send", "turn.respond", "turn.interrupt", "turn.
 # What one report may name (`main` 09136943b6: a report naming 16 ids of 1 MiB each stayed in memory for good).
 MAX_REPORTED = 16
 MAX_SESSION_ID = 256
+
+
+def by_hand(method: str, params: object) -> bool:
+    """Whether a request is the person's own hand: one of `INPUT_METHODS`, except a `turn.send` that says it is a
+    notice (a routine's result or another agent's message a program relays: `main` touched presence only for a
+    person's prompt)."""
+    if method not in INPUT_METHODS:
+        return False
+    return not (method == "turn.send" and isinstance(params, dict) and params.get("notice") is True)
+
+
 # The kinds of client `main` knows (gateway/session_client.py CLIENT_KINDS), by the name a client gives `hello`.
 _KINDS = {"desktop": "desktop", "web": "webapp", "webapp": "webapp", "tui": "tui"}
 

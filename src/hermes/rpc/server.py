@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, NewType, Protocol
 from hermes.rpc import methods
 from hermes.rpc.desktop import DesktopRequests
 from hermes.rpc.methods import ERROR_CODES, ErrorKind, Lane, Method
-from hermes.rpc.presence import INPUT_METHODS, Presence
+from hermes.rpc.presence import Presence, by_hand
 from hermes.rpc.transport.codec import WireError, decode, encode
 from hermes.rpc.types import Epoch, SessionId
 
@@ -84,7 +84,7 @@ class Connection:
     device: UserDevice | DeviceOff | None = field(default=None, repr=False)
     """The user's computer this Desktop declared (`device.declare`); None: none, or withdrawn."""
     presence: Presence = field(default_factory=Presence, repr=False)
-    """When the person last gave input here (`client.activity`, and their own requests: `presence.INPUT_METHODS`)."""
+    """When the person last gave input here (`client.activity`, and their own requests: `presence.by_hand`)."""
 
     def advertise(self, methods: tuple[str, ...]) -> None:
         with self.lock:
@@ -187,7 +187,7 @@ class Dispatcher[S]:
             connection.send(_error(request_id, "protocol", "call hello first"))
             return
         method, handler = entry
-        if name in INPUT_METHODS:
+        if by_hand(name, params):
             connection.presence.input()   # the person's own hand here, answered or refused (`main`'s touch)
         self._pools[method.lane].submit(self._run, connection, request_id, method, handler, params)
 

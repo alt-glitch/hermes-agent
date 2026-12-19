@@ -72,7 +72,13 @@ NOTICE_CASES: dict[str, tuple[str, dict[str, Any] | None, dict[str, Any], bool]]
     "notice-quiet": ("desktop", None, {"quiet_while_active": True}, False),
     "notice-away": ("desktop", {"sessions": [], "idle_seconds": 0, "basis": "system", "away": True}, {}, True),
     "notice-in-the-terminal-ui": ("tui", None, {}, True),
+    "notice-away-then-relayed": ("desktop", {"sessions": [], "idle_seconds": 0, "basis": "system", "away": True}, {},
+                                 True),
 }
+# After its report the Desktop's connection also sends a `turn.send` with `notice: true` to another chat (a
+# routine's result a program relays, as the gateway's Bot Chat admits in process): not the person's hand, so they
+# still read as away. `main` only ever touched presence for a person's own prompt: its facts are notice-away's.
+RELAYED = frozenset({"notice-away-then-relayed"})
 
 
 @pytest.fixture
@@ -213,7 +219,9 @@ def _ours_notice(tmp_path: Path, relay: Relay, case: str) -> list[dict[str, Any]
     os.mkfifo(gate)
     started = {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat {gate}", "background": True,
                                                                   "notify_on_complete": True}}]}
-    model = fake_provider.serve([started, {"text": "It is running."}, {"text": REPLY}], tmp_path / "model.jsonl")
+    relayed = [{"text": "Noted."}] if case in RELAYED else []
+    model = fake_provider.serve([started, {"text": "It is running."}, *relayed, {"text": REPLY}],
+                                tmp_path / "model.jsonl")
     (home / "config.yaml").write_text("plugins:\n  enabled: [hermes-mobile-app-connector]\nmodel:\n  provider: custom\n"
                                       f"  default: fake\n  base_url: http://127.0.0.1:{model.server_address[1]}/v1\n"
                                       + _settings_yaml(settings))
@@ -240,10 +248,16 @@ def _ours_notice(tmp_path: Path, relay: Relay, case: str) -> list[dict[str, Any]
         peer.pump(lambda: len(finished()) >= 1, timeout=120)
         if report is not None:
             assert peer.call("client.activity", report) == {"ok": True}
+        if case in RELAYED:
+            peer.call("session.follow", {"session": "chat-n"})
+            peer.call("turn.send", {"session": "chat-n", "request": "n1", "text": "The nightly backup finished.",
+                                    "notice": True, "create": {"source": client}})
+            peer.pump(lambda: len(finished()) >= 2, timeout=120)
         with gate.open("w") as release:
             release.write("done\n")
-        peer.pump(lambda: len(finished()) >= 2, timeout=120)
-        assert [turn["outcome"] for turn in finished()[:2]] == ["answered", "answered"]
+        turns = 3 if case in RELAYED else 2
+        peer.pump(lambda: len(finished()) >= turns, timeout=120)
+        assert [turn["outcome"] for turn in finished()[:turns]] == ["answered"] * turns
         if pushed:
             _await(relay, lambda: any(opened(sent)["private"]["body"] == PLAIN for sent in relay.received[before:]))
     finally:
@@ -278,7 +292,7 @@ def test_a_reply_hermes_started_itself_reads_as_a_desktop_reply_while_someone_is
     assert len(theirs) == int(pushed)
     if theirs:
         public = theirs[0]["public"]["hermes"]
-        expected = {"notice-at-the-computer": True, "notice-away": False}.get(case)
+        expected = {"notice-at-the-computer": True, "notice-away": False, "notice-away-then-relayed": False}.get(case)
         assert public.get("desktop_active") == expected, public
 
 
@@ -348,3 +362,4 @@ def test_a_desktop_that_left_before_the_reply_counts_as_main_counts_it(tmp_path:
     theirs = _main_facts(tmp_path, relay, facts)
     assert ours == theirs, json.dumps({"ours": ours, "main": theirs}, indent=1, sort_keys=True)
     assert theirs[0]["public"]["hermes"]["desktop_active"] is (case == "sender-left-another-desktop-active")
+
