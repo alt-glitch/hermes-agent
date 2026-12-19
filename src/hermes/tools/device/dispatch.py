@@ -56,6 +56,7 @@ _DESCRIBE: dict[str, Callable[[Mapping[str, object]], tuple[str, str]]] = {
     "patch": _patch,
     "search_files": lambda a: (f"Search {a.get('path') or '.'} for {a.get('pattern') or ''}",
                                json.dumps(dict(a), ensure_ascii=False)),
+    "computer_use": lambda a: (f"Use your screen: {a.get('action') or ''}", json.dumps(dict(a), ensure_ascii=False)),
 }
 """tool -> (args -> (one-line summary, the full detail the consent card shows))"""
 

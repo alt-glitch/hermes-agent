@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.core.units import seconds
 from hermes.tools import runtime
-from hermes.tools.desktop.computer_use.driver_client import McpClient
+from hermes.tools.desktop.computer_use.driver_client import Driver, McpClient, ToolResult
 from hermes.tools.exec import child_environ
 from hermes.tools.registry.types import ToolContext
 
@@ -141,11 +142,16 @@ def _elements(raw: Any) -> list[Element]:
 
 
 class Cua:
-    def __init__(self, ctx: ToolContext) -> None:
-        env = driver_environ(ctx)
-        argv = [driver_command(ctx), "mcp", *(["--no-overlay"] if _no_overlay(ctx, env) else [])]
-        self.client = McpClient(argv, env, str(ctx.cwd))
-        self.display = bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+    def __init__(self, ctx: ToolContext, client: Driver | None = None) -> None:
+        """*client*: a driver elsewhere (the user's computer); else this host's cua-driver over MCP stdio."""
+        if client is None:
+            env = driver_environ(ctx)
+            argv = [driver_command(ctx), "mcp", *(["--no-overlay"] if _no_overlay(ctx, env) else [])]
+            client = McpClient(argv, env, str(ctx.cwd))
+            self.display = bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+        else:
+            self.display = True   # the user's computer: its own screen
+        self.client: Driver = client
         self.session = f"hermes-{uuid.uuid4().hex[:12]}"
         self.target: dict[str, Any] | None = None     # {"pid", "window_id", "app"}
         self.tokens: dict[int, str] = {}
@@ -162,18 +168,19 @@ class Cua:
 
     def _quiet(self, name: str, args: dict[str, Any]) -> None:
         try:
-            self.client.call(name, args, timeout=10.0)
+            self.client.call(name, args, timeout=seconds(10))
         except Exception:
             return
 
     def close(self) -> None:
-        self._quiet("end_session", {"session": self.session})
+        if not self.client.dead() and self.client.can_run_unasked():   # closing never asks the person
+            self._quiet("end_session", {"session": self.session})
         self.client.close()
 
-    def call(self, name: str, args: dict[str, Any], timeout: float = 30.0) -> dict[str, Any]:
+    def call(self, name: str, args: dict[str, Any], timeout: float = 30.0) -> ToolResult:
         if self.client.accepts(name, "session"):
             args.setdefault("session", self.session)
-        return self.client.call(name, args, timeout)
+        return self.client.call(name, args, seconds(timeout))
 
     # --- discovery and capture ------------------------------------------------------------
 

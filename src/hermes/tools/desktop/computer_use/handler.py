@@ -22,6 +22,8 @@ from typing import Any
 from hermes.core import fs, units
 from hermes.core.scalars import parse_bool
 from hermes.tools.desktop.computer_use.cua import Capture, Cua, DriverMissing, Element, Result, parse_keys
+from hermes.tools.desktop.computer_use.device_driver import DeviceDriver, DeviceShell, Shell
+from hermes.tools.exec.environment import device_backend
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
@@ -50,17 +52,42 @@ _STOP = (" The user has NOT consented to this action. Do NOT retry it, do NOT re
 
 
 @dataclass
+class OnDevice:
+    """The user's computer's driver session (`device="user"`) and its shell as the call in progress (or the last
+    one) reaches it."""
+
+    cua: Cua | None = None
+    shell: Shell | None = None
+
+    def current_shell(self) -> Shell:
+        if self.shell is None:
+            raise RuntimeError("the user's computer is not connected to this chat")
+        return self.shell
+
+
+@dataclass
 class Desktop:
-    """One conversation's driver session."""
+    """One conversation's driver sessions: this host's, and the user's computer's."""
 
     backend: Cua | None = None
+    device: OnDevice = field(default_factory=OnDevice)
     lock: threading.RLock = field(default_factory=threading.RLock)
 
     def close(self) -> None:
         with self.lock:
-            backend, self.backend = self.backend, None
-        if backend is not None:
-            backend.close()
+            backends, self.backend, self.device.cua = (self.backend, self.device.cua), None, None
+        for backend in backends:
+            if backend is not None:
+                backend.close()
+
+    def drop(self, backend: Cua) -> None:
+        """*backend*'s driver died: the next call starts a fresh one."""
+        with self.lock:
+            if self.backend is backend:
+                self.backend = None
+            if self.device.cua is backend:
+                self.device.cua = None
+        backend.close()
 
 
 @dataclass
@@ -386,7 +413,23 @@ def _act(ctx: ToolContext, cua: Cua, action: str, args: dict[str, Any]) -> str |
     return _shown(ctx, cap, *_capture_payload(ctx, cap), action=_payload(res))
 
 
+def _on_device(ctx: ToolContext, desktop: Desktop) -> Cua | str:
+    """The user's computer's driver (`device="user"`): the call's own shell, through the Desktop app."""
+    call = ctx.device_call
+    assert call is not None
+    device, on = call.route.device, desktop.device
+    on.shell = DeviceShell(device_backend(ctx, call), call.route, device.temp_dir, ctx.cancel)
+    if on.cua is None:
+        try:
+            on.cua = Cua(ctx, DeviceDriver(on.current_shell, device.temp_dir, windows=device.windows))
+        except (OSError, RuntimeError, TimeoutError) as exc:
+            return _dump({"error": f"computer_use backend unavailable: {exc}"})
+    return on.cua
+
+
 def _backend(ctx: ToolContext, desktop: Desktop) -> Cua | str:
+    if ctx.device_call is not None:
+        return _on_device(ctx, desktop)
     configured = str(ctx.config.get("computer_use.backend") or "").strip() or "cua"
     if configured != "cua":
         return _dump({"error": f"computer_use backend unavailable: no computer-use provider named {configured!r}"})
@@ -423,8 +466,8 @@ def computer_use(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutcome:
         try:
             return _act(ctx, backend, action, args)
         except Exception as exc:
-            if backend.client.child.poll() is not None:
-                desktop.close()      # the driver died: the next call starts a fresh one
+            if backend.client.dead():
+                desktop.drop(backend)      # the driver died: the next call starts a fresh one
             return _dump({"error": f"{action} failed: {exc}"})
 
 

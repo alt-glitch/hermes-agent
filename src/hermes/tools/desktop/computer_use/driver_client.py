@@ -12,8 +12,9 @@ import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
+from hermes.core.units import Seconds, seconds
 from hermes.tools.exec.spawn import Child, Stdin, read_some, spawn
 
 PROTOCOL = "2025-06-18"
@@ -28,6 +29,32 @@ class McpError(RuntimeError):
 class _Waiter:
     done: threading.Event = field(default_factory=threading.Event)
     reply: dict[str, Any] | None = None
+
+
+CALL_TIMEOUT_S = seconds(30)
+type ToolResult = dict[str, Any]
+"""An MCP `tools/call` result: `content` parts, `structuredContent`, `isError`."""
+
+
+class Driver(Protocol):
+    """What `Cua` speaks to: cua-driver over MCP stdio on this host (`McpClient`), or over its CLI on the user's
+    computer (`device_driver.DeviceDriver`)."""
+
+    def start(self) -> None: ...
+
+    def accepts(self, tool: str, prop: str) -> bool: ...
+
+    def call(self, name: str, arguments: Mapping[str, object], timeout: Seconds = ...) -> ToolResult: ...
+
+    def dead(self) -> bool:
+        """The driver went away: the next call needs a fresh client."""
+        ...
+
+    def can_run_unasked(self) -> bool:
+        """Whether a call now runs without asking the person (closing must not ask)."""
+        ...
+
+    def close(self) -> None: ...
 
 
 class McpClient:
@@ -53,10 +80,10 @@ class McpClient:
         schema = (self.tools.get(tool) or {}).get("inputSchema") or {}
         return prop in (schema.get("properties") or {})
 
-    def call(self, name: str, arguments: Mapping[str, Any], timeout: float = 30.0) -> dict[str, Any]:
+    def call(self, name: str, arguments: Mapping[str, object], timeout: Seconds = CALL_TIMEOUT_S) -> ToolResult:
         return self.request("tools/call", {"name": name, "arguments": dict(arguments)}, timeout)
 
-    def request(self, method: str, params: Mapping[str, Any], timeout: float) -> dict[str, Any]:
+    def request(self, method: str, params: Mapping[str, object], timeout: float) -> ToolResult:
         call_id = next(self._ids)
         waiter = _Waiter()
         with self._lock:
@@ -128,6 +155,12 @@ class McpClient:
         if waiter is not None:
             waiter.reply = message
             waiter.done.set()
+
+    def dead(self) -> bool:
+        return self.child.poll() is not None
+
+    def can_run_unasked(self) -> bool:
+        return True
 
     def close(self) -> None:
         self.child.close_stdin()

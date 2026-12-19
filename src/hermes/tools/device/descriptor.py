@@ -48,9 +48,9 @@ class UserDevice:
 
     @property
     def tool_names(self) -> tuple[str, ...]:
-        """The tools a `device` parameter is offered on. `computer_use` on the user's computer is not built in
-        this version, so a device with cua-driver offers the same five."""
-        return DEVICE_TOOL_NAMES
+        """The tools a `device` parameter is offered on: `computer_use` too when the app found cua-driver on that
+        computer (`main`'s `device_tool_names`)."""
+        return (*DEVICE_TOOL_NAMES, "computer_use") if self.computer_use else DEVICE_TOOL_NAMES
 
     @property
     def windows(self) -> bool:

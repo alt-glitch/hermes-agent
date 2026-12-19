@@ -221,7 +221,8 @@ def check_arguments(spec: ToolSpec, args: Mapping[str, Any],
     missing, unknown = _findings(params, args, rules)
     live = (served or {}).get("parameters")
     # The schema a conversation renders for itself: a render, or the user's computer's `device` property.
-    if (missing or unknown) and (spec.render is not None or spec.name in DEVICE_TOOL_NAMES) and isinstance(live, dict):
+    rendered = spec.render is not None or spec.name in (*DEVICE_TOOL_NAMES, "computer_use")
+    if (missing or unknown) and rendered and isinstance(live, dict):
         params = {**live, "properties": {**params["properties"], **(live.get("properties") or {})}}
         missing, unknown = _findings(params, args, rules)
     valid = ", ".join(params["properties"])
@@ -270,6 +271,20 @@ def _bound_json_error(result: str) -> str:
 
 
 # --- running ------------------------------------------------------------------------------------
+
+
+def _on_screen(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
+    """A screen tool's call on this host's screen, under its Bot Desktop rules; a call bound to the user's computer
+    (`device="user"`) or a tool with no screen runs as it is: this host's screen says nothing about it."""
+    if ctx.device_call is not None or not (spec.name == "computer_use" or spec.name.startswith("browser_")):
+        return _handler_result(spec, args, ctx)
+    from hermes.tools.desktop.screen import DisplayError, agent_action
+
+    try:
+        with agent_action(ctx, spec.name) as target:
+            return _handler_result(spec, args, target)
+    except DisplayError as error:
+        return ToolOutcome(tool_error(str(error)), Status.DENIED, denied_by="policy")
 
 
 def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
@@ -337,16 +352,10 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     if spec.guard is not None or scripts is not None or ctx.hooks is not None:
         ctx.check_profile()  # An approval or hook may have held the call.
     started = time.monotonic()
-    if spec.name == "computer_use" or spec.name.startswith("browser_"):
-        from hermes.tools.desktop.screen import DisplayError, agent_action
-
-        try:
-            with agent_action(ctx, spec.name) as target:
-                outcome = _handler_result(spec, args, target)
-        except DisplayError as error:
-            outcome = ToolOutcome(tool_error(str(error)), Status.DENIED, denied_by="policy")
-    elif "device" in args and spec.name in DEVICE_TOOL_NAMES:
-        outcome = route_call(spec.name, args, ctx, lambda rest, on: _handler_result(spec, dict(rest), on))
+    if "device" in args and spec.name in (*DEVICE_TOOL_NAMES, "computer_use"):
+        outcome = route_call(spec.name, args, ctx, lambda rest, on: _on_screen(spec, dict(rest), on))
+    elif spec.name == "computer_use" or spec.name.startswith("browser_"):
+        outcome = _on_screen(spec, args, ctx)
     else:
         outcome = _handler_result(spec, args, ctx)
     with ctx.answered.by_call() if ctx.answered is not None else nullcontext(True) as reports:

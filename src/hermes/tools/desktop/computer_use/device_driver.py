@@ -26,6 +26,9 @@ from typing import Protocol
 
 from hermes.core.json import JsonObject, JsonValue
 from hermes.core.units import Seconds, seconds
+from hermes.model import Cancel
+from hermes.tools.device.backend import DeviceBackend
+from hermes.tools.device.route import DeviceRoute
 
 DRIVER = "cua-driver"
 SHOT_MAX_BYTES = 32 * 1024 * 1024
@@ -56,6 +59,22 @@ class Shell(Protocol):
     def can_run_unasked(self) -> bool:
         """Whether a script would run now without asking the person (a grant is held)."""
         ...
+
+
+class DeviceShell:
+    """The user's computer through the Desktop's `device.exec`, as one `device="user"` call reaches it: its grant
+    (the backend carries it on this thread), its Stop, scripts started in the computer's temp dir."""
+
+    def __init__(self, backend: DeviceBackend, route: DeviceRoute, cwd: str, cancel: Cancel) -> None:
+        self._backend, self._route, self._cwd, self._cancel = backend, route, cwd or "/tmp", cancel
+
+    def run(self, script: str, *, timeout: Seconds, stdin: str | None = None) -> Ran:
+        done = self._backend.run(script, cwd=self._cwd, timeout=timeout, stop=lambda: self._cancel.is_set,
+                                 stdin=None if stdin is None else stdin.encode())
+        return Ran(done.returncode, (done.output + done.stderr).decode("utf-8", "replace"))
+
+    def can_run_unasked(self) -> bool:
+        return self._route.grants.standing() is not None and self._route.connected()
 
 
 class FetchError(RuntimeError):

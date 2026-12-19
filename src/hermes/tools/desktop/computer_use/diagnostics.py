@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from hermes.core.json import JsonObject, NotJson, as_array, as_object, as_str, as_strings, parse_object
+from hermes.core.units import seconds
 from hermes.tools.desktop.computer_use.cua import child_environment
 from hermes.tools.desktop.computer_use.driver_client import McpClient
 from hermes.tools.exec.spawn import Finished, run
@@ -125,7 +126,8 @@ class Driver:
         client = McpClient([self.binary, "mcp"], self.environ, self.cwd)
         try:
             client.start(timeout=12)
-            result = client.call("health_report", arguments, timeout=12) if "health_report" in client.tools else {}
+            listed = "health_report" in client.tools
+            result = client.call("health_report", arguments, timeout=seconds(12)) if listed else {}
             report = _report(result)
         finally:
             client.close()

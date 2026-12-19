@@ -50,7 +50,7 @@ def offer(tools: Sequence[Mapping[str, object]], device: UserDevice | None,
         name = _properties(tool)[0].get("name")
         if name in offered:
             out.append(_with_device(tool, prop))
-        elif name in DEVICE_TOOL_NAMES:
+        elif name in DEVICE_TOOL_NAMES or name == "computer_use":
             out.append(_with_device(tool, None))
         else:
             out.append(tool)
