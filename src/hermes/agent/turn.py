@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Protocol
 
-from hermes.agent import call_ids, failures, loop_guard
+from hermes.agent import call_ids, empty_reply, failures, loop_guard
 from hermes.agent.conversation.parts import Bare, PluginContext, Typed, Upload, UserMessage
 from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
@@ -71,7 +71,7 @@ from hermes.model import (
 )
 from hermes.model.cancel import Stop, StopIssuer
 from hermes.model.pictures import PictureLimit
-from hermes.model.think import Scrubber, reply_text
+from hermes.model.think import Scrubber, inline_reasoning, reply_text
 from hermes.tools import (
     Answered,
     ImagePart,
@@ -332,6 +332,13 @@ class _State:
     stopped_in_call: bool = False      # the stop cut a model call (main's `interrupted_during_api_call`)
     guard: loop_guard.LoopGuard = field(default_factory=loop_guard.LoopGuard)   # tool-call loops (`main`'s guardrails)
     guarded: set[str] = field(default_factory=set)   # calls the guard answered instead of running them
+    # A reply with nothing visible and no call (`empty_reply`): the reminder the next request ends with, until a
+    # reply arrives; whether the after-tools one was sent; reasoning reminders sent; paid retries of this streak.
+    hint: str | None = None
+    nudged_after_tools: bool = False
+    reminders: int = 0
+    empty_retries: int = 0
+    empties: list[empty_reply.Attempt] = field(default_factory=list)
 
 
 def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnResult:
@@ -445,6 +452,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
     turn.emit(Replied(reply, turn.caller.route))
     state.api_calls += 1
     state.redirects = 0
+    state.hint = None   # a reminder goes with one request: a recovered round never sends it again
     outcome = _intake(turn, state, reply, uid)
     if reply.text.strip() and not isinstance(outcome, Restart):
         state.last_text = reply.text
@@ -527,6 +535,8 @@ def _request_for(turn: Turn, state: _State) -> ChatRequest:
     if turn.compactor is not None and (surface := turn.compactor.before(request, site)) is not None:
         turn.surface = surface
         request = turn.chat()
+    if state.hint:
+        request = replace(request, messages=empty_reply.with_hint(request.messages, state.hint))
     return request
 
 
@@ -662,6 +672,9 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
     taken = (str(call.get("id") or "") for row in turn.transcript.messages if row.get("role") == "assistant"
              for call in row.get("tool_calls") or ())
     calls = tuple(normalize(call, turn.surface) for call in call_ids.settle(reply.tool_calls, taken))
+    if not calls and not reply_text(text):
+        return _empty(turn, state, reply, text, uid)
+    state.empty_retries = 0
     # The transcript keeps the model's own argument text (requests send the canonical form); the
     # handler reads it as written (key order is content: an output_schema is quoted back to a child).
     state.sent = {call.id: call.arguments for call in calls}
@@ -670,6 +683,34 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
         return Continue(Phase.TOOLS)
     return TurnResult(EndReason.ANSWER, text=reply_text(text),
                       exit_reason=f"text_response(finish_reason={reply.finish})")
+
+
+def _empty(turn: Turn, state: _State, reply: AssistantTurn, text: str, uid: ids.MessageUid) -> Outcome:
+    """A reply with nothing visible and no call is asked again, never stored, in `main`'s order (`empty_reply`)."""
+    inline = empty_reply.inline_thinking(text)
+    if not state.nudged_after_tools and not inline \
+            and any(row.get("role") == "tool" for row in turn.transcript.messages[-5:]):
+        state.nudged_after_tools = True
+        state.hint = empty_reply.AFTER_TOOLS
+        return Continue(Phase.REQUEST)
+    reasoned = bool(reply.reasoning or reply.reasoning_details) or inline
+    if reasoned and state.reminders < empty_reply.REMINDERS:
+        state.reminders += 1
+        state.hint = empty_reply.ONLY_REASONING
+        return Continue(Phase.REQUEST)
+    if state.empty_retries == 0:
+        state.empties.clear()
+    route = turn.caller.route
+    state.empties.append(empty_reply.attempt(reply, route.model, route.provider, generated=reasoned))
+    if state.empty_retries < empty_reply.RETRIES and not empty_reply.deterministic(state.empties):
+        state.empty_retries += 1
+        delay = empty_reply.wait(state.empty_retries)
+        turn.emit(Retrying("empty_response", delay, state.empty_retries))
+        return Restart("empty response", delay)
+    # The reasoning stays beside the sentinel; the text never carries it, so `continue` does not replay it.
+    turn.transcript.append_assistant(replace(reply, text=empty_reply.SENTINEL, tool_calls=(),
+                                             reasoning=reply.reasoning or inline_reasoning(text) or None), uid=uid)
+    return TurnResult(EndReason.ANSWER, text=empty_reply.SENTINEL, exit_reason=empty_reply.EXHAUSTED)
 
 
 def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid) -> Outcome:

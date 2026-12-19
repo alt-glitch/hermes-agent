@@ -38,7 +38,8 @@ A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_c
 provider or proxy) and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched
 mid-stream; a client that closes the stream meanwhile is noticed within 5 ms and the moment appended to
 `<log>.closed`).
-Any step may carry `delay` (seconds before the reply starts), `until` (a `threading.Event` the reply waits
+Any step may carry `output` (the completion tokens its usage reports, 5 by default), `delay` (seconds before the
+reply starts), `until` (a `threading.Event` the reply waits
 for, when the provider is served in-process: the test releases a turn it holds open), `finish` (the chat wire's
 `finish_reason`, e.g. `"length"` for a reply the output cap cut), `cached` (prompt tokens the
 provider's cache served, as `usage.prompt_tokens_details.cached_tokens`) and `cache_write` (prompt tokens it
@@ -169,7 +170,8 @@ def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
 
 
 def usage_of(step: dict, prompt: int) -> dict:
-    usage: dict = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
+    output = int(step.get("output", 5))
+    usage: dict = {"prompt_tokens": prompt, "completion_tokens": output, "total_tokens": prompt + output}
     read, write = _cache(step, prompt)
     if read or write:
         usage["prompt_tokens_details"] = {"cached_tokens": read, **({"cache_write_tokens": write} if write else {})}

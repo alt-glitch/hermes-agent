@@ -1,0 +1,83 @@
+"""`main`'s ladder for a reply with nothing visible in it and no call (agent/turn_empty_response.py): asked again,
+never stored, until the ladder runs out.
+
+- After tool results, once a turn: the request ends with a reminder to go on from them (`AFTER_TOOLS`).
+- A reply that only reasoned, twice a turn: the request ends with a reminder to answer (`ONLY_REASONING`); a bare
+  retry would send the same bytes (a thinking-only prefill is dropped before sending) and get the same reply.
+- Otherwise up to `RETRIES` paid retries after a doubling wait (5 s, capped at 60 s, plus up to half of it), cut short
+  when two empties in a row look deterministic (same route and stop, the provider counting no output tokens, or no
+  usage and nothing generated): retrying such a reply only bills the whole prompt again.
+- Then the reply is the `SENTINEL` row (its reasoning kept beside it), so a later "continue" does not replay
+  reasoning, and the turn says why (`failures.explained`, `empty_response_exhausted`).
+
+The reminders only decorate the outgoing request's last row: what is stored, and the cache prefix, stay as they were.
+Not built: `main`'s quiet end of a background-notice turn, the reuse of a housekeeping round's words, the switch to
+a fallback provider after the retries, and the smaller retry budget for a request priced over $0.25.
+"""
+
+import random
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from hermes.model import AssistantTurn, recovery
+
+AFTER_TOOLS = ("You just executed tool calls but returned an empty response. Please process the tool "
+               "results above and continue with the task.")
+ONLY_REASONING = ("[System: Your previous response contained only internal reasoning and never produced a "
+                  "visible answer or tool call. Do not keep thinking. Produce your final answer as plain text "
+                  "now (or make the tool call you were planning).]")
+SENTINEL = "(empty)"
+EXHAUSTED = "empty_response_exhausted"
+REMINDERS = 2
+RETRIES = 3
+
+# `main` routes a reply whose content holds these to the reasoning reminder rather than the after-tools one.
+_INLINE = re.compile(r"<think>|<thinking>|<reasoning>", re.IGNORECASE)
+
+
+def inline_thinking(text: str) -> bool:
+    return bool(_INLINE.search(text))
+
+
+@dataclass(frozen=True, slots=True)
+class Attempt:
+    """One empty reply of a streak, as `main`'s guard records it (agent/empty_response_guard.py)."""
+
+    signature: tuple[str, str, str]    # model, provider, stop
+    counted: bool                      # the provider reported usage with a prompt
+    no_output: bool                    # ... and no output or reasoning tokens
+    generated: bool                    # the reply carried reasoning
+
+
+def attempt(reply: AssistantTurn, model: str, provider: str, *, generated: bool) -> Attempt:
+    usage = reply.usage
+    counted = usage is not None and usage.prompt_tokens > 0
+    no_output = counted and usage is not None and usage.completion_tokens + usage.reasoning_tokens == 0
+    return Attempt((model, provider, reply.finish.value), counted, no_output, generated)
+
+
+def deterministic(streak: Sequence[Attempt]) -> bool:
+    """Two or more empties of one signature that all prove nothing was generated (fails open on mixed evidence)."""
+    if len(streak) < 2 or any(a.signature != streak[0].signature for a in streak):
+        return False
+    return all(a.counted and a.no_output for a in streak) or all(not a.counted and not a.generated for a in streak)
+
+
+def wait(retry: int, rng: random.Random | None = None) -> float:
+    """`main`'s `jittered_backoff(retry, base_delay=5.0, max_delay=60.0)`."""
+    return recovery.backoff(retry, rng or random.Random(), base=5.0, cap=60.0)
+
+
+def with_hint(messages: Sequence[Mapping[str, Any]], hint: str) -> tuple[Mapping[str, Any], ...]:
+    """*messages* with *hint* after the last row's content when that row is the user's or a tool's (`main`'s
+    `add_empty_response_retry_hint`); unchanged otherwise."""
+    if not messages or messages[-1].get("role") not in ("user", "tool"):
+        return tuple(messages)
+    tail = messages[-1]
+    content = tail.get("content")
+    suffix = "\n\n" + hint
+    decorated: Any = [*content, {"type": "text", "text": suffix}] if isinstance(content, list) \
+        else (content or "") + suffix
+    return (*messages[:-1], {**tail, "content": decorated})
