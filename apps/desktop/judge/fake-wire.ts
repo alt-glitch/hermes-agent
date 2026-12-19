@@ -728,7 +728,7 @@ export class FakeBackend {
         this.settled(prompt)
         if (session !== null)
           this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'answered', reason: null })
-        return { accepted: true }
+        return { accepted: true, closed: null, reason: null }
       }
       case 'turn.interrupt':
         return { turn: null }

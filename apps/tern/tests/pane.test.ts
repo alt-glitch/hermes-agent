@@ -143,7 +143,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
         if (field(params, 'method') === 'pull_requests.linked') return { result: reviews.linked }
         return { result: {} }
       case 'turn.respond':
-        return { accepted: true }
+        return { accepted: true, closed: null, reason: null }
       case 'turn.unqueue':
         return { removed: field(params, 'request') !== 'already-started' }
       case 'turn.send':
