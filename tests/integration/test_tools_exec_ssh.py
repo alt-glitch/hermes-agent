@@ -266,3 +266,36 @@ def test_skills_written_inside_the_remote_come_back_when_it_closes(server: tuple
     assert (home / "skills" / "fresh" / "SKILL.md").read_text() == "brand new\n"
     assert (skill / "kept.md").stat().st_mtime == 1_000_000_000
     assert not (skill / "node_modules").exists() and not (skill / "link").exists()
+
+
+def test_staged_caches_written_inside_the_remote_come_back_when_it_closes(server: tuple[Path, int],
+                                                                          tmp_path: Path) -> None:
+    """Item 51 (`main` file_sync.py `sync_back`, `mapped_dirs`): closing brings back a staged cache file changed in the
+    sandbox and a new file beside one that was sent; a cache directory nothing was sent into, a link, and a credential
+    file (upload-only, even inside a cache directory) stay behind."""
+    ctx = _context(tmp_path, *server)
+    home = Path(os.fspath(ctx.home))
+    config = home / "config.yaml"
+    config.write_text(config.read_text() + "  credential_files: [cache/documents/cred.txt]\n")
+    ctx = replace(ctx, config=ConfigStore(home).load(lookup=ctx.environ.get))
+    documents = home / "cache" / "documents"
+    (documents / "deep").mkdir(parents=True)
+    (documents / "report.txt").write_text("v1\n")
+    (documents / "deep" / "kept.txt").write_text("as sent\n")
+    os.utime(documents / "deep" / "kept.txt", (1_000_000_000, 1_000_000_000))
+    (documents / "cred.txt").write_text("secret v1\n")
+    try:
+        done = run(ctx, command="cd ~/.hermes/cache/documents && printf 'v2\\n' > report.txt && "
+                                "printf 'made\\n' > made.txt && printf 'deeper\\n' > deep/new.txt && "
+                                "printf 'changed\\n' > cred.txt && mkdir -p ../images && printf img > ../images/x.png "
+                                "&& ln -s /etc/hostname link && echo ok")
+        assert done["output"] == "ok", done
+    finally:
+        ctx.state.close()
+    assert (documents / "report.txt").read_text() == "v2\n"
+    assert (documents / "made.txt").read_text() == "made\n"
+    assert (documents / "deep" / "new.txt").read_text() == "deeper\n"
+    assert (documents / "deep" / "kept.txt").stat().st_mtime == 1_000_000_000
+    assert (documents / "cred.txt").read_text() == "secret v1\n"
+    assert not (home / "cache" / "images").exists()
+    assert not (documents / "link").exists()

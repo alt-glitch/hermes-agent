@@ -12,11 +12,12 @@ discovery skips (`.git`, `node_modules`, ...), and no symlink is followed out of
 `cache/generated` is never swept, so only its files of the last day go (`main`'s MEDIA_CACHE_MAX_AGE_HOURS).
 
 Each command the backend runs first brings the copy up to date (`FileJobs.prepared`). When the sandbox is closed,
-the skills edited or written inside it come back (`main`'s `sync_back`): a regular file
-under `skills/` whose bytes differ from what was sent (or that is new) is written to the same place in the home,
-never through a link out of the skills directory, never into a tree discovery skips; a file changed on both sides
-takes the sandbox's version, with a warning (last write wins, as in `main`). The archive read back is capped
-(`PULL_CAP`); a larger one is left where it is, with a warning. Not yet brought back: the staged caches.
+what was edited or written inside it comes back (`main`'s `sync_back`): a regular file whose bytes differ from what
+was sent (or that is new) is written to the same place in the home when it lies under `skills/` (never in a tree
+discovery skips) or in a staged directory that a file was sent into (`main`'s `mapped_dirs`: a cache directory
+nothing was sent into gets nothing back), never through a link out of that directory, and never over a credential
+file (those only go). A file changed on both sides takes the sandbox's version, with a warning (last write wins, as
+in `main`). The archive read back is capped (`PULL_CAP`); a larger one is left where it is, with a warning.
 
 Credential files go too (`main` terminal_backends/credential_files.py): the ones `terminal.credential_files` lists
 and the ones a skill the conversation loaded declares (`required_credential_files`), each HERMES_HOME-relative.
@@ -56,8 +57,9 @@ INTERVAL: Final = 5.0                  # seconds between two rounds unless one i
 GENERATED_AGE: Final = 24 * 3600.0     # how old a `cache/generated` file may be and still go
 _GENERATED: Final = "cache/generated"
 REMOTE: Final = frozenset({"ssh", "modal", "daytona", "vercel_sandbox"})   # backends that get a copy
-PULL_CAP: Final = 256 * 1024 * 1024     # base64 characters of the skills archive read back when a sandbox closes
-_BEGIN, _END = "<<hermes-skills>>", "<<end-hermes-skills>>"
+PULL_CAP: Final = 256 * 1024 * 1024     # base64 characters of the archive read back when a sandbox closes
+_BEGIN, _END = "<<hermes-pull>>", "<<end-hermes-pull>>"
+_SKILLS: Final = "skills"
 
 
 _REGISTERED: Final = "exec.credential_files"   # ConversationState.extra: what the conversation's skills declared
@@ -198,6 +200,7 @@ class Staging:
         self._clock, self._wall = clock, wall
         self._sent: dict[str, Signature] = {}    # remote path -> the signature of the copy that landed
         self._pushed: dict[str, str] = {}        # remote path -> sha256 of the bytes that landed
+        self._upload_only: frozenset[str] = frozenset()   # remote paths of credential files: never brought back
         self._last: float | None = None
         self._lock = threading.RLock()   # one round at a time; the round's own commands pass through
 
@@ -213,7 +216,9 @@ class Staging:
             return
         self._last = now
         current: dict[str, tuple[Path, Signature]] = {}
-        for entry in [*entries(self.home, self._wall()), *self._more()]:
+        more = self._more()
+        self._upload_only = frozenset(entry.remote for entry in more)
+        for entry in [*entries(self.home, self._wall()), *more]:
             try:
                 info = entry.host.stat()
             except OSError:
@@ -254,51 +259,74 @@ class Staging:
                                      stop=lambda: False, stdin=archive.getvalue()), "copy")
         return digests
 
-    def pull_back(self) -> int:
-        """Bring back the skills written inside the sandbox; how many files were written here."""
-        skip = " ".join(f"--exclude={shlex.quote(name)}" for name in sorted(EXCLUDED_DIRS))
-        script = (f"cd {_shell(self.base)} 2>/dev/null && test -d skills && {{ printf '%s\\n' {shlex.quote(_BEGIN)}; "
-                  f"tar -czf - {skip} skills 2>/dev/null | base64 | tr -d '\\n'; "
-                  f"printf '\\n%s\\n' {shlex.quote(_END)}; }}")
-        try:
-            done = self.backend.run(script, cwd="/", timeout=120, stop=lambda: False)
-        except (BackendError, OSError) as error:
-            logger.warning("staging: reading the skills back from the %s sandbox failed (%s)", self.backend.name, error)
-            return 0
-        text = done.output.decode("ascii", "replace")
-        start, end = text.find(_BEGIN + "\n"), text.rfind("\n" + _END)
-        if done.returncode != 0 or start < 0 or end < start:
-            return 0
-        encoded = text[start + len(_BEGIN) + 1:end]
-        if len(encoded) > PULL_CAP:
-            logger.warning("staging: the skills in the %s sandbox are %d bytes of archive (cap %d); not brought back",
-                           self.backend.name, len(encoded), PULL_CAP)
-            return 0
-        written = 0
-        try:
-            with tarfile.open(fileobj=io.BytesIO(base64.b64decode(encoded, validate=True)), mode="r:gz") as archive:
-                for member in archive:
-                    if member.isreg() and (body := archive.extractfile(member)) is not None:
-                        written += self._take_back(member.name, body.read())
-        except (ValueError, EOFError, OSError, tarfile.TarError) as error:
-            logger.warning("staging: the skills archive from the %s sandbox is unreadable (%s)", self.backend.name,
-                           error)
-        if written:
-            logger.info("staging: brought back %d skill file(s) from the %s sandbox", written, self.backend.name)
-        return written
+    def _mapped(self) -> list[str]:
+        """The staged directories something may come back into: each one a sent file (not a credential) lies in."""
+        dirs = {posixpath.dirname(remote) for remote in self._pushed
+                if remote not in self._upload_only and remote.split("/", 1)[0] != _SKILLS}
+        return sorted(d for d in dirs if d and not any(d.startswith(other + "/") for other in dirs))
 
-    def _take_back(self, name: str, data: bytes) -> int:
+    def pull_back(self) -> int:
+        """Bring back what was written inside the sandbox; how many files were written here."""
+        with self._lock:
+            mapped = self._mapped()
+            skip = " ".join(f"--exclude={shlex.quote(pattern)}" for name in sorted(EXCLUDED_DIRS)
+                            for pattern in (f"{_SKILLS}/{name}", f"{_SKILLS}/*/{name}"))
+            roots = " ".join(shlex.quote(d) for d in [_SKILLS, *mapped])
+            script = (f"cd {_shell(self.base)} 2>/dev/null || exit 0; set --; for d in {roots}; do "
+                      f"[ -d \"$d\" ] && set -- \"$@\" \"$d\"; done; [ $# -gt 0 ] || exit 0; "
+                      f"printf '%s\\n' {shlex.quote(_BEGIN)}; "
+                      f"tar -czf - {skip} \"$@\" 2>/dev/null | base64 | tr -d '\\n'; "
+                      f"printf '\\n%s\\n' {shlex.quote(_END)}")
+            try:
+                done = self.backend.run(script, cwd="/", timeout=120, stop=lambda: False)
+            except (BackendError, OSError) as error:
+                logger.warning("staging: reading the home's copy back from the %s sandbox failed (%s)",
+                               self.backend.name, error)
+                return 0
+            text = done.output.decode("ascii", "replace")
+            start, end = text.find(_BEGIN + "\n"), text.rfind("\n" + _END)
+            if done.returncode != 0 or start < 0 or end < start:
+                return 0
+            encoded = text[start + len(_BEGIN) + 1:end]
+            if len(encoded) > PULL_CAP:
+                logger.warning("staging: the %s sandbox's copy is %d bytes of archive (cap %d); not brought back",
+                               self.backend.name, len(encoded), PULL_CAP)
+                return 0
+            written = 0
+            try:
+                with tarfile.open(fileobj=io.BytesIO(base64.b64decode(encoded, validate=True)), mode="r:gz") as tar:
+                    for member in tar:
+                        if member.isreg() and (body := tar.extractfile(member)) is not None:
+                            written += self._take_back(member.name, body.read(), mapped)
+            except (ValueError, EOFError, OSError, tarfile.TarError) as error:
+                logger.warning("staging: the archive from the %s sandbox is unreadable (%s)", self.backend.name, error)
+            if written:
+                logger.info("staging: brought back %d file(s) from the %s sandbox", written, self.backend.name)
+            return written
+
+    def _root(self, rel: PurePosixPath, mapped: list[str]) -> Path | None:
+        """The directory of the home *rel* (read back from the sandbox) may be written into, else None."""
+        if rel.is_absolute() or ".." in rel.parts or len(rel.parts) < 2:
+            return None
+        if rel.parts[0] == _SKILLS:
+            return None if any(part in EXCLUDED_DIRS for part in rel.parts) else self.home / _SKILLS
+        remote = rel.as_posix()
+        if remote in self._upload_only:
+            return None
+        anchor = next((d for d in mapped if remote.startswith(d + "/")), None)
+        return None if anchor is None else self.home.joinpath(*PurePosixPath(anchor).parts)
+
+    def _take_back(self, name: str, data: bytes, mapped: list[str]) -> int:
         """Write one file read back from the sandbox into the home when it may and should go there (1), else 0."""
         rel = PurePosixPath(name)
-        if rel.is_absolute() or ".." in rel.parts or rel.parts[:1] != ("skills",) or len(rel.parts) < 2 \
-                or any(part in EXCLUDED_DIRS for part in rel.parts):
+        if (root := self._root(rel, mapped)) is None:
             return 0
         remote, digest = rel.as_posix(), hashlib.sha256(data).hexdigest()
         if self._pushed.get(remote) == digest:
             return 0   # unchanged since it was sent
         target = self.home.joinpath(*rel.parts)
-        if not is_within(target, self.home / "skills") or target.is_symlink() or target.is_dir():
-            logger.warning("staging: not bringing back %s: it would land outside the skills directory", remote)
+        if not is_within(target, root) or target.is_symlink() or target.is_dir():
+            logger.warning("staging: not bringing back %s: it would land outside %s", remote, root)
             return 0
         sent = self._pushed.get(remote)
         if sent is not None and target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() != sent:
