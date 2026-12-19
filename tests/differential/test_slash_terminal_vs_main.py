@@ -27,6 +27,7 @@ from typing import Any
 
 import pytest
 from main_tree import CHECKOUT, launcher, requires_main, venv
+from hermes.services import diagnostics
 from tests.e2e import fake_provider
 from tests.integration.waiting import until
 
@@ -253,13 +254,14 @@ type Answer = tuple[str, str | None, str | None]
 
 def run(sides: Callable[..., tuple[Side, Path, Path]], turns: tuple[str, ...],
         lines: tuple[str, ...], script: list[dict[str, Any]] = SCRIPT,
-        config: str = "", ours: dict[str, str] | None = None) -> list[tuple[str, Answer, Answer]]:
+        config: str = "", ours: dict[str, str] | None = None,
+        both: dict[str, str] | None = None) -> list[tuple[str, Answer, Answer]]:
     """*turns*, then *lines*, on both sides: per line, (the line, main's answer, ours), normalized. A
     message `main` hands back to send is sent as its client sends it; the rewrite's server sends it
-    itself, and the next line waits for that turn on both sides."""
+    itself, and the next line waits for that turn on both sides. *both*: environment for both servers."""
     answers: dict[bool, list[Answer]] = {}
     for main in (True, False):
-        side, home, log = sides(main, script, config, None if main else ours)
+        side, home, log = sides(main, script, config, (both or {}) | ({} if main else ours or {}))
         LOGS[main] = log
         for text in turns:
             side.turn(text)
@@ -1145,3 +1147,56 @@ def test_save_after_compress_archives_and_counts_as_main_does(compressed_saves: 
 
     assert _seen(ours) == _seen(theirs)
     assert (archived(ours), ours["message_count"]) == (archived(theirs), theirs["message_count"])
+
+
+
+# Nothing reaches a paste service or Nous: uploads go through a proxy on a closed port (the fake model is reached
+# directly) and Nous storage is a closed port (`HERMES_DIAGNOSTICS_BASE_URL`, main's override), so every upload
+# fails the same way on both sides.
+OFFLINE = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost",
+           "HERMES_DIAGNOSTICS_BASE_URL": "http://127.0.0.1:9"}
+DEBUG_GATED = ("/debug", "/debug nous", "/debug do not upload", "/debug upload please", "/debug NOUS")
+DEBUG_UPLOADS = ("/debug upload", "/debug nous upload")
+INTENDED |= dict.fromkeys(DEBUG_UPLOADS, (
+    "main's terminal UI runs `hermes debug share` inside its slash worker, whose `sys.exit(1)` on a failed upload "
+    "ends the worker: the user reads 'slash worker closed pipe'. The rewrite runs `hermes debug share --yes` for "
+    "the profile and shows what it printed: the notice, the failure in main's CLI words and the --local hint."))
+
+
+@pytest.fixture(scope="module")
+def debugged(sides: Any) -> list[tuple[str, Answer, Answer]]:
+    return run(sides, ("hello",), (*DEBUG_GATED, *DEBUG_UPLOADS, "/debug local"), both=OFFLINE)
+
+
+def test_debug_shows_the_notice_and_uploads_nothing_without_consent_as_mains_terminal_ui(debugged: Any) -> None:
+    """Bare, `nous`, and any word beside `upload` (`/debug do not upload`) is not consent (main #94876): the notice
+    for the destination named and the way to upload, as main's `run_debug_slash`."""
+    gated = [(line, theirs, ours) for line, theirs, ours in debugged if line in DEBUG_GATED]
+    assert "Nothing was uploaded. Run `/debug nous upload`" in gated[1][1][0]
+    for line, theirs, ours in gated:
+        assert ours == theirs, line
+
+
+def test_debug_upload_is_the_clis_share_and_says_why_it_failed(debugged: Any) -> None:
+    by_line = {line: (theirs, ours) for line, theirs, ours in debugged}
+    for line in DEBUG_UPLOADS:
+        theirs, ours = by_line[line]
+        assert theirs[0] == "slash worker closed pipe"   # main: the worker died on the failed upload
+    public, nous = by_line["/debug upload"][1][0], by_line["/debug nous upload"][1][0]
+    assert public.startswith(diagnostics.PRIVACY_NOTICE) and "\nUpload failed: Failed to upload to any paste " \
+        "service:" in public and public.endswith("Run `hermes debug share --local` to print the report instead.")
+    assert nous.startswith(diagnostics.NOUS_NOTICE) and "Nous upload failed: " in nous and \
+        "The Nous diagnostics service may be unavailable or not yet provisioned." in nous
+
+
+def test_debug_local_prints_the_report_as_mains_terminal_ui(debugged: Any) -> None:
+    """`local` prints the report on this machine: the same sections in the same order, each log's tail headed as
+    main heads it (the dump inside is each install's own, compared in test_cli_debug_vs_main.py)."""
+    (_, theirs, ours), = [found for found in debugged if found[0] == "/debug local"]
+
+    def sections(text: str) -> list[str]:
+        report = text.split("\n" + "=" * 60 + "\n")[0]
+        return [line for line in report.splitlines() if line.startswith(("--- ", "[hermes debug share"))
+                or line == "Collecting debug report..."]
+
+    assert sections(ours[0]) == sections(theirs[0]) and len(sections(ours[0])) > 5

@@ -12,6 +12,7 @@ from hermes.slash import (
     billing,
     compress,
     cron_command,
+    debug_command,
     diff,
     estop,
     goal_command,
@@ -128,5 +129,8 @@ CHAT_SUBCOMMANDS = Group[subcommands.ChatKanban]({"curator": subcommands.curator
 # `main`'s classic CLI `/cron` (its terminal UI ran it through its private CLI).
 CRON = Group[Host]({"cron": cron_command.cron})
 BACKUP = Group[Host]({"backup": backup_command.backup})
+# `/debug`: consent first; the terminal UI's is `hermes debug share`, a chat's sends only the public summary.
+APP_DEBUG = Group[subcommands.RunsHermes]({"debug": debug_command.debug_app})
+CHAT_DEBUG = Group[Host]({"debug": debug_command.debug_chat})
 CHAT_BILLING = Group[billing.NousAccount]({"billing": billing.billing_chat})
 CHAT_LOGIN = Group[login.ChatLogin]({"login": login.login_chat})

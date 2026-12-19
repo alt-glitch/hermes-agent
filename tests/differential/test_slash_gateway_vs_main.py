@@ -841,3 +841,21 @@ def test_a_reload_before_the_chats_first_message_reaches_the_model(chats: Callab
     assert asked[True].startswith("[USER INITIATED SKILLS RELOAD:\n\nAdded Skills:\n    - tea-brewer: ")
     assert shown[False] == shown[True]
     assert asked[False] == as_intended(asked[True])
+
+
+# Only https goes through the dead proxy: the paste services are https, the Telegram stand-in and the model are not
+# (the rewrite's Telegram adapter takes `HTTPS_PROXY` itself: gateway-platforms.md, 19-12).
+PASTES_CUT = {"https_proxy": "http://127.0.0.1:9", "no_proxy": "127.0.0.1,localhost"}
+DEBUG = ("/debug", "/debug nous", "/debug do not upload", "/debug local", "/debug local upload", "/debug nous upload",
+         "/debug upload")
+
+
+def test_debug_in_a_chat_answers_as_mains_gateway(chats: Callable[..., Chat]) -> None:
+    """The chat form of the notice until `/debug upload` (main #94876); `local` and `nous` refused in words; the
+    upload, here through a dead proxy, failing in main's words with the error redacted."""
+    shown = {}
+    for main in (True, False):
+        chat = chats(main, environ=PASTES_CUT)
+        shown[main] = [chat.say(line) for line in DEBUG]
+    assert shown[True][-1][0].startswith("✗ Failed to upload debug report: Failed to upload to any paste service:")
+    assert shown[False] == shown[True]

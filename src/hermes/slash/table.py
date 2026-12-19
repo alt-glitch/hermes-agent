@@ -50,7 +50,7 @@ UNBUILT: frozenset[str] = frozenset({
     "agents", "journey", "goal", "review", "loop", "plan", "moa", "model", "personality",
     "footer", "mute", "topic", "yolo", "fast", "voice", "wake", "mcp", "pet", "learn", "cron", "curator",
     "kanban", "browser", "plugins", "palette", "login", "billing", "copy", "paste", "image", "update",
-    "debug", "verbose",
+    "verbose",
 })
 
 
