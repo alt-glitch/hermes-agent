@@ -554,6 +554,7 @@ def test_a_finished_cards_files_follow_its_notice(world, tmp_path: Path) -> None
     _connected(home)
     task = json.loads(kanban("create", "draw the chart", "--json"))["id"]
     kanban("notify-subscribe", task, "--platform", "telegram", "--chat-id", "111", "--user-id", "111")
+    standin.refuse("sendDocument", 413, "Request Entity Too Large")   # one file refused: the rest still go
     metadata = {"artifacts": [str(out / "chart.png"), str(out / "report.pdf"), str(staged / "scratch.png")]}
     kanban("complete", task, "--metadata", json.dumps(metadata),
            "--summary", f"done, see {out}/photo.png and `{out}/quoted.png`, also {out}/missing.png and "
@@ -569,3 +570,10 @@ def test_a_finished_cards_files_follow_its_notice(world, tmp_path: Path) -> None
     assert sorted(v[0] for k, v in album.items() if isinstance(v, tuple)) == ["chart.png", "photo.png",
                                                                                "scratch.png"]
     assert sends[2][1]["document"][0] == "report.pdf" and sends[3][1]["video"][0] == "clip.mp4"
+    def settled() -> bool:   # delivered once: the subscription moves past the event, the notice is not resent
+        with contextlib.closing(sqlite3.connect(home / "kanban.db")) as db:
+            cursor, ping = db.execute("SELECT last_event_id,last_ping_event_id FROM kanban_notify_subs").fetchone()
+            return cursor == ping == db.execute("SELECT MAX(id) FROM task_events").fetchone()[0]
+
+    until(settled, timeout=30, why=lambda: f"the subscription never settled; sends: {[n for n, _ in sends]}")
+    assert [name for name, _ in standin.calls if name == "sendMessage"] == ["sendMessage"]
