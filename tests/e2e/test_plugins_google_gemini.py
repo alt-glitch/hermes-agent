@@ -139,3 +139,20 @@ def test_gemini_serves_a_fallback(tmp_path: Path, google: StandIn, spelling: str
     assert "Hello from Gemini." in done.stdout, done.stdout + done.stderr
     paths = [r["path"].split("?")[0] for r in google.requests]
     assert "/v1beta/interactions" in paths
+
+
+def test_hermes_model_on_a_new_home_offers_gemini(tmp_path: Path, google: StandIn) -> None:
+    """A new home's first `hermes model` runs the default-plugin pass first (main's installer had put google in every
+    home before its wizard ran), so the provider menu offers the port's Gemini; picking it asks for the key."""
+    from tests.e2e.repl_pty import Terminal
+
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "GOOGLE_", "GEMINI_"))}
+    env.update(google.env(), HOME=str(tmp_path), HERMES_HOME=str(home), NO_COLOR="1", TERM="xterm-256color")
+    with Terminal.spawn([str(HERMES), "model"], env=env, cwd=tmp_path, columns=120, lines=60) as term:
+        term.wait_text("Select provider", timeout=60)
+        term.wait_text("Gemini API key", timeout=10)
+        term.press("esc")
+        term.wait_exit(30)
+    assert "google" in (home / "config.yaml").read_text()
