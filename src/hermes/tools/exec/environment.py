@@ -287,7 +287,7 @@ def _from_login(env: Environment, sourced: tuple[str, ...] = (), keep_path: str 
     except (BackendError, OSError) as error:
         logger.warning("terminal: the login shell snapshot could not be taken (%s)", error)
         return
-    if done.interrupted or isinstance(env.backend, DeviceBackend) and env.backend.refused(done):
+    if done.interrupted or (isinstance(env.backend, DeviceBackend) and env.backend.refused(done)):
         return   # never reached the shell there (stopped, or the app did not run it): the next call tries again
     env.seeded = True
     if done.returncode != 0:
