@@ -79,8 +79,9 @@ export interface PluginContext {
         ]
   ): () => void
   onDispose(dispose: () => void): void
-  /** Hermes events for this plugin (`tool.complete` of its tools, its settings changing). None arrive from
-   * this Desktop yet; the subscription is kept and released with the plugin. */
+  /** Hermes events of this plugin's own, from the conversations open in this window: `tool.complete` when one
+   * of its tools ends (payload `{tool_id, name, args, duration_s, ok}`, `session_id` the conversation), and
+   * `plugin.<id>.<event>` for an event it sent (`plugin.emit`). Released with the plugin. */
   onEvent(type: string, listener: (event: HostEvent) => void): () => void
   /** One of this plugin's own `[[rpc]]` methods on the connected Hermes (`plugin.call`): its JSON result, or a
    * rejection in Hermes' words. Rejected after `timeoutMs` (default 30 s) or when the plugin unloads. The result

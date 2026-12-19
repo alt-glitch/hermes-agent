@@ -196,6 +196,16 @@ async function load({ id, source, values }: Load, port: MessagePort) {
       else waiting?.reject(new Error(data.error))
       return
     }
+    if (data.kind === 'event') {
+      const event: sdk.HostEvent = {
+        type: data.type,
+        payload: parseJson(data.payload),
+        session_id: data.session,
+      }
+      // One listener's failure is the plugin's (the frame's error handler), never the next listener's.
+      for (const listener of events.get(data.type) ?? []) queueMicrotask(() => listener(event))
+      return
+    }
     if (data.kind === 'dispose') {
       for (const waiting of calls.values()) waiting.reject(new Error('The plugin was unloaded.'))
       calls.clear()
