@@ -66,7 +66,9 @@ export const useAttachments = () => {
             data: new Uint8Array(bytes).toBase64(),
           })
         } else {
-          const { name, mime, dataUrl, size } = unwrap(await bridge.invoke('fs.readDataUrl', { path }))
+          const { name, mime, dataUrl, size } = unwrap(
+            await bridge.invoke('fs.readDataUrl', { path, attach: true }),
+          )
           signal.throwIfAborted()
           checkSize(size, name)
           added = await client.call('attachments.put', {

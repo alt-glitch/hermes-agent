@@ -95,7 +95,11 @@ export const fsChannels = {
   'fs.gitRoot': invoke(s.object({ path }), out<string | null>()),
   'fs.readText': invoke(s.object({ path, profile: s.optional(profileId) }), out<FsResult<TextPreview>>()),
   /** Up to the size Settings > Chat allows (`settings.dataUrlReadMaxMb`, 16 MB by default, as `main`). */
-  'fs.readDataUrl': invoke(s.object({ path }), out<FsResult<DataUrlFile>>()),
+  /**
+   * A file's bytes as a data URL, capped by the preview setting (`dataUrlReadMaxMb`); `attach` (a
+   * file sent to a remote backend) is capped at 256 MB instead, as main's readFileDataUrlForAttach.
+   */
+  'fs.readDataUrl': invoke(s.object({ path, attach: s.optional(s.boolean) }), out<FsResult<DataUrlFile>>()),
   /** Open a generated, sandboxed preview. The renderer never chooses a path or a URL. */
   'fs.previewHtml': invoke(s.object({ html: s.string({ min: 1, max: 8 << 20 }) }), out<void>()),
   /** One in-memory PDF for a child frame of the requesting app page. */

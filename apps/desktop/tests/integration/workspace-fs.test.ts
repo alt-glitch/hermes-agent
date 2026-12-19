@@ -112,6 +112,12 @@ describe('file channels', () => {
     const readme = value(await files.readDataUrl(join(root, 'README.md')))
     expect(readme).toMatchObject({ name: 'README.md', mime: 'text/markdown', size: 5 })
     expect(readme.dataUrl).toBe(`data:text/markdown;base64,${Buffer.from('# hi\n').toString('base64')}`)
+    // The preview cap is the setting; an attachment has main's own (256 MB), so a file past the
+    // preview cap can still be sent (main readFileDataUrlForAttach, main.ts:15498).
+    const small = new FileOps({ home: dir, dataUrlMaxMb: () => 1, trash: async () => {} })
+    writeFileSync(join(root, 'archive.zip'), Buffer.alloc(1024 * 1024 + 1))
+    expect(kind(await small.readDataUrl(join(root, 'archive.zip')))).toBe('too-large')
+    expect(value(await small.readDataUrl(join(root, 'archive.zip'), true)).size).toBe(1024 * 1024 + 1)
     expect(value(await files.readText(join(root, 'escape', 'secret.txt'))).text).toBe('secret')
     expect(kind(await files.readText(join(root, 'nope.txt')))).toBe('missing')
     expect(kind(await files.readText(join(root, 'src')))).toBe('not-a-file')

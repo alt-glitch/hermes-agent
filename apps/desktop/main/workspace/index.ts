@@ -167,7 +167,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'fs.gitRoot': ({ path }) => files.gitRoot(path),
     'fs.readText': ({ path, profile }, caller) =>
       files.readText(path, localProfile(caller.windowId, profile)),
-    'fs.readDataUrl': ({ path }) => files.readDataUrl(path),
+    'fs.readDataUrl': ({ path, attach }) => files.readDataUrl(path, attach === true),
     'fs.previewHtml': ({ html }) => previews.open(html),
     'fs.previewPdf': (input, caller) => {
       if ('dataUrl' in input) return deps.pdfs.prepare(caller.windowId, input.dataUrl)

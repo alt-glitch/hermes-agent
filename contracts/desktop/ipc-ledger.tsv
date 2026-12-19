@@ -213,7 +213,7 @@ hermes:quick-entry:state	merged	ipc:window.publish;ipc:window.published	read:mai
 hermes:quick-entry:submit	merged	ipc:quickEntry.submit;ipc:quickEntry.submitted	test:apps/desktop/tests/e2e/windows.test.ts	Invoke from the quick-entry window, push to the main window.
 hermes:readClipboard	kept	ipc:clipboard.readText	read:main electron/clipboard-ipc.ts:20	Same.
 hermes:readFileDataUrl	kept	ipc:fs.readDataUrl	read:main electron/main.ts:15474	Same.
-hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	read:main electron/main.ts:15498	One read with the Settings limit.
+hermes:readFileDataUrlForAttach	merged	ipc:fs.readDataUrl	test:apps/desktop/tests/integration/workspace-fs.test.ts	main's attach read (main.ts:15498) has its own 256 MiB cap, independent of the preview setting; here fs.readDataUrl {attach: true} (the composer's remote attach) uses that cap.
 hermes:readFileText	kept	ipc:fs.readText	read:main electron/main.ts:15516	Same.
 hermes:readPluginSource	missing		-	main reads a plugin's source file for the plugin view; not traced yet.
 hermes:requestMicrophoneAccess	kept	ipc:permission.microphone	read:main electron/main.ts:14772	Same.

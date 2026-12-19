@@ -15,6 +15,9 @@ import { saveTarget, saveText } from './save-text.ts'
 import { recoveryCopy } from './recovery.ts'
 import type { Git } from './git/run.ts'
 
+/** main's cap for a file sent as an attachment (hardening.ts:23: 256 MiB). */
+const ATTACH_MAX_MB = 256
+
 const TEXT_MAX_BYTES = 512 * 1024
 
 // Folders a project tree never shows, with or without a .gitignore saying so.
@@ -243,12 +246,16 @@ export class FileOps {
     })
   }
 
-  readDataUrl(input: string): Promise<FsResult<DataUrlFile>> {
+  /**
+   * The preview cap is the user's setting; an attachment's is main's ATTACHMENT_UPLOAD_DEFAULT_MAX_BYTES
+   * (hardening.ts:23), so an archive past the 16 MB preview default can still be sent.
+   */
+  readDataUrl(input: string, attach = false): Promise<FsResult<DataUrlFile>> {
     return attempt(async () => {
       const { path, shown } = await resolvePath(input, this.#deps.home)
       const info = await stat(path)
       if (!info.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
-      const mb = this.#deps.dataUrlMaxMb()
+      const mb = attach ? ATTACH_MAX_MB : this.#deps.dataUrlMaxMb()
       if (info.size > mb * 1024 * 1024) throw new Refusal('too-large', `That file is larger than ${mb} MB.`)
       const bytes = await readFile(path)
       const mime = mimeOf(path)
