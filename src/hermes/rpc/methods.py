@@ -2199,6 +2199,10 @@ class BillingState:
     """A scheduled downgrade's tier ("" when none); `subscription.resume` clears it, or a cancellation."""
     pending_at: str = ""
     cancellation_effective_at: str = ""
+    monthly_spent_usd: str | None = None
+    """Spent against `monthly_cap_usd` this month (main's monthlyCap.spentThisMonthUsd)."""
+    monthly_cap_default: bool = False
+    """The cap is the Portal's default ceiling, not one the account set (main's isDefaultCeiling)."""
     org_id: str = ""
     """The account's organisation id: the Portal's manage-subscription page takes it (main's org_id), "" when unknown."""
 

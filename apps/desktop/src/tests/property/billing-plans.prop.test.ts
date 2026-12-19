@@ -47,6 +47,8 @@ const ready = (rest: Partial<BillingState> = {}): BillingState => ({
   pending_at: '',
   cancellation_effective_at: '',
   org_id: 'org_personal_plus',
+  monthly_spent_usd: null,
+  monthly_cap_default: false,
   ...rest,
 })
 

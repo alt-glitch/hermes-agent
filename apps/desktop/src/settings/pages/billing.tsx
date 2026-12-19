@@ -9,7 +9,7 @@ import { SignIn } from '../provider-login'
 import { SettingRow } from '../row'
 import { useOpenSettings } from '../scope'
 import { KeepGoingRow } from './billing-keep-going'
-import { planAction, planTiers } from './billing-plans'
+import { formatMoney, planAction, planTiers } from './billing-plans'
 import { CurrentPlanRow, PlansView } from './billing-plans-view'
 import type { PageViewProps } from './views'
 
@@ -17,6 +17,42 @@ const dollars = (value: string | null): string =>
   value === null
     ? '—'
     : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value))
+
+/** main's monthly_cap usage row: what was spent of the cap this month, red from nine tenths. */
+const MonthlyCapRow = ({ data }: { readonly data: BillingState }) => {
+  const { t } = useServices()
+  const limit = Number(data.monthly_cap_usd)
+  const spent = Number(data.monthly_spent_usd ?? 0)
+  const used = Number.isFinite(limit) && limit > 0 && Number.isFinite(spent) ? spent / limit : null
+  const cap = 'settings.billing.state.usage.monthlyCap'
+  return (
+    <SettingRow
+      label={t.t(`${cap}.title`)}
+      description={t.t(data.monthly_cap_default ? `${cap}.captionDefault` : `${cap}.captionSpending`)}
+      control={
+        <span className="s-billing-actions">
+          {used !== null && (
+            <meter
+              aria-label={t.t(`${cap}.barLabel`)}
+              className="s-billing-meter"
+              min={0}
+              max={1}
+              high={0.9}
+              optimum={0}
+              value={Math.min(1, Math.max(0, used))}
+            />
+          )}
+          <span className="s-value">
+            {t.t(`${cap}.valueUsed`, {
+              spent: formatMoney(data.monthly_spent_usd ?? '0'),
+              limit: formatMoney(data.monthly_cap_usd),
+            })}
+          </span>
+        </span>
+      }
+    />
+  )
+}
 
 const Connect = ({ guest, reload }: { readonly guest: boolean; readonly reload: () => void }) => {
   const { backends, t } = useServices()
@@ -114,12 +150,7 @@ const Plan = ({
               </Button>
             }
           />
-          {data.monthly_cap_usd !== null && (
-            <SettingRow
-              label={t.t('settings.billing.state.usage.monthlyCap.title')}
-              control={dollars(data.monthly_cap_usd)}
-            />
-          )}
+          {data.monthly_cap_usd !== null && <MonthlyCapRow data={data} />}
           {data.auto_refill !== null && (
             <SettingRow
               label={t.t('settings.billing.state.autoRefill.title')}

@@ -98,6 +98,12 @@ test('portal: a plan is chosen on the Portal, downgraded in-app after allowing R
   await script(portal, [
     subscription(PLUS),
     ['POST', '/api/billing/subscription/preview', 403, { error: 'insufficient_scope' }],
+    [
+      'GET',
+      '/api/billing/state',
+      200,
+      { org: ORG, balanceUsd: '12.50', monthlyCap: { limitUsd: '1000', spentThisMonthUsd: '950' } },
+    ],
   ])
   // The system browser: it records what it was asked to open; opening the device page approves the sign-in.
   const bin = join(w.dir, 'bin')
@@ -113,6 +119,9 @@ test('portal: a plan is chosen on the Portal, downgraded in-app after allowing R
     await app.eval("location.hash='#/settings?tab=billing'")
     await app.waitFor(`!!(${buttonNamed('Change plan')})`, 'the plan row offers Change plan')
     expect(await text(app)).toContain('Plus · $20/mo · Renews')
+    // main's monthly cap row: spent of the cap, the meter red from nine tenths.
+    expect(await text(app)).toContain('Monthly spend cap\nMonthly remote spending\n$950 of $1,000 used')
+    expect(await app.eval<number>("document.querySelector('meter.s-billing-meter').value")).toBe(0.95)
     await clickButton(app, 'Change plan')
     await app.waitFor(`document.querySelectorAll('.s-plan-card').length === 3`, 'the Plans view')
     expect(

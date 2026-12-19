@@ -180,3 +180,15 @@ def test_keep_going_on_credits_reads_only_the_portals_enabled_flag(
     (absent: an older Portal, not an admin, another plan) shows no switch."""
     portal.scripted[("GET", "/api/billing/state")] = Answer(200, {"org": {"name": "Acme"}, "keepGoingOnCredits": raw})
     assert backend.ok("billing.state")["keep_going"] is shown
+
+
+def test_the_monthly_cap_carries_what_was_spent_and_whether_it_is_the_default(backend: Client,
+                                                                              portal: PortalStandIn) -> None:
+    """main _parse_monthly_cap: limit, spent this month, and the Portal's default ceiling flag."""
+    portal.scripted[("GET", "/api/billing/state")] = Answer(200, {"org": {"name": "Acme"}, "monthlyCap": {
+        "limitUsd": "1000", "spentThisMonthUsd": "180", "isDefaultCeiling": True}})
+    state = backend.ok("billing.state")
+    assert (state["monthly_cap_usd"], state["monthly_spent_usd"], state["monthly_cap_default"]) == ("1000", "180", True)
+    portal.scripted[("GET", "/api/billing/state")] = Answer(200, {"org": {"name": "Acme"}})
+    state = backend.ok("billing.state")
+    assert (state["monthly_cap_usd"], state["monthly_spent_usd"], state["monthly_cap_default"]) == (None, None, False)

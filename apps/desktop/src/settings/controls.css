@@ -1942,3 +1942,7 @@
   background: var(--ui-bg-elevated);
   outline: none;
 }
+
+.s-billing-meter {
+  width: 96px;
+}

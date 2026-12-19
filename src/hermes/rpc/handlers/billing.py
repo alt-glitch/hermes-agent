@@ -60,6 +60,7 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
         slug = None
     url = f"{portal}/orgs/{quote(slug, safe='')}/billing" if slug else f"{portal}/billing"
     refill = _mapping(billing.get("autoReload"))
+    cap = _mapping(billing.get("monthlyCap"))
     current = _mapping(plans.get("current"))
     options = plans.get("tiers")
     tiers = []
@@ -81,7 +82,8 @@ def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingS
     return m.BillingState(
         status="ready", portal_url=url, organization=_text(org.get("name")), role=_text(org.get("role")),
         balance_usd=_money(billing.get("balanceUsd")),
-        monthly_cap_usd=_money(_mapping(billing.get("monthlyCap")).get("limitUsd")),
+        monthly_cap_usd=_money(cap.get("limitUsd")), monthly_spent_usd=_money(cap.get("spentThisMonthUsd")),
+        monthly_cap_default=bool(cap.get("isDefaultCeiling")),
         auto_refill=_boolean(refill.get("enabled")), refill_threshold_usd=_money(refill.get("thresholdUsd")),
         refill_to_usd=_money(refill.get("reloadToUsd")), keep_going=_boolean(_mapping(billing.get("keepGoingOnCredits")).get("enabled")),
         plan=_text(current.get("tierName")) or _text(current.get("name")),
