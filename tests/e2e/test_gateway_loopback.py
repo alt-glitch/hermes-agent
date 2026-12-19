@@ -593,17 +593,21 @@ def test_the_runtime_footer_goes_under_the_final_reply(gateway) -> None:
 
 
 def test_a_known_bot_gets_the_models_reply_and_nothing_else(gateway) -> None:
-    """A bot peer reads each message as a new turn (`main` bot_peer_notices, #137027): a command's answer, progress
-    lines and the footer sent to it would start turns there whose replies start turns here. A person in the same
-    chat still gets them."""
-    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "true"}}]}, {"text": "for the bot"},
+    """A bot peer reads each message as a new turn (`main` bot_peer_notices, #137027): a busy ack, progress lines
+    and the footer sent to it would start turns there whose replies start turns here. A command it sends is
+    answered (main's command handlers have no such rule). A person in the same chat still gets all of it."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2"}}]}, {"text": "for the bot"},
              {"text": "for the person"}]
-    chat, _log = gateway(steps, "display:\n  tool_progress: all\n  runtime_footer:\n    enabled: true\n"
-                                "    fields: [model]\n")
-    chat.send("/status", bot=True)
+    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n  tool_progress: all\n  runtime_footer:\n"
+                               "    enabled: true\n    fields: [model]\n" + SEEN)
+    assert _said_next(chat, "/status").startswith("📊 **Hermes")   # a person's command, before
+    seen = len(chat.said())
     chat.send("go", bot=True, user="peer-bot")
+    until(lambda: len(model_calls(log)) >= 1, timeout=20, why="the model was never called")
+    chat.send("also this", bot=True, user="peer-bot")   # steered into its running turn: no "Steered" ack
     chat.until(lambda f: f["op"] == "send" and f["text"] == "for the bot")
-    assert [f["text"] for f in chat.frames if f["op"] == "send"] == ["for the bot"]
+    assert chat.said()[seen:] == ["for the bot"]
+    assert _said_next(chat, "/status").startswith("📊 **Hermes")   # nothing of the bot's turn sticks
     chat.send("and you?")
     chat.until(lambda f: f["op"] == "send" and f["text"].startswith("for the person"))
     assert chat.said()[-1] == "for the person\n\nfake-model"

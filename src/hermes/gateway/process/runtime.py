@@ -471,9 +471,10 @@ class Runtime:
     async def _process(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
                        command: bool) -> None:
         """Handle one admitted message. Nothing the gateway writes on its own reaches a known bot (`main`
-        bot_peer_notices, #137027: a bot peer reads each message as a new turn, so a busy ack, a command's answer or
-        a refusal sent to it starts a turn there whose reply starts one here); the model's reply is all it gets."""
-        token = _TO_BOT.set(inbound.sender.is_bot)
+        bot_peer_notices, #137027: a bot peer reads each message as a new turn, so a busy ack, a refusal or a
+        pause notice sent to it starts a turn there whose reply starts one here); the model's reply is all it gets.
+        A command it sends is answered, as `main`'s command handlers ask no such rule."""
+        token = _TO_BOT.set(inbound.sender.is_bot and not command)
         try:
             await self._processing(served, inbound, target, request, text, command)
         finally:

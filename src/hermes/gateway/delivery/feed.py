@@ -533,7 +533,7 @@ class Feed:
             return ""
         try:
             info = await asyncio.to_thread(self.runtime.app.services.engine.info, live_session(self.session), None)
-        except (KeyError, OSError):
+        except (KeyError, OSError, ValueError):
             return ""
         home = user_home(self.runtime.environ)
         return footers.line(settings.fields, model=info.model, context_tokens=usage.context_tokens,
@@ -555,10 +555,12 @@ class Feed:
         if served.typing is not None:
             served.typing.cancel()
         await self._show_progress(served)
-        footer = await self._footer(served, usage) if outcome == "answered" and served.shown else ""
-        if served.held is not None:
+        footer, held = "", served.held is not None
+        try:
+            footer = await self._footer(served, usage) if outcome == "answered" and served.shown else ""
+        finally:   # the footer never costs the reply it goes under
             await self._release(served, footer)
-        elif footer:   # the reply streamed (or went as files): `main` sends the footer as a message of its own
+        if footer and not held:   # the reply streamed (or went as files): `main` sends the footer on its own
             await self._say(served, footer)
         bubble = served.progress.bubble
         if (outcome == "answered" and bubble is not None
