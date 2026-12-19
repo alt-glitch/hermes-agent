@@ -323,6 +323,8 @@ def _device(ctx: ToolContext, call: DeviceCall, chosen: TerminalPolicy) -> Envir
             _register_close(ctx.state)
     # Outside the conversation's lock (a renewed grant can put a consent card up), under this call's grant, and never
     # sent once the call is stopped; a seed that did not reach the computer is tried again by the next call.
+    if env.seeded:   # read first: a running command holds env.lock for its whole run
+        return env
     with env.lock:
         if not env.seeded and isinstance(backend := env.backend, DeviceBackend):
             with backend.calling(call.grant):

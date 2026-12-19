@@ -53,6 +53,7 @@ class Computer:
         self.sent: list[tuple[str, dict[str, Any]]] = []
         self.authorize: Answer | None = None
         self.forget_next_exec = False
+        self.refuse_next_exec = False
         self._lock = threading.Lock()
 
     def connected(self) -> bool:
@@ -77,6 +78,9 @@ class Computer:
             return {}
         if method != "device.exec":
             raise DeviceRequestError(4500, f"unknown {method}")
+        if self.refuse_next_exec:  # the app could not start it
+            self.refuse_next_exec = False
+            raise DeviceRequestError(4500, "the shell could not be started")
         if self.forget_next_exec:  # the app restarted: it no longer knows any grant
             self.forget_next_exec = False
             self.minted.clear()
@@ -181,6 +185,20 @@ def test_a_login_snapshot_a_stopped_call_never_sent_is_taken_by_the_next_call(
     assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
     assert computer.methods().count("device.exec") == 3   # the seed once, then the two commands
     close(base.state)
+
+
+def test_a_login_snapshot_the_app_refused_is_taken_again_under_the_same_grant(
+        tmp_path: Path, computer: Computer) -> None:
+    """A seed exec the app refused is tried again when the call reaches the terminal, under the call's own grant:
+    the command still runs with the grant the person gave (no second consent card) and sees the profile."""
+    (computer.root / ".profile").write_text("export FROM_PROFILE=laptop\n")
+    ctx = _context(tmp_path, computer)
+    call = _caller(ctx, _surface(ctx, computer.device))
+    computer.refuse_next_exec = True
+    assert call("terminal", command="echo [$FROM_PROFILE]", device="user")["output"].strip() == "[laptop]"
+    assert computer.methods().count("device.authorize") == 1
+    assert computer.methods().count("device.exec") == 3   # the refused seed, the seed, the command
+    close(ctx.state)
 
 
 def test_the_device_keeps_its_own_directory_and_the_agents_terminal_is_untouched(
