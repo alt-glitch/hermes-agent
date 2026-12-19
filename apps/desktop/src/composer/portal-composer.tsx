@@ -104,6 +104,7 @@ export const PortalComposer = (props: ComposerProps) => {
   const { busy, onStop, live } = props
   const { t, workspace } = useServices()
   const tab = useChatTab()
+  const { models } = tab
   const restored = live === null ? workspace.tabs.restored.get(tab) : null
   const active = useStore(workspace.tabs.active, current => current.key === tab.key)
   const picker = useModelPicker(props.profile, live)
@@ -209,6 +210,7 @@ export const PortalComposer = (props: ComposerProps) => {
             initial={composer.draft}
             onChange={composer.changed}
             onKeyDown={composer.keyDown}
+            onLargePaste={attachments.pasteText}
             ref={editor}
           />
           {empty && !dictating && <PortalPlaceholder {...headline} />}
@@ -223,6 +225,7 @@ export const PortalComposer = (props: ComposerProps) => {
               <ModelMenu
                 className={PILL}
                 label={`Model · ${providerName(current.provider)}: ${current.model}`}
+                open={models}
                 picker={picker}
                 testId="model-pill"
                 tour={active}

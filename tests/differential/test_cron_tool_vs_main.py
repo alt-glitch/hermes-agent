@@ -92,6 +92,9 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("c-weekdays-9am", {"action": "create", "schedule": "weekdays at 9am", "prompt": "Standup", "deliver": "telegram"}),
     ("c-every-hour", {"action": "create", "schedule": "every hour", "prompt": "Tick"}),
     ("c-iso-quoted", {"action": "create", "schedule": "2026-06-01T09:00:00", "prompt": "Launch"}),
+    # Offset-less wall times New York's clock skips (spring) and shows twice (autumn), #51021's path.
+    ("c-iso-gap", {"action": "create", "schedule": "2030-03-10T02:30:00", "prompt": "Gap"}),
+    ("c-iso-fold", {"action": "create", "schedule": "2030-11-03T01:30:00", "prompt": "Fold"}),
     ("r-no-schedule", {"action": "create", "prompt": "x"}),
     ("r-noagent-no-script", {"action": "create", "schedule": "1h", "no_agent": True}),
     ("r-no-prompt", {"action": "create", "schedule": "1h"}),
@@ -388,6 +391,7 @@ EXPRESSIONS = ["0 9 * * *", "*/15 * * * *", "0 9 * * 1-5", "0 9 * * mon-fri", "3
 SCHEDULE_TEXTS = ["every 2h", "30m", "every hour", "every day", "1d", "every monday 9am", "weekdays at 9am",
                   "every day at 9am", "every mon, wed and fri at 6:30pm", "weekend at noon", "every sunday midnight",
                   "every 90 minutes", "2030-06-01T09:00:00", "2030-06-01 09:00", "2030-06-01T09:00:00+02:00",
+                  "2030-03-10T02:30:00", "2030-03-10 02:00", "2030-11-03T01:30:00", "2030-11-03 01:59",
                   "every tuesday", "every 13pm", "sometime", "in 2 hours", "0 9 * *", "61 * * * *",
                   "abc * * * *", "*/0 * * * *"]
 BASES = ["2026-03-08T01:30:00-05:00", "2026-03-08T06:59:59+00:00", "2026-11-01T01:30:00-04:00",

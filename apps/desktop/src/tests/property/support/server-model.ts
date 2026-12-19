@@ -498,7 +498,15 @@ class TurnRun {
       stopped_by: outcome === 'interrupted' ? 'user' : 'nobody',
     })
     if (outcome !== 'answered')
-      server.drafts.push({ kind: 'turn-end', key: `end:${this.id}`, turn: this.id, outcome, error })
+      server.drafts.push({
+        kind: 'turn-end',
+        key: `end:${this.id}`,
+        turn: this.id,
+        outcome,
+        error,
+        failure: null,
+        at: null,
+      })
     server.lastSession = sessionAt(this.i, server.log.length)
     server.emit({ kind: 'session.updated', session: server.lastSession })
   }

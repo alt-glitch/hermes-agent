@@ -37,6 +37,7 @@ from hermes.agent import (
     ClarifyReply,
     Compacted,
     CompactionReport,
+    EndReason,
     Event,
     MemoryUnavailable,
     MessageStarted,
@@ -67,6 +68,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
+from hermes.agent.compaction.partial import Preview
 from hermes.agent.notices import Kind, Notice, model_switched
 from hermes.core import ids
 from hermes.core.background import OutputChunk, Process, ProcId
@@ -129,12 +131,20 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.rpc.agent")
 
 KEEP_OPEN = 8
+# An error of the agent's own ends a turn `main` counts as not failed: its words are the turn's reply (stored, shown).
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
-                                     "truncated": "truncated", "interrupted": "interrupted", "refused": "failed"}
+                                     "truncated": "truncated", "interrupted": "interrupted", "refused": "failed",
+                                     "error": "answered"}
 
 
 def _unavailable(what: Literal["attachment", "skill", "context"], words: str) -> Ended:
     return Ended("failed", words, ev.InputUnavailable(input=what, message=words))
+
+
+def _words(result: TurnResult) -> str | None:
+    """`turn.finished.error`: what the user is told beside the turn's end; none after an error of the agent's own,
+    whose words are its reply (already stored)."""
+    return None if result.reason is EndReason.ERROR else result.notice or result.error or None
 
 
 def _model_failed(result: TurnResult) -> ev.ModelFailed | None:
@@ -217,14 +227,22 @@ class AgentEngine:
         with self._lock:
             self._ahead[key] = [n for n in self._ahead.get(key, ()) if n.kind is not note.kind] + [note]
 
-    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None) -> CompactionReport:
-        """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full."""
+    def compact(self, key: SessionId, cancel: Cancel, focus: str | None = None,
+                keep: int | None = None) -> CompactionReport:
+        """`/compress [focus]`: summarize the older rows now; *focus* is what the summary keeps in full, *keep*
+        (`/compress here [N]`) the last exchanges kept verbatim after it."""
         with self._running_session(key):
             opened, _ = self._session(key, None, for_turn=True)
-            report = opened.session.compact(focus, cancel=cancel)
+            report = opened.session.compact(focus, cancel=cancel, keep=keep)
             if report.outcome in ("compacted", "fallback"):
                 opened.last = self.catalog.last_message(opened.session.id)
             return report
+
+    def compaction_preview(self, key: SessionId, keep: int | None, *, spoken: bool) -> Preview:
+        """`/compress --preview`: what `compact` would take now; nothing changes, so a running turn is no bar."""
+        with self._running_session(key):
+            opened, _ = self._session(key, None)
+            return opened.session.compaction_preview(keep, spoken=spoken)
 
     def run(self, job: Job, host: Host) -> Ended:
         if job.completion:
@@ -294,8 +312,7 @@ class AgentEngine:
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
-        return Ended(outcome, result.notice or result.error or None, _model_failed(result),
-                     _stopped(opened.session.last_stop))
+        return Ended(outcome, _words(result), _model_failed(result), _stopped(opened.session.last_stop))
 
     def _deliver(self, job: Job, host: Host) -> Ended:
         """The oldest notification waiting for the conversation, run as a turn of its own (its row is the
@@ -317,8 +334,8 @@ class AgentEngine:
             self.completions(job.session)
         if result is None:
             return Ended("answered")
-        return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.notice or result.error or None,
-                     _model_failed(result), _stopped(opened.session.last_stop))
+        outcome = _OUTCOMES.get(result.reason.value, "failed")
+        return Ended(outcome, _words(result), _model_failed(result), _stopped(opened.session.last_stop))
 
     def _pictures(self, attachments: tuple[Attachment, ...]) -> tuple[Path, ...]:
         """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
@@ -564,7 +581,8 @@ class AgentEngine:
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  cwd=cwd, adopt=adopt, reprompt=switched,
                                  options=SessionOptions(source=source, platform=self._platform(source),
-                                                        metrics=self.metrics, bot_door=self._door(key)))
+                                                        metrics=self.metrics, bot_door=self._door(key),
+                                                        hygiene=self._hygiene(source)))
         if adopt is not None:
             choice = session.route.model, session.route.session_provider, None
         opened = self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip)))
@@ -589,13 +607,14 @@ class AgentEngine:
         source = create.source if create else "desktop"
         options = SessionOptions(source=source, platform=self._platform(source), metrics=self.metrics,
                                  model=choice.model if choice else None, provider=choice.provider if choice else None,
-                                 bot_door=self._door(key))
+                                 bot_door=self._door(key), hygiene=self._hygiene(source))
         if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
             options = replace(options, project=create.project, base_url=create.base_url, api_key=create.api_key,
                               reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
                               yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
                               accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
-                              ignore_user_config=create.ignore_user_config, max_turns=create.max_turns)
+                              ignore_user_config=create.ignore_user_config, max_turns=create.max_turns,
+                              project_files=create.project_files)
         if source == "cli":
             options = local_chat(options)
         if source == "desktop" and not (create and create.cwd):
@@ -611,6 +630,11 @@ class AgentEngine:
 
     def _platform(self, source: str) -> str:
         return self.platform_of(source) or surface_of(source)
+
+    def _hygiene(self, source: str) -> bool:
+        """A conversation the messaging gateway serves as a platform of its own runs `main`'s session
+        hygiene before each turn; the terminal UI's and the desktop's do not (`SessionOptions.hygiene`)."""
+        return self.platform_of(source) is not None
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself

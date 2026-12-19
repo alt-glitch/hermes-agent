@@ -76,7 +76,7 @@ def run_due(home: Home, environ: Mapping[str, str], *, owner: ProfileOwner | Non
     if owner.problem():
         return
     try:
-        diagnostics.expire(home, environ)
+        diagnostics.sweep(home, environ)
     finally:
         if not owner.problem() and (home.path / "skills").is_dir():
             review(home, environ, automatic=True, owner=owner)
@@ -98,7 +98,10 @@ def main(args: list[str], environ: Mapping[str, str]) -> int:
         case ["curator"]:
             review(home, environ)
         case ["public-summary", "--consent", version]:
-            print(diagnostics.share(home, version, environ))
+            try:
+                print(diagnostics.share(home, version, environ))
+            except RuntimeError:   # no paste service took it: the caller says so
+                return 1
         case _:
             return 2
     return 0

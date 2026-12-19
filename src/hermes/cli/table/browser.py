@@ -1,11 +1,12 @@
 """`hermes browser`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import SUPPRESS, A, C, S, handlers
+from hermes.cli.spec import SUPPRESS, A, C, S, group_help, handlers
 
 _browser = handlers('hermes.cli.commands.browser')
 
 NODES = (
     C(('browser',),
+      handler=group_help('usage_error'),
       help='Real-profile browsing helpers (close a browser locking its profile)',
       description='Helpers for real-profile browsing (browser.use_real_profile). close-profile terminates the browser process tree holding your default profile so Hermes can copy it — DESTRUCTIVE (unsaved tabs in that browser are lost). The agent runs this only after you approve closing the browser.',
       arguments=(

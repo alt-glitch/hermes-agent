@@ -55,6 +55,7 @@ export class LinePrinter {
         for (const d of this.done.splice(0)) d()
         return
       case 'config.changed':
+      case 'bot_relay.outbox.pending':
       case 'history.rewound':
       case 'message.committed':
       case 'message.started':

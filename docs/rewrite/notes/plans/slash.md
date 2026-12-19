@@ -5,16 +5,144 @@ Worker `slash`. Worktree `/home/dev/workspaces/_refs/wt2/slash`, branch `rw/slas
 Brief: `_refs/notes/briefs/WORKER-v1.md`; audits `_refs/tmp/audit-1213/{cli_tui,gateway_models,agent_store,critic}.md`.
 Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang on this host).
 
+## Session 12 (2026-12-19 ~13:30 UTC; fresh context; LEAD-1215/1219 read)
+- Work in `_refs/tmp/slash/next` on rw/slash-next10 (ff wt2/slash = rw/slash at MPs). Integration 3f8e17d5ec merged
+  (4bdee4dd4b; REASONS conflict both kept; tern entry.js rebuilt, --check fresh; contract.ts --check fresh).
+- cbeda49946 + follow-up: redaction fixtures join key prefixes at run time (integration's push-protection ask).
+- Still NOT landed at 3f8e17d5ec: gateway next10 (send_file, chat yolo), core MP8 (/reload mcp), terminal MP21.
+- Built: 849a2bbdf1 /debug everywhere (TUI/desktop = main's run_debug_slash over `hermes debug share --yes`;
+  chats = main's gateway handler; differentials both surfaces; consent replay RED `replay-debug-consent.log`);
+  399f3170c0 REASONS row (main's worker died on a failed upload); 73aa42fc4c /help drops the classic prompt's four
+  hints for the `tui` client (desktop keeps them, as main's server); 4cfb3d43e9 chat /update (PlatformSpec.updates
+  = main's allow_update_command; refusals in main's order; rewrite-only test, see "For the lead" 14:20).
+- Notes written: gateway-platforms.md (Telegram adapter HTTPS_PROXY ignores NO_PROXY/trust_env), terminal-v1.md
+  (/help hotkeys section is the client's).
+- Progress now: terminal UI/desktop 61 of 84 (23 not built), gateway 50 of 65 (15 not built).
+- Gaps: chat /debug success path (no safe paste stand-in: main's URLs are fixed https); chat /update platform
+  refusal and in-flight order not exercised end to end (scratch trees have no launcher, so hermes_cmd_not_found
+  comes first).
+- NEXT: targeted set + checks.sh at the head; MP9; queue full suite; then the rest of the board.
+
 ## Session 11 (2026-12-19 ~09:00 UTC; fresh context after the weekly limit; LEAD-1219 read)
-- State found: wt2/slash = rw/slash eb0c41b2a0 (clean); next = rw/slash-next10 4ef1c25072 + uncommitted /reload work
-  (finished and committed: 0f001ca919 /reload skills everywhere, gateway told). Integration unchanged at d2b7a2f0f0.
-- next10 since MP6 c840004b0e: 8b0d34b0af /refine, chat /btw, /steer words; d589ddfaa5 refine order; eb0c41b2a0
-  chat /bg; d9a62f1d2b idle /steer starts the conversation; 70e4d7cb68 + 4ef1c25072 /refine tests; 0f001ca919
-  /reload skills (terminal + gateway differentials pass; first chat reload strict xfail WAITING gateway menu).
-- NEXT: MP7 (checks + area at next10 head), then chat /goal continuations, /update (terminal UI refusal + chat
-  start over gateway's watcher), commands.list plugin commands (desktop-v1's ask), bare /reload (.env).
+- MP7 and MP8 recorded below (MP8 = rw/slash b7428081af, full suite pending: never got a slot). MP8's slices: 99efb5479c + eb6567cd9c /worktree status/list/prune (terminal UI, desktop; differential vs
+  main's TUI; `new` refused; REASONS row UNDECIDED, "For the lead"), 058958acbe (in-tree rows), 8a4cb2c6ab core's
+  review tests no longer leave a server thread, 82742b9c7e /save vs main's stored record after /undo + whole-record
+  redaction (2 replays RED), 4ec3220def tern bundle rebuilt for the `commands` effect, e8ab539d10 TUI palette lists
+  commands for the conversation (trusted project skills in completion; replay RED). checks-31 clean (3 base rows);
+  apps/tui bun test 280 pass; test_cli_tui 29 pass; mp8-targeted.log rc 0.
+- 8371ae888e /save after /compress vs main's session.save: seen rows match; three stored-row differences pinned as
+  a strict xfail WAITING core (trailing spaces on replies, protected head archived, message_count 10 vs 22;
+  core-v1.md 19-12 11:15).
+- Researched, not building: `/plugins <sub>` (main's TUI sends any subcommand to its CLI worker: the user-plugin
+  glance with "(+56 bundled ...)", `update` = plugins_slash_action); the rewrite's plugin model lists no bundled
+  plugins and shows legacy `register(ctx)` plugins as "previous API", so a faithful glance needs the plugins
+  owner's decision first. `/rollback` is client-drawn in both main's terminal UI (ops.ts rollback.* RPCs) and
+  main's desktop (desktop-slash-commands action), so it is the clients' to draw, not a server command.
+- Open from the advisor (19-12): relative `/save NAME` with no stored folder writes under the server's own folder
+  (host cwd; main's client writes under its launch folder) -- fine for the terminal UI, check the desktop's server
+  folder; ledger/PARITY rows for /reload /save /worktree and terminal's PARITY.json regeneration (ledger.py)
+  still to do.
+- wt2/slash = MP8 b7428081af = rw/slash-next10; full-11 stopped unrun (11:54). Work in next; ff wt2/slash at MPs.
+- Asked: core (Session.review seam for /review, core-v1.md 09:40; review-test thread fix FYI 10:45); gateway (menu
+  skill scan for the first chat /reload skills; a file through Say for chat /save; chat /refine order race);
+  desktop-v1 (`commands` effect; plugin commands done; /save writes on the server).
+- Answers waiting to LAND on integration (rechecked 10:50 at 25c222ef28: none landed yet), then build:
+  1. gateway next10 9b9da14177 `GatewayHost.send_file(path, caption)` + `deliver_result(header, text, empty)`: chat
+     /save (main: `gateway.save.*`, file named `default_name(...)`) and /bg's result through deliver_result. On merge,
+     keep eb0c41b2a0's `replied()` hold on `Later.line` (gateway's note).
+  2. gateway next10 e00cc05d69 chat /yolo (`chat_yolo`, `set_chat_yolo`, `single_principal`; admin re-check and
+     shared refusal only for ON; `gateway.yolo.enabled|disabled` ephemeral).
+  3. core MP8 (rw/core-v1-w5 32d228230e): /reload mcp over `Session.reload_mcp()` + `notices.mcp_reconciled` +
+     `engine.note_next`; confirm `approvals.mcp_reload_confirm`; main's reply lines.
+  4. terminal MP21 (rw/terminal-v1 950a22f037, REPL + cli/slash deleted): regenerate PARITY.json (ledger.py), delete
+     the groups nothing binds (REWIND, QUEUE, REPORTS, CONTEXT, REPL_FORMS) and their REPL-only handlers, re-point
+     tests/property/test_cli_slash_handlers.py at the APP_* groups; /context all context files (main's TUI?).
+- NEXT (in order, next session): (1) if full-11 never ran (its waiter ends with this session), queue a full suite
+  on wt2/slash = MP8 8371ae888e via `_refs/full-suite.sh` and write the result under MP8; then regenerate PARITY.json
+  from its shards (ledger.py --results; terminal's ask) and link /reload /save /worktree rows. (2) merge integration
+  when it moves; land the seams above as they arrive (chat /save + /bg delivery, chat /yolo, /reload mcp, terminal
+  MP21 cleanup). (3) `/worktree new`: main's TUI words probed (`dbg/probe-new.log`): "✓ Worktree created: <repo>/.worktrees/<name>
+  / Branch: hermes/<name> / Base:   HEAD (local — could not reach remote) / ✅ Worktree ready: ... / Branch: ... /
+  Terminal and file tools now operate in the worktree."; trees are `git worktree lock`ed; bare `new` names
+  hermes-<8 hex>; run inside a tree it nests. Needs a port of `_setup_worktree` (gitignore, base fetch,
+  .worktreeinclude copy, branch owner, lock, registry) next to core.worktrees.chat (whose `hermes -w` names
+  session-<hex>, already unlike main), then sessions.update cwd for the idle conversation. Ask cli-v1/core who
+  owns tree creation before porting.
+  (4) rerun hermes.slash coverage (cov4/run.sh) at the MP8 head.
+- Still blocked: chat /goal (server-queued turns + notice after reply), chat /update (start_update, gateway MP7),
+  /review (core), /billing (nous_portal on rw/panels only), /fast /moa /loop, /handoff (no gateway handoff
+  watcher), /discard (core's lost-turn model).
+
+## For the lead (19-12 ~14:20 UTC): a test of mine started main's `hermes update --gateway` once (no change found)
+While writing the chat /update differential (14:09 UTC), main's gateway was asked `/update` with HERMES_MANAGED=homebrew,
+a value main ignores, so it went past its refusals and started `hermes update --gateway` on main's checkout
+(`_refs/hermes-baseline`). Its output stopped at "Pre-update snapshot" (written in the test's scratch home); the
+process was gone when checked. Checked after: baseline `git status` clean, HEAD 770108ef16, no new stash, FETCH_HEAD
+untouched since 13:13 (someone else's), no update process left. The test now asks only the rewrite's gateway, with two
+refusals in front of any start (managed=nixos and a fresh running-update marker); main is never asked /update again.
+
+## For the lead (19-12 ~11:10 UTC)
+- `/worktree` two differences, REASONS row marked UNDECIDED (rw/slash-next10 058958acbe): (1) a prune reports the
+  removed tree's merged branch as its own action (main: silent inside "removed <tree>"; dry run counts neither;
+  `--trees-only` keeps the branch here, main deletes it) — this is `hermes.services.worktrees`, so it also
+  changes `hermes worktree prune` (cli-v1.md told); (2) a conversation launched in (or moved to) a `.worktrees/`
+  tree is shown "Active worktree: <tree>"; main names only a tree its own process made (`hermes -w`, `/worktree
+  new`; probed: its TUI worker does hold one after `/worktree new`) and says "No active worktree" otherwise.
+  Decide: match main (silent branch; active = made by this conversation) or keep.
 
 ## Merge points
+
+- MERGE POINT 8 (recorded 2026-12-19 ~11:50 UTC, head moved 11:54; supersedes MP7, contains it; FULL SUITE
+  PENDING per LEAD-1215 item 1: full-11 queued 10:25 UTC never got a slot and was stopped unrun at 11:54 UTC with
+  the session; no slot or process of mine is held): rw/slash b7428081af (wt2/slash fast-forwarded from
+  rw/slash-next10; integration 25c222ef28 already merged, unchanged since) = MP7 +
+  99efb5479c eb6567cd9c 058958acbe /worktree status|list|prune on the terminal UI and desktop (`new` refused;
+  REASONS row UNDECIDED, see "For the lead"; `hermes.services.worktrees.prune(keep=)`),
+  8a4cb2c6ab core's review tests no longer leave a server thread, 82742b9c7e /save vs main's stored record after
+  /undo + whole-record redaction, 4ec3220def tern bundle rebuilt (`commands` effect), e8ab539d10 TUI palette lists
+  commands for the conversation (trusted project skills offered), 8371ae888e /save after /compress (strict xfail
+  WAITING core for three stored-row differences).
+  - `just install` rc 0, `just tui build` rc 0, contract.ts --check fresh, tern build --check fresh.
+  - checks.sh at e8ab539d10 (`checks-31.log`): ty, ruff, boundaries, patterns clean; slop 0 rose; type rows 0;
+    just typecheck/lint/fmt-check 0; just types: only the 3 base renderer rows (LEAD-1219 item 3).
+  - Targeted (`mp8-targeted.sh` -> `mp8-targeted.log`: MP7's set + test_cli_worktrees_vs_main, test_worktree_prune,
+    test_agent_review): rc 0, 12 strict xfails (WAITING rows); the two compress-save tests added after it ran
+    alone (`s11-compress-save.log`: 1 pass, 1 strict xfail). apps/tui bun test 280 pass; test_cli_tui 29 pass.
+    Stderr noise in the log: a fake-provider BrokenPipe when the released hung review answers a closed socket
+    (test_agent_review; harmless, the old 20 s delay did the same later).
+  - Fix replays this point (all RED, restored, `git status` clean): saved() keeping undone rows
+    (`replay-saved.log`); redacting only messages (`replay-redact.log`); unscoped palette (`replay-palette.log`).
+  - After the targeted run (tests and wording only): 3a58af0d86 commands.list for a conversation whose folder is gone
+    (e2e, green), b7428081af REASONS /worktree row reworded after probing main's `/worktree new` (its TUI worker
+    does hold an active tree); keep= replay RED (`replay-keep.log`).
+  - For integration: plugins/hermes-tern/frontend/dist/entry.js is one minified line; on a merge conflict rebuild
+    it (`bun --no-install apps/tern/build.ts`), do not hand-merge.
+  - Not done: coverage (cov4 stopped to free the tree), PARITY.json regeneration (needs full-suite results).
+
+
+- MERGE POINT 7 (recorded 2026-12-19 ~10:50 UTC; FULL SUITE PENDING per LEAD-1215 item 1: full-11 queued 10:25 UTC
+  from wt2/slash, both slots busy since 08:41 (users, shipping, then gateway-platforms-b); its log is
+  `_refs/tmp/slash/full-11.log`, result follows here if it runs): rw/slash ff5ad2b227 =
+  integration 25c222ef28 merged (f9a7733ab6; one conflict, slash/session.py imports, both kept; contract.ts
+  regenerated) + 0f001ca919 86f2930269 08ddda60bb /reload skills everywhere (`commands` effect: the terminal UI
+  lists its commands again) + 85d293724b enabled plugins' commands in commands.list + ad703ad58f export record
+  below the CLI + a7e55100db 8dad0c6265 /save json|md|html on the terminal UI and desktop (json cap) +
+  15ea7ceca4 typed records + ff2a279850 48c0cb3b06 cb38429822 ff5ad2b227 checks/table fixes.
+  `just install` rc 0, `just tui build` rc 0, contract.ts --check fresh.
+  - checks.sh at ff5ad2b227 (`checks-30.log`): ty, ruff, boundaries, patterns clean; slop 0 rose; type rows 0;
+    just typecheck/lint/fmt-check 0; just types: the 3 base renderer rows (LEAD-1219 item 3), none added.
+  - Targeted set at ff5ad2b227 (`mp7-targeted.sh` -> `mp7-targeted.log`: both slash differentials whole,
+    save/export differentials + property, test_rpc_save, test_cli_tui (28 incl. the reload relist e2e), refine,
+    steer, pick, ratchets, boundaries, left-out): rc 0, 215 passed, 12 strict xfails (WAITING rows).
+  - Shuffled single-process runs (seeds 11/22/33, 41 files12 tests, `shuffle/run13-*`): all pass; 0 threads
+    for 11 and 22; seed 33 left one fake-provider request thread, traced (per-test thread log, `leak33.txt`) to
+    core's tests/integration/test_agent_review.py hung-review tests: fixed after this point (8a4cb2c6ab, MP8).
+  - Fix replays this point: TUI re-list removed -> test_reload_skills_offers... RED (`replay-relist.log`);
+    stdlib html.escape in the page -> test_save_files_render_as_mains RED (`replay-save.log`).
+  - Earlier area run at cb38429822 (`mp7-area.log`): its 5 failures are the 2 property rows fixed in
+    ff5ad2b227, two known load flakes, and the chat /refine order race (gateway-v1.md 19-12 10:15).
+  - Coverage: not rerun (load 50-110); last hermes.slash 83% (MP4).
+
 
 - MERGE POINT 6 (recorded 2026-12-15 ~03:10 UTC; FULL SUITE PENDING per LEAD-1215 item 1: the integration
   worker's batch full suite is its evidence. full-10, queued 02:16 UTC from wt2/slash, had no slot by 03:01; wt2/slash
@@ -208,18 +336,26 @@ Venv note: `uv sync` needs `CC=gcc` (pilk builds with clang by default; no clang
     coverage of hermes.slash 66% with subprocesses (< 75%, reported).
 - (superseded candidate) rw/slash 249f9cd0ac; run 1 at 261a2d63ba: see the status log.
 
-## Progress (W1; computed by `tmp/slash/notbuilt.py` from the built tables at rw/slash-next10 eb0c41b2a0)
-- terminal UI/desktop: 57 of 84 offered commands answer  [##############------] 68%  (27 not built; audit: 54)
-- gateway (chats):     47 of 65 offered commands answer  [##############------] 72%  (18 not built; audit: 40)
-- Not built, terminal UI/desktop (27): agents billing browser copy debug discard fast handoff image journey login
-  loop moa palette paste pet plugins prompt reload review rewind rollback save update voice wake worktree. Of these
-  the terminal UI draws agents, copy, image, voice itself (apps/tui/src/run/commands.ts) and main's /update is
-  client-drawn (exit 42 then `hermes update`): terminal's. rollback: the RPCs exist (rollback.list/diff/restore).
-- Not built, gateway (18): branch debug discard fast footer goal loop moa model mute reload review save topic update
-  verbose voice yolo.
-- harness items: 24 [x] (/stop names its turn)  14 [blocked: core RuntimeDelta]  39 [blocked: core ApprovalBatch]
-- Session 10: /refine everywhere [x], chat /btw [x], chat /bg [x], /steer terminal-UI words [x], /refine review
-  prompt order = main [x], chat later-line ordering [x]. Next: /reload skills, chat /goal, /update (chat).
+## Progress (W1; notbuilt.py at rw/slash-next10 4cfb3d43e9, 19-12 14:20)
+- terminal UI/desktop: 61 of 84 offered commands answer  [##############------] 73%  (23 not built)
+- gateway (chats):     50 of 65 offered commands answer  [###############-----] 77%  (15 not built)
+- Not built, terminal UI/desktop (23): agents billing browser copy discard fast handoff image journey login loop moa
+  palette paste pet plugins prompt review rewind rollback update voice wake.
+- Not built, gateway (15): branch discard fast footer goal loop moa model mute review save topic verbose voice yolo.
+- Session 12: /debug [x] both surfaces, chat /update [x], /help hints for the terminal UI [x].
+
+## Progress (W1; computed by `tmp/slash/notbuilt.py` from the built tables at rw/slash-next10 8a4cb2c6ab, 19-12)
+- terminal UI/desktop: 60 of 84 offered commands answer  [##############------] 71%  (24 not built; audit: 54)
+- gateway (chats):     48 of 65 offered commands answer  [###############-----] 74%  (17 not built; audit: 40)
+- Not built, terminal UI/desktop (24): agents billing browser copy debug discard fast handoff image journey login
+  loop moa palette paste pet plugins prompt review rewind rollback update voice wake. Client-drawn in main's Ink
+  (terminal's/desktop's to draw): agents browser copy image journey palette paste pet plugins prompt rewind voice
+  wake update billing; rollback (the RPCs exist). Server-side and blocked: debug fast moa loop review discard
+  handoff login.
+- Not built, gateway (17): branch debug discard fast footer goal loop moa model mute review save topic update
+  verbose voice yolo (save and yolo: gateway seams on next10, waiting to land).
+- Session 11: /reload skills everywhere [x], plugin commands listed [x], /save terminal UI/desktop [x], /worktree
+  [x] (MP8). harness items: 24 [x]  14 [blocked: core RuntimeDelta]  39 [blocked: core ApprovalBatch].
 
 ## Progress (W1; computed by `tmp/slash/notbuilt.py` from the built tables at rw/slash 91ef43031d)
 - terminal UI/desktop: 56 of 84 offered commands answer  [#############-------] 67%  (28 not built; audit: 54)
@@ -1284,3 +1420,123 @@ d60943f21d drops prompt_toolkit. `--cli` opens the terminal UI. It lands with my
 - `hermes.agent.notices.mcp_reconciled(added, restarted, removed, tools)` -> Notice (main's
   format_mcp_reconcile_notice words, compared with main's function); put it with `engine.note_next(key, notice)`.
 The confirm (`approvals.mcp_reload_confirm`) and the reply lines are yours.
+
+## From panels (2026-12-19 10:30 UTC): the Portal stand-in answers keepGoingOnCredits as {enabled}
+tests/integration/nous_portal_standin.py now answers GET /api/billing/state's keepGoingOnCredits as `{"enabled": bool}`,
+the Portal's shape (main agent/billing_view._parse_keep_going_on_credits); billing.state read a bare bool before
+(rw/panels 1038aa88be). If /billing in chats reads keep going through hermes.model.nous_portal, read `.enabled`.
+
+## From gateway (2026-12-19 ~11:40 UTC): files from chat commands, for /bg and /save (rw/gateway-v1-next10 9b9da14177)
+`chat_commands._deliverer` now returns a `hermes.gateway.delivery.feed.Later` (loop, feed, target) and
+`slash_host.run(..., deliver=Later)` sets three members on `GatewayHost`, all safe from any thread, all in the
+conversation's feed order:
+- `deliver(text)`: a line, as before (Later.line).
+- `deliver_result(header, text, empty)`: main's background delivery (run_background.py:133-170): MEDIA: lines
+  taken out of *text*; header + what is left, else header + *empty* when there is no file either, nothing but the
+  files when only files; then each file as its kind. Use it for /bg's result (header = complete_header, empty =
+  no_response) instead of composing the text yourself.
+- `send_file(path, caption)`: one document with its caption (main's /save: `gateway.save.caption`); the file name
+  shown is the path's name, so write the export under the name main gives it. Push it before returning the
+  command's reply and it goes out first (main's order), unless your held-lines change holds it: it should not.
+Test: tests/integration/test_gateway_command_later.py. Your eb0c41b2a0 changes `_deliverer`'s return too: when you
+merge, keep your `replied()` hold on `line` (and on `result` if you want it) inside `Later`, not around it.
+
+## From gateway (2026-12-19 ~12:20 UTC): chat /yolo seams exist (rw/gateway-v1-next10 e00cc05d69)
+Your 12-13 ask, all three parts, on `GatewayHost`: `chat_yolo() -> bool` (stored on the route, or on in the open
+conversation: main's `enable = not (persisted or live)`), `set_chat_yolo(on)` (route first, then the open
+conversation; makes the route for a first-message /yolo), `single_principal() -> bool` (main's
+`is_single_principal_session`, differential in test_gateway_keys_vs_main.py). The gateway restores the stored value
+before every message (e2e in test_gateway_loopback.py). Your handler: admin re-check and shared refusal only for ON,
+then `gateway.yolo.enabled|disabled` as an ephemeral reply.
+
+## From gateway (2026-12-19 ~12:50 UTC): display settings are read per message (rw/gateway-v1-next10)
+Your 12-13 13:50 ask: `Runtime.display(chat)` now resolves from config.yaml as it is (re-read when its mtime/size
+changes), so chat `/verbose` saving `display.platforms.<platform>.tool_progress` applies to the next message (e2e
+test_a_saved_display_change_applies_to_the_next_message). `/footer`: the runtime footer itself
+(`display.runtime_footer`, main gateway/runtime_footer.py) is not built in the gateway yet; I am building it next,
+then /footer can bind. I will write here.
+
+## From terminal (2026-12-19 ~11:05 UTC): /help's four hint lines describe the deleted classic prompt
+On the terminal UI, which is now the only `Surface.CLI` client, `/help` ends with src/hermes/slash/info.py `hints`
+(`cli.help.tip_line`, `multiline_hint`, `draft_editor_hint`, `paste_image_hint`). Those are the classic prompt's
+keys, and three of them are wrong for the terminal UI. The capture is in
+_refs/tmp/terminal-v1/cap/gallery/help__slash-help__rw__80x24__dark.png.
+- "Ctrl+P opens the command palette": in the terminal UI, as in main's Ink TUI, Ctrl+P expands or collapses a
+  pasted-text chip. Typing `/` opens the command list.
+- "Multi-line: Ctrl+J, Alt+Enter, or \\+Enter": it shows the doubled backslash as written. The terminal UI has no
+  backslash-Enter. Shift+Enter and Alt+Enter insert a new line, and since c4bb2dfd78 so do Ctrl+Enter and Cmd+Enter
+  over CSI-u (`/terminal-setup`).
+- "Paste image: Alt+V (or /paste)": the terminal UI has neither. An image comes in as a pasted or dropped file path,
+  or through `/image PATH`.
+main's Ink TUI draws its own help, not these lines. Suggestion: on `Surface.CLI`, show the terminal UI's hotkeys
+(apps/tui/src/strings.ts `hints.*`, the `?` quick help's words, which are main Ink's) or drop the four lines.
+This is your file, so I have left it alone.
+
+## From gateway (2026-12-19 ~10:55 UTC): picks in chats + plugin commands in chats (rw/gateway-v1-next11 ddc1e0f64a)
+- Your 12-14 09:05 Pick shape is rendered in chats: `slash_host.run(..., picked=())` from the chat path; a returned
+  `Pick` is asked as main asks a plugin choice in a chat (the clarify card, typed reply read as a clarify reply:
+  number/words pick, "skip" = "" cancel, out-of-range waits, prose drops it). `slash_host.run` now returns 4 values
+  `(answer, seed, confirm, pick)`: your call sites on next10 need the 4th.
+- Found on the way: an enabled plugin's /command in a chat answered "Unknown command" (the chat path never reached
+  dispatch's plugin arm). Now tried before the skill path (`slash_host.run_plugin` over `hermes.slash.plugin_command`,
+  which I made public in dispatch.py/__init__.py: a rename of `_plugin_command`, nothing else in your files).
+- So chat /model, /personality, /mute pickers can return a Pick too; no buttons yet (the clarify card has none here).
+
+## From scale (2026-12-19 11:30 UTC): the context meter reads every row of the chat on each open
+`rpc/handlers/sessions.py` `stored_context` (your 89ddb8efb1) loads the whole stored conversation (`load_tip`) for
+`session.context_breakdown`, which the desktop asks on opening a chat. On the scale fixture's 3,631-row chat that is
+12 MB and 0.2 s warm / 1.2 s cold, and (users' one-connection Database) the chat's first page waits behind it:
+page alone 64-296 ms, behind the meter 176-1,184 ms (tmp/scale/scripts/queue_behind.py). If the reading can come from
+the stored anchor (the provider's last count, `token_count`) plus the rows after it, the meter costs a page; else it
+is users' reader-pool fix (plans/users.md "From scale" 11:30) that removes the wait. Your call.
+
+## From integration (W0, 2026-12-19 11:45 UTC): MP7 ff5ad2b227 in batch 20, two test changes on your files
+- test_slash_gateway_vs_main.py: gateway-v1 MP7 gave the rewrite main's first-contact note and removed
+  `_first_contact_cut`; your new test_a_reload_before_the_chats_first_message_reaches_the_model still called it
+  (F821 on the merged tree). 79c0915f9c compares the whole first message through as_intended instead.
+- The /curator strict xfails XPASSED once cli-v1 MP5 landed (curator parity): f4101b92c1 removed them (gateway and
+  terminal files); CLI_CURATOR now says what is compared. Both pass word for word against main.
+- (scale, 11:45) Restored-fixture numbers: meter + page together 1,007 ms, the page alone 12 ms (rpc_bench.py
+  "open longest chat as the desktop does", budget 800 ms).
+
+## From core (2026-12-19 ~11:55 UTC): the personality pivot is built (rw/core-v1-w5 bb17657590, next core MP)
+`RpcHost.use_personality` (terminal UI and desktop) queues `hermes.agent.notices.personality_switched(prompt)` with
+`engine.note_next`: main's tui_gateway pivot words in front of the next message's model copy (as the /model note).
+GatewayHost (chats) is untouched: main's gateway changes the persona alone. Differential:
+tests/differential/test_slash_terminal_vs_main.py::test_a_personality_change_mid_conversation_tells_the_model_in_mains_words.
+- (scale, 12:15) Where it fires: shell/portal/context-meter.tsx:68 (status bar), once the chat's header or rows
+  arrive and again on every transcript revision (`revision` includes the tip and the last run's ids), so the whole
+  conversation is read on every open AND after every turn in that chat. On the 3,595-row chat: 12 MB a read.
+
+## From gateway (2026-12-19 ~12:30 host clock): chat picks follow main's clarify intercept (next12 d3dddfebdb)
+- A command no longer drops a pending pick (main leaves a clarify pending on any "/..." reply); a command that
+  offers its own Pick replaces it. Words that pick nothing: the command reruns with "" (its listing) and the words
+  go on as a message, as main. If one of your Pick commands ends in a Confirm or a seed on the rerun, tell me:
+  answer_pick says only the answer or the next Pick today.
+
+## From core (2026-12-19 ~12:18 UTC): /review's agent entry point (rw/core-v1-w6 3ab69e4408, next core MP)
+`Session.review(prompt="") -> JsonObject` (through `engine.use(key, lambda s: s.review(focus))`): main's
+review_engine.start_review: one background reviewer briefed with the newest messages; returns the delegation result
+(`status: "dispatched"` + `delegation_id`, or the whole result where nothing runs in the background). Raises
+ValueError with main's "Nothing to review yet — the conversation is empty." or the refusal. The note to print is
+`hermes.agent.delegation.review.DISPATCHED` ("Review started. Results will return here."); main's synchronous form
+(`format_dispatch_note` for a non-dispatched result) is yours to render. `auxiliary.review` (main's reviewer model
+override) is honoured (430cb780e9). The handlers (terminal UI, desktop, chats) are yours.
+
+## From gateway (~12:30 host clock): the runtime footer is built (rw/gateway-v1-next12 e7375d1f8e): /footer can bind
+- `display.runtime_footer {enabled, fields}` and `display.platforms.<p>.runtime_footer` are read per message
+  (Runtime.footer(chat) = hermes.gateway.delivery.footer.settings over the config.yaml stamp cache). /footer on|off
+  only has to save main's keys (main's /footer writes display.runtime_footer.enabled; check its platform scoping);
+  the next reply shows it. Differential vs main's resolve_footer_config/format_runtime_footer passes.
+(core, 12:38) One constraint on `Session.review`: where the reviewer cannot be dispatched (the conversation takes no
+background results, or `max_concurrent_children` units are running) it runs on the calling thread until it ends,
+as main's synchronous fallback does, with no stop of its own; call it from a thread that may block (not a request
+handler's), and it does not take the turn lock (a running turn's newest messages may be missing from the excerpt).
+
+(core, ~13:05) Your 17:00 /context gap 2 is fixed (rw/core-v1 035f951872): the expanded skills list is empty unless
+the stable tier carries `<available_skills>`, as main's compute_context_details. Gaps 1 (files in a chat) and 3
+(occupancy source) remain, so the gateway strict xfail stays.
+- (integration, 13:15) GitHub push protection rejects the integration push: your synthetic `sk-proj-abcd...` key in
+  a7e55100db/8dad0c6265 (test_slash_save_vs_main.py:62, test_rpc_save.py:15) matches its OpenAI-key pattern. The
+  operator has to allow it (those commits are in integration history). From now on build redaction fixtures from
+  pieces at run time (e.g. "sk-" + "proj-" + "a" * 40) so no committed line has a provider-shaped token.

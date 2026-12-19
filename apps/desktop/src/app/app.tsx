@@ -2,6 +2,7 @@
 
 import { TerminalDock } from '../workspace/terminal-dock'
 import { ActivityNotifications } from '../bots/activity-notifications'
+import { BotRelayRunner } from '../bots/relay-host'
 import { InboxProvider } from '../inbox/context'
 import { HudHandoff } from '../hud/handoff'
 import { HudWindow } from '../hud/hud-window'
@@ -22,6 +23,7 @@ const MainWindow = () => {
     <>
       {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
       {bridge.boot.window.kind === 'main' && <ActivityNotifications />}
+      {bridge.boot.window.kind === 'main' && <BotRelayRunner />}
       {bridge.boot.window.kind === 'main' && <DeepLinkRelay />}
       {bridge.boot.window.kind === 'main' && <TelemetryHost />}
       <PluginRuntime />

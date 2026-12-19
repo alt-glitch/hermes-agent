@@ -7,12 +7,12 @@ import json
 import re
 import sqlite3
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from main_tree import environment, launcher, requires_main
 
+from hermes.core.units import byte_count
 from hermes.services.update import state_guard
 from hermes.services.update.backups import Mode, PreUpdate, siblings
 
@@ -41,6 +41,24 @@ for s in (home / "state-snapshots").iterdir():
 p = home / "state.db"; b = bytearray(p.read_bytes()); b[4096 * 2:4096 * 4] = b"\\xa5" * 8192; p.write_bytes(bytes(b))
 """,
 }
+
+# A second process holding the database while the guard runs (the gateway runs through the update): its
+# connection, a transaction of the given kind, one read; it lets go when its stdin closes.
+_HOLDER = ("import sqlite3, sys\nc = sqlite3.connect(sys.argv[1], isolation_level=None)\nc.execute(sys.argv[2])\n"
+           "c.execute('SELECT count(*) FROM sqlite_master').fetchone()\nprint('held', flush=True)\nsys.stdin.read()\n")
+
+
+def _hold(transaction: str) -> str:
+    return f"""
+import subprocess, sys
+holder = subprocess.Popen([sys.executable, "-c", {_HOLDER!r}, str(home / "state.db"), {transaction!r}],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+assert holder.stdout.readline().strip() == "held"
+"""
+
+
+# A locked database proves nothing (main #147938: deferred, never rolled back).
+_DAMAGE["healthy-but-locked"] = _hold("BEGIN EXCLUSIVE")
 
 # Damage already there when the update starts (`main`'s check right after the snapshot speaks first).
 _BEFORE = {"damaged-before-the-update": _DAMAGE["pages-overwritten"]}
@@ -120,19 +138,24 @@ def test_what_the_guard_says_and_restores_is_mains(tmp_path: Path, damage: str) 
 
     lines: list[str] = []
 
-    def write(change: str) -> None:  # the same writer main's side ran, as a process of its own
-        subprocess.run([sys.executable, "-I", "-c", f"import pathlib\nhome = pathlib.Path({str(home)!r})\n{change}"],
-                       check=True, timeout=60)
-
-    write(before)
+    # The same writer main's side ran, run here as there (a holder it starts stays this process's child).
+    scope: dict[str, object] = {"home": home}
+    exec(before, scope)
     backup = PreUpdate(home, home, Mode.QUICK, 5, {"HOME": str(ours_user)})
     backup.take(lines.append)
-    write(after)
+    exec(after, scope)
     saved = backup.saved
     assert saved is not None
-    state_guard.guard([("default home", home, saved.snapshot),
-                       *((f"profile {n}", p, saved.siblings.get(n)) for n, p in siblings(home, home))],
-                      lines.append)
+    try:
+        state_guard.guard([("default home", home, saved.snapshot),
+                           *((f"profile {n}", p, saved.siblings.get(n)) for n, p in siblings(home, home))],
+                          lines.append)
+    finally:
+        holder = scope.get("holder")
+        if isinstance(holder, subprocess.Popen):
+            assert holder.stdin is not None
+            holder.stdin.close()
+            holder.wait(timeout=60)
 
     assert _screen("".join(f"{line}\n" for line in lines), ours_user) == _screen(done.stdout, main_user)
     assert _state(home) == _state(main_home)
@@ -147,7 +170,7 @@ import json, pathlib, sys
 from hermes_cli.backup_integrity import verify_sqlite_integrity
 out = {}
 for name, limit in json.loads(sys.argv[1]):
-    found = verify_sqlite_integrity(pathlib.Path(sys.argv[2]) / name, max_bytes=limit)
+    found = verify_sqlite_integrity(pathlib.Path(sys.argv[2]) / name / "state.db", max_bytes=limit)
     out[f"{name}@{limit}"] = [found["valid"], found["message"], found["size"]]
 print(json.dumps(out))
 """
@@ -155,24 +178,68 @@ print(json.dumps(out))
 
 def test_the_integrity_verdicts_are_mains(tmp_path: Path) -> None:
     """`verify` against `main`'s `verify_sqlite_integrity`, verdict, message and size, on the files the guard meets:
-    missing, too small, no header, pages overwritten, a sound one, and both again over the size limit (the schema
-    probe instead of a full walk, #70553)."""
-    _database(tmp_path / "sound.db", 30)
-    _database(tmp_path / "pages.db", 30)
-    damaged = bytearray((tmp_path / "pages.db").read_bytes())
+    missing, too small, no header, pages overwritten, a sound one, a schema page overwritten, a short file whose -wal
+    holds nothing, a sound one whose pages are in its -wal (#140053), each under and over the size limit (the schema
+    probe instead of a full walk, #70553). Each is a profile's `state.db`, which `main` verifies as its store file."""
+    def at(name: str) -> Path:  # each file is a profile's `state.db`: main verifies it as its store file
+        (tmp_path / name).mkdir(exist_ok=True)
+        return tmp_path / name / "state.db"
+
+    _database(at("sound"), 30)
+    _database(at("pages"), 30)
+    damaged = bytearray(at("pages").read_bytes())
     damaged[4096 * 2:4096 * 4] = b"\xa5" * 8192
-    (tmp_path / "pages.db").write_bytes(bytes(damaged))
-    sound = (tmp_path / "sound.db").read_bytes()
-    (tmp_path / "small.db").write_bytes(sound[:50])
-    (tmp_path / "headless.db").write_bytes(bytes(16) + sound[16:])
-    (tmp_path / "schema.db").write_bytes(sound[:100] + b"\x5a" * 4096 + sound[4196:])
-    cases = [[name, limit] for name in ("missing.db", "small.db", "headless.db", "pages.db", "sound.db", "schema.db")
-             for limit in (2 << 30, 1000)]
+    at("pages").write_bytes(bytes(damaged))
+    sound = at("sound").read_bytes()
+    at("small").write_bytes(sound[:50])
+    at("headless").write_bytes(bytes(16) + sound[16:])
+    at("schema").write_bytes(sound[:100] + b"\x5a" * 4096 + sound[4196:])
+    at("missing")
+    # a short main file whose -wal holds no page; a sound one in WAL mode, its pages still in the -wal
+    at("stale-wal").write_bytes(sound[:50])
+    (tmp_path / "stale-wal" / "state.db-wal").write_bytes(b"\x00" * 64)
+    conn = sqlite3.connect(at("in-wal"))
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    conn.execute("CREATE TABLE t (x)")
+    conn.executemany("INSERT INTO t VALUES (?)", [("y" * 200,)] * 200)
+    conn.commit()
+    conn.close()
+    names = ("missing", "small", "headless", "pages", "sound", "schema", "stale-wal", "in-wal")
+    cases = [[name, limit] for name in names for limit in (2 << 30, 1000)]
     env = environment() | {"BENCH_HOME": str(tmp_path / "home"), "BENCH_CWD": str(tmp_path), "HOME": str(tmp_path),
                            "LC_ALL": "C.UTF-8"}
     done = subprocess.run([str(launcher()), "python", "-c", _VERIFY_MAIN, json.dumps(cases), str(tmp_path)],
                           env=env, capture_output=True, text=True, timeout=300, check=False)
     assert done.returncode == 0, done.stderr
     theirs = json.loads(done.stdout.strip().splitlines()[-1])
-    ours = {f"{name}@{limit}": list(state_guard.verify(tmp_path / name, max_bytes=limit)) for name, limit in cases}
+    ours = {f"{name}@{limit}": list(state_guard.verify(tmp_path / name / "state.db", max_bytes=byte_count(limit)))
+            for name, limit in cases}
     assert ours == theirs
+
+
+def test_a_damaged_database_another_process_holds_is_not_written_over(tmp_path: Path) -> None:
+    """Not against `main`: there the restore's page copy retries a busy step forever and the update hangs (Python's
+    `backup`; seen here at 300 s). Here the copy gives up once the holder outlasts its wait: nothing is replaced
+    under the holder (a swapped file would split the database), nothing is kept aside, the screen says so."""
+    home = _home(tmp_path / "ours")
+    lines: list[str] = []
+    backup = PreUpdate(home, home, Mode.QUICK, 5, {"HOME": str(tmp_path / "ours")})
+    backup.take(lines.append)
+    scope: dict[str, object] = {"home": home}
+    exec(_DAMAGE["pages-overwritten"] + _hold("BEGIN"), scope)
+    damaged = (home / "state.db").read_bytes()
+    saved = backup.saved
+    assert saved is not None
+    try:
+        state_guard.guard([("default home", home, saved.snapshot)], lines.append)
+    finally:
+        holder = scope["holder"]
+        assert isinstance(holder, subprocess.Popen) and holder.stdin is not None
+        holder.stdin.close()
+        holder.wait(timeout=60)
+    assert any(line.startswith("⚠ state.db is corrupted after update (default home)") for line in lines), lines
+    assert "  ✗ Auto-restore refused or failed; state.db was not restored." in lines
+    assert lines[-1] == "  ✗ Auto-restore did not complete; see the restore diagnostic above."
+    assert (home / "state.db").read_bytes() == damaged
+    assert not list(home.glob("state.db.replaced-*"))

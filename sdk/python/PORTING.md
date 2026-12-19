@@ -93,7 +93,10 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `post_tool_call`, `transform_tool_result` | `tool.after`: return a string to replace the result |
 | `subagent_start`, `subagent_stop` | `subagent.start`, `subagent.end` |
 | `pre_approval_request`, `post_approval_response` | `approval.request`, `approval.response` |
-| the other 30 (`on_stream_*`, `pre_gateway_dispatch`, `transform_llm_output`, kanban, ...) | not in API 1 |
+| `on_human_input_request`, `on_session_prompt` / `on_human_input_resolved`, `on_session_prompt_settled` | (1.6) `question.open` / `question.close`: every wait on a person (approval, clarify, secret) on any surface |
+| `on_stream_start` | (1.6) `stream.start` |
+| `on_tool_start` | (1.6) `tool.start` (observes; `tool.before` gates) |
+| the other 26 (`on_stream_delta`, `on_stream_end`, `pre_gateway_dispatch`, `transform_llm_output`, kanban, ...) | not in API 1 |
 
 ## Imports of Hermes internals
 
@@ -108,6 +111,7 @@ hermes -p port-test plugins doctor my-plugin --ci
 | `agent.redact` | `plugin.redact` |
 | `agent.auxiliary_client`, `ctx.llm` | `plugin.complete` |
 | `pm.ensure`, `pm.uv_launcher` | `plugin.program("node" \| "uv")` |
+| `cron.plugin_api.ensure_named_job`, `agent_scheduling_allowed` | (1.6) `plugin.cron.ensure(name, ...)`, `plugin.cron.scheduling_allowed()` (the plugin's own profile; no `home=`) |
 | `hermes_cli.chat_launch.hermes_command` | `ctx.hermes` |
 | `gateway.platforms.base.BasePlatformAdapter`, `gateway.platforms.event`, `gateway.config` | `hermes_plugin.platform` (`Adapter`, `Inbound`, `Outbound`, `SendResult`, `AdapterCaps`, `PlatformSetup`) |
 | `hermes_cli.auth` token stores, credential pool | keep your own tokens in `plugin.data_dir` (0600); never Hermes' `auth.json` |

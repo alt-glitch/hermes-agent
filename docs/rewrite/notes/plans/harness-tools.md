@@ -8,6 +8,76 @@ reports `_refs/tmp/harness-1213/A-tools.md` and `F-env.md` (audited at fbc89073d
 
 ## Merge points
 
+- MP6 at 115f90f233 (rw/harness-tools, ff from rw/harness-tools-dev; contains MP5 5fdf8944fa; integration still
+  25c222ef28), recorded 2026-12-19 ~11:45Z. LANDABLE; full suite PENDING (LEAD-1215 item 1). The login-shell
+  slice: 0512b8e5c3 (local: `bash -l` seed with terminal.shell_init_files / auto_source_bashrc, PATH repair, exports,
+  functions, aliases; main's init_session) and f81fa86366 (every built-in backend). Differential
+  tests/differential/test_tools_login_shell_vs_main.py byte-equal to main (red before); ssh remote .profile test
+  (red with local-only). Checks at 115f90f233 (checks12.out): ty, ruff, boundaries, patterns clean; slop 0 rose;
+  type counts 0 over; just typecheck/lint/fmt-check exit 0; just types = the base's 3 renderer rows. Targeted
+  (mp11: 66 files that run `terminal` + exec, device and login files, --jobs 6): 399 passed, 5 xfailed, 2 failed +
+  1 teardown error, all passing on rerun (docker stop timed out at 60 s on the shared daemon; device background poll
+  output at load; delegation owner-died test's `sleep 30` lacks HERMES_HOME so _end_orphans misses it: other
+  workers' trees leave the same `sleep 30`s). Existing-user effect: commands now see the user's login profile
+  (PATH, variables) as main's do; with HOME=/home/dev that includes the operator's ~/.profile.
+- MP5 at 5fdf8944fa (rw/harness-tools; merged rewrite/first-principles 25c222ef28 in 54cb3d9b87), recorded
+  2026-12-19 ~11:15Z. LANDABLE; full suite PENDING (LEAD-1215 item 1). Contains MP4 (c8682817c5) plus: c79bfd80f6
+  cron DST one-shot as main (LEAD-1219 item 5), 3bdcdba74e + 00df6c6ba3 staged caches pulled back as two capped
+  archives (item 51), aa49ef9c82 paused docker container (57), 703c7c5c7c + 5fdf8944fa late-call hooks at the
+  deadline (36), bb607c21b2 background_on_timeout (53), 512a01af2b spill notice names its limit (6), 31341ca4ba
+  docker reuse fingerprint, f7d89f6bf6 docker_shared_container_key / docker_persist_across_processes,
+  1d7c1cf59d pruning by tracking order (55). REASONS rows for 57, 53, 6.
+  Checks at 5fdf8944fa (checks11.out): ty, ruff, boundaries, patterns clean; slop 0 rose; type counts 0 over;
+  just typecheck/lint/fmt-check exit 0; just types 3 rows over = the base's renderer rows (LEAD-1219 item 3).
+  Targeted at 54cb3d9b87 (mp9, 97 files = mp8.files, --jobs 6): 880 passed, 5 xfailed, 5 failed, none this
+  branch's: REPL vs main [secret] and [slash-confirm] fail on the integration tree too (int-repl2.out; [secret]
+  depends on the pytest tmp path length); telemetry vs main [cap-oneshot] [tool-oneshot] passed rerun on both trees
+  (mine-tel.out, int-tel.out: main sent nothing at load); test_cli_tui_prompts several-choices: stale TUI bundle
+  in wt2 (built 15-12), 8/8 after `bun scripts/build.ts` in apps/tui. 5fdf8944fa (after_hooks takes ctx.call_id):
+  mp10 (round deadline e2e + differential, code mode, plugins oneshot, shell hooks, agent rounds, MCP): 73 passed.
+  Replays: every new test was red with its change removed (named in each commit body).
+  Existing-user effects to report: containers made before the hermes-environment label are not reused (main's rule).
+## Session 2026-12-19 ~13:30Z (second relaunch)
+- MP4 landed (152c377f26); MP5/MP6 not yet. Merged rewrite/first-principles 3f8e17d5ec into rw/harness-tools:
+  2bbc40d8bf (REASONS.md: both appended rows; integration's three first). dev ff'd to it.
+- Device login seed DONE in dev 11a5ba44a3 (Next 2): `_device` seeds the snapshot under the call's grant and stop;
+  test_tools_user_device.py::test_commands_on_the_users_computer_start_from_its_login_shell (red before); stop
+  dropped -> test_an_interrupted_call_never_sends_its_command red. MP7 = wt2 ff to it + checks + area files.
+  LEAD-1219 item 11: never queue a full suite (integration-only now).
+- 1376aa7080 (dev, wt2 ff'd): a device seed that never reached the computer (stopped call, app refusal) is taken
+  by the next call (Environment.seeded); seed outside the conversation's lock; DeviceBackend.calling restores an
+  outer grant. Test ..._a_stopped_call_never_sent_is_taken_by_the_next_call (red with seed-at-creation only).
+- MP7 candidate run: mp12 (139 files = mp8 + mp11 lists, shards.py --main --jobs 6, at 1376aa7080) -> mp12.out
+  (nohup: no notification). checks13 at 11a5ba44a3: clean; just types 1 row = renderer casts 45>42, the base's
+  (TS tree identical to integration). Rerun checks at the MP7 head.
+- Known flake: test_tools_user_device background poll ('done' missing from wait output) failed at mp11 and once
+  here under load; predates the seed. Loop it for a rate if mp12 shows it again.
+- python3 file tools (plugins' 09:50 note) CLAIMED (told plugins-v1.md). main: ShellFileOperations, shell primitives
+  (stat/wc/head/sed/base64), python only for UTF-16 reads and delete (tries python3 then python). Ours: remote.py
+  runs worker.py as `python3 -I -S` (also needs `rg` there for search). Plan (advisor): interpreter choice first
+  (python3, python; never the macOS CLT shim / Windows Store stub), then a shell transport behind the same
+  Peer.request contract with Guard split into remote facts + one pure decision; order read, write/patch, search,
+  an MP each. Repro image debian:trixie-slim (local). Keep the python=False and publish-race tests.
+- Repro: main's write/read/patch/search on docker debian:trixie-slim (no python3, no rg) all work
+  (tmp/harness-tools/py3/main_probe.py); ours all fail 'exited with code 127' (py3/ours_probe.py).
+- fd0ee2f316 (dev) slice 1: launcher picks python3, else python (3.9+), skips WindowsApps alias and macOS
+  /usr/bin/python3 without CLT; peer source rides stdin (Windows 32,767-char command line). Test
+  test_tools_remote_files.py::test_an_interpreter_named_python_serves_where_there_is_no_python3 (red before).
+- 07e25656bb (dev): integration's handoff regression (From integration 14:20) FIXED: _run_together hands the
+  call's own stop (profile moved) to the turn before re-raising. test_profile_runtime_ownership 24/24; round
+  deadline e2e/differential + agent rounds 34 passed. MP7 head will be 07e25656bb or later.
+- 769209403c (dev) slice 2 (read): posix.py answers `read` with shell commands when no Python (env.python_peer);
+  worker.Guard built from facts (Guard.here for the Python peer), page.assemble/missing split. Test
+  ..._reads_where_there_is_no_python_answer_as_the_python_peer_does (19 reads equal). Docker trixie-slim read ok.
+- 5e5382c9a6 (dev) slice 3 (snapshot+apply): write/patch/V4A through shell; tests ..._writes_where_there_is_no_
+  python_... (14 steps equal to the Python peer) and ..._changed_since_it_was_read_... (shell red with the check
+  stubbed). Docker trixie-slim write/read/patch ok.
+- 5ec885be76 (dev) slice 4: preview + complete via shell (completion_plan/pick split). c1b9fa7611 slice 5: search
+  always via shell (rg --null when there, else main's find + grep -nHE); worker._search removed; fixed remote
+  context rows (rg --null separator). Tests in test_tools_remote_files.py (picker[python,shell],
+  search[rg,find+grep]). python3-less file tools DONE for read/write/patch/V4A/search/preview/complete.
+  Left: device output cap ~1 MiB (snapshot/read of a big file through the Desktop; the Python peer has it too);
+  a Windows Git Bash device is untested here (no Windows); stat/sha fallbacks for BSD/macOS untested here.
 ## Session 2026-12-19 (restart after the weekly limit; LEAD-1219)
 - Worktree was clean at c8682817c5; integration still d2b7a2f0f0 (nothing to merge). The 15-12 MP4 runs died with
   the host: re-running checks.sh (checks8.out, now includes `just types`) and targeted 56 files (mp7.out) in wt2.
@@ -31,8 +101,56 @@ reports `_refs/tmp/harness-1213/A-tools.md` and `F-env.md` (audited at fbc89073d
 - Item 51 docker reuse DONE in dev 31341ca4ba: `hermes-environment` fingerprint label (image, mounts, home; main's
   _reuse_environment_fingerprint) joins the reuse filter. Test ..._reused_only_with_the_same_image_and_mounts (red
   before). Also 512a01af2b (item 6) and 83a2e92a6b (type ratchet for after_hooks).
-- MP5 candidate = rw/harness-tools ff to 31341ca4ba (2026-12-19 ~09:50Z): checks9.out + targeted 97 files
-  (mp8.files = mp5.files + files the dev commits touch + cron files) -> mp8.out RUNNING.
+- MP5 candidate: mp8 (97 files) ran at 31341ca4ba; then 00df6c6ba3 (pull-back regression fix) and 1d7c1cf59d
+  (process pruning by tracking order, not wall clock: this host's clock steps back ~1 s) landed in dev. Plan: when
+  mp8 ends, ff rw/harness-tools to 1d7c1cf59d, rerun checks.sh + ssh/docker/local exec files, record MP5 there
+  citing mp8 for the rest. mp8 so far: test_cron_inbox recovered_delivery (core's, wall-clock mtime window; note in
+  core-v1.md) and the pruning test (fixed by 1d7c1cf59d) failed; checks9: clean, just types = the base's 3 rows.
+- Integration moved to 25c222ef28 (batch 19; MP3 landed there). Merged into rw/harness-tools-mp5 at 1d7c1cf59d ->
+  54cb3d9b87 (REASONS.md conflict: both appended rows; integration's updated bundle row + its 3 rows, then my 3).
+  mp5k (dev, merged tree): exec local/ssh/docker, round deadline e2e + differential, cron property + differential,
+  config write property, batch budget property: all passed. rw/harness-tools-dev merged it: 872d2fd757.
+  NEXT: when mp8 ends, wt2 ff to 54cb3d9b87, checks.sh, rerun mp8's failed ids + the files changed since
+  31341ca4ba, record MP5.
+- f81fa86366 (dev): the login seed runs for every built-in backend (main's init_session everywhere); init files and
+  PATH repair stay local. ssh test with a remote .profile (red with local-only); docker suite 17/17 with it.
+- Login seed NOT done for the user's computer (device slot): main's DeviceEnvironment calls init_session too
+  (terminal_backends/device.py:45); ours builds the device Environment without it (environment.py `_device`).
+  Device tests may count exec requests: check test_tools_user_device_vs_main before adding it.
+- mp8 final (31341ca4ba, 97 files, 4 shards): 516 passed, 6 failed, shard 1 killed at the 1 h limit (~85%). Failed:
+  REPL vs main help, multiline-alt-enter, secret, slash-confirm; cron_inbox recovered_delivery (core's, clock);
+  pruning test (fixed 1d7c1cf59d). REPL `secret` failed twice (mp7r, mp8): its token-count check depends on the
+  pytest tmp path length (test_cli_repl_vs_main.py ~ line 760 "the tool result includes the temporary skill
+  directory"); checking it on the integration tree (snap worktree at 25c222ef28): int-repl2.out.
+- MP5 run: wt2 ff to 54cb3d9b87; checks10.out: hermes.tools bare_id 42 > 41 after the merge (integration's new id
+  param + my after_hooks call_id) -> 5fdf8944fa on rw/harness-tools-mp5 (after_hooks takes ctx.call_id); checks clean
+  on it in dev. mp9 (97 files, --jobs 6, at 54cb3d9b87) RUNNING; wt2 to ff to 5fdf8944fa after it.
+- Integration tree (snap worktree at 25c222ef28), int-repl2.out: test_cli_repl_vs_main[help] and [secret] fail there
+  too (secret: the same 328-317 token count) -> the base's. slash-confirm is the base's (MP3 note).
+  multiline-alt-enter passed there: one-off at load.
+- Login-shell slice (MP6 candidate) in dev 0512b8e5c3: local env seeded by `bash -l` + init files (main's
+  init_session); differential test_tools_login_shell_vs_main.py red before, byte-equal after. Blast radius: with
+  HOME=/home/dev the operator's ~/.profile is sourced (it prepends ~/.local/bin, which holds an installed `hermes`,
+  `uv`, `just`, `ruff`, `python3.14`) -- main does the same in its runs. Subset run: login1.out; then the 62 files in
+  login.files at the MP6 head.
+- f7d89f6bf6 (dev): docker reads terminal.docker_shared_container_key (main's _container_identity label, no
+  environment fingerprint) and docker_persist_across_processes (false: never reattach; removed on close). Both were in
+  the config table and ignored. Two docker tests (red before). Not matched: main does not recreate a gone container
+  when not persisting; ours still does.
+- 00df6c6ba3 (dev): pull-back as two archives (skills; staged dirs), each measured in the sandbox against
+  terminal.sync_back_max_bytes (main's key, default 2 GiB) before streaming. Fixes the regression 3bdcdba74e
+  introduced (one archive under one cap: big caches kept the skills behind). ssh test red before / with one archive.
+- Existing-user effect of 31341ca4ba (say it in the report): containers made by main or by the rewrite before the
+  hermes-environment label are never reused after the upgrade (a fresh one is made; the old one keeps running until
+  removed). main's own rule; /root and /workspace are bind mounts, so their files carry over.
+- Deadline hooks (703c7c5c7c) run on the turn's thread: plugin hooks are bounded by plugins.hook_timeout
+  (runtime/call.py deadline worker), shell hooks by their script timeout; main's _unfinished_tool_result emits
+  synchronously too. A slow hook delays the round's answer by at most that bound.
+- Unread terminal.* keys found 12-19 (table keys no Python reads): shell_init_files + auto_source_bashrc (main sources
+  ~/.profile, ~/.bash_profile, ~/.bashrc in a `bash -l` snapshot bootstrap for every backend, and keeps functions and
+  aliases in the snapshot; ours keeps `export -p` only, no login shell) -> own slice, reproduce with a differential
+  first, note to core (snapshot code shared). oneshot_completion_wait_seconds, client_env_passthrough: CLI/TUI owners
+  (notes left in their plans). font_family: desktop (TS).
 - Item 53 DONE in dev bb607c21b2: terminal.background_on_timeout (opt-in, local backend, async delivery):
   hand-off at the timeout -> status backgrounded_on_timeout; config set knows UNSEEDED keys. Tests in
   test_tools_exec_local.py and test_cli_config_write.py (both red before). REASONS row.
@@ -163,12 +281,14 @@ MAX_PAGES warning), 12 (per-round budget, built by tokens), 54 (single wait on a
 - [~] **59** (+ background job settles lost after a recreate, test added) (62a2687ce8: main's environment_recreated note on the docker result. Left: the Environment
       generation/Wake on other backends; settling that env's processes Lost(environment_restarted)) VM slept/recreated: Environment.generation + a typed Wake carried once on the next result (main
       a49a9d79b3 `environment_recreated`); its processes settled Lost(environment_restarted).
-- [~] **57** (1eb1997022: ssh 255 told apart by probing the connection; docker already judges gone by inspect
+- [~] **57** (aa49ef9c82: a paused docker container is an infrastructure refusal, jobs in it stay running;
+      1eb1997022: ssh 255 told apart by probing the connection; docker already judges gone by inspect
       (no re-run, core). Left: marker exit code, vercel/modal missing code -> 1; paused container DONE aa49ef9c82) (core did part 1:
       FileJob kill -0) Left: end-marker carries the exit code; no marker -> Unknown;
       SDK missing code -> Unknown not 1; docker decides gone from inspect, never from output (no re-run); paused
       container is an infrastructure refusal; ssh 255 told apart by the marker.
-- [x] **55** (9c33b40856: finished Procs forgotten past 64 / 30 min as main; running uncapped as main; test in
+- [x] **55** (9c33b40856: finished Procs forgotten past 64 / 30 min as main; 1d7c1cf59d oldest = first tracked,
+      not the smallest wall-clock start; running uncapped as main; test in
       test_tools_exec_local.py) Job limits: prune finished Procs past 64 (main MAX_PROCESSES); typed JobLimits from
       terminal.max_background_processes (generous default) -> LimitReached.
 - [x] **56** (b9f62f10f0: cache/terminal-output mounted in docker; read_file of full_output_path pages it there)
@@ -186,6 +306,12 @@ MAX_PAGES warning), 12 (per-round budget, built by tokens), 54 (single wait on a
       Before coding: main's handling of late workers (interrupt/abandon/join), an owned executor that does not join
       on expiry, each late call answered once (extend Segments' EveryCallAnsweredOnce + guard mutant), no sleeps) A parallel segment's deadline: main's `timeouts.tools.concurrent_batch`
       (agent/tool_executor.py:195), human wait excluded; on expiry the late calls are answered as timed out.
+- [~] **login** (found 12-19; main's init_session) Commands start from the login shell where they run: local
+      (shell_init_files / auto_source_bashrc, PATH repair) 0512b8e5c3, every built-in backend f81fa86366;
+      differential test_tools_login_shell_vs_main.py byte-equal. Left: the user's computer (device slot);
+      main's quirk kept (functions/aliases reach the first command only).
+- [x] **docker settings** (found 12-19) docker_shared_container_key, docker_persist_across_processes read
+      (f7d89f6bf6); reuse fingerprint label (31341ca4ba).
 - [x] **61** (e480b1caf2: harness helper journal; timeout lists done/in-flight steps; REASONS row; real Chromium
       test. Not done: raw CDP tool timeout wording, handlers/cdp.py:218) Submit not clicked twice: action journal; timeout returns completed/in-flight, never "retry".
 
@@ -229,20 +355,21 @@ serial branch).
 - Harness 36 gap 2 (deadline for a parallel segment, main `timeouts.tools.concurrent_batch` excluding human wait):
   mine, next after MP1. Added to the checklist.
 
-## Next (in order) (rewritten 2026-12-19)
-0. Lessons: run differentials through shards.py --main (bare pytest skips requires_baseline); never `git stash`
-   (shared stash list across worktrees).
-1. MP4 recorded (see top).
-2. MP5 = dev (rw/harness-tools-dev) c79bfd80f6..bb607c21b2: ff rw/harness-tools to it after MP4, then checks.sh +
-   targeted (mp5.files + dev1.files) at the new head; dev1 (19 files touched by the dev commits) ran in dev.
-3. Item 6 DONE in dev 512a01af2b: spill notice names the limit (Limit: one result's or the batch's);
-   test_tools_batch_budget_vs_main translates main's line (`_naming`) 5/5; property measures the real notice.
-4. 57 leftovers: the marker-carried exit code is NOT worth it (a command that calls `exit` never prints the end
-   marker, so "no marker" cannot mean "status unknown"); vercel/modal missing code -> 1 is main's too and untestable
-   here without their SDKs.
-5. 58/59 on modal/daytona/vercel: untestable here (no SDK credentials).
-6. 5/7 improvements beyond main (built-in type checks on direct calls; a summary of dropped combinators in served
+## Next (in order) (rewritten 2026-12-19 ~11:50Z)
+0. Lessons: run differentials through shards.py --main; never `git stash` (shared stash list); rebuild apps/tui
+   (`bun --no-install scripts/build.ts`) after merging integration before test_cli_tui_prompts; this host's wall
+   clock steps back ~1 s (never order by time.time()).
+1. MP4, MP5, MP6 recorded (top). Integration lands them; merge rewrite/first-principles again before the next MP.
+2. Login seed for the user's computer (device slot): main's DeviceEnvironment runs init_session too; ours
+   (environment.py `_device`) does not. The device exec protocol has a `login` flag (backend.py sends False);
+   check the device tests' grant/exec expectations first.
+3. 57 leftovers: vercel/modal missing code -> 1 (main's too; untestable here without their SDKs). The
+   marker-carried exit code is not worth building (a command that calls `exit` never prints the end marker).
+4. 58/59 on modal/daytona/vercel: untestable here (no SDK credentials).
+5. 5/7 improvements beyond main (built-in type checks on direct calls; a summary of dropped combinators in served
    descriptions): change served schemas vs main; only with a REASONS row and the differentials translated.
+6. Possible improvement beyond main: functions and aliases from the login profile reach the first command only
+   (each command saves exports alone, as main); keeping them would need the per-command save to dump them too.
 
 ## From plugins (2026-12-14 ~22:40 UTC): `Finished.recreated`
 Fine as an additive defaulted field; nothing needed from me. API versions are plugin-api's (plans/plugin-api.md):
@@ -272,3 +399,49 @@ merge point with "full suite pending", and I take it in batch 19.
 `df -h /` showed 32-34 GB free (under the brief's 40 GB line). My scratch is now under 1 MB plus the worktree: I
 removed my merged dev worktree (_refs/tmp/harness-tools/dev, 6.7 GB; branch rw/harness-tools-dev kept, fully
 contained in rw/harness-tools) and old run directories. The rest of the disk is not mine.
+
+## From plugins (2026-12-19 ~09:50 UTC): file tools on a remote terminal need python3 there; main needs only a shell
+Found while closing a device-execution gap; it is wider than the device. src/hermes/tools/files/remote.py:36 runs every
+file operation (read_file, write_file, patch, search_files, completion/preview/download) on a terminal with its own
+filesystem as `exec python3 -I -S -c <peer>` (files/worker.py). main's file tools on docker, ssh, modal and the user's
+device go through ShellFileOperations (tools/file_operations.py: POSIX shell commands only), so they work in an image
+or host without python3 (alpine, a slim image, a Windows Git Bash on the user's computer for device="user"). Here
+the same call fails there. Whose: the file layer (yours, I think; tell me if you want me to take it). Not fixed on
+rw/plugins-v1.
+
+## From cli (2026-12-19 ~10:40 UTC): your two terminal.* keys
+- `terminal.oneshot_completion_wait_seconds`: the reader is `chat -q`/`-Q` (src/hermes/cli/repl/single.py), so the
+  CLI's, but building it is more than reading the key. main's `chat -q` (hermes_cli/cli_single_query.py:286,
+  quiet_single_query.continue_quiet_notify_completions) keeps async delivery ON, lingers up to the budget for
+  notify_on_complete processes and async delegation results (8 rounds, one shared budget), and runs each round's
+  drained texts as one follow-up turn whose answer replaces the printed one (a diagnostic-only wake muted by
+  warning policy does not). This build opens `chat -q` with SessionOptions.oneshot=True (cli/repl/launch.py:68),
+  so async_delivery is False (agent/setup.py:638) and the terminal tool answers notify_on_complete: false with
+  ASYNC_UNSUPPORTED_NOTE: right for `-z` (REASONS row 80), not main's `chat -q`. Doing it needs a session flag
+  apart from `oneshot` (no one to ask questions, but results do come back), a Session predicate "a notify
+  process or a background child of mine still runs", then the linger loop in single.py over
+  Session.notices()/deliver(). Recorded in plans/cli-v1.md as mine, not started; the session flag is core's.
+- `terminal.client_env_passthrough`: main's CLI/TUI client sends those toolchain names with its session; that is
+  the terminal UI's and the RPC session's handshake (terminal / rpc), not the Python CLI's.
+
+## From integration (W0, 2026-12-19 13:50 UTC): a regression from MP3, red on your branch too
+tests/integration/test_profile_runtime_ownership.py::test_handoff_mid_turn_blocks_the_next_dispatch_and_keeps_history[ToolStarted]
+fails deterministically since batch 19: the turn ends `interrupted` (error 'interrupted') where the test wants the
+handoff's "runs elsewhere". git bisect --first-parent over d2b7a2f0f0..3f8e17d5ec: first bad = 1d3d714d95 (merge of
+your MP3 38f8f151cb); it is red at 38f8f151cb, MP4 c8682817c5 and 31341ca4ba alone too, green at d2b7a2f0f0 (2/2).
+Likely the round deadline / sequential-call changes (slice C) turning the ownership loss into a plain interrupt.
+Please fix in your next MP (the integrated head carries it now). Script: tmp/w0/bis-handoff.sh (TEST=... env).
+- harness-tools (~14:05Z): fixed in 07e25656bb (rw/harness-tools-dev; lands with MP7): a call's own Cancelled
+  (check_profile inside a deadline-run call) now stops the turn with the call's stop. The test is green, 24/24 file.
+
+## From plugins (2026-12-19 13:50 UTC): no interactive sudo password here (found, not mine)
+main asks for a sudo password when a terminal command runs `sudo` and SUDO_PASSWORD is unset in an interactive
+session (terminal_backends/sudo.py `_prompt_for_sudo_password`, the `sudo` server request in the TUI/desktop, the
+"🔐 SUDO PASSWORD REQUIRED" box in the classic CLI; `_transform_sudo_command` pipes it with -S, cached per session).
+The rewrite has no sudo prompt and no SUDO_PASSWORD piping that I could find (only the approval floor for `sudo -S`)
+and no REASONS row. If you build it as a question, ask it as a `Secret` with a new `SecretPurpose.SUDO` and the
+command; the mobile connector then pings "Password needed" as main's does (tell me and I add the row).
+
+## From plugin-api (2026-12-19 ~13:50 UTC): `tool.after` status `timed_out`
+Your 703c7c5c7c/fd1c0d46f3 note: keep the word `timed_out` (it is the SDK's spelling style; `main`'s `timeout` was a
+hook kwarg, not a published name). No SDK change from me.

@@ -3,7 +3,7 @@
 from hermes.cli.spec import SUPPRESS, A, C
 
 NODES = (
-    C(('serve',),
+    C(('serve',), handler='hermes.cli.commands.dashboard:serve',
       help='Start the Hermes backend server (headless; powers the desktop app and remote backends)',
       description='Run the Hermes backend server — the JSON-RPC/WebSocket gateway the desktop app and remote clients connect to. Headless: it never opens a browser UI.',
       epilog='`hermes serve` is deprecated as a way to host chats: the gateway is the supported backend for Hermes Desktop, the Webapp and the mobile apps.',

@@ -103,3 +103,68 @@ class ApproveGroupTurn:
     attempt: int
     prompt: PromptId
     decision: GroupDecision
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RoomLinkOn:
+    """A group chat hosted on another install can seat this profile's agent (main's `room_link`, enabled)."""
+
+    enabled: Literal[True] = True
+    profile: str
+    catalog: str
+    """What this gateway offers a room, as the canonical JSON its digest seals."""
+    endpoint_url: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RoomLinkOff:
+    """Why it cannot: this gateway needs its API server (a room reaches the member there), its grant secret, a profile
+    whose approvals are on, and an endpoint to advertise (`gateway.room_link_url`)."""
+
+    enabled: Literal[False] = False
+    reason: Literal["api_server_required", "gateway_roomlink_secret_unavailable", "execution_policy_unsupported",
+                    "endpoint_required"]
+
+
+type RoomLink = RoomLinkOn | RoomLinkOff
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RoomLinkState:
+    link: RoomLink
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InviteRoomMember:
+    """A group on another install asks to seat this profile's agent (main's `groups.peer.invite`): the room, the
+    authority hosting it now and the member's id there. The grant starts turns for `ttl_seconds` and the room's home
+    may renew it until `status_ttl_seconds` (default: the same)."""
+
+    room_id: str
+    home_install_id: str
+    authority_gateway_id: str
+    authority_epoch: int
+    member_id: str
+    ttl_seconds: float = 3600
+    status_ttl_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RoomMemberGrant:
+    grant: str
+    """For the room's home (`groups.peer.register` there): this gateway keeps no copy."""
+    target_profile: str
+    catalog: str
+    """The catalog the grant was minted under, as the canonical JSON its digest seals: pass it on unchanged."""
+    endpoint_url: str
+    expires_at: float
+    status_expires_at: float
+
+
+class NotThisSeat(ValueError):
+    """A grant this install signed for another profile or install."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RevokeRoomMember:
+    grant: str

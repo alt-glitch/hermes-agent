@@ -48,12 +48,13 @@ class Relay:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                relay.received.append((self.headers.get("Authorization", ""), body))
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(b'{"status": "sent", "delivered": 1}')
-                relay.arrived.set()
+                if self.path == "/notify":  # the Live Activity's reports go to /activity
+                    relay.received.append((self.headers.get("Authorization", ""), body))
+                    relay.arrived.set()
 
             def log_message(self, *_args: object) -> None:
                 pass

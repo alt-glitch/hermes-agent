@@ -5,11 +5,15 @@ first, then the backend). The directory the last command ended in is `Conversati
 
 import contextlib
 import importlib
+import logging
 import os
 import posixpath
+import re
+import shlex
 import threading
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,15 +26,17 @@ from hermes.core.redact import Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
 from hermes.tools.device.backend import DeviceBackend
 from hermes.tools.device.route import DeviceCall
-from hermes.tools.exec import shell
+from hermes.tools.exec import shell, staging
 from hermes.tools.exec.backends import local
-from hermes.tools.exec.backends.contract import Backend
+from hermes.tools.exec.backends.contract import Backend, FileJobs
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, policy, unknown_backend
 from hermes.tools.exec.processes import Processes, claim, orphaned, recover
 from hermes.tools.files.paths import write_denied
 from hermes.tools.registry.types import ConversationState, PluginTerminal, Provisioner, ToolContext, Workdir
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from hermes_plugin.terminal import Wrap
@@ -55,6 +61,8 @@ class Setup:
     packages: Provisioner
     which: Callable[[str], str | None]
     scratch: str                    # a private directory on this host
+    # the credential files a sandbox gets (`staging.credentials`): (host file, path relative to the sandbox's home)
+    credential_files: tuple[tuple[Path, str], ...] = ()
 
 
 class Environment:
@@ -71,6 +79,9 @@ class Environment:
         self.snapshot = shell.snapshot_path(backend.scratch)
         self.lock = threading.Lock()
         self._clients = contextlib.ExitStack()
+        # where the home's staged files are seen inside (`in_sandbox`): docker's mounts, a remote machine's copy
+        self.staged_at = layout.SANDBOX_HOME if backend.name == "docker" else \
+            backend.staging.base if isinstance(backend, FileJobs) and backend.staging is not None else None
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         """Dispose of clients that still need the backend when this environment is replaced."""
@@ -79,6 +90,8 @@ class Environment:
     def close(self) -> None:
         try:
             self._clients.close()
+            if isinstance(self.backend, FileJobs) and self.backend.staging is not None:
+                self.backend.staging.pull_back()   # what was written in the remote copy comes back first
         finally:
             try:
                 self.backend.close()
@@ -125,7 +138,7 @@ def setup(ctx: ToolContext, policy: TerminalPolicy) -> Setup:
                  host_cwd=str(ctx.cwd), environ=child_environ(ctx.environ, policy.env_passthrough),
                  secrets=ctx.environ, skill_env=ctx.state.skill_env,
                  packages=ctx.packages, which=lambda name: platform.which(name, search),
-                 scratch=scratch)
+                 scratch=scratch, credential_files=tuple((e.host, e.remote) for e in staging.credentials(ctx)))
 
 
 
@@ -161,14 +174,15 @@ def _account_home(environ: Mapping[str, str], home: Path) -> str:
     return user_home({}) or os.path.expanduser("~")
 
 
-def in_sandbox(path: Path, home: Path) -> str | None:
-    """Where a docker sandbox sees *path*, a file under one of the home's staged directories
-    (`layout.SANDBOX_STAGING`, mounted at `layout.SANDBOX_HOME`), else None. Matched as spelled and through symlinks
-    (a staged path may arrive resolved while the home is spelled through a link: `main` #103147)."""
+def in_sandbox(path: Path, home: Path, base: str = layout.SANDBOX_HOME) -> str | None:
+    """Where a sandbox sees *path*, a file under one of the home's staged directories (`layout.SANDBOX_STAGING`,
+    mounted by docker at `layout.SANDBOX_HOME`, copied to a remote machine's *base* by `staging`), else None. Matched
+    as spelled and through symlinks (a staged path may arrive resolved while the home is spelled through a link:
+    `main` #103147)."""
     for candidate, root in ((path, home), (path.resolve(), home.resolve())):
         for name in layout.SANDBOX_STAGING:
-            if candidate.is_relative_to(base := root / name):
-                return posixpath.join(layout.SANDBOX_HOME, name, candidate.relative_to(base).as_posix())
+            if candidate.is_relative_to(staged := root / name):
+                return posixpath.join(base, name, candidate.relative_to(staged).as_posix())
     return None
 
 
@@ -227,10 +241,52 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         built = setup(ctx, policy)
         backend: Backend = (_plugin_backend(plugin, ctx, policy, built) if plugin is not None and spec is None
                             else importlib.import_module(BACKENDS[policy.backend].module).create(policy, built))
+        try:
+            staging.attach(backend, built.home, partial(staging.credentials, ctx), cap=policy.sync_back_max_bytes)
+        except BaseException:
+            backend.close()
+            raise
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
+        if plugin is None:
+            _from_login(env, built, policy)
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)
         return env
+
+
+_LOGIN_FILES = ("~/.profile", "~/.bash_profile", "~/.bashrc")
+
+
+def init_files(policy: TerminalPolicy, environ: Mapping[str, str]) -> tuple[str, ...]:
+    """The files the login snapshot sources (`main` `_resolve_shell_init_files`): `terminal.shell_init_files`, else
+    with `auto_source_bashrc` ~/.profile and ~/.bash_profile (where nvm, asdf, pyenv put PATH) then ~/.bashrc;
+    `~` and `$VAR` expanded against the commands' environment, missing ones dropped."""
+    names = [f for f in policy.shell_init_files if f] or (list(_LOGIN_FILES) if policy.auto_source_bashrc else [])
+    home = environ.get("HOME", "")
+
+    def expand(raw: str) -> str:
+        raw = home + raw[1:] if raw == "~" or raw.startswith("~/") else raw
+        return re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: environ.get(m[1] or m[2], m[0]), raw)
+    return tuple(path for path in map(expand, names) if os.path.isfile(path))
+
+
+def _from_login(env: Environment, built: Setup, policy: TerminalPolicy) -> None:
+    """Seed the snapshot from the login shell where commands run, once per environment (`main` `init_session`, every
+    backend), so what the profile there sets (PATH, variables, functions, aliases) is there when Hermes was not
+    started from that shell. On this computer the init files are sourced too and the PATH a resetting profile
+    dropped is put back (`main` local.py). A failure is logged and commands run without it."""
+    here = policy.backend == "local"
+    script = shell.login(env.snapshot, init_files(policy, built.environ) if here else (),
+                         built.environ.get("PATH", "") if here else "", transient=tuple(built.skill_env))
+    try:
+        done = env.backend.run(f'exec "$BASH" -l -c {shlex.quote(script)}', cwd=env.default_cwd, timeout=30,
+                               stop=lambda: False)
+    except (BackendError, OSError) as error:
+        logger.warning("terminal: the login shell snapshot could not be taken (%s)", error)
+        return
+    if done.returncode != 0:
+        logger.warning("terminal: the login shell snapshot failed (exit %d): %s", done.returncode,
+                       done.output.decode("utf-8", "replace").strip()[-300:])
 
 
 def evict(state: ConversationState, env: Environment) -> None:

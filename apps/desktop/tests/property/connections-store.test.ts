@@ -19,8 +19,10 @@
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
+
+import { withLock } from '../../main/shared-file.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
 const ROOT = join(import.meta.dir, '..', '..')
@@ -170,4 +172,51 @@ describe('saved connections store: concurrent writers', () => {
       { numRuns: 25 },
     )
   }, 120_000)
+})
+
+/** Takes the lock of the file in argv[1], says so, and holds it until killed. */
+const HOLDER = `
+import { withLock } from ${JSON.stringify(join(ROOT, 'main', 'shared-file.ts'))}
+const [file] = process.argv.slice(1)
+await withLock(file, () => {
+  console.log('held')
+  return new Promise(() => {})
+})
+`
+
+describe('shared-file lock: a holder that is gone', () => {
+  // The 3 s wait and 10 s stale limit are the app's own (LOCK_TIMING): a writer must not lose a
+  // save to a lock nobody holds any more (a window or a second app that quit or crashed mid-write).
+  test('a writer killed while holding the lock does not hold the file past one wait', async () => {
+    const file = join(fresh(), 'ui-preferences.json')
+    const child = Bun.spawn([process.execPath, '--no-install', '-e', HOLDER, file], {
+      cwd: ROOT,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    try {
+      const reader = child.stdout.getReader()
+      const first = await reader.read()
+      expect(new TextDecoder().decode(first.value)).toContain('held')
+      child.kill('SIGKILL')
+      await child.exited
+      const started = performance.now()
+      expect(await withLock(file, () => 'written')).toBe('written')
+      expect(performance.now() - started).toBeLessThan(3000)
+      expect(leftovers(join(file, '..'))).toEqual([])
+    } finally {
+      child.kill('SIGKILL')
+    }
+  }, 20_000)
+
+  test('a lock its maker never signed is taken once it is a second old', async () => {
+    const file = join(fresh(), 'ui-preferences.json')
+    // What a writer that died between making the lock and signing it leaves: an empty directory.
+    mkdirSync(`${file}.lock`)
+    const past = new Date(Date.now() - 2000)
+    utimesSync(`${file}.lock`, past, past)
+    const started = performance.now()
+    expect(await withLock(file, () => 'written')).toBe('written')
+    expect(performance.now() - started).toBeLessThan(3000)
+  }, 20_000)
 })
