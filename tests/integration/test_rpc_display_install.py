@@ -96,7 +96,7 @@ def test_the_pane_installs_the_screen_packages_with_sudo_s_password_once(
     until(lambda: "args: " + COMMAND.removeprefix("apt-get ") in display.install_log(
         call, ReadDisplayInstall()).lines)
     # One install per profile: again here, from another process of the profile (its lock file), or the plan says so.
-    with pytest.raises(Fail, match="already running"):
+    with pytest.raises(Fail, match=r"already running for this profile\.$"):
         display.install(call, StartDisplayInstall(password=PASSWORD))
     elsewhere = Installer(app.services.home.path, {"PATH": str(tmp_path / "bin")}, root=False)
     with pytest.raises(InstallRefused, match="another process"):
@@ -180,7 +180,9 @@ def test_an_install_out_of_time_ends_its_whole_group_and_frees_the_profile(tmp_p
     """main 04f490c17e / 004b43f15c: past its time the package manager's whole group is ended and the profile's slot is
     free again for the next install."""
     folder = _bin(tmp_path)
-    (folder / "apt-get").write_text('#!/bin/sh\necho $$ > "${0%/*}/pid"\necho started\nread -r _ < "${0%/*}/hold"\n')
+    # The package manager's own child (dpkg) is what must not survive: it holds the pipe and the dpkg lock.
+    (folder / "apt-get").write_text('#!/bin/sh\necho started\n'
+                                    '/bin/sh -c \'echo $$ > "$1/child"; read -r _ < "$1/hold"\' child "${0%/*}" &\nwait\n')
     os.mkfifo(folder / "hold")
     home = tmp_path / "home"
     home.mkdir()
@@ -190,10 +192,12 @@ def test_an_install_out_of_time_ends_its_whole_group_and_frees_the_profile(tmp_p
         ended = until(lambda: (lambda p: p if not p.running else None)(installer.progress(0)), timeout=60)
         assert ended.code == -9 and ended.lines[-1].startswith("install timed out after 1s")
         assert "started" in ended.lines
-        pid = int((folder / "pid").read_text())
-        assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+        child = int((folder / "child").read_text())
+        until(lambda: not psutil.pid_exists(child) or psutil.Process(child).status() == psutil.STATUS_ZOMBIE,
+              timeout=10, why="the package manager's child outlived the install")
+        (folder / "child").unlink()
         installer.start(PASSWORD)   # the slot is free again
-        until(lambda: "started" in installer.progress(0).lines)
+        until(lambda: (folder / "child").exists())
         (folder / "hold").write_text("go\n")
         assert until(lambda: (lambda p: p if not p.running else None)(installer.progress(0))).code == 0
     finally:
