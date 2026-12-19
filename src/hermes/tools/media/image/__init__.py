@@ -8,6 +8,6 @@ image APIs, with the tool's schema rendered from the configured model's capabili
 - `providers`: the other providers' HTTP calls and `main`'s uniform result shape.
 """
 
-from hermes.tools.media.image.handler import image_generate, sprite_image
+from hermes.tools.media.image.handler import image_generate, managed_gateway, sprite_image
 
-__all__ = ["image_generate", "sprite_image"]
+__all__ = ["image_generate", "managed_gateway", "sprite_image"]

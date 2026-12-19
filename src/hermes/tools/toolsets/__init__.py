@@ -20,7 +20,7 @@ from hermes.tools.toolsets.commands import (
     stripped,
     summary_text,
 )
-from hermes.tools.toolsets.platforms import Facts, platform_toolsets, string_list
+from hermes.tools.toolsets.platforms import Facts, platform_toolsets, saved_list, string_list
 from hermes.tools.toolsets.session_selection import (
     CLIENT_SURFACE_TOOLSETS,
     GUI_TOOLSETS,
@@ -48,6 +48,7 @@ __all__ = [
     "platform_error",
     "platform_toolsets",
     "rows",
+    "saved_list",
     "saved_warnings",
     "selection",
     "string_list",

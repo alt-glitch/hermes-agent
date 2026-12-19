@@ -292,7 +292,9 @@ def _for_owner(spec: RefreshSpec, root: Path, places: Places) -> tuple[RefreshSp
     owner = Places(root, account_home(local), local)
     if not shared_path(owner).is_absolute():
         raise ValueError("The shared login directory is relative to the caller.")
-    return replace(spec, build=partial(refresh_requests, owner=local), read=partial(read_reply, owner=local)), owner
+    inference = spec.read is read_reply   # ACCESS_SPEC's renewal stays one for the owner too
+    reader = partial(read_reply, owner=local, inference=inference)
+    return replace(spec, build=partial(refresh_requests, owner=local), read=reader), owner
 
 
 def refresh_requests(
@@ -309,7 +311,8 @@ def refresh_requests(
     return (form(url, {**base, "scope": scope}, timeout, headers=header), plain) if scope else (plain,)
 
 
-def read_reply(spec: RefreshSpec, reply: TokenReply, *, owner: Mapping[str, str] | None = None) -> Tokens | Refused:
+def read_reply(spec: RefreshSpec, reply: TokenReply, *, owner: Mapping[str, str] | None = None,
+               inference: bool = True) -> Tokens | Refused:
     body = reply_json(reply)
     if reply.status == 400 and isinstance(body, dict) and body.get("error") == "invalid_scope":
         return Refused("invalid_scope", "The Portal would not widen the scope.", False, try_next=True)
@@ -319,7 +322,8 @@ def read_reply(spec: RefreshSpec, reply: TokenReply, *, owner: Mapping[str, str]
         return Tokens(
             str(body["access_token"]),
             str(body.get("refresh_token") or ""),
-            refreshed_fields(body, epoch_seconds(time.time()), dict(os.environ) if owner is None else owner),
+            refreshed_fields(body, epoch_seconds(time.time()), dict(os.environ) if owner is None else owner,
+                             inference=inference),
         )
     if 500 <= reply.status <= 599:
         return Refused(
@@ -352,8 +356,11 @@ def read_reply(spec: RefreshSpec, reply: TokenReply, *, owner: Mapping[str, str]
     return Refused(str(code or "refresh_failed"), description, code in DEAD_CODES)
 
 
-def refreshed_fields(payload: Mapping[str, Any], now: EpochSeconds, environ: Mapping[str, str]) -> dict[str, Any]:
-    """What a refresh writes beside the pair, in `main`'s shape."""
+def refreshed_fields(payload: Mapping[str, Any], now: EpochSeconds, environ: Mapping[str, str], *,
+                     inference: bool = True) -> dict[str, Any]:
+    """What a refresh writes beside the pair, in `main`'s shape. *inference* False: a renewal for the account
+    (`main`'s `resolve_nous_access_token`: Portal reads, billing, managed tools), which names no inference key
+    and keeps the lifetime the Portal stated; the inference refresh names the new token the agent key."""
     ttl = _ttl(payload.get("expires_in"))
     fields: dict[str, Any] = {
         "token_type": payload.get("token_type") or "Bearer",
@@ -366,6 +373,8 @@ def refreshed_fields(payload: Mapping[str, Any], now: EpochSeconds, environ: Map
         fields["scope"] = payload["scope"]
     if horizon := refresh_horizon(payload, now):
         fields["refresh_expires_at"] = horizon
+    if not inference:
+        return fields
     state = with_agent_key({**fields, "access_token": str(payload["access_token"])}, now)
     state.pop("access_token")
     return state
@@ -704,3 +713,6 @@ SPEC = RefreshSpec(
     after=after,
     for_owner=_for_owner,
 )
+# The account's renewal (`main`'s `resolve_nous_access_token`): due by the login's own `expires_at`, whatever its
+# inference entitlement, and naming no inference key.
+ACCESS_SPEC = replace(SPEC, read=partial(read_reply, inference=False), expires=None, expiry="expires_at")
