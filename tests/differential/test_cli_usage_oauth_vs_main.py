@@ -1,6 +1,7 @@
 """`hermes usage` for a ChatGPT (Codex) or Claude sign-in, through `main` and through this build, against a local
-stand-in for chatgpt.com, auth.openai.com, api.anthropic.com and Anthropic's token endpoints (`test_model_auth_vs_main.StandIn`, reached through its `sitecustomize.py`
-shim: only each request's destination moves).
+stand-in for chatgpt.com, auth.openai.com, api.anthropic.com and Anthropic's token endpoints
+(`test_model_auth_vs_main.StandIn`, reached through its `sitecustomize.py` shim: only each request's destination
+moves).
 
 Compared: stdout, stderr and the exit code, `auth.json` afterwards, what reached the stand-in (method, host,
 path, body), and the headers the usage request carried (the bearer, the workspace and residency the token

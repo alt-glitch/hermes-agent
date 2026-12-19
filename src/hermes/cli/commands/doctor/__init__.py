@@ -64,7 +64,7 @@ def run(ctx: Context[object], *, fix: bool = False, probe: bool = False) -> int:
         host.certificates, host.required_packages, config.configuration,
         config.retired_model, config.xai_retirement, config.session_reset,
         home.auth_providers, config.dashboard_sign_in, home.directory_structure,
-        home.web_surface, host.command_installation, host.external_tools,
+        host.gateway_service, home.web_surface, host.command_installation, host.external_tools,
         network.connectivity, tools.tool_availability, home.skills_hub,
         home.memory_provider, home.relay_plugins, profiles.profiles,
     ):

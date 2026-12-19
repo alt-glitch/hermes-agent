@@ -37,10 +37,6 @@ class AuthError(Exception):
     """No credential where `main`'s fetch path raised its `AuthError` (the OpenCode Go hook) instead of saying so."""
 
 
-class NotReady(Exception):
-    """A credential is configured for a provider whose fetch this build does not make yet."""
-
-
 @dataclasses.dataclass(frozen=True, slots=True)
 class Window:
     """One usage window. `tail` is when it resets (a time) or what to say instead (a note), when known."""
@@ -104,13 +100,11 @@ def fetch(provider: str, environ: Mapping[str, str], config: Mapping[str, object
     if provider == "anthropic" and not _anthropic_oauth(key):
         return Snapshot("anthropic", "oauth_usage_api", _now(), unavailable_reason=(
             "Anthropic account limits are only available for OAuth-backed Claude accounts."))
-    if provider == "openai-codex":
-        return _codex(store, places, key, base_url, environ, transport)
     if provider == "anthropic":
         sources = seed.Sources(environ, config, places.home, places.user_home, places.keychain)
         return _anthropic(store, places, sources, key,
                           lambda: _credential(provider, environ, config, store.read())[0], transport)
-    raise NotReady(provider)
+    return _codex(store, places, key, base_url, environ, transport)
 
 
 ANTHROPIC_USAGE = "https://api.anthropic.com/api/oauth/usage"
@@ -394,5 +388,4 @@ def describe(error: BaseException) -> str:
     return name
 
 
-__all__ = ["AuthError", "NotReady", "Snapshot", "Window", "codex_usage_url", "describe", "document", "fetch", "has_usage",
-           "lines"]
+__all__ = ["AuthError", "Snapshot", "Window", "codex_usage_url", "describe", "document", "fetch", "has_usage", "lines"]

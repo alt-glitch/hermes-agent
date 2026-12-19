@@ -341,3 +341,37 @@ def test_status_for_an_unmarked_sibling_still_reads_its_keys(tmp_path: Path) -> 
     old = run(["status"], root, new=False)
     assert new[2] == old[2] == 0
     assert "Telegram" in new[0] and new[0] == old[0]
+
+
+LOGINCTL = {
+    "lingers": "echo yes",
+    "does-not-linger": "echo no",
+    "odd-answer": "echo maybe",
+    "refuses": "echo 'Failed to get user: No such user' >&2; exit 1",
+}  # (no "loginctl missing" case: main's launcher puts the system's own directories back on PATH)
+
+
+@pytest.mark.parametrize("unit", ["hermes-gateway.service", "hermes-gateway-other.service"])
+@pytest.mark.parametrize("answer", list(LOGINCTL))
+def test_doctor_gateway_service_linger_matches_main(answer: str, unit: str, tmp_path: Path) -> None:
+    """With the host gateway's systemd user unit installed, the "Gateway Service" section reads `loginctl`'s
+    Linger as main's does (a stand-in `loginctl` on PATH); another profile's unit alone adds no section."""
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    (tmp_path / "bin" / "loginctl").write_text(f"#!/bin/sh\n{LOGINCTL[answer]}\n")
+    (tmp_path / "bin" / "loginctl").chmod(0o755)
+    path = {"PATH": str(tmp_path / "bin"), "USER": "someone"}
+    seeded = prepare(tmp_path / "seeded", {})
+    units = seeded / "u" / ".config" / "systemd" / "user"
+    units.mkdir(parents=True)
+    (units / unit).write_text("[Unit]\nDescription=stand-in\n")
+    run(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    new = run(["doctor"], ours, True, path)
+    old = run(["doctor"], theirs, False, path)
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
+    assert ("Gateway Service" in dict(mine)) == (unit == "hermes-gateway.service")

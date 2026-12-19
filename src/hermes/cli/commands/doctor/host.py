@@ -4,8 +4,10 @@ not main's: the package rows are this build's own dependencies, the TLS rows its
 """
 
 import os
+import shutil
 import sqlite3
 import ssl
+import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,6 +17,8 @@ from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
+from hermes.core.platform import is_termux
+from hermes.gateway.service import systemd
 from hermes.plugins import BoundTerminal, Plugins, plugin_terminals
 from hermes.tools.exec import BACKENDS
 from pm import InstallError, Layout, ensure_tool, find_tool
@@ -74,9 +78,8 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
     if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
         raise NotBuilt("hermes doctor (with browser.engine: lightpanda: its engine rows)")
-    units = _unit_dir(f) / "hermes-gateway.service"
-    if units.exists() or any(_unit_dir(f).glob("hermes-gateway-*.service")) or _s6():
-        raise NotBuilt("hermes doctor (with a gateway service installed: its linger check)")
+    if _s6():
+        raise NotBuilt("hermes doctor (under s6: its supervision rows)")
 
 
 def terminal_backend(f: Facts) -> str:
@@ -117,6 +120,55 @@ def _serves_terminal(f: Facts) -> bool:
 def _wal_reset_vulnerable(info: tuple[int, ...]) -> bool:
     v = (*info, 0, 0, 0)[:3]
     return not (v < (3, 7, 0) or v >= (3, 51, 3) or (3, 50, 7) <= v < (3, 51, 0) or (3, 44, 6) <= v < (3, 45, 0))
+
+
+def gateway_service(r: Report, f: Facts) -> None:
+    """`main`'s `_check_gateway_service_linger`: on Linux, with this profile's or the host gateway's systemd user
+    unit installed, whether the account lingers (a user unit stops at logout without it)."""
+    units = _unit_dir(f)
+    own = units / f"{systemd.unit_name(f.home, f.environ)}.service"
+    if sys.platform != "linux" or not (own.exists() or (units / "hermes-gateway.service").exists()):
+        return
+    r.section("Gateway Service")
+    lingers, detail = _linger(f)
+    if lingers is None:
+        r.warn("Could not verify systemd linger", f"({detail})")
+        return
+    if not r.check(lingers, ("Systemd linger enabled", "(gateway service survives logout)"),
+                   ("Systemd linger disabled", "(gateway may stop after logout)")):
+        r.info("Run: sudo loginctl enable-linger $USER")
+        r.issues.append("Enable linger for the gateway user service: sudo loginctl enable-linger $USER")
+
+
+def _linger(f: Facts) -> tuple[bool | None, str]:
+    """`main`'s `get_systemd_linger_status`: `loginctl show-user <user> --property=Linger --value`."""
+    if is_termux(f.environ):
+        return None, "not supported in Termux"
+    loginctl = shutil.which("loginctl", path=f.environ.get("PATH"))
+    if loginctl is None:
+        return None, "loginctl not found"
+    user = f.environ.get("USER") or f.environ.get("LOGNAME") or ""
+    if not user:
+        try:
+            import pwd  # POSIX only: this check runs on Linux
+
+            user = pwd.getpwuid(os.getuid()).pw_name
+        except (ImportError, KeyError):
+            return None, "could not determine current user"
+    try:
+        done = subprocess.run([loginctl, "show-user", user, "--property=Linger", "--value"], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=10, check=False,
+                              stdin=subprocess.DEVNULL, env=dict(f.environ))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, str(error)
+    if done.returncode != 0:
+        return None, (done.stderr or done.stdout or f"exit {done.returncode}").strip() or "loginctl query failed"
+    value = done.stdout.strip().lower()
+    if value in ("yes", "true", "1"):
+        return True, ""
+    if value in ("no", "false", "0"):
+        return False, ""
+    return None, f"unexpected loginctl output: {value or '<empty>'}"
 
 
 def _unit_dir(f: Facts) -> Path:
