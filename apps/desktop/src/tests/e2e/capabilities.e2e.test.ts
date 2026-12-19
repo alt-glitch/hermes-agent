@@ -282,12 +282,16 @@ test(`portal: Skill Hub search ranks the profile index, pages and previews offic
   appendFileSync(join(w.home, '.env'), `HERMES_OPTIONAL_SKILLS=${optional}\n`)
   const cache = join(w.home, 'skills', '.hub', 'index-cache')
   mkdirSync(cache, { recursive: true })
+  // main's index rows carry their identifier and source (build_skills_index.py); the live official folders and
+  // browse.sh's catalogue are fresh and empty, so the search never leaves the machine.
   const skills = Array.from({ length: 12 }, (_, i) => ({
     source: 'github',
     name: i === 11 ? 'notes' : `notes-${i}`,
-    resolved_github_id: `example/repo/writing/notes-${i}`,
+    identifier: `example/repo/writing/notes-${i}`,
   }))
   writeFileSync(join(cache, 'hermes-index.json'), JSON.stringify({ skills }))
+  writeFileSync(join(cache, 'browse_sh_catalog.json'), '{"skills":[]}')
+  writeFileSync(join(cache, 'official_optional_dirs.json'), '{"zz-none/unrelated": true}')
   const app = await w.launch()
   await guard(w, app, 'skill-search-portal', async () => {
     await app.eval('location.hash="#/capabilities?tab=skills"')
@@ -297,9 +301,10 @@ test(`portal: Skill Hub search ranks the profile index, pages and previews offic
     await app.eval("document.querySelector('[name=skill-query]').focus()")
     await app.type('notes')
     await dialogButton(app, 'Search')
+    // main's unified search: the builtin optional skill first, then the index's exact name before its prefixes.
     await app.waitFor(
-      "document.querySelector('[data-hub-result]')?.dataset.hubResult==='github/example/repo/writing/notes-11'",
-      'exact match first',
+      "[...document.querySelectorAll('[data-hub-result]')].slice(0,2).map(e=>e.dataset.hubResult).join()==='official/writing/notes-walk,example/repo/writing/notes-11'",
+      'optional skill, then exact match',
     )
     expect(await app.eval("document.querySelectorAll('[data-hub-result]').length")).toBe(10)
     await dialogButton(app, 'Next')
