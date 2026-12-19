@@ -788,7 +788,7 @@ class Live:
                 self.ledger.hold(key, holds[key])
         with self._lock:
             self._orphans, self._holds = found, holds
-            self._unsent_holds = {key: {r for r in held if (SessionId(key), RequestId(r)) not in found}
+            self._unsent_holds = {key: set(held) - {request for session, request in found if session == key}
                                   for key, held in holds.items()}
             self._lost = {stored_session_id(a.session): RequestId(a.request) for a in people}
 
