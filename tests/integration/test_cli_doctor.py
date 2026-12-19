@@ -142,3 +142,19 @@ def test_fix_leaves_a_profile_run_elsewhere_as_it_was(tmp_path: Path) -> None:
     assert done.returncode in (0, 1), done.stderr
     assert "runs elsewhere" in done.stdout
     assert _tree(tmp_path) == before
+
+
+def test_no_chromium_is_not_needed_under_the_lightpanda_engine(tmp_path: Path) -> None:
+    """main's `_chromium_not_needed_reason` (doctor_tools.py): with no Chromium in this home's pm store and
+    `browser.engine: lightpanda`, an info line, not a warning (main's differential cannot pin its own store)."""
+    home, user = tmp_path / "h", tmp_path / "u"
+    home.mkdir()
+    user.mkdir()
+    (home / "config.yaml").write_text("browser:\n  engine: lightpanda\nnetwork:\n  force_ipv4: true\n")
+    keep = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON")) and "PROXY" not in k.upper()}
+    env = {**keep, "HERMES_HOME": str(home), "HOME": str(user), "NO_COLOR": "1", "TERM": "dumb", "NO_PROXY": "*"}
+    done = subprocess.run([str(NEW), "doctor"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=120, check=False)
+    lines = done.stdout.splitlines()
+    assert "    → Chromium not installed (not needed: browser.engine is lightpanda)" in lines, done.stdout
+    assert not [line for line in lines if line.startswith("  ⚠ Chromium not installed")]

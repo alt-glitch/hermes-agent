@@ -538,8 +538,12 @@ LIGHTPANDA_HOMES = {   # (config.yaml, .env, a lightpanda on PATH)
 @pytest.mark.parametrize("name", list(LIGHTPANDA_HOMES))
 def test_doctor_lightpanda_engine_matches_main(name: str, tmp_path: Path) -> None:
     """`browser.engine: lightpanda`: what shadows it (a CDP override, the real-profile consent, a cloud provider),
-    else whether the binary is found, with main's words and hints."""
+    else whether the binary is found, with main's words and hints. Chromium is pinned to a stand-in on both sides:
+    main otherwise looks in its own runtime directory's pm store, which this test does not control."""
     config, dotenv, on_path = LIGHTPANDA_HOMES[name]
+    (tmp_path / "chromium").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "chromium").chmod(0o755)
+    config = config.replace("browser:\n", f"browser:\n  executable_path: {tmp_path / 'chromium'}\n", 1)
     (tmp_path / "bin").mkdir()
     for tool in ("realpath", "dirname"):
         (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
@@ -564,6 +568,9 @@ def test_doctor_lightpanda_engine_matches_main(name: str, tmp_path: Path) -> Non
 
     assert rows(new[0]) == rows(old[0]), new[0]
     assert rows(old[0]), old[0]
+    chromium = [[line for line in out.splitlines() if re.match(r"^ +[✓⚠✗→] Chromium", line)]
+                for out in (new[0], old[0])]
+    assert chromium[0] == chromium[1] == [f"  ✓ Chromium ({tmp_path / 'chromium'})"]
 
 
 RESET_HOMES = {

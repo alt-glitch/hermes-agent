@@ -654,6 +654,8 @@ def _chromium(r: Report, f: Facts, search: Search) -> None:
     provider = str(browser.get("cloud_provider") or "").strip().lower()
     if f.env_value("BROWSER_CDP_URL") or browser.get("cdp_url"):
         reason = "a CDP override is set"
+    elif str(browser.get("engine") or "").strip().lower() == "lightpanda":
+        reason = "browser.engine is lightpanda"   # its own engine (main's _chromium_not_needed_reason order)
     else:
         reason = f"cloud provider {provider} is selected" if provider not in ("", "local") else ""
     if reason:
