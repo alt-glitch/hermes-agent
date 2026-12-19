@@ -328,16 +328,11 @@ class SessionStore:
             (guard.cooldown_until or None, guard.cooldown_error or None, guard.ineffective,
              guard.recovery_deadline or None, session_id)))
 
-    def end(self, session_id: SessionId, reason: str, at: EpochSeconds, *,
-            replacing: frozenset[str] = frozenset()) -> bool:
-        """Mark the session ended; the first reason wins, unless the mark it has is one of *replacing* (a terminal
-        leaving again a conversation it left before and came back to). False when it had already ended."""
+    def end(self, session_id: SessionId, reason: str, at: EpochSeconds) -> bool:
+        """Mark the session ended; the first reason wins. False when it had already ended."""
         def change(conn: sqlite3.Connection) -> bool:
-            marks = sorted(replacing)
-            cursor = conn.execute("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND (ended_at IS NULL"
-                                  f" OR end_reason IN ({','.join('?' * len(marks))}))" if marks else
-                                  "UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL",
-                                  (at, reason, session_id, *marks))
+            cursor = conn.execute("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL",
+                                  (at, reason, session_id))
             if cursor.rowcount and reason == "cron_complete":
 
                 finish_run(conn, session_id)

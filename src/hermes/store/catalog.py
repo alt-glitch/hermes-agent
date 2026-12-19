@@ -395,6 +395,15 @@ class Catalog:
 
         return self.db.read(query)
 
+    def end_mark(self, session_id: SessionId) -> str | None:
+        """The row's `end_reason` while it is ended; None when it is live (or has no such row)."""
+        def query(conn: sqlite3.Connection) -> str | None:
+            found = conn.execute("SELECT end_reason FROM sessions WHERE id = ? AND ended_at IS NOT NULL",
+                                 (session_id,)).fetchone()
+            return found[0] if found is not None else None
+
+        return self.db.read(query)
+
     def message(self, rowid: int) -> StoredMessage | None:
         """One stored message by its `messages.id`, as `messages` returns it."""
         row = self.db.read(lambda conn: conn.execute(

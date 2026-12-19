@@ -85,3 +85,26 @@ def test_a_chat_at_this_terminal_takes_the_prompts_reasons_and_only_those(stdio:
     ink = _chat(peer, "ink-chat", "tui")
     peer.call("session.unfollow", {"session": "ink-chat", "end_reason": "cli_close"})
     assert _ended(tmp_path / "home", ink) == (None, False)
+
+
+def test_a_chat_opened_again_and_left_takes_the_new_stamp_and_no_other_mark_is_replaced(
+        stdio: Any, tmp_path: Path) -> None:
+    """`main`'s prompt reopens a conversation /resume opens (cli_commands_mixin `reopen_session`), so leaving it
+    again writes the new stamp; here opening is a read until a message runs, so the leave replaces the old stamp.
+    Only a stamp of the same terminal kind is replaced: a mark written for any other reason stays."""
+    peer, _log = stdio([{"text": "Hi."}, {"text": "Hello."}])
+    home = tmp_path / "home"
+    chat = _chat(peer, "left-chat", "cli")
+    peer.call("session.unfollow", {"session": "left-chat", "end_reason": "new_session"})
+    assert _ended(home, chat) == ("new_session", True)
+    peer.call("session.follow", {"session": "left-chat"})                   # /resume: opened, nothing sent
+    assert _ended(home, chat) == ("new_session", True)
+    peer.call("session.unfollow", {"session": "left-chat", "end_reason": "cli_close"})
+    assert _ended(home, chat) == ("cli_close", True)
+    other = _chat(peer, "marked-chat", "cli")
+    peer.call("session.unfollow", {"session": "marked-chat"})
+    with closing(sqlite3.connect(home / "state.db")) as db, db:
+        db.execute("UPDATE sessions SET end_reason = 'user_exit', ended_at = 1 WHERE id = ?", (other,))
+    peer.call("session.follow", {"session": "marked-chat"})
+    peer.call("session.unfollow", {"session": "marked-chat", "end_reason": "cli_close"})
+    assert _ended(home, other) == ("user_exit", True)

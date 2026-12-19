@@ -320,8 +320,8 @@ class _Engine:
         """The conversation ended (`reset`, `deleted`, `expired`): its plugins hear `session.end`."""
         self._loaded().ended(key, reason)
 
-    def end(self, key: SessionId, reason: str, *, replacing: frozenset[str] = frozenset()) -> bool:
-        return self._loaded().end(key, reason, replacing=replacing)
+    def end(self, key: SessionId, reason: str) -> bool:
+        return self._loaded().end(key, reason)
 
     def queued_skill(self, key: SessionId, command: str) -> str | None:
         return self._engine.queued_skill(key, command) if self._engine else None
@@ -423,15 +423,19 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
             row = services.catalog.get(params.session)
             key = session_ref(row.id) if row is not None else params.session
             # `main` ends the view's session once no other viewer remains (ui-tui useSessionLifecycle, tui_gateway
-            # session.detach); only a terminal UI conversation, never a chat or a desktop one. A conversation this
-            # terminal left before and opened again is stamped again: `main`'s prompt reopens one /resume opens
-            # (cli_commands_mixin `reopen_session`), so leaving it writes the new stamp; the row stays ended while
-            # it is on screen (opening is a read, main's TUI 4e6efa0eaa) until a message reopens it.
+            # session.detach); only a terminal UI conversation, never a chat or a desktop one. A `cli` conversation
+            # left before and opened again is stamped again: `main`'s prompt reopens one /resume opens
+            # (cli_commands_mixin `reopen_session`), so leaving it writes the new stamp; here the row stays ended
+            # while it is on screen (opening is a read, main's TUI 4e6efa0eaa) until a message or this leave reopens
+            # it (the engine resumes it to end it). `main`'s Ink UI keeps its first stamp, and any other mark
+            # (compression, an expiry) is never replaced.
             leaving = _LEAVING.get(row.source, frozenset()) if row is not None else frozenset()
+            again = leaving if row is not None and row.source == "cli" else frozenset()
             if (row is not None and params.end_reason in leaving
+                    and (not row.ended or services.catalog.end_mark(row.tip) in again)
                     and not services.streams.followed(params.session) and not services.streams.followed(key)
                     and services.live.idle(key)):
-                services.engine.end(key, params.end_reason, replacing=leaving)
+                services.engine.end(key, params.end_reason)
         return methods.Ok()
 
 

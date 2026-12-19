@@ -509,12 +509,12 @@ class AgentEngine:
             entry.session.close()
         self._closer.close(timeout=None)   # the evicted ones still closing finish before the store closes
 
-    def end(self, key: SessionId, reason: str, *, replacing: frozenset[str] = frozenset()) -> bool:
+    def end(self, key: SessionId, reason: str) -> bool:
         """End the stored conversation *key* with *reason* (`sessions.end_reason`; its plugins hear `session.end`)
         and let it go from this server; a later message resumes it, which clears the stamp. False when it had ended
-        already (with a mark not in *replacing*) or holds no message yet."""
+        already or holds no message yet."""
         try:
-            ended = self.use(key, lambda session: session.end(reason, replacing=replacing))
+            ended = self.use(key, lambda session: session.end(reason))
         except KeyError:
             return False
         self._forget(key)
