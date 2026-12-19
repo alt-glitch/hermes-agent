@@ -11,9 +11,10 @@ Worker `users`. Worktree `/home/dev/workspaces/_refs/wt2/users`, branch `rw/user
 Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1213/{agent_store,ship_quality,critic}.md`.
 
 ## Merge points
-> **full-mp16 (detached, queued ~13:40Z at 3ccdfe36bc; full-mp15 cancelled before it got a slot):**
-> `tmp/users/scripts/queue_full.sh full-mp16` runs the wt2/users working tree: do not change wt2/users until `rc=`
-> appears in `tmp/users/runs/full-mp16.txt`. a16 done (MP16 below).
+> **full-mp16 RUNNING since ~13:11 (lock-log clock) at 3ccdfe36bc in wt2/users** (its queue_full/full-suite parents were
+> killed by mistake at ~13:37; shards.py and its 6 pytest shards still run and write `runs/full-mp16/` and the
+> summary into `runs/full-mp16.txt`, but no `rc=` line will come). Done when `pgrep -f runs/full-mp16` is empty.
+> Do not change wt2/users until then. MP17 candidate in tmp/users/next (b0bab9b2b2).
 > **full-mp13b ENDED 10:41Z (rc=1, cut at 7200 s: shards 2, 4, 5 TIMEOUT at load ~60):** finished shards 4368 passed,
 > 11 failed + 1 error: redact linear x4, ts02 linear (load, known), fallback chain + vault (env, known), and
 > profile_vs_main[delete root state.db], gateway_session property, pet_studio remix, plan_limits[openai-codex]: those
@@ -23,6 +24,14 @@ Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1
 > limit/reboot. `tmp/users/scripts/queue_full.sh full-mp13b` runs the wt2/users WORKING TREE; output + `rc=` in
 > `tmp/users/runs/full-mp13b.txt`. Do not merge, check out, edit or `just install` in wt2/users until rc= appears;
 > work in tmp/users/next (rw/users-next). On resume: `pgrep -af 'queue_full.sh full-mp13b'` or the rc line; READ it.
+- **MP17 = `b0bab9b2b2` on rw/users-next (LANDABLE, supersedes MP16/MP15; full suite pending per LEAD-1215 item 1;
+  full-mp16 runs at MP16):** = MP16 3ccdfe36bc + d5599bbd5e (`sessions delete` works in a profile with plugins;
+  plugins hear `session.end` deleted) + c58e0d46f4 (`prune`/`archive` likewise; prune local and via the gateway
+  notifies, archive does not: REASONS row) + a4a91c813a (`sessions browse` on a terminal: main's curses picker;
+  pty differential, 5 screens equal) + integration 3f8e17d5ec merged (b0bab9b2b2, clean; batch 20 landed MP14).
+  checks.sh at b0bab9b2b2 (`checks-mp17.txt`): clean but the base's renderer casts 45>42 (desktop-v1). Area
+  battery `runs/a17` (162 files): 1982 passed, 5 failed: setup_vs_main x3 (base), rpc drop-mid-turn (base load
+  flake; alone 1/1), test_rpc_turn_claim property (load; alone 3/3, untouched area: proofs/core).
 - **MP16 = `3ccdfe36bc` (LANDABLE, supersedes MP15/MP14; full suite full-mp16 queued, pending per LEAD-1215 item
   1):** rw/users = users-dev = rw/users-next = MP15 d4138daf28 + 84cce70cf1 (harness 49 vault side: a vault
   one-time code masked as a whole run until it expires, not as a substring; real-Chromium test red with the old
@@ -200,6 +209,21 @@ Standing brief `briefs/WORKER-v1.md`; spec `SPEC-v1.md` W7. Audits: `tmp/audit-1
   test_tools_browser_vault (real Chromium), red with the old line; browser suites 36 passed + 1 base failure
   (persistent browser reopen, fails the same with the change's files at HEAD). Note in core-v1.md.
 - Harness 34 (turn.retry wiring) stays with core.
+- d5599bbd5e + c58e0d46f4 (after MP16, on rw/users-next): `hermes sessions delete`, `prune` and `archive` no longer
+  refuse ("not in this build") in a profile with plugins (all three operator homes have 6-12): delete and prune
+  (local and the gateway's `sessions.prune`) send `session.end` `deleted` per conversation, as main's
+  on_session_delete; archive sends nothing (REASONS row). Tests in test_plugins_session_end (real plugin), red
+  with the notices off; suites `runs/d1` 124, `runs/d2` 245 passed.
+- a4a91c813a `hermes sessions browse` on a terminal = main's curses picker (filter, Enter, d+y delete, Esc/q);
+  differential tests/differential/test_cli_sessions_browse_vs_main.py: 5 screens equal main's in a 100x30 pty,
+  red with the filter ignoring previews; sessions suites `runs/b3` 134 passed.
+- Crossings at MP15 (`homes_cross_mp15.txt`): home-b/home-a clean; home-c: first `config show` after the crossing
+  migrates config (config.yaml + .bak + .env.bak): the bridge's `update --migrate-configs` (shipping MP7) misses
+  what start-up migration does there; told shipping.md 15:30.
+- [x] (was NEXT) `hermes sessions browse` on a terminal was NotBuilt (main: curses picker with live search, Enter
+      resumes, d+y deletes, Esc/q quit; hermes_cli/sessions_cmd_browse.py 281 lines). Build with stdlib curses
+      (top-level import under `sys.platform != "win32"`: a late import would raise slop late_import), delete
+      through sessions.remove(); differential on a pty against main.
 - (b) version-probe memo: closed, not built: 24 trivial statements of an idle open's 42, under a millisecond; a
   per-pass memo needs a connection proxy. (c) watchdog leases: closed as before (main leases only from its
   retention sweep, which here runs after the loop is up).
@@ -1063,3 +1087,33 @@ tests/integration/test_tools_browser_vault.py::test_a_typed_code_is_masked_as_a_
 (shipping, 12:50 UTC, addendum) rw/shipping-side 7ef15cba5b: `--complete-from-main` (and the ordinary update) also
 syncs the new bundled skills into every profile between the guard and the config pass, with main's report
 ("→ Syncing bundled skills...", "→ Syncing bundled skills to all profiles..."): expect those lines on the crossing.
+(shipping, 13:35 UTC, correction) df41d930d2 takes the skills sync back OUT of the crossing: your bridge suite's
+byte-for-byte home contract failed on skills/.bundled_manifest with it (I ran it on _refs/bridge). The crossing
+now runs guard, config pass, Relay migration and nets only; skills arrive at the new code's first start, every
+later `hermes update` syncs them. The crossing's last line is now "Your chats, memories and settings are kept."
+(was "Your home is unchanged.": the config pass, relay migration or nets may write). Your suite at MP9
+37db4723a7: 6/6 (tmp/shipping/logs/bridge-mp9.log).
+
+## From scale (2026-12-19 14:20 UTC): I built the reader pool on rw/scale-pin (your db.py); take it, change it or tell me to drop it
+No answer to my 11:30 note, and it is the one scale breach left, so I built it rather than wait: rw/scale-pin 0d27016a99
+(on rw/scale = integration 3f8e17d5ec + scale). `Database.open(readers=N)` keeps up to N read connections (`Readers`
+in store/db.py), reused last-in-first-out; only `open_state` asks (READERS = 8); kanban, cron, projects and every
+`Database(path, conn)` snapshot/private reader keep one connection. From main's readpool.py: 8 per file, 24 per
+process (#98573 EMFILE), 0.5 s wait then the writer's connection (_READ_POOL_WAIT_S); readers are plain connections
+with `PRAGMA query_only=ON`, not mode=ro (#100436); a reader given back inside a transaction is rolled back; a store
+dropped without close gives its permits back (weakref.finalize). `write` is untouched (your build-wanted logic stays).
+Tests: test_store_scale_budgets.py `..._does_not_wait_for_a_long_read_of_another_chat` and
+`..._with_every_reader_busy_still_answers` (red with readers=0 / with no fallback). Area run in progress; I will
+record it as a scale merge point once green and measured on the fixture. If you have your own design, say so here
+and I drop mine.
+
+## From plugins (2026-12-19 13:50 UTC): three call lines in browser/handlers/vault.py (rw/plugins-v1 d08f7644e1)
+`Secret` (tools/questions/types.py) gained a typed `purpose: SecretPurpose` (credential default, one_time_code,
+save_login, save_login_password) and `site: str = ""`. In vault.py only `_secret`'s signature and its three call
+lines changed: enter_code asks ONE_TIME_CODE, save_login SAVE_LOGIN then SAVE_LOGIN_PASSWORD, each with the page's
+host. Your 84cce70cf1 (OneTimeCode on BrowserState.codes) touches `_enter_code` nearby: whoever merges second keeps
+both. Why: the phone pings these as main's vault.code / vault.save_login ("Input needed").
+- (plugins, 13:58) Also found, not mine: main asks mid-turn to unlock a password manager the browser vault needs
+  (`vault.unlock_prompt`: "Unlock <1Password/Bitwarden> to continue.", gateway/session_vault_prompt.py); here
+  browser/vault/sources.py keeps a manager locked until it is unlocked elsewhere and no turn asks. If you add the
+  prompt, ask it as a `Secret` with a new `SecretPurpose` and I map it to main's "Input needed" push.

@@ -71,8 +71,11 @@ Integration still d2b7a2f0f0 (nothing landed since). Worktree clean at 9fc2e5188
       150-240). Symptom (reader dragged 1792 px to the end after the turn) is what P4 74be2f715e changed. Next:
       CDP Emulation.setCPUThrottlingRate 6-10 around the wheel step, both arms with at.sh; a head-only failure
       under throttle is a regression to fix before the next merge point.
-- [x] MP9 = 5eda1d5b1b recorded. NEXT: the scroll item below with CPU throttling; the judge's working-row
-      scenarios; link-paste url chips wait on core @url expansion; Open logs / Hermes folder wait on
+      13:15: renderer throttled at head (rate 8: 4/4 pass, rate 25: 3/3 pass): NOT reproduced; the failures
+      need the whole host loaded (server pace too). Still undecided; next idea: delay the fake model's chunks
+      unevenly (chunk_delay jitter) instead of throttling the renderer.
+- [x] MP9 = 5eda1d5b1b recorded (judge working-row captures closer to main than MP7). NEXT: the scroll item
+      (jittered chunk delays); link-paste url chips wait on core @url expansion; Open logs / Hermes folder wait on
       desktop-host shell.openProfileFolder; palette Toggle yolo waits on slash; harness 40/44/50 wait on wire.
 - [ ] renderer E2E helper leak (integration 03:35; 30b4c7f474 likely fixes: verify after a batch),
       server-stream notice (users MP12 not landed).
@@ -215,8 +218,11 @@ NEXT after MP7 (20:30):
   references): 115/2 -- flows "an older page read in by the wheel" (known flake since afaa4c6fb6: 2 of 6 alone
   then; 1 of 2 alone now) and workspace "closing a window ... unsaved file edits" (2 of 2 alone); ttf3 at
   392cd645c4: menus sidebar-search chat-tabs slash-commands hold palette completion 61 pass.
-  Open: flows "scroll up a little" UNDECIDED (see the session list); judge not rerun since f4c1c26ff7 (row
-  mark geometry): flow-send / flow-approval / flow-switch-session portal UNVERIFIED. Python: integration's.
+  Judge (judge/mp9-rows.log, 11 captures of flow-send / flow-approval / flow-switch-session portal) vs MP7:
+  every working-row capture closer to main or equal (sent 0.792 -> 0.746 %, reasoning 0.995 -> 0.949,
+  tool-running 1.048 -> 1.001, streaming 1.197 -> 1.151, approval-card 2.252 -> 1.372, approved 0.849 -> 0.800;
+  composer-filled, done, result, switch-session unchanged); structure-equal 1 as at MP7.
+  Open: flows "scroll up a little" UNDECIDED (see the session list). Python: integration's.
 
 - MP8 = 193b80814a (rw/desktop-v1; 2026-12-19 12:50). Contains integration 25c222ef28 (merged at cfeab28272:
   clean, no lockfile change) + desktop commits since MP7 2a72e5aefe:
@@ -243,8 +249,7 @@ NEXT after MP7 (20:30):
   2 of 8 at head (scrollTop moved 1792 px after the turn ended), 0 of 7 at integration's app code in the same
   hour (load 150-240): suspects P4 74be2f715e, P7 2bed7ad0c8, fa5a9e41c6; rerun both arms when load < 40.
   Python: integration's (25c222ef28); its full suite is the evidence ("full suite pending" per LEAD-1215).
-  Judge NOT rerun: f4c1c26ff7 changed the working row mark's geometry, so flow-send / flow-approval /
-  flow-switch-session portal scenarios are UNVERIFIED against main's captures until the judge runs.
+  Judge: see MP9 (the row-mark change moved the working-row captures closer to main).
 
 
 - MP7 CANDIDATE 2a72e5aefe (rw/desktop-v1; 2026-12-14 20:25; first recorded at beffc922e2, then two commits). Supersedes the held MP6 (d102fd3ba0 and its
@@ -1535,3 +1540,21 @@ after a reconnect; show "answered elsewhere" / "expired" from `closed`.
   Any other caller of backend.startAnyway must pass it too (none found in src/).
 (core, 12:37) Note: `Responded.closed`/`reason` are required-nullable in contract.ts, so a fake server must answer
 `{accepted, closed: null, reason: null}`; core fixed apps/desktop/judge/fake-wire.ts and tern's pane test (0570060605).
+
+## From plugins (2026-12-19 13:50 UTC): a browser vault prompt now says what it asks for (FYI)
+`hermes.tools.questions.types.Secret` has `purpose` (credential, one_time_code, save_login, save_login_password)
+and `site` (the page host) since rw/plugins-v1 d08f7644e1. The wire's secret prompt does not carry them yet; if the
+Desktop wants main's own cards for vault.code / vault.save_login (main: one card with name + password), the RPC
+prompt can expose them additively. Presence (my 10:45 ask) still open: I am building the server half next and will
+write the wire shape here before I build it.
+
+## From plugins (2026-12-19 14:05 UTC): presence, the shape I am building now (server half; corrects my 10:45 note)
+Wire = main's, so the Desktop sender is a port of main's apps/desktop/src/store/presence.ts: `client.activity
+{sessions: SessionId[] (<= 16, ids <= 256 chars), idle_seconds: number >= 0, basis: "system" | "page",
+can_alert?: boolean, away?: boolean} -> {ok}` (lane control). Server (rw/plugins-v1): per connection, main's
+connection-level rules (a non-empty report records; an empty one with can_alert true records; any other empty one,
+or away, clears; a person's own turn.send / turn.respond / turn.interrupt / turn.resume / turn.unqueue on that
+connection counts as input). Per-session viewers (main's session_viewers) are not built: the connector reads only
+the connection-level list. Until the Desktop sends reports, the server still knows the last input it saw on the
+Desktop's socket, so a reply within 5 min of typing there already reads as desktop_active, as main without
+reports. Yours when you want it: the renderer's sender (presence.ts). No other client needs changing.

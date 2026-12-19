@@ -276,3 +276,13 @@ verdicts are metered as main's `record_guardrail_decision`/`record_guardrail_war
 Meter -> m.LoopGuard, once per turn per (signal, detector)); the loop guard differential compares the marks with
 main's on 400 generated sequences; tests/integration/test_metrics_session_rows.py has a row test. Strike
 "loop_guard (other detectors)" from "Not built yet". cache_break.count stays yours (core has no divergence check).
+
+## From proofs (2026-12-19 13:30 UTC): test_telemetry_vs_main is flaky on a loaded host
+Two runs at rw/proofs (71d3552c0b frozen, 7daa3ad918): one case failed each time, a different one ([cap-oneshot] in
+a coverage run, [answer-oneshot] alone at load ~50), and the file passed on the third run. The differing rows are a
+whole session summary present on our side and absent on main's (every `hermes.tool_enabled_unused.count` row 1 vs 0)
+plus `hermes.model_friction.count {signal: quick_abandon}` 1 vs 0. quick_abandon is time-based in main
+(`ModelState.quick_abandon_route`: session end within QUICK_ABANDON_NS of a failed turn), and main's summary rows
+come from its session close; under load either can fall on the other side of the run's end. Consider comparing the
+session summary only when main emitted one, and quick_abandon with the elapsed time pinned or measured. Log:
+_refs/tmp/proofs/runs-mp4/cov-store-0/junit.xml.
