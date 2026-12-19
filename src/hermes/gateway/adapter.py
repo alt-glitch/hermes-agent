@@ -25,7 +25,7 @@ A platform is registered as a `PlatformSpec` (data). Its module is imported only
 platform is configured, so a gateway with no platform imports no adapter.
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
@@ -34,11 +34,12 @@ from hermes_plugin.platform import Adapter, Command, Fatal, Sink
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
+    from hermes.gateway.directory import Listed
     from hermes.gateway.listener.server import Handler
     from hermes.gateway.send_rules import Chat, Unclaimed
 
-__all__ = ["Adapter", "Command", "Factory", "Fatal", "ObservesReactions", "PlatformSpec", "ReactionObserver",
-           "SendsAlone", "Sink"]
+__all__ = ["Adapter", "Command", "Factory", "Fatal", "ListsChannels", "ObservesReactions", "PlatformSpec",
+           "ReactionObserver", "SendsAlone", "Sink"]
 
 
 class Bound(Protocol):
@@ -92,6 +93,15 @@ class SendsAlone(Protocol):
     polling, no command menu); `close` ends it. One without it sends only from the running gateway."""
 
     async def open_to_send(self) -> None: ...
+
+
+@runtime_checkable
+class ListsChannels(Protocol):
+    """An adapter that can list the chats it may post to (`main`'s Discord server channels, Slack conversations,
+    an adapter's `list_channels`): the channel directory lists them instead of only the chats seen. None: it
+    cannot now (the chats seen are listed)."""
+
+    async def list_channels(self) -> Sequence[Listed] | None: ...
 
 
 type Factory = Callable[["PlatformSettings", "Home"], Adapter]

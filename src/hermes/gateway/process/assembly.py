@@ -14,7 +14,7 @@ import functools
 import json
 import logging
 import secrets
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -26,7 +26,7 @@ from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway import directory, platforms
-from hermes.gateway.adapter import Fatal, ObservesReactions
+from hermes.gateway.adapter import Fatal, ListsChannels, ObservesReactions
 from hermes.gateway.bots import GatewayDoor, LocalGroups, Waits, drive, lanes, watch
 from hermes.gateway.bots.chain import Chains, settings_of
 from hermes.gateway.bots.rooms import discussion_limits
@@ -493,11 +493,26 @@ async def _directory(runtime: Runtime, due: asyncio.Event) -> None:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(due.wait(), directory.REFRESH_EVERY)
         due.clear()
-        connected = [name for name, served in runtime.platforms.items()
-                     if served.identity is not None and name not in directory.NOT_TARGETS]
-        built = {name: directory.from_chats(await asyncio.to_thread(runtime.router.routes.chats, name))
-                 for name in connected}
+        built: dict[str, list[directory.Listed]] = {}
+        for name, served in list(runtime.platforms.items()):
+            if served.identity is None or name in directory.NOT_TARGETS:
+                continue
+            listed = await _channels(name, served.adapter)
+            built[name] = (list(listed) if listed is not None
+                           else directory.from_chats(await asyncio.to_thread(runtime.router.routes.chats, name)))
         await asyncio.to_thread(directory.write, runtime.home.path, built)
+
+
+async def _channels(name: str, adapter: Adapter) -> Sequence[directory.Listed] | None:
+    """The chats *adapter* says it may post to, when it can list them; a failure is logged and the chats seen are
+    listed instead (`main` warns and goes on)."""
+    if not isinstance(adapter, ListsChannels):
+        return None
+    try:
+        return await adapter.list_channels()
+    except (OSError, ValueError) as error:
+        log.warning("Channel directory: failed to build %s: %s", name, error)
+        return None
 
 
 async def _rpc(runtime: Runtime, home: Home, port: int, peers: Peers | None) -> None:

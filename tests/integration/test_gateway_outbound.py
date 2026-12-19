@@ -89,3 +89,34 @@ def test_the_gateway_lists_the_chats_it_has_talked_with(tmp_path: Path) -> None:
     #                                                       WhatsApp group (main's rule)
     assert directory.resolve(root, "loopback", "alice") == "c1"
     assert directory.resolve(root, "loopback", "team room (dm)") == "c2"
+
+
+def test_an_adapter_that_lists_its_channels_fills_the_directory(tmp_path: Path) -> None:
+    """A platform whose adapter can list the chats it may post to (`ListsChannels`, `main`'s Discord and Slack
+    builders) is listed from that, not from the chats seen; a server channel is named `#name` in `--list`."""
+
+    class Listing(LoopbackAdapter):
+        async def list_channels(self) -> list[directory.Listed]:
+            return [directory.Listed("c7", "general", "channel", guild="Acme")]
+
+    root = tmp_path / "home"
+    root.mkdir()
+
+    async def run() -> None:
+        engine = Agent(root)
+        running = await start(Home.at(root), {"LOOPBACK_ALLOW_ALL_USERS": "true",
+                                               "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")},
+                              {"loopback": {}}, {"loopback": {}}, engine=engine,
+                              adapters={"loopback": Listing(bot="b")})
+        try:
+            await until_async(lambda: (root / directory.DIRECTORY).exists())
+        finally:
+            await stop(running)
+            running.runtime.app.services.live.join(timeout=5)
+            engine.db.close()
+
+    asyncio.run(run())
+    written = json.loads((root / directory.DIRECTORY).read_text())
+    assert written["platforms"] == {"loopback": [
+        {"id": "c7", "name": "general", "type": "channel", "thread_id": None, "guild": "Acme"}]}
+    assert directory.resolve(root, "loopback", "Acme/general") == "c7"
