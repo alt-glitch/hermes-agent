@@ -39,6 +39,8 @@ class TerminalPolicy:
     temp_dir: str = ""
     timeout: int = 180
     max_foreground_timeout: int = 600
+    background_on_timeout: bool = False             # a foreground command still running at its timeout goes on in
+                                                    # the background instead of being cut (harness 53; not in main)
     daemon_term_grace_seconds: float = 2.0
     env_passthrough: tuple[str, ...] = ()
     local_persistent: bool = True
@@ -61,6 +63,11 @@ class TerminalPolicy:
     docker_shm_size: str = "1g"
     docker_run_as_host_user: bool = False
     docker_snap_compat: bool = False
+    docker_shared_container_key: str = ""           # trusted profiles sharing one container (`main` #84671)
+    docker_persist_across_processes: bool = True    # False: a conversation never reuses an earlier one's container
+    sync_back_max_bytes: int = 2147483648           # the largest archive a remote sandbox's copy brings back
+    shell_init_files: tuple[str, ...] = ()          # sourced into the login snapshot (local); none: the defaults
+    auto_source_bashrc: bool = True                 # the defaults: ~/.profile, ~/.bash_profile, ~/.bashrc
     ssh_host: str = ""
     ssh_user: str = ""
     ssh_port: int = 22

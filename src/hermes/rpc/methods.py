@@ -1235,11 +1235,28 @@ class PetEntry:
     slug: str
     name: str
     installed: bool
+    sheet_url: str = ""
+    """A gallery pet's sprite sheet on Petdex ("" once installed): `pets.thumb` draws its idle frame from it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PetGallery:
     pets: tuple[PetEntry, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetThumbRef:
+    slug: str
+    url: str = ""
+    """A gallery pet's `sheet_url`; only a Petdex download address is fetched."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetThumb:
+    slug: str
+    data_uri: str
+    """The idle frame as a PNG data URI ("" when there is no readable sheet): same-origin, so the window's content
+    policy and Petdex's hotlink rules never block it (main's pet.thumb)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1296,6 +1313,7 @@ PETS_LIST = Method("pets.list", PetQuery, PetGallery, "Installed pets and option
 PETS_SELECT = Method("pets.select", PetSelection, PetGallery, "Manage an installed pet.", Lane.WRITE,
                      (ev.ConfigChanged,))
 PETS_READ = Method("pets.read", PetAsset, PetFile, "Load an installed sprite sheet or its export archive.")
+PETS_THUMB = Method("pets.thumb", PetThumbRef, PetThumb, "A pet's idle frame for the picker.")
 
 
 # Config and secrets.
@@ -2278,6 +2296,13 @@ class BillingState:
     """A scheduled downgrade's tier ("" when none); `subscription.resume` clears it, or a cancellation."""
     pending_at: str = ""
     cancellation_effective_at: str = ""
+    monthly_spent_usd: str | None = None
+    """Spent against `monthly_cap_usd` this month (main's monthlyCap.spentThisMonthUsd)."""
+    monthly_cap_default: bool = False
+    """The cap is the Portal's default ceiling, not one the account set (main's isDefaultCeiling)."""
+    org_id: str = ""
+    """The account's organisation id ("" when unknown): the Portal's manage-subscription page takes it (main's
+    org_id)."""
 
 
 BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",
@@ -2968,6 +2993,9 @@ VOICE_LIVE_STATUS = Method("voice.live_status", Empty, vt.LiveVoiceStatus,
                            "The profile's live voice mode and credential readiness.")
 VOICE_LIVE_SESSION = Method("voice.live_session", vt.LiveVoiceOffer, vt.LiveVoiceAnswer,
                             "Exchange a WebRTC offer for a live voice answer.", Lane.WRITE)
+VOICE_ELEVENLABS_VOICES = Method("voice.elevenlabs_voices", Empty, vt.ElevenLabsVoices,
+                                 "The ElevenLabs account's voices for the voice picker; the key stays here.",
+                                 Lane.PLUGIN)
 WAKE_CONTROL = Method("wake.control", vt.WakeControl, vt.WakeStatus,
                       "Start, feed or stop the profile's on-device wake word listener.", Lane.WRITE)
 CONNECTORS_LIST = Method("connectors.list", cn.ConnectorQuery, cn.ConnectorList,
@@ -2990,8 +3018,12 @@ MCP_ADD = Method("mcp.add", mt.AddMcp, Ok, "Add a new MCP server.", Lane.WRITE, 
 MCP_ENABLE = Method("mcp.enable", mt.EnableMcp, Ok, "Enable or disable an MCP server.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_FILTER = Method("mcp.filter", mt.FilterMcp, Ok, "Choose an MCP server's tools.", Lane.WRITE, (ev.ConfigChanged,))
 MCP_REMOVE = Method("mcp.remove", mt.McpRef, Ok, "Remove an MCP server and tokens.", Lane.WRITE, (ev.ConfigChanged,))
-MCP_PROBE = Method("mcp.probe", mt.McpRef, mt.McpProbe, "Connect once and list an MCP server's tools.", Lane.PLUGIN)
-MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
+MCP_PROBE = Method("mcp.probe", mt.ProbeMcp, mt.McpProbe,
+                   "List an MCP server's tools: from an open conversation's live connection, else connect once.",
+                   Lane.PLUGIN)
+MCP_LOGIN = Method("mcp.login", mt.StartMcpSignIn, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
+MCP_LOGIN_CALLBACK = Method("mcp.login.callback", mt.McpSignInCallback, mt.McpSignIn,
+                            "Relay a browser redirect the client caught into a started MCP sign-in.", Lane.PLUGIN)
 MCP_LOGIN_POLL = Method("mcp.login.poll", mt.McpSignInRef, mt.McpSignIn, "Whether a started MCP sign-in came back.")
 MCP_LOGIN_CANCEL = Method("mcp.login.cancel", mt.McpSignInRef, mt.McpSignIn,
                           "Cancel an MCP sign-in still waiting for the browser.", Lane.CONTROL)
@@ -3074,7 +3106,7 @@ METHODS: tuple[Method, ...] = (
     SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_PRUNE, SESSION_FOLLOW, SESSION_UNFOLLOW,
     TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESUME, TURN_RESPOND,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_PLAN, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
-    PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
+    PETS_LIST, PETS_SELECT, PETS_READ, PETS_THUMB, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     METRICS_STATUS, METRICS_SET, METRICS_SLASH_COMMAND, METRICS_STARTUP,
     METRICS_FEATURE_USE, METRICS_FRICTION, METRICS_ONBOARDING, METRICS_LONG_FRAMES,
@@ -3116,11 +3148,12 @@ METHODS: tuple[Method, ...] = (
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_BROWSE, FILES_PREVIEW, FILES_DOWNLOAD, FILES_RENAME,
     ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, ATTACHMENTS_PREVIEW,
     VOICE_TRANSCRIBE, VOICE_SPEAK,
-    VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
+    VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, VOICE_ELEVENLABS_VOICES, WAKE_CONTROL,
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
     CONNECTORS_TOOLS, CONNECTORS_POLICY,
     TERMINAL_BACKENDS, TERMINAL_BACKEND_SELECT,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGIN_POLL, MCP_LOGIN_CANCEL,
+    MCP_LOGIN_CALLBACK,
     MCP_LOGOUT, MCP_SET_KEY, MCP_STATUS,
     PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,

@@ -6,8 +6,9 @@ Scratch `/home/dev/workspaces/_refs/tmp/desktop-host/`. Brief: `briefs/WORKER-v1
 A fresh agent resumes from this file plus `git log rw/desktop-host`.
 
 ## STATUS (progress bars)
-- Merge points: MP3 at 7706386e0e is the latest complete one; MP4 at f865b40726 HELD on its host E2E (s4i) and the full suite.
-- IPC ledger (2026-12-19 12:35 UTC, f865b40726): 307/307 rows; kept 137, merged 98, missing 72; basis read/test 234,
+- Merge points: MP3 at 7706386e0e is the latest complete one; MP4 at 2b79509675 is HELD on an intermittent E2E failure
+  (stream throttle suspected) and the full suite.
+- IPC ledger (2026-12-19 14:10 UTC, 2b79509675): 307/307 rows; kept 137, merged 98, missing 72; basis read/test 234,
   guess 0; UNPROVEN_AT_MOST 72 (= guess + missing; only goes down). CAUTION: 95 rows moved to read:main
   in bulk (ffc9fa23df, d97e7cba5d) were LOCATED in main (file:line) with 0-3 lines read; the follow-up pass read
   ~15 of them fully and found 4 real gaps (openExternal device paths, attach cap, Start anyway hold id, fs:reveal ~).
@@ -99,28 +100,33 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
   same). Untestable on this host.
 
 ## Merge points (newest first)
-- MP4 HELD at f865b40726 until the host E2E at f865b40726 (e2e/s4i-host.log) is green: every green app/windows/browser
-  run this session had 48d5001525 in; the two runs without it (s4d 206/1, s4e 212/4, at 69c8..53ba) had "no reply to
-  Runtime.evaluate" on NEW windows. The revert message's "they were load" is NOT established. If s4i repeats those,
-  split the guard: skip the register-time call only vs skip the show/hide calls only, and compare where main
-  registers (main.ts:11584/11675/11790/12452/13056, after creation) with onAppWindow at construction.
-  (integration 25c222ef28 merged at 2f69be8dfb; unchanged since).
-  Full suite: pending (fs-s4 still queued from 08:41Z; both slots held by other workers all session).
-  checks.sh at f865b40726 (tmp/desktop-host/checks-s4e.log): ty, ruff, boundaries, patterns clean; slop 0 rose; py types
-  0 over; just typecheck/lint/fmt-check 0; just types 3 rows over = integration's own (renderer casts 45/42, record
-  15/11, jsonParse 9/8; unchanged since MP2, none from this branch). Desktop host property+integration 741/0 and
-  renderer property 442/0 at 032a09797e (since then: ledger rows, a doc comment, the revert; stream-throttle property
-  5/0 at f865b40726).
-  E2E: s4h (snapshot 2cb6151312, 11:10Z): app + uninstall + windows + browser + notifications + workspace +
-  update-hold 221/1, renderer set (f12, uninstall, edit-context, clipboard-paste) 5/0. The 1 (workspace quit test,
-  "no reply to Runtime.evaluate") was MY regression from 48d5001525, bisected (e2e/s4h-bis-*.log: good at a4785ae564,
-  8ac17c751c, ac873e37ee, 6628f98db2) and reverted in f865b40726: workspace.test 4/0 at f865b40726 (e2e/s4i-ws.log,
-  load 161).
-  Slices since MP3: links open as main does (the app's own navigation goes through the opener b5b54d03f3; device
-  paths refused, and a chat or terminal link that fails now shows its address 4a29453070), a chosen project folder is
-  created (b1bad6c53f), reveal expands ~ and ignores a missing path (14078b1003), remote attach cap 256 MB
-  (1c2c0c769c), Start anyway is bound to the hold the user saw (032a09797e), ledger unproven 244 -> 72 (0 guesses; see
-  the STATUS caution about the bulk rows).
+- MP4 HELD at 2b79509675 (= de074ae105 + integration 3f8e17d5ec merged 13:30Z, 34 desktop files from other workers).
+  Held on: an intermittent E2E failure and the full suite (fs-s4 queue never got a slot today).
+  Green evidence: checks.sh at 2b79509675 (tmp/desktop-host/checks-s4f.log): all clean except just types 1 row over
+  (renderer casts 45/42, integration's own: unchanged since MP2, none from this branch). Desktop host
+  property+integration 757/0, renderer property 458/0. At de074ae105 (before the merge): host E2E 222/0 (app,
+  uninstall, windows, browser, notifications, workspace, update-hold; e2e/s4i-host.log, load 32) and renderer set
+  5/0 (s4i-r.log). At 2b79509675: host E2E + connections 230/1 (s4j-host.log), renderer set 5/0 (s4j-r.log).
+  THE OPEN PROBLEM: about one test in four runs fails with "no reply to Runtime.evaluate": a page evaluate on a new
+  or quitting app never answers. Seen in s4d, s4e, s4h (workspace quit; bisected to 48d5001525, reverted f865b40726)
+  and s4j (app.test 'quitting' tests). Experiments on the snapshot with `app.test -t quitting`
+  (e2e/s4j-*.log; the snapshot was rebuilt clean afterwards):
+  - registration as committed: 1 failure in 4 runs (plus 1 in the s4j full run and 1 in s4j-app3)
+  - StreamThrottle.register never called (onAppWindow off): 0 failures in 4 runs
+  - register without its first apply: 2 failures in 5 runs
+  - 48d5001525 (apply only on change): workspace quit test failed every time
+  This points at 8ac17c751c's setBackgroundThrottling calls during window life or quit, but the evidence is thin.
+  main calls the same API unconditionally (stream-throttle.ts:97-113, register right after construction).
+  Slices since MP3:
+  - links open as main does: the app's own navigation goes through the opener (b5b54d03f3); device paths are refused;
+    a chat or terminal link that fails shows its address and Copy link; anchors, relative links and custom schemes
+    stay quiet (4a29453070, de074ae105)
+  - choosing a project folder creates it (b1bad6c53f)
+  - reveal expands ~ and ignores a missing path (14078b1003)
+  - attaching a file to a remote backend uses the 256 MB cap (1c2c0c769c)
+  - Start anyway applies only to the hold the user saw (032a09797e)
+  - 48d5001525 reverted (f865b40726)
+  - ledger unproven 244 -> 72: 0 rows left as guess, but about 80 read:main rows were only located (see STATUS)
 - MP3 at 7706386e0e (= 48d5001525 + ledger rows; integration d2b7a2f0f0 merged, unchanged since). Supersedes MP2.
   Full suite: pending (fs-s4 queued from snapshot fswt at 8ac17c751c; both slots held by users/shipping since
   08:41Z; the integration batch run is the evidence per LEAD-1215 item 1).
@@ -237,9 +243,16 @@ A fresh agent resumes from this file plus `git log rw/desktop-host`.
   0ab62b8949 flash). Reproduced 326ce363a3 on Electron 44 here: a service that never answers Notify froze the
   main process 26.2 s (tmp/desktop-host/repro-notify).
 
-## Next (2026-12-19 12:35 UTC)
-- Lesson from 48d5001525: a guess at a load flake made a real regression. Keep stream-throttle exactly main's
-  (unconditional setBackgroundThrottling on register and on each visibility event).
+## Next (2026-12-19 14:10 UTC)
+- FIRST: the intermittent "no reply to Runtime.evaluate" (MP4). Next experiments, 8+ runs each of
+  `app.test -t quitting` plus workspace.test on the snapshot (patch e2ewt only; restore with git and rebuild):
+  (a) skip apply on 'hide' while not busy, (b) apply from 'ready-to-show' instead of construction,
+  (c) leave out the disable-renderer-backgrounding switch, (d) the a4785ae564 baseline, to measure the harness's own
+  flake rate. Also check whether main's own E2E drives pages through CDP while windows are hidden. Fix only on a
+  clear split. Lesson from 48d5001525: a guess at a load flake made a real regression.
+- e2e-when-free.sh / r-e2e.sh now skip Electron helper processes (--type=) whose browser has died: worker w0 left
+  orphaned gpu/utility processes, reparented to systemd and 50+ min old, which blocked every quiet check.
+  They are not mine, so I left them running. The lead may want to tell w0.
 - Full suite: read tmp/desktop-host/fs-s4/ when the fs-s4 queue runs (it is queued at 8ac17c751c; queue a newer one
   at f865b40726 once a slot frees).
 - E2E at 2cb6151312 (s4h) covered app.test (settings.set projectDir, shell.reveal ~, backend.startAnyway pid),
@@ -367,3 +380,8 @@ listener.redirectUri, awaits the provider redirect, relays code/state/iss). Coul
 `mcpOAuth.listen` -> {redirectUri, id} and a push or invoke that yields the captured query once, closing the
 socket; timeout/cancel closes it)? Tell me its name here and I wire capabilities/mcp.tsx to use it when the
 backend is remote.
+
+## From integration (W0, 2026-12-19 14:55 UTC): orphaned Electron helpers of yours
+Four Electron --type= helpers from tmp/desktop-host/e2ewt (ppid systemd, ~52 min old: pids 2663135, 2663138,
+2666584, 2666588) are still running; they block every worker's "no live Electron" wait. Please reap them and make
+the harness reap its helpers on exit (LEAD-1215 item 7). My waiter now ignores --type= helpers.

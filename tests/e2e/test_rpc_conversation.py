@@ -1064,14 +1064,14 @@ def test_voice_record_transcribes_one_take_and_stop_ends_a_long_one(world: Any, 
     assert peer.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": False}
 
     monkeypatch.setenv("FAKE_MICROPHONE", "forever")
-    opened = home / "opened"
-    monkeypatch.setenv("FAKE_MICROPHONE_OPENED", str(opened))
+    spoke = home / "spoke"
+    monkeypatch.setenv("FAKE_MICROPHONE_SPOKE", str(spoke))
     forever, _ = stdio(None)
     take = forever.request("voice.record", {"action": "start"})
     second = forever.request("voice.record", {"action": "start"})
     forever.pump(lambda: second in forever.replies, timeout=60)
     assert forever.replies[second]["result"]["outcome"] == {"kind": "busy"}
-    until(opened.exists, timeout=60)
+    until(spoke.exists, timeout=60)   # the take has voice to transcribe (a shuffled run stopped it at the open)
     assert forever.call("voice.record", {"action": "stop"})["outcome"] == {"kind": "stopped", "running": True}
     forever.pump(lambda: take in forever.replies, timeout=60)
     assert forever.replies[take]["result"]["outcome"] == {"kind": "heard", "text": "turn on the lights"}
