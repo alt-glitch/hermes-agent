@@ -10,8 +10,10 @@ ends its conversation with its process.
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from tests.e2e import fake_provider
@@ -104,3 +106,29 @@ def test_a_one_shot_ends_its_conversation(tmp_path: Path) -> None:
         model.server_close()
     assert done.returncode == 0, done.stderr
     assert [reason for _id, reason in heard(home)] == ["closed"]
+
+
+def test_deleting_from_the_command_line_tells_the_plugins_once(tmp_path: Path) -> None:
+    """`hermes sessions delete` in a profile with plugins (every one of the operator's homes has some) deletes and
+    tells them the conversation ended, as the RPC server's delete does; it used to refuse as "not in this build"."""
+    home, env, model = profile(tmp_path, 2)
+    hermes = str(Path(sys.executable).with_name("hermes"))
+
+    def run(*argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([hermes, *argv], env=env, cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=120, check=False)
+
+    try:
+        for _ in range(2):
+            assert run("-z", "Hi.").returncode == 0
+    finally:
+        model.shutdown()
+        model.server_close()
+    ended = heard(home)
+    first, second = (sid for sid, _reason in ended)
+    done = run("sessions", "delete", first, "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.strip() == f"Deleted session '{first}'."
+    assert heard(home)[len(ended):] == [[first, "deleted"]]
+    with closing(sqlite3.connect(home / "state.db")) as db:
+        assert {row[0] for row in db.execute("SELECT id FROM sessions")} == {second}
