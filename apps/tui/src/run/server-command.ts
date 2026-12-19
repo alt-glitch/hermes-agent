@@ -25,6 +25,8 @@ export interface ServerCommandHost {
   /** The commands offered changed (`/reload skills`): list them again for completion. */
   relist(): void
   quit(): void
+  /** What a bare `/help` adds after the registry's answer: this terminal's own commands and keys. */
+  helpTail(): string
   checkDisk(): void
   open(id: SessionId): Promise<void>
   /** A conversation the command is still creating (no row to read yet), followed as a new one. */
@@ -49,8 +51,12 @@ export async function serverCommand(host: ServerCommandHost, line: string): Prom
   if (/^\/autoprune(?:\s|$)/i.test(line)) host.checkDisk()
   // The user asked for this text: a long answer (/help, /config) goes into the transcript in full, where it
   // scrolls like any message; a short one is a notice above the composer (designer #30).
-  if (result.output.split('\n').length > NOTICE_LINES) host.print(result.output)
-  else if (result.output !== '') host.notice(result.output)
+  const output =
+    /^\/help\s*$/i.test(line) && result.output !== ''
+      ? result.output.trimEnd() + '\n' + host.helpTail()
+      : result.output
+  if (output.split('\n').length > NOTICE_LINES) host.print(output)
+  else if (output !== '') host.notice(output)
   applyEffect(host, result.effect)
   if (result.session !== null && result.session !== host.sessionId()) {
     const target = result.session

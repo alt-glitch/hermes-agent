@@ -211,6 +211,9 @@ function details(host: ClientHost, word: string): void {
   host.cycleDetails(level)
 }
 
+/** The exit code that asks the launcher to run `hermes update` (main's main_tui_launch). */
+const UPDATE_EXIT = 42
+
 export const CLIENT: Readonly<Record<string, ClientCommand>> = {
   quit: command('Exit Hermes', host => host.quit(0), '', ['exit']),
   new: command('Start a new conversation', (host, title) => startNew(host, 'new', title), '[title]', [
@@ -218,6 +221,11 @@ export const CLIENT: Readonly<Record<string, ClientCommand>> = {
   ]),
   clear: command('Clear the screen and start a new conversation', host => startNew(host, 'clear', '')),
   setup: command('run full setup wizard (launches `hermes setup`)', (host, args) => setup(host, args)),
+  // main's Ink /update: say so, then exit 42; the launcher becomes `hermes update` (the server never sees it)
+  update: command('update Hermes Agent to the latest version (exits TUI)', host => {
+    host.note('info', host.strings().t('slashCmd.core.update.exiting'))
+    setTimeout(() => host.quit(UPDATE_EXIT), 100) // the line is drawn before the screen goes, as main
+  }),
   ps: command('Background processes and delegated agents', host => host.openWork('processes')),
   agents: command('Delegated agents, every level', host => host.openWork('agents')),
   sessions: command('Browse and search conversations', host => host.openSessions()),

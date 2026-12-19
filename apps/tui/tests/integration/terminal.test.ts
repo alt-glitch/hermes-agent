@@ -374,16 +374,23 @@ describe('the new terminal UI against the real backend', () => {
     expect(sent).toContain('pasted line 11')
   }, 60_000)
 
-  test('a slash command the server runs shows its output', async () => {
-    const { pty } = await start('help', [{ text: 'the model answered' }])
+  test('a slash command the server runs shows its output; a bare /help ends with the keys', async () => {
+    const { world, pty } = await start('help', [{ text: 'the model answered' }])
     await waitFor(pty, '● ')
     await type(pty, '/help\r')
-    await waitFor(pty, /· .+/)
-    // A command is run, never sent to the model as a message (Enter on an open completion list once was).
-    await Bun.sleep(1500)
-    expect(await text(pty)).not.toContain('the model answered')
+    // The registry's answer, then this terminal's own section and keys (main's Ink /help: "TUI", "Hotkeys").
+    await waitFor(pty, /\{!<cmd>\} +- interpolate shell output inline/)
+    const shown = await text(pty)
+    expect(shown).toMatch(/── Hotkeys ──\s*\n\s*Ctrl\+C +- clear draft/)
     // Asked-for text is printed in full (into the transcript), never folded behind `… N more lines`.
-    expect(await text(pty)).not.toContain('more lines')
+    expect(shown).not.toContain('more lines')
+    // A command is run, never sent to the model as a message (Enter on an open completion list once was): the one
+    // request the model sees is the message typed after it.
+    await type(pty, 'hello\r')
+    await waitFor(pty, 'the model answered')
+    const sent = (await Bun.file(join(world.root, 'requests.jsonl')).text()).trim().split('\n')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).not.toContain('/help')
   }, 60_000)
 
   test('Ctrl+R finds an earlier prompt and Enter puts it in the composer', async () => {

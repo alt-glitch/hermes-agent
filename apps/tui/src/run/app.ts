@@ -49,6 +49,7 @@ import { MouseSelection } from './select'
 import { runCommand, serverCommand, type ServerCommandHost } from './server-command'
 import { Conversation } from './conversation'
 import { signalOf } from '../views/turn'
+import { helpTail } from '../views/help'
 import { Reports, sessionReport } from './reports'
 import { NO_CHROME, type Chrome } from './chrome'
 import { InlineScrollback } from './inline'
@@ -702,6 +703,7 @@ export class TerminalApp {
     reread: () => void this.readProfile(),
     relist: () => void this.palette.list(this.backend.client).then(() => this.render()),
     quit: () => this.quit(0),
+    helpTail: () => helpTail(this.strings),
     checkDisk: () => this.checkDisk(),
     open: id => this.chat.open(id),
     adopt: id => this.chat.adopt(id),

@@ -110,6 +110,27 @@ def test_setup_runs_this_installs_wizard_in_the_terminal_and_comes_back(world: W
         assert term.wait_exit(30) in (0, 130)
 
 
+@needs_ui
+def test_update_leaves_the_ui_and_runs_this_installs_hermes_update(world: World) -> None:
+    """`/update` (main's Ink core.ts `update` + main_tui_launch's exit 42): the UI says it is leaving, exits 42, and the
+    launcher prints main's line and becomes `hermes update` with no chat flags; no resume epilogue. The home says it
+    is managed, so the update refuses (main's words) instead of touching this checkout."""
+    (world.home / ".managed").write_text("nixos\n")
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60)
+        term.type("/update")
+        term.press("enter")
+        term.wait_text("exiting TUI to run update...", timeout=30)
+        code = term.wait_exit(60)
+        after = term.raw[term.raw.rfind(b"\x1b[?1049l"):].decode("utf-8", "replace").replace("\r\n", "\n")
+    assert "\n\u2624 Launching update...\n" in after, after
+    assert after.rstrip().endswith("Cannot update Hermes Agent: this Hermes installation is managed by nixos.\n"
+                                   "Use your package manager to upgrade or reinstall Hermes."), after
+    assert "Resume this session" not in after
+    assert code == 2, "the launcher became `hermes update`: this is its refusal's exit code, not the UI's 42"
+    assert world.leftovers() == []
+
+
 def _no_ui(world: World, *argv: str) -> tuple[int, str]:
     with Terminal.spawn([str(NEW), *argv], env=world.env, cwd=world.work, columns=100, lines=30) as term:
         code = term.wait_exit(30)

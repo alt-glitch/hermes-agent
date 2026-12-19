@@ -29,6 +29,10 @@ const EN = {
   'hints.killLine': 'kill to line start / end (repeat across lines)',
   'hints.newline': 'insert newline',
   'hints.shell': 'run a shell command (e.g. !ls, !git status)',
+  'hints.interpolate': 'interpolate shell output inline (e.g. "branch is {!git branch --show-current}")',
+  'slashCmd.core.help.tuiSection': 'TUI',
+  'slashCmd.core.help.detailsGlobal': 'set global agent detail visibility mode',
+  'slashCmd.core.help.fortune': 'show a random or daily local fortune',
   'slashCmd.core.clear.switchSessions': 'switch sessions',
   'slashCmd.core.clear.newSessionStarted': 'new session started',
   'slashCmd.core.clear.previousKeptRunning':
@@ -145,6 +149,7 @@ const EN = {
   'slashCmd.core.battery.statusNoBattery': 'battery indicator {0} — no battery detected on this machine',
   'slashCmd.core.battery.state': 'battery indicator {0}',
   'slashCmd.core.battery.usage': 'usage: /statusbar battery [on|off|status]',
+  'slashCmd.core.update.exiting': 'exiting TUI to run update...',
   'slashCmd.core.mouse.usage': 'usage: /mouse [on|off|toggle|wheel|buttons|all]',
   'slashCmd.core.mouse.tracking': 'mouse tracking {0}',
   'session.handoff.launching': 'launching `hermes {0}`…',
