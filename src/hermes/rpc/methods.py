@@ -1162,11 +1162,28 @@ class PetEntry:
     slug: str
     name: str
     installed: bool
+    sheet_url: str = ""
+    """A gallery pet's sprite sheet on Petdex ("" once installed): `pets.thumb` draws its idle frame from it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PetGallery:
     pets: tuple[PetEntry, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetThumbRef:
+    slug: str
+    url: str = ""
+    """A gallery pet's `sheet_url`; only a Petdex download address is fetched."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetThumb:
+    slug: str
+    data_uri: str
+    """The idle frame as a PNG data URI ("" when there is no readable sheet): same-origin, so the window's content
+    policy and Petdex's hotlink rules never block it (main's pet.thumb)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1223,6 +1240,7 @@ PETS_LIST = Method("pets.list", PetQuery, PetGallery, "Installed pets and option
 PETS_SELECT = Method("pets.select", PetSelection, PetGallery, "Manage an installed pet.", Lane.WRITE,
                      (ev.ConfigChanged,))
 PETS_READ = Method("pets.read", PetAsset, PetFile, "Load an installed sprite sheet or its export archive.")
+PETS_THUMB = Method("pets.thumb", PetThumbRef, PetThumb, "A pet's idle frame for the picker.", Lane.PLUGIN)
 
 
 # Config and secrets.
@@ -3002,7 +3020,7 @@ METHODS: tuple[Method, ...] = (
     SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_PRUNE, SESSION_FOLLOW, SESSION_UNFOLLOW,
     TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESUME, TURN_RESPOND,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_PLAN, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
-    PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
+    PETS_LIST, PETS_SELECT, PETS_READ, PETS_THUMB, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     METRICS_STATUS, METRICS_SET, METRICS_SLASH_COMMAND, METRICS_STARTUP,
     METRICS_FEATURE_USE, METRICS_FRICTION, METRICS_ONBOARDING, METRICS_LONG_FRAMES,
