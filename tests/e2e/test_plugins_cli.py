@@ -9,8 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 HERMES = Path(sys.executable).with_name("hermes")
 
 MANIFEST = """\
@@ -120,9 +118,8 @@ def test_validate_and_doctor(tmp_path: Path) -> None:
     assert bad.returncode == 1 and "plugin.requires_hermes" in bad.stdout
 
 
-@pytest.mark.parametrize("argv", [(), ("--cli",)], ids=["terminal-ui", "classic"])
-def test_a_plugin_slash_command_in_the_chat_repl(tmp_path: Path, argv: tuple[str, ...]) -> None:
-    from tests.e2e.repl_pty import Terminal
+def test_a_plugin_slash_command_in_the_chat_repl(tmp_path: Path) -> None:
+    from tests.e2e.repl_pty import IDE_VARIABLES, Terminal
 
     home = tmp_path / "home"
     home.mkdir()
@@ -138,9 +135,9 @@ def test_a_plugin_slash_command_in_the_chat_repl(tmp_path: Path, argv: tuple[str
                                       "  base_url: http://127.0.0.1:9/v1\n"
                                       "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n"
                                       "    offer_version: 2\n")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", *IDE_VARIABLES))}
     env.update(HERMES_HOME=str(home), NO_COLOR="1", OPENAI_API_KEY="sk-fake")
-    with Terminal.spawn([str(HERMES), *argv], env=env, cwd=tmp_path, columns=100, lines=30) as term:
+    with Terminal.spawn([str(HERMES)], env=env, cwd=tmp_path, columns=100, lines=30) as term:
         term.wait_text(chr(0x276F), timeout=120, screen_only=True)  # the composer glyph
         term.wait_idle(800, timeout=60)
         term.type("/shout hello there", per_key=0.01)

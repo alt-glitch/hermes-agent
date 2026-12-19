@@ -20,7 +20,7 @@ from threading import Event
 
 import pytest
 from tests.e2e import fake_provider
-from tests.e2e.repl_pty import Terminal
+from tests.e2e.repl_pty import IDE_VARIABLES, Terminal
 
 TURN_ENDED = re.compile(r"\u2713 [\d.]+s")  # an answered turn's end row: `✓ 0.4s · 5 out`
 
@@ -58,7 +58,7 @@ def chat(root: Path, script: list[dict], argv: tuple[str, ...] = ()) -> Iterator
     (home / "config.yaml").write_text(
         f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n{ANSWERED}")
     (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON", *IDE_VARIABLES))}
     env.update(HERMES_HOME=str(home), HOME=str(root), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                TZ="UTC", HERMES_NO_UPDATE_CHECK="1")
     try:
@@ -151,6 +151,25 @@ def test_a_destructive_command_asks_first(tmp_path: Path) -> None:
         term.wait_text("Start a new session?", timeout=30, screen_only=True)
         term.type("y")
         term.wait_text("new session started", timeout=30, screen_only=True)
+
+
+def test_no_and_tell_hermes_denies_the_command_and_steers_the_turn(tmp_path: Path) -> None:
+    """main Ink's fifth approval row (#25693): the command is not run, and what the person typed instead reaches
+    the model in the same turn."""
+    (tmp_path / "work" / "scratch-dir").mkdir(parents=True)
+    script = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf scratch-dir"}}]},
+              {"text": "Moved it to the trash."}]
+    for session in chat(tmp_path, script):
+        term = session.term
+        session.send("clean up")
+        term.wait_text("waiting for your answer", timeout=60, screen_only=True)
+        term.type("5")
+        term.wait_text("type what Hermes should do instead", timeout=30, screen_only=True)
+        session.send("move it to the trash instead")
+        term.wait_text("Moved it to the trash.", timeout=60, screen_only=True)
+        assert (tmp_path / "work" / "scratch-dir").is_dir()  # denied: never ran
+        assert len(session.requests()) == 2  # the same turn: the steer joined it, no second turn was started
+        assert "move it to the trash instead" in json.dumps(session.requests()[-1]["messages"])
 
 
 def test_slash_skills_stack_once_in_a_real_turn_without_echoing_their_contents(tmp_path: Path) -> None:

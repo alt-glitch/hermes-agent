@@ -21,7 +21,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import CorruptFile, update_json
 from hermes.core.scalars import parse_bool
 from hermes.plugins.resources import release_root
-from hermes.plugins.scope import CORE_ERA, left_out, plugin_id
+from hermes.plugins.scope import left_out, plugin_id
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -100,20 +100,20 @@ def has_any(home: Home) -> bool:
                 return True
     except OSError:
         pass
-    return bool(enabled_bundled(home)) or any(n in CORE_ERA.values() and port_of(n) for n in enabled_names(home))
+    return bool(enabled_bundled(home)) or any(port_of(n) for n in enabled_names(home))
 
 
-def enabled_names(home: Home) -> tuple[str, ...]:
-    """The plugin ids the profile's `plugins.enabled` names, core-era keys read as the plugin they became (an
-    unreadable config names none)."""
+def enabled_names(home: Home, key: str = "enabled") -> tuple[str, ...]:
+    """The plugin ids the profile's `plugins.enabled` (or *key*: `disabled`) names, core-era keys read as the plugin
+    they became (an unreadable config names none)."""
     try:
         section = ConfigStore(home.path).user().get("plugins")
     except (Unreadable, OSError):
         return ()
-    enabled = section.get("enabled") if isinstance(section, dict) else None
-    if not isinstance(enabled, list):
+    listed = section.get(key) if isinstance(section, dict) else None
+    if not isinstance(listed, list):
         return ()
-    return tuple(dict.fromkeys(plugin_id(name) for name in enabled if isinstance(name, str)))
+    return tuple(dict.fromkeys(plugin_id(name) for name in listed if isinstance(name, str)))
 
 
 def enabled_bundled(home: Home) -> tuple[str, ...]:
@@ -236,16 +236,18 @@ def scan(home: Home, environ: Mapping[str, str], cwd: Path | None = None) -> tup
 
 
 def _named_only(home: Home, seen: set[str]) -> list[Found]:
-    """What `plugins.enabled` names with nothing installed under that id: the port a core-era key became (`main`
-    installed that plugin on upgrade, `google_meet` -> `google-meet`), or a left-out plugin, listed with why."""
+    """What `plugins.enabled` or `plugins.disabled` names with nothing installed under that id: a shipped port,
+    loaded from this build (a core-era key's plugin, `google_meet` -> `google-meet`, which `main` installed on
+    upgrade; a catalog default this build enabled, `installation.defaults`), or a left-out plugin, listed with
+    why. A disabled port stays listed so `hermes plugins enable` finds it again."""
     out = []
-    became = set(CORE_ERA.values())
-    for name in enabled_names(home):
+    disabled = enabled_names(home, "disabled")
+    for name in dict.fromkeys((*enabled_names(home), *disabled)):
         if name in seen or not _candidate(name):
             continue
-        if name in became and (port := port_of(name)) is not None and (found := read(port, Origin.PORT)) is not None:
+        if (port := port_of(name)) is not None and (found := read(port, Origin.PORT)) is not None:
             out.append(found)
-        elif reason := left_out(name):
+        elif name not in disabled and (reason := left_out(name)):
             out.append(Found(name, plugins_root(home) / name, Origin.USER, None, (reason,), left_out=True))
     return out
 

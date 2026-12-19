@@ -204,12 +204,27 @@ class Platform:
         return self.enabled is not None or bool(self.home_env or self.home)
 
 
+EFFORT_LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+"""(1.6) The reasoning levels a provider's `efforts` may list (`hermes model` adds "Disable reasoning" itself)."""
+
+
 @dataclass(frozen=True, slots=True)
 class ModelProvider:
     """A model provider: an endpoint speaking one of Hermes' wires (`wire`, `base_url`, keyed by `key_env`),
     or, from API 1.1, the plugin's own `transport(call) -> chunks` (`hermes_plugin.provider`). `aliases` maps
     a name users type to the id sent; `env` names variables a transport may pass to programs it starts;
-    `sign_in` and `refresh` are its sign-in flow and token refresh (the credential is kept by Hermes)."""
+    `sign_in` and `refresh` are its sign-in flow and token refresh (the credential is kept by Hermes).
+    (1.6) `names`: other spellings of the provider's id, read wherever Hermes reads a provider name
+    (`model.provider`, `hermes auth`); `status` and `sign_out` word `hermes auth status|logout|disconnect`;
+    `keys`: the API key variables, first wins (in place of `key_env`, and for a transport too: Hermes then picks
+    the key as for a built-in, a `hermes auth add` row or the first variable set, and hands it to the transport
+    as `call.credential`, kind `api_key`); `check_key`: the setup's check of a key the person gives; a transport
+    may declare the endpoint it reaches (`base_url`, with `base_url_env` the variable that moves it): keys stored
+    for it are bound to it and the transport gets it as `call.base_url`; `account`: the credential field naming the
+    account it signed in to (a field of `Credential.extra`): a new sign-in to the same account replaces the
+    profile's own rows for it instead of adding one (main's google plugin replaced by `google_sub`); `efforts`:
+    the reasoning levels `hermes model` offers per model id (`{"<model>" = [levels]}`; an empty list skips the
+    step; a model not listed gets Hermes' whole ladder), main's `setup_reasoning_efforts`."""
 
     id: str
     label: str
@@ -226,6 +241,25 @@ class ModelProvider:
     sign_in: Ref | None = None
     refresh: Ref | None = None
     prepare_messages: Ref | None = None
+    names: tuple[str, ...] = ()
+    status: Ref | None = None
+    sign_out: Ref | None = None
+    keys: tuple[str, ...] = ()
+    check_key: Ref | None = None
+    base_url_env: str = ""
+    account: str = ""
+    efforts: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    @property
+    def uses_newer_keys(self) -> bool:
+        """Whether it sets a key added in 1.6."""
+        return bool(self.names or self.keys or self.base_url_env or self.account or self.efforts) or any(
+            ref is not None for ref in (self.status, self.sign_out, self.check_key))
+
+    @property
+    def key_variables(self) -> tuple[str, ...]:
+        """The variables its API key is read from, first wins (`keys`, else `key_env`)."""
+        return self.keys or ((self.key_env,) if self.key_env else ())
 
 
 @dataclass(frozen=True, slots=True)
@@ -641,14 +675,20 @@ class _Reader:
         if api is not None and api < ApiVersion(1, 5) and fields["http"]:
             self.problem("http", 'requires api = "1.5" or later')
         if api is not None:
-            self.newer(api, fields["settings"], fields["backends"], fields["tasks"], fields["platforms"])
+            self.newer(api, fields["settings"], fields["backends"], fields["tasks"], fields["platforms"],
+                       fields["providers"])
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
 
     def newer(self, api: ApiVersion, settings: tuple[Setting, ...], backends: tuple[Backend, ...],
-              tasks: tuple[Task, ...], platforms: tuple[Platform, ...]) -> None:
+              tasks: tuple[Task, ...], platforms: tuple[Platform, ...],
+              providers: tuple[ModelProvider, ...] = ()) -> None:
         """What a manifest uses from a later API than it declares (1.6 on)."""
+        for index, provider in enumerate(providers):
+            if api < ApiVersion(1, 6) and provider.uses_newer_keys:
+                self.problem(f"provider[{index}]", 'names, keys, base_url_env, account, efforts, status, sign_out and '
+                                                   'check_key require api = "1.6" or later')
         for index, platform in enumerate(platforms):
             if api < ApiVersion(1, 6) and platform.uses_newer_keys:
                 self.problem(f"platform[{index}]", 'enabled, home_env and home require api = "1.6" or later')
@@ -834,11 +874,24 @@ class _Reader:
         window = t.integer("context_window")
         if window is not None and window < 1:
             self.problem(f"{t.where}.context_window", "must be a positive number of tokens")
+        efforts: dict[str, tuple[str, ...]] = {}
+        for model, levels in (t.table("efforts") or {}).items():
+            if isinstance(levels, list) and all(isinstance(level, str) and level in EFFORT_LEVELS for level in levels):
+                efforts[str(model)] = tuple(levels)
+            else:
+                self.problem(f"{t.where}.efforts.{model}", f"must be a list of levels from {', '.join(EFFORT_LEVELS)}")
         return ModelProvider(ident, t.text("label", required=True), wire, base_url,
                              t.text("key_env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.texts("models"),
                              t.text("default_model"), transport, aliases, t.text("aux_model"), window,
                              t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.ref("sign_in"),
-                             t.ref("refresh"), prepare) if ident else None
+                             t.ref("refresh"), prepare,
+                             t.texts("names", pattern=_ID, rule="lowercase letters, digits, '-' and '_'"),
+                             t.ref("status"), t.ref("sign_out"),
+                             t.texts("keys", pattern=_ENV, rule="an UPPER_CASE variable name"),
+                             t.ref("check_key"),
+                             t.text("base_url_env", pattern=_ENV,
+                                    rule="an UPPER_CASE variable name"),
+                             t.text("account", pattern=_IDENT, rule="a plain field name"), efforts) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         family = t.text("family", required=True)

@@ -214,11 +214,11 @@ def _clamp(value: Any) -> int:
 
 
 def redactor(ctx: ToolContext, state: BrowserState) -> Redactor:
-    """The vault's typed values masked everywhere; its one-time codes as whole runs while current (the output's page
-    is not known here, so a code counts for every page until it expires)."""
+    """The vault's values masked wherever they appear; its one-time codes only as whole runs until they expire.
+    A result's page is not known here, so a code is checked in every browser result (`OneTimeCode.current`)."""
     enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
-    return Redactor(RedactPolicy(enabled=enabled), sorted(state.secrets),
-                    codes=OneTimeCodes(state.codes, origin=None, now=time.time()))
+    codes = OneTimeCodes(state.codes, origin=None, now=time.time())
+    return Redactor(RedactPolicy(enabled=enabled), sorted(state.secrets), codes=codes)
 
 
 def masker(ctx: ToolContext) -> Callable[[str], str]:

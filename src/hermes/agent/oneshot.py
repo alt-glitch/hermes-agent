@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
+from hermes.agent.events import EndReason, Event, MemoryUnavailable, TurnResult, UsageReported
 from hermes.agent.session import Session, SessionOptions
 from hermes.core.estop import Estop, paused_reply
 from hermes.core.home import Home
@@ -97,7 +97,8 @@ _AUX = ("api_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cach
 
 @dataclass(slots=True)
 class _Tally:
-    """The turn's model usage as its replies report it (`UsageReported`)."""
+    """The turn's model usage as its replies report it (`UsageReported`); a memory provider's start-up warning
+    (`MemoryUnavailable`) is said on stderr as it passes."""
 
     input: int = 0
     output: int = 0
@@ -106,6 +107,11 @@ class _Tally:
     reasoning: int = 0
 
     def __call__(self, event: Event) -> None:
+        if isinstance(event, MemoryUnavailable):
+            # `main` hands a command-line agent's start-up warning to the person (`_emit_startup_warning`); a
+            # one-shot's stdout is the reply alone, so it is said on stderr. Logging goes to the files only.
+            sys.stderr.write(f"{event.notice}\n")
+            sys.stderr.flush()
         if isinstance(event, UsageReported):
             usage = event.usage
             # `main`'s report counts the whole prompt as input, the cache's reads and writes beside it (its

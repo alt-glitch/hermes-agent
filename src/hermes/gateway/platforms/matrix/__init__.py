@@ -31,6 +31,7 @@ reactions the bot seeds (`outbound.controls`), files through the content reposit
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import mimetypes
 import time
@@ -50,13 +51,18 @@ from hermes.gateway.types import (
     ChatRef,
     ChatType,
     Identity,
+    ImageLinks,
     Inbound,
     Length,
     MediaKind,
     MediaRef,
+    OutApproval,
     Outbound,
+    OutFile,
+    OutPictures,
     PlatformMessageId,
     ReplyTarget,
+    Resolution,
     Sender,
     SendResult,
     Settle,
@@ -74,7 +80,10 @@ log = logging.getLogger("hermes.gateway.platforms.matrix")
 POLL_MS = 30_000
 TYPING_MS = 30_000
 REDACT_AFTER = 5.0
+APPROVAL_EXPIRED = ("This approval prompt has expired. Run the command again if you still want to approve "
+                    "it.")   # platform.matrix.approval.expired
 KEPT = 512
+PICTURES = 100   # `main` numbered a reply's whole batch of pictures, one message each
 E2EE_REQUIRED = ("Matrix end-to-end encryption (MATRIX_E2EE_MODE=required) is not available in this version of "
                  "Hermes: encrypted rooms can be neither read nor answered. Set MATRIX_E2EE_MODE=off (or optional) "
                  "to serve the unencrypted rooms.")
@@ -96,7 +105,8 @@ class MatrixAdapter:
         self.caps = AdapterCaps(max_len=options.max_len, length=Length.UTF8, edit=True, delete=True, typing=True,
                                 typing_every=10.0,
                                 reactions=options.reactions, threads=True, buttons=True, files=files, resolves=True,
-                                settle=settle if options.batch > 0 else None, command_prefix="!")
+                                settle=settle if options.batch > 0 else None, command_prefix="!",
+                                image_links=ImageLinks.FILE, pictures=PICTURES)
         self.me = ""
         self.since: str | None = None
         self.cursor: SyncToken | None = None
@@ -109,6 +119,7 @@ class MatrixAdapter:
         self._lost: dict[str, tuple[str, str, dict[str, Any]]] = {}     # write key -> (room, txn, content)
         self._reacted: dict[str, str] = {}                               # message -> the bot's reaction event
         self._choices: dict[str, tuple[ChatRef, dict[str, str]]] = {}   # message -> (chat, emoji -> data)
+        self._seeded: dict[str, list[str]] = {}   # message -> the reactions the bot seeded on it (event ids)
 
     # --- connection ------------------------------------------------------------------------------
 
@@ -376,8 +387,14 @@ class MatrixAdapter:
         chat = out.target.chat
         if out.file is not None:
             return await self._send_file(out)
-        legend, choices = outbound.controls(out.buttons) if out.buttons else ("", {})
-        content = message_html.content(out.text + legend, room_mentions=self.options.room_mentions)
+        if isinstance(out.native, OutPictures):
+            return await self._send_pictures(out, out.native)
+        if isinstance(out.native, OutApproval):
+            text, choices = outbound.approval(out.native)
+        else:
+            legend, choices = outbound.controls(out.buttons) if out.buttons else ("", {})
+            text = out.text + legend
+        content = message_html.content(text, room_mentions=self.options.room_mentions)
         outbound.relate(content, out.target.reply_to, chat.thread_id)
         result = await self._put(chat.chat_id, "m.room.message", content, out.key)
         if result.outcome.value == "ok" and result.message_id:
@@ -390,8 +407,27 @@ class MatrixAdapter:
         self._choices[message_id] = (chat, {outbound.key(emoji): data for emoji, data in choices.items()})
         while len(self._choices) > KEPT:
             del self._choices[next(iter(self._choices))]
+        seeded = self._seeded.setdefault(message_id, [])
+        while len(self._seeded) > KEPT:
+            del self._seeded[next(iter(self._seeded))]
         for emoji in choices:
-            await self._reaction(chat.chat_id, message_id, emoji)
+            if made := await self._reaction(chat.chat_id, message_id, emoji):
+                seeded.append(made)
+
+    async def _resolved(self, out: Outbound, message_id: str, resolution: Resolution) -> SendResult:
+        """A pressed card as `main`'s Matrix settled it: its words left as they are, the bot's seeded reactions
+        redacted a little later (the presser's own stays); a card no longer waiting also gets `main`'s expiry
+        note in reply to it (`_expire_matrix_approval_prompt`)."""
+        chat = out.target.chat
+        self._choices.pop(message_id, None)
+        for reaction in self._seeded.pop(message_id, []):
+            self._background(self._redact_later(chat.chat_id, reaction))
+        if resolution.decision is not None:
+            return SendResult.ok(message_id)
+        content = message_html.content(APPROVAL_EXPIRED, room_mentions=self.options.room_mentions)
+        outbound.relate(content, ids.platform_message_id(message_id), chat.thread_id)
+        result = await self._put(chat.chat_id, "m.room.message", content, "")
+        return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
     async def _put(self, room: str, kind: str, content: dict[str, Any], key: str,
                    ident: str | None = None) -> SendResult:
@@ -431,10 +467,28 @@ class MatrixAdapter:
         outbound.relate(content, out.target.reply_to, out.target.chat.thread_id)
         return await self._put(out.target.chat.chat_id, "m.room.message", content, out.key)
 
+    async def _send_pictures(self, out: Outbound, pictures: OutPictures) -> SendResult:
+        """A reply's pictures, one message each, a caption numbered by its place (`alt (2/3)`), as `main`'s
+        `send_multiple_images`; shown when any of them is (a failed one is logged, as `main` logged it)."""
+        files = [item for item in pictures.items if isinstance(item, OutFile)]
+        results: list[SendResult] = []
+        for at, file in enumerate(files, start=1):
+            caption = f"{file.caption} ({at}/{len(files)})" if file.caption and len(files) > 1 else file.caption
+            one = dataclasses.replace(out, native=dataclasses.replace(file, caption=caption),
+                                      key=f"{out.key}:{at}" if out.key else "")
+            results.append(result := await self._send_file(one))
+            if result.outcome.value != "ok":
+                log.warning("matrix: picture %d/%d was not sent: %s", at, len(files), result.error)
+        return next((r for r in results if r.outcome.value == "ok"), None) \
+            or next((r for r in results if r.outcome.value == "unknown"), None) \
+            or (results[-1] if results else SendResult.refused("no pictures to send"))
+
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Matrix shows no drafts")
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
+        if isinstance(out.native, OutApproval) and out.native.resolved is not None:
+            return await self._resolved(out, message_id, out.native.resolved)
         fresh = message_html.content(out.text, room_mentions=self.options.room_mentions)
         content: dict[str, Any] = {"msgtype": "m.text", "body": f"* {fresh['body']}", "m.new_content": fresh}
         if "m.mentions" in fresh:

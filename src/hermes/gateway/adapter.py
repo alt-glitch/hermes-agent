@@ -25,18 +25,23 @@ A platform is registered as a `PlatformSpec` (data). Its module is imported only
 platform is configured, so a gateway with no platform imports no adapter.
 """
 
+import enum
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from hermes_plugin.platform import Adapter, Command, Fatal, Sink
+from hermes_plugin.ids import UserId
+from hermes_plugin.platform import Adapter, ChatRef, Command, Fatal, Sink
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
     from hermes.gateway.listener.server import Handler
 
-__all__ = ["Adapter", "Command", "Factory", "Fatal", "ObservesReactions", "PlatformSpec", "ReactionObserver", "Sink"]
+__all__ = ["Adapter", "Command", "Factory", "Fatal", "HearsVoice", "JoinFailed", "JoinRefusal", "Joined",
+           "ObservesReactions", "PlatformSpec", "ReactionObserver", "Sink", "VoiceChannels", "VoiceIdle", "VoiceInfo",
+           "VoiceJoin"]
 
 
 class Bound(Protocol):
@@ -81,6 +86,79 @@ class ObservesReactions(Protocol):
     """An adapter whose platform reports reactions (Slack): the gateway hands it its hooks' observer."""
 
     def observe_reactions(self, observer: ReactionObserver) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Joined:
+    """The bot is in the voice channel *name*."""
+
+    name: str
+
+
+class JoinRefusal(enum.StrEnum):
+    """Why the bot did not join: the chat is not in a server, the person is in no voice channel there, the
+    platform refused (the bot lacks Connect or Speak), or the voice packages are not installed."""
+
+    GUILD_ONLY = "guild_only"
+    NOT_IN_VOICE = "not_in_voice"
+    PERMISSIONS = "permissions"
+    DEPS_MISSING = "deps_missing"
+
+
+@dataclass(frozen=True, slots=True)
+class JoinFailed:
+    """Joining failed for a reason the platform's library gave (shown to the person)."""
+
+    error: str
+
+
+type VoiceJoin = Joined | JoinRefusal | JoinFailed
+
+
+@dataclass(frozen=True, slots=True)
+class VoiceInfo:
+    """The voice channel bound to a text chat: its name and who is in it (display names)."""
+
+    name: str
+    members: tuple[str, ...]
+type VoiceIdle = Callable[[ChatRef], Awaitable[bool]]
+"""Asked when nothing has played in the voice channel bound to a text chat for the inactivity timeout: True,
+the bot leaves (the gateway has turned the chat's spoken replies off); False, it stays (they were off)."""
+
+
+@runtime_checkable
+class VoiceChannels(Protocol):
+    """An adapter whose platform has voice channels (Discord): `/voice channel` puts the bot in the one the
+    person is in, bound to the text chat they typed in, and the chat's spoken replies play there
+    (`main`'s `join_voice_channel`, `play_tts`); `on_idle` is asked before it leaves on its own."""
+
+    async def join_voice(self, chat: ChatRef, user: UserId | None) -> VoiceJoin: ...
+
+    async def leave_voice(self, chat: ChatRef) -> bool:
+        """Leave the voice channel of *chat*'s server (whichever text chat it is bound to); False when the bot
+        is in none there."""
+        ...
+
+    def in_voice(self, chat: ChatRef) -> bool: ...
+
+    def voice_info(self, chat: ChatRef) -> VoiceInfo | None: ...
+
+    async def speak(self, chat: ChatRef, path: Path) -> bool:
+        """Play the audio file *path* in the voice channel bound to *chat*; False when there is none or it
+        could not be played (the reply's audio then goes as a file)."""
+        ...
+
+    def on_idle(self, listener: VoiceIdle) -> None: ...
+
+
+@runtime_checkable
+class HearsVoice(Protocol):
+    """An adapter that also listens in the voice channels it joins: what a person says there becomes an
+    inbound message of the bound text chat. None does yet: no released Discord library decrypts the voice
+    Discord sends since it made DAVE end-to-end encryption mandatory (2026-03), so a joined bot only speaks.
+    An adapter implementing this hands each utterance to *sink* as audio (`MediaKind.VOICE`)."""
+
+    def hear_voice(self, sink: Sink) -> None: ...
 
 
 type Factory = Callable[["PlatformSettings", "Home"], Adapter]

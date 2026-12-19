@@ -2,7 +2,7 @@
 
 from hermes.services.worktrees.archive import restore
 from hermes.services.worktrees.audit import Inventory, audit
-from hermes.services.worktrees.git import Git
+from hermes.services.worktrees.git import Checkout, Git, GitError
 from hermes.services.worktrees.prune import prune
 
-__all__ = ["Git", "Inventory", "audit", "prune", "restore"]
+__all__ = ["Checkout", "Git", "GitError", "Inventory", "audit", "prune", "restore"]

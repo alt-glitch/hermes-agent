@@ -559,7 +559,7 @@ TABLE = bind(RpcHost).table(Surface.CLI, groups.BASE, groups.APP_STOP, groups.AP
                              groups.APP_ASIDE, groups.APP_BACKGROUND, groups.REFINE, groups.APP_PERSONALITY,
                              groups.TOOLS,
                              groups.APP_DIFF, groups.PAUSE, groups.APP_INIT, groups.APP_FORMS, groups.SUBCOMMANDS,
-                             groups.CRON, groups.BACKUP, groups.APP_RELOAD, groups.APP_SAVE,
+                             groups.CRON, groups.BACKUP, groups.APP_RELOAD, groups.APP_SAVE, groups.APP_WORKTREE,
                              elsewhere=CLIENT | OWN)
 
 

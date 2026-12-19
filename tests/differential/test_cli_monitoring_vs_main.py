@@ -30,6 +30,17 @@ HOMES = {
 _SDK = re.compile(r"OTel SDK:       (installed|not installed) ")
 
 
+def _span_sdk_installed() -> bool:
+    """`main`'s otlp_exporter.is_available: the SDK's tracer provider, span processor and resource and the OTLP/HTTP
+    span exporter all import (an SDK without the exporter, as some environments have, is "not installed")."""
+    try:
+        return all(find_spec(name) is not None for name in (
+            "opentelemetry.sdk.trace", "opentelemetry.sdk.trace.export", "opentelemetry.sdk.resources",
+            "opentelemetry.exporter.otlp.proto.http.trace_exporter"))
+    except ModuleNotFoundError:   # a parent package missing
+        return False
+
+
 def _sdk_masked(ran: Ran) -> Ran:
     return ran._replace(out=_SDK.sub("OTel SDK:       <INSTALL> ", ran.out))
 
@@ -51,7 +62,7 @@ def test_monitoring_matches_main(tmp_path, home: str, argv: list[str]) -> None:
         if side == "new":
             assert tree(root / "h") == before
             if ran.code == 0:
-                installed = find_spec("opentelemetry.sdk.trace") is not None
+                installed = _span_sdk_installed()
                 assert f"OTel SDK:       {'installed' if installed else 'not installed'} " in ran.out
         results.append(_sdk_masked(ran))
     assert results[1] == results[0]

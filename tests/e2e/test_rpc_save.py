@@ -45,6 +45,12 @@ def test_save_writes_the_conversation_where_mains_terminal_ui_does(stdio: Any, t
     page = (work / "page.html").read_text()
     assert page.startswith("<!DOCTYPE html>") and "Noted." in page and KEY not in page
 
+    # the whole record is redacted, not only the messages (main #90361): a key in the title is masked too
+    _said(peer, f"/title deploy with {KEY}", "tea")
+    assert _said(peer, "/save json kept.json redact", "tea") == f"conversation saved to: {work / 'kept.json'}"
+    kept = json.loads((work / "kept.json").read_text())
+    assert KEY not in (work / "kept.json").read_text() and kept["title"] and kept["title"].startswith("deploy with")
+
     assert _said(peer, "/save yaml", "tea") == ("failed to save: Unknown format 'yaml' — expected one of: json, md, "
                                                 "html")
 

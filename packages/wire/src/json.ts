@@ -25,6 +25,17 @@ export function parseJson(text: string): Json | undefined {
   return isJson(value) ? value : undefined
 }
 
+/** `text` as JSON, or why it is not, in the parser's words (for a message that names the problem). */
+export function readJson(text: string): { readonly json: Json } | { readonly error: string } {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    return { error: String(error) }
+  }
+  return isJson(value) ? { json: value } : { error: 'not JSON values' }
+}
+
 export function isJsonArray(value: Json | undefined): value is readonly Json[] {
   return Array.isArray(value)
 }

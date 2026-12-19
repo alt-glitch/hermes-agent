@@ -24,7 +24,7 @@ from hermes.core.metrics import DISCARD, Recorder
 from hermes.core.offered import Offered
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.program import Program
-from hermes.core.units import Seconds
+from hermes.core.units import Seconds, seconds
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.device import DeviceRoutes
@@ -32,12 +32,15 @@ from hermes.rpc.device import check as device_check
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_of, session_ref
 from hermes.rpc.live.streams import Observer, Streams
+from hermes.rpc.presence import MAX_REPORTED, MAX_SESSION_ID, Clients
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, LiveState, MessageId, NoticeId, RequestId, Session, SessionId, SessionInfo
 from hermes.store.kanban import Reconciled
 from hermes.store.state_indexes import SETTLE, IndexBuild, IndexProgress, Phase
 
 if TYPE_CHECKING:
+    from hermes_plugin.hooks import Client
+
     from hermes.agent import CompactionReport
     from hermes.agent import Session as Conversation
     from hermes.agent.compaction.partial import Preview
@@ -93,6 +96,7 @@ class Services:
     kanban: Reconciled = field(default_factory=Reconciled)
     """The kanban boards this server has opened up to date: a poll or a view of one checks its schema once."""
     devices: DeviceRoutes = field(default_factory=lambda: DeviceRoutes(""))  # routes to the users' computers
+    clients: Clients = field(default_factory=Clients)   # the open client connections, for presence (`turn.end`)
     # Password managers unlocked in this process (handlers/vault.py); created on first use.
     vault_sessions: Sessions | None = None
     vault_sessions_lock: threading.Lock = field(default_factory=threading.Lock)
@@ -234,6 +238,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     devices = DeviceRoutes(home.profile.name)
     agent = _Engine(home, catalog, modules, platform_of, notice, background, metrics, environ, completion, devices)
     agent.bot_door, agent.first_contact = bot_door, first_contact
+    clients = Clients()
+    agent.present = clients.present
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -247,7 +253,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
                         state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version(), metrics=metrics, indexes=indexes,
-                        devices=devices)
+                        devices=devices, clients=clients)
     live.after_answered = goal_loop.after_turn(services, notice)
     estop = Estop.of(home)
     live.paused = lambda: paused_reply(estop)
@@ -314,6 +320,7 @@ class _Engine:
         self.bot_door: Callable[[SessionId], BotDoor] | None = None
         """Bot Mode's door per conversation (`start(bot_door=)`), handed to the engine when it loads."""
         self.first_contact: Callable[[SessionId], str | None] | None = None   # `start(first_contact=)`, likewise
+        self.present: Callable[[], tuple[Client, ...]] | None = None   # the open client connections, likewise
         self._lock = threading.Lock()
 
     def run(self, job: Job, host: Host) -> Ended:
@@ -398,6 +405,8 @@ class _Engine:
                     self._engine.bot_door = self.bot_door
                 if self.first_contact is not None:
                     self._engine.first_contact = self.first_contact
+                if self.present is not None:
+                    self._engine.present = self.present
             return self._engine
 
     def close(self) -> None:
@@ -411,15 +420,18 @@ def _hello(services: Services, connection: Connection, params: methods.HelloPara
                    server=methods.PROTOCOL)
     connection.client, connection.ready = params.client, True
     connection.advertise(params.desktop)
+    services.clients.joined(connection)
     return methods.Hello(protocol=methods.PROTOCOL, epoch=services.epoch, server_version=services.version,
                          profile=services.home.profile.name, home=str(services.home.path), pid=os.getpid())
 
 
 # The stamps a terminal leaving a conversation for good writes, by the row's source: `main`'s Ink UI (`tui`,
 # ui-tui useSessionLifecycle) and `main`'s chat at this terminal (`cli`, hermes_cli cli_session_mixin /new,
-# cli_commands_mixin /resume, cli_tui_runtime_mixin exit), which is how the terminal UI files its own.
-_LEAVING: dict[str, frozenset[str]] = {"tui": frozenset({"tui_close", "tui_shutdown"}),
-                                       "cli": frozenset({"new_session", "resumed_other", "cli_close"})}
+# cli_commands_mixin /resume, cli_tui_runtime_mixin exit), which is how the terminal UI files its own; a `chat -q`
+# conversation (`oneshot`) continued at the terminal is stamped as main's chat stamps whatever it was on.
+_CHAT_STAMPS = frozenset({"new_session", "resumed_other", "cli_close"})
+_LEAVING: dict[str, frozenset[str]] = {"tui": frozenset({"tui_close", "tui_shutdown"}), "cli": _CHAT_STAMPS,
+                                       "oneshot": _CHAT_STAMPS}
 
 
 def _connection_verbs(handlers: Handlers[Services]) -> None:
@@ -435,6 +447,21 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
         if params.device is not None:
             device_check(params.device)
         call.services.devices.declare(connection, params.device)
+        return methods.Ok()
+
+    @handlers.add(methods.CLIENT_ACTIVITY)
+    def activity(call: Call[Services], params: methods.ClientActivity) -> methods.Ok:
+        """`main`'s session_presence.report: a refused report changes nothing."""
+        if len(params.sessions) > MAX_REPORTED or any(not 0 < len(s) <= MAX_SESSION_ID for s in params.sessions):
+            raise Fail("invalid_params", f"sessions must be a list of at most {MAX_REPORTED} session ids of at most "
+                       f"{MAX_SESSION_ID} characters", path="$.sessions")
+        if params.idle_seconds < 0:
+            raise Fail("invalid_params", "idle_seconds must be a number >= 0", path="$.idle_seconds")
+        presence = call.connection.presence
+        if params.away:
+            presence.away()
+        else:
+            presence.reported(len(params.sessions), seconds(params.idle_seconds), params.basis, params.can_alert)
         return methods.Ok()
 
     @handlers.add(methods.SESSION_FOLLOW)

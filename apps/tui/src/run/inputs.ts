@@ -3,6 +3,8 @@ import {
   newRequestId,
   parseId,
   RpcError,
+  field,
+  isJson,
   type Attachment,
   type BusyMode,
   type NewSession,
@@ -35,6 +37,8 @@ export class ChatInputs {
   private readonly busy = new Set<RequestId>()
   private adding = 0
   error: string | null = null
+  /** `hermes pause` held the last message (main's words); it is back in the composer, to send after `hermes resume`. */
+  private held: string | null = null
   needsHistory = false
 
   /** `@path` completions for the token being typed: the token they answer, and the entries. */
@@ -66,9 +70,11 @@ export class ChatInputs {
     }
   }
 
+  /** What waits unsent, with Alt+K to send it; above it, when `hermes pause` held a send, main's words why. */
   get reminder(): string | null {
     const input = this.pending.values().next().value
-    return input ? UNCONFIRMED_PREFIX + input.display : null
+    const unsent = input ? UNCONFIRMED_PREFIX + input.display : null
+    return this.held !== null && unsent !== null ? `${this.held}\n${unsent}` : (this.held ?? unsent)
   }
 
   reload(chat: SessionState): void {
@@ -222,7 +228,8 @@ export class ChatInputs {
   /**
    * Send the draft (or, with `literal`, that text: the launcher's `-q`, never parsed as a command, the
    * draft left as typed) with the attached files. `retry` resends the input the last attempt kept. `prepared`
-   * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both.
+   * is what the model gets instead of the text (`{!cmd}` spliced); the journal keeps both. `mode` overrides
+   * `display.busy_input_mode` (the approval card's "tell" always steers).
    */
   async send(
     create: NewSession,
@@ -230,6 +237,7 @@ export class ChatInputs {
     literal?: string,
     prepared?: string,
     guidance?: string,
+    mode?: BusyMode,
   ): Promise<void> {
     if (this.route.changing) {
       this.error = 'Changing models. Send again once the model is ready.'
@@ -245,6 +253,8 @@ export class ChatInputs {
     if (!item || this.busy.has(item.request)) return
     this.busy.add(item.request)
     this.error = null
+    this.held = null
+    const files = this.attached
     let lost = false
     try {
       await deliver(this.journal, this.journal.home, item, {
@@ -259,7 +269,7 @@ export class ChatInputs {
             session: this.session,
             request: item.request,
             text: item.prepared ?? item.text,
-            mode: this.busyMode(),
+            mode: mode ?? this.busyMode(),
             create,
             ...(item.attachments ? { attachments: item.attachments } : {}),
             ...(item.guidance ? { guidance: item.guidance } : {}),
@@ -274,8 +284,22 @@ export class ChatInputs {
           if (lost) this.error = LOST
         },
         failed: error => {
+          // `hermes pause` holds new work: the server refused it outright (nothing ran; main GW-1, #134889).
+          const paused = heldByPause(error)
+          // Typed and the composer still empty: the words go back there and nothing is kept to resend. Anything
+          // else (a retry, a spoken or launch message, or the person typing again meanwhile) stays pending as
+          // any unsent message does, so no words are lost; main's words say why either way.
+          if (paused !== null && !retry && literal === undefined && this.draft.empty) {
+            this.journal.remove(item.request)
+            this.pending.delete(item.request)
+            this.draft.set(item.text)
+            this.attached = files
+            this.held = paused
+            return
+          }
           this.pending.set(item.request, item)
-          this.error = errorMessage(error)
+          if (paused !== null) this.held = paused
+          else this.error = errorMessage(error)
         },
       })
     } catch (error) {
@@ -336,4 +360,11 @@ export class ChatInputs {
       this.busy.delete(original)
     }
   }
+}
+
+/** main's words when `hermes pause` held a new message (`turn.send` refused: `data.paused`), else null. */
+function heldByPause(error: unknown): string | null {
+  return error instanceof RpcError && isJson(error.data) && field(error.data, 'paused') === true
+    ? error.message
+    : null
 }

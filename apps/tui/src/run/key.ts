@@ -5,4 +5,6 @@ export interface Key {
   readonly ctrl: boolean
   readonly alt: boolean
   readonly shift: boolean
+  /** Cmd on a Mac (the kitty keyboard protocol's super bit; what `/terminal-setup`'s IDE bindings send). */
+  readonly super?: boolean
 }

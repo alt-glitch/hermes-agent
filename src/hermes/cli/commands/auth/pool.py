@@ -24,6 +24,7 @@ from hermes.model.credentials.store import AuthStore, PoolRow, RowStatus, pool_r
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.plugins.signin import Found
 
 Args = Namespace | SimpleNamespace  # argparse's answer, or one a menu builds
 ADOPT_NOTICE = (
@@ -94,6 +95,8 @@ def typed(auth: Auth, raw: str, *, listed: bool = False) -> str:
     target = known.normalize(wanted, auth.config)
     if listed:
         target = next((k for k in stored_keys(auth) if k.casefold() == wanted.casefold()), target)
+    if (found := plugin_provider(auth, target)) is not None:
+        target = found.declared.id
     twin = known.custom_twin(wanted, auth.config)
     if twin and target not in (twin, ""):
         sys.stderr.write(
@@ -121,10 +124,18 @@ def is_known_pool(auth: Auth, provider: str) -> bool:
 
 def plugin_pool(auth: Auth, provider: str) -> bool:
     """Whether an enabled plugin of the profile declares *provider* (its pool is managed like any other)."""
+    return plugin_provider(auth, provider) is not None
+
+
+def plugin_provider(auth: Auth, provider: str) -> Found | None:
+    """The enabled plugin provider *provider* names, by its id or (1.6) one of its `names`, when no built-in
+    does."""
+    if not provider or known.is_known(provider) or provider == "openrouter" or provider.startswith(known.CUSTOM_PREFIX):
+        return None
     from hermes.core.home import Home
     from hermes.plugins import signin
 
-    return bool(provider) and signin.provider(Home.at(auth.home), auth.sources.environ, provider) is not None
+    return signin.provider(Home.at(auth.home), auth.sources.environ, provider)
 
 
 # The pool as the commands show it -------------------------------------------------------------

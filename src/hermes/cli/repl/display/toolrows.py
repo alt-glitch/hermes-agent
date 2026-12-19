@@ -8,7 +8,7 @@ what was done in the user's terms (`$ pytest -q`, `Read calc.py`) rather than ec
 import json
 import re
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -380,33 +380,3 @@ def elapsed(seconds: float) -> str:
     minutes, rest = divmod(round(seconds), 60)
     return f"{minutes}m{rest:02d}s"
 
-
-@dataclass
-class Tally:
-    """What one turn did, counted from its finished calls (failed calls are not claimed)."""
-
-    verbs: dict[str, dict[str, int]] = field(default_factory=dict)
-    other: int = 0
-
-    def record(self, name: str, failed: bool) -> None:
-        if not name or failed or name.startswith("_"):
-            return
-        group = _TALLY.get(name)
-        if group is None:
-            self.other += 1
-            return
-        nouns = self.verbs.setdefault(group[0], {})
-        nouns[group[1]] = nouns.get(group[1], 0) + 1
-
-    def summary(self, seconds: float) -> str:
-        """`12.4s · read 3 files · ran 1 command`, or '' for a quick turn that called nothing."""
-        order = [v for v in _VERB_FIRST if v in self.verbs] + [v for v in self.verbs if v not in _VERB_FIRST]
-        segments = [f"{verb} {', '.join(_counted(n, noun) for noun, n in self.verbs[verb].items() if n)}"
-                    for verb in order]
-        if self.other:
-            segments.append(f"called {_counted(self.other, 'tools')}")
-        if not segments and seconds < _MIN_TOOLLESS_SECONDS:
-            return ""
-        if len(segments) > _MAX_SEGMENTS:
-            segments = [*segments[:_MAX_SEGMENTS], f"+{len(segments) - _MAX_SEGMENTS} more"]
-        return " · ".join([elapsed(seconds), *segments])

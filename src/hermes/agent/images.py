@@ -51,6 +51,7 @@ from hermes.model import (
     AuthStore,
     Cancel,
     Cancelled,
+    Catalog,
     ChatRequest,
     ModelError,
     Route,
@@ -259,6 +260,33 @@ def reference(path: Path) -> str:
     return f"@image:{value}"
 
 
+def side_description(config: Config, environ: Mapping[str, str], home: Home, main: RouteRequest, path: Path,
+                     prompt: str, *, providers: Catalog | None = None, cancel: Cancel | None = None) -> str | None:
+    """What the profile's `vision` side model (`auxiliary.vision`, else *main*) sees in *path*, asked *prompt*
+    (once more when it answers nothing: then `NOT_ANALYZED`); None when the image cannot be read or the call
+    fails."""
+    url = data_url(path) if path.is_file() else None
+    if url is None:
+        return None
+    section = config.get("auxiliary.vision")
+    section = section if isinstance(section, Mapping) else {}
+    request = ChatRequest(({"role": "user", "content": [{"type": "text", "text": prompt},
+                                                        {"type": "image_url", "image_url": {"url": url}}]},),
+                          (), temperature=_number(section.get("temperature"), 0.1),
+                          timeout=units.seconds(_number(section.get("timeout"), 120.0)))
+    try:
+        route = resolve(auxiliary_request(config.data, "vision", main), environ, auth=AuthStore.at(home.path).read(),
+                        table=providers)
+        for _attempt in range(2):
+            reply = complete(route, request, environ, cancel=cancel, stream=route.api_mode is not ApiMode.CHAT)
+            if text := (reply.text or reply.reasoning or "").strip():
+                return text
+    except (ModelError, RouteError, Cancelled) as error:
+        logger.warning("the vision side call for %s failed: %s", path, error)
+        return None
+    return NOT_ANALYZED
+
+
 class Images:
     """A session's images: the route each turn takes, the pictures it keeps, the side calls it makes."""
 
@@ -350,30 +378,10 @@ class Images:
         return UserMessage((*notes, *base.parts))
 
     def describe(self, path: Path, prompt: str, cancel: Cancel | None = None) -> str | None:
-        """What the `vision` side model sees in *path* (asked once more when it answers nothing); None
-        when the image cannot be read or the call fails."""
-        url = data_url(path) if path.is_file() else None
-        if url is None:
-            return None
-        section = self._setup.config.get("auxiliary.vision")
-        section = section if isinstance(section, Mapping) else {}
-        request = ChatRequest(({"role": "user", "content": [{"type": "text", "text": prompt},
-                                                            {"type": "image_url", "image_url": {"url": url}}]},),
-                              (), temperature=_number(section.get("temperature"), 0.1),
-                              timeout=units.seconds(_number(section.get("timeout"), 120.0)))
-        try:
-            route = resolve(auxiliary_request(self._setup.config.data, "vision", self._main_request()),
-                            self._setup.environ, auth=AuthStore.at(self._setup.home.path).read(),
-                            table=self._setup.providers)
-            for _attempt in range(2):
-                reply = complete(route, request, self._setup.environ, cancel=cancel,
-                                 stream=route.api_mode is not ApiMode.CHAT)
-                if text := (reply.text or reply.reasoning or "").strip():
-                    return text
-        except (ModelError, RouteError, Cancelled) as error:
-            logger.warning("the vision side call for %s failed: %s", path, error)
-            return None
-        return NOT_ANALYZED
+        """What the `vision` side model sees in *path* (`side_description` for this session's profile)."""
+        setup = self._setup
+        return side_description(setup.config, setup.environ, setup.home, self._main_request(), path, prompt,
+                                providers=setup.providers, cancel=cancel)
 
     def _main_request(self) -> RouteRequest:
         from hermes.agent.setup import _route_request

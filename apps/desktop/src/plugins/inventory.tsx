@@ -1,4 +1,9 @@
-/** Machine-local plugins stay independent of the agent tab's selected profile. */
+/**
+ * A desktop plugin's detail (main's catalogue detail for a package's desktop half): its state, what it adds
+ * (pages and commands run from here), its folder, and the review that enables it. Machine-local plugins stay
+ * independent of the Market's selected agent. The review is part of the same dialog: enabling always shows the
+ * exact code and its digest first, and an edit to the file needs another review.
+ */
 import { useState } from 'react'
 
 import { useServices } from '../app/services'
@@ -7,172 +12,188 @@ import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import type { DesktopPlugin } from './runtime'
 
-export const DesktopInventory = ({ needle }: { needle: string }) => {
+/** A state that has code loaded or waiting to load, so Disable applies. */
+const running = (state: DesktopPlugin['state']) => state !== 'disabled'
+
+export const DesktopPluginDialog = ({
+  id,
+  reviewing = false,
+  close,
+}: {
+  readonly id: string
+  /** Open on the code review (the card's switch turned on). */
+  readonly reviewing?: boolean
+  readonly close: () => void
+}) => {
   const { desktopPlugins, bridge, navigate, t } = useServices()
-  const { plugins, problem, pending } = useStore(desktopPlugins.state)
-  const [review, setReview] = useState<DesktopPlugin | null>(null)
+  const { plugins, pending } = useStore(desktopPlugins.state)
+  const [review, setReview] = useState(reviewing)
   const [error, fail] = useState('')
   const [working, busy] = useState(false)
-  const change = async (operation: () => Promise<void>) => {
+  const row = plugins.find(plugin => plugin.id === id)
+  // The folder went away (removed, uninstalled, renamed): nothing is left to show.
+  if (!row) return null
+  const change = async (operation: () => Promise<void>, after: () => void = () => setReview(false)) => {
     fail('')
     busy(true)
     try {
       await operation()
-      setReview(null)
+      after()
     } catch (reason) {
       fail(reason instanceof Error ? reason.message : String(reason))
     } finally {
       busy(false)
     }
   }
-  const root = bridge.boot.desktopPlugins
-  if (!root) return null
-  const uninstall = async ({ id, digest }: DesktopPlugin) => {
-    if (await bridge.invoke('desktopPlugins.remove', { id, digest })) await desktopPlugins.refresh()
+  const uninstall = async ({ id: plugin, digest }: DesktopPlugin) => {
+    if (await bridge.invoke('desktopPlugins.remove', { id: plugin, digest })) await desktopPlugins.refresh()
   }
-  const matches = plugins.filter(row => (row.name + ' ' + row.id).toLowerCase().includes(needle))
+  const disabled = pending || working
   return (
-    <details className="my-2 text-xs">
-      <summary className="cursor-pointer py-2 font-semibold">
-        Desktop plugins · {plugins.length} · {t.t('skillDeepLink.thisComputer')}
-      </summary>
-      <div className="grid gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <p className="select-text wrap-anywhere">
-            Add a folder containing <code>plugin.js</code> in <code>{root}</code>.
-          </p>
-          <Button
-            variant="outline"
-            disabled={pending || working}
-            onClick={() => void desktopPlugins.reload()}
-          >
-            Reload desktop plugins
-          </Button>
-        </div>
-        {(problem || (!review && error)) && (
-          <p className="cap-error" role="alert">
-            {problem || error}
-          </p>
-        )}
-        {matches.map(row => (
-          <article key={row.id} data-desktop-plugin={row.id} className="cap-card">
-            <div className="flex flex-wrap items-center gap-2">
-              <strong>{row.name}</strong>
-              <span>{row.state}</span>
-              <div className="ms-auto flex flex-wrap gap-2">
-                {row.slots
-                  .filter(slot => slot.kind !== 'status')
-                  .map(slot => (
-                    <Button
-                      key={slot.kind + '/' + slot.id}
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        slot.kind === 'command'
-                          ? desktopPlugins.run(row.id, slot.id)
-                          : navigate({ kind: 'extension', path: '/plugins/' + row.id + '/' + slot.id })
-                      }
-                    >
-                      {slot.title}
-                    </Button>
-                  ))}
-                {row.digest && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={pending || working}
-                    onClick={() => {
-                      fail('')
-                      setReview(row)
-                    }}
-                  >
-                    Review code
-                  </Button>
-                )}
-                {(row.state === 'active' ||
-                  row.state === 'loading' ||
-                  row.state === 'failed' ||
-                  row.state === 'changed') && (
-                  <Button
-                    size="xs"
-                    disabled={pending || working}
-                    onClick={() => void change(() => desktopPlugins.disable(row.id))}
-                  >
-                    Disable
-                  </Button>
-                )}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => bridge.send('shell.reveal', { path: row.path })}
-                >
-                  Show in folder
-                </Button>
-                {row.digest && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={pending || working}
-                    onClick={() => void change(() => uninstall(row))}
-                  >
-                    Uninstall desktop plugin
-                  </Button>
-                )}
-              </div>
-            </div>
-            <small className="select-text wrap-anywhere">{row.path}</small>
-            {row.state === 'changed' && (
-              <p role="alert">The file changed. Review the new version to enable it.</p>
-            )}
-            {row.problem && (
-              <p role="alert" className="cap-error">
-                {row.problem}
-              </p>
-            )}
-          </article>
-        ))}
-      </div>
-      {review && (
-        <Dialog
-          open
-          onOpenChange={open => {
-            if (!open && !working) {
-              fail('')
-              setReview(null)
-            }
-          }}
-        >
-          <DialogContent closeLabel={working ? null : t.t('common.close')}>
-            <DialogTitle>Review {review.id}</DialogTitle>
+    <Dialog
+      open
+      onOpenChange={open => {
+        if (!open && !working) close()
+      }}
+    >
+      <DialogContent closeLabel={working ? null : t.t('common.close')}>
+        {review && row.digest ? (
+          <>
+            <DialogTitle>Review {row.id}</DialogTitle>
             <DialogDescription>
               This local plugin runs on this computer across profiles. It can add pages, commands and status
               items, and store its own settings. Only enable code you trust. Changes require another review.
             </DialogDescription>
             <p className="text-xs select-text wrap-anywhere">
-              {review.path}
+              {row.path}
               <br />
-              SHA-256 · {review.digest}
+              SHA-256 · {row.digest}
             </p>
             <pre
               dir="ltr"
               className="max-h-[38vh] overflow-auto rounded bg-(--ui-bg-quaternary) p-2 text-xs select-text"
             >
-              {review.source}
+              {row.source}
             </pre>
             {error && (
               <p className="cap-error" role="alert">
                 {error}
               </p>
             )}
-            <Button
-              disabled={working || pending}
-              onClick={() => void change(() => desktopPlugins.enable(review))}
-            >
-              Enable this version
-            </Button>
-          </DialogContent>
-        </Dialog>
-      )}
-    </details>
+            <div className="flex justify-end gap-2">
+              <Button
+                disabled={working}
+                onClick={() => {
+                  fail('')
+                  setReview(false)
+                }}
+                variant="outline"
+              >
+                {t.t('common.cancel')}
+              </Button>
+              <Button disabled={disabled} onClick={() => void change(() => desktopPlugins.enable(row))}>
+                Enable this version
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <DialogTitle>{row.name}</DialogTitle>
+            <DialogDescription>
+              Desktop plugin · {row.state} · {t.t('skillDeepLink.thisComputer')}
+            </DialogDescription>
+            <p className="text-xs select-text wrap-anywhere">{row.path}</p>
+            {row.state === 'changed' && (
+              <p role="alert">The file changed. Review the new version to enable it.</p>
+            )}
+            {(row.problem || error) && (
+              <p role="alert" className="cap-error">
+                {row.problem || error}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {row.slots
+                .filter(slot => slot.kind !== 'status')
+                .map(slot => (
+                  <Button
+                    key={slot.kind + '/' + slot.id}
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      if (slot.kind === 'command') {
+                        desktopPlugins.run(row.id, slot.id)
+                        return
+                      }
+                      close()
+                      navigate({ kind: 'extension', path: '/plugins/' + row.id + '/' + slot.id })
+                    }}
+                  >
+                    {slot.title}
+                  </Button>
+                ))}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => bridge.send('shell.reveal', { path: row.path })}
+              >
+                Show in folder
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() =>
+                  void change(
+                    () => desktopPlugins.reload(),
+                    () => undefined,
+                  )
+                }
+              >
+                Reload desktop plugins
+              </Button>
+              {row.digest && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => void change(() => uninstall(row), close)}
+                >
+                  Uninstall desktop plugin
+                </Button>
+              )}
+              {running(row.state) && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() =>
+                    void change(
+                      () => desktopPlugins.disable(row.id),
+                      () => undefined,
+                    )
+                  }
+                >
+                  Disable
+                </Button>
+              )}
+              {row.digest && (
+                <Button
+                  size="xs"
+                  disabled={disabled}
+                  onClick={() => {
+                    fail('')
+                    setReview(true)
+                  }}
+                >
+                  Review code
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

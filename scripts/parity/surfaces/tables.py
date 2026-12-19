@@ -1,9 +1,9 @@
 """Surfaces read from `main`'s own tables (one probe, `probes/main_tables.py`) and the rewrite's tables.
 
 - `slash`: `/name@surface` for each command and alias on each surface it is offered on. The rewrite offers
-  it when its registry row runs on that surface and a handler table answers it: the terminal's
-  (`hermes.cli.slash.HANDLERS`), the gateway's (the shared table plus the commands `gateway/_commands.py`
-  matches itself), the desktop's (the shared table, through `rpc`).
+  it when its registry row runs on that surface and a handler table answers it: the terminal UI's and the
+  desktop's (`hermes.rpc.handlers.slash.TABLE`, through `rpc`), the gateway's (the shared table plus the commands
+  `gateway/_commands.py` matches itself).
 - `tools`: tool names; the label carries the toolset and the schema's hash on each side.
 - `toolsets`: toolset names (`toolsets.TOOLSETS`; the rewrite's `toolsets/table.json`).
 - `providers`: provider ids, the rewrite's canonical ids and every alias `hermes.core.endpoint` accepts.

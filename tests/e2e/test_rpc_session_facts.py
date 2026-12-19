@@ -159,3 +159,20 @@ def test_a_providers_credential_reaches_the_picker_as_its_state(stdio: Any) -> N
     assert "missing" in states.values()
     assert all((p["credential"]["state"] != "missing") == p["configured"] or ident == "custom"
                for ident, p in providers.items() if p.get("credential"))
+
+
+def test_commands_are_listed_for_a_conversation_whose_folder_is_gone(stdio: Any, tmp_path: Path) -> None:
+    """The terminal UI lists its commands for the conversation (`Palette`): a stored conversation whose folder was
+    removed since (a pruned worktree) still gets every command, its project's skills aside."""
+    peer, _log = stdio([{"text": "Noted."}])
+    work = tmp_path / "gone"
+    work.mkdir()
+    peer.call("session.follow", {"session": "chat-9"})
+    peer.call("turn.send", {"session": "chat-9", "request": "r1", "text": "hi",
+                            "create": {"source": "tui", "cwd": str(work)}})
+    peer.until("turn.finished")
+    everywhere = {entry["name"] for entry in peer.call("commands.list", {})["commands"]}
+    work.rmdir()
+    listed = {entry["name"] for entry in peer.call("commands.list", {"session": "chat-9", "cwd": str(tmp_path)})
+              ["commands"]}
+    assert "save" in listed and listed == everywhere
