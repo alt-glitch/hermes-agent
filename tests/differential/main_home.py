@@ -348,8 +348,10 @@ def databases(home: Path) -> list[Path]:
 
 
 def snapshot(home: Path) -> dict[str, Any]:
-    """Routing rows and message count of every state.db, read-only."""
+    """Routing rows, message count and each session's message count (`<db>|<session id>`) of every state.db,
+    read-only."""
     routes: dict[str, str] = {}
+    spoken: dict[str, int] = {}
     messages = children = compacted = 0
     for db in databases(home):
         if not db.exists():
@@ -362,13 +364,15 @@ def snapshot(home: Path) -> dict[str, Any]:
                     routes[f"{db}|{scope}|{key}"] = entry
             if "messages" in tables:
                 messages += conn.execute("SELECT count(*) FROM messages").fetchone()[0]
+                for session, count in conn.execute("SELECT session_id, count(*) FROM messages GROUP BY session_id"):
+                    spoken[f"{db}|{session}"] = count
                 compacted += conn.execute("SELECT count(*) FROM messages WHERE compacted").fetchone()[0]
             if "sessions" in tables:
                 children += conn.execute(
                     "SELECT count(*) FROM sessions WHERE parent_session_id IS NOT NULL").fetchone()[0]
         finally:
             conn.close()
-    return {"routes": routes, "messages": messages, "children": children, "compacted": compacted}
+    return {"routes": routes, "messages": messages, "children": children, "compacted": compacted, "spoken": spoken}
 
 
 _DUMP = r"""
@@ -514,8 +518,21 @@ class World:
         owned = {key for chat in self.chats for key in chat["routes_touched"]}
         if len(touched) > 1 and (fresh := [key for key in touched if key not in owned]):
             touched = fresh
+        # Under load an earlier chat's route can also land during this turn, as a row no chat owns yet: this chat's
+        # route is the one naming the session this turn stored its messages in.
+        spoke = {key for key, count in after["spoken"].items() if count > before["spoken"].get(key, 0)}
+        if len(touched) > 1 and (mine := [key for key in touched
+                                          if f"{key.split('|', 1)[0]}|{_session_of(after['routes'][key])}" in spoke]):
+            touched = mine
         self.chats.append({"chat": label, "path": path, "event": event, "routes_touched": touched})
         print(f"{label}: {touched}", flush=True)
+
+
+def _session_of(entry: str) -> str:
+    try:
+        return str(json.loads(entry).get("session_id"))
+    except (ValueError, AttributeError):
+        return ""
 
 
 def telegram_chats(world: World) -> None:
